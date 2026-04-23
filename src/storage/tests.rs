@@ -1,0 +1,730 @@
+use std::io;
+use std::fs;
+
+use super::*;
+use tempfile::tempdir;
+
+// --- CRUD Tests ---
+
+#[test]
+fn test_crud_operations() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let folder_path = "my_folder".to_string();
+    engine.create_folder(&folder_path).unwrap();
+
+    let note_path = "my_folder/test.md".to_string();
+    engine.create_note(&note_path).unwrap();
+
+    fs::write(root.join(&note_path), "Initial content").unwrap();
+    let content = fs::read_to_string(root.join(&note_path)).unwrap();
+    assert_eq!(content, "Initial content");
+
+    // Test Atomic Write
+    engine.write_note(&note_path, "Updated content", None).unwrap();
+    let updated_content = fs::read_to_string(root.join(&note_path)).unwrap();
+    assert_eq!(updated_content, "Updated content");
+
+    let new_note_path = "my_folder/renamed.md".to_string();
+    engine.move_or_rename(&note_path, &new_note_path).unwrap();
+    assert!(!root.join(&note_path).exists());
+    assert!(root.join(&new_note_path).exists());
+}
+
+#[test]
+fn test_sanitize_path_traversal() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let user_path = "../../etc/passwd";
+    let result = PathUtil::sanitize_path(root, user_path);
+    assert!(result.is_err());
+}
+
+// --- Optimistic Concurrency Tests ---
+
+#[test]
+fn test_write_note_no_conflict() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("concurrent.md").unwrap();
+    fs::write(root.join("concurrent.md"), "v1").unwrap();
+
+    let (_file, modified, _size) = engine.open_note("concurrent.md").unwrap();
+    assert_eq!(fs::read_to_string(root.join("concurrent.md")).unwrap(), "v1");
+
+    // Write with correct expected_modified — should succeed
+    let result = engine.write_note("concurrent.md", "v2", Some(modified));
+    assert!(result.is_ok());
+    assert_eq!(fs::read_to_string(root.join("concurrent.md")).unwrap(), "v2");
+}
+
+#[test]
+fn test_write_note_conflict_detected() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("conflict.md").unwrap();
+    fs::write(root.join("conflict.md"), "v1").unwrap();
+
+    let (_file, expected_modified, _size) = engine.open_note("conflict.md").unwrap();
+
+    // Simulate an external modification between read and write
+    fs::write(root.join("conflict.md"), "sneaky edit").unwrap();
+
+    // Use a deliberately stale timestamp (1 second before the actual mtime)
+    // to guarantee a conflict even with second-level OCC comparison.
+    let current_secs = fs::metadata(root.join("conflict.md"))
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let stale_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(current_secs.saturating_sub(1));
+
+    // Write with stale expected_modified — should fail with conflict
+    let result = engine.write_note("conflict.md", "v2", Some(stale_time));
+    assert!(result.is_err());
+    assert!(is_write_conflict(&result.unwrap_err()));
+
+    // Content should NOT have been overwritten
+    assert_eq!(fs::read_to_string(root.join("conflict.md")).unwrap(), "sneaky edit");
+}
+
+#[test]
+fn test_write_note_conflict_file_deleted() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("deleted.md").unwrap();
+    fs::write(root.join("deleted.md"), "v1").unwrap();
+
+    let (_file, modified, _size) = engine.open_note("deleted.md").unwrap();
+
+    // Delete the file externally
+    fs::remove_file(root.join("deleted.md")).unwrap();
+
+    // Write with expected_modified — should fail because file was deleted
+    let result = engine.write_note("deleted.md", "v2", Some(modified));
+    assert!(result.is_err());
+    assert!(is_write_conflict(&result.unwrap_err()));
+}
+
+#[test]
+fn test_write_note_occ_subsecond_tolerance() {
+    // OCC comparison uses second-level precision.
+    // Two writes within the same second should NOT conflict
+    // even though nanosecond timestamps differ.
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("subsec.md").unwrap();
+    fs::write(root.join("subsec.md"), "v1").unwrap();
+
+    let (_file, modified, _size) = engine.open_note("subsec.md").unwrap();
+
+    // Rapid write within the same second — should succeed
+    // because OCC compares at second granularity
+    let result = engine.write_note("subsec.md", "v2", Some(modified));
+    assert!(result.is_ok());
+    assert_eq!(fs::read_to_string(root.join("subsec.md")).unwrap(), "v2");
+}
+
+#[test]
+fn test_write_note_no_check_bypasses_conflict() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("bypass.md").unwrap();
+    fs::write(root.join("bypass.md"), "v1").unwrap();
+
+    // Simulate external modification
+    fs::write(root.join("bypass.md"), "sneaky edit").unwrap();
+
+    // Write with None — should succeed regardless
+    let result = engine.write_note("bypass.md", "v2", None);
+    assert!(result.is_ok());
+    assert_eq!(fs::read_to_string(root.join("bypass.md")).unwrap(), "v2");
+}
+
+// --- Trashcan Tests ---
+
+#[test]
+fn test_move_to_trash_single_note() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let note_path = "test_note.md";
+    engine.create_note(note_path).unwrap();
+    fs::write(root.join(note_path), "Some content").unwrap();
+    assert!(root.join(note_path).exists());
+
+    let entry = engine.move_to_trash(note_path).unwrap();
+
+    assert!(!root.join(note_path).exists());
+    let trash_dir = root.join(TRASH_DIR_NAME);
+    assert!(trash_dir.exists());
+    let trash_dest = trash_dir.join(&entry.id);
+    assert!(trash_dest.exists());
+    assert!(trash_dest.is_file());
+
+    let content = fs::read_to_string(&trash_dest).unwrap();
+    assert_eq!(content, "Some content");
+}
+
+#[test]
+fn test_move_to_trash_folder() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_folder("my_folder").unwrap();
+    engine.create_note("my_folder/note.md").unwrap();
+    fs::write(root.join("my_folder/note.md"), "Folder note content").unwrap();
+
+    let entry = engine.move_to_trash("my_folder").unwrap();
+    assert!(entry.is_dir);
+    assert!(!root.join("my_folder").exists());
+
+    let trash_dest = root.join(TRASH_DIR_NAME).join(&entry.id);
+    assert!(trash_dest.exists());
+    assert!(trash_dest.is_dir());
+    assert!(trash_dest.join("note.md").exists());
+}
+
+#[test]
+fn test_trash_metadata_records_original_path() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("subdir/deep_note.md").unwrap();
+    let entry = engine.move_to_trash("subdir/deep_note.md").unwrap();
+
+    assert_eq!(entry.original_path, "subdir/deep_note.md");
+    assert!(!entry.deleted_at.is_empty());
+
+    let trash_entries = engine.list_trash().unwrap();
+    assert_eq!(trash_entries.len(), 1);
+    assert_eq!(trash_entries[0].id, entry.id);
+    assert_eq!(trash_entries[0].original_path, "subdir/deep_note.md");
+}
+
+#[test]
+fn test_move_to_trash_nonexistent_returns_error() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let result = engine.move_to_trash("no_such_file.md");
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_trash_excluded_from_file_tree() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("to_trash.md").unwrap();
+    engine.move_to_trash("to_trash.md").unwrap();
+
+    let tree = engine.get_file_tree().unwrap();
+    fn contains_trash(nodes: &[FileNode]) -> bool {
+        nodes.iter().any(|n| n.name == TRASH_DIR_NAME || n.name.contains("trash"))
+            || nodes.iter().any(|n| n.children.as_ref().map_or(false, |c| contains_trash(c)))
+    }
+    assert!(!contains_trash(&tree));
+}
+
+#[test]
+fn test_multiple_deletes_same_name() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("repeat.md").unwrap();
+    fs::write(root.join("repeat.md"), "first").unwrap();
+    let entry1 = engine.move_to_trash("repeat.md").unwrap();
+
+    engine.create_note("repeat.md").unwrap();
+    fs::write(root.join("repeat.md"), "second").unwrap();
+    let entry2 = engine.move_to_trash("repeat.md").unwrap();
+
+    assert_ne!(entry1.id, entry2.id);
+    let trash_dir = root.join(TRASH_DIR_NAME);
+    assert!(trash_dir.join(&entry1.id).exists());
+    assert!(trash_dir.join(&entry2.id).exists());
+
+    let entries = engine.list_trash().unwrap();
+    assert_eq!(entries.len(), 2);
+}
+
+#[test]
+fn test_delete_inside_trash_returns_error() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("to_trash.md").unwrap();
+    let entry = engine.move_to_trash("to_trash.md").unwrap();
+
+    let trash_item_path = format!("{}/{}", TRASH_DIR_NAME, entry.id);
+    let result = engine.move_to_trash(&trash_item_path);
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_corrupted_metadata_returns_error() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    fs::create_dir_all(root.join(TRASH_DIR_NAME)).unwrap();
+    fs::write(root.join(TRASH_DIR_NAME).join(TRASH_METADATA_FILE), "{invalid json").unwrap();
+
+    let result = engine.load_trash_metadata();
+    assert!(result.is_err());
+}
+
+// --- Restore Tests ---
+
+#[test]
+fn test_restore_to_original_path() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("restorable.md").unwrap();
+    fs::write(root.join("restorable.md"), "Restore me").unwrap();
+
+    let entry = engine.move_to_trash("restorable.md").unwrap();
+    assert!(!root.join("restorable.md").exists());
+
+    // Restore to original path (target_path = None)
+    engine.restore_from_trash(&entry.id, None).unwrap();
+    assert!(root.join("restorable.md").exists());
+
+    // Content preserved
+    let content = fs::read_to_string(root.join("restorable.md")).unwrap();
+    assert_eq!(content, "Restore me");
+
+    // Entry removed from trash metadata
+    let trash_entries = engine.list_trash().unwrap();
+    assert_eq!(trash_entries.len(), 0);
+
+    // File removed from trash directory
+    assert!(!root.join(TRASH_DIR_NAME).join(&entry.id).exists());
+}
+
+#[test]
+fn test_restore_to_custom_path() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("original.md").unwrap();
+    fs::write(root.join("original.md"), "Moved content").unwrap();
+
+    let entry = engine.move_to_trash("original.md").unwrap();
+
+    // Restore to a different path
+    engine.restore_from_trash(&entry.id, Some("new_location.md")).unwrap();
+    assert!(root.join("new_location.md").exists());
+    assert!(!root.join("original.md").exists());
+
+    let content = fs::read_to_string(root.join("new_location.md")).unwrap();
+    assert_eq!(content, "Moved content");
+}
+
+#[test]
+fn test_restore_folder() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_folder("folder_to_restore").unwrap();
+    engine.create_note("folder_to_restore/note.md").unwrap();
+    fs::write(root.join("folder_to_restore/note.md"), "Folder restore").unwrap();
+
+    let entry = engine.move_to_trash("folder_to_restore").unwrap();
+    assert!(!root.join("folder_to_restore").exists());
+
+    engine.restore_from_trash(&entry.id, None).unwrap();
+    assert!(root.join("folder_to_restore").exists());
+    assert!(root.join("folder_to_restore/note.md").exists());
+    assert_eq!(fs::read_to_string(root.join("folder_to_restore/note.md")).unwrap(), "Folder restore");
+}
+
+#[test]
+fn test_restore_nonexistent_trash_id() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let result = engine.restore_from_trash("nonexistent-uuid", None);
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn test_restore_destination_conflict() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("conflict_src.md").unwrap();
+    fs::write(root.join("conflict_src.md"), "Original").unwrap();
+
+    let entry = engine.move_to_trash("conflict_src.md").unwrap();
+
+    // Create a new file at the original location
+    engine.create_note("conflict_src.md").unwrap();
+    fs::write(root.join("conflict_src.md"), "New occupant").unwrap();
+
+    // Restore to original path should fail because destination exists
+    let result = engine.restore_from_trash(&entry.id, None);
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+}
+
+// --- Empty Trash Tests ---
+
+#[test]
+fn test_empty_trash() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create and trash multiple items
+    engine.create_note("trash1.md").unwrap();
+    fs::write(root.join("trash1.md"), "Content 1").unwrap();
+    let entry1 = engine.move_to_trash("trash1.md").unwrap();
+
+    engine.create_note("trash2.md").unwrap();
+    fs::write(root.join("trash2.md"), "Content 2").unwrap();
+    let entry2 = engine.move_to_trash("trash2.md").unwrap();
+
+    assert_eq!(engine.list_trash().unwrap().len(), 2);
+
+    // Empty the trash
+    engine.empty_trash().unwrap();
+
+    // All trashed items should be gone
+    assert!(!root.join(TRASH_DIR_NAME).join(&entry1.id).exists());
+    assert!(!root.join(TRASH_DIR_NAME).join(&entry2.id).exists());
+
+    // Metadata should be empty
+    assert_eq!(engine.list_trash().unwrap().len(), 0);
+
+    // .trash directory itself should still exist (with just the metadata file)
+    assert!(root.join(TRASH_DIR_NAME).exists());
+}
+
+#[test]
+fn test_empty_trash_when_empty() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Emptying a non-existent trash should succeed silently
+    let result = engine.empty_trash();
+    assert!(result.is_ok());
+}
+
+// --- Empty Parent Directory Tests ---
+
+#[test]
+fn test_empty_parents_preserved_after_delete() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create a deep hierarchy with only one note
+    engine.create_note("level1/level2/level3/deep.md").unwrap();
+    fs::write(root.join("level1/level2/level3/deep.md"), "Deep content").unwrap();
+
+    // Delete the note
+    engine.move_to_trash("level1/level2/level3/deep.md").unwrap();
+
+    // Empty parent directories should be preserved (not auto-cleaned)
+    assert!(root.join("level1").exists());
+    assert!(root.join("level1/level2").exists());
+    assert!(root.join("level1/level2/level3").exists());
+}
+
+#[test]
+fn test_non_empty_parents_preserved_after_delete() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create two notes in different levels
+    engine.create_note("keep_dir/note1.md").unwrap();
+    engine.create_note("keep_dir/sub/note2.md").unwrap();
+    fs::write(root.join("keep_dir/note1.md"), "Keep this").unwrap();
+    fs::write(root.join("keep_dir/sub/note2.md"), "Delete this").unwrap();
+
+    // Delete the deeper note only
+    engine.move_to_trash("keep_dir/sub/note2.md").unwrap();
+
+    // Parent 'keep_dir' should still exist because note1.md is there
+    assert!(root.join("keep_dir").exists());
+    assert!(root.join("keep_dir/note1.md").exists());
+    // Empty 'sub' directory should also be preserved
+    assert!(root.join("keep_dir/sub").exists());
+}
+
+// --- Helper Function Tests ---
+
+#[test]
+fn test_is_write_conflict() {
+    let conflict_err = io::Error::new(io::ErrorKind::Other, "Write conflict: file modified since last read: test.md");
+    assert!(is_write_conflict(&conflict_err));
+
+    let other_err = io::Error::new(io::ErrorKind::Other, "Some other error");
+    assert!(!is_write_conflict(&other_err));
+
+    let io_err = io::Error::new(io::ErrorKind::NotFound, "Not found");
+    assert!(!is_write_conflict(&io_err));
+}
+
+// --- Reconcile Trash Tests ---
+
+#[test]
+fn test_reconcile_trash_removes_stale_entries() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create and trash a note normally
+    engine.create_note("to_trash.md").unwrap();
+    fs::write(root.join("to_trash.md"), "Content").unwrap();
+    let entry = engine.move_to_trash("to_trash.md").unwrap();
+
+    // Manually delete the trashed file from disk (simulating crash during empty_trash)
+    let trash_item = root.join(TRASH_DIR_NAME).join(&entry.id);
+    fs::remove_file(&trash_item).unwrap();
+
+    // The metadata still has the entry, but the file is gone
+    let raw_metadata = engine.load_trash_metadata().unwrap();
+    assert_eq!(raw_metadata.len(), 1);
+
+    // Reconcile should remove the stale entry
+    engine.reconcile_trash().unwrap();
+
+    // Now metadata should be empty
+    let reconciled = engine.load_trash_metadata().unwrap();
+    assert_eq!(reconciled.len(), 0);
+}
+
+#[test]
+fn test_reconcile_trash_removes_orphaned_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create the trash directory with an orphaned file
+    engine.create_note("legit.md").unwrap();
+    fs::write(root.join("legit.md"), "Legit").unwrap();
+    let entry = engine.move_to_trash("legit.md").unwrap();
+
+    // Add an orphaned file to the trash directory (simulating crash during move_to_trash)
+    let orphan_id = uuid::Uuid::new_v4().to_string();
+    let orphan_path = root.join(TRASH_DIR_NAME).join(&orphan_id);
+    fs::write(&orphan_path, "Orphaned content").unwrap();
+
+    assert!(orphan_path.exists());
+
+    // Reconcile should remove the orphaned file
+    engine.reconcile_trash().unwrap();
+
+    // Orphaned file should be gone
+    assert!(!orphan_path.exists());
+
+    // Legitimate entry should still be there
+    let reconciled = engine.load_trash_metadata().unwrap();
+    assert_eq!(reconciled.len(), 1);
+    assert_eq!(reconciled[0].id, entry.id);
+    assert!(root.join(TRASH_DIR_NAME).join(&entry.id).exists());
+}
+
+#[test]
+fn test_reconcile_trash_no_changes_when_consistent() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create and trash a note normally
+    engine.create_note("normal.md").unwrap();
+    fs::write(root.join("normal.md"), "Normal").unwrap();
+    let entry = engine.move_to_trash("normal.md").unwrap();
+
+    // Reconcile on a consistent state should not change anything
+    engine.reconcile_trash().unwrap();
+
+    let reconciled = engine.load_trash_metadata().unwrap();
+    assert_eq!(reconciled.len(), 1);
+    assert_eq!(reconciled[0].id, entry.id);
+    assert!(root.join(TRASH_DIR_NAME).join(&entry.id).exists());
+}
+
+// --- Open Note (Streaming) Tests ---
+
+#[test]
+fn test_open_note_returns_file_modified_and_size() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("stream-test.md").unwrap();
+    fs::write(root.join("stream-test.md"), "Streaming content").unwrap();
+
+    let (file, modified, size) = engine.open_note("stream-test.md").unwrap();
+    // Verify we got a valid file handle
+    assert!(file.metadata().is_ok());
+    assert!(modified > std::time::UNIX_EPOCH);
+    // Verify file size matches content length (M16: size from same metadata call)
+    assert_eq!(size, "Streaming content".len() as u64);
+}
+
+#[test]
+fn test_open_note_nonexistent_returns_error() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let result = engine.open_note("nonexistent.md");
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+
+// --- Path Canonicalization Tests ---
+
+#[test]
+fn test_file_tree_returns_clean_relative_paths() {
+    // Regression test for Bug 1/2/3: build_tree must return paths relative to
+    // root_dir without any "./data/" prefix. When root_dir is a relative path
+    // like "./data", entry.path() returns relative paths that don't match
+    // canonical_root, causing strip_prefix to fail.
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    // Create a nested structure
+    fs::create_dir_all(root.join("subdir")).unwrap();
+    fs::write(root.join("top_note.md"), "Top level note").unwrap();
+    fs::write(root.join("subdir/nested.md"), "Nested note").unwrap();
+
+    // Use a relative path as root_dir, simulating the real app config ("./data")
+    let rel_root = std::path::PathBuf::from(root.to_string_lossy().as_ref());
+    let engine = StorageEngine::new(rel_root);
+
+    let tree = engine.get_file_tree().unwrap();
+
+    // Collect all paths from the tree
+    fn collect_paths(nodes: &[FileNode], paths: &mut Vec<String>) {
+        for node in nodes {
+            paths.push(node.path.clone());
+            if let Some(ref children) = node.children {
+                collect_paths(children, paths);
+            }
+        }
+    }
+    let mut all_paths = Vec::new();
+    collect_paths(&tree, &mut all_paths);
+
+    // No path should start with "./" or contain the root directory prefix
+    for path in &all_paths {
+        assert!(!path.starts_with("./"),
+            "Path '{}' should not start with './'", path);
+        assert!(!path.contains(&root.to_string_lossy().as_ref()[..]),
+            "Path '{}' should not contain the root directory path", path);
+    }
+
+    // Specifically, paths should be clean like "top_note.md" or "subdir/nested.md"
+    assert!(all_paths.iter().any(|p| p == "top_note.md"),
+        "Expected 'top_note.md' in paths, got: {:?}", all_paths);
+    assert!(all_paths.iter().any(|p| p == "subdir/nested.md"),
+        "Expected 'subdir/nested.md' in paths, got: {:?}", all_paths);
+}
+
+#[test]
+fn test_file_tree_directory_paths_are_clean() {
+    // Verify directory paths in the tree are also clean relative paths
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    fs::create_dir_all(root.join("my_folder")).unwrap();
+    fs::write(root.join("my_folder/note.md"), "Content").unwrap();
+
+    let engine = StorageEngine::new(root.to_path_buf());
+    let tree = engine.get_file_tree().unwrap();
+
+    let folder = tree.iter().find(|n| n.is_dir).expect("Expected a folder node");
+    assert_eq!(folder.path, "my_folder",
+        "Folder path should be 'my_folder', got '{}'", folder.path);
+    assert!(!folder.path.starts_with("./"),
+        "Folder path '{}' should not start with './'", folder.path);
+}
+
+#[test]
+fn test_relative_path_with_absolute_input() {
+    // Regression test for relative_path() method: when root_dir is relative
+    // but the input path is absolute (or vice versa), the method should
+    // still produce correct relative paths.
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    // Create a file so canonicalize can resolve it
+    fs::create_dir_all(root.join("subdir")).unwrap();
+    let note_path = root.join("subdir/note.md");
+    fs::write(&note_path, "test").unwrap();
+
+    // Use relative root_dir path
+    let rel_root = std::path::PathBuf::from(root.to_string_lossy().as_ref());
+    let engine = StorageEngine::new(rel_root);
+
+    // Pass absolute path to relative_path
+    let abs_note = note_path.canonicalize().unwrap();
+    let result = engine.relative_path(&abs_note);
+
+    assert_eq!(result, "subdir/note.md",
+        "relative_path should return 'subdir/note.md', got '{}'", result);
+    assert!(!result.starts_with("./"),
+        "Result '{}' should not start with './'", result);
+}
+
+#[test]
+fn test_relative_path_with_relative_input() {
+    // When both root_dir and input path are relative, relative_path should work
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Pass a relative-style path
+    let rel_path = root.join("test.md");
+    let result = engine.relative_path(&rel_path);
+
+    assert_eq!(result, "test.md",
+        "relative_path should return 'test.md', got '{}'", result);
+}
+#[test]
+fn test_open_note_traversal_returns_error() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let result = engine.open_note("../../etc/passwd");
+    assert!(result.is_err());
+}

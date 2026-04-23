@@ -1,0 +1,847 @@
+use axum::body::Body;
+use axum::http::{Request, StatusCode, Method};
+use tower::util::ServiceExt;
+use http_body_util::BodyExt;
+use std::sync::Arc;
+use std::fs;
+use crate::storage::StorageEngine;
+use crate::tags::TagIndex;
+use crate::themes::ThemeManager;
+use tokio::sync::RwLock;
+
+/// Builds a test app with a temporary data directory and empty tag index.
+fn test_app() -> (axum::Router, tempfile::TempDir) {
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let state: crate::api::state::AppState = crate::api::state::AppState::new(storage, tag_index, theme_manager);
+    let app = crate::api::router(state);
+    (app, tmp)
+}
+
+/// Builds a test app with a pre-populated storage, returning (router, tempdir, storage, tag_index, theme_manager).
+/// Use this when you need to set up state via the storage layer before making API calls.
+fn test_app_with_state() -> (axum::Router, tempfile::TempDir, Arc<StorageEngine>, Arc<RwLock<TagIndex>>, ThemeManager) {
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let state = crate::api::state::AppState::new(storage.clone(), tag_index.clone(), theme_manager.clone());
+    let app = crate::api::router(state);
+    (app, tmp, storage, tag_index, theme_manager)
+}
+
+/// Helper to create a fresh app router from existing storage, tag_index, and theme_manager.
+/// Use this after direct storage operations to get a new router with the same state.
+fn fresh_router(storage: Arc<StorageEngine>, tag_index: Arc<RwLock<TagIndex>>, theme_manager: ThemeManager) -> axum::Router {
+    let state = crate::api::state::AppState::new(storage, tag_index, theme_manager);
+    crate::api::router(state)
+}
+
+/// Helper to collect the response body as a String.
+async fn body_string(body: Body) -> String {
+    let bytes = body.collect().await.unwrap().to_bytes();
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+/// Helper to parse a JSON response body.
+async fn body_json<T: serde::de::DeserializeOwned>(body: Body) -> T {
+    let text = body_string(body).await;
+    serde_json::from_str(&text).unwrap()
+}
+
+// ─── Health Check ────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_health() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp.into_body()).await;
+    assert_eq!(body, "OK");
+}
+
+// ─── File Tree ──────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_get_files_empty() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(tree.is_empty());
+}
+
+#[tokio::test]
+async fn test_get_files_with_notes() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("test.md").unwrap();
+    storage.write_note("test.md", "# Hello", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(!tree.is_empty());
+    let _ = tmp;
+}
+
+// ─── Create Note ────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_create_note() {
+    let (app, _tmp) = test_app();
+    let create_body = serde_json::json!({
+        "path": "my-note.md",
+        "content": "# Hello World"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&create_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["path"], "my-note.md");
+}
+
+#[tokio::test]
+async fn test_create_note_with_content() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    let app = fresh_router(storage.clone(), tag_index, theme_manager);
+    let create_body = serde_json::json!({
+        "path": "content-note.md",
+        "content": "Some initial content"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&create_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let content = fs::read_to_string(tmp.path().join("content-note.md")).unwrap();
+    assert_eq!(content, "Some initial content");
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_create_folder() {
+    let (app, _tmp) = test_app();
+    let create_body = serde_json::json!({
+        "path": "my-folder",
+        "is_folder": true
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&create_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn test_create_duplicate_note() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("dup.md").unwrap();
+    storage.write_note("dup.md", "First", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let create_body = serde_json::json!({
+        "path": "dup.md",
+        "content": "Second"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&create_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let _ = tmp;
+}
+
+// ─── Read Note (Streaming) ─────────────────────────────────────────
+
+#[tokio::test]
+async fn test_read_note_streaming() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("read-test.md").unwrap();
+    storage.write_note("read-test.md", "# Test Content", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let req = Request::builder()
+        .uri("/api/v1/notes/read-test.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let content_type = resp.headers().get("content-type").unwrap();
+    assert_eq!(content_type, "text/markdown; charset=utf-8");
+
+    let modified_header = resp.headers().get("x-modified-time").unwrap();
+    let modified_secs: u64 = modified_header.to_str().unwrap().parse().unwrap();
+    assert!(modified_secs > 0);
+
+    let last_modified = resp.headers().get("last-modified").unwrap();
+    let lm_str = last_modified.to_str().unwrap();
+    assert!(lm_str.ends_with("GMT"));
+
+    let content_length = resp.headers().get("content-length").unwrap();
+    let cl: u64 = content_length.to_str().unwrap().parse().unwrap();
+    assert_eq!(cl, 14);
+
+    let body = body_string(resp.into_body()).await;
+    assert_eq!(body, "# Test Content");
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_read_note_not_found() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/notes/nonexistent.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_path_traversal_blocked_get_streaming() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/notes/..%2F..%2F..%2Fetc%2Fpasswd")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(
+        resp.status() == StatusCode::NOT_FOUND
+            || resp.status() == StatusCode::BAD_REQUEST
+            || resp.status() == StatusCode::FORBIDDEN,
+        "Expected 404/400/403 for path traversal on GET, got {}",
+        resp.status()
+    );
+}
+
+// ─── Update Note ────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_update_note() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("update-test.md").unwrap();
+    storage.write_note("update-test.md", "Original", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let update_body = serde_json::json!({
+        "content": "Updated content"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/notes/update-test.md")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["path"], "update-test.md");
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_update_note_conflict() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("conflict.md").unwrap();
+    storage.write_note("conflict.md", "v1", None).unwrap();
+
+    let app = fresh_router(storage.clone(), tag_index.clone(), theme_manager.clone());
+    let req = Request::builder()
+        .uri("/api/v1/notes/conflict.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    let modified = resp.headers().get("x-modified-time").unwrap().to_str().unwrap().parse::<u64>().unwrap();
+
+    // Simulate external modification
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    storage.write_note("conflict.md", "v2", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let update_body = serde_json::json!({
+        "content": "v3",
+        "expected_modified": modified
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/notes/conflict.md")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let _ = tmp;
+}
+
+// ─── Delete Note ────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_delete_note() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("delete-me.md").unwrap();
+    storage.write_note("delete-me.md", "bye", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/notes/delete-me.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Verify file moved to trash
+    let trash_path = tmp.path().join(".trash");
+    assert!(trash_path.exists());
+    let _ = tmp;
+}
+
+// ─── Move Note ──────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_move_note() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("move-src.md").unwrap();
+    storage.write_note("move-src.md", "moved", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let body = serde_json::json!({
+        "old_path": "move-src.md",
+        "new_path": "move-dst.md"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/notes/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["path"], "move-dst.md");
+    let _ = tmp;
+}
+
+// ─── Trash ──────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_list_trash_empty() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/trash")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(list.is_empty());
+}
+
+#[tokio::test]
+async fn test_restore_trash() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("restore-me.md").unwrap();
+    storage.write_note("restore-me.md", "restore", None).unwrap();
+
+    // Move to trash via storage
+    let entry = storage.move_to_trash("restore-me.md").unwrap();
+    let trash_id = entry.id.clone();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let body = serde_json::json!({"trash_id": trash_id});
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/trash/restore")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["path"], "restore-me.md");
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_empty_trash() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("trash-item.md").unwrap();
+    storage.write_note("trash-item.md", "trash", None).unwrap();
+    storage.move_to_trash("trash-item.md").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/trash/empty")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    let _ = tmp;
+}
+
+// ─── Tags ───────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_list_tags_empty() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/tags")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tags: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(tags.is_empty());
+}
+
+#[tokio::test]
+async fn test_get_notes_for_tag() {
+    let (_app, tmp, storage, tag_index, theme_manager) = test_app_with_state();
+    storage.create_note("tagged.md").unwrap();
+    storage.write_note("tagged.md", "# Hello\n\nThis has a #rust tag.", None).unwrap();
+
+    // Build tag index
+    let mut index = TagIndex::new();
+    index.build_from_dir(tmp.path()).unwrap();
+    let tag_index = Arc::new(RwLock::new(index));
+
+    let app = fresh_router(storage, tag_index, theme_manager);
+    let req = Request::builder()
+        .uri("/api/v1/tags/rust")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let notes: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["path"], "tagged.md");
+    let _ = tmp;
+}
+
+// ─── Theme API Tests ──────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_list_themes_empty() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/themes")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let themes: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(themes.is_empty());
+}
+
+#[tokio::test]
+async fn test_create_theme_and_get() {
+    let (app, _tmp) = test_app();
+
+    let body = serde_json::json!({
+        "name": "My Theme",
+        "light": {"--color-bg": "#ffffff", "--color-fg": "#000000"},
+        "dark": {"--color-bg": "#000000", "--color-fg": "#ffffff"}
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(created["name"], "My Theme");
+    assert!(created["id"].as_str().unwrap().len() > 0);
+    let id = created["id"].as_str().unwrap().to_string();
+
+    let req = Request::builder()
+        .uri("/api/v1/themes")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["name"], "My Theme");
+    assert_eq!(list[0]["light_count"], 2);
+    assert_eq!(list[0]["dark_count"], 2);
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/themes/{}", id))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let theme: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(theme["name"], "My Theme");
+    assert_eq!(theme["light"]["--color-bg"], "#ffffff");
+    assert_eq!(theme["dark"]["--color-fg"], "#ffffff");
+}
+
+#[tokio::test]
+async fn test_create_theme_empty_name() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "name": "  ",
+        "light": {},
+        "dark": {}
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_create_theme_duplicate_name() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "name": "Duplicate",
+        "light": {},
+        "dark": {}
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn test_create_theme_invalid_css_key() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "name": "Bad",
+        "light": {"color-bg": "#fff"},
+        "dark": {}
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_update_theme_partial() {
+    let (app, _tmp) = test_app();
+
+    let body = serde_json::json!({
+        "name": "Original",
+        "light": {"--a": "1"},
+        "dark": {"--b": "2"}
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap();
+
+    let update = serde_json::json!({"name": "Updated"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/themes/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let updated: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(updated["name"], "Updated");
+    assert_eq!(updated["light"]["--a"], "1");
+    assert_eq!(updated["dark"]["--b"], "2");
+}
+
+#[tokio::test]
+async fn test_update_theme_not_found() {
+    let (app, _tmp) = test_app();
+    let update = serde_json::json!({"name": "Nope"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/non-existent-id")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_delete_theme() {
+    let (app, _tmp) = test_app();
+
+    let body = serde_json::json!({
+        "name": "ToDelete",
+        "light": {},
+        "dark": {}
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap();
+
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri(format!("/api/v1/themes/{}", id))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/themes/{}", id))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_delete_theme_not_found() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/themes/non-existent-id")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_active_theme_default() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/themes/active")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let active: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(active["theme_id"], serde_json::Value::Null);
+    assert_eq!(active["mode"], "light");
+}
+
+#[tokio::test]
+async fn test_set_and_get_active_theme() {
+    let (app, _tmp) = test_app();
+
+    let body = serde_json::json!({"theme_id": null, "mode": "dark"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/active")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let active: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(active["theme_id"], serde_json::Value::Null);
+    assert_eq!(active["mode"], "dark");
+
+    let req = Request::builder()
+        .uri("/api/v1/themes/active")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let active: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(active["theme_id"], serde_json::Value::Null);
+    assert_eq!(active["mode"], "dark");
+}
+
+#[tokio::test]
+async fn test_set_active_theme_invalid_mode() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({"theme_id": null, "mode": "blue"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/active")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+
+#[tokio::test]
+async fn test_update_theme_duplicate_name() {
+    let (app, _tmp) = test_app();
+
+    let body = serde_json::json!({"name": "A", "light": {}, "dark": {}});
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created_a: serde_json::Value = body_json(resp.into_body()).await;
+
+    let body = serde_json::json!({"name": "B", "light": {}, "dark": {}});
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created_b: serde_json::Value = body_json(resp.into_body()).await;
+
+    let update = serde_json::json!({"name": "A"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/themes/{}", created_b["id"].as_str().unwrap()))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn test_update_theme_invalid_css_key() {
+    let (app, _tmp) = test_app();
+
+    let body = serde_json::json!({"name": "Test", "light": {"--a": "1"}, "dark": {}});
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+
+    let update = serde_json::json!({"light": {"bad": "val"}});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/themes/{}", created["id"].as_str().unwrap()))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_set_active_theme_nonexistent_id() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({"theme_id": "non-existent-uuid", "mode": "dark"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/active")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_theme_persistence_across_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let state = crate::api::state::AppState::new(storage.clone(), tag_index.clone(), theme_manager.clone());
+    let app = crate::api::router(state);
+
+    let body = serde_json::json!({
+        "name": "Persisted",
+        "light": {"--x": "1"},
+        "dark": {"--y": "2"}
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/themes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap().to_string();
+
+    let body = serde_json::json!({"theme_id": &id, "mode": "light"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/active")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let _resp = app.oneshot(req).await.unwrap();
+
+    // Simulate restart: create new ThemeManager from same directory
+    let restarted = ThemeManager::new(tmp.path().to_path_buf()).await;
+    let config = restarted.config().await;
+    assert_eq!(config.themes.len(), 1);
+    assert_eq!(config.themes[0].name, "Persisted");
+    assert_eq!(config.themes[0].id, id);
+
+    let active = restarted.active().await;
+    assert_eq!(active.theme_id, Some(id));
+    assert_eq!(active.mode, "light");
+}

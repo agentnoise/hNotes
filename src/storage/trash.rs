@@ -1,0 +1,357 @@
+use std::io::{self, Write};
+use std::fs;
+use std::path::PathBuf;
+
+use chrono::Utc;
+
+use super::helpers::rename_with_fallback;
+use super::path_util::PathUtil;
+use super::types::{TrashEntry, TRASH_DIR_NAME, TRASH_METADATA_FILE};
+use super::StorageEngine;
+
+impl StorageEngine {
+    /// Returns the path to the .trash directory.
+    fn trash_dir(&self) -> PathBuf {
+        self.root_dir.join(TRASH_DIR_NAME)
+    }
+
+    /// Returns the canonical path to the .trash directory.
+    /// If .trash doesn't exist yet, canonicalizes root_dir and appends .trash.
+    fn canonical_trash_dir(&self) -> io::Result<PathBuf> {
+        let trash = self.trash_dir();
+        if trash.exists() {
+            trash.canonicalize()
+        } else {
+            Ok(self.root_dir.canonicalize()?.join(TRASH_DIR_NAME))
+        }
+    }
+
+    /// Returns the path to the trash metadata file.
+    fn trash_metadata_path(&self) -> PathBuf {
+        self.trash_dir().join(TRASH_METADATA_FILE)
+    }
+
+    /// Ensures the .trash directory exists, creating it if necessary.
+    fn ensure_trash_dir(&self) -> io::Result<()> {
+        let trash = self.trash_dir();
+        if !trash.exists() {
+            fs::create_dir_all(&trash)?;
+        }
+        Ok(())
+    }
+
+    /// Loads the trash metadata from disk. Returns an empty vector if the file doesn't exist.
+    /// Returns an error if the metadata file exists but contains invalid JSON.
+    pub(crate) fn load_trash_metadata(&self) -> io::Result<Vec<TrashEntry>> {
+        let metadata_path = self.trash_metadata_path();
+        if !metadata_path.exists() {
+            return Ok(Vec::new());
+        }
+        let content = fs::read_to_string(&metadata_path)?;
+        let entries: Vec<TrashEntry> = serde_json::from_str(&content)
+            .map_err(|e| io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Failed to parse trash metadata at {}: {}", metadata_path.display(), e)
+            ))?;
+        Ok(entries)
+    }
+
+    /// Persists the trash metadata to disk atomically.
+    fn save_trash_metadata(&self, entries: &[TrashEntry]) -> io::Result<()> {
+        self.ensure_trash_dir()?;
+        let metadata_path = self.trash_metadata_path();
+        let content = serde_json::to_string_pretty(entries)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("Failed to serialize trash metadata: {}", e)))?;
+
+        // Atomic write: temp file then rename
+        let temp_path = metadata_path.with_extension("json.tmp");
+        {
+            let mut file = fs::File::create(&temp_path)?;
+            file.write_all(content.as_bytes())?;
+            file.sync_all()?;
+        }
+        fs::rename(&temp_path, &metadata_path)?;
+        Ok(())
+    }
+
+    /// Moves a file or folder to the .trash directory and records its original path.
+    /// Returns the TrashEntry with the deletion metadata.
+    ///
+    /// Uses metadata_lock to serialize load-modify-save sequences and
+    /// TOCTOU hardening to verify the path still exists immediately before rename.
+    pub fn move_to_trash(&self, user_path: &str) -> io::Result<TrashEntry> {
+        let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
+        if !safe_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Path not found: {}", user_path)
+            ));
+        }
+
+        // Prevent deleting the .trash directory or items inside it
+        let canonical_trash = self.canonical_trash_dir()?;
+        if safe_path == canonical_trash || safe_path.starts_with(&canonical_trash) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("Cannot delete items inside the trash directory: {}", user_path)
+            ));
+        }
+
+        // TOCTOU hardening: verify the path identity via symlink_metadata
+        // to detect race conditions (e.g., symlink replacement)
+        let symlink_meta = fs::symlink_metadata(&safe_path)?;
+        let is_dir = symlink_meta.is_dir();
+
+        // Re-verify: canonical path must still resolve and match the expected type
+        let re_verified = safe_path.canonicalize();
+        if let Ok(re_verified_path) = re_verified {
+            let re_meta = fs::symlink_metadata(&re_verified_path)?;
+            if re_meta.is_dir() != is_dir {
+                return Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    "Path changed during operation: file type mismatch"
+                ));
+            }
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "Path changed during operation: path no longer resolves"
+            ));
+        }
+
+        // Acquire metadata lock for the entire load-modify-save sequence
+        let _lock = self.metadata_lock.lock().unwrap_or_else(|e| e.into_inner());
+
+        // Generate a unique trash ID so files with the same name don't collide
+        let trash_id = uuid::Uuid::new_v4().to_string();
+        let trash_dest = self.trash_dir().join(&trash_id);
+
+        // Compute the relative path from root for metadata
+        let relative_path = safe_path
+            .strip_prefix(&self.root_dir.canonicalize()?)
+            .map_err(|_| io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Failed to compute relative path from root directory"
+            ))?
+            .to_string_lossy()
+            .into_owned();
+
+        self.ensure_trash_dir()?;
+
+        // Move the file/folder into .trash/<uuid> (with EXDEV fallback)
+        rename_with_fallback(&safe_path, &trash_dest)?;
+
+
+        // Record metadata
+        let entry = TrashEntry {
+            id: trash_id,
+            original_path: relative_path,
+            is_dir,
+            deleted_at: Utc::now().to_rfc3339(),
+        };
+
+        let mut metadata = self.load_trash_metadata()?;
+        metadata.push(entry.clone());
+        self.save_trash_metadata(&metadata)?;
+
+        tracing::info!(path = %user_path, trash_id = %entry.id, "Moved to trash");
+
+        Ok(entry)
+    }
+
+    /// Lists all items currently in the trash.
+    /// Automatically calls reconcile_trash() first (best-effort) to clean up
+    /// any stale entries from crash recovery.
+    pub fn list_trash(&self) -> io::Result<Vec<TrashEntry>> {
+        // Best-effort reconciliation before listing
+        if let Err(e) = self.reconcile_trash() {
+            tracing::warn!(error = %e, "Failed to reconcile trash during list_trash");
+        }
+        self.load_trash_metadata()
+    }
+
+    /// Restores a trashed item back to the data directory.
+    ///
+    /// If `target_path` is `Some`, the item is restored to that path.
+    /// If `target_path` is `None`, the item is restored to its original path
+    /// (recorded in the trash metadata).
+    ///
+    /// Returns the path where the item was restored.
+    pub fn restore_from_trash(&self, trash_id: &str, target_path: Option<&str>) -> io::Result<PathBuf> {
+        // Acquire metadata lock for the load-modify-save sequence
+        let _lock = self.metadata_lock.lock().unwrap_or_else(|e| e.into_inner());
+
+        let mut metadata = self.load_trash_metadata()?;
+        
+        // Find the entry by ID
+        let entry_index = metadata.iter().position(|e| e.id == trash_id)
+            .ok_or_else(|| io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Trash entry not found: {}", trash_id)
+            ))?;
+        
+        let entry = metadata[entry_index].clone();
+        let trash_item_path = self.trash_dir().join(&entry.id);
+        
+        if !trash_item_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Trashed item not found on disk: {}", trash_id)
+            ));
+        }
+
+        // Determine restore target: user-specified or original path
+        let restore_rel_path = target_path
+            .map(|p| p.to_owned())
+            .unwrap_or(entry.original_path.clone());
+
+        // Sanitize the restore target
+        let restore_path = PathUtil::sanitize_path(&self.root_dir, &restore_rel_path)?;
+
+        // Prevent restoring items inside the .trash directory
+        let canonical_trash = self.canonical_trash_dir()?;
+        if restore_path == canonical_trash || restore_path.starts_with(&canonical_trash) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("Cannot restore items inside the trash directory: {}", restore_rel_path)
+            ));
+        }
+
+        if restore_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("Cannot restore: destination already exists: {}", restore_rel_path)
+            ));
+        }
+
+        // Ensure parent directory exists
+        if let Some(parent) = restore_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        // Move the item back from trash (with EXDEV fallback)
+        rename_with_fallback(&trash_item_path, &restore_path)?;
+
+        // Remove the entry from metadata and save
+        metadata.remove(entry_index);
+        self.save_trash_metadata(&metadata)?;
+
+        tracing::info!(trash_id = %trash_id, restore_path = %restore_rel_path, "Restored from trash");
+
+        Ok(restore_path)
+    }
+
+    /// Permanently deletes all items in the trash directory and clears the metadata.
+    /// Uses metadata lock to prevent concurrent modification.
+    pub fn empty_trash(&self) -> io::Result<()> {
+        // Acquire metadata lock
+        let _lock = self.metadata_lock.lock().unwrap_or_else(|e| e.into_inner());
+
+        let trash_dir = self.trash_dir();
+        
+        if !trash_dir.exists() {
+            return Ok(()); // Nothing to empty
+        }
+
+        // Remove all contents inside .trash (but not .trash itself)
+        for entry in fs::read_dir(&trash_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_dir() {
+                fs::remove_dir_all(&path)?;
+            } else {
+                // Skip the metadata file — we'll overwrite it with empty array
+                if path.file_name().and_then(|n| n.to_str()) == Some(TRASH_METADATA_FILE) {
+                    continue;
+                }
+                fs::remove_file(&path)?;
+            }
+        }
+
+        // Save empty metadata
+        self.save_trash_metadata(&[])?;
+
+        tracing::info!("Trash emptied");
+
+        Ok(())
+    }
+
+    /// Reconciles the trash by removing stale metadata entries whose files
+    /// no longer exist on disk and removing orphaned files on disk that are
+    /// not referenced in the metadata.
+    ///
+    /// This method is called automatically at the start of `list_trash()`
+    /// for crash recovery purposes.
+    pub fn reconcile_trash(&self) -> io::Result<()> {
+        // Acquire metadata lock for the load-modify-save sequence
+        let _lock = self.metadata_lock.lock().unwrap_or_else(|e| e.into_inner());
+
+        let trash_dir = self.trash_dir();
+        if !trash_dir.exists() {
+            return Ok(());
+        }
+
+        let mut metadata = self.load_trash_metadata()?;
+        let mut changed = false;
+
+        // Step 1: Remove metadata entries whose disk files no longer exist
+        let original_len = metadata.len();
+        metadata.retain(|entry| {
+            let entry_path = trash_dir.join(&entry.id);
+            if entry_path.exists() {
+                true
+            } else {
+                tracing::warn!(
+                    trash_id = %entry.id,
+                    original_path = %entry.original_path,
+                    "Removing stale trash metadata entry: file missing on disk"
+                );
+                false
+            }
+        });
+        if metadata.len() != original_len {
+            changed = true;
+        }
+
+        // Step 2: Scan .trash directory for orphaned items not in metadata
+        let known_ids: std::collections::HashSet<String> = metadata.iter().map(|e| e.id.clone()).collect();
+        for entry in fs::read_dir(&trash_dir)? {
+            let entry = entry?;
+            let file_name = entry.file_name().into_string().unwrap_or_default();
+
+            // Skip the metadata file itself
+            if file_name == TRASH_METADATA_FILE {
+                continue;
+            }
+            // Skip temp metadata files from atomic writes
+            if file_name.ends_with(".json.tmp") {
+                continue;
+            }
+
+            // If the file/directory name is not a known trash ID, it's orphaned
+            if !known_ids.contains(&file_name) {
+                let orphan_path = entry.path();
+                tracing::warn!(
+                    path = %orphan_path.display(),
+                    "Removing orphaned trash item: not referenced in metadata"
+                );
+                if orphan_path.is_dir() {
+                    if let Err(e) = fs::remove_dir_all(&orphan_path) {
+                        tracing::warn!(path = %orphan_path.display(), error = %e, "Failed to remove orphaned directory");
+                    }
+                } else {
+                    if let Err(e) = fs::remove_file(&orphan_path) {
+                        tracing::warn!(path = %orphan_path.display(), error = %e, "Failed to remove orphaned file");
+                    }
+                }
+            }
+        }
+
+        // Step 3: Save cleaned metadata if changed
+        if changed {
+            self.save_trash_metadata(&metadata)?;
+        }
+
+        Ok(())
+    }
+}

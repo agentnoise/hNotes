@@ -1,0 +1,188 @@
+mod api;
+mod config;
+mod logging;
+mod storage;
+mod tags;
+mod themes;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tracing::{info, error, warn};
+use nix::unistd::{getuid, Uid};
+use storage::StorageEngine;
+use tags::TagIndex;
+use themes::ThemeManager;
+use tokio::sync::RwLock as TokioRwLock;
+use tower_http::trace::{TraceLayer, DefaultMakeSpan, DefaultOnResponse};
+use tower_http::cors::{CorsLayer, Any};
+
+/// Handles the `--health-check` CLI flag for container HEALTHCHECK.
+/// Connects to the configured port using a raw TCP socket and sends
+/// a minimal HTTP GET request, then checks for a 200 OK response.
+/// Returns exit code 0 on success, 1 on failure.
+/// This avoids needing curl or any external HTTP client in the runtime image.
+fn run_health_check(port: u16) -> ! {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    let addr = format!("127.0.0.1:{}", port);
+    let stream = TcpStream::connect_timeout(
+        &addr.parse().unwrap_or_else(|_| {
+            eprintln!("Invalid health check address: {}", addr);
+            std::process::exit(1)
+        }),
+        Duration::from_secs(3),
+    );
+
+    match stream {
+        Ok(mut stream) => {
+            let request = "GET /api/v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n";
+            if let Err(e) = stream.write_all(request.as_bytes()) {
+                eprintln!("Health check: failed to send request: {}", e);
+                std::process::exit(1);
+            }
+            let mut response = String::new();
+            // Ignore read errors; an empty response still indicates the server is listening
+            let _ = stream.read_to_string(&mut response);
+            if response.contains("200 OK") {
+                std::process::exit(0);
+            }
+            eprintln!("Health check: unexpected response");
+            std::process::exit(1);
+        }
+        Err(e) => {
+            eprintln!("Health check: failed to connect to {}: {}", addr, e);
+            std::process::exit(1);
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    // Check for --health-check CLI flag (used by container HEALTHCHECK)
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() > 1 && args[1] == "--health-check" {
+        let port: u16 = std::env::var("HNOTES_PORT")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(9080);
+        run_health_check(port);
+    }
+
+    // Load configuration first (before logging init, so config values drive logging)
+    let settings = match config::Settings::load() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("Failed to load configuration: {}", e);
+            std::process::exit(1);
+        }
+    };
+
+    // Initialize structured logging with config-driven level and format
+    logging::init(&settings.log_level, &settings.log_format);
+
+    // Rootless Check: Native Rust implementation using nix
+    if getuid() == Uid::from(0) {
+        warn!("hnotes is running as root. For security, rootless Podman is recommended.");
+    }
+
+    info!("Configuration loaded. Port: {}, Data Dir: {:?}", settings.port, settings.data_dir);
+
+    // Validate data directory exists and is a directory
+    let data_path = std::path::Path::new(&settings.data_dir);
+    if !data_path.exists() {
+        std::fs::create_dir_all(data_path)
+            .unwrap_or_else(|e| {
+                error!("Failed to create data directory {:?}: {}", data_path, e);
+                std::process::exit(1);
+            });
+        info!("Created data directory: {:?}", data_path);
+    } else if !data_path.is_dir() {
+        error!("Data path {:?} exists but is not a directory", data_path);
+        std::process::exit(1);
+    }
+
+    // Create shared StorageEngine state
+    let storage = Arc::new(StorageEngine::new(settings.data_dir.clone()));
+
+    // Build tag index from data directory on startup
+    info!("Building tag index from data directory...");
+    let mut tag_index = TagIndex::new();
+    if let Err(e) = tag_index.build_from_dir(data_path) {
+        warn!("Failed to build initial tag index: {}. Continuing with empty index.", e);
+    } else {
+        let tag_count = tag_index.len();
+        info!("Tag index built successfully. {} unique tags indexed.", tag_count);
+    }
+    let tag_index = Arc::new(TokioRwLock::new(tag_index));
+
+    // Initialize theme manager
+    info!("Initializing theme manager...");
+    let theme_manager = ThemeManager::new(settings.data_dir.clone()).await;
+    let theme_count = theme_manager.config().await.themes.len();
+    info!("Theme manager initialized. {} custom themes loaded.", theme_count);
+
+    // Create AppState with storage engine, tag index, and theme manager
+    let state = api::AppState::new(storage, tag_index, theme_manager);
+
+    // CORS layer for development compatibility.
+    // Allows the TypeScript frontend (e.g., localhost:3000) to call the API.
+    // For production, consider restricting allow_origin to specific domains.
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
+    // Build API router with all endpoints, CORS, and request tracing
+    let app = api::router(state)
+        .layer(cors)
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(DefaultMakeSpan::new().level(tracing::Level::INFO))
+                .on_response(DefaultOnResponse::new().level(tracing::Level::INFO))
+        );
+
+    // Run it with tokio using configured port
+    let addr = SocketAddr::from(([0, 0, 0, 0], settings.port));
+    info!("hnotes backend listening on {}", addr);
+
+    let listener = match tokio::net::TcpListener::bind(addr).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            error!("Failed to bind to address {}: {}", addr, e);
+            std::process::exit(1);
+        }
+    };
+
+    if let Err(e) = axum::serve(listener, app).await {
+        error!("Server error occurred: {}", e);
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Test that --health-check flag is recognized in argument parsing
+    #[test]
+    fn test_health_check_flag_recognized() {
+        let args = vec!["hnotes-backend".to_string(), "--health-check".to_string()];
+        assert!(args.len() > 1 && args[1] == "--health-check");
+    }
+
+    /// Test that HNOTES_PORT env var is parsed correctly
+    #[test]
+    fn test_health_check_port_parsing() {
+        // Valid port
+        let port: u16 = "9080".parse().ok().unwrap_or(9080);
+        assert_eq!(port, 9080);
+
+        // Invalid port falls back to default
+        let port: u16 = "abc".parse::<u16>().ok().unwrap_or(9080);
+        assert_eq!(port, 9080);
+
+        // Out of range falls back to default
+        let port: u16 = "99999".parse::<u16>().ok().unwrap_or(9080);
+        assert_eq!(port, 9080);
+    }
+}

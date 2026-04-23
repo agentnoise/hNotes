@@ -1,0 +1,5 @@
+port: 9080
+data_dir: "./data"
+security_level: "standard"
+log_level: "info"
+log_format: "pretty"

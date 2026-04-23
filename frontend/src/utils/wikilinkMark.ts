@@ -1,0 +1,197 @@
+/**
+ * WikilinkMark — Custom TipTap Mark for [[wikilink]] syntax.
+ *
+ * Provides proper round-trip serialization between the editor's document
+ * model and markdown, fixing P1-002 where tiptap-markdown would
+ * escape `[[` as `\[\[` on save.
+ *
+ * The mark:
+ * - Parses <a class="wikilink" data-wikilink="..."> from HTML (markdown-it output)
+ * - Renders as <a class="wikilink" data-wikilink="..."> in the editor
+ * - Serializes to [[target]] in markdown (NOT \[\[target]])
+ * - Uses a markdown-it inline rule for parsing [[target]] syntax on load
+ * - Is not inclusive: typing after a wikilink does not continue the mark
+ * - Excludes the Link mark to prevent autolink conflicts
+ *
+ * Pure TypeScript — no Svelte dependencies.
+ */
+
+import { Mark } from '@tiptap/core';
+
+/**
+ * Encode a wikilink target for use in a URL path.
+ * Encodes each path segment separately, preserving '/' separators.
+ * This ensures path-based wikilinks like [[folder/note]] produce
+ * /notes/folder/note instead of /notes/folder%2Fnote.
+ */
+export function encodeWikilinkPath(target: string): string {
+  return target.split('/').map(encodeURIComponent).join('/');
+}
+
+
+/**
+ * Markdown-it inline rule for parsing [[wikilink]] syntax.
+ * Converts [[target]] into <a> elements with data-wikilink attribute
+ * for TipTap's HTML parsing pipeline.
+ *
+ * This rule must be registered before the 'link' rule so that
+ * [[...]] is matched before standard markdown link syntax.
+ */
+function wikilinkInlineRule(state: any, silent: boolean): boolean {
+  const start = state.pos;
+  const max = state.posMax;
+
+  // Need at least 4 characters: [[X]]
+  if (start + 4 > max) return false;
+
+  // Check for [[
+  if (
+    state.src.charCodeAt(start) !== 0x5b /* [ */ ||
+    state.src.charCodeAt(start + 1) !== 0x5b /* [ */
+  ) {
+    return false;
+  }
+
+  // Find closing ]]
+  let pos = start + 2;
+  let closeIndex = -1;
+  while (pos < max - 1) {
+    if (
+      state.src.charCodeAt(pos) === 0x5d /* ] */ &&
+      state.src.charCodeAt(pos + 1) === 0x5d /* ] */
+    ) {
+      closeIndex = pos;
+      break;
+    }
+    pos++;
+  }
+
+  // No closing ]] found
+  if (closeIndex === -1) return false;
+
+  const content = state.src.slice(start + 2, closeIndex);
+
+  // Don't allow empty wikilinks
+  if (!content) return false;
+
+  if (!silent) {
+    const tokenOpen = state.push('wikilink_open', 'a', 1);
+    tokenOpen.attrSet('class', 'wikilink');
+    tokenOpen.attrSet('data-wikilink', content);
+
+    const tokenText = state.push('text', '', 0);
+    tokenText.content = content;
+
+    state.push('wikilink_close', 'a', -1);
+  }
+
+  state.pos = closeIndex + 2;
+  return true;
+}
+
+/**
+ * WikilinkMark — TipTap Mark for [[wikilink]] syntax.
+ *
+ * Provides:
+ * - parseHTML: matches <a data-wikilink="..."> elements from HTML
+ * - renderHTML: outputs <a class="wikilink" data-wikilink="..."> in the editor
+ * - markdown serialization: outputs [[target]] (not \[\[target]])
+ * - markdown parsing: via markdown-it inline rule for [[target]] → HTML
+ * - inclusive: false so typing after a wikilink does not continue the mark
+ * - excludes: 'link' to prevent autolink conflicts inside wikilinks
+ */
+export const WikilinkMark = Mark.create({
+  name: 'wikilink',
+
+  /**
+   * Not inclusive — typing after a wikilink should produce plain text,
+   * not continue the wikilink mark.
+   */
+  inclusive: false,
+
+  /**
+   * The wikilink mark excludes the Link mark.
+   * This prevents autolink from creating links inside wikilinks.
+   */
+  excludes: 'link',
+
+  addAttributes() {
+    return {
+      target: {
+        default: null,
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-wikilink'),
+        renderHTML: (attributes: Record<string, string>) => {
+          if (!attributes.target) return {};
+          return { 'data-wikilink': attributes.target };
+        },
+      },
+    };
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: 'a[data-wikilink]',
+      },
+    ];
+  },
+
+  renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, string> }) {
+    return [
+      'a',
+      {
+        ...HTMLAttributes,
+        class: 'wikilink',
+        'data-wikilink': HTMLAttributes['data-wikilink'] || '',
+        href: `/notes/${encodeWikilinkPath(HTMLAttributes['data-wikilink'] || '')}`,
+      },
+      0,
+    ];
+  },
+
+  /**
+   * Register markdown serialization and parsing rules for tiptap-markdown.
+   *
+   * Serialization: outputs [[target]] without escaping brackets.
+   * Parsing: uses markdown-it inline rule to convert [[target]] → HTML
+   * before TipTap's HTML parser processes it.
+   */
+  addStorage() {
+    return {
+      markdown: {
+        serialize: {
+          /**
+           * Open marker for wikilink serialization.
+           * When serializing a wikilink mark to markdown,
+           * this is prepended before the marked text.
+           */
+          open: '[[',
+          /**
+           * Close marker for wikilink serialization.
+           * When serializing a wikilink mark to markdown,
+           * this is appended after the marked text.
+           */
+          close: ']]',
+          /**
+           * Don't mix wikilink text with surrounding whitespace.
+           * This ensures the [[...]] brackets stay tight around the text.
+           */
+          expelEnclosingWhitespace: true,
+        },
+        parse: {
+          /**
+           * Setup: register the wikilink inline rule with markdown-it
+           * before the 'link' rule so [[...]] is matched first.
+           *
+           * tiptap-markdown calls setup.call({ editor, options }, mdInstance)
+           * so the first parameter IS the markdown-it instance directly.
+           */
+          setup(md: any) {
+            // Insert before 'link' rule so wikilinks are matched first
+            md.inline.ruler.before('link', 'wikilink', wikilinkInlineRule);
+          },
+        },
+      },
+    };
+  },
+});

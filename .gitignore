@@ -1,0 +1,9 @@
+/target
+.a0proj/
+goals/
+data/
+critique/
+context/
+
+.dockerignore
+Cargo.lock

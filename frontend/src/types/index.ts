@@ -1,0 +1,85 @@
+// hnotes-frontend TypeScript interfaces
+// Matches backend API v0.6.0 response/request schemas
+// See documentation/api.md for full endpoint details
+
+/** File/directory node in the hierarchical file tree */
+export interface FileNode {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  children: FileNode[] | null;
+  modified?: number | null;
+  created?: number | null;
+  size?: number | null;
+}
+
+/** Trash entry returned when deleting a note/folder or listing trash */
+export interface TrashEntry {
+  id: string;
+  original_path: string;
+  is_dir: boolean;
+  deleted_at: string;
+}
+
+/** Response from creating a new note or folder */
+export interface CreateNoteResponse {
+  path: string;
+}
+
+/** Response from updating a note's content */
+export interface UpdateNoteResponse {
+  path: string;
+  modified: number;
+}
+
+/** Request body for moving/renaming a note or folder */
+export interface MoveRequest {
+  old_path: string;
+  new_path: string;
+}
+
+/** Response from moving/renaming a note or folder */
+export interface MoveResponse {
+  path: string;
+}
+
+/** Request body for restoring a trash item */
+export interface RestoreRequest {
+  trash_id: string;
+  target_path?: string;
+}
+
+/** Response from restoring a trash item */
+export interface RestoreResponse {
+  path: string;
+}
+
+/** Error response from the API */
+export interface ApiError {
+  error: string;
+}
+
+/** Tag with note count from the tag index */
+export interface TagCount {
+  tag: string;
+  count: number;
+}
+
+/** Note info for a specific tag */
+export interface TagNote {
+  path: string;
+  title: string;
+}
+
+/** Request body for creating a note or folder */
+export interface CreateNoteRequest {
+  path: string;
+  content?: string;
+  is_folder?: boolean;
+}
+
+/** Request body for updating a note */
+export interface UpdateNoteRequest {
+  content: string;
+  expected_modified?: number;
+}

@@ -1,0 +1,658 @@
+<script lang="ts">
+  import type { FileNode } from '@app-types/index';
+  import {
+    isExpanded,
+    toggleExpanded,
+    deleteNode,
+    moveNode,
+    createNewNote,
+    createNewFolder,
+    pathExists,
+    getLastErrorStatus,
+  } from '@stores/fileTree.svelte';
+  import { isSelected, setSelectedPath } from '@stores/selectedNote.svelte';
+  import { showToast } from '@stores/toast.svelte';
+  import { restoreItem } from '@stores/trash.svelte';
+  import { formatFileSize, formatRelativeTime } from '@utils/format';
+  import FileTreeNode from './FileTreeNode.svelte';
+  import ConfirmModal from '@components/ConfirmModal.svelte';
+  import CreateItemModal from '@components/CreateItemModal.svelte';
+
+  interface Props {
+    node: FileNode;
+    depth?: number;
+  }
+
+  let { node, depth = 0 }: Props = $props();
+
+  let renaming = $state(false);
+  let renameValue = $state('');
+  let showActions = $state(false);
+  let contextMenu = $state<{ x: number; y: number } | null>(null);
+  let dropTargetPath = $state<string | null>(null);
+  let showAddMenu = $state(false);
+
+  // Modal state
+  let confirmDeleteOpen = $state(false);
+  let createModalOpen = $state(false);
+  let createModalType = $state<'note' | 'folder'>('note');
+  let createModalParent = $state<string | null>(null);
+
+  let isFolder = $derived(node.is_dir);
+  let expanded = $derived(isExpanded(node.path));
+  let selected = $derived(!node.is_dir && isSelected(node.path));
+  let displayName = $derived(
+    node.is_dir ? node.name : node.name.replace(/\.md$/, ''),
+  );
+
+  function handleClick(): void {
+    if (isFolder) {
+      toggleExpanded(node.path);
+    } else {
+      setSelectedPath(node.path);
+    }
+  }
+
+  function handleArrowClick(e: MouseEvent): void {
+    e.stopPropagation();
+    toggleExpanded(node.path);
+  }
+
+  function handleDoubleClick(): void {
+    if (!isFolder) {
+      startRename();
+    }
+  }
+
+  function startRename(): void {
+    renameValue = displayName;
+    renaming = true;
+  }
+
+  async function finishRename(): Promise<void> {
+    if (!renaming) return;
+    renaming = false;
+
+    const trimmed = renameValue.trim();
+    if (!trimmed || trimmed === displayName) return;
+
+    // Build base new path from the trimmed rename value
+    const parentPath = node.path.includes('/')
+      ? node.path.substring(0, node.path.lastIndexOf('/'))
+      : '';
+    const baseName = isFolder
+      ? trimmed
+      : trimmed.endsWith('.md') ? trimmed.substring(0, trimmed.length - 3) : trimmed;
+
+    // Helper to build a full path from a name
+    function buildPath(name: string): string {
+      if (isFolder) {
+        return parentPath ? `${parentPath}/${name}` : name;
+      }
+      return parentPath ? `${parentPath}/${name}.md` : `${name}.md`;
+    }
+
+    // Resolve duplicate names by checking the tree first (same pattern as createNewNote/createNewFolder).
+    // Use continue to skip the current node's own path instead of exiting the loop.
+    let counter = 1;
+    let newName = baseName;
+    let newPath = buildPath(newName);
+
+    while (pathExists(newPath) && counter < 100) {
+      if (newPath === node.path) {
+        // Current node's own path — skip it, keep searching
+        counter++;
+        newName = `${baseName} - ${counter}`;
+        newPath = buildPath(newName);
+        continue;
+      }
+      counter++;
+      newName = `${baseName} - ${counter}`;
+      newPath = buildPath(newName);
+    }
+
+    // If after auto-numbering the path is the same as current, nothing to do
+    if (newPath === node.path) return;
+
+    // Update selection AFTER the async move completes to avoid loading
+    // the note at its new path before the backend has moved it (404).
+    // Only update if the move succeeded. On 409 (race condition), retry
+    // with incremented name (same pattern as createNewNote/createNewFolder).
+    if (!isFolder) {
+      let success = await moveNode(node.path, newPath);
+      if (!success && getLastErrorStatus() === 409 && counter < 100) {
+        counter++;
+        newName = `${baseName} - ${counter}`;
+        newPath = buildPath(newName);
+        success = await moveNode(node.path, newPath);
+      }
+      if (success) {
+        setSelectedPath(newPath);
+      }
+    } else {
+      let success = await moveNode(node.path, newPath);
+      if (!success && getLastErrorStatus() === 409 && counter < 100) {
+        counter++;
+        newName = `${baseName} - ${counter}`;
+        newPath = buildPath(newName);
+        success = await moveNode(node.path, newPath);
+      }
+      // Folder rename doesn't need selection update, but we still capture
+      // the result for potential error feedback
+      if (!success) {
+        console.warn('Rename failed after retry:', newPath);
+      }
+    }
+  }
+
+  function handleRenameKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Enter') {
+      finishRename();
+    } else if (e.key === 'Escape') {
+      renaming = false;
+    }
+  }
+
+  function handleDelete(): void {
+    confirmDeleteOpen = true;
+    contextMenu = null;
+    showAddMenu = false;
+  }
+
+  /** Handle confirm delete from modal */
+  function handleConfirmDelete(): void {
+    confirmDeleteOpen = false;
+    const itemName = node.is_dir ? node.name : displayName;
+    deleteNode(node.path).then((trashId) => {
+      if (trashId) {
+        showToast(`${itemName} deleted.`, async () => {
+          await restoreItem(trashId);
+        });
+      }
+    }).catch((err: unknown) => {
+      console.error('Delete operation failed:', err);
+    });
+  }
+
+  /** Handle cancel delete from modal */
+  function handleCancelDelete(): void {
+    confirmDeleteOpen = false;
+  }
+
+  function handleContextMenu(e: MouseEvent): void {
+    e.preventDefault();
+    e.stopPropagation(); // Prevent parent folders from also showing context menu
+    contextMenu = { x: e.clientX, y: e.clientY };
+    showAddMenu = false;
+  }
+
+  function closeContextMenu(): void {
+    contextMenu = null;
+  }
+
+  function handleDragStart(e: DragEvent): void {
+    e.stopPropagation(); // Prevent parent folders from overwriting drag data
+    if (!e.dataTransfer) return;
+    e.dataTransfer.setData('text/plain', node.path);
+    e.dataTransfer.effectAllowed = 'move';
+  }
+
+  function handleDragOver(e: DragEvent): void {
+    if (!isFolder) return;
+    e.stopPropagation(); // Prevent parent folders from stealing drop target
+    e.preventDefault();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'move';
+    }
+    dropTargetPath = node.path;
+  }
+
+  function handleDragLeave(e: DragEvent): void {
+    e.stopPropagation(); // Consistent with other drag handlers
+    dropTargetPath = null;
+  }
+
+  async function handleDrop(e: DragEvent): Promise<void> {
+    e.stopPropagation(); // Prevent parent folders from intercepting the drop
+    e.preventDefault();
+    dropTargetPath = null;
+    if (!isFolder || !e.dataTransfer) return;
+
+    const sourcePath = e.dataTransfer.getData('text/plain');
+    if (!sourcePath || sourcePath === node.path) return;
+
+    // Prevent dropping a folder into itself or its descendants
+    if (node.path.startsWith(sourcePath + '/')) return;
+
+    const name = sourcePath.includes('/')
+      ? sourcePath.substring(sourcePath.lastIndexOf('/') + 1)
+      : sourcePath;
+    const newPath = `${node.path}/${name}`;
+
+    // Skip if the item is already in this folder (no-op move)
+    const currentParent = sourcePath.includes('/')
+      ? sourcePath.substring(0, sourcePath.lastIndexOf('/'))
+      : '';
+    if (node.path === currentParent) return;
+
+    // Update selection AFTER the async move completes to avoid loading
+    // the note at its new path before the backend has moved it (404).
+    const wasSelected = isSelected(sourcePath);
+    const success = await moveNode(sourcePath, newPath);
+    if (success && wasSelected) {
+      setSelectedPath(newPath);
+    }
+  }
+
+  function handleDragEnd(): void {
+    dropTargetPath = null;
+  }
+
+  function handleRenameClick(e: MouseEvent): void {
+    e.stopPropagation();
+    startRename();
+    showAddMenu = false;
+  }
+
+  function handleDeleteClick(e: MouseEvent): void {
+    e.stopPropagation();
+    handleDelete();
+  }
+
+  function toggleAddMenu(e: MouseEvent): void {
+    e.stopPropagation();
+    showAddMenu = !showAddMenu;
+  }
+
+  function closeAddMenu(): void {
+    showAddMenu = false;
+  }
+
+  function handleAddMenuKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      showAddMenu = false;
+    }
+  }
+
+  function handleAddNote(): void {
+    createModalType = 'note';
+    createModalParent = node.path;
+    createModalOpen = true;
+    showAddMenu = false;
+  }
+
+  function handleAddFolder(): void {
+    createModalType = 'folder';
+    createModalParent = node.path;
+    createModalOpen = true;
+    showAddMenu = false;
+  }
+
+  /** Handle create item from modal */
+  function handleCreateItem(name: string): void {
+    createModalOpen = false;
+    if (createModalType === 'note') {
+      createNewNote(createModalParent, name);
+    } else {
+      createNewFolder(createModalParent, name);
+    }
+  }
+
+  /** Handle cancel create item modal */
+  function handleCancelCreateItem(): void {
+    createModalOpen = false;
+  }
+</script>
+
+{#if contextMenu}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="context-menu-overlay" onclick={closeContextMenu} oncontextmenu={closeContextMenu}>
+    <div
+      class="context-menu"
+      style="left: {contextMenu.x}px; top: {contextMenu.y}px"
+    >
+      <button class="context-menu-item" onclick={startRename}>✏️ Rename</button>
+      <button class="context-menu-item delete" onclick={handleDelete}>🗑️ Delete</button>
+    </div>
+  </div>
+{/if}
+
+<div
+  class="tree-node"
+  class:selected
+  class:drag-over={dropTargetPath === node.path}
+  draggable="true"
+  role="treeitem"
+  aria-expanded={isFolder ? expanded : undefined}
+  aria-selected={selected}
+  ondragstart={handleDragStart}
+  ondragover={handleDragOver}
+  ondragleave={handleDragLeave}
+  ondrop={handleDrop}
+  ondragend={handleDragEnd}
+  oncontextmenu={handleContextMenu}
+>
+  <div
+    class="node-row"
+    style="padding-left: {depth * 20 + 8}px"
+    onmouseenter={() => (showActions = true)}
+    onmouseleave={() => (showActions = false)}
+  >
+    <!-- Expand/collapse arrow for folders -->
+    {#if isFolder}
+      <button
+        class="arrow-btn"
+        aria-label={expanded ? 'Collapse' : 'Expand'}
+        onclick={handleArrowClick}
+      >
+        <span class="arrow" class:expanded>{expanded ? '▼' : '▶'}</span>
+      </button>
+    {:else}
+      <span class="arrow-spacer"></span>
+    {/if}
+
+    <!-- Icon -->
+    <span class="icon">{isFolder ? '📁' : '📄'}</span>
+
+    <!-- Name or rename input -->
+    {#if renaming}
+      <input
+        class="rename-input"
+        type="text"
+        bind:value={renameValue}
+        onkeydown={handleRenameKeydown}
+        onblur={finishRename}
+      />
+    {:else}
+      <button
+        class="name-btn"
+        onclick={handleClick}
+        ondblclick={handleDoubleClick}
+      >
+        {displayName}
+      </button>
+    {/if}
+
+    <!-- Metadata for files -->
+    {#if !isFolder && (node.size != null || node.modified != null)}
+      <span class="metadata">
+        {#if node.size != null}
+          <span class="meta-size">{formatFileSize(node.size)}</span>
+        {/if}
+        {#if node.modified != null}
+          <span class="meta-time">{formatRelativeTime(node.modified)}</span>
+        {/if}
+      </span>
+    {/if}
+
+    <!-- Hover actions -->
+    {#if showActions && !renaming}
+      <span class="actions">
+        {#if isFolder}
+          <span class="add-menu-wrapper">
+            <button class="action-btn" onclick={toggleAddMenu} title="Add sub-item">➕</button>
+            {#if showAddMenu}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div class="add-menu-overlay" onclick={closeAddMenu} onkeydown={handleAddMenuKeydown}></div>
+              <div class="add-menu">
+                <button class="add-menu-item" onclick={handleAddNote}>📄 New Note</button>
+                <button class="add-menu-item" onclick={handleAddFolder}>📁 New Folder</button>
+              </div>
+            {/if}
+          </span>
+        {/if}
+        <button class="action-btn" onclick={handleRenameClick} title="Rename">✏️</button>
+        <button class="action-btn delete-btn" onclick={handleDeleteClick} title="Delete">🗑️</button>
+      </span>
+    {/if}
+  </div>
+
+  <!-- Children (recursive) -->
+  {#if isFolder && expanded && node.children}
+    <div class="children" role="group">
+      {#each node.children as child (child.path)}
+        <FileTreeNode node={child} depth={depth + 1} />
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<ConfirmModal
+  isOpen={confirmDeleteOpen}
+  title="Delete Item?"
+  message='"{node.is_dir ? node.name : displayName}" will be moved to trash.'
+  onConfirm={handleConfirmDelete}
+  onCancel={handleCancelDelete}
+  confirmLabel="Delete"
+  destructive={true}
+/>
+
+<CreateItemModal
+  isOpen={createModalOpen}
+  type={createModalType}
+  parentPath={createModalParent}
+  onCreate={handleCreateItem}
+  onCancel={handleCancelCreateItem}
+/>
+
+<style>
+  .tree-node {
+    user-select: none;
+  }
+
+  .node-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    padding-right: 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    min-height: 28px;
+  }
+
+  .node-row:hover {
+    background-color: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .selected .node-row {
+    background-color: var(--color-drag-over, rgba(59, 130, 246, 0.15));
+    font-weight: 500;
+  }
+
+  .drag-over .node-row {
+    background-color: var(--color-drag-active, rgba(59, 130, 246, 0.25));
+    outline: 2px dashed var(--color-border-focus, #3b82f6);
+    outline-offset: -2px;
+  }
+
+  .arrow-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    font-size: 10px;
+    line-height: 1;
+    width: 16px;
+    text-align: center;
+    flex-shrink: 0;
+    color: var(--color-text-primary, #374151);
+  }
+
+  .arrow {
+    display: inline-block;
+    transition: transform 0.15s ease;
+  }
+
+  .arrow.expanded {
+    transform: none;
+  }
+
+  .arrow-spacer {
+    width: 16px;
+    flex-shrink: 0;
+  }
+
+  .icon {
+    font-size: 14px;
+    flex-shrink: 0;
+    line-height: 1;
+  }
+
+  .name-btn {
+    flex: 1;
+    background: none;
+    border: none;
+    cursor: pointer;
+    text-align: left;
+    padding: 0;
+    font-size: 13px;
+    color: var(--color-text-primary, #374151);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .selected .name-btn {
+    color: var(--color-interactive-active, #1d4ed8);
+  }
+
+  .rename-input {
+    flex: 1;
+    border: 1px solid var(--color-border-focus, #3b82f6);
+    border-radius: 3px;
+    padding: 1px 4px;
+    font-size: 13px;
+    outline: none;
+    min-width: 0;
+  }
+
+  .metadata {
+    display: flex;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--color-text-tertiary, #9ca3af);
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  .actions {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .add-menu-wrapper {
+    position: relative;
+    display: flex;
+  }
+
+  .action-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 2px 4px;
+    font-size: 12px;
+    border-radius: 3px;
+    line-height: 1;
+  }
+
+  .action-btn:hover {
+    background-color: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
+  }
+
+  .delete-btn:hover {
+    background-color: var(--color-danger-ghost, rgba(239, 68, 68, 0.15));
+  }
+
+  .children {
+    /* Children are indented via padding-left on each node-row */
+  }
+
+  /* Context menu */
+  .context-menu-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 999;
+  }
+
+  .context-menu {
+    position: fixed;
+    background: var(--color-surface-primary, #ffffff);
+    border: 1px solid var(--color-border-menu, #ddd);
+    border-radius: 6px;
+    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    padding: 4px 0;
+    min-width: 150px;
+    z-index: 1000;
+  }
+
+  .context-menu-item {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    text-align: left;
+    font-size: 13px;
+    color: var(--color-text-primary, #374151);
+  }
+
+  .context-menu-item:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .context-menu-item.delete {
+    color: var(--color-danger, #dc2626);
+  }
+
+  .context-menu-item.delete:hover {
+    background: var(--color-danger-ghost-subtle, rgba(239, 68, 68, 0.1));
+  }
+
+  /* Add menu (dropdown from + button on folders) */
+  .add-menu-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 999;
+  }
+
+  .add-menu {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    background: var(--color-surface-primary, #ffffff);
+    border: 1px solid var(--color-border-menu, #ddd);
+    border-radius: 6px;
+    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    padding: 4px 0;
+    min-width: 150px;
+    z-index: 1000;
+  }
+
+  .add-menu-item {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    text-align: left;
+    font-size: 13px;
+    color: var(--color-text-primary, #374151);
+  }
+
+  .add-menu-item:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+</style>

@@ -1,0 +1,534 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { FileNode } from '@app-types/index';
+
+// Mock the API client module before importing the store
+vi.mock('@api/client', () => ({
+  getFileTree: vi.fn(),
+  createNote: vi.fn(),
+  deleteNote: vi.fn(),
+  moveNote: vi.fn(),
+}));
+
+// Mock the selectedNote store
+vi.mock('@stores/selectedNote.svelte', () => ({
+  setSelectedPath: vi.fn(),
+  getSelectedPath: vi.fn(() => null),
+  isSelected: vi.fn(() => false),
+  clearSelection: vi.fn(),
+  resetStore: vi.fn(),
+}));
+
+import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
+import {
+  getTree,
+  isLoading,
+  getError,
+  getLastErrorStatus,
+  isExpanded,
+  toggleExpanded,
+  expandPath,
+  collapsePath,
+  refreshTree,
+  createNewNote,
+  createNewFolder,
+  deleteNode,
+  moveNode,
+  findNodeByPath,
+  pathExists,
+  resetStore,
+} from './fileTree.svelte';
+import { setSelectedPath, isSelected, clearSelection } from '@stores/selectedNote.svelte';
+
+const mockFileTree: FileNode[] = [
+  {
+    name: 'notes',
+    path: 'notes',
+    is_dir: true,
+    children: [
+      {
+        name: 'hello.md',
+        path: 'notes/hello.md',
+        is_dir: false,
+        children: null,
+        modified: 1712851200,
+        size: 42,
+      },
+    ],
+    modified: 1712851000,
+    size: null,
+  },
+  {
+    name: 'readme.md',
+    path: 'readme.md',
+    is_dir: false,
+    children: null,
+    modified: 1712851200,
+    size: 15,
+  },
+  {
+    name: 'Untitled.md',
+    path: 'Untitled.md',
+    is_dir: false,
+    children: null,
+    modified: 1712851200,
+    size: 0,
+  },
+  {
+    name: 'New Folder',
+    path: 'New Folder',
+    is_dir: true,
+    children: [],
+    modified: 1712851000,
+    size: null,
+  },
+];
+
+beforeEach(() => {
+  resetStore();
+  vi.clearAllMocks();
+  vi.mocked(getFileTree).mockResolvedValue([...mockFileTree]);
+  vi.mocked(createNote).mockResolvedValue({ path: 'new-note.md' });
+  vi.mocked(deleteNote).mockResolvedValue({
+    id: 'trash-id-1',
+    original_path: 'note.md',
+    is_dir: false,
+    deleted_at: '2026-04-13T22:00:00+00:00',
+  });
+  vi.mocked(moveNote).mockResolvedValue({ path: 'renamed.md' });
+});
+
+// ============================================================
+// Tree state and loading
+// ============================================================
+
+describe('fileTree store', () => {
+  describe('initial state', () => {
+    it('starts with empty tree', () => {
+      expect(getTree()).toEqual([]);
+    });
+
+    it('starts not loading', () => {
+      expect(isLoading()).toBe(false);
+    });
+
+    it('starts with no error', () => {
+      expect(getError()).toBeNull();
+    });
+  });
+
+  describe('refreshTree', () => {
+    it('loads the file tree from the API', async () => {
+      await refreshTree();
+      expect(getFileTree).toHaveBeenCalled();
+      expect(getTree()).toEqual(mockFileTree);
+    });
+
+    it('sets loading state during refresh', async () => {
+      let loadingDuringRefresh = false;
+      vi.mocked(getFileTree).mockImplementation(async () => {
+        loadingDuringRefresh = isLoading();
+        return [...mockFileTree];
+      });
+
+      await refreshTree();
+      expect(loadingDuringRefresh).toBe(true);
+      expect(isLoading()).toBe(false);
+    });
+
+    it('handles API errors', async () => {
+      vi.mocked(getFileTree).mockRejectedValue(new Error('Network error'));
+
+      await refreshTree();
+      expect(getError()).toBe('Network error');
+    });
+
+    it('clears error on successful refresh', async () => {
+      vi.mocked(getFileTree).mockRejectedValueOnce(new Error('Network error'));
+      await refreshTree();
+
+      vi.mocked(getFileTree).mockResolvedValue([...mockFileTree]);
+      await refreshTree();
+
+      expect(getError()).toBeNull();
+      expect(getTree()).toEqual(mockFileTree);
+    });
+  });
+
+  // ============================================================
+  // Expand/collapse
+  // ============================================================
+
+  describe('expand/collapse', () => {
+    it('folders start collapsed', () => {
+      expect(isExpanded('notes')).toBe(false);
+    });
+
+    it('toggleExpanded expands a collapsed folder', () => {
+      toggleExpanded('notes');
+      expect(isExpanded('notes')).toBe(true);
+    });
+
+    it('toggleExpanded collapses an expanded folder', () => {
+      expandPath('notes');
+      toggleExpanded('notes');
+      expect(isExpanded('notes')).toBe(false);
+    });
+
+    it('expandPath expands a folder', () => {
+      expandPath('notes');
+      expect(isExpanded('notes')).toBe(true);
+    });
+
+    it('collapsePath collapses a folder', () => {
+      expandPath('notes');
+      collapsePath('notes');
+      expect(isExpanded('notes')).toBe(false);
+    });
+
+    it('different folders have independent expand state', () => {
+      expandPath('notes');
+      expect(isExpanded('notes')).toBe(true);
+      expect(isExpanded('other')).toBe(false);
+    });
+  });
+
+  // ============================================================
+  // Create operations
+  // ============================================================
+
+  describe('createNewNote', () => {
+    it('creates a note at root level', async () => {
+      const result = await createNewNote(null, 'my-note');
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'my-note.md',
+        content: '',
+      });
+      expect(result).toBe('my-note.md');
+    });
+
+    it('creates a note inside a folder', async () => {
+      await createNewNote('notes', 'new-note');
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'notes/new-note.md',
+        content: '',
+      });
+    });
+
+    it('uses Untitled as default name, appending number if exists', async () => {
+      // 'Untitled.md' exists in mock data, so default name becomes 'Untitled - 2'
+      await refreshTree();
+      vi.mocked(createNote).mockResolvedValue({
+        path: 'Untitled - 2.md',
+      });
+      await createNewNote(null);
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'Untitled - 2.md',
+        content: '',
+      });
+    });
+
+    it('selects the new note after creation using locally-constructed path', async () => {
+      await createNewNote(null, 'test');
+      expect(setSelectedPath).toHaveBeenCalledWith('test.md');
+    });
+
+    it('selects the new note in subfolder using locally-constructed path', async () => {
+      await createNewNote('notes', 'sub-note');
+      expect(setSelectedPath).toHaveBeenCalledWith('notes/sub-note.md');
+    });
+
+    it('auto-expands parent folder', async () => {
+      await createNewNote('notes', 'test');
+      expect(isExpanded('notes')).toBe(true);
+    });
+
+    it('refreshes the tree after creation', async () => {
+      await createNewNote(null, 'test');
+      expect(getFileTree).toHaveBeenCalled();
+    });
+
+    it('handles creation errors', async () => {
+      vi.mocked(createNote).mockRejectedValue(new Error('Conflict'));
+      const result = await createNewNote(null, 'test');
+      expect(result).toBeNull();
+      expect(getError()).toBe('Conflict');
+    });
+  });
+
+  describe('createNewFolder', () => {
+    it('creates a folder at root level', async () => {
+      const result = await createNewFolder(null, 'my-folder');
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'my-folder',
+        is_folder: true,
+      });
+      expect(result).toBe('my-folder');
+    });
+
+    it('creates a folder inside another folder', async () => {
+      const result = await createNewFolder('notes', 'sub-folder');
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'notes/sub-folder',
+        is_folder: true,
+      });
+      expect(result).toBe('notes/sub-folder');
+    });
+
+    it('uses New Folder as default name, appending number if exists', async () => {
+      // 'New Folder' exists in mock data, so default name becomes 'New Folder - 2'
+      await refreshTree();
+      vi.mocked(createNote).mockResolvedValue({
+        path: 'New Folder - 2',
+      });
+      const result = await createNewFolder(null);
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'New Folder - 2',
+        is_folder: true,
+      });
+      expect(result).toBe('New Folder - 2');
+    });
+
+    it('handles creation errors', async () => {
+      vi.mocked(createNote).mockRejectedValue(new Error('Conflict'));
+      const result = await createNewFolder(null, 'test');
+      expect(result).toBeNull();
+      expect(getError()).toBe('Conflict');
+    });
+  });
+
+  // ============================================================
+  // Delete operation
+  // ============================================================
+
+  describe('deleteNode', () => {
+    it('deletes a note and returns trash ID', async () => {
+      const result = await deleteNode('notes/hello.md');
+      expect(deleteNote).toHaveBeenCalledWith('notes/hello.md');
+      expect(result).toBe('trash-id-1');
+    });
+
+    it('refreshes the tree after deletion', async () => {
+      await deleteNode('notes/hello.md');
+      expect(getFileTree).toHaveBeenCalled();
+    });
+
+    it('clears selection when the deleted note was selected', async () => {
+      vi.mocked(isSelected).mockReturnValue(true);
+      await deleteNode('notes/hello.md');
+      expect(isSelected).toHaveBeenCalledWith('notes/hello.md');
+      expect(clearSelection).toHaveBeenCalled();
+    });
+
+    it('does not clear selection when a different note was deleted', async () => {
+      vi.mocked(isSelected).mockReturnValue(false);
+      await deleteNode('notes/other.md');
+      expect(clearSelection).not.toHaveBeenCalled();
+    });
+
+    it('handles deletion errors', async () => {
+      vi.mocked(deleteNote).mockRejectedValue(new Error('Not found'));
+      const result = await deleteNode('missing.md');
+      expect(result).toBeNull();
+      expect(getError()).toBe('Not found');
+    });
+  });
+
+  // ============================================================
+  // Move/rename operation
+  // ============================================================
+
+  describe('moveNode', () => {
+    it('moves a note to a new path', async () => {
+      const result = await moveNode('notes/hello.md', 'notes/goodbye.md');
+      expect(moveNote).toHaveBeenCalledWith({
+        old_path: 'notes/hello.md',
+        new_path: 'notes/goodbye.md',
+      });
+      expect(result).toBe(true);
+    });
+
+    it('refreshes the tree after move', async () => {
+      await moveNode('a.md', 'b.md');
+      expect(getFileTree).toHaveBeenCalled();
+    });
+
+    it('handles move errors', async () => {
+      vi.mocked(moveNote).mockRejectedValue(new Error('Not found'));
+      const result = await moveNode('missing.md', 'target.md');
+      expect(result).toBe(false);
+      expect(getError()).toBe('Not found');
+    });
+
+    it('returns false on move failure (Bug 11: selection must not update on failed move)', async () => {
+      vi.mocked(moveNote).mockRejectedValue(new Error('Conflict'));
+      const result = await moveNode('notes/hello.md', 'target/hello.md');
+      expect(result).toBe(false);
+      // Caller (FileTreeNode.svelte) checks return value before
+      // calling setSelectedPath to avoid 404 on the new path
+    });
+
+    it('returns false on 409 already exists (rename duplicate)', async () => {
+      vi.mocked(moveNote).mockRejectedValue(new Error('Resource already exists'));
+      const result = await moveNode('notes/hello.md', 'notes/existing.md');
+      expect(result).toBe(false);
+      expect(getError()).toBe('Resource already exists');
+    });
+
+    it('sets lastErrorStatus on move failure', async () => {
+      const apiError = new Error('Conflict');
+      (apiError as { status?: number }).status = 409;
+      vi.mocked(moveNote).mockRejectedValue(apiError);
+      const result = await moveNode('notes/hello.md', 'notes/existing.md');
+      expect(result).toBe(false);
+      expect(getLastErrorStatus()).toBe(409);
+    });
+  });
+
+  // ============================================================
+  // findNodeByPath
+  // ============================================================
+
+  describe('findNodeByPath', () => {
+    it('returns null for empty tree', () => {
+      expect(findNodeByPath('notes')).toBeNull();
+    });
+
+    it('finds a root-level note', async () => {
+      await refreshTree();
+      const node = findNodeByPath('readme.md');
+      expect(node).not.toBeNull();
+      expect(node?.name).toBe('readme.md');
+      expect(node?.is_dir).toBe(false);
+    });
+
+    it('finds a root-level folder', async () => {
+      await refreshTree();
+      const node = findNodeByPath('notes');
+      expect(node).not.toBeNull();
+      expect(node?.name).toBe('notes');
+      expect(node?.is_dir).toBe(true);
+    });
+
+    it('finds a nested note inside a folder', async () => {
+      await refreshTree();
+      const node = findNodeByPath('notes/hello.md');
+      expect(node).not.toBeNull();
+      expect(node?.name).toBe('hello.md');
+      expect(node?.is_dir).toBe(false);
+    });
+
+    it('returns null for non-existent path', async () => {
+      await refreshTree();
+      expect(findNodeByPath('nonexistent.md')).toBeNull();
+    });
+  });
+
+  // ============================================================
+  // pathExists
+  // ============================================================
+
+  describe('pathExists', () => {
+    it('returns true for existing root note', async () => {
+      await refreshTree();
+      expect(pathExists('readme.md')).toBe(true);
+    });
+
+    it('returns true for existing root folder', async () => {
+      await refreshTree();
+      expect(pathExists('notes')).toBe(true);
+    });
+
+    it('returns false for non-existent path', async () => {
+      await refreshTree();
+      expect(pathExists('nonexistent.md')).toBe(false);
+    });
+
+    it('returns false for empty tree', () => {
+      expect(pathExists('readme.md')).toBe(false);
+    });
+  });
+
+  // ============================================================
+  // Auto-numbering for duplicate names
+  // ============================================================
+
+  describe('Auto-numbering for duplicate names', () => {
+    it('createNewNote appends - 2 when Untitled.md already exists', async () => {
+      await refreshTree();
+      vi.mocked(createNote).mockResolvedValue({
+        path: 'Untitled - 2.md',
+      });
+      const result = await createNewNote(null, undefined);
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'Untitled - 2.md',
+        content: '',
+      });
+      expect(result).toBe('Untitled - 2.md');
+    });
+
+    it('createNewFolder appends - 2 when New Folder already exists', async () => {
+      await refreshTree();
+      vi.mocked(createNote).mockResolvedValue({
+        path: 'New Folder - 2',
+      });
+      const result = await createNewFolder(null, undefined);
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'New Folder - 2',
+        is_folder: true,
+      });
+      expect(result).toBe('New Folder - 2');
+    });
+
+    it('createNewNote uses provided name without numbering when not conflicting', async () => {
+      await refreshTree();
+      vi.mocked(createNote).mockResolvedValue({
+        path: 'my-note.md',
+      });
+      await createNewNote(null, 'my-note');
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'my-note.md',
+        content: '',
+      });
+    });
+
+    it('createNewFolder in subfolder checks only subfolder paths', async () => {
+      await refreshTree();
+      // Root 'New Folder' exists in mock, but inside 'notes' it doesn't
+      vi.mocked(createNote).mockResolvedValue({
+        path: 'notes/New Folder',
+      });
+      const result = await createNewFolder('notes', undefined);
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'notes/New Folder',
+        is_folder: true,
+      });
+      expect(result).toBe('notes/New Folder');
+    });
+
+    it('createNewNote increments further when multiple duplicates exist', async () => {
+      // Add 'Untitled - 2.md' to the mock tree
+      const extendedTree: FileNode[] = [
+        ...mockFileTree,
+        {
+          name: 'Untitled - 2.md',
+          path: 'Untitled - 2.md',
+          is_dir: false,
+          children: null,
+          modified: 1712851200,
+          size: 0,
+        },
+      ];
+      vi.mocked(getFileTree).mockResolvedValue(extendedTree);
+      await refreshTree();
+      vi.mocked(createNote).mockResolvedValue({
+        path: 'Untitled - 3.md',
+      });
+      const result = await createNewNote(null, undefined);
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'Untitled - 3.md',
+        content: '',
+      });
+      expect(result).toBe('Untitled - 3.md');
+    });
+  });
+});

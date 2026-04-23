@@ -1,0 +1,339 @@
+/*
+ * hnotes Theme System — CSS Custom Properties
+ * 
+ * This file defines the complete set of CSS custom properties used across
+ * the hnotes frontend. All color values are centralized here so that
+ * light/dark switching (Goal 11b) and custom themes (Goal 11e) can
+ * override them by changing the [data-theme] selector.
+ *
+ * Usage in components: var(--property, fallback)
+ * Example: color: var(--color-text-primary, #374151);
+ *
+ * Property naming convention:
+ *   --color-{role}[-variant]
+ *   Roles: surface, text, border, primary, interactive, danger, success, warning, info
+ *   Variants: primary, secondary, tertiary, hover, active, light, dark, ghost, etc.
+ */
+
+/* === Fallback :root (no data-theme attribute) === */
+:root {
+  /* Surfaces */
+  --color-surface-primary: #ffffff;
+  --color-surface-secondary: #f9fafb;
+  --color-surface-tertiary: #f3f4f6;
+  --color-surface-sidebar: #fafafa;
+  --color-surface-hover: rgba(0, 0, 0, 0.05);
+  --color-surface-hover-strong: rgba(0, 0, 0, 0.08);
+  --color-surface-active: #eff6ff;
+  --color-surface-inverse: #1f2937;
+  --color-surface-code: #282c34;
+  --color-surface-toast: #1f2937;
+
+  /* Text */
+  --color-text-primary: #374151;
+  --color-text-heading: #111827;
+  --color-text-secondary: #6b7280;
+  --color-text-tertiary: #9ca3af;
+  --color-text-inverse: #ffffff;
+  --color-text-menu: #333333;
+  --color-text-placeholder: #adb5bd;
+  --color-text-link: #2563eb;
+  --color-text-wikilink: #7c3aed;
+  --color-text-backlink: #4f46e5;
+  --color-text-danger-soft: #fca5a5;
+
+  /* Borders */
+  --color-border-primary: #e5e7eb;
+  --color-border-secondary: #d1d5db;
+  --color-border-menu: #dddddd;
+  --color-border-focus: #3b82f6;
+  --color-border-active: #bfdbfe;
+  --color-border-disabled: #9ca3af;
+  --color-border-danger: #fca5a5;
+  --color-border-interactive: #93c5fd;
+
+  /* Primary (Brand — Indigo family) */
+  --color-primary: #6366f1;
+  --color-primary-dark: #4338ca;
+  --color-primary-medium: #4f46e5;
+  --color-primary-light: #e0e7ff;
+  --color-primary-ghost: rgba(99, 102, 241, 0.08);
+  --color-primary-ghost-hover: rgba(99, 102, 241, 0.15);
+  --color-primary-accent: #7c3aed;
+  --color-primary-accent-dark: #5b21b6;
+  --color-primary-subtle: #eef2ff;
+  --color-primary-subtle-hover: #f5f3ff;
+
+  /* Interactive (Blue family — buttons, actions, focus) */
+  --color-interactive: #3b82f6;
+  --color-interactive-hover: #2563eb;
+  --color-interactive-active: #1d4ed8;
+  --color-interactive-light: #dbeafe;
+  --color-interactive-subtle: #eff6ff;
+  --color-interactive-muted: #e5e7eb;
+  --color-interactive-muted-hover: #d1d5db;
+  --color-interactive-muted-fg: #374151;
+
+  /* Danger */
+  --color-danger: #dc2626;
+  --color-danger-bright: #ef4444;
+  --color-danger-dark: #991b1b;
+  --color-danger-light: #fef2f2;
+  --color-danger-ghost: rgba(239, 68, 68, 0.15);
+  --color-danger-ghost-subtle: rgba(239, 68, 68, 0.1);
+
+  /* Success */
+  --color-success: #16a34a;
+  --color-success-text: #059669;
+  --color-success-light: #ecfdf5;
+  --color-success-light-alt: #f0fdf4;
+
+  /* Warning */
+  --color-warning: #d97706;
+  --color-warning-light: #fffbeb;
+
+  /* Info */
+  --color-info: #3b82f6;
+  --color-info-light: #eff6ff;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
+  --shadow-dropdown: 0 4px 12px rgba(0, 0, 0, 0.15);
+  --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.2);
+  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-focus-ring: 0 0 0 2px rgba(59, 130, 246, 0.1);
+
+  /* Overlays & Drag */
+  --color-overlay: rgba(0, 0, 0, 0.5);
+  --color-drag-over: rgba(59, 130, 246, 0.15);
+  --color-drag-active: rgba(59, 130, 246, 0.25);
+
+  /* Spinner */
+  --color-spinner-border: #e5e7eb;
+  --color-spinner-active: #3b82f6;
+  /* Code highlighting */
+  --color-code-background: #282c34;
+
+  /* Tables */
+  --color-table-border: #d1d5db;
+  --color-table-header-bg: #f3f4f6;
+  --color-table-row-alt: #f9fafb;
+}
+
+/* === Light theme (default, explicit) === */
+:root[data-theme="light"] {
+  /* Surfaces */
+  --color-surface-primary: #ffffff;
+  --color-surface-secondary: #f9fafb;
+  --color-surface-tertiary: #f3f4f6;
+  --color-surface-sidebar: #fafafa;
+  --color-surface-hover: rgba(0, 0, 0, 0.05);
+  --color-surface-hover-strong: rgba(0, 0, 0, 0.08);
+  --color-surface-active: #eff6ff;
+  --color-surface-inverse: #1f2937;
+  --color-surface-code: #282c34;
+  --color-surface-toast: #1f2937;
+
+  /* Text */
+  --color-text-primary: #374151;
+  --color-text-heading: #111827;
+  --color-text-secondary: #6b7280;
+  --color-text-tertiary: #9ca3af;
+  --color-text-inverse: #ffffff;
+  --color-text-menu: #333333;
+  --color-text-placeholder: #adb5bd;
+  --color-text-link: #2563eb;
+  --color-text-wikilink: #7c3aed;
+  --color-text-backlink: #4f46e5;
+  --color-text-danger-soft: #fca5a5;
+
+  /* Borders */
+  --color-border-primary: #e5e7eb;
+  --color-border-secondary: #d1d5db;
+  --color-border-menu: #dddddd;
+  --color-border-focus: #3b82f6;
+  --color-border-active: #bfdbfe;
+  --color-border-disabled: #9ca3af;
+  --color-border-danger: #fca5a5;
+  --color-border-interactive: #93c5fd;
+
+  /* Primary (Brand — Indigo family) */
+  --color-primary: #6366f1;
+  --color-primary-dark: #4338ca;
+  --color-primary-medium: #4f46e5;
+  --color-primary-light: #e0e7ff;
+  --color-primary-ghost: rgba(99, 102, 241, 0.08);
+  --color-primary-ghost-hover: rgba(99, 102, 241, 0.15);
+  --color-primary-accent: #7c3aed;
+  --color-primary-accent-dark: #5b21b6;
+  --color-primary-subtle: #eef2ff;
+  --color-primary-subtle-hover: #f5f3ff;
+
+  /* Interactive (Blue family — buttons, actions, focus) */
+  --color-interactive: #3b82f6;
+  --color-interactive-hover: #2563eb;
+  --color-interactive-active: #1d4ed8;
+  --color-interactive-light: #dbeafe;
+  --color-interactive-subtle: #eff6ff;
+  --color-interactive-muted: #e5e7eb;
+  --color-interactive-muted-hover: #d1d5db;
+  --color-interactive-muted-fg: #374151;
+
+  /* Danger */
+  --color-danger: #dc2626;
+  --color-danger-bright: #ef4444;
+  --color-danger-dark: #991b1b;
+  --color-danger-light: #fef2f2;
+  --color-danger-ghost: rgba(239, 68, 68, 0.15);
+  --color-danger-ghost-subtle: rgba(239, 68, 68, 0.1);
+
+  /* Success */
+  --color-success: #16a34a;
+  --color-success-text: #059669;
+  --color-success-light: #ecfdf5;
+  --color-success-light-alt: #f0fdf4;
+
+  /* Warning */
+  --color-warning: #d97706;
+  --color-warning-light: #fffbeb;
+
+  /* Info */
+  --color-info: #3b82f6;
+  --color-info-light: #eff6ff;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
+  --shadow-dropdown: 0 4px 12px rgba(0, 0, 0, 0.15);
+  --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.2);
+  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-focus-ring: 0 0 0 2px rgba(59, 130, 246, 0.1);
+
+  /* Overlays & Drag */
+  --color-overlay: rgba(0, 0, 0, 0.5);
+  --color-drag-over: rgba(59, 130, 246, 0.15);
+  --color-drag-active: rgba(59, 130, 246, 0.25);
+
+  /* Spinner */
+  --color-spinner-border: #e5e7eb;
+  --color-spinner-active: #3b82f6;
+
+  /* Code highlighting */
+  --color-code-background: #282c34;
+
+  /* Tables */
+  --color-table-border: #d1d5db;
+  --color-table-header-bg: #f3f4f6;
+  --color-table-row-alt: #f9fafb;
+}
+
+/* === Dark theme === */
+[data-theme="dark"] {
+  /* Surfaces */
+  --color-surface-primary: #1e1e2e;
+  --color-surface-secondary: #252536;
+  --color-surface-tertiary: #2a2a3c;
+  --color-surface-sidebar: #1e1e2e;
+  --color-surface-hover: rgba(255, 255, 255, 0.06);
+  --color-surface-hover-strong: rgba(255, 255, 255, 0.1);
+  --color-surface-active: rgba(99, 102, 241, 0.15);
+  --color-surface-inverse: #f9fafb;
+  --color-surface-code: #1a1b26;
+  --color-surface-toast: #2a2a3c;
+
+  /* Text */
+  --color-text-primary: #F5E8D8;
+  --color-text-heading: #F5E8D8;
+  --color-text-secondary: #9ca3af;
+  --color-text-tertiary: #7c8495;
+  --color-text-inverse: #111827;
+  --color-text-menu: #e5e7eb;
+  --color-text-placeholder: #7c8495;
+  --color-text-link: #818cf8;
+  --color-text-wikilink: #a78bfa;
+  --color-text-backlink: #818cf8;
+  --color-text-danger-soft: #fca5a5;
+
+  /* Borders */
+  --color-border-primary: #374151;
+  --color-border-secondary: #4b5563;
+  --color-border-menu: #374151;
+  --color-border-focus: #818cf8;
+  --color-border-active: #312e81;
+  --color-border-disabled: #6b7280;
+  --color-border-danger: #7f1d1d;
+  --color-border-interactive: #818cf8;
+
+  /* Primary (Brand — Indigo family) */
+  --color-primary: #818cf8;
+  --color-primary-dark: #a5b4fc;
+  --color-primary-medium: #6366f1;
+  --color-primary-light: #312e81;
+  --color-primary-ghost: rgba(129, 140, 248, 0.12);
+  --color-primary-ghost-hover: rgba(129, 140, 248, 0.2);
+  --color-primary-accent: #a78bfa;
+  --color-primary-accent-dark: #8b5cf6;
+  --color-primary-subtle: #1e1b4b;
+  --color-primary-subtle-hover: #312e81;
+
+  /* Interactive (Blue family — buttons, actions, focus) */
+  --color-interactive: #818cf8;
+  --color-interactive-hover: #93a3f8;
+  --color-interactive-active: #6366f1;
+  --color-interactive-light: #1e3a5f;
+  --color-interactive-subtle: #172554;
+  --color-interactive-muted: #374151;
+  --color-interactive-muted-hover: #4b5563;
+  --color-interactive-muted-fg: #e5e7eb;
+
+  /* Danger */
+  --color-danger: #f87171;
+  --color-danger-bright: #fca5a5;
+  --color-danger-dark: #dc2626;
+  --color-danger-light: #1c1111;
+  --color-danger-ghost: rgba(248, 113, 113, 0.15);
+  --color-danger-ghost-subtle: rgba(248, 113, 113, 0.1);
+
+  /* Success */
+  --color-success: #4ade80;
+  --color-success-text: #86efac;
+  --color-success-light: #0a1f0a;
+  --color-success-light-alt: #0f2b0f;
+
+  /* Warning */
+  --color-warning: #fbbf24;
+  --color-warning-light: #1c1a0a;
+
+  /* Info */
+  --color-info: #818cf8;
+  --color-info-light: #1e1b4b;
+
+  /* Shadows (more prominent for dark backgrounds) */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.4);
+  --shadow-dropdown: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.6);
+  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.5);
+  --shadow-focus-ring: 0 0 0 2px rgba(129, 140, 248, 0.15);
+
+  /* Overlays & Drag */
+  --color-overlay: rgba(0, 0, 0, 0.7);
+  --color-drag-over: rgba(129, 140, 248, 0.2);
+  --color-drag-active: rgba(129, 140, 248, 0.3);
+
+  /* Spinner */
+  --color-spinner-border: #4b5563;
+  --color-spinner-active: #818cf8;
+
+  /* Code highlighting */
+  --color-code-background: #1a1b26;
+
+  /* Tables — explicit visible borders and distinct backgrounds for dark mode */
+  --color-table-border: #6b7280;
+  --color-table-header-bg: #2a2a3c;
+  --color-table-row-alt: #252536;
+}

@@ -1,0 +1,440 @@
+# API Endpoint Documentation
+
+## Overview
+
+The hnotes backend exposes a REST API for managing markdown notes, folders, and trash operations.
+
+**Base URL**: `http://localhost:9080`
+
+**BREAKING CHANGE (v0.6.0)**: All API endpoints are now prefixed with `/api/v1/` instead of `/api/`. Legacy `/api/...` routes redirect to `/api/v1/...` with 307 Temporary Redirect (preserves HTTP method and body). Clients should update their base URL to `/api/v1/`.
+
+---
+
+## Endpoints
+
+### Health Check
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/health` | Server health check |
+
+**Response**: `200 OK` — plain text `"OK"`
+
+---
+
+### File Tree
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/files` | Get the full folder/file tree |
+
+**Response**: `200 OK`
+```json
+[
+  {
+    "name": "folder",
+    "path": "folder",
+    "is_dir": true,
+    "modified": 1712851200,
+    "created": 1712851000,
+    "size": null,
+    "children": [
+      {
+        "name": "note.md",
+        "path": "folder/note.md",
+        "is_dir": false,
+        "modified": 1712851200,
+        "created": 1712851000,
+        "size": 15,
+        "children": null
+      }
+    ]
+  }
+]
+```
+
+**Field Descriptions**:
+- `modified` (number | null): Last modification time as Unix epoch seconds. `null` if unavailable.
+- `created` (number | null): Creation (birth) time as Unix epoch seconds. `null` if unavailable (not all platforms support birth time).
+- `size` (number | null): File size in bytes. `null` for directories (directories don't have meaningful size).
+
+**Error**: `500 Internal Server Error`
+
+---
+
+### Read Note (Streaming)
+
+| Method | Path | Description |
+|--------|------|------------|
+| GET | `/api/v1/notes/*path` | Stream a note's markdown content directly |
+
+**Path Parameters**: `path` — relative path from data root (e.g., `folder/note.md`)
+
+**Response**: `200 OK`
+- **Content-Type**: `text/markdown; charset=utf-8`
+- **X-Modified-Time**: Unix epoch seconds (e.g., `1712851200`) — last modification time for optimistic concurrency
+- **Last-Modified**: HTTP-date per RFC 7232 (e.g., `Thu, 11 Apr 2024 12:00:00 GMT`) — standard HTTP modification time
+- **Content-Length**: Body size in bytes (e.g., `15`) — allows clients to show progress
+- **Body**: Raw markdown content streamed directly from the filesystem
+
+Example response headers:
+```
+Content-Type: text/markdown; charset=utf-8
+X-Modified-Time: 1712851200
+Last-Modified: Thu, 11 Apr 2024 12:00:00 GMT
+Content-Length: 15
+```
+
+Example response body:
+```markdown
+# My Note
+Hello world
+```
+
+**Key benefits of streaming**:
+- Minimal memory overhead — file content is streamed directly without buffering the entire file
+- `X-Modified-Time` header provides modification time for optimistic concurrency control in subsequent PUT requests
+- `Last-Modified` header provides RFC 7232-compliant modification time for HTTP caching
+- `Content-Length` header enables client-side progress indication
+- Raw markdown response eliminates JSON serialization overhead
+
+**Errors**:
+- `404 Not Found` — Note does not exist
+- `403 Forbidden` — Permission denied
+- `500 Internal Server Error`
+
+---
+
+### Create Note or Folder
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/v1/notes` | Create a new note or folder |
+
+**Request Body**:
+```json
+{
+  "path": "folder/new-note.md",
+  "content": "Optional initial content",
+  "is_folder": false
+}
+```
+
+- `path` (required): Relative path from data root
+- `content` (optional): Initial content for notes (ignored for folders). Must not contain null bytes (`\0`).
+- `is_folder` (optional, default `false`): Create a folder instead of a note
+
+**Response**: `201 Created`
+```json
+{
+  "path": "folder/new-note.md"
+}
+```
+- `400 Bad Request` — Invalid path, content contains null bytes, or parent directory does not exist
+- `409 Conflict` — Path already exists
+- `500 Internal Server Error`
+
+---
+
+### Update Note
+
+| Method | Path | Description |
+|--------|------|-------------|
+| PUT | `/api/v1/notes/*path` | Update a note's content |
+
+**Path Parameters**: `path` — relative path from data root
+
+**Request Body**:
+```json
+{
+  "content": "Updated content",
+  "expected_modified": 1712851200
+}
+```
+
+- `content` (required): The new markdown content. Must not contain null bytes (`\0`).
+- `expected_modified` (optional): Unix epoch seconds for optimistic concurrency. If provided, the write will fail if the file was modified after this timestamp.
+
+**Response**: `200 OK`
+```json
+{
+  "path": "folder/note.md",
+  "modified": 1712851300
+}
+```
+
+- `path`: The relative path of the updated note.
+- `modified`: The modification time as Unix epoch seconds after the write. Use this value as `expected_modified` in subsequent PUT requests for optimistic concurrency control.
+
+**Errors**:
+- `400 Bad Request` — Content contains null bytes
+- `404 Not Found` — Note does not exist
+- `409 Conflict` — Write conflict (file modified since last read)
+- `500 Internal Server Error`
+
+---
+
+### Delete Note (Move to Trash)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| DELETE | `/api/v1/notes/*path` | Move a note or folder to trash |
+
+**Path Parameters**: `path` — relative path from data root
+
+**Response**: `200 OK`
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "original_path": "folder/note.md",
+  "is_dir": false,
+  "deleted_at": "2026-04-11T17:00:00+00:00"
+}
+```
+
+**Errors**:
+- `403 Forbidden` — Attempted to delete inside trash directory
+- `404 Not Found` — Path does not exist
+- `500 Internal Server Error`
+
+
+---
+
+### Move or Rename Note/Folder
+
+| Method | Path | Description |
+|--------|------|-------------|
+| PUT | `/api/v1/notes/move` | Move or rename a note or folder |
+
+**Request Body**:
+```json
+{
+  "old_path": "folder/old-name.md",
+  "new_path": "folder/new-name.md"
+}
+```
+
+- `old_path` (required): Current relative path from data root
+- `new_path` (required): New relative path from data root
+
+Both paths are validated: they must be non-empty and must not contain null bytes.
+Path traversal attempts (e.g., `../`) are blocked by the storage layer's path sanitization.
+For files (non-directories), the `.md` extension is automatically enforced on the destination
+path if not already present, matching the behavior of create and update operations.
+Directories are moved as-is without extension modification.
+
+**Response**: `200 OK`
+```json
+{
+  "path": "folder/new-name.md"
+}
+```
+
+**Errors**:
+- `400 Bad Request` — Empty or invalid path
+- `403 Forbidden` — Path traversal attempt
+- `404 Not Found` — Source path does not exist
+- `409 Conflict` — Destination path already exists
+- `500 Internal Server Error`
+
+---
+
+### List Trash
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/trash` | List all items in the trash |
+
+**Response**: `200 OK`
+```json
+[
+  {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "original_path": "folder/note.md",
+    "is_dir": false,
+    "deleted_at": "2026-04-11T17:00:00+00:00"
+  }
+]
+```
+
+**Error**: `500 Internal Server Error`
+
+---
+
+### Restore from Trash
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/v1/trash/restore` | Restore an item from trash |
+
+**Request Body**:
+```json
+{
+  "trash_id": "550e8400-e29b-41d4-a716-446655440000",
+  "target_path": "folder/note-restored.md"
+}
+```
+
+- `trash_id` (required): The trash entry ID to restore
+- `target_path` (optional): Custom restore path. If omitted, restores to original path.
+
+**Response**: `200 OK`
+```json
+{
+  "path": "folder/note-restored.md"
+}
+```
+
+**Errors**:
+- `404 Not Found` — Invalid trash ID or trashed item missing on disk
+- `409 Conflict` — Destination path already exists
+- `500 Internal Server Error`
+
+---
+
+### Empty Trash
+
+| Method | Path | Description |
+|--------|------|-------------|
+| DELETE | `/api/v1/trash/empty` | Permanently delete all trash contents |
+
+**Response**: `204 No Content`
+
+**Error**: `500 Internal Server Error`
+
+---
+
+### Tags
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/tags` | List all unique tags with note counts |
+| GET | `/api/v1/tags/{tag}` | Get all notes containing a specific tag |
+
+#### GET /api/v1/tags
+
+Returns all unique tags sorted by note count descending (then alphabetically for ties).
+
+**Response**: `200 OK`
+```json
+[
+  { "tag": "rust", "count": 5 },
+  { "tag": "programming", "count": 3 },
+  { "tag": "notes", "count": 1 }
+]
+```
+
+**Fields**:
+- `tag` (string): Tag name without `#` prefix
+- `count` (number): Number of notes containing this tag
+
+#### GET /api/v1/tags/{tag}
+
+Returns all notes containing a specific tag.
+
+**Response**: `200 OK`
+```json
+[
+  { "path": "notes/rust_basics.md", "title": "rust basics" }
+]
+```
+
+**Fields**:
+- `path` (string): Relative path to the note file
+- `title` (string): Human-readable title derived from filename
+
+**Error Responses**:
+- `400 Bad Request` — Tag name is empty or whitespace-only
+
+**Tag Extraction Rules**:
+- Tags are `#` followed by one or more word characters (`[a-zA-Z0-9_-]+`)
+- Tags inside fenced code blocks (```` ``` ````) and inline code (backticks) are excluded
+- Heading markers (`# `, `## `, etc.) are NOT treated as tags
+- Tags in YAML frontmatter (between `---` delimiters) are excluded
+- Hash inside a word like `C#` does not count as a tag
+
+---
+
+## Legacy Routes (Backward Compatibility)
+
+All legacy `/api/...` routes redirect to `/api/v1/...` with **307 Temporary Redirect**, which preserves the HTTP method and request body. Clients should update their base URL to `/api/v1/` to avoid redirects.
+
+| Legacy Path | Redirects To |
+|-------------|--------------|
+| `/api/health` | `/api/v1/health` |
+| `/api/files` | `/api/v1/files` |
+| `/api/notes` | `/api/v1/notes` |
+| `/api/notes/move` | `/api/v1/notes/move` |
+| `/api/notes/*path` | `/api/v1/notes/*path` |
+| `/api/trash` | `/api/v1/trash` |
+| `/api/trash/restore` | `/api/v1/trash/restore` |
+| `/api/trash/empty` | `/api/v1/trash/empty` |
+
+## Error Response Format
+
+All errors return JSON:
+```json
+{
+  "error": "Description of the error"
+}
+```
+
+## Status Code Summary
+
+| Code | Meaning |
+|------|---------|
+| 200 | Success |
+| 201 | Created |
+| 204 | No Content (success with no body) |
+| 307 | Temporary Redirect (legacy route redirect) |
+| 400 | Bad Request (invalid input, null bytes in content) |
+| 403 | Forbidden (path traversal or trash guard) |
+| 404 | Not Found |
+| 409 | Conflict (already exists or write conflict) |
+| 500 | Internal Server Error |
+
+## Changelog
+
+### v0.6.0 — Frontend Readiness
+
+**BREAKING CHANGE**: All API endpoints moved from `/api/...` to `/api/v1/...`. Legacy routes redirect with 307 Temporary Redirect.
+
+**Item 1 (HIGH)**: `UpdateNoteResponse` now includes a `modified` field (Unix epoch seconds). The frontend can use this value for optimistic concurrency control in auto-save workflows without a follow-up GET request.
+
+**Item 2 (MEDIUM)**: `FileNode` in the file tree response now includes `modified`, `created`, and `size` fields. Files have all three populated; directories have `modified` and `created` but `size` is `null`. The `created` field may be `null` on platforms that don't support birth time.
+
+**Item 3 (MEDIUM)**: API versioning prefix `/api/v1/` added to all endpoints. Legacy `/api/...` routes redirect to `/api/v1/...` with 307 Temporary Redirect (preserves HTTP method and body).
+
+**Item 4 (LOW)**: PUT `/api/v1/notes/*path` now validates that `content` does not contain null bytes (`\0`). Returns 400 Bad Request if null bytes are detected.
+
+---
+
+### v0.4.1 — Code Review Round 1 Fixes
+
+Addresses all items from `critique/backend_critique.md` (Round 1, status: changes_requested).
+
+**P1 Blockers Fixed:**
+- **P1-001**: Added comprehensive API handler tests (22 tests in `src/api/tests.rs`) covering all 9 endpoints, validation, path traversal, and error cases. Total test count: 59 (22 API + 37 storage/logging).
+- **P1-002**: Non-atomic create+write now attempts cleanup on write failure. If `write_note` fails after `create_note`, the orphaned empty file is moved to trash (best-effort). Future improvement: add `initial_content` to `StorageEngine::create_note` for true atomicity.
+
+**P2 Items Fixed:**
+- **P2-001**: Removed unused imports (`StorageEngine` from files.rs/trash.rs, `NoteContent` from notes.rs, `Router` from main.rs). Added `#[allow(unused_imports)]` to storage/mod.rs re-exports (library API). Added `#[allow(dead_code)]` to `normalize_separators` and reserved methods (`read_note`, `move_or_rename`).
+- **P2-002**: `get_note` modified time fallback changed from `unwrap_or(0)` (which made notes un-editable via OCC) to current time fallback, preventing 409 deadlock.
+- **P2-003**: Error messages sanitized for non-500 responses. NotFound → "Resource not found", PermissionDenied → "Access denied", AlreadyExists → "Resource already exists", InvalidInput → "Invalid request". Write conflict messages preserved (contain useful relative path context). 500 errors log full detail and return generic message.
+- **P2-004**: `restore_trash` now returns relative path instead of absolute OS path. Added `StorageEngine::relative_path()` helper and made `root_dir` pub(crate).
+- **P2-005**: Replaced `impl IntoResponse` with concrete response types: `CreateNoteResponse`, `UpdateNoteResponse`, `RestoreResponse`. All endpoints now return `Result<Json<T>, AppError>` or `Result<(StatusCode, Json<T>), AppError>`.
+- **P2-006**: Added CORS layer via `tower-http::cors` with permissive defaults for development (configurable for production).
+- **P2-007**: Added request validation in `create_note`: rejects empty, whitespace-only, and null-byte-containing paths with 400 Bad Request.
+- **P2-008**: DELETE returns 200 with TrashEntry body (preserved for undo UX). Empty trash returns 204 No Content.
+
+**Dev-dependencies added:** `tower` v0.5 (with `util` feature), `http-body-util` v0.1, `http` v1.0.
+
+---
+
+## Request Tracing
+
+All HTTP requests are traced via `tower-http` TraceLayer with INFO-level logging of method, path, and response status.
+
+## Async Architecture
+
+All storage engine operations are synchronous (blocking I/O). API handlers use `tokio::task::spawn_blocking` to run storage operations in a dedicated thread pool, preventing blocking of the async Tokio runtime.

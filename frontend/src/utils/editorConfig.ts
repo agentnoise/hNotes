@@ -1,0 +1,133 @@
+/**
+ * TipTap editor configuration utility.
+ * Creates a configured TipTap editor with all extensions needed
+ * for the hnotes WYSIWYG markdown editor, including tiptap-markdown
+ * for markdown serialization/deserialization.
+ *
+ * Pure TypeScript — no Svelte dependencies.
+ */
+
+import { Editor } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import Underline from '@tiptap/extension-underline';
+import Strike from '@tiptap/extension-strike';
+import Link from '@tiptap/extension-link';
+import Placeholder from '@tiptap/extension-placeholder';
+import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
+import { TaskList } from '@tiptap/extension-task-list';
+import { TaskItem } from '@tiptap/extension-task-item';
+import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table';
+import { Markdown } from 'tiptap-markdown';
+import { common, createLowlight } from 'lowlight';
+import { WikilinkMark } from '@utils/wikilinkMark';
+import { WikilinkExtension } from '@utils/wikilinkExtension';
+import { SlashCommandExtension } from '@utils/slashCommandExtension';
+
+/** Shared lowlight instance for syntax highlighting in code blocks */
+const lowlight = createLowlight(common);
+
+/** Callback type for editor content changes */
+export type ContentChangeCallback = (markdown: string) => void;
+
+/**
+ * Get the TipTap extensions array for the hnotes editor.
+ * Disables StarterKit's built-in codeBlock, strike, and link
+ * to use our custom versions instead.
+ *
+ * Includes: StarterKit, CodeBlockLowlight, Strike, Underline, Link,
+ * Placeholder, Markdown, TaskList, TaskItem, Table suite,
+ * and SlashCommandExtension.
+ */
+export function getHnotesExtensions() {
+  return [
+    StarterKit.configure({
+      codeBlock: false,
+      strike: false,
+      link: false,
+    }),
+    CodeBlockLowlight.configure({
+      lowlight,
+    }),
+    Strike,
+    Underline,
+    Link.configure({
+      openOnClick: false,
+      autolink: true,
+      HTMLAttributes: {
+        rel: 'noopener noreferrer',
+        target: '_blank',
+      },
+    }),
+    Placeholder.configure({
+      placeholder: 'Start writing...',
+    }),
+    Markdown.configure({
+      html: true,
+      transformPastedText: true,
+      transformCopiedText: true,
+    }),
+    TaskList,
+    TaskItem.configure({
+      nested: true,
+    }),
+    Table.configure({
+      resizable: false,
+    }),
+    TableRow,
+    TableCell,
+    TableHeader,
+    WikilinkMark,
+    SlashCommandExtension,
+    WikilinkExtension,
+  ];
+}
+/**
+ * Create a TipTap editor configured for hnotes markdown editing.
+ * Uses the full extension suite with markdown serialization.
+ *
+ * @param initialContent - Markdown string to load into the editor
+ * @param onChange - Callback fired when editor content changes (receives markdown)
+ * @returns Configured Editor instance
+ */
+export function createHnotesEditor(
+  initialContent: string = '',
+  onChange?: ContentChangeCallback,
+): Editor {
+  const editor = new Editor({
+    extensions: getHnotesExtensions(),
+    content: initialContent,
+    editorProps: {
+      attributes: {
+        class: 'hnotes-editor',
+      },
+    },
+    onUpdate: ({ editor: ed }: { editor: Editor }) => {
+      if (onChange) {
+        const md = getMarkdownFromEditor(ed);
+        onChange(md);
+      }
+    },
+  });
+
+  return editor;
+}
+
+/**
+ * Get markdown string from a TipTap editor instance.
+ * Uses tiptap-markdown's storage API.
+ * Type assertion needed because tiptap-markdown doesn't ship .d.ts files
+ * and module augmentation of @tiptap/core's Storage interface replaces
+ * the module instead of augmenting it with bundler moduleResolution.
+ */
+export function getMarkdownFromEditor(editor: Editor): string {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (editor.storage as any).markdown.getMarkdown();
+}
+
+/**
+ * Set editor content from a markdown string.
+ * Uses tiptap-markdown's parser via setContent.
+ */
+export function setMarkdownContent(editor: Editor, markdown: string): void {
+  editor.commands.setContent(markdown);
+}

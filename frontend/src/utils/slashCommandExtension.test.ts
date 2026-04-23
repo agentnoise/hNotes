@@ -1,0 +1,140 @@
+/**
+ * Unit tests for the SlashCommand TipTap extension.
+ * Tests the renderer injection pattern and extension creation.
+ */
+
+import { describe, it, expect, afterEach } from 'vitest';
+import { Editor } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import {
+  SlashCommandExtension,
+  setSlashCommandRenderer,
+  getSlashCommandRenderer,
+  resetSlashCommandRenderer,
+  SLASH_COMMAND_PLUGIN_KEY,
+  type SlashCommandRenderer,
+} from '@utils/slashCommandExtension';
+import { Markdown } from 'tiptap-markdown';
+
+describe('slashCommandExtension', () => {
+  afterEach(() => {
+    resetSlashCommandRenderer();
+  });
+
+  describe('SlashCommandRenderer injection', () => {
+    it('starts with no renderer set', () => {
+      resetSlashCommandRenderer();
+      expect(getSlashCommandRenderer()).toBeNull();
+    });
+
+    it('setSlashCommandRenderer sets the renderer', () => {
+      const renderer: SlashCommandRenderer = {
+        onStart: () => {},
+        onUpdate: () => {},
+        onKeyDown: () => false,
+        onExit: () => {},
+      };
+      setSlashCommandRenderer(renderer);
+      expect(getSlashCommandRenderer()).toBe(renderer);
+    });
+
+    it('resetSlashCommandRenderer clears the renderer', () => {
+      const renderer: SlashCommandRenderer = {
+        onStart: () => {},
+        onUpdate: () => {},
+        onKeyDown: () => false,
+        onExit: () => {},
+      };
+      setSlashCommandRenderer(renderer);
+      resetSlashCommandRenderer();
+      expect(getSlashCommandRenderer()).toBeNull();
+    });
+
+    it('renderer can be replaced', () => {
+      const renderer1: SlashCommandRenderer = {
+        onStart: () => {},
+        onUpdate: () => {},
+        onKeyDown: () => false,
+        onExit: () => {},
+      };
+      const renderer2: SlashCommandRenderer = {
+        onStart: () => {},
+        onUpdate: () => {},
+        onKeyDown: () => true,
+        onExit: () => {},
+      };
+      setSlashCommandRenderer(renderer1);
+      expect(getSlashCommandRenderer()).toBe(renderer1);
+      setSlashCommandRenderer(renderer2);
+      expect(getSlashCommandRenderer()).toBe(renderer2);
+    });
+  });
+
+  describe('SlashCommandExtension', () => {
+    it('creates an editor with the slash command extension', () => {
+      const editor = new Editor({
+        extensions: [StarterKit, SlashCommandExtension, Markdown],
+        content: '<p>Hello</p>',
+      });
+
+      expect(editor).toBeDefined();
+      expect(
+        editor.extensionManager.extensions.find(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (e: any) => e.name === 'slashCommand',
+        ),
+      ).toBeDefined();
+
+      editor.destroy();
+    });
+
+    it('works without a renderer (noop mode)', () => {
+      // No renderer set — extension should not throw
+      resetSlashCommandRenderer();
+      const editor = new Editor({
+        extensions: [StarterKit, SlashCommandExtension, Markdown],
+        content: '<p>Hello</p>',
+      });
+
+      expect(editor).toBeDefined();
+      // The editor should function normally even without a renderer
+      editor.commands.insertContent(' world');
+      expect(editor.getText()).toContain('Hello');
+      expect(editor.getText()).toContain('world');
+
+      editor.destroy();
+    });
+
+    it('delegates to the renderer when set', () => {
+      const renderer: SlashCommandRenderer = {
+        onStart: () => {},
+        onUpdate: () => {},
+        onKeyDown: () => false,
+        onExit: () => {},
+      };
+
+      setSlashCommandRenderer(renderer);
+      const editor = new Editor({
+        extensions: [StarterKit, SlashCommandExtension, Markdown],
+        content: '<p>Hello</p>',
+      });
+
+      expect(editor).toBeDefined();
+      // We can't easily trigger the suggestion plugin in jsdom (no DOM interaction),
+      // but we verify the extension is properly configured
+      expect(
+        editor.extensionManager.extensions.find(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (e: any) => e.name === 'slashCommand',
+        ),
+      ).toBeDefined();
+
+      editor.destroy();
+    });
+
+    it('exports the plugin key', () => {
+      expect(SLASH_COMMAND_PLUGIN_KEY).toBeDefined();
+      expect((SLASH_COMMAND_PLUGIN_KEY as any).key).toContain('slashCommand');
+    });
+  });
+});

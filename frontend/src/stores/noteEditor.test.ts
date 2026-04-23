@@ -1,0 +1,479 @@
+/**
+ * Unit tests for the noteEditor store (Goals 4+5: auto-edit + auto-save).
+ * Tests: isEditing, hasUnsavedChanges, getEditorContent, getEditingPath,
+ * getModified, isSaving, getSaveError, getSaveStatus, startEditing, stopEditing,
+ * switchNote, setEditorContent, saveNote, forceOverwrite, reloadNote, flushAutoSave, resetStore
+ */
+
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import type { UpdateNoteResponse } from '@app-types/index';
+import {
+  isEditing,
+  hasUnsavedChanges,
+  getEditorContent,
+  getEditingPath,
+  getModified,
+  isSaving,
+  getSaveError,
+  getSaveStatus,
+  startEditing,
+  stopEditing,
+  switchNote,
+  setEditorContent,
+  saveNote,
+  forceOverwrite,
+  reloadNote,
+  flushAutoSave,
+  resetStore,
+} from '@stores/noteEditor.svelte';
+
+// Mock the API client
+vi.mock('@api/client', () => ({
+  updateNote: vi.fn(),
+  getNote: vi.fn(),
+}));
+
+import { updateNote, getNote } from '@api/client';
+
+const mockedUpdateNote = vi.mocked(updateNote);
+const mockedGetNote = vi.mocked(getNote);
+
+describe('noteEditor store', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetStore();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('initial state', () => {
+    it('is not editing by default', () => {
+      expect(isEditing()).toBe(false);
+    });
+
+    it('has no unsaved changes by default', () => {
+      expect(hasUnsavedChanges()).toBe(false);
+    });
+
+    it('has empty editor content by default', () => {
+      expect(getEditorContent()).toBe('');
+    });
+
+    it('has null editing path by default', () => {
+      expect(getEditingPath()).toBeNull();
+    });
+
+    it('has null modified timestamp by default', () => {
+      expect(getModified()).toBeNull();
+    });
+
+    it('is not saving by default', () => {
+      expect(isSaving()).toBe(false);
+    });
+
+    it('has no save error by default', () => {
+      expect(getSaveError()).toBeNull();
+    });
+
+    it('has idle save status by default', () => {
+      expect(getSaveStatus()).toBe('idle');
+    });
+  });
+
+  describe('startEditing', () => {
+    it('sets editing path and content', () => {
+      startEditing('test/note.md', 'Hello world', 1234567890);
+      expect(isEditing()).toBe(true);
+      expect(getEditingPath()).toBe('test/note.md');
+      expect(getEditorContent()).toBe('Hello world');
+      expect(getModified()).toBe(1234567890);
+    });
+
+    it('clears unsaved changes and save error', () => {
+      startEditing('old/note.md', 'Old content', 1000);
+      setEditorContent('Modified content');
+      startEditing('new/note.md', 'New content', 2000);
+      expect(hasUnsavedChanges()).toBe(false);
+      expect(getSaveError()).toBeNull();
+    });
+
+    it('sets save status to idle', () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      expect(getSaveStatus()).toBe('idle');
+    });
+
+    it('cancels pending auto-save from previous note', () => {
+      startEditing('old/note.md', 'Old', 1000);
+      setEditorContent('Modified');
+      // Auto-save timer should be pending
+      startEditing('new/note.md', 'New', 2000);
+      // Advance timer — old auto-save should NOT fire
+      vi.advanceTimersByTime(1500);
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('switchNote', () => {
+    it('immediately clears editingPath (synchronous)', () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      expect(getEditingPath()).toBe('test/note.md');
+      switchNote();
+      // editingPath should be null IMMEDIATELY (no await needed)
+      expect(getEditingPath()).toBeNull();
+      expect(isEditing()).toBe(false);
+      expect(getEditorContent()).toBe('');
+      expect(getModified()).toBeNull();
+    });
+
+    it('cancels pending auto-save', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      await switchNote();
+      // switchNote flushes old note's content once
+      expect(mockedUpdateNote).toHaveBeenCalledTimes(1);
+      // Advance timer — old auto-save should NOT fire a second save
+      vi.advanceTimersByTime(1500);
+      expect(mockedUpdateNote).toHaveBeenCalledTimes(1);
+    });
+
+    it('flushes unsaved changes for old note after clearing state', async () => {
+      startEditing('old/note.md', 'Old content', 1000);
+      setEditorContent('Modified old content');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'old/note.md', modified: 1001 });
+      await switchNote();
+      // Should have flushed old note's content
+      expect(mockedUpdateNote).toHaveBeenCalledWith('old/note.md', {
+        content: 'Modified old content',
+        expected_modified: 1000,
+      });
+      // editingPath should still be null
+      expect(getEditingPath()).toBeNull();
+    });
+
+    it('no flush when no unsaved changes', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      await switchNote();
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+    });
+
+    it('conflict-on-switch bug: editingPath is null before new note loads', () => {
+      startEditing('note1.md', 'Content 1', 1000);
+      setEditorContent('Modified');
+      // Switch — editingPath should be null IMMEDIATELY
+      switchNote();
+      expect(getEditingPath()).toBeNull();
+      // Simulate a new note loading (startEditing called after load completes)
+      startEditing('note2.md', 'Content 2', 2000);
+      expect(getEditingPath()).toBe('note2.md');
+      expect(getEditorContent()).toBe('Content 2');
+      expect(getModified()).toBe(2000);
+    });
+
+    it('no flush when editingPath was already null', async () => {
+      expect(getEditingPath()).toBeNull();
+      await switchNote();
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('stopEditing', () => {
+    it('clears all editor state', async () => {
+      startEditing('test/note.md', 'Hello', 1234567890);
+      await stopEditing();
+      expect(isEditing()).toBe(false);
+      expect(getEditingPath()).toBeNull();
+      expect(getEditorContent()).toBe('');
+      expect(getModified()).toBeNull();
+      expect(hasUnsavedChanges()).toBe(false);
+    });
+
+    it('flushes unsaved changes before exiting', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      await stopEditing();
+      expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
+        content: 'Modified',
+        expected_modified: 1000,
+      });
+    });
+
+    it('clears editingPath to prevent stale PUT URL (Bug 8)', async () => {
+      startEditing('lol/Love.md', 'Love content', 1234567890);
+      expect(getEditingPath()).toBe('lol/Love.md');
+      await stopEditing();
+      expect(isEditing()).toBe(false);
+      expect(getEditingPath()).toBeNull();
+      expect(getEditorContent()).toBe('');
+      expect(getModified()).toBeNull();
+    });
+
+    it('prevents deleted note content from leaking (Bug 9)', async () => {
+      startEditing('old/note.md', 'Old content', 1234567890);
+      await stopEditing();
+      expect(isEditing()).toBe(false);
+      expect(getEditorContent()).toBe('');
+    });
+  });
+
+  describe('setEditorContent', () => {
+    it('updates editor content and marks as unsaved', () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      expect(getEditorContent()).toBe('Modified');
+      expect(hasUnsavedChanges()).toBe(true);
+      expect(getSaveStatus()).toBe('unsaved');
+    });
+
+    it('triggers auto-save after debounce delay', () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      setEditorContent('Modified');
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
+        content: 'Modified',
+        expected_modified: 1000,
+      });
+    });
+
+    it('resets auto-save timer on each change', () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      setEditorContent('Modified 1');
+      vi.advanceTimersByTime(500);
+      setEditorContent('Modified 2');
+      vi.advanceTimersByTime(500);
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(500);
+      expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
+        content: 'Modified 2',
+        expected_modified: 1000,
+      });
+    });
+
+    it('clears save error on new content change', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockRejectedValueOnce(new Error('Save failed'));
+      await saveNote();
+      expect(getSaveError()).toBeTruthy();
+      setEditorContent('Modified again');
+      expect(getSaveError()).toBeNull();
+    });
+  });
+
+  describe('saveNote', () => {
+    it('saves note with OCC timestamp', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      const result = await saveNote();
+      expect(result).toBe(true);
+      expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
+        content: 'Modified',
+        expected_modified: 1000,
+      });
+      expect(getModified()).toBe(1001);
+      expect(hasUnsavedChanges()).toBe(false);
+      expect(getSaveStatus()).toBe('saved');
+    });
+
+    it('saves note without OCC timestamp if modified is null', async () => {
+      startEditing('test/note.md', 'Hello', null);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      await saveNote();
+      expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
+        content: 'Modified',
+      });
+    });
+
+    it('handles 409 conflict', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      const conflictError = new Error('Conflict');
+      (conflictError as { status?: number }).status = 409;
+      mockedUpdateNote.mockRejectedValueOnce(conflictError);
+      const result = await saveNote();
+      expect(result).toBe(false);
+      expect(getSaveStatus()).toBe('conflict');
+      expect(getSaveError()).toContain('Conflict');
+    });
+
+    it('handles non-409 errors', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      const serverError = new Error('Internal Server Error');
+      (serverError as { status?: number }).status = 500;
+      mockedUpdateNote.mockRejectedValueOnce(serverError);
+      const result = await saveNote();
+      expect(result).toBe(false);
+      expect(getSaveStatus()).toBe('unsaved');
+      expect(getSaveError()).toContain('500');
+    });
+
+    it('serializes saves — only one in flight at a time', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      let resolveSave: (value: UpdateNoteResponse) => void;
+      const savePromise: Promise<UpdateNoteResponse> = new Promise((resolve) => { resolveSave = resolve; });
+      mockedUpdateNote.mockReturnValueOnce(savePromise);
+      const save1 = saveNote();
+      const result2 = await saveNote();
+      expect(result2).toBe(false);
+      resolveSave!({ path: 'test/note.md', modified: 1001 });
+      await save1;
+    });
+
+    it('returns false if no editing path', async () => {
+      const result = await saveNote();
+      expect(result).toBe(false);
+    });
+
+    it('M1 fix: ignores stale save result if note has switched', async () => {
+      startEditing('old/note.md', 'Old', 1000);
+      setEditorContent('Modified');
+      let resolveSave: (value: UpdateNoteResponse) => void;
+      const savePromise: Promise<UpdateNoteResponse> = new Promise((resolve) => { resolveSave = resolve; });
+      mockedUpdateNote.mockReturnValueOnce(savePromise);
+      const save1 = saveNote();
+      // Switch away from old note (clears editingPath)
+      switchNote();
+      // Start editing new note
+      startEditing('new/note.md', 'New', 2000);
+      // Now resolve the old save
+      resolveSave!({ path: 'old/note.md', modified: 1001 });
+      await save1;
+      // M1 fix: modified should be 2000 (new note), not 1001 (stale save)
+      expect(getModified()).toBe(2000);
+      expect(getEditingPath()).toBe('new/note.md');
+    });
+
+    it('M1 fix: ignores stale error if note has switched', async () => {
+      startEditing('old/note.md', 'Old', 1000);
+      setEditorContent('Modified');
+      let resolveSave: (value: UpdateNoteResponse) => void;
+      const savePromise: Promise<UpdateNoteResponse> = new Promise((resolve) => { resolveSave = resolve; });
+      mockedUpdateNote.mockReturnValueOnce(savePromise);
+      const save1 = saveNote();
+      // Switch away from old note
+      switchNote();
+      startEditing('new/note.md', 'New', 2000);
+      // Reject the old save with 409
+      const conflictError = new Error('Conflict');
+      (conflictError as { status?: number }).status = 409;
+      resolveSave!(Promise.reject(conflictError) as unknown as UpdateNoteResponse);
+      try { await save1; } catch { /* expected */ }
+      // M1 fix: save error should be null (new note, no error)
+      expect(getSaveError()).toBeNull();
+      expect(getSaveStatus()).toBe('idle');
+    });
+  });
+
+  describe('forceOverwrite', () => {
+    it('saves without OCC timestamp on 409 conflict', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      const conflictError = new Error('Conflict');
+      (conflictError as { status?: number }).status = 409;
+      mockedUpdateNote.mockRejectedValueOnce(conflictError);
+      await saveNote();
+      expect(getSaveStatus()).toBe('conflict');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1002 });
+      const result = await forceOverwrite();
+      expect(result).toBe(true);
+      expect(mockedUpdateNote).toHaveBeenLastCalledWith('test/note.md', {
+        content: 'Modified',
+      });
+      expect(getSaveStatus()).toBe('saved');
+    });
+  });
+
+  describe('reloadNote', () => {
+    it('C3 fix: does not create false unsaved state after reload', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified locally');
+      const conflictError = new Error('Conflict');
+      (conflictError as { status?: number }).status = 409;
+      mockedUpdateNote.mockRejectedValueOnce(conflictError);
+      await saveNote();
+      expect(getSaveStatus()).toBe('conflict');
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002 });
+      const result = await reloadNote();
+      expect(result).toBe('Server content');
+      expect(hasUnsavedChanges()).toBe(false);
+      expect(getSaveStatus()).toBe('saved');
+      expect(getEditorContent()).toBe('Server content');
+    });
+
+    it('returns null if no editing path', async () => {
+      const result = await reloadNote();
+      expect(result).toBeNull();
+    });
+
+    it('handles API error', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      mockedGetNote.mockRejectedValueOnce(new Error('Network error'));
+      const result = await reloadNote();
+      expect(result).toBeNull();
+      expect(getSaveError()).toBe('Failed to reload note');
+    });
+  });
+
+  describe('flushAutoSave', () => {
+    it('cancels debounce timer and saves immediately', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      await flushAutoSave();
+      expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
+        content: 'Modified',
+        expected_modified: 1000,
+      });
+    });
+
+    it('does nothing if no pending auto-save and no unsaved changes', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      await flushAutoSave();
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Bug 8/9: stopEditing clears stale state on note switch', () => {
+    it('startEditing after stopEditing uses fresh state (no stale OCC)', async () => {
+      startEditing('lol/Love.md', 'Love content', 1234567890);
+      setEditorContent('Modified love');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'lol/Love.md', modified: 1234567891 });
+      await stopEditing();
+      startEditing('New Folder/Untitled.md', 'New content', 9999999);
+      expect(getEditingPath()).toBe('New Folder/Untitled.md');
+      expect(getModified()).toBe(9999999);
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'New Folder/Untitled.md', modified: 10000000 });
+      setEditorContent('Updated new content');
+      await saveNote();
+      expect(mockedUpdateNote).toHaveBeenCalledWith('New Folder/Untitled.md', {
+        content: 'Updated new content',
+        expected_modified: 9999999,
+      });
+    });
+  });
+
+  describe('resetStore', () => {
+    it('resets all state to defaults', () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      resetStore();
+      expect(isEditing()).toBe(false);
+      expect(getEditorContent()).toBe('');
+      expect(getEditingPath()).toBeNull();
+      expect(getModified()).toBeNull();
+      expect(hasUnsavedChanges()).toBe(false);
+      expect(getSaveStatus()).toBe('idle');
+    });
+  });
+});

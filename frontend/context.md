@@ -1,0 +1,133 @@
+# hnotes Frontend Context
+
+**Current Version**: v0.7.33
+| Package | Version |
+|---------|---------|
+| Svelte | 5.x |
+| Vite | 6.x |
+| Vitest | 3.x |
+| TypeScript | 5.x (strict mode) |
+| ESLint | 9.x (flat config) |
+| Prettier | 3.x |
+
+## Path Aliases
+
+All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (paths match).
+
+| Alias | Target |
+|-------|--------|
+| `@api` | `frontend/src/api` |
+| `@components` | `frontend/src/components` |
+| `@stores` | `frontend/src/stores` |
+| `@app-types` | `frontend/src/types` |
+| `@utils` | `frontend/src/utils` |
+
+## Directory Purposes
+
+| Directory | Purpose |
+|-----------|---------|
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote |
+| `src/api/` | Backend API client functions (`client.ts`) |
+| `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
+| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items |
+| `src/styles/` | CSS custom properties theme file (`theme.css`) + theme tests |
+| `src/routes/` | URL-based route components (not used — custom router in `@stores/router.svelte.ts`) |
+| `data/` | Test fixture data (currently empty) |
+| `public/` | Static assets served as-is |
+
+**What does NOT belong where:**
+- No business logic in `components/` — delegate to stores/utils.
+- No API calls in `stores/` directly — call `@api/client` functions from stores.
+- No Svelte-specific code in `utils/` — keep it pure TS.
+- `types/` is for shared interfaces/types only, no runtime logic.
+
+## State Management
+
+- **Pattern**: Svelte 5 runes (`$state`, `$derived`, `SvelteSet`).
+- **Store files**: `*.svelte.ts` suffix.
+- **Exports**: getter functions + sync/async action functions. `$state` is never exported directly.
+- **Auto-save**: `noteEditor.svelte.ts` implements debounced auto-save (1s) with OCC via `expected_modified` timestamp. Save status tracked via `SaveStatus` type (`'idle' | 'unsaved' | 'saving' | 'saved' | 'conflict'`). `flushAutoSave()` for immediate save on note switch.
+- **Wikilinks**: `@utils/wikilinkExtension.ts` provides TipTap `[[` autocomplete. `@utils/wikilinkResolver.ts` resolves targets to file paths. `wikilinkMenu.svelte.ts` manages menu state. `WikilinkMenu.svelte` renders floating autocomplete.
+- **Backlinks**: `backlinks.svelte.ts` scans notes for incoming `[[wikilink]]` references. `BacklinksPanel.svelte` displays backlinks.
+- **Tags**: `tags.svelte.ts` manages tag state (list, selected tag, tag notes). `TagsPanel.svelte` displays tag badges with counts. `markdown.ts` renders `#tag` as clickable badges.
+- **Trash**: `trash.svelte.ts` manages trash list, restore, empty operations. `TrashView.svelte` displays trash items with undo toast.
+- **Toast**: `toast.svelte.ts` manages ephemeral toast notifications (auto-dismiss, undo callback support). `Toast.svelte` renders toast stack.
+- **Theme**: `theme.svelte.ts` manages light/dark mode toggle, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` renders sun/moon toggle.
+- **Slash Menu**: `slashMenu.svelte.ts` manages slash command menu state. `SlashMenu.svelte` renders command palette. `@utils/slashCommandExtension.ts` provides TipTap `/` trigger.
+- **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation.
+- **Cross-store calls**: stores import from other stores (e.g., `fileTree.svelte.ts` calls `setSelectedPath()`, `tags.svelte.ts` calls `refreshFileTree()`).
+- **Testing**: all stores export `resetStore()` to reset state between tests.
+## API Client
+
+- **Location**: `src/api/client.ts`
+- **Base URL**: `/api/v1` (proxied to `localhost:9080` in dev via Vite proxy).
+- **Pattern**: Typed `request<T>()` wrapper over `fetch` with timeout (10s default).
+- **All types imported from** `@app-types/index`.
+- **Markdown rendering**: `@utils/markdown.ts` renders markdown to sanitized HTML using `marked` + `highlight.js` + `dompurify` (used by `NoteViewer.svelte`).
+- **TipTap editor**: `@utils/editorConfig.ts` creates configured TipTap editor with extensions (StarterKit, CodeBlockLowlight, Link, Strike, Underline, Placeholder, tiptap-markdown). Uses `lowlight` for syntax highlighting. `svelte-tiptap` provides the `EditorContent` Svelte wrapper.
+
+## Component Conventions
+
+- **Props**: typed via `interface Props { ... }` with `let { prop }: Props = $props()` (Svelte 5 runes API).
+- **Reactivity**: `$derived()` for computed values from stores, `$effect()` for side effects. Use `untrack()` inside `$effect` to prevent reactive reads.
+- **No SvelteKit** — plain Svelte SPA with Vite. Custom router in `@stores/router.svelte.ts`.
+- **Routing**: Custom History API-based router since `svelte-routing` v2.13.0 is incompatible with Svelte 5. URL pattern `/notes/:path*`.
+- **{@html}**: Used in `NoteViewer.svelte` for rendered markdown; sanitized via DOMPurify.
+- **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop.
+- **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks.
+- **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
+- **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
+- **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.
+
+## Test Setup
+
+- **Framework**: Vitest 3 with `@testing-library/svelte` + `@testing-library/user-event`.
+- **Environment**: jsdom.
+- **Globals**: `true` (describe/it/expect available without imports).
+- **File pattern**: `src/**/*.test.ts` — test files co-located with source.
+| Test file | Tests |
+|-----------|-------|
+| `src/types/index.test.ts` | Type validation tests |
+| `src/api/client.test.ts` | API client unit tests |
+| `src/stores/selectedNote.test.ts` | Selected note store tests |
+| `src/stores/fileTree.test.ts` | File tree store tests |
+| `src/stores/noteViewer.test.ts` | Note viewer store tests |
+| `src/stores/noteEditor.test.ts` | Note editor store tests (auto-save, OCC) |
+| `src/stores/tiptap_probe.test.ts` | TipTap editor smoke tests |
+| `src/stores/router.test.ts` | URL router store tests |
+| `src/stores/backlinks.test.ts` | Backlinks store tests |
+| `src/stores/tags.test.ts` | Tags store tests (18 tests) |
+| `src/stores/theme.test.ts` | Theme store tests |
+| `src/stores/toast.test.ts` | Toast store tests |
+| `src/stores/trash.test.ts` | Trash store tests |
+| `src/stores/slashMenu.test.ts` | Slash menu store tests |
+| `src/stores/wikilinkMenu.test.ts` | Wikilink menu store tests |
+| `src/utils/format.test.ts` | Format utility tests |
+| `src/utils/markdown.test.ts` | Markdown rendering tests |
+| `src/utils/editorConfig.test.ts` | TipTap editor config tests |
+| `src/utils/slashCommandExtension.test.ts` | Slash command extension tests |
+| `src/utils/slashCommandItems.test.ts` | Slash command items tests |
+| `src/utils/slashCommand.probe.test.ts` | Slash command probe tests |
+| `src/utils/wikilinkResolver.test.ts` | Wikilink resolver tests |
+| `src/utils/wikilinkExtension.test.ts` | Wikilink extension tests |
+| `src/utils/wikilink.probe.test.ts` | Wikilink probe tests |
+| `src/utils/wikilinkMark.test.ts` | Wikilink mark tests |
+| `src/components/Modal.test.ts` | Modal integration tests |
+| `src/components/SlashMenu.test.ts` | Slash menu integration tests |
+| `src/components/ThemeToggle.test.ts` | Theme toggle integration tests |
+| `src/components/Toast.test.ts` | Toast component integration tests |
+| `src/styles/theme.test.ts` | CSS custom properties theme tests |
+- **Run all tests**: `npm test` (=`vitest run`)
+- **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
+- **Watch mode**: `npm run test:watch` (=`vitest`)
+
+## Dev Server
+
+- **Port**: 5173
+- **Proxy**: `/api/v1` → `http://localhost:9080` (changeOrigin: true)
+- **Entry**: `index.html` → `src/main.ts` → `App.svelte` → `NoteEditor.svelte` (when note selected)
+- **Mount target**: `<div id="app">` in `index.html`
+
+---
+*Last updated: 2026-04-22. If you find this file stale, flag it to the user — do not silently work around it.*

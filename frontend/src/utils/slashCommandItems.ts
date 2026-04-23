@@ -1,0 +1,181 @@
+/**
+ * Slash command item definitions for the hnotes TipTap editor.
+ * Pure TypeScript — no Svelte dependencies.
+ *
+ * Each command has a label, description, icon (emoji), and an action
+ * that receives the TipTap editor chain and range to execute.
+ */
+
+import type { Editor, Range } from '@tiptap/core';
+
+/** A single slash command item */
+export interface SlashCommandItem {
+  /** Display label */
+  label: string;
+  /** Short description shown in the menu */
+  description: string;
+  /** Icon/emoji for visual identification */
+  icon: string;
+  /** Unique identifier used for filtering and testing */
+  id: string;
+  /** Execute the command on the editor */
+  action: (props: { editor: Editor; range: Range }) => void;
+}
+
+/**
+ * Insert today's date as plain text at the cursor.
+ */
+function insertDate(editor: Editor, range: Range): void {
+  const today = new Date().toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+  editor.chain().focus().deleteRange(range).insertContent(today).run();
+}
+
+/**
+ * The complete list of slash command items.
+ * Order matters — items appear in this order when the menu opens.
+ */
+export const SLASH_COMMANDS: SlashCommandItem[] = [
+  {
+    label: 'Heading 1',
+    description: 'Large heading',
+    icon: 'H₁',
+    id: 'heading1',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).setHeading({ level: 1 }).run();
+    },
+  },
+  {
+    label: 'Heading 2',
+    description: 'Medium heading',
+    icon: 'H₂',
+    id: 'heading2',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).setHeading({ level: 2 }).run();
+    },
+  },
+  {
+    label: 'Heading 3',
+    description: 'Small heading',
+    icon: 'H₃',
+    id: 'heading3',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).setHeading({ level: 3 }).run();
+    },
+  },
+  {
+    label: 'Bold',
+    description: 'Bold text',
+    icon: 'B',
+    id: 'bold',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).toggleBold().run();
+    },
+  },
+  {
+    label: 'Italic',
+    description: 'Italic text',
+    icon: 'I',
+    id: 'italic',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).toggleItalic().run();
+    },
+  },
+  {
+    label: 'Bullet List',
+    description: 'Unordered list',
+    icon: '•',
+    id: 'bulletList',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).toggleBulletList().run();
+    },
+  },
+  {
+    label: 'Numbered List',
+    description: 'Ordered list',
+    icon: '1.',
+    id: 'numberedList',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).toggleOrderedList().run();
+    },
+  },
+  {
+    label: 'Task List',
+    description: 'Checkbox list',
+    icon: '☐',
+    id: 'taskList',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).toggleTaskList().run();
+    },
+  },
+  {
+    label: 'Code Block',
+    description: 'Code with syntax highlighting',
+    icon: '</>',
+    id: 'codeBlock',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).toggleCodeBlock().run();
+    },
+  },
+  {
+    label: 'Blockquote',
+    description: 'Quote block',
+    icon: '❝',
+    id: 'blockquote',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).toggleBlockquote().run();
+    },
+  },
+  {
+    label: 'Horizontal Rule',
+    description: 'Divider line',
+    icon: '—',
+    id: 'horizontalRule',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).setHorizontalRule().run();
+    },
+  },
+  {
+    label: 'Table',
+    description: '3×3 table',
+    icon: '⊞',
+    id: 'table',
+    action: ({ editor, range }) => {
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+        .run();
+    },
+  },
+  {
+    label: 'Date',
+    description: "Today's date",
+    icon: '📅',
+    id: 'date',
+    action: ({ editor, range }) => {
+      insertDate(editor, range);
+    },
+  },
+];
+
+/**
+ * Filter slash command items by query string.
+ * Matches against both label and description, case-insensitive.
+ *
+ * @param query - The text typed after the `/` trigger
+ * @returns Filtered list of matching commands
+ */
+export function filterSlashCommands(query: string): SlashCommandItem[] {
+  const q = query.toLowerCase();
+  if (!q) return SLASH_COMMANDS;
+  return SLASH_COMMANDS.filter(
+    (item) =>
+      item.label.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q),
+  );
+}

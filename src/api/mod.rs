@@ -1,0 +1,89 @@
+use axum::{
+    Router,
+    routing::{get, post, delete, put},
+    response::Redirect,
+    extract::Path,
+};
+pub mod error;
+pub mod state;
+pub mod files;
+pub mod notes;
+pub mod tags;
+pub mod themes;
+pub mod trash;
+#[cfg(test)]
+mod tests;
+
+// Re-export state for convenience
+pub use state::AppState;
+
+/// Builds the API router with all endpoints mounted under /api/v1/.
+///
+/// Backward-compatible redirect routes are also registered at the old
+/// /api/... paths using 307 Temporary Redirect (preserves method and body)
+/// to ease migration for existing clients.
+pub fn router(state: AppState) -> Router {
+    let v1 = Router::new()
+        .route("/health", get(health))
+        .route("/files", get(files::get_file_tree))
+        .route("/tags", get(tags::list_tags))
+        .route("/tags/:tag", get(tags::get_notes_for_tag))
+        .route("/notes/move", put(notes::move_note))
+        .route("/notes/*path", get(notes::get_note))
+        .route("/notes/*path", put(notes::update_note))
+        .route("/notes/*path", delete(notes::delete_note))
+        .route("/notes", post(notes::create_note))
+        .route("/themes", get(themes::list_themes))
+        .route("/themes", post(themes::create_theme))
+        .route("/themes/active", get(themes::get_active_theme))
+        .route("/themes/active", put(themes::set_active_theme))
+        .route("/themes/:id", get(themes::get_theme))
+        .route("/themes/:id", put(themes::update_theme))
+        .route("/themes/:id", delete(themes::delete_theme))
+        .route("/trash", get(trash::list_trash))
+        .route("/trash/restore", post(trash::restore_trash))
+        .route("/trash/empty", delete(trash::empty_trash))
+        .with_state(state);
+
+    // Backward-compatible redirects from /api/... to /api/v1/...
+    // Using 307 Temporary Redirect to preserve HTTP method and body.
+    let legacy = Router::new()
+        .route("/health", get(|| async { Redirect::temporary("/api/v1/health") }))
+        .route("/files", get(|| async { Redirect::temporary("/api/v1/files") }))
+        .route("/notes/move", put(|| async { Redirect::temporary("/api/v1/notes/move") }))
+        .route("/notes", post(|| async { Redirect::temporary("/api/v1/notes") }))
+        .route("/notes/*path", get(redirect_notes_path))
+        .route("/notes/*path", put(redirect_notes_path))
+        .route("/notes/*path", delete(redirect_notes_path))
+        .route("/trash", get(|| async { Redirect::temporary("/api/v1/trash") }))
+        .route("/trash/restore", post(|| async { Redirect::temporary("/api/v1/trash/restore") }))
+        .route("/trash/empty", delete(|| async { Redirect::temporary("/api/v1/trash/empty") }));
+
+    Router::new()
+        .nest("/api/v1", v1)
+        .nest("/api", legacy)
+}
+
+/// Health check endpoint.
+async fn health() -> &'static str {
+    "OK"
+}
+
+/// Redirect handler for legacy /api/notes/*path routes to /api/v1/notes/*path.
+/// URL-encodes the path segment to produce a valid URI-reference in the Location header.
+async fn redirect_notes_path(Path(path): Path<String>) -> Redirect {
+    let encoded = path.split('/')
+        .map(|segment| {
+            let mut buf = String::with_capacity(segment.len());
+            for b in segment.bytes() {
+                match b {
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => buf.push(b as char),
+                    _ => buf.push_str(&format!("%{:02X}", b)),
+                }
+            }
+            buf
+        })
+        .collect::<Vec<_>>()
+        .join("/");
+    Redirect::temporary(&format!("/api/v1/notes/{}", encoded))
+}

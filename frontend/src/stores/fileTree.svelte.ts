@@ -1,0 +1,246 @@
+/**
+ * File tree store — manages the hierarchical note/folder tree state.
+ * Uses Svelte 5 runes for shared reactive state.
+ */
+
+import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
+import type { FileNode } from '@app-types/index';
+import { setSelectedPath, isSelected, clearSelection } from './selectedNote.svelte';
+import { refreshTags } from './tags.svelte';
+import { SvelteSet } from 'svelte/reactivity';
+
+/** Reactive tree state */
+let tree = $state<FileNode[]>([]);
+let loading = $state<boolean>(false);
+let error = $state<string | null>(null);
+let lastErrorStatus = $state<number | null>(null);
+let expandedPaths = new SvelteSet<string>();
+
+/** Get the current tree data */
+export function getTree(): FileNode[] {
+  return tree;
+}
+
+/** Get loading state */
+export function isLoading(): boolean {
+  return loading;
+}
+
+/** Get error state */
+export function getError(): string | null {
+  return error;
+}
+
+/** Get last error HTTP status code (null if no error or non-HTTP error) */
+export function getLastErrorStatus(): number | null {
+  return lastErrorStatus;
+}
+
+/** Check if a folder path is expanded */
+export function isExpanded(path: string): boolean {
+  return expandedPaths.has(path);
+}
+
+/** Toggle a folder's expanded state */
+export function toggleExpanded(path: string): void {
+  if (expandedPaths.has(path)) {
+    expandedPaths.delete(path);
+  } else {
+    expandedPaths.add(path);
+  }
+}
+
+/** Expand a folder */
+export function expandPath(path: string): void {
+  expandedPaths.add(path);
+}
+
+/** Collapse a folder */
+export function collapsePath(path: string): void {
+  expandedPaths.delete(path);
+}
+
+/** Refresh the tree from the backend */
+export async function refreshTree(): Promise<void> {
+  loading = true;
+  error = null;
+  try {
+    tree = await getFileTree();
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Failed to load file tree';
+    console.error('Failed to refresh tree:', err);
+  } finally {
+    loading = false;
+  }
+}
+
+/** Check if a path exists in the current tree */
+export function pathExists(path: string): boolean {
+  return findNodeByPath(path) !== null;
+}
+
+/** Create a new note in the given folder (or root).
+ *  If a note with the default name already exists, appends ' - 1', ' - 2', etc. */
+export async function createNewNote(
+  parentPath: string | null,
+  name?: string,
+): Promise<string | null> {
+  const baseName = name ?? 'Untitled';
+  let noteName = baseName;
+  let counter = 1;
+
+  // Resolve duplicate names by checking the tree first
+  let fullPath = parentPath ? `${parentPath}/${noteName}.md` : `${noteName}.md`;
+  while (pathExists(fullPath) && counter < 100) {
+    counter++;
+    noteName = `${baseName} - ${counter}`;
+    fullPath = parentPath ? `${parentPath}/${noteName}.md` : `${noteName}.md`;
+  }
+
+  try {
+    await createNote({ path: fullPath, content: '' });
+    // Auto-expand parent folder
+    if (parentPath) {
+      expandPath(parentPath);
+    }
+    // Refresh tree and select new note using the locally-constructed path
+    await refreshTree();
+    setSelectedPath(fullPath);
+    refreshTags(); // Update tag index after create
+    return fullPath;
+  } catch (err: unknown) {
+    // Backend may still reject (race condition) — try once more with incremented name
+    const status = (err as { status?: number })?.status;
+    if (status === 409) {
+      counter++;
+      noteName = `${baseName} - ${counter}`;
+      fullPath = parentPath ? `${parentPath}/${noteName}.md` : `${noteName}.md`;
+      try {
+        await createNote({ path: fullPath, content: '' });
+        if (parentPath) expandPath(parentPath);
+        await refreshTree();
+        setSelectedPath(fullPath);
+        refreshTags(); // Update tag index after create
+        return fullPath;
+      } catch {
+        // fall through to error handler
+      }
+    }
+    error = err instanceof Error ? err.message : 'Failed to create note';
+    console.error('Failed to create note:', err);
+    return null;
+  }
+}
+
+/** Create a new folder in the given parent (or root).
+ *  If a folder with the default name already exists, appends ' - 1', ' - 2', etc. */
+export async function createNewFolder(
+  parentPath: string | null,
+  name?: string,
+): Promise<string | null> {
+  const baseName = name ?? 'New Folder';
+  let folderName = baseName;
+  let counter = 1;
+
+  // Resolve duplicate names by checking the tree first
+  let fullPath = parentPath ? `${parentPath}/${folderName}` : folderName;
+  while (pathExists(fullPath) && counter < 100) {
+    counter++;
+    folderName = `${baseName} - ${counter}`;
+    fullPath = parentPath ? `${parentPath}/${folderName}` : folderName;
+  }
+
+  try {
+    await createNote({ path: fullPath, is_folder: true });
+    // Auto-expand parent folder
+    if (parentPath) {
+      expandPath(parentPath);
+    }
+    // Refresh tree
+    await refreshTree();
+    // Bug 7 fix: return locally-constructed path, not API response path
+    refreshTags(); // Update tag index after folder create
+    return fullPath;
+  } catch (err: unknown) {
+    // Backend may still reject (race condition) — try once more
+    const status = (err as { status?: number })?.status;
+    if (status === 409) {
+      counter++;
+      folderName = `${baseName} - ${counter}`;
+      fullPath = parentPath ? `${parentPath}/${folderName}` : folderName;
+      try {
+        await createNote({ path: fullPath, is_folder: true });
+        if (parentPath) expandPath(parentPath);
+        await refreshTree();
+        refreshTags(); // Update tag index after folder create
+        return fullPath;
+      } catch {
+        // fall through to error handler
+      }
+    }
+    error = err instanceof Error ? err.message : 'Failed to create folder';
+    console.error('Failed to create folder:', err);
+    return null;
+  }
+}
+
+/** Delete a note or folder (moves to trash) */
+export async function deleteNode(path: string): Promise<string | null> {
+  try {
+    const result = await deleteNote(path);
+    // Bug 5 fix: Clear selection if the deleted note was selected,
+    // otherwise the viewer keeps trying to load the deleted note (404)
+    // which makes it appear as if the parent folder was also deleted.
+    if (isSelected(path)) {
+      clearSelection();
+    }
+    // Refresh tree
+    await refreshTree();
+    refreshTags(); // Update tag index after delete
+    return result.id; // Return trash ID for potential undo
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Failed to delete';
+    console.error('Failed to delete node:', err);
+    return null;
+  }
+}
+
+/** Move/rename a note or folder */
+export async function moveNode(oldPath: string, newPath: string): Promise<boolean> {
+  try {
+    await moveNote({ old_path: oldPath, new_path: newPath });
+    // Refresh tree and tags
+    await refreshTree();
+    refreshTags(); // Update tag index after move/rename
+    return true;
+  } catch (err) {
+    lastErrorStatus = (err as { status?: number })?.status ?? null;
+    error = err instanceof Error ? err.message : 'Failed to move';
+    console.error('Failed to move node:', err);
+    return false;
+  }
+}
+
+/** Find a node in the tree by its path. Returns null if not found. */
+export function findNodeByPath(path: string): FileNode | null {
+  function search(nodes: FileNode[]): FileNode | null {
+    for (const node of nodes) {
+      if (node.path === path) return node;
+      if (node.is_dir && node.children) {
+        const found = search(node.children);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+  return search(tree);
+}
+
+/** Reset store state (for testing) */
+export function resetStore(): void {
+  tree = [];
+  loading = false;
+  error = null;
+  lastErrorStatus = null;
+  expandedPaths = new SvelteSet();
+}

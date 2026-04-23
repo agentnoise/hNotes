@@ -1,0 +1,135 @@
+/**
+ * Unit tests for slash command items and filtering logic.
+ */
+
+import { describe, it, expect } from 'vitest';
+import {
+  SLASH_COMMANDS,
+  filterSlashCommands,
+} from '@utils/slashCommandItems';
+
+describe('slashCommandItems', () => {
+  describe('SLASH_COMMANDS', () => {
+    it('contains at least 5 commands', () => {
+      expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
+    });
+
+    it('contains 13 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(13);
+    });
+
+    it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
+      const ids = SLASH_COMMANDS.map((c) => c.id);
+      expect(ids).toContain('heading1');
+      expect(ids).toContain('bold');
+      expect(ids).toContain('italic');
+      expect(ids).toContain('bulletList');
+      expect(ids).toContain('codeBlock');
+    });
+
+    it('includes additional commands: Numbered List, Blockquote, Horizontal Rule, Task List, Table, Date', () => {
+      const ids = SLASH_COMMANDS.map((c) => c.id);
+      expect(ids).toContain('numberedList');
+      expect(ids).toContain('blockquote');
+      expect(ids).toContain('horizontalRule');
+      expect(ids).toContain('taskList');
+      expect(ids).toContain('table');
+      expect(ids).toContain('date');
+    });
+
+    it('each command has required properties', () => {
+      for (const cmd of SLASH_COMMANDS) {
+        expect(cmd).toHaveProperty('label');
+        expect(cmd).toHaveProperty('description');
+        expect(cmd).toHaveProperty('icon');
+        expect(cmd).toHaveProperty('id');
+        expect(cmd).toHaveProperty('action');
+        expect(typeof cmd.label).toBe('string');
+        expect(typeof cmd.description).toBe('string');
+        expect(typeof cmd.icon).toBe('string');
+        expect(typeof cmd.id).toBe('string');
+        expect(typeof cmd.action).toBe('function');
+      }
+    });
+
+    it('each command has a unique id', () => {
+      const ids = SLASH_COMMANDS.map((c) => c.id);
+      const uniqueIds = new Set(ids);
+      expect(uniqueIds.size).toBe(ids.length);
+    });
+
+    it('includes multiple heading levels (1, 2, 3)', () => {
+      const headingIds = SLASH_COMMANDS.filter((c) =>
+        c.id.startsWith('heading'),
+      ).map((c) => c.id);
+      expect(headingIds).toContain('heading1');
+      expect(headingIds).toContain('heading2');
+      expect(headingIds).toContain('heading3');
+    });
+  });
+
+  describe('filterSlashCommands', () => {
+    it('returns all commands when query is empty', () => {
+      const result = filterSlashCommands('');
+      expect(result).toHaveLength(SLASH_COMMANDS.length);
+    });
+
+    it('filters by label (case-insensitive)', () => {
+      const result = filterSlashCommands('hea');
+      expect(result.length).toBeGreaterThanOrEqual(3);
+      const labels = result.map((c) => c.label);
+      expect(labels.some((l) => l.toLowerCase().includes('hea'))).toBe(true);
+    });
+
+    it('filters by description (case-insensitive)', () => {
+      const result = filterSlashCommands('divider');
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('horizontalRule');
+    });
+
+    it('filters "bold" to single result', () => {
+      const result = filterSlashCommands('bold');
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('bold');
+    });
+
+    it('filters "heading" to 3 results', () => {
+      const result = filterSlashCommands('heading');
+      expect(result).toHaveLength(3);
+    });
+
+    it('filters "list" matching label or description', () => {
+      const result = filterSlashCommands('list');
+      const ids = result.map((c) => c.id);
+      // Should match: Bullet List (Unordered list), Numbered List (Ordered list), Task List (Checkbox list)
+      expect(ids).toContain('bulletList');
+      expect(ids).toContain('numberedList');
+      expect(ids).toContain('taskList');
+    });
+
+    it('returns empty array for non-matching query', () => {
+      const result = filterSlashCommands('xyznotfound');
+      expect(result).toHaveLength(0);
+    });
+
+    it('is case-insensitive', () => {
+      const lower = filterSlashCommands('bold');
+      const upper = filterSlashCommands('BOLD');
+      const mixed = filterSlashCommands('BoLd');
+      expect(lower).toEqual(upper);
+      expect(lower).toEqual(mixed);
+    });
+
+    it('partial match works: "code" matches Code Block', () => {
+      const result = filterSlashCommands('code');
+      const ids = result.map((c) => c.id);
+      expect(ids).toContain('codeBlock');
+    });
+
+    it('partial match works: "date" matches Date', () => {
+      const result = filterSlashCommands('date');
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('date');
+    });
+  });
+});

@@ -1,0 +1,205 @@
+/**
+ * Unit tests for wikilinkMenu store.
+ * Tests open/close, navigation, selection, and execution.
+ */
+
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  getIsOpen,
+  getItems,
+  getSelectedIndex,
+  getDecorationNode,
+  openMenu,
+  updateItems,
+  closeMenu,
+  selectUp,
+  selectDown,
+  executeSelected,
+  executeByIndex,
+  setSelectedIndex,
+  resetStore,
+} from '@stores/wikilinkMenu.svelte';
+import type { WikilinkItem } from '@utils/wikilinkExtension';
+
+describe('wikilinkMenu store', () => {
+  beforeEach(() => {
+    resetStore();
+  });
+
+  describe('initial state', () => {
+    it('is closed initially', () => {
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('has empty items', () => {
+      expect(getItems()).toEqual([]);
+    });
+
+    it('has selected index 0', () => {
+      expect(getSelectedIndex()).toBe(0);
+    });
+
+    it('has null decoration node', () => {
+      expect(getDecorationNode()).toBeNull();
+    });
+  });
+
+  describe('openMenu', () => {
+    it('opens the menu with items', () => {
+      const items: WikilinkItem[] = [
+        { name: 'Note A', path: 'Note A.md' },
+        { name: 'Note B', path: 'Note B.md' },
+      ];
+      const callback = () => {};
+      openMenu(items, callback, null);
+      expect(getIsOpen()).toBe(true);
+      expect(getItems()).toEqual(items);
+      expect(getSelectedIndex()).toBe(0);
+    });
+  });
+
+  describe('updateItems', () => {
+    it('updates the items list', () => {
+      const initialItems: WikilinkItem[] = [
+        { name: 'A', path: 'A.md' },
+      ];
+      openMenu(initialItems, () => {}, null);
+      const newItems: WikilinkItem[] = [
+        { name: 'B', path: 'B.md' },
+        { name: 'C', path: 'C.md' },
+      ];
+      updateItems(newItems);
+      expect(getItems()).toEqual(newItems);
+    });
+
+    it('resets selected index if it exceeds list length', () => {
+      const initialItems: WikilinkItem[] = [
+        { name: 'A', path: 'A.md' },
+        { name: 'B', path: 'B.md' },
+      ];
+      openMenu(initialItems, () => {}, null);
+      setSelectedIndex(1);
+      updateItems([{ name: 'C', path: 'C.md' }]);
+      expect(getSelectedIndex()).toBe(0);
+    });
+  });
+
+  describe('closeMenu', () => {
+    it('closes the menu and clears state', () => {
+      openMenu([{ name: 'A', path: 'A.md' }], () => {}, null);
+      closeMenu();
+      expect(getIsOpen()).toBe(false);
+      expect(getItems()).toEqual([]);
+      expect(getSelectedIndex()).toBe(0);
+    });
+  });
+
+  describe('selectUp / selectDown', () => {
+    const items: WikilinkItem[] = [
+      { name: 'A', path: 'A.md' },
+      { name: 'B', path: 'B.md' },
+      { name: 'C', path: 'C.md' },
+    ];
+
+    beforeEach(() => {
+      openMenu(items, () => {}, null);
+    });
+
+    it('selectDown increments the index', () => {
+      selectDown();
+      expect(getSelectedIndex()).toBe(1);
+    });
+
+    it('selectDown wraps to top', () => {
+      setSelectedIndex(2);
+      selectDown();
+      expect(getSelectedIndex()).toBe(0);
+    });
+
+    it('selectUp decrements the index', () => {
+      setSelectedIndex(2);
+      selectUp();
+      expect(getSelectedIndex()).toBe(1);
+    });
+
+    it('selectUp wraps to bottom', () => {
+      selectUp();
+      expect(getSelectedIndex()).toBe(2);
+    });
+
+    it('does nothing with empty items', () => {
+      closeMenu();
+      selectDown();
+      expect(getSelectedIndex()).toBe(0);
+    });
+  });
+
+  describe('executeSelected / executeByIndex', () => {
+    it('executeSelected calls callback with selected item and closes', () => {
+      let executedItem: WikilinkItem | null = null;
+      const items: WikilinkItem[] = [
+        { name: 'A', path: 'A.md' },
+        { name: 'B', path: 'B.md' },
+      ];
+      openMenu(items, (item) => { executedItem = item; }, null);
+      setSelectedIndex(1);
+      executeSelected();
+      expect(executedItem).toEqual({ name: 'B', path: 'B.md' });
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('executeByIndex calls callback with item at index', () => {
+      let executedItem: WikilinkItem | null = null;
+      const items: WikilinkItem[] = [
+        { name: 'A', path: 'A.md' },
+        { name: 'B', path: 'B.md' },
+      ];
+      openMenu(items, (item) => { executedItem = item; }, null);
+      executeByIndex(0);
+      expect(executedItem).toEqual({ name: 'A', path: 'A.md' });
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('executeSelected does nothing with empty items', () => {
+      let executed = false;
+      openMenu([], () => { executed = true; }, null);
+      executeSelected();
+      expect(executed).toBe(false);
+    });
+  });
+
+  describe('setSelectedIndex', () => {
+    it('sets the selected index within bounds', () => {
+      openMenu([
+        { name: 'A', path: 'A.md' },
+        { name: 'B', path: 'B.md' },
+      ], () => {}, null);
+      setSelectedIndex(1);
+      expect(getSelectedIndex()).toBe(1);
+    });
+
+    it('ignores negative index', () => {
+      openMenu([{ name: 'A', path: 'A.md' }], () => {}, null);
+      setSelectedIndex(-1);
+      expect(getSelectedIndex()).toBe(0);
+    });
+
+    it('ignores out-of-bounds index', () => {
+      openMenu([{ name: 'A', path: 'A.md' }], () => {}, null);
+      setSelectedIndex(5);
+      expect(getSelectedIndex()).toBe(0);
+    });
+  });
+
+  describe('resetStore', () => {
+    it('resets all state to initial values', () => {
+      openMenu([{ name: 'A', path: 'A.md' }], () => {}, null);
+      setSelectedIndex(0);
+      resetStore();
+      expect(getIsOpen()).toBe(false);
+      expect(getItems()).toEqual([]);
+      expect(getSelectedIndex()).toBe(0);
+      expect(getDecorationNode()).toBeNull();
+    });
+  });
+});
