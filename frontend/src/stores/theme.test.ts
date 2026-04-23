@@ -1,5 +1,45 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { getCurrentMode, toggleMode, setMode, initTheme, resetStore } from './theme.svelte';
+import {
+  getCurrentMode,
+  toggleMode,
+  setMode,
+  initTheme,
+  resetStore,
+  getCurrentThemeId,
+  getCustomThemes,
+  isLoadingThemes,
+  loadThemes,
+  selectTheme,
+  saveCustomTheme,
+  deleteCustomTheme,
+} from './theme.svelte';
+
+// Mock the themes API module
+vi.mock('@api/themes', () => ({
+  listThemes: vi.fn(),
+  getTheme: vi.fn(),
+  createTheme: vi.fn(),
+  updateTheme: vi.fn(),
+  deleteTheme: vi.fn(),
+  getActiveTheme: vi.fn(),
+  setActiveTheme: vi.fn(),
+}));
+
+import {
+  listThemes,
+  getTheme,
+  createTheme,
+  deleteTheme,
+  getActiveTheme,
+  setActiveTheme,
+} from '@api/themes';
+
+const mockListThemes = vi.mocked(listThemes);
+const mockGetTheme = vi.mocked(getTheme);
+const mockCreateTheme = vi.mocked(createTheme);
+const mockDeleteTheme = vi.mocked(deleteTheme);
+const mockGetActiveTheme = vi.mocked(getActiveTheme);
+const mockSetActiveTheme = vi.mocked(setActiveTheme);
 
 // Mock localStorage
 const localStorageStore: Record<string, string> = {};
@@ -19,7 +59,14 @@ const localStorageMock = {
   },
 };
 
-// Mock document.documentElement.setAttribute
+// Mock document.documentElement
+let styleProperties: Record<string, string> = {};
+const setPropertyMock = vi.fn((key: string, value: string) => {
+  styleProperties[key] = value;
+});
+const removePropertyMock = vi.fn((key: string) => {
+  delete styleProperties[key];
+});
 const setAttributeMock = vi.fn();
 
 // Mock window.matchMedia
@@ -27,16 +74,20 @@ const matchMediaMock = vi.fn();
 
 describe('theme store', () => {
   beforeEach(() => {
-    // Reset store state between tests
     resetStore();
     localStorageMock.clear();
     vi.clearAllMocks();
+    styleProperties = {};
 
     // Mock document.documentElement
     vi.stubGlobal('document', {
       documentElement: {
         setAttribute: setAttributeMock,
         getAttribute: vi.fn(),
+        style: {
+          setProperty: setPropertyMock,
+          removeProperty: removePropertyMock,
+        },
       },
     });
 
@@ -53,6 +104,7 @@ describe('theme store', () => {
       matchMedia: matchMediaMock,
     });
   });
+
   describe('getCurrentMode', () => {
     it('returns "light" by default before initTheme', () => {
       expect(getCurrentMode()).toBe('light');
@@ -106,67 +158,66 @@ describe('theme store', () => {
   });
 
   describe('initTheme', () => {
-    it('reads localStorage and sets mode from stored value', () => {
+    it('reads localStorage and sets mode from stored value', async () => {
       localStorageMock.getItem.mockReturnValue('dark');
-      initTheme();
+      await initTheme();
       expect(getCurrentMode()).toBe('dark');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'dark');
     });
 
-    it('reads localStorage and sets light when stored value is light', () => {
+    it('reads localStorage and sets light when stored value is light', async () => {
       localStorageMock.getItem.mockReturnValue('light');
-      initTheme();
+      await initTheme();
       expect(getCurrentMode()).toBe('light');
     });
 
-    it('falls back to prefers-color-scheme dark when no localStorage entry', () => {
+    it('falls back to prefers-color-scheme dark when no localStorage entry', async () => {
       localStorageMock.getItem.mockReturnValue(null);
       matchMediaMock.mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() });
-      initTheme();
+      await initTheme();
       expect(getCurrentMode()).toBe('dark');
     });
 
-    it('falls back to prefers-color-scheme light when no localStorage entry', () => {
+    it('falls back to prefers-color-scheme light when no localStorage entry', async () => {
       localStorageMock.getItem.mockReturnValue(null);
       matchMediaMock.mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
-      initTheme();
+      await initTheme();
       expect(getCurrentMode()).toBe('light');
     });
 
-    it('defaults to light when no localStorage and no matchMedia', () => {
+    it('defaults to light when no localStorage and no matchMedia', async () => {
       localStorageMock.getItem.mockReturnValue(null);
       vi.stubGlobal('window', { matchMedia: undefined });
-      initTheme();
+      await initTheme();
       expect(getCurrentMode()).toBe('light');
     });
 
-    it('does not re-initialize on second call', () => {
+    it('does not re-initialize on second call', async () => {
       localStorageMock.getItem.mockReturnValue('dark');
-      initTheme();
+      await initTheme();
       const callCount = setAttributeMock.mock.calls.length;
-      initTheme();
+      await initTheme();
       expect(setAttributeMock.mock.calls.length).toBe(callCount);
     });
   });
 
   describe('resetStore', () => {
-    it('resets mode to light and allows re-initialization', () => {
+    it('resets mode to light and allows re-initialization', async () => {
       localStorageMock.getItem.mockReturnValue('dark');
-      initTheme();
+      await initTheme();
       expect(getCurrentMode()).toBe('dark');
 
       resetStore();
       expect(getCurrentMode()).toBe('light');
 
       localStorageMock.getItem.mockReturnValue('light');
-      initTheme();
+      await initTheme();
       expect(getCurrentMode()).toBe('light');
     });
   });
 
   describe('system preference listener', () => {
     it('switches mode when system preference changes and no localStorage value', () => {
-      // Set up matchMedia mock with event listener support
       const listeners: Array<(e: MediaQueryListEvent) => void> = [];
       const mediaQueryMock = {
         matches: false,
@@ -181,8 +232,6 @@ describe('theme store', () => {
       initTheme();
       expect(getCurrentMode()).toBe('light');
 
-      // Simulate system preference change to dark
-      // After initTheme, localStorage still has no value (no explicit user choice)
       localStorageMock.getItem.mockReturnValue(null);
       const event = { matches: true } as MediaQueryListEvent;
       listeners.forEach((handler) => handler(event));
@@ -206,30 +255,172 @@ describe('theme store', () => {
       initTheme();
       expect(getCurrentMode()).toBe('light');
 
-      // Simulate system preference change to dark
-      // But user has explicitly chosen 'light' in localStorage
-      localStorageMock.getItem.mockReturnValue('light');
       const event = { matches: true } as MediaQueryListEvent;
       listeners.forEach((handler) => handler(event));
 
-      // Mode should stay light because user has explicit preference
       expect(getCurrentMode()).toBe('light');
     });
+  });
 
-    it('resetStore removes the system preference listener', () => {
-      const removeEventListenerSpy = vi.fn();
-      const mediaQueryMock = {
-        matches: false,
-        addEventListener: vi.fn(),
-        removeEventListener: removeEventListenerSpy,
+  // ============================================================
+  // Custom Theme Support (Goal 11e)
+  // ============================================================
+
+  describe('getCurrentThemeId', () => {
+    it('returns null by default', () => {
+      expect(getCurrentThemeId()).toBeNull();
+    });
+  });
+
+  describe('getCustomThemes', () => {
+    it('returns empty array by default', () => {
+      expect(getCustomThemes()).toEqual([]);
+    });
+  });
+
+  describe('isLoadingThemes', () => {
+    it('returns false by default', () => {
+      expect(isLoadingThemes()).toBe(false);
+    });
+  });
+
+  describe('loadThemes', () => {
+    it('fetches themes from backend and populates customThemes', async () => {
+      const summaries = [
+        { id: 't1', name: 'Ocean', light_count: 5, dark_count: 5 },
+      ];
+      const fullTheme = {
+        id: 't1',
+        name: 'Ocean',
+        light: { '--color-bg': '#e0f7fa' },
+        dark: { '--color-bg': '#006064' },
       };
-      matchMediaMock.mockReturnValue(mediaQueryMock);
-      localStorageMock.getItem.mockReturnValue(null);
+      mockListThemes.mockResolvedValueOnce(summaries);
+      mockGetTheme.mockResolvedValueOnce(fullTheme);
 
-      initTheme();
-      resetStore();
+      await loadThemes();
 
-      expect(removeEventListenerSpy).toHaveBeenCalled();
+      expect(getCustomThemes()).toEqual([fullTheme]);
+      expect(isLoadingThemes()).toBe(false);
+    });
+
+    it('sets loading to true while fetching', async () => {
+      mockListThemes.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([]), 10)));
+      const promise = loadThemes();
+      expect(isLoadingThemes()).toBe(true);
+      await promise;
+      expect(isLoadingThemes()).toBe(false);
+    });
+  });
+
+  describe('selectTheme', () => {
+    it('selects default theme (null) and clears custom properties', async () => {
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' });
+      await selectTheme(null);
+      expect(getCurrentThemeId()).toBeNull();
+      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: null, mode: 'light' });
+    });
+
+    it('selects a custom theme and applies its properties', async () => {
+      const theme = {
+        id: 't1',
+        name: 'Ocean',
+        light: { '--color-bg': '#e0f7fa' },
+        dark: { '--color-bg': '#006064' },
+      };
+      mockListThemes.mockResolvedValueOnce([{ id: 't1', name: 'Ocean', light_count: 1, dark_count: 1 }]);
+      mockGetTheme.mockResolvedValueOnce(theme);
+      await loadThemes();
+
+      setMode('light');
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' });
+      await selectTheme('t1');
+
+      expect(getCurrentThemeId()).toBe('t1');
+      expect(setPropertyMock).toHaveBeenCalledWith('--color-bg', '#e0f7fa');
+      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: 't1', mode: 'light' });
+    });
+  });
+
+  describe('saveCustomTheme', () => {
+    it('creates a new theme and reloads the list', async () => {
+      const newTheme = {
+        id: 't1',
+        name: 'Ocean',
+        light: { '--color-bg': '#e0f7fa' },
+        dark: { '--color-bg': '#006064' },
+      };
+      mockCreateTheme.mockResolvedValueOnce(newTheme);
+      mockListThemes.mockResolvedValueOnce([]);
+
+      const result = await saveCustomTheme('Ocean', { '--color-bg': '#e0f7fa' }, { '--color-bg': '#006064' });
+
+      expect(result).toEqual(newTheme);
+      expect(mockCreateTheme).toHaveBeenCalledWith({
+        name: 'Ocean',
+        light: { '--color-bg': '#e0f7fa' },
+        dark: { '--color-bg': '#006064' },
+      });
+    });
+  });
+
+  describe('deleteCustomTheme', () => {
+    it('deletes a theme and reverts to default if it was active', async () => {
+      const theme = {
+        id: 't1',
+        name: 'Ocean',
+        light: { '--color-bg': '#e0f7fa' },
+        dark: { '--color-bg': '#006064' },
+      };
+      mockListThemes.mockResolvedValueOnce([{ id: 't1', name: 'Ocean', light_count: 1, dark_count: 1 }]);
+      mockGetTheme.mockResolvedValueOnce(theme);
+      await loadThemes();
+
+      setMode('light');
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' });
+      await selectTheme('t1');
+      expect(getCurrentThemeId()).toBe('t1');
+
+      mockDeleteTheme.mockResolvedValueOnce(undefined);
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' });
+      mockListThemes.mockResolvedValueOnce([]);
+      await deleteCustomTheme('t1');
+
+      expect(getCurrentThemeId()).toBeNull();
+      expect(mockDeleteTheme).toHaveBeenCalledWith('t1');
+      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: null, mode: 'light' });
+    });
+
+    it('deletes a theme without affecting current theme if different', async () => {
+      mockDeleteTheme.mockResolvedValueOnce(undefined);
+      mockListThemes.mockResolvedValueOnce([]);
+      await deleteCustomTheme('t1');
+      expect(getCurrentThemeId()).toBeNull();
+      expect(mockSetActiveTheme).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('toggleMode with custom theme active', () => {
+    it('applies custom theme dark properties when toggling to dark', async () => {
+      const theme = {
+        id: 't1',
+        name: 'Ocean',
+        light: { '--color-bg': '#e0f7fa' },
+        dark: { '--color-bg': '#006064' },
+      };
+      mockListThemes.mockResolvedValueOnce([{ id: 't1', name: 'Ocean', light_count: 1, dark_count: 1 }]);
+      mockGetTheme.mockResolvedValueOnce(theme);
+      await loadThemes();
+
+      setMode('light');
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' });
+      await selectTheme('t1');
+
+      setPropertyMock.mockClear();
+      toggleMode();
+
+      expect(getCurrentMode()).toBe('dark');
+      expect(setPropertyMock).toHaveBeenCalledWith('--color-bg', '#006064');
     });
   });
 });

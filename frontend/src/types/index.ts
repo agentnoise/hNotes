@@ -83,3 +83,52 @@ export interface UpdateNoteRequest {
   content: string;
   expected_modified?: number;
 }
+
+/** A single CSS custom property with light and dark values */
+export interface ThemeProperty {
+  name: string;
+  light: string;
+  dark: string;
+}
+
+/** A user-created custom theme */
+export interface CustomTheme {
+  id: string;
+  name: string;
+  light: Record<string, string>;
+  dark: Record<string, string>;
+}
+
+/** Summary of a custom theme returned by list endpoint */
+export interface ThemeSummary {
+  id: string;
+  name: string;
+  light_count: number;
+  dark_count: number;
+}
+
+/** Active theme selection persisted by the backend */
+export interface ActiveTheme {
+  theme_id: string | null;
+  mode: 'light' | 'dark';
+}
+
+/** Request body for creating a theme */
+export interface CreateThemeRequest {
+  name: string;
+  light: Record<string, string>;
+  dark: Record<string, string>;
+}
+
+/** Request body for updating a theme (partial) */
+export interface UpdateThemeRequest {
+  name?: string;
+  light?: Record<string, string>;
+  dark?: Record<string, string>;
+}
+
+/** Request body for setting active theme */
+export interface SetActiveThemeRequest {
+  theme_id: string | null;
+  mode: 'light' | 'dark';
+}

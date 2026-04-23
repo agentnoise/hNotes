@@ -82,9 +82,9 @@
 
   // Initialize router on mount — parse initial URL for deep link support
   // and register popstate callback for browser back/forward buttons.
-  onMount(() => {
+  onMount(async () => {
     // Initialize theme from localStorage or prefers-color-scheme
-    initTheme();
+    await initTheme();
     initRouter();
     // If the URL has a note path (deep link), select it (triggers $effect above)
     // Use replacePath instead of navigateToPath to avoid creating a duplicate
@@ -117,6 +117,7 @@
       destroyRouter();
     };
   });
+
 </script>
 
 <div class="app-layout">
