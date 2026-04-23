@@ -9,7 +9,6 @@
    * - Integrates with theme toggle for light/dark switching
    */
   import {
-    getCurrentMode,
     getCurrentThemeId,
     getCustomThemes,
     isLoadingThemes,
@@ -20,11 +19,10 @@
     updateCustomTheme,
   } from '@stores/theme.svelte';
   import type { CustomTheme } from '@app-types/index';
-  import { THEME_PROPERTIES } from '@utils/themeProperties';
+  import { THEME_PROPERTIES, getThemePropertyDefaults } from '@utils/themeProperties';
   import ConfirmModal from './ConfirmModal.svelte';
 
   // Reactive derived values from store getters
-  const currentMode = $derived(getCurrentMode());
   const currentThemeId = $derived(getCurrentThemeId());
   const customThemes = $derived(getCustomThemes());
   const loadingThemes = $derived(isLoadingThemes());
@@ -37,6 +35,12 @@
   let darkValues = $state<Record<string, string>>({});
   let saving = $state(false);
   let error = $state<string | null>(null);
+  let searchQuery = $state('');
+
+  // Dirty state tracking (UXB-003)
+  let initialSnapshot = $state<{ name: string; light: Record<string, string>; dark: Record<string, string> } | null>(null);
+  let showDirtyConfirm = $state(false);
+  let pendingCloseAction = $state<(() => void) | null>(null);
 
   // Modal state
   let showDeleteConfirm = $state(false);
@@ -47,10 +51,30 @@
     loadThemes();
   });
 
+  function isDirty(): boolean {
+    if (!initialSnapshot) return false;
+    if (themeName.trim() !== initialSnapshot.name) return true;
+    for (let i = 0; i < THEME_PROPERTIES.length; i++) {
+      const prop = THEME_PROPERTIES[i];
+      if ((lightValues[prop.name] ?? prop.light) !== initialSnapshot.light[prop.name]) return true;
+      if ((darkValues[prop.name] ?? prop.dark) !== initialSnapshot.dark[prop.name]) return true;
+    }
+    return false;
+  }
+
+  function takeSnapshot(): void {
+    const lightSnap: Record<string, string> = {};
+    const darkSnap: Record<string, string> = {};
+    for (const prop of THEME_PROPERTIES) {
+      lightSnap[prop.name] = lightValues[prop.name] ?? prop.light;
+      darkSnap[prop.name] = darkValues[prop.name] ?? prop.dark;
+    }
+    initialSnapshot = { name: themeName.trim(), light: lightSnap, dark: darkSnap };
+  }
+
   function openNewThemeEditor(): void {
     editingTheme = null;
     themeName = '';
-    // Pre-fill with current default theme values
     lightValues = {};
     darkValues = {};
     for (const prop of THEME_PROPERTIES) {
@@ -59,6 +83,11 @@
     }
     showEditor = true;
     error = null;
+    searchQuery = '';
+    takeSnapshot();
+    requestAnimationFrame(() => {
+      document.getElementById('theme-name-input')?.focus();
+    });
   }
 
   function openEditThemeEditor(theme: CustomTheme): void {
@@ -68,6 +97,11 @@
     darkValues = { ...theme.dark };
     showEditor = true;
     error = null;
+    searchQuery = '';
+    takeSnapshot();
+    requestAnimationFrame(() => {
+      document.getElementById('theme-name-input')?.focus();
+    });
   }
 
   function closeEditor(): void {
@@ -77,20 +111,64 @@
     lightValues = {};
     darkValues = {};
     error = null;
+    searchQuery = '';
+    initialSnapshot = null;
+    pendingCloseAction = null;
+  }
+
+  function tryCloseEditor(closeAction: () => void): void {
+    if (isDirty()) {
+      showDirtyConfirm = true;
+      pendingCloseAction = closeAction;
+    } else {
+      closeAction();
+    }
+  }
+
+  function handleDirtyConfirm(): void {
+    showDirtyConfirm = false;
+    if (pendingCloseAction) {
+      pendingCloseAction();
+      pendingCloseAction = null;
+    }
+  }
+
+  function handleDirtyCancel(): void {
+    showDirtyConfirm = false;
+    pendingCloseAction = null;
   }
 
   async function handleSave(): Promise<void> {
-    if (!themeName.trim()) {
+    const trimmedName = themeName.trim();
+    if (!trimmedName) {
       error = 'Theme name is required';
+      return;
+    }
+    if (trimmedName.length > 40) {
+      error = 'Theme name must be 40 characters or less';
+      return;
+    }
+    // Name uniqueness (UXI-008)
+    const duplicate = customThemes.find(
+      (t) => t.name.toLowerCase() === trimmedName.toLowerCase() && t.id !== editingTheme?.id,
+    );
+    if (duplicate) {
+      error = 'A theme with this name already exists';
       return;
     }
     saving = true;
     error = null;
     try {
       if (editingTheme) {
-        await updateCustomTheme(editingTheme.id, lightValues, darkValues, themeName.trim());
+        await updateCustomTheme(editingTheme.id, lightValues, darkValues, trimmedName);
+        // Re-apply if currently active (UXB-001)
+        if (currentThemeId === editingTheme.id) {
+          await selectTheme(editingTheme.id);
+        }
       } else {
-        await saveCustomTheme(themeName.trim(), lightValues, darkValues);
+        const newTheme = await saveCustomTheme(trimmedName, lightValues, darkValues);
+        // Auto-select newly saved theme (UXB-001)
+        await selectTheme(newTheme.id);
       }
       closeEditor();
     } catch (err) {
@@ -131,6 +209,49 @@
   function updateDarkValue(name: string, value: string): void {
     darkValues = { ...darkValues, [name]: value };
   }
+
+  function resetProperty(name: string): void {
+    const defaults = getThemePropertyDefaults(name);
+    if (defaults) {
+      lightValues = { ...lightValues, [name]: defaults.light };
+      darkValues = { ...darkValues, [name]: defaults.dark };
+    }
+  }
+
+  function isValidHex(value: string): boolean {
+    return /^#([0-9A-Fa-f]{3}){1,2}$/.test(value);
+  }
+
+  function normalizeHex(value: string): string {
+    const trimmed = value.trim();
+    if (/^#([0-9A-Fa-f]{3}){1,2}$/.test(trimmed)) return trimmed;
+    return '#000000';
+  }
+
+  // Filtered properties by search query (UXI-001)
+  const filteredProperties = $derived(
+    searchQuery.trim()
+      ? THEME_PROPERTIES.filter(
+          (p) =>
+            p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            p.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            p.category.toLowerCase().includes(searchQuery.toLowerCase()),
+        )
+      : THEME_PROPERTIES,
+  );
+
+  // Group filtered properties by category (UXB-002)
+  function groupedProperties(): Record<string, typeof THEME_PROPERTIES> {
+    const groups: Record<string, typeof THEME_PROPERTIES> = {};
+    for (const prop of filteredProperties) {
+      if (!groups[prop.category]) groups[prop.category] = [];
+      groups[prop.category].push(prop);
+    }
+    return groups;
+  }
+
+  // Active custom theme for edit/delete actions
+  const activeTheme = $derived(customThemes.find((t) => t.id === currentThemeId) ?? null);
 </script>
 
 <div class="appearance-section">
@@ -165,7 +286,15 @@
         <h3 class="editor-title">
           {editingTheme ? `Edit "${editingTheme.name}"` : 'New Custom Theme'}
         </h3>
-        <button class="close-btn" onclick={closeEditor} aria-label="Close editor">✕</button>
+        <button
+          class="close-btn"
+          onclick={() => tryCloseEditor(closeEditor)}
+          aria-label="Close editor"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
       </div>
 
       <div class="name-row">
@@ -176,12 +305,25 @@
           class="name-input"
           bind:value={themeName}
           placeholder="My Theme"
+          maxlength="40"
         />
       </div>
 
       {#if error}
         <p class="error-text" role="alert">{error}</p>
       {/if}
+
+      <!-- Search filter (UXI-001) -->
+      <div class="search-row">
+        <input
+          type="search"
+          class="search-input"
+          bind:value={searchQuery}
+          placeholder="Search properties…"
+          aria-label="Search theme properties"
+        />
+        <span class="search-count">{filteredProperties.length} / {THEME_PROPERTIES.length}</span>
+      </div>
 
       <div class="properties-header">
         <span class="prop-header-name">Property</span>
@@ -190,46 +332,81 @@
       </div>
 
       <div class="properties-scroll">
-        {#each THEME_PROPERTIES as prop (prop.name)}
-          <div class="property-row">
-            <span class="property-name" title={prop.name}>{prop.name}</span>
-            <div class="color-input-group">
-              <input
-                type="color"
-                class="color-picker"
-                value={lightValues[prop.name] ?? prop.light}
-                oninput={(e) => updateLightValue(prop.name, (e.target as HTMLInputElement).value)}
-                aria-label={`${prop.name} light value`}
-              />
-              <input
-                type="text"
-                class="hex-input"
-                value={lightValues[prop.name] ?? prop.light}
-                oninput={(e) => updateLightValue(prop.name, (e.target as HTMLInputElement).value)}
-                aria-label={`${prop.name} light hex`}
-              />
-            </div>
-            <div class="color-input-group">
-              <input
-                type="color"
-                class="color-picker"
-                value={darkValues[prop.name] ?? prop.dark}
-                oninput={(e) => updateDarkValue(prop.name, (e.target as HTMLInputElement).value)}
-                aria-label={`${prop.name} dark value`}
-              />
-              <input
-                type="text"
-                class="hex-input"
-                value={darkValues[prop.name] ?? prop.dark}
-                oninput={(e) => updateDarkValue(prop.name, (e.target as HTMLInputElement).value)}
-                aria-label={`${prop.name} dark hex`}
-              />
-            </div>
+        {#each Object.entries(groupedProperties()) as [category, props] (category)}
+          <div class="category-group" role="group" aria-label={category}>
+            <div class="category-header">{category}</div>
+            {#each props as prop (prop.name)}
+              <div class="property-row">
+                <div class="property-info" title={prop.name}>
+                  <span class="property-label">{prop.label}</span>
+                  <span class="property-name">{prop.name}</span>
+                </div>
+                <div class="color-input-group">
+                  <input
+                    type="color"
+                    class="color-picker"
+                    value={isValidHex(lightValues[prop.name] ?? prop.light) ? (lightValues[prop.name] ?? prop.light) : '#000000'}
+                    oninput={(e) => updateLightValue(prop.name, (e.target as HTMLInputElement).value)}
+                    aria-label={`${prop.label} light value`}
+                  />
+                  <input
+                    type="text"
+                    class="hex-input"
+                    value={lightValues[prop.name] ?? prop.light}
+                    oninput={(e) => updateLightValue(prop.name, normalizeHex((e.target as HTMLInputElement).value))}
+                    onblur={(e) => {
+                      const val = (e.target as HTMLInputElement).value.trim();
+                      if (!isValidHex(val)) {
+                        const defaults = getThemePropertyDefaults(prop.name);
+                        updateLightValue(prop.name, defaults?.light ?? prop.light);
+                      }
+                    }}
+                    aria-label={`${prop.label} light hex`}
+                  />
+                  <button
+                    class="reset-btn"
+                    onclick={() => resetProperty(prop.name)}
+                    aria-label={`Reset ${prop.label} to default`}
+                    title="Reset to default"
+                  >↺</button>
+                </div>
+                <div class="color-input-group">
+                  <input
+                    type="color"
+                    class="color-picker"
+                    value={isValidHex(darkValues[prop.name] ?? prop.dark) ? (darkValues[prop.name] ?? prop.dark) : '#000000'}
+                    oninput={(e) => updateDarkValue(prop.name, (e.target as HTMLInputElement).value)}
+                    aria-label={`${prop.label} dark value`}
+                  />
+                  <input
+                    type="text"
+                    class="hex-input"
+                    value={darkValues[prop.name] ?? prop.dark}
+                    oninput={(e) => updateDarkValue(prop.name, normalizeHex((e.target as HTMLInputElement).value))}
+                    onblur={(e) => {
+                      const val = (e.target as HTMLInputElement).value.trim();
+                      if (!isValidHex(val)) {
+                        const defaults = getThemePropertyDefaults(prop.name);
+                        updateDarkValue(prop.name, defaults?.dark ?? prop.dark);
+                      }
+                    }}
+                    aria-label={`${prop.label} dark hex`}
+                  />
+                  <button
+                    class="reset-btn"
+                    onclick={() => resetProperty(prop.name)}
+                    aria-label={`Reset ${prop.label} to default`}
+                    title="Reset to default"
+                  >↺</button>
+                </div>
+              </div>
+            {/each}
           </div>
         {/each}
       </div>
 
       <div class="editor-actions">
+        <button class="cancel-btn" onclick={() => tryCloseEditor(closeEditor)}>Cancel</button>
         <button class="save-btn" onclick={handleSave} disabled={saving}>
           {saving ? 'Saving…' : 'Save Theme'}
         </button>
@@ -238,35 +415,44 @@
   {/if}
 
   <!-- Edit / Delete actions for selected custom theme -->
-  {#if currentThemeId && !showEditor}
+  {#if currentThemeId && !showEditor && activeTheme}
     <div class="theme-actions">
-      {#const activeTheme = customThemes.find((t) => t.id === currentThemeId)}
-      {#if activeTheme}
-        <button
-          class="action-btn edit-btn"
-          onclick={() => openEditThemeEditor(activeTheme)}
-        >
-          Edit Theme
-        </button>
-        <button
-          class="action-btn delete-btn"
-          onclick={() => promptDelete(activeTheme.id)}
-        >
-          Delete Theme
-        </button>
-      {/if}
+      <button
+        class="action-btn edit-btn"
+        onclick={() => openEditThemeEditor(activeTheme)}
+      >
+        Edit Theme
+      </button>
+      <button
+        class="action-btn delete-btn"
+        onclick={() => promptDelete(activeTheme.id)}
+      >
+        Delete Theme
+      </button>
     </div>
   {/if}
 </div>
 
-<!-- Delete Confirmation Modal -->
+<!-- Delete Confirmation Modal (UXI-005: destructive) -->
 <ConfirmModal
   isOpen={showDeleteConfirm}
   title="Delete Theme"
   message="Are you sure you want to permanently delete this custom theme?"
   confirmLabel="Delete"
+  destructive={true}
   onConfirm={handleDeleteConfirm}
   onCancel={() => { showDeleteConfirm = false; deleteTargetId = null; }}
+/>
+
+<!-- Dirty Changes Confirmation Modal (UXB-003) -->
+<ConfirmModal
+  isOpen={showDirtyConfirm}
+  title="Unsaved Changes"
+  message="You have unsaved changes. If you close the editor, your changes will be lost."
+  confirmLabel="Discard Changes"
+  destructive={true}
+  onConfirm={handleDirtyConfirm}
+  onCancel={handleDirtyCancel}
 />
 
 <style>
@@ -343,11 +529,13 @@
     background: none;
     border: none;
     cursor: pointer;
-    font-size: 16px;
     color: var(--color-text-secondary, #6b7280);
     padding: 4px;
     line-height: 1;
     border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .close-btn:hover {
@@ -388,6 +576,34 @@
     margin: 0 0 12px 0;
   }
 
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .search-input {
+    flex: 1;
+    padding: 6px 10px;
+    font-size: 13px;
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 6px;
+    background: var(--color-surface-primary, #ffffff);
+    color: var(--color-text-primary, #374151);
+  }
+
+  .search-input:focus {
+    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline-offset: 2px;
+  }
+
+  .search-count {
+    font-size: 12px;
+    color: var(--color-text-tertiary, #9ca3af);
+    white-space: nowrap;
+  }
+
   .properties-header {
     display: grid;
     grid-template-columns: 1fr 140px 140px;
@@ -400,6 +616,10 @@
     letter-spacing: 0.02em;
     border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
     margin-bottom: 4px;
+    position: sticky;
+    top: 0;
+    background: var(--color-surface-secondary, #f9fafb);
+    z-index: 1;
   }
 
   .prop-header-name {
@@ -419,6 +639,23 @@
     padding-right: 4px;
   }
 
+  .category-group {
+    margin-bottom: 4px;
+  }
+
+  .category-header {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-text-tertiary, #9ca3af);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 8px 8px 4px;
+    position: sticky;
+    top: 28px;
+    background: var(--color-surface-secondary, #f9fafb);
+    z-index: 1;
+  }
+
   .property-row {
     display: grid;
     grid-template-columns: 1fr 140px 140px;
@@ -433,10 +670,25 @@
     background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
   }
 
-  .property-name {
+  .property-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .property-label {
     font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-primary, #374151);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .property-name {
+    font-size: 11px;
     font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-tertiary, #9ca3af);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -449,9 +701,9 @@
   }
 
   .color-picker {
-    width: 28px;
-    height: 28px;
-    padding: 0;
+    width: 32px;
+    height: 32px;
+    padding: 2px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
     border-radius: 4px;
     cursor: pointer;
@@ -475,6 +727,28 @@
     outline-offset: 2px;
   }
 
+  .reset-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--color-text-tertiary, #9ca3af);
+    padding: 2px;
+    line-height: 1;
+    border-radius: 4px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .property-row:hover .reset-btn {
+    opacity: 1;
+  }
+
+  .reset-btn:hover {
+    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
   .editor-actions {
     display: flex;
     justify-content: flex-end;
@@ -482,6 +756,22 @@
     margin-top: 12px;
     padding-top: 12px;
     border-top: 1px solid var(--color-border-primary, #e5e7eb);
+  }
+
+  .cancel-btn {
+    padding: 8px 16px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-primary, #ffffff);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .cancel-btn:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
   }
 
   .save-btn {

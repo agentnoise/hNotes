@@ -135,7 +135,7 @@ describe('themes API client', () => {
 
   describe('setActiveTheme', () => {
     it('PUTs active theme and returns persisted selection', async () => {
-      const input = { theme_id: 't1', mode: 'dark' };
+      const input = { theme_id: 't1', mode: 'dark' as const };
       fetchMock.mockResolvedValueOnce(mockResponse(input));
       const result = await setActiveTheme(input);
       expect(result).toEqual(input);
@@ -147,7 +147,7 @@ describe('themes API client', () => {
     });
 
     it('supports null theme_id for default theme', async () => {
-      const input = { theme_id: null, mode: 'light' };
+      const input = { theme_id: null, mode: 'light' as const };
       fetchMock.mockResolvedValueOnce(mockResponse(input));
       const result = await setActiveTheme(input);
       expect(result).toEqual(input);

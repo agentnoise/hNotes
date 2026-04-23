@@ -21,7 +21,6 @@ vi.mock('@api/themes', () => ({
   createTheme: vi.fn(),
   updateTheme: vi.fn(),
   deleteTheme: vi.fn(),
-  getActiveTheme: vi.fn(),
   setActiveTheme: vi.fn(),
 }));
 
@@ -30,7 +29,6 @@ import {
   getTheme,
   createTheme,
   deleteTheme,
-  getActiveTheme,
   setActiveTheme,
 } from '@api/themes';
 
@@ -38,7 +36,6 @@ const mockListThemes = vi.mocked(listThemes);
 const mockGetTheme = vi.mocked(getTheme);
 const mockCreateTheme = vi.mocked(createTheme);
 const mockDeleteTheme = vi.mocked(deleteTheme);
-const mockGetActiveTheme = vi.mocked(getActiveTheme);
 const mockSetActiveTheme = vi.mocked(setActiveTheme);
 
 // Mock localStorage
@@ -315,10 +312,10 @@ describe('theme store', () => {
 
   describe('selectTheme', () => {
     it('selects default theme (null) and clears custom properties', async () => {
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' as const });
       await selectTheme(null);
       expect(getCurrentThemeId()).toBeNull();
-      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: null, mode: 'light' });
+      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: null, mode: 'light' as const });
     });
 
     it('selects a custom theme and applies its properties', async () => {
@@ -333,12 +330,12 @@ describe('theme store', () => {
       await loadThemes();
 
       setMode('light');
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const });
       await selectTheme('t1');
 
       expect(getCurrentThemeId()).toBe('t1');
       expect(setPropertyMock).toHaveBeenCalledWith('--color-bg', '#e0f7fa');
-      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: 't1', mode: 'light' });
+      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: 't1', mode: 'light' as const });
     });
   });
 
@@ -377,18 +374,18 @@ describe('theme store', () => {
       await loadThemes();
 
       setMode('light');
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const });
       await selectTheme('t1');
       expect(getCurrentThemeId()).toBe('t1');
 
       mockDeleteTheme.mockResolvedValueOnce(undefined);
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' as const });
       mockListThemes.mockResolvedValueOnce([]);
       await deleteCustomTheme('t1');
 
       expect(getCurrentThemeId()).toBeNull();
       expect(mockDeleteTheme).toHaveBeenCalledWith('t1');
-      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: null, mode: 'light' });
+      expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: null, mode: 'light' as const });
     });
 
     it('deletes a theme without affecting current theme if different', async () => {
@@ -413,7 +410,7 @@ describe('theme store', () => {
       await loadThemes();
 
       setMode('light');
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const });
       await selectTheme('t1');
 
       setPropertyMock.mockClear();

@@ -8,7 +8,7 @@
  * Custom themes fetched from backend and applied via CSS custom properties.
  */
 
-import type { CustomTheme, ActiveTheme } from '@app-types/index';
+import type { CustomTheme } from '@app-types/index';
 import {
   listThemes,
   getTheme,
