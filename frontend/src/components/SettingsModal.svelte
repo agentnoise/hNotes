@@ -109,10 +109,10 @@
 <style>
   .settings-modal-layout {
     display: flex;
-    width: 640px;
-    max-width: 90vw;
-    min-height: 400px;
-    max-height: 80vh;
+    width: 960px;
+    max-width: 95vw;
+    min-height: 600px;
+    max-height: 90vh;
     overflow: hidden;
     border-radius: var(--modal-radius, 12px);
     background: var(--color-surface-primary, #ffffff);

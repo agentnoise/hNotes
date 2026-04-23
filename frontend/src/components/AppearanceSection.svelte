@@ -21,6 +21,7 @@
   import type { CustomTheme } from '@app-types/index';
   import { THEME_PROPERTIES, getThemePropertyDefaults } from '@utils/themeProperties';
   import ConfirmModal from './ConfirmModal.svelte';
+  import { onMount } from 'svelte';
 
   // Reactive derived values from store getters
   const currentThemeId = $derived(getCurrentThemeId());
@@ -47,7 +48,7 @@
   let deleteTargetId = $state<string | null>(null);
 
   // Load themes on mount
-  $effect(() => {
+  onMount(() => {
     loadThemes();
   });
 
