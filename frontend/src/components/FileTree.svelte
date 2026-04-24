@@ -12,6 +12,7 @@
   import CreateItemModal from '@components/CreateItemModal.svelte';
   import ThemeToggle from '@components/ThemeToggle.svelte';
   import SettingsModal from '@components/SettingsModal.svelte';
+  import WorkspaceSwitcher from '@components/WorkspaceSwitcher.svelte';
   import {
     registerSection,
     resetStore as resetSettingsStore,
@@ -89,7 +90,7 @@
 
 <div class="file-tree" role="tree" aria-label="File explorer">
   <div class="tree-header">
-    <span class="tree-title">Notes</span>
+    <WorkspaceSwitcher />
     <div class="tree-actions">
       <ThemeToggle />
       <button class="icon-btn" onclick={openSettings} title="Settings" aria-label="Open settings">
@@ -158,14 +159,6 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
     flex-shrink: 0;
-  }
-
-  .tree-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--color-text-primary, #374151);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
 
   .tree-actions {

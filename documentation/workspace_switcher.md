@@ -1,7 +1,7 @@
 # Workspace Switcher Documentation
 
-**Status**: Complete (Goal 16b)
-**Backend Version**: 0.6.11 | **Frontend Version**: 0.7.41
+**Status**: Complete (Goal 16b, rendered in Goal 17)
+**Backend Version**: 0.6.11 | **Frontend Version**: 0.7.44
 
 ## Overview
 
@@ -184,16 +184,21 @@ onMount(() => {
 
 ### FileTree.svelte
 
-The `<WorkspaceSwitcher>` component is placed in the FileTree header, before the "+" create button:
+The `<WorkspaceSwitcher>` component is rendered in the FileTree header, replacing the static "Notes" title text. It appears on the left side of the header, with action buttons (ThemeToggle, Settings, Refresh, New) on the right:
 
 ```svelte
-<div class="tree-actions">
+<div class="tree-header">
   <WorkspaceSwitcher />
-  <button class="tree-action-btn" title="New item" onclick={toggleNewMenu}>+</button>
-  <ThemeToggle />
-  <!-- settings button -->
+  <div class="tree-actions">
+    <ThemeToggle />
+    <button ... title="Settings">⚙️</button>
+    <button ... title="Refresh">🔄</button>
+    <!-- new menu button -->
+  </div>
 </div>
 ```
+
+The `WorkspaceSwitcher` is imported from `@components/WorkspaceSwitcher.svelte`. The previous `<span class="tree-title">Notes</span>` and its `.tree-title` CSS rule have been removed.
 
 ---
 
@@ -232,3 +237,12 @@ Note: Workspace and ActiveWorkspace type validation is covered by the API client
 | P2-034 | Updated documentation to accurately reflect that Workspace type validation is covered by API client and store tests, not by `index.test.ts`. |
 | P2-035 | Added validation guard to `setActiveWorkspace()` that rejects unknown workspace IDs (console warning + early return). Prevents setting `activeWorkspaceId` to a value not in the workspace list. |
 | P2-037 | Moved `initialized = true` to after successful workspace fetch in `initWorkspaces()`. If fetch fails, `initialized` remains `false` and `initWorkspaces()` can be retried. Added try/catch around the entire init flow with appropriate logging. |
+
+### v0.7.44 — Goal 17: Render WorkspaceSwitcher in FileTree Header
+
+| Change | Description |
+|--------|-------------|
+| Import | Added `WorkspaceSwitcher` import from `@components/WorkspaceSwitcher.svelte` in `FileTree.svelte` |
+| Rendering | Replaced static `<span class="tree-title">Notes</span>` with `<WorkspaceSwitcher />` in the tree header. The switcher displays the active workspace name and provides a dropdown to switch workspaces. |
+| CSS cleanup | Removed unused `.tree-title` CSS rule from `FileTree.svelte` |
+| Layout | WorkspaceSwitcher appears on the left of the header, action buttons (ThemeToggle, Settings, Refresh, New) on the right — matching the existing `justify-content: space-between` flex layout |
