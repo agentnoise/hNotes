@@ -1,0 +1,168 @@
+/**
+ * Workspace store — manages workspace list and active workspace selection.
+ * Uses Svelte 5 runes for shared reactive state.
+ *
+ * Loads workspaces from the backend on app mount.
+ * Active workspace priority: backend preference → localStorage → first workspace.
+ * Persists active workspace to both backend and localStorage on change.
+ */
+
+import type { Workspace } from '@app-types/index';
+import {
+  getWorkspaces as fetchWorkspaces,
+  getActiveWorkspace as fetchActiveWorkspace,
+  setActiveWorkspace as pushActiveWorkspace,
+} from '@api/workspace';
+import { ApiRequestError } from '@api/client';
+
+const STORAGE_KEY = 'hnotes:active_workspace';
+
+function safeSetItem(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore storage errors (Safari private mode, quota exceeded, etc.)
+  }
+}
+
+function safeGetItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Reactive state — list of workspaces from backend */
+let workspaces = $state<Workspace[]>([]);
+
+/** Reactive state — currently active workspace ID */
+let activeWorkspaceId = $state<string | null>(null);
+
+/** Whether workspace data is being loaded */
+let loading = $state<boolean>(false);
+
+/** Whether initWorkspaces() has been called (prevents double-init) */
+let initialized = false;
+
+/** Get the list of all workspaces */
+export function getWorkspaces(): Workspace[] {
+  return workspaces;
+}
+
+/** Get the currently active workspace ID (null = no workspace selected) */
+export function getActiveWorkspaceId(): string | null {
+  return activeWorkspaceId;
+}
+
+/** Get the active Workspace object (null if no workspace selected or list not loaded) */
+export function getActiveWorkspace(): Workspace | null {
+  if (!activeWorkspaceId) return null;
+  return workspaces.find((ws) => ws.id === activeWorkspaceId) ?? null;
+}
+
+/** Whether workspace data is currently loading */
+export function isLoading(): boolean {
+  return loading;
+}
+
+/** Whether the store has been initialized */
+export function isInitialized(): boolean {
+  return initialized;
+}
+
+/**
+ * Initialize workspace store on app mount.
+ * Loads workspaces from backend and determines the active workspace
+ * using the following priority:
+ *   1. Backend active workspace preference (GET /workspaces/active)
+ *   2. localStorage fallback (hnotes:active_workspace) — validated against workspace list
+ *   3. First workspace in the fetched list
+ */
+export async function initWorkspaces(): Promise<void> {
+  if (initialized) return;
+  loading = true;
+
+  try {
+    // Fetch the workspace list first
+    workspaces = await fetchWorkspaces();
+    // Only mark initialized after successful fetch — allows retry on failure
+    initialized = true;
+
+    // Try backend preference first
+    try {
+      const active = await fetchActiveWorkspace();
+      if (active.workspace_id) {
+        activeWorkspaceId = active.workspace_id;
+        // Persist to localStorage as a backup
+        safeSetItem(STORAGE_KEY, active.workspace_id);
+        return;
+      }
+    } catch (err) {
+      // 404 means no active preference is set — fall through to localStorage
+      if (!(err instanceof ApiRequestError && err.status === 404)) {
+        // Non-404 error: log but continue to fallback
+        console.warn('[workspaceStore] Failed to fetch active workspace preference:', err);
+      }
+    }
+
+    // Fall back to localStorage — validate the stored ID exists in the workspace list
+    const storedId = safeGetItem(STORAGE_KEY);
+    if (storedId && workspaces.some((ws) => ws.id === storedId)) {
+      activeWorkspaceId = storedId;
+      // Sync to backend in the background (fire-and-forget)
+      const syncPromise = pushActiveWorkspace(storedId);
+      if (syncPromise && typeof syncPromise.catch === 'function') {
+        syncPromise.catch((err: unknown) => {
+          console.warn('[workspaceStore] Failed to sync localStorage workspace to backend:', err);
+        });
+      }
+      return;
+    }
+
+    // Fall back to first workspace in the list
+    if (workspaces.length > 0) {
+      activeWorkspaceId = workspaces[0].id;
+      // Persist to both localStorage and backend
+      safeSetItem(STORAGE_KEY, workspaces[0].id);
+      const syncPromise = pushActiveWorkspace(workspaces[0].id);
+      if (syncPromise && typeof syncPromise.catch === 'function') {
+        syncPromise.catch((err: unknown) => {
+          console.warn('[workspaceStore] Failed to persist default workspace:', err);
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('[workspaceStore] Failed to initialize workspaces:', err);
+    // Do NOT set initialized=true — allow retry on next call
+  } finally {
+    loading = false;
+  }
+}
+
+/**
+ * Set the active workspace by ID.
+ * Validates that the ID exists in the workspace list before updating.
+ * Updates reactive state, persists to localStorage, and pushes to backend.
+ */
+export async function setActiveWorkspace(id: string): Promise<void> {
+  if (workspaces.length > 0 && !workspaces.some((ws) => ws.id === id)) {
+    console.warn('[workspaceStore] setActiveWorkspace called with unknown ID:', id);
+    return;
+  }
+  activeWorkspaceId = id;
+  safeSetItem(STORAGE_KEY, id);
+  try {
+    await pushActiveWorkspace(id);
+  } catch (err) {
+    console.warn('[workspaceStore] Failed to persist active workspace to backend:', err);
+  }
+}
+
+/** Reset store state (for test isolation) */
+export function resetStore(): void {
+  workspaces = [];
+  activeWorkspaceId = null;
+  loading = false;
+  initialized = false;
+}
