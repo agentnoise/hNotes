@@ -9,6 +9,7 @@
   import { switchNote } from '@stores/noteEditor.svelte';
   import { untrack, onMount } from 'svelte';
   import { initTheme } from '@stores/theme.svelte';
+  import { initWorkspaces } from '@stores/workspaceStore.svelte';
   import {
     initRouter,
     destroyRouter,
@@ -82,9 +83,13 @@
 
   // Initialize router on mount — parse initial URL for deep link support
   // and register popstate callback for browser back/forward buttons.
-  onMount(async () => {
-    // Initialize theme from localStorage or prefers-color-scheme
-    await initTheme();
+  onMount(() => {
+    // Initialize theme from localStorage or prefers-color-scheme,
+    // then initialize workspaces (loads list, determines active workspace,
+    // triggers tree reload scoped to workspace root)
+    initTheme().then(() => initWorkspaces()).catch((err: unknown) => {
+      console.warn('[App] Failed to initialize theme or workspaces:', err);
+    });
     initRouter();
     // If the URL has a note path (deep link), select it (triggers $effect above)
     // Use replacePath instead of navigateToPath to avoid creating a duplicate

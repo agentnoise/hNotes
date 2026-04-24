@@ -2,6 +2,7 @@
  * Note viewer store — manages the state for viewing a single note.
  * Uses Svelte 5 runes for shared reactive state.
  * Stores the `modified` timestamp from X-Modified-Time header for OCC use in Goal 5.
+ * Supports workspace-scoped note loading via workspaceRoot parameter.
  */
 
 import { getNote } from '@api/client';
@@ -21,6 +22,9 @@ let loading = $state<boolean>(false);
 
 /** Error message if note load failed */
 let error = $state<string | null>(null);
+
+/** Current workspace root for scoping note operations */
+let workspaceRoot = $state<string>('');
 
 /** Get the current note path */
 export function getCurrentPath(): string | null {
@@ -47,7 +51,18 @@ export function getError(): string | null {
   return error;
 }
 
-/** Load a note by path — fetches from API and updates all store state */
+/** Get the current workspace root */
+export function getWorkspaceRoot(): string {
+  return workspaceRoot;
+}
+
+/** Set the workspace root (called by workspace store on change) */
+export function setWorkspaceRoot(root: string): void {
+  workspaceRoot = root;
+}
+
+/** Load a note by path — fetches from API and updates all store state.
+ *  If workspaceRoot is set, the path is prefixed with the workspace root. */
 export async function loadNote(path: string): Promise<void> {
   // Avoid duplicate loads for the same path while already loading
   if (loading && currentPath === path) return;
@@ -60,7 +75,7 @@ export async function loadNote(path: string): Promise<void> {
   modified = null;
 
   try {
-    const result = await getNote(path);
+    const result = await getNote(path, workspaceRoot || undefined);
     console.debug('[WIKILINK-BUG] loadNote() FETCH COMPLETE', { path, contentLen: result.content.length });
     // Only update if this is still the current request (no race condition)
     if (currentPath === path) {
@@ -108,4 +123,5 @@ export function resetStore(): void {
   modified = null;
   loading = false;
   error = null;
+  workspaceRoot = '';
 }

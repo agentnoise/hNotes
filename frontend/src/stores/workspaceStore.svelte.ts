@@ -5,6 +5,10 @@
  * Loads workspaces from the backend on app mount.
  * Active workspace priority: backend preference → localStorage → first workspace.
  * Persists active workspace to both backend and localStorage on change.
+ *
+ * When the active workspace changes, triggers a tree reload scoped to the
+ * new workspace root, clears the note selection, and updates the workspace
+ * root in the file tree, note viewer, and note editor stores.
  */
 
 import type { Workspace } from '@app-types/index';
@@ -14,6 +18,10 @@ import {
   setActiveWorkspace as pushActiveWorkspace,
 } from '@api/workspace';
 import { ApiRequestError } from '@api/client';
+import { loadTree, setCurrentRootPath } from './fileTree.svelte';
+import { clearSelection } from './selectedNote.svelte';
+import { setWorkspaceRoot as setViewerWorkspaceRoot } from './noteViewer.svelte';
+import { setWorkspaceRoot as setEditorWorkspaceRoot } from './noteEditor.svelte';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
 
@@ -72,6 +80,24 @@ export function isInitialized(): boolean {
 }
 
 /**
+ * Apply workspace-scoping effects when the active workspace changes.
+ * Updates the file tree root, note stores' workspace root, clears
+ * the note selection, and triggers a tree reload.
+ */
+function applyWorkspaceChange(workspace: Workspace | null): void {
+  const rootPath = workspace ? workspace.root_path.replace(/^\/+/, '') : '';
+  setCurrentRootPath(rootPath);
+  setViewerWorkspaceRoot(rootPath);
+  setEditorWorkspaceRoot(rootPath);
+  // Clear the currently selected note (prevents stale loads during switch)
+  clearSelection();
+  // Trigger tree reload scoped to the new workspace root
+  loadTree(rootPath || undefined).catch((err: unknown) => {
+    console.warn('[workspaceStore] Failed to reload tree after workspace change:', err);
+  });
+}
+
+/**
  * Initialize workspace store on app mount.
  * Loads workspaces from backend and determines the active workspace
  * using the following priority:
@@ -96,6 +122,8 @@ export async function initWorkspaces(): Promise<void> {
         activeWorkspaceId = active.workspace_id;
         // Persist to localStorage as a backup
         safeSetItem(STORAGE_KEY, active.workspace_id);
+        // Apply workspace scoping to file tree and note stores
+        applyWorkspaceChange(getActiveWorkspace());
         return;
       }
     } catch (err) {
@@ -117,6 +145,8 @@ export async function initWorkspaces(): Promise<void> {
           console.warn('[workspaceStore] Failed to sync localStorage workspace to backend:', err);
         });
       }
+      // Apply workspace scoping to file tree and note stores
+      applyWorkspaceChange(getActiveWorkspace());
       return;
     }
 
@@ -131,6 +161,11 @@ export async function initWorkspaces(): Promise<void> {
           console.warn('[workspaceStore] Failed to persist default workspace:', err);
         });
       }
+      // Apply workspace scoping to file tree and note stores
+      applyWorkspaceChange(getActiveWorkspace());
+    } else {
+      // No workspaces configured — use global scope
+      applyWorkspaceChange(null);
     }
   } catch (err) {
     console.warn('[workspaceStore] Failed to initialize workspaces:', err);
@@ -143,7 +178,8 @@ export async function initWorkspaces(): Promise<void> {
 /**
  * Set the active workspace by ID.
  * Validates that the ID exists in the workspace list before updating.
- * Updates reactive state, persists to localStorage, and pushes to backend.
+ * Updates reactive state, persists to localStorage, pushes to backend,
+ * and triggers tree reload + note selection clearing.
  */
 export async function setActiveWorkspace(id: string): Promise<void> {
   if (workspaces.length > 0 && !workspaces.some((ws) => ws.id === id)) {
@@ -152,6 +188,8 @@ export async function setActiveWorkspace(id: string): Promise<void> {
   }
   activeWorkspaceId = id;
   safeSetItem(STORAGE_KEY, id);
+  // Apply workspace scoping to file tree and note stores
+  applyWorkspaceChange(getActiveWorkspace());
   try {
     await pushActiveWorkspace(id);
   } catch (err) {

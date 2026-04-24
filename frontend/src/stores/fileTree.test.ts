@@ -29,6 +29,9 @@ import {
   expandPath,
   collapsePath,
   refreshTree,
+  loadTree,
+  getCurrentRootPath,
+  setCurrentRootPath,
   createNewNote,
   createNewFolder,
   deleteNode,
@@ -202,7 +205,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'my-note.md',
         content: '',
-      });
+      }, undefined);
       expect(result).toBe('my-note.md');
     });
 
@@ -211,7 +214,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'notes/new-note.md',
         content: '',
-      });
+      }, undefined);
     });
 
     it('uses Untitled as default name, appending number if exists', async () => {
@@ -224,7 +227,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'Untitled - 2.md',
         content: '',
-      });
+      }, undefined);
     });
 
     it('selects the new note after creation using locally-constructed path', async () => {
@@ -261,7 +264,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'my-folder',
         is_folder: true,
-      });
+      }, undefined);
       expect(result).toBe('my-folder');
     });
 
@@ -270,10 +273,9 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'notes/sub-folder',
         is_folder: true,
-      });
+      }, undefined);
       expect(result).toBe('notes/sub-folder');
     });
-
     it('uses New Folder as default name, appending number if exists', async () => {
       // 'New Folder' exists in mock data, so default name becomes 'New Folder - 2'
       await refreshTree();
@@ -284,7 +286,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'New Folder - 2',
         is_folder: true,
-      });
+      }, undefined);
       expect(result).toBe('New Folder - 2');
     });
 
@@ -303,7 +305,7 @@ describe('fileTree store', () => {
   describe('deleteNode', () => {
     it('deletes a note and returns trash ID', async () => {
       const result = await deleteNode('notes/hello.md');
-      expect(deleteNote).toHaveBeenCalledWith('notes/hello.md');
+      expect(deleteNote).toHaveBeenCalledWith('notes/hello.md', undefined);
       expect(result).toBe('trash-id-1');
     });
 
@@ -343,7 +345,7 @@ describe('fileTree store', () => {
       expect(moveNote).toHaveBeenCalledWith({
         old_path: 'notes/hello.md',
         new_path: 'notes/goodbye.md',
-      });
+      }, undefined);
       expect(result).toBe(true);
     });
 
@@ -462,7 +464,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'Untitled - 2.md',
         content: '',
-      });
+      }, undefined);
       expect(result).toBe('Untitled - 2.md');
     });
 
@@ -475,7 +477,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'New Folder - 2',
         is_folder: true,
-      });
+      }, undefined);
       expect(result).toBe('New Folder - 2');
     });
 
@@ -488,7 +490,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'my-note.md',
         content: '',
-      });
+      }, undefined);
     });
 
     it('createNewFolder in subfolder checks only subfolder paths', async () => {
@@ -501,7 +503,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'notes/New Folder',
         is_folder: true,
-      });
+      }, undefined);
       expect(result).toBe('notes/New Folder');
     });
 
@@ -527,8 +529,77 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'Untitled - 3.md',
         content: '',
-      });
+      }, undefined);
       expect(result).toBe('Untitled - 3.md');
+    });
+  });
+
+  // ============================================================
+  // Workspace root path
+  // ============================================================
+
+  describe('workspace root path', () => {
+    it('starts with empty root path', () => {
+      expect(getCurrentRootPath()).toBe('');
+    });
+
+    it('setCurrentRootPath updates the root path', () => {
+      setCurrentRootPath('workspace-a');
+      expect(getCurrentRootPath()).toBe('workspace-a');
+    });
+
+    it('refreshTree uses current root path when set', async () => {
+      setCurrentRootPath('workspace-a');
+      await refreshTree();
+      expect(getFileTree).toHaveBeenCalledWith('workspace-a');
+    });
+
+    it('refreshTree uses undefined when root path is empty', async () => {
+      setCurrentRootPath('');
+      await refreshTree();
+      expect(getFileTree).toHaveBeenCalledWith(undefined);
+    });
+
+    it('loadTree sends rootPath to getFileTree', async () => {
+      await loadTree('workspace-a');
+      expect(getFileTree).toHaveBeenCalledWith('workspace-a');
+    });
+
+    it('loadTree without argument sends undefined to getFileTree', async () => {
+      await loadTree();
+      expect(getFileTree).toHaveBeenCalledWith(undefined);
+    });
+
+    it('loadTree stores the returned tree nodes', async () => {
+      await loadTree('workspace-a');
+      expect(getTree()).toEqual(mockFileTree);
+    });
+
+    it('loadTree handles errors', async () => {
+      vi.mocked(getFileTree).mockRejectedValueOnce(new Error('Network error'));
+      await loadTree('workspace-a');
+      expect(getError()).toBe('Network error');
+    });
+
+    it('resetStore clears root path', () => {
+      setCurrentRootPath('workspace-a');
+      expect(getCurrentRootPath()).toBe('workspace-a');
+      resetStore();
+      expect(getCurrentRootPath()).toBe('');
+    });
+
+    it('CRUD operations pass undefined when root path is empty', async () => {
+      setCurrentRootPath('');
+      await refreshTree();
+      await createNewNote(null, 'test');
+      expect(createNote).toHaveBeenCalledWith(expect.objectContaining({ path: 'test.md' }), undefined);
+    });
+
+    it('CRUD operations pass current root path when set', async () => {
+      setCurrentRootPath('workspace-a');
+      await refreshTree();
+      await createNewNote(null, 'test');
+      expect(createNote).toHaveBeenCalledWith(expect.objectContaining({ path: 'test.md' }), 'workspace-a');
     });
   });
 });

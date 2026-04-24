@@ -18,11 +18,41 @@ vi.mock('@api/workspace', () => ({
   setActiveWorkspace: vi.fn(() => Promise.resolve()),
 }));
 
+// Mock the file tree store (workspace store calls loadTree + setCurrentRootPath)
+vi.mock('@stores/fileTree.svelte', () => ({
+  loadTree: vi.fn(() => Promise.resolve()),
+  setCurrentRootPath: vi.fn(),
+}));
+
+// Mock the selectedNote store (workspace store calls clearSelection)
+vi.mock('@stores/selectedNote.svelte', () => ({
+  setSelectedPath: vi.fn(),
+  getSelectedPath: vi.fn(() => null),
+  isSelected: vi.fn(() => false),
+  clearSelection: vi.fn(),
+  resetStore: vi.fn(),
+}));
+
+// Mock the note viewer store (workspace store calls setWorkspaceRoot)
+vi.mock('@stores/noteViewer.svelte', () => ({
+  setWorkspaceRoot: vi.fn(),
+}));
+
+// Mock the note editor store (workspace store calls setWorkspaceRoot)
+vi.mock('@stores/noteEditor.svelte', () => ({
+  setWorkspaceRoot: vi.fn(),
+}));
+
 import {
   getWorkspaces as fetchWorkspaces,
   getActiveWorkspace as fetchActiveWorkspace,
   setActiveWorkspace as pushActiveWorkspace,
 } from '@api/workspace';
+
+import { loadTree, setCurrentRootPath } from '@stores/fileTree.svelte';
+import { clearSelection } from '@stores/selectedNote.svelte';
+import { setWorkspaceRoot as setViewerWorkspaceRoot } from '@stores/noteViewer.svelte';
+import { setWorkspaceRoot as setEditorWorkspaceRoot } from '@stores/noteEditor.svelte';
 
 const mockFetchWorkspaces = vi.mocked(fetchWorkspaces);
 const mockFetchActiveWorkspace = vi.mocked(fetchActiveWorkspace);
@@ -460,6 +490,151 @@ describe('workspaceStore', () => {
       await initWorkspaces();
       expect(getActiveWorkspaceId()).toBe('ws-2');
       expect(getWorkspaces()).toHaveLength(1);
+    });
+  });
+
+  // ============================================================
+  // Workspace integration (Goal 16c)
+  // ============================================================
+
+  describe('workspace integration', () => {
+    it('setActiveWorkspace triggers tree reload with workspace root', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-personal',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+        {
+          id: 'ws-work',
+          name: 'Work',
+          root_path: '/Work',
+          settings: {} as Record<string, string>,
+          created_at: 1713945700,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-personal' });
+      await initWorkspaces();
+
+      // Clear mocks from init
+      vi.clearAllMocks();
+      mockPushActiveWorkspace.mockResolvedValueOnce(undefined);
+
+      await setActiveWorkspace('ws-work');
+
+      expect(loadTree).toHaveBeenCalledWith('Work');
+    });
+
+    it('setActiveWorkspace clears note selection', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+        {
+          id: 'ws-2',
+          name: 'Work',
+          root_path: '/Work',
+          settings: {} as Record<string, string>,
+          created_at: 1713945700,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.clearAllMocks();
+      mockPushActiveWorkspace.mockResolvedValueOnce(undefined);
+
+      await setActiveWorkspace('ws-2');
+
+      expect(clearSelection).toHaveBeenCalled();
+    });
+
+    it('setActiveWorkspace sets workspace root in file tree, note viewer, and note editor', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.clearAllMocks();
+      mockPushActiveWorkspace.mockResolvedValueOnce(undefined);
+
+      await setActiveWorkspace('ws-1');
+
+      expect(setCurrentRootPath).toHaveBeenCalledWith('Documents');
+      expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('Documents');
+      expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('Documents');
+    });
+
+    it('initWorkspaces calls loadTree with workspace root after determining active workspace', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+
+      await initWorkspaces();
+
+      expect(loadTree).toHaveBeenCalledWith('Documents');
+      expect(clearSelection).toHaveBeenCalled();
+      expect(setCurrentRootPath).toHaveBeenCalledWith('Documents');
+    });
+
+    it('initWorkspaces with no workspaces sets root path to empty and loads global tree', async () => {
+      const { ApiRequestError } = await import('@api/client');
+      mockFetchWorkspaces.mockResolvedValueOnce([]);
+      mockFetchActiveWorkspace.mockRejectedValueOnce(new ApiRequestError(404, null));
+
+      await initWorkspaces();
+
+      expect(setCurrentRootPath).toHaveBeenCalledWith('');
+      expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('');
+      expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('');
+      expect(loadTree).toHaveBeenCalledWith(undefined);
+    });
+
+    it('setActiveWorkspace strips leading slashes from root_path', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents/Notes',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      // initWorkspaces already calls these; clear and test setActiveWorkspace
+      vi.clearAllMocks();
+      mockPushActiveWorkspace.mockResolvedValueOnce(undefined);
+
+      await setActiveWorkspace('ws-1');
+
+      expect(setCurrentRootPath).toHaveBeenCalledWith('Documents/Notes');
     });
   });
 });

@@ -24,6 +24,8 @@ import {
   forceOverwrite,
   reloadNote,
   flushAutoSave,
+  getWorkspaceRoot,
+  setWorkspaceRoot,
   resetStore,
 } from '@stores/noteEditor.svelte';
 
@@ -149,7 +151,7 @@ describe('noteEditor store', () => {
       expect(mockedUpdateNote).toHaveBeenCalledWith('old/note.md', {
         content: 'Modified old content',
         expected_modified: 1000,
-      });
+      }, undefined);
       // editingPath should still be null
       expect(getEditingPath()).toBeNull();
     });
@@ -199,7 +201,7 @@ describe('noteEditor store', () => {
       expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
         content: 'Modified',
         expected_modified: 1000,
-      });
+      }, undefined);
     });
 
     it('clears editingPath to prevent stale PUT URL (Bug 8)', async () => {
@@ -238,7 +240,7 @@ describe('noteEditor store', () => {
       expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
         content: 'Modified',
         expected_modified: 1000,
-      });
+      }, undefined);
     });
 
     it('resets auto-save timer on each change', () => {
@@ -253,7 +255,7 @@ describe('noteEditor store', () => {
       expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
         content: 'Modified 2',
         expected_modified: 1000,
-      });
+      }, undefined);
     });
 
     it('clears save error on new content change', async () => {
@@ -277,7 +279,7 @@ describe('noteEditor store', () => {
       expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
         content: 'Modified',
         expected_modified: 1000,
-      });
+      }, undefined);
       expect(getModified()).toBe(1001);
       expect(hasUnsavedChanges()).toBe(false);
       expect(getSaveStatus()).toBe('saved');
@@ -290,7 +292,7 @@ describe('noteEditor store', () => {
       await saveNote();
       expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
         content: 'Modified',
-      });
+      }, undefined);
     });
 
     it('handles 409 conflict', async () => {
@@ -389,7 +391,7 @@ describe('noteEditor store', () => {
       expect(result).toBe(true);
       expect(mockedUpdateNote).toHaveBeenLastCalledWith('test/note.md', {
         content: 'Modified',
-      });
+      }, undefined);
       expect(getSaveStatus()).toBe('saved');
     });
   });
@@ -434,7 +436,7 @@ describe('noteEditor store', () => {
       expect(mockedUpdateNote).toHaveBeenCalledWith('test/note.md', {
         content: 'Modified',
         expected_modified: 1000,
-      });
+      }, undefined);
     });
 
     it('does nothing if no pending auto-save and no unsaved changes', async () => {
@@ -459,7 +461,7 @@ describe('noteEditor store', () => {
       expect(mockedUpdateNote).toHaveBeenCalledWith('New Folder/Untitled.md', {
         content: 'Updated new content',
         expected_modified: 9999999,
-      });
+      }, undefined);
     });
   });
 
@@ -474,6 +476,27 @@ describe('noteEditor store', () => {
       expect(getModified()).toBeNull();
       expect(hasUnsavedChanges()).toBe(false);
       expect(getSaveStatus()).toBe('idle');
+    });
+  });
+
+  // ============================================================
+  // Workspace root (Goal 16c)
+  // ============================================================
+
+  describe('workspace root', () => {
+    it('starts with empty workspace root', () => {
+      expect(getWorkspaceRoot()).toBe('');
+    });
+
+    it('setWorkspaceRoot updates the workspace root', () => {
+      setWorkspaceRoot('workspace-a');
+      expect(getWorkspaceRoot()).toBe('workspace-a');
+    });
+
+    it('resetStore clears workspace root', () => {
+      setWorkspaceRoot('workspace-a');
+      resetStore();
+      expect(getWorkspaceRoot()).toBe('');
     });
   });
 });

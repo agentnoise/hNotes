@@ -14,6 +14,8 @@ import {
   getError,
   loadNote,
   clearViewer,
+  getWorkspaceRoot,
+  setWorkspaceRoot,
   resetStore,
 } from './noteViewer.svelte';
 
@@ -60,7 +62,7 @@ describe('noteViewer store', () => {
   describe('loadNote', () => {
     it('loads note content from the API', async () => {
       await loadNote('notes/test.md');
-      expect(getNote).toHaveBeenCalledWith('notes/test.md');
+      expect(getNote).toHaveBeenCalledWith('notes/test.md', undefined);
       expect(getContent()).toBe('# Hello World\n\nThis is a test note.');
     });
 
@@ -172,8 +174,8 @@ describe('noteViewer store', () => {
       await load1;
 
       // Both should have been fetched
-      expect(getNote).toHaveBeenCalledWith('notes/first.md');
-      expect(getNote).toHaveBeenCalledWith('notes/second.md');
+      expect(getNote).toHaveBeenCalledWith('notes/first.md', undefined);
+      expect(getNote).toHaveBeenCalledWith('notes/second.md', undefined);
     });
   });
 
@@ -194,6 +196,40 @@ describe('noteViewer store', () => {
       expect(getModified()).toBeNull();
       expect(isLoading()).toBe(false);
       expect(getError()).toBeNull();
+    });
+  });
+
+  // ============================================================
+  // Workspace root
+  // ============================================================
+
+  describe('workspace root', () => {
+    it('starts with empty workspace root', () => {
+      expect(getWorkspaceRoot()).toBe('');
+    });
+
+    it('setWorkspaceRoot sets the workspace root', () => {
+      setWorkspaceRoot('workspace-a');
+      expect(getWorkspaceRoot()).toBe('workspace-a');
+    });
+
+    it('loadNote passes workspace root to getNote', async () => {
+      setWorkspaceRoot('workspace-a');
+      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123 });
+      await loadNote('notes/hello.md');
+      expect(getNote).toHaveBeenCalledWith('notes/hello.md', 'workspace-a');
+    });
+
+    it('loadNote passes undefined when workspace root is empty', async () => {
+      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123 });
+      await loadNote('notes/hello.md');
+      expect(getNote).toHaveBeenCalledWith('notes/hello.md', undefined);
+    });
+
+    it('resetStore clears workspace root', () => {
+      setWorkspaceRoot('workspace-a');
+      resetStore();
+      expect(getWorkspaceRoot()).toBe('');
     });
   });
 

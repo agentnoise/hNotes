@@ -132,3 +132,17 @@ export interface SetActiveThemeRequest {
   theme_id: string | null;
   mode: 'light' | 'dark';
 }
+
+/** A named workspace with a root path and optional settings */
+export interface Workspace {
+  id: string;
+  name: string;
+  root_path: string;
+  settings: Record<string, string>;
+  created_at: number;
+}
+
+/** Active workspace preference returned by GET /workspaces/active */
+export interface ActiveWorkspace {
+  workspace_id: string | null;
+}

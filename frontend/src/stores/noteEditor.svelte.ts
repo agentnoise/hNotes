@@ -4,6 +4,7 @@
  * Goals 4+5: Notes are always editable on selection (no Edit button).
  * Auto-save with debounce (1s) is the only save mechanism (no Save button).
  * Stores the `modified` timestamp for OCC (optimistic concurrency control).
+ * Supports workspace-scoped save operations via workspaceRoot.
  */
 
 import { updateNote } from '@api/client';
@@ -47,6 +48,9 @@ let unsavedChanges = $state<boolean>(false);
 /** Whether to suppress the change callback (e.g., during reloadNote). */
 let suppressChangeCallback = false;
 
+/** Current workspace root for scoping note operations */
+let workspaceRoot = $state<string>('');
+
 /** Get current editor content (markdown) */
 export function getEditorContent(): string {
   return editorContent;
@@ -85,6 +89,16 @@ export function hasUnsavedChanges(): boolean {
 /** Whether the editor is active (a note is loaded) */
 export function isEditing(): boolean {
   return editingPath !== null;
+}
+
+/** Get the current workspace root */
+export function getWorkspaceRoot(): string {
+  return workspaceRoot;
+}
+
+/** Set the workspace root (called by workspace store on change) */
+export function setWorkspaceRoot(root: string): void {
+  workspaceRoot = root;
 }
 
 /** Switch away from the current note.
@@ -126,7 +140,7 @@ async function flushSavedNote(path: string, content: string, modifiedTime: numbe
       data.expected_modified = modifiedTime;
     }
     console.log('[noteEditor] flushSavedNote()', { path, expected_modified: data.expected_modified });
-    await updateNote(path, data);
+    await updateNote(path, data, workspaceRoot || undefined);
     return true;
   } catch (err) {
     console.warn(`[noteEditor] flushSavedNote failed for ${path}:`, err);
@@ -254,7 +268,7 @@ export async function saveNote(): Promise<boolean> {
   });
 
   try {
-    const result = await updateNote(savedPath, data);
+    const result = await updateNote(savedPath, data, workspaceRoot || undefined);
 
     console.log('[noteEditor] saveNote() SUCCESS', {
       savedPath, newModified: result.modified, stillEditing: editingPath === savedPath
@@ -315,7 +329,7 @@ export async function forceOverwrite(): Promise<boolean> {
       content: editorContent,
     };
 
-    const result = await updateNote(savedPath, data);
+    const result = await updateNote(savedPath, data, workspaceRoot || undefined);
 
     if (editingPath === savedPath) {
       modified = result.modified;
@@ -347,7 +361,7 @@ export async function reloadNote(): Promise<string | null> {
   const { getNote } = await import('@api/client');
   try {
     suppressChangeCallback = true;
-    const result = await getNote(editingPath);
+    const result = await getNote(editingPath, workspaceRoot || undefined);
     editorContent = result.content;
     modified = result.modified;
     unsavedChanges = false;
@@ -374,4 +388,5 @@ export function resetStore(): void {
   saveStatus = 'idle';
   unsavedChanges = false;
   suppressChangeCallback = false;
+  workspaceRoot = '';
 }

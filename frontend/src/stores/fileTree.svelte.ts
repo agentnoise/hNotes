@@ -1,6 +1,7 @@
 /**
  * File tree store — manages the hierarchical note/folder tree state.
  * Uses Svelte 5 runes for shared reactive state.
+ * Supports workspace-scoped loading via rootPath parameter.
  */
 
 import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
@@ -15,6 +16,21 @@ let loading = $state<boolean>(false);
 let error = $state<string | null>(null);
 let lastErrorStatus = $state<number | null>(null);
 let expandedPaths = new SvelteSet<string>();
+
+/** Current workspace root path for scoping tree and note operations.
+ *  Set by workspace store when active workspace changes.
+ *  Empty string means global root (no workspace scoping). */
+let currentRootPath = $state<string>('');
+
+/** Get the current workspace root path */
+export function getCurrentRootPath(): string {
+  return currentRootPath;
+}
+
+/** Set the current workspace root path (called by workspace store on change) */
+export function setCurrentRootPath(rootPath: string): void {
+  currentRootPath = rootPath;
+}
 
 /** Get the current tree data */
 export function getTree(): FileNode[] {
@@ -60,18 +76,26 @@ export function collapsePath(path: string): void {
   expandedPaths.delete(path);
 }
 
-/** Refresh the tree from the backend */
-export async function refreshTree(): Promise<void> {
+/** Load the tree from the backend, optionally scoped to a workspace root.
+ *  If rootPath is provided, sends GET /api/v1/files?root={rootPath}.
+ *  If omitted, sends GET /api/v1/files (global tree). */
+export async function loadTree(rootPath?: string): Promise<void> {
   loading = true;
   error = null;
   try {
-    tree = await getFileTree();
+    tree = await getFileTree(rootPath);
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to load file tree';
     console.error('Failed to refresh tree:', err);
   } finally {
     loading = false;
   }
+}
+
+/** Refresh the tree using the current workspace root path.
+ *  Convenience wrapper for loadTree(currentRootPath). */
+export async function refreshTree(): Promise<void> {
+  return loadTree(currentRootPath || undefined);
 }
 
 /** Check if a path exists in the current tree */
@@ -98,7 +122,7 @@ export async function createNewNote(
   }
 
   try {
-    await createNote({ path: fullPath, content: '' });
+    await createNote({ path: fullPath, content: '' }, currentRootPath || undefined);
     // Auto-expand parent folder
     if (parentPath) {
       expandPath(parentPath);
@@ -116,7 +140,7 @@ export async function createNewNote(
       noteName = `${baseName} - ${counter}`;
       fullPath = parentPath ? `${parentPath}/${noteName}.md` : `${noteName}.md`;
       try {
-        await createNote({ path: fullPath, content: '' });
+        await createNote({ path: fullPath, content: '' }, currentRootPath || undefined);
         if (parentPath) expandPath(parentPath);
         await refreshTree();
         setSelectedPath(fullPath);
@@ -151,7 +175,7 @@ export async function createNewFolder(
   }
 
   try {
-    await createNote({ path: fullPath, is_folder: true });
+    await createNote({ path: fullPath, is_folder: true }, currentRootPath || undefined);
     // Auto-expand parent folder
     if (parentPath) {
       expandPath(parentPath);
@@ -169,7 +193,7 @@ export async function createNewFolder(
       folderName = `${baseName} - ${counter}`;
       fullPath = parentPath ? `${parentPath}/${folderName}` : folderName;
       try {
-        await createNote({ path: fullPath, is_folder: true });
+        await createNote({ path: fullPath, is_folder: true }, currentRootPath || undefined);
         if (parentPath) expandPath(parentPath);
         await refreshTree();
         refreshTags(); // Update tag index after folder create
@@ -187,7 +211,7 @@ export async function createNewFolder(
 /** Delete a note or folder (moves to trash) */
 export async function deleteNode(path: string): Promise<string | null> {
   try {
-    const result = await deleteNote(path);
+    const result = await deleteNote(path, currentRootPath || undefined);
     // Bug 5 fix: Clear selection if the deleted note was selected,
     // otherwise the viewer keeps trying to load the deleted note (404)
     // which makes it appear as if the parent folder was also deleted.
@@ -208,7 +232,7 @@ export async function deleteNode(path: string): Promise<string | null> {
 /** Move/rename a note or folder */
 export async function moveNode(oldPath: string, newPath: string): Promise<boolean> {
   try {
-    await moveNote({ old_path: oldPath, new_path: newPath });
+    await moveNote({ old_path: oldPath, new_path: newPath }, currentRootPath || undefined);
     // Refresh tree and tags
     await refreshTree();
     refreshTags(); // Update tag index after move/rename
@@ -243,4 +267,5 @@ export function resetStore(): void {
   error = null;
   lastErrorStatus = null;
   expandedPaths = new SvelteSet();
+  currentRootPath = '';
 }
