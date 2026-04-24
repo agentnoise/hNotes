@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.6.9
+- **Package**: `hnotes-backend` v0.7.2
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -19,7 +19,7 @@
 | tracing | 0.1 | Structured logging |
 | tracing-subscriber | 0.3 | Log output (env-filter, json) |
 | config | 0.14 | Layered config (file + env) |
-| uuid | 1.0 (v4) | Trash entry IDs |
+| uuid | 1.0 (v4) | Trash entry IDs, workspace IDs |
 | chrono | 0.4 (serde) | Timestamps (ISO 8601) |
 | nix | 0.29 (user) | Rootless UID check |
 | tokio-util | 0.7 (io) | StreamReader for streaming notes |
@@ -41,13 +41,15 @@
 | `config.rs` | `Settings` struct: loads from `config.yaml` + `HNOTES_*` env vars |
 | `logging.rs` | `init()` fn: sets up tracing subscriber (pretty or JSON format) |
 | `api/mod.rs` | Router construction, route definitions, health handler |
-| `api/state.rs` | `AppState` struct: holds `Arc<StorageEngine>` and `Arc<RwLock<TagIndex>>`, shared state |
-| `api/error.rs` | `AppError(io::Error)` → `IntoResponse`, maps io errors to HTTP status |
+| `api/state.rs` | `AppState` struct: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `ThemeManager`, `WorkspaceManager`, shared state |
+| `api/error.rs` | `AppError { error, message }` → `IntoResponse`, maps io errors to HTTP status, preserves safe user messages for 4xx |
 | `api/files.rs` | `GET /api/v1/files` handler |
 | `api/notes.rs` | CRUD + move handlers for `/api/v1/notes/*`, tag index updates on create/update/delete/move |
 | `api/trash.rs` | Trash list/restore/empty handlers for `/api/v1/trash/*` |
 | `api/tags.rs` | `GET /api/v1/tags` and `GET /api/v1/tags/:tag` handlers |
-| `api/tests.rs` | Integration tests for all API endpoints including tag API |
+| `api/themes.rs` | Re-exports from `themes::handler` (theme CRUD + active theme) |
+| `api/workspaces.rs` | Re-exports from `workspaces::handler` (workspace CRUD + active workspace) |
+| `api/tests.rs` | Integration tests for all API endpoints including tag, theme, and workspace APIs |
 | `tags/mod.rs` | Module declaration, re-exports (`extract_tags`, `TagIndex`, `TagCount`, `NoteInfo`) |
 | `tags/extractor.rs` | Tag extraction from markdown content (excludes code blocks, headings, frontmatter) |
 | `tags/index.rs` | `TagIndex` with build/lookup/update/remove methods, `TagCount` and `NoteInfo` structs |
@@ -59,12 +61,17 @@
 | `storage/crud.rs` | `create_note`, `create_folder`, `open_note` (returns File + SystemTime + u64 size), `move_or_rename`, `write_note` |
 | `storage/trash.rs` | `move_to_trash`, `restore_from_trash`, `empty_trash`, `reconcile_trash` |
 | `storage/tests.rs` | Unit tests for storage module |
+| `themes/mod.rs` | `ThemeManager`: CRUD for custom themes, active theme persistence (themes.json + active_theme.json) |
+| `themes/handler.rs` | Theme API handlers (list, create, get, update, delete, active) |
+| `workspaces/mod.rs` | `WorkspaceManager`: CRUD for workspaces, active preference persistence (.workspaces.json) |
+| `workspaces/handler.rs` | Workspace API handlers (list, create, update, delete, active) |
 
 ## Storage
 
 - **Engine**: `StorageEngine` — filesystem-backed, no database.
 - **Root**: configurable via `data_dir` (default `./data`).
 - **Trash**: `.trash` hidden directory + `.trash_metadata.json` for tracking.
+- **Workspaces**: `.workspaces.json` for workspace list and active preference.
 - **Concurrency**: `Mutex<()>` on `metadata_lock` for trash metadata operations.
 - **Optimistic concurrency**: `rename_exclusive` uses `O_EXCL` / write-conflict detection; `X-Modified-Time` header for note updates.
 - **No migrations** — pure filesystem, no schema files.
@@ -95,17 +102,34 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 | GET | `/api/v1/trash` | `trash::list_trash` |
 | POST | `/api/v1/trash/restore` | `trash::restore_trash` |
 | DELETE | `/api/v1/trash/empty` | `trash::empty_trash` |
+| GET | `/api/v1/themes` | `themes::list_themes` |
+| POST | `/api/v1/themes` | `themes::create_theme` |
+| GET | `/api/v1/themes/active` | `themes::get_active_theme` |
+| PUT | `/api/v1/themes/active` | `themes::set_active_theme` |
+| GET | `/api/v1/themes/:id` | `themes::get_theme` |
+| PUT | `/api/v1/themes/:id` | `themes::update_theme` |
+| DELETE | `/api/v1/themes/:id` | `themes::delete_theme` |
+| GET | `/api/v1/workspaces` | `workspaces::list_workspaces` |
+| POST | `/api/v1/workspaces` | `workspaces::create_workspace` |
+| GET | `/api/v1/workspaces/active` | `workspaces::get_active_workspace` |
+| PUT | `/api/v1/workspaces/active` | `workspaces::set_active_workspace` |
+| PUT | `/api/v1/workspaces/:id` | `workspaces::update_workspace` |
+| DELETE | `/api/v1/workspaces/:id` | `workspaces::delete_workspace` |
 
 **Auth model**: None (not yet implemented).
 
 ## Error Handling
 
-- `AppError(io::Error)` wraps all handler errors.
+- `AppError { error: io::Error, message: Option<String> }` wraps all handler errors.
+- `AppError::new(err)` creates an error without a user-facing message (generic fallback).
+- `AppError::user(err, message)` creates an error with a safe user-facing message for 4xx.
 - `impl IntoResponse` maps `io::ErrorKind` → HTTP status:
   - `NotFound` → 404, `PermissionDenied` → 403, `AlreadyExists` → 409,
     `InvalidData`/`InvalidInput` → 400, write conflict → 409, else → 500.
-- 4xx responses use sanitized messages (no filesystem paths leaked).
-- 5xx errors are logged at `tracing::error!` level.
+- For 4xx responses, uses `self.message` if provided, otherwise a generic sanitized message.
+- For 5xx errors, always uses a generic message and logs at `tracing::error!` level.
+- Write conflict messages are passed through since they contain useful context
+  (the relative note path) and no absolute filesystem paths.
 - Response body: `{ "error": "<message>" }`
 
 ## Logging / Tracing
@@ -125,4 +149,4 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 | `target/debug/deps/` | Incremental compilation cache |
 
 ---
-*Last updated: 2026-04-22. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-04-24. If you find this file stale, flag it to the user — do not silently work around it.*

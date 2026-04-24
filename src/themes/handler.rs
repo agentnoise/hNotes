@@ -1,14 +1,14 @@
+use crate::api::error::AppError;
+use crate::api::state::AppState;
+use crate::storage::types::{ActiveTheme, Theme};
+use crate::themes::validate_css_properties;
 use axum::{
-    extract::{State, Path},
-    Json,
+    extract::{Path, State},
     http::StatusCode,
+    Json,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use crate::storage::types::{Theme, ActiveTheme};
-use crate::themes::validate_css_properties;
-use crate::api::error::AppError;
-use crate::api::state::AppState;
 
 /// Request body for creating a new custom theme.
 #[derive(Debug, Deserialize)]
@@ -66,26 +66,35 @@ fn validate_theme_request(
 ) -> Result<(), AppError> {
     if let Some(n) = name {
         if n.trim().is_empty() {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Theme name cannot be empty",
-            )));
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Theme name cannot be empty",
+                ),
+                "Theme name cannot be empty".to_string(),
+            ));
         }
     }
     if let Some(l) = light {
         if let Some(bad_key) = validate_css_properties(l) {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("CSS property key must start with '--': {}", bad_key),
+                ),
                 format!("CSS property key must start with '--': {}", bad_key),
-            )));
+            ));
         }
     }
     if let Some(d) = dark {
         if let Some(bad_key) = validate_css_properties(d) {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("CSS property key must start with '--': {}", bad_key),
+                ),
                 format!("CSS property key must start with '--': {}", bad_key),
-            )));
+            ));
         }
     }
     Ok(())
@@ -98,12 +107,16 @@ pub async fn list_themes(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<ThemeSummary>>, AppError> {
     let config = state.theme_manager.config().await;
-    let summaries = config.themes.into_iter().map(|t| ThemeSummary {
-        id: t.id,
-        name: t.name,
-        light_count: t.light.len(),
-        dark_count: t.dark.len(),
-    }).collect();
+    let summaries = config
+        .themes
+        .into_iter()
+        .map(|t| ThemeSummary {
+            id: t.id,
+            name: t.name,
+            light_count: t.light.len(),
+            dark_count: t.dark.len(),
+        })
+        .collect();
     Ok(Json(summaries))
 }
 
@@ -116,18 +129,25 @@ pub async fn get_theme(
     Path(id): Path<String>,
 ) -> Result<(StatusCode, Json<ThemeResponse>), AppError> {
     let config = state.theme_manager.config().await;
-    let theme = config.themes.into_iter()
+    let theme = config
+        .themes
+        .into_iter()
         .find(|t| t.id == id)
-        .ok_or_else(|| AppError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "Theme not found",
-        )))?;
-    Ok((StatusCode::OK, Json(ThemeResponse {
-        id: theme.id,
-        name: theme.name,
-        light: theme.light,
-        dark: theme.dark,
-    })))
+        .ok_or_else(|| {
+            AppError::user(
+                std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+                "Theme not found".to_string(),
+            )
+        })?;
+    Ok((
+        StatusCode::OK,
+        Json(ThemeResponse {
+            id: theme.id,
+            name: theme.name,
+            light: theme.light,
+            dark: theme.dark,
+        }),
+    ))
 }
 
 /// POST /api/v1/themes — Create a new custom theme.
@@ -147,14 +167,26 @@ pub async fn create_theme(
         dark: body.dark,
     };
 
-    state.theme_manager.create_theme(theme.clone()).await?;
+    state
+        .theme_manager
+        .create_theme(theme.clone())
+        .await
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                AppError::user(e, "A theme with this name already exists".to_string())
+            }
+            _ => AppError::new(e),
+        })?;
 
-    Ok((StatusCode::CREATED, Json(ThemeResponse {
-        id: theme.id,
-        name: theme.name,
-        light: theme.light,
-        dark: theme.dark,
-    })))
+    Ok((
+        StatusCode::CREATED,
+        Json(ThemeResponse {
+            id: theme.id,
+            name: theme.name,
+            light: theme.light,
+            dark: theme.dark,
+        }),
+    ))
 }
 
 /// PUT /api/v1/themes/:id — Update an existing theme (partial update).
@@ -166,51 +198,70 @@ pub async fn update_theme(
     Path(id): Path<String>,
     Json(body): Json<UpdateThemeRequest>,
 ) -> Result<(StatusCode, Json<ThemeResponse>), AppError> {
-    validate_theme_request(body.name.as_deref(), body.light.as_ref(), body.dark.as_ref())?;
+    validate_theme_request(
+        body.name.as_deref(),
+        body.light.as_ref(),
+        body.dark.as_ref(),
+    )?;
 
     // Pre-check for duplicate name before atomic update
     if let Some(ref name) = body.name {
         let config = state.theme_manager.config().await;
         let trimmed_lower = name.trim().to_lowercase();
-        if config.themes.iter().any(|t| t.id != id && t.name.to_lowercase() == trimmed_lower) {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "A theme with this name already exists",
-            )));
+        if config
+            .themes
+            .iter()
+            .any(|t| t.id != id && t.name.to_lowercase() == trimmed_lower)
+        {
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "A theme with this name already exists",
+                ),
+                "A theme with this name already exists".to_string(),
+            ));
         }
     }
 
     let id_clone = id.clone();
-    let found = state.theme_manager.update_theme(&id, |theme| {
-        if let Some(ref name) = body.name {
-            theme.name = name.trim().to_string();
-        }
-        if let Some(light) = body.light {
-            theme.light = light;
-        }
-        if let Some(dark) = body.dark {
-            theme.dark = dark;
-        }
-    }).await?;
+    let found = state
+        .theme_manager
+        .update_theme(&id, |theme| {
+            if let Some(ref name) = body.name {
+                theme.name = name.trim().to_string();
+            }
+            if let Some(light) = body.light {
+                theme.light = light;
+            }
+            if let Some(dark) = body.dark {
+                theme.dark = dark;
+            }
+        })
+        .await?; // ThemeManager::update_theme does not return AlreadyExists errors
 
     if !found {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "Theme not found",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+            "Theme not found".to_string(),
+        ));
     }
 
     let config = state.theme_manager.config().await;
-    let theme = config.themes.into_iter()
+    let theme = config
+        .themes
+        .into_iter()
         .find(|t| t.id == id_clone)
         .unwrap();
 
-    Ok((StatusCode::OK, Json(ThemeResponse {
-        id: theme.id,
-        name: theme.name,
-        light: theme.light,
-        dark: theme.dark,
-    })))
+    Ok((
+        StatusCode::OK,
+        Json(ThemeResponse {
+            id: theme.id,
+            name: theme.name,
+            light: theme.light,
+            dark: theme.dark,
+        }),
+    ))
 }
 
 /// DELETE /api/v1/themes/:id — Delete a custom theme.
@@ -222,10 +273,10 @@ pub async fn delete_theme(
 ) -> Result<StatusCode, AppError> {
     let found = state.theme_manager.delete_theme(&id).await?;
     if !found {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "Theme not found",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+            "Theme not found".to_string(),
+        ));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -253,20 +304,23 @@ pub async fn set_active_theme(
 ) -> Result<Json<ActiveThemeResponse>, AppError> {
     let mode = body.mode.trim().to_lowercase();
     if mode != "light" && mode != "dark" {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "Mode must be 'light' or 'dark'",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Mode must be 'light' or 'dark'",
+            ),
+            "Mode must be 'light' or 'dark'".to_string(),
+        ));
     }
 
     // Validate theme_id exists if provided
     if let Some(ref id) = body.theme_id {
         let config = state.theme_manager.config().await;
         if !config.themes.iter().any(|t| &t.id == id) {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "Theme not found",
-            )));
+            return Err(AppError::user(
+                std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+                "Theme not found".to_string(),
+            ));
         }
     }
 

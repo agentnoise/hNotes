@@ -1,8 +1,8 @@
 pub mod handler;
 
-use std::path::PathBuf;
+use crate::storage::types::{ActiveTheme, Theme, ThemesConfig};
+use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
-use crate::storage::types::{ThemesConfig, ActiveTheme, Theme};
 
 /// Path to the themes configuration file relative to the data directory.
 pub const THEMES_CONFIG_FILE: &str = "themes.json";
@@ -30,6 +30,7 @@ impl ThemeManager {
     }
 
     /// Creates a ThemeManager from existing config + active (sync, for tests).
+    #[allow(dead_code)]
     pub fn from_config(data_dir: PathBuf, config: ThemesConfig, active: ActiveTheme) -> Self {
         Self {
             data_dir,
@@ -53,14 +54,18 @@ impl ThemeManager {
     pub async fn create_theme(&self, theme: Theme) -> std::io::Result<()> {
         let mut guard = self.config.write().await;
         let name_lower = theme.name.to_lowercase();
-        if guard.themes.iter().any(|t| t.name.to_lowercase() == name_lower) {
+        if guard
+            .themes
+            .iter()
+            .any(|t| t.name.to_lowercase() == name_lower)
+        {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 "A theme with this name already exists",
             ));
         }
         guard.themes.push(theme);
-        self.persist_themes(&*guard).await
+        self.persist_themes(&guard).await
     }
 
     /// Atomically updates an existing theme by id, applies the mutation closure,
@@ -72,7 +77,7 @@ impl ThemeManager {
         let mut guard = self.config.write().await;
         if let Some(t) = guard.themes.iter_mut().find(|t| t.id == id) {
             f(t);
-            self.persist_themes(&*guard).await?;
+            self.persist_themes(&guard).await?;
             Ok(true)
         } else {
             Ok(false)
@@ -85,7 +90,7 @@ impl ThemeManager {
         let mut guard = self.config.write().await;
         if let Some(idx) = guard.themes.iter().position(|t| t.id == id) {
             guard.themes.remove(idx);
-            self.persist_themes(&*guard).await?;
+            self.persist_themes(&guard).await?;
             Ok(true)
         } else {
             Ok(false)
@@ -113,7 +118,7 @@ impl ThemeManager {
     }
 
     /// Loads themes config from disk, or returns default if not present.
-    async fn load_themes_config(data_dir: &PathBuf) -> ThemesConfig {
+    async fn load_themes_config(data_dir: &Path) -> ThemesConfig {
         let path = data_dir.join(THEMES_CONFIG_FILE);
         match tokio::fs::read_to_string(&path).await {
             Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
@@ -122,7 +127,7 @@ impl ThemeManager {
     }
 
     /// Loads active theme from disk, or returns default if not present.
-    async fn load_active_theme(data_dir: &PathBuf) -> ActiveTheme {
+    async fn load_active_theme(data_dir: &Path) -> ActiveTheme {
         let path = data_dir.join(ACTIVE_THEME_FILE);
         match tokio::fs::read_to_string(&path).await {
             Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
@@ -133,6 +138,8 @@ impl ThemeManager {
 
 /// Validates that all CSS property keys start with `--`.
 /// Returns the first invalid key if any, otherwise None.
-pub fn validate_css_properties(props: &std::collections::HashMap<String, String>) -> Option<String> {
+pub fn validate_css_properties(
+    props: &std::collections::HashMap<String, String>,
+) -> Option<String> {
     props.keys().find(|k| !k.starts_with("--")).cloned()
 }

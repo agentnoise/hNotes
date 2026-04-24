@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use config::{Config, ConfigError, Environment};
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -24,8 +24,7 @@ impl Settings {
             .add_source(config::File::with_name("config").required(false))
             // Load from environment variables (HNOTES_PORT, HNOTES_DATA_DIR, etc.)
             .add_source(Environment::with_prefix("HNOTES"))
-            .build()
-            ?
+            .build()?
             .try_deserialize()?;
 
         Ok(s)

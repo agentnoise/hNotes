@@ -2,7 +2,7 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.6.9** (backend) / **v0.7.32** (frontend). Phase 1 MVP complete; Phase 2 in progress. Implemented: in-app modals, theme system, URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel. Not yet implemented: search, workspaces, custom theme editor, settings modal.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.7.2** (backend) / **v0.7.32** (frontend). Phase 1 MVP complete; Phase 2 in progress. Implemented: in-app modals, theme system, URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel, workspace management API. Not yet implemented: search, custom theme editor, settings modal.
 
 ## Tech Stack
 
@@ -18,6 +18,11 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 
 /a0/usr/projects/project_1/
 ├── src/                  # Rust backend source
+│   ├── api/              # API handlers, state, routes
+│   ├── storage/          # Storage engine, types, helpers
+│   ├── tags/             # Tag extraction and indexing
+│   ├── themes/           # Theme manager and handlers
+│   ├── workspaces/       # Workspace manager and handlers
 ├── backend/              # Backend context documentation
 ├── frontend/             # Svelte frontend (separate package.json)
 │   ├── src/              # Source code (components, stores, utils, styles, types)
@@ -67,4 +72,4 @@ Config files are summarized in the context files above. Do not re-read them for 
 - `/.gitignore` — git exclusions
 
 ---
-*Last updated: 2026-04-22. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-04-24.

@@ -2,8 +2,7 @@
 ///
 /// Provides tag extraction from markdown content and an in-memory
 /// tag index for efficient tag-based queries.
-
 pub mod extractor;
 pub mod index;
 
-pub use index::{TagIndex, TagCount, NoteInfo, collect_md_contents};
+pub use index::{collect_md_contents, NoteInfo, TagCount, TagIndex};

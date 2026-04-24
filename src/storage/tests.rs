@@ -1,5 +1,5 @@
-use std::io;
 use std::fs;
+use std::io;
 
 use super::*;
 use tempfile::tempdir;
@@ -23,7 +23,9 @@ fn test_crud_operations() {
     assert_eq!(content, "Initial content");
 
     // Test Atomic Write
-    engine.write_note(&note_path, "Updated content", None).unwrap();
+    engine
+        .write_note(&note_path, "Updated content", None)
+        .unwrap();
     let updated_content = fs::read_to_string(root.join(&note_path)).unwrap();
     assert_eq!(updated_content, "Updated content");
 
@@ -54,12 +56,18 @@ fn test_write_note_no_conflict() {
     fs::write(root.join("concurrent.md"), "v1").unwrap();
 
     let (_file, modified, _size) = engine.open_note("concurrent.md").unwrap();
-    assert_eq!(fs::read_to_string(root.join("concurrent.md")).unwrap(), "v1");
+    assert_eq!(
+        fs::read_to_string(root.join("concurrent.md")).unwrap(),
+        "v1"
+    );
 
     // Write with correct expected_modified — should succeed
     let result = engine.write_note("concurrent.md", "v2", Some(modified));
     assert!(result.is_ok());
-    assert_eq!(fs::read_to_string(root.join("concurrent.md")).unwrap(), "v2");
+    assert_eq!(
+        fs::read_to_string(root.join("concurrent.md")).unwrap(),
+        "v2"
+    );
 }
 
 #[test]
@@ -85,7 +93,8 @@ fn test_write_note_conflict_detected() {
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let stale_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(current_secs.saturating_sub(1));
+    let stale_time = std::time::SystemTime::UNIX_EPOCH
+        + std::time::Duration::from_secs(current_secs.saturating_sub(1));
 
     // Write with stale expected_modified — should fail with conflict
     let result = engine.write_note("conflict.md", "v2", Some(stale_time));
@@ -93,7 +102,10 @@ fn test_write_note_conflict_detected() {
     assert!(is_write_conflict(&result.unwrap_err()));
 
     // Content should NOT have been overwritten
-    assert_eq!(fs::read_to_string(root.join("conflict.md")).unwrap(), "sneaky edit");
+    assert_eq!(
+        fs::read_to_string(root.join("conflict.md")).unwrap(),
+        "sneaky edit"
+    );
 }
 
 #[test]
@@ -240,8 +252,12 @@ fn test_trash_excluded_from_file_tree() {
 
     let tree = engine.get_file_tree().unwrap();
     fn contains_trash(nodes: &[FileNode]) -> bool {
-        nodes.iter().any(|n| n.name == TRASH_DIR_NAME || n.name.contains("trash"))
-            || nodes.iter().any(|n| n.children.as_ref().map_or(false, |c| contains_trash(c)))
+        nodes
+            .iter()
+            .any(|n| n.name == TRASH_DIR_NAME || n.name.contains("trash"))
+            || nodes
+                .iter()
+                .any(|n| n.children.as_ref().map_or(false, |c| contains_trash(c)))
     }
     assert!(!contains_trash(&tree));
 }
@@ -290,7 +306,11 @@ fn test_corrupted_metadata_returns_error() {
     let engine = StorageEngine::new(root.to_path_buf());
 
     fs::create_dir_all(root.join(TRASH_DIR_NAME)).unwrap();
-    fs::write(root.join(TRASH_DIR_NAME).join(TRASH_METADATA_FILE), "{invalid json").unwrap();
+    fs::write(
+        root.join(TRASH_DIR_NAME).join(TRASH_METADATA_FILE),
+        "{invalid json",
+    )
+    .unwrap();
 
     let result = engine.load_trash_metadata();
     assert!(result.is_err());
@@ -338,7 +358,9 @@ fn test_restore_to_custom_path() {
     let entry = engine.move_to_trash("original.md").unwrap();
 
     // Restore to a different path
-    engine.restore_from_trash(&entry.id, Some("new_location.md")).unwrap();
+    engine
+        .restore_from_trash(&entry.id, Some("new_location.md"))
+        .unwrap();
     assert!(root.join("new_location.md").exists());
     assert!(!root.join("original.md").exists());
 
@@ -362,7 +384,10 @@ fn test_restore_folder() {
     engine.restore_from_trash(&entry.id, None).unwrap();
     assert!(root.join("folder_to_restore").exists());
     assert!(root.join("folder_to_restore/note.md").exists());
-    assert_eq!(fs::read_to_string(root.join("folder_to_restore/note.md")).unwrap(), "Folder restore");
+    assert_eq!(
+        fs::read_to_string(root.join("folder_to_restore/note.md")).unwrap(),
+        "Folder restore"
+    );
 }
 
 #[test]
@@ -454,7 +479,9 @@ fn test_empty_parents_preserved_after_delete() {
     fs::write(root.join("level1/level2/level3/deep.md"), "Deep content").unwrap();
 
     // Delete the note
-    engine.move_to_trash("level1/level2/level3/deep.md").unwrap();
+    engine
+        .move_to_trash("level1/level2/level3/deep.md")
+        .unwrap();
 
     // Empty parent directories should be preserved (not auto-cleaned)
     assert!(root.join("level1").exists());
@@ -488,7 +515,10 @@ fn test_non_empty_parents_preserved_after_delete() {
 
 #[test]
 fn test_is_write_conflict() {
-    let conflict_err = io::Error::new(io::ErrorKind::Other, "Write conflict: file modified since last read: test.md");
+    let conflict_err = io::Error::new(
+        io::ErrorKind::Other,
+        "Write conflict: file modified since last read: test.md",
+    );
     assert!(is_write_conflict(&conflict_err));
 
     let other_err = io::Error::new(io::ErrorKind::Other, "Some other error");
@@ -608,7 +638,6 @@ fn test_open_note_nonexistent_returns_error() {
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
 }
 
-
 // --- Path Canonicalization Tests ---
 
 #[test]
@@ -645,17 +674,29 @@ fn test_file_tree_returns_clean_relative_paths() {
 
     // No path should start with "./" or contain the root directory prefix
     for path in &all_paths {
-        assert!(!path.starts_with("./"),
-            "Path '{}' should not start with './'", path);
-        assert!(!path.contains(&root.to_string_lossy().as_ref()[..]),
-            "Path '{}' should not contain the root directory path", path);
+        assert!(
+            !path.starts_with("./"),
+            "Path '{}' should not start with './'",
+            path
+        );
+        assert!(
+            !path.contains(&root.to_string_lossy().as_ref()[..]),
+            "Path '{}' should not contain the root directory path",
+            path
+        );
     }
 
     // Specifically, paths should be clean like "top_note.md" or "subdir/nested.md"
-    assert!(all_paths.iter().any(|p| p == "top_note.md"),
-        "Expected 'top_note.md' in paths, got: {:?}", all_paths);
-    assert!(all_paths.iter().any(|p| p == "subdir/nested.md"),
-        "Expected 'subdir/nested.md' in paths, got: {:?}", all_paths);
+    assert!(
+        all_paths.iter().any(|p| p == "top_note.md"),
+        "Expected 'top_note.md' in paths, got: {:?}",
+        all_paths
+    );
+    assert!(
+        all_paths.iter().any(|p| p == "subdir/nested.md"),
+        "Expected 'subdir/nested.md' in paths, got: {:?}",
+        all_paths
+    );
 }
 
 #[test]
@@ -670,11 +711,20 @@ fn test_file_tree_directory_paths_are_clean() {
     let engine = StorageEngine::new(root.to_path_buf());
     let tree = engine.get_file_tree().unwrap();
 
-    let folder = tree.iter().find(|n| n.is_dir).expect("Expected a folder node");
-    assert_eq!(folder.path, "my_folder",
-        "Folder path should be 'my_folder', got '{}'", folder.path);
-    assert!(!folder.path.starts_with("./"),
-        "Folder path '{}' should not start with './'", folder.path);
+    let folder = tree
+        .iter()
+        .find(|n| n.is_dir)
+        .expect("Expected a folder node");
+    assert_eq!(
+        folder.path, "my_folder",
+        "Folder path should be 'my_folder', got '{}'",
+        folder.path
+    );
+    assert!(
+        !folder.path.starts_with("./"),
+        "Folder path '{}' should not start with './'",
+        folder.path
+    );
 }
 
 #[test]
@@ -698,10 +748,16 @@ fn test_relative_path_with_absolute_input() {
     let abs_note = note_path.canonicalize().unwrap();
     let result = engine.relative_path(&abs_note);
 
-    assert_eq!(result, "subdir/note.md",
-        "relative_path should return 'subdir/note.md', got '{}'", result);
-    assert!(!result.starts_with("./"),
-        "Result '{}' should not start with './'", result);
+    assert_eq!(
+        result, "subdir/note.md",
+        "relative_path should return 'subdir/note.md', got '{}'",
+        result
+    );
+    assert!(
+        !result.starts_with("./"),
+        "Result '{}' should not start with './'",
+        result
+    );
 }
 
 #[test]
@@ -716,8 +772,11 @@ fn test_relative_path_with_relative_input() {
     let rel_path = root.join("test.md");
     let result = engine.relative_path(&rel_path);
 
-    assert_eq!(result, "test.md",
-        "relative_path should return 'test.md', got '{}'", result);
+    assert_eq!(
+        result, "test.md",
+        "relative_path should return 'test.md', got '{}'",
+        result
+    );
 }
 #[test]
 fn test_open_note_traversal_returns_error() {

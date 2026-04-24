@@ -2,11 +2,7 @@ use std::io;
 use std::sync::Once;
 use tracing::Level;
 use tracing_subscriber::{
-    EnvFilter, fmt,
-    layer::SubscriberExt,
-    util::SubscriberInitExt,
-    filter::LevelFilter,
-    Layer,
+    filter::LevelFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer,
 };
 
 /// Guard to prevent double-init panics when `init()` is called more than once.
@@ -45,7 +41,8 @@ pub fn init(log_level: &str, log_format: &str) {
     // Log outside the Once guard so it fires on subsequent calls too
     tracing::info!(
         "Logging system initialized (level={}, format={})",
-        log_level, log_format
+        log_level,
+        log_format
     );
 }
 
