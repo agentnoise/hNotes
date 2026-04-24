@@ -79,10 +79,10 @@ impl StorageEngine {
             ));
         }
         // P2-009: Enforce .md extension for files (non-directories) at destination
-        if !old_safe_path.is_dir() {
-            if new_safe_path.extension().and_then(|s| s.to_str()) != Some("md") {
-                new_safe_path.set_extension("md");
-            }
+        if !old_safe_path.is_dir()
+            && new_safe_path.extension().and_then(|s| s.to_str()) != Some("md")
+        {
+            new_safe_path.set_extension("md");
         }
         // P2-010: Use rename_exclusive to avoid TOCTOU race on destination exists check
         if let Some(parent) = new_safe_path.parent() {
@@ -132,23 +132,17 @@ impl StorageEngine {
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
                 if current_secs != expected_secs {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Other,
-                        format!(
-                            "{} file modified since last read: {}",
-                            WRITE_CONFLICT_PREFIX, user_path
-                        ),
-                    ));
+                    return Err(io::Error::other(format!(
+                        "{} file modified since last read: {}",
+                        WRITE_CONFLICT_PREFIX, user_path
+                    )));
                 }
             } else {
                 // File was deleted since the read — also a conflict
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
-                    format!(
-                        "{} file deleted since last read: {}",
-                        WRITE_CONFLICT_PREFIX, user_path
-                    ),
-                ));
+                return Err(io::Error::other(format!(
+                    "{} file deleted since last read: {}",
+                    WRITE_CONFLICT_PREFIX, user_path
+                )));
             }
         }
 

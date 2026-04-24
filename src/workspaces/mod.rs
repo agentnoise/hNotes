@@ -107,12 +107,16 @@ impl WorkspaceManager {
     /// Atomically deletes a workspace by id, writes to disk, and updates memory.
     /// Returns true if the workspace was found and removed.
     /// Does NOT delete files on disk.
-    /// Does NOT automatically clear the active workspace preference — this
-    /// must be done explicitly by the client to avoid silent data loss.
+    /// Automatically clears the active workspace preference if the deleted
+    /// workspace was the active one, preventing a dangling reference.
     pub async fn delete_workspace(&self, id: &str) -> std::io::Result<bool> {
         let mut guard = self.config.write().await;
         if let Some(idx) = guard.workspaces.iter().position(|w| w.id == id) {
             guard.workspaces.remove(idx);
+            // Auto-clear active workspace if it was the deleted one
+            if guard.active_workspace_id.as_deref() == Some(id) {
+                guard.active_workspace_id = None;
+            }
             self.persist(&guard).await?;
             Ok(true)
         } else {
@@ -122,6 +126,7 @@ impl WorkspaceManager {
 
     /// Sets the active workspace preference and persists to disk.
     /// Returns an error if the workspace id does not exist (InvalidInput).
+    /// The error message is safe for client consumption (no filesystem paths).
     pub async fn set_active(&self, workspace_id: String) -> std::io::Result<()> {
         let mut guard = self.config.write().await;
         if !guard.workspaces.iter().any(|w| w.id == workspace_id) {

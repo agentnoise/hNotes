@@ -36,10 +36,10 @@ pub async fn get_notes_for_tag(
     Path(tag): Path<String>,
 ) -> Result<(StatusCode, Json<Vec<NoteInfo>>), AppError> {
     if tag.trim().is_empty() {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "Tag name cannot be empty",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Tag name cannot be empty"),
+            "Tag name cannot be empty".to_string(),
+        ));
     }
 
     let index = state.tag_index.read().await;

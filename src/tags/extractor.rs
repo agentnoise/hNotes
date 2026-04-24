@@ -117,7 +117,7 @@ fn extract_tags_from_line(line: &str, tags: &mut HashSet<String>) {
             // (so # inside a word like C# doesn't count)
             let prev_char_is_word = if i > 0 {
                 let prev = line.chars().nth(i - 1);
-                prev.map_or(false, |p| p.is_alphanumeric() || p == '_')
+                prev.is_some_and(|p| p.is_alphanumeric() || p == '_')
             } else {
                 false
             };

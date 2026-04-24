@@ -97,7 +97,7 @@ All fields are optional; only provided fields are updated.
 
 `DELETE /api/v1/workspaces/{id}`
 
-Deletes a workspace by ID. **Does not delete files on disk.** The active workspace preference is NOT automatically cleared when a workspace is deleted — the client must explicitly update it.
+Deletes a workspace by ID. **Does not delete files on disk.** If the deleted workspace is the currently active workspace, the active workspace preference is automatically cleared (set to `null`), so subsequent calls to `GET /workspaces/active` will return 404.
 
 **Response** `204 No Content` — Workspace deleted successfully.
 
@@ -163,8 +163,16 @@ Data persists across server restarts. If the file does not exist on startup, an 
 
 - Workspace names are unique (case-insensitive comparison).
 - Deleting a workspace does **not** delete any files on disk.
-- Deleting a workspace does **not** automatically clear the active workspace preference. The client is responsible for updating the active preference if the deleted workspace was active.
+- Deleting a workspace **automatically clears** the active workspace preference if the deleted workspace was active. This avoids dangling references.
 - `root_path` values containing `..` path segments are rejected (400 Bad Request) as a defense against path traversal.
 - The `created_at` field is a Unix epoch timestamp (seconds) set at creation time.
 - The `id` field is a UUID v4 generated at creation time.
 - The `settings` field is a free-form `HashMap<String, String>` for workspace-specific preferences like theme selection.
+
+## Changelog
+
+### v0.7.2 — Round 1 critique fixes
+
+- **[P1-001]** AppError now preserves safe user-facing messages for 4xx responses. Handler validation messages (e.g., "Workspace name cannot be empty", "Theme not found", "Tag name cannot be empty") are passed through to the response body verbatim when provided via `AppError::user()`. 5xx errors always use generic messages. Backward-compatible: existing code paths using `AppError::new()` or `From<io::Error>` continue to use sanitized generic messages.
+- **[P2-001]** Deleting the active workspace now automatically clears the `active_workspace_id` preference, preventing a dangling reference. Previously, `GET /workspaces/active` would return 200 with a pointer to a deleted workspace; it now correctly returns 404.
+- **[P2-002]** All clippy warnings with `-D warnings` resolved: added `#[allow(dead_code)]` to `ThemeManager::from_config` (matching `WorkspaceManager::from_config`), replaced `io::Error::new(ErrorKind::Other, ...)` with `io::Error::other(...)`, fixed `&PathBuf` → `&Path`, `&*guard` → `&guard`, `or_insert_with(HashSet::new)` → `or_default()`, `map_or(false, ...)` → `is_some_and(...)`, `collapsible_if`, and `collapsible_str_replace`.

@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.7.1
+- **Package**: `hnotes-backend` v0.7.2
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -42,7 +42,7 @@
 | `logging.rs` | `init()` fn: sets up tracing subscriber (pretty or JSON format) |
 | `api/mod.rs` | Router construction, route definitions, health handler |
 | `api/state.rs` | `AppState` struct: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `ThemeManager`, `WorkspaceManager`, shared state |
-| `api/error.rs` | `AppError(io::Error)` → `IntoResponse`, maps io errors to HTTP status |
+| `api/error.rs` | `AppError { error, message }` → `IntoResponse`, maps io errors to HTTP status, preserves safe user messages for 4xx |
 | `api/files.rs` | `GET /api/v1/files` handler |
 | `api/notes.rs` | CRUD + move handlers for `/api/v1/notes/*`, tag index updates on create/update/delete/move |
 | `api/trash.rs` | Trash list/restore/empty handlers for `/api/v1/trash/*` |
@@ -120,12 +120,16 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 
 ## Error Handling
 
-- `AppError(io::Error)` wraps all handler errors.
+- `AppError { error: io::Error, message: Option<String> }` wraps all handler errors.
+- `AppError::new(err)` creates an error without a user-facing message (generic fallback).
+- `AppError::user(err, message)` creates an error with a safe user-facing message for 4xx.
 - `impl IntoResponse` maps `io::ErrorKind` → HTTP status:
   - `NotFound` → 404, `PermissionDenied` → 403, `AlreadyExists` → 409,
     `InvalidData`/`InvalidInput` → 400, write conflict → 409, else → 500.
-- 4xx responses use sanitized messages (no filesystem paths leaked).
-- 5xx errors are logged at `tracing::error!` level.
+- For 4xx responses, uses `self.message` if provided, otherwise a generic sanitized message.
+- For 5xx errors, always uses a generic message and logs at `tracing::error!` level.
+- Write conflict messages are passed through since they contain useful context
+  (the relative note path) and no absolute filesystem paths.
 - Response body: `{ "error": "<message>" }`
 
 ## Logging / Tracing

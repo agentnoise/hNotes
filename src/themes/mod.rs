@@ -1,7 +1,7 @@
 pub mod handler;
 
 use crate::storage::types::{ActiveTheme, Theme, ThemesConfig};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
 
 /// Path to the themes configuration file relative to the data directory.
@@ -30,6 +30,7 @@ impl ThemeManager {
     }
 
     /// Creates a ThemeManager from existing config + active (sync, for tests).
+    #[allow(dead_code)]
     pub fn from_config(data_dir: PathBuf, config: ThemesConfig, active: ActiveTheme) -> Self {
         Self {
             data_dir,
@@ -64,7 +65,7 @@ impl ThemeManager {
             ));
         }
         guard.themes.push(theme);
-        self.persist_themes(&*guard).await
+        self.persist_themes(&guard).await
     }
 
     /// Atomically updates an existing theme by id, applies the mutation closure,
@@ -76,7 +77,7 @@ impl ThemeManager {
         let mut guard = self.config.write().await;
         if let Some(t) = guard.themes.iter_mut().find(|t| t.id == id) {
             f(t);
-            self.persist_themes(&*guard).await?;
+            self.persist_themes(&guard).await?;
             Ok(true)
         } else {
             Ok(false)
@@ -89,7 +90,7 @@ impl ThemeManager {
         let mut guard = self.config.write().await;
         if let Some(idx) = guard.themes.iter().position(|t| t.id == id) {
             guard.themes.remove(idx);
-            self.persist_themes(&*guard).await?;
+            self.persist_themes(&guard).await?;
             Ok(true)
         } else {
             Ok(false)
@@ -117,7 +118,7 @@ impl ThemeManager {
     }
 
     /// Loads themes config from disk, or returns default if not present.
-    async fn load_themes_config(data_dir: &PathBuf) -> ThemesConfig {
+    async fn load_themes_config(data_dir: &Path) -> ThemesConfig {
         let path = data_dir.join(THEMES_CONFIG_FILE);
         match tokio::fs::read_to_string(&path).await {
             Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
@@ -126,7 +127,7 @@ impl ThemeManager {
     }
 
     /// Loads active theme from disk, or returns default if not present.
-    async fn load_active_theme(data_dir: &PathBuf) -> ActiveTheme {
+    async fn load_active_theme(data_dir: &Path) -> ActiveTheme {
         let path = data_dir.join(ACTIVE_THEME_FILE);
         match tokio::fs::read_to_string(&path).await {
             Ok(content) => serde_json::from_str(&content).unwrap_or_default(),

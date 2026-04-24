@@ -119,14 +119,12 @@ impl StorageEngine {
         if let Ok(re_verified_path) = re_verified {
             let re_meta = fs::symlink_metadata(&re_verified_path)?;
             if re_meta.is_dir() != is_dir {
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
+                return Err(io::Error::other(
                     "Path changed during operation: file type mismatch",
                 ));
             }
         } else {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
+            return Err(io::Error::other(
                 "Path changed during operation: path no longer resolves",
             ));
         }

@@ -7,7 +7,7 @@ use axum::{extract::State, Json};
 pub async fn get_file_tree(State(state): State<AppState>) -> Result<Json<Vec<FileNode>>, AppError> {
     let tree = tokio::task::spawn_blocking(move || state.storage.get_file_tree())
         .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+        .map_err(|e| std::io::Error::other(e.to_string()))??;
 
     Ok(Json(tree))
 }

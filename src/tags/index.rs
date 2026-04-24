@@ -113,7 +113,7 @@ impl TagIndex {
                             for tag in tags {
                                 self.index
                                     .entry(tag)
-                                    .or_insert_with(HashSet::new)
+                                    .or_default()
                                     .insert(relative_path.clone());
                             }
                         }
@@ -144,7 +144,7 @@ impl TagIndex {
         for tag in tags {
             self.index
                 .entry(tag)
-                .or_insert_with(HashSet::new)
+                .or_default()
                 .insert(relative_path.to_string());
         }
     }
@@ -230,7 +230,7 @@ fn path_to_title(path: &str) -> String {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(path);
-    filename.replace('_', " ").replace('-', " ")
+    filename.replace(['_', '-'], " ")
 }
 
 /// A tag with its associated note count.

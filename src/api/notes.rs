@@ -68,16 +68,19 @@ pub struct UpdateNoteResponse {
 /// Rejects empty paths, whitespace-only paths, and paths containing null bytes.
 fn validate_path(path: &str) -> Result<(), AppError> {
     if path.is_empty() || path.trim().is_empty() {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "Path cannot be empty",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Path cannot be empty"),
+            "Path cannot be empty".to_string(),
+        ));
     }
     if path.contains('\0') {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "Path cannot contain null bytes",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Path cannot contain null bytes",
+            ),
+            "Path cannot contain null bytes".to_string(),
+        ));
     }
     Ok(())
 }
@@ -87,10 +90,13 @@ fn validate_path(path: &str) -> Result<(), AppError> {
 /// markdown rendering and file storage.
 fn validate_content(content: &str) -> Result<(), AppError> {
     if content.contains('\0') {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "Content cannot contain null bytes",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Content cannot contain null bytes",
+            ),
+            "Content cannot contain null bytes".to_string(),
+        ));
     }
     Ok(())
 }
@@ -132,7 +138,7 @@ pub async fn get_note(
     let (std_file, modified, file_size) =
         tokio::task::spawn_blocking(move || state.storage.open_note(&path))
             .await
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+            .map_err(|e| std::io::Error::other(e.to_string()))??;
 
     // Convert modification time to epoch seconds.
     // Use 0 as fallback for pre-epoch timestamps instead of current time (m13).
@@ -196,7 +202,7 @@ pub async fn create_note(
     if is_folder {
         tokio::task::spawn_blocking(move || state.storage.create_folder(&path))
             .await
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+            .map_err(|e| std::io::Error::other(e.to_string()))??;
     } else {
         // P1-002: Non-atomic create+write can leave orphaned empty files.
         // If write_note fails after create_note, we attempt cleanup by
@@ -218,7 +224,7 @@ pub async fn create_note(
             Ok(())
         })
         .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+        .map_err(|e| std::io::Error::other(e.to_string()))??;
 
         // Update tag index with tags from the new note content
         if !content_for_tag.is_empty() {
@@ -267,7 +273,7 @@ pub async fn update_note(
         Ok::<u64, std::io::Error>(epoch_secs)
     })
     .await
-    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+    .map_err(|e| std::io::Error::other(e.to_string()))??;
 
     // Update tag index after successful write
     let mut index = tag_index.write().await;
@@ -289,7 +295,7 @@ pub async fn delete_note(
 
     let entry = tokio::task::spawn_blocking(move || state.storage.move_to_trash(&path))
         .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+        .map_err(|e| std::io::Error::other(e.to_string()))??;
 
     // Remove note/directory from tag index after successful move to trash
     let mut index = tag_index.write().await;
@@ -322,7 +328,7 @@ pub async fn move_note(
         state_clone.storage.move_or_rename(&old_path, &new_path)
     })
     .await
-    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+    .map_err(|e| std::io::Error::other(e.to_string()))??;
 
     // Convert absolute path to relative path for response and tag index
     let relative_path = state.storage.relative_path(&new_abs_path);
@@ -332,7 +338,7 @@ pub async fn move_note(
     let new_abs_path_clone = new_abs_path.clone();
     let is_dir = tokio::task::spawn_blocking(move || new_abs_path_clone.is_dir())
         .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     if is_dir {
         // Directory move: collect all .md files at new location, remove old prefix, add new entries
@@ -340,7 +346,7 @@ pub async fn move_note(
         let child_contents =
             tokio::task::spawn_blocking(move || collect_md_contents(&new_abs_path, &root_dir))
                 .await
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+                .map_err(|e| std::io::Error::other(e.to_string()))??;
 
         let mut index = tag_index.write().await;
         index.remove_prefix(&old_path_for_tags);
@@ -355,7 +361,7 @@ pub async fn move_note(
             move || std::fs::read_to_string(&new_full_path)
         })
         .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?
+        .map_err(|e| std::io::Error::other(e.to_string()))?
         .ok();
 
         let mut index = tag_index.write().await;

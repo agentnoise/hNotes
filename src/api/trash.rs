@@ -29,7 +29,7 @@ pub struct RestoreResponse {
 pub async fn list_trash(State(state): State<AppState>) -> Result<Json<Vec<TrashEntry>>, AppError> {
     let entries = tokio::task::spawn_blocking(move || state.storage.list_trash())
         .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+        .map_err(|e| std::io::Error::other(e.to_string()))??;
 
     Ok(Json(entries))
 }
@@ -46,7 +46,7 @@ pub async fn restore_trash(
             .restore_from_trash(&body.trash_id, body.target_path.as_deref())
     })
     .await
-    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+    .map_err(|e| std::io::Error::other(e.to_string()))??;
 
     // Convert absolute filesystem path to relative path from root_dir
     let path_str = state.storage.relative_path(&restored_path);
@@ -59,7 +59,7 @@ pub async fn restore_trash(
             move || std::fs::read_to_string(&full_path)
         })
         .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+        .map_err(|e| std::io::Error::other(e.to_string()))??;
         let mut index = state.tag_index.write().await;
         index.update_note(&path_str, &content);
     } else {
@@ -67,7 +67,7 @@ pub async fn restore_trash(
         let full_restored_path = state.storage.root_dir.join(&path_str);
         let is_dir = tokio::task::spawn_blocking(move || full_restored_path.is_dir())
             .await
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
 
         if is_dir {
             // Directory: recursively collect all .md files and re-index each
@@ -76,7 +76,7 @@ pub async fn restore_trash(
             let child_contents =
                 tokio::task::spawn_blocking(move || collect_md_contents(&dir_path, &root_dir))
                     .await
-                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+                    .map_err(|e| std::io::Error::other(e.to_string()))??;
             let mut index = state.tag_index.write().await;
             for (rel_path, content) in child_contents {
                 index.update_note(&rel_path, &content);
@@ -92,7 +92,7 @@ pub async fn restore_trash(
 pub async fn empty_trash(State(state): State<AppState>) -> Result<StatusCode, AppError> {
     tokio::task::spawn_blocking(move || state.storage.empty_trash())
         .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+        .map_err(|e| std::io::Error::other(e.to_string()))??;
 
     Ok(StatusCode::NO_CONTENT)
 }

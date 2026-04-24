@@ -52,25 +52,34 @@ pub struct ActiveWorkspaceResponse {
 fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Result<(), AppError> {
     if let Some(n) = name {
         if n.trim().is_empty() {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Workspace name cannot be empty",
-            )));
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Workspace name cannot be empty",
+                ),
+                "Workspace name cannot be empty".to_string(),
+            ));
         }
     }
     if let Some(p) = root_path {
         if p.trim().is_empty() {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Workspace root_path cannot be empty",
-            )));
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Workspace root_path cannot be empty",
+                ),
+                "Workspace root_path cannot be empty".to_string(),
+            ));
         }
         // Defense-in-depth: reject path traversal sequences in root_path
         if p.split(&['/', '\\']).any(|segment| segment == "..") {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Workspace root_path cannot contain '..' path segments",
-            )));
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Workspace root_path cannot contain '..' path segments",
+                ),
+                "Workspace root_path cannot contain '..' path segments".to_string(),
+            ));
         }
     }
     Ok(())
@@ -113,10 +122,10 @@ pub async fn get_active_workspace(
         Some(id) => Ok(Json(ActiveWorkspaceResponse {
             workspace_id: Some(id),
         })),
-        None => Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "No active workspace set",
-        ))),
+        None => Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "No active workspace set"),
+            "No active workspace set".to_string(),
+        )),
     }
 }
 
@@ -146,7 +155,13 @@ pub async fn create_workspace(
     state
         .workspace_manager
         .create_workspace(workspace.clone())
-        .await?;
+        .await
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                AppError::user(e, "A workspace with this name already exists".to_string())
+            }
+            _ => AppError::new(e),
+        })?;
 
     Ok((StatusCode::CREATED, Json(workspace_to_response(&workspace))))
 }
@@ -178,13 +193,19 @@ pub async fn update_workspace(
                 workspace.settings = settings;
             }
         })
-        .await?;
+        .await
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                AppError::user(e, "A workspace with this name already exists".to_string())
+            }
+            _ => AppError::new(e),
+        })?;
 
     if !found {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "Workspace not found",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Workspace not found"),
+            "Workspace not found".to_string(),
+        ));
     }
 
     let config = state.workspace_manager.config().await;
@@ -207,10 +228,10 @@ pub async fn delete_workspace(
 ) -> Result<StatusCode, AppError> {
     let found = state.workspace_manager.delete_workspace(&id).await?;
     if !found {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "Workspace not found",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Workspace not found"),
+            "Workspace not found".to_string(),
+        ));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -224,16 +245,25 @@ pub async fn set_active_workspace(
     Json(body): Json<SetActiveWorkspaceRequest>,
 ) -> Result<StatusCode, AppError> {
     if body.workspace_id.trim().is_empty() {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "workspace_id cannot be empty",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "workspace_id cannot be empty",
+            ),
+            "workspace_id cannot be empty".to_string(),
+        ));
     }
 
     state
         .workspace_manager
         .set_active(body.workspace_id)
-        .await?;
+        .await
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::InvalidInput => {
+                AppError::user(e, "Workspace not found".to_string())
+            }
+            _ => AppError::new(e),
+        })?;
 
     Ok(StatusCode::NO_CONTENT)
 }

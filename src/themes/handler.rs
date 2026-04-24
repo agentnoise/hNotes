@@ -66,26 +66,35 @@ fn validate_theme_request(
 ) -> Result<(), AppError> {
     if let Some(n) = name {
         if n.trim().is_empty() {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Theme name cannot be empty",
-            )));
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Theme name cannot be empty",
+                ),
+                "Theme name cannot be empty".to_string(),
+            ));
         }
     }
     if let Some(l) = light {
         if let Some(bad_key) = validate_css_properties(l) {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("CSS property key must start with '--': {}", bad_key),
+                ),
                 format!("CSS property key must start with '--': {}", bad_key),
-            )));
+            ));
         }
     }
     if let Some(d) = dark {
         if let Some(bad_key) = validate_css_properties(d) {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("CSS property key must start with '--': {}", bad_key),
+                ),
                 format!("CSS property key must start with '--': {}", bad_key),
-            )));
+            ));
         }
     }
     Ok(())
@@ -125,10 +134,10 @@ pub async fn get_theme(
         .into_iter()
         .find(|t| t.id == id)
         .ok_or_else(|| {
-            AppError(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "Theme not found",
-            ))
+            AppError::user(
+                std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+                "Theme not found".to_string(),
+            )
         })?;
     Ok((
         StatusCode::OK,
@@ -158,7 +167,16 @@ pub async fn create_theme(
         dark: body.dark,
     };
 
-    state.theme_manager.create_theme(theme.clone()).await?;
+    state
+        .theme_manager
+        .create_theme(theme.clone())
+        .await
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                AppError::user(e, "A theme with this name already exists".to_string())
+            }
+            _ => AppError::new(e),
+        })?;
 
     Ok((
         StatusCode::CREATED,
@@ -195,10 +213,13 @@ pub async fn update_theme(
             .iter()
             .any(|t| t.id != id && t.name.to_lowercase() == trimmed_lower)
         {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "A theme with this name already exists",
-            )));
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "A theme with this name already exists",
+                ),
+                "A theme with this name already exists".to_string(),
+            ));
         }
     }
 
@@ -216,13 +237,13 @@ pub async fn update_theme(
                 theme.dark = dark;
             }
         })
-        .await?;
+        .await?; // ThemeManager::update_theme does not return AlreadyExists errors
 
     if !found {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "Theme not found",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+            "Theme not found".to_string(),
+        ));
     }
 
     let config = state.theme_manager.config().await;
@@ -252,10 +273,10 @@ pub async fn delete_theme(
 ) -> Result<StatusCode, AppError> {
     let found = state.theme_manager.delete_theme(&id).await?;
     if !found {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "Theme not found",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+            "Theme not found".to_string(),
+        ));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -283,20 +304,23 @@ pub async fn set_active_theme(
 ) -> Result<Json<ActiveThemeResponse>, AppError> {
     let mode = body.mode.trim().to_lowercase();
     if mode != "light" && mode != "dark" {
-        return Err(AppError(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "Mode must be 'light' or 'dark'",
-        )));
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Mode must be 'light' or 'dark'",
+            ),
+            "Mode must be 'light' or 'dark'".to_string(),
+        ));
     }
 
     // Validate theme_id exists if provided
     if let Some(ref id) = body.theme_id {
         let config = state.theme_manager.config().await;
         if !config.themes.iter().any(|t| &t.id == id) {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "Theme not found",
-            )));
+            return Err(AppError::user(
+                std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+                "Theme not found".to_string(),
+            ));
         }
     }
 
