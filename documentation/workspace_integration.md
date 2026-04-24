@@ -30,7 +30,7 @@ workspaceStore → applyWorkspaceChange(workspace)
 
 ### `joinWorkspacePath(workspaceRoot, relativePath)`
 
-Strips leading slashes from `workspaceRoot` and joins with `relativePath` using `/`:
+Strips leading **and trailing** slashes from `workspaceRoot` and joins with `relativePath` using `/`:
 
 | workspaceRoot | relativePath | Result |
 |---------------|--------------|--------|
@@ -73,8 +73,11 @@ All functions default `workspaceRoot` to `undefined`, preserving backward compat
 
 - **`workspaceRoot`**: New `$state<string>('')` tracking the workspace root for save operations.
 - **`getWorkspaceRoot()`** / **`setWorkspaceRoot(root)`**: Get/set the workspace root.
-- `flushSavedNote`, `saveNote`, `forceOverwrite`, `reloadNote` all pass `workspaceRoot || undefined` to `updateNote()` / `getNote()`.
-- **`resetStore()`**: Also resets `workspaceRoot`.
+- **`editingWorkspaceRoot`**: `$state<string>('')` — the workspace root captured at `startEditing()` time. When a workspace switch occurs while a note is being edited, `workspaceRoot` is immediately updated to the new root, but `switchNote()` and `stopEditing()` use `editingWorkspaceRoot` (saved into a local `savedWorkspaceRoot` before clearing state) so that `flushSavedNote` targets the workspace where the note was originally loaded, not the newly-switched workspace (P1-038 race condition fix).
+- `flushSavedNote(path, content, modifiedTime, savedWorkspaceRoot)` takes a `savedWorkspaceRoot` parameter (captured from `editingWorkspaceRoot` before state is cleared) rather than reading the reactive `workspaceRoot`. This prevents saving to the wrong workspace when a workspace switch has already changed `workspaceRoot`.
+- `saveNote`, `forceOverwrite`, `reloadNote` all pass `workspaceRoot || undefined` to `updateNote()` / `getNote()` (these are called while the user is actively editing, so the current `workspaceRoot` is correct).
+- **`startEditing(path, content, modifiedTime)`**: Captures the current `workspaceRoot` into `editingWorkspaceRoot` at load time, so that subsequent `switchNote`/`stopEditing` flush operations target the correct workspace even after a workspace switch.
+- **`resetStore()`**: Also resets `workspaceRoot` and `editingWorkspaceRoot`.
 
 ### `workspaceStore.svelte.ts`
 
@@ -110,6 +113,13 @@ New tests cover:
 - **Workspace store**: `setActiveWorkspace` triggers `loadTree`, clears selection, sets root path in tree/viewer/editor stores; `initWorkspaces` with various scenarios calls `applyWorkspaceChange`
 
 ## Changelog
+
+### v0.7.43 — Goal 16c: Workspace race condition fix, trailing slash fix, test coverage
+
+- **P1-038**: Introduced `editingWorkspaceRoot` state variable captured at `startEditing()` time. `switchNote()` and `stopEditing()` now read `editingWorkspaceRoot` into a local `savedWorkspaceRoot` before clearing state, and pass it to `flushSavedNote()`. This fixes the race condition where `workspaceRoot` had already been changed to a new workspace by `applyWorkspaceChange()` before the old note's unsaved changes could be flushed to the correct workspace.
+- **P2-039**: Updated `joinWorkspacePath` regex from `/^\/+/` to `/^\/+|\/+$/g` so that trailing slashes are also stripped from `workspaceRoot` (e.g., `workspace-a/` → `workspace-a`).
+- **P2-040**: Added 9 new tests covering `saveNote`/`forceOverwrite`/`reloadNote` workspace root passthrough (7 tests) and P1-038 regression tests for `switchNote` and `stopEditing` using captured workspace root (2 tests).
+- All 848 tests pass, svelte-check reports 0 errors.
 
 ### v0.7.42 — Goal 16c: Workspace-aware file tree and API integration
 
