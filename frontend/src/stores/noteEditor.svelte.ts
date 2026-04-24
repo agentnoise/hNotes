@@ -51,6 +51,11 @@ let suppressChangeCallback = false;
 /** Current workspace root for scoping note operations */
 let workspaceRoot = $state<string>('');
 
+/** Workspace root that was active when the current note was loaded (startEditing).
+ *  Used by switchNote/stopEditing to flush unsaved changes to the correct workspace,
+ *  even if workspaceRoot has already been changed by a workspace switch (P1-038). */
+let editingWorkspaceRoot = $state<string>('');
+
 /** Get current editor content (markdown) */
 export function getEditorContent(): string {
   return editorContent;
@@ -104,14 +109,19 @@ export function setWorkspaceRoot(root: string): void {
 /** Switch away from the current note.
  *  Called when the user selects a different note — IMMEDIATELY clears editingPath
  *  to prevent stale saves targeting the wrong note.
- *  Flushes any unsaved changes for the old note using saved values. */
+ *  Flushes any unsaved changes for the old note using saved values.
+ *  Uses editingWorkspaceRoot (captured at startEditing time) so the flush targets
+ *  the workspace where the note was originally loaded, not the current one (P1-038). */
 export async function switchNote(): Promise<void> {
   const savedPath = editingPath;
   const savedContent = editorContent;
   const savedModified = modified;
+  // Use editingWorkspaceRoot (captured at load time), NOT workspaceRoot (which may
+  // have already been changed by applyWorkspaceChange before clearSelection runs)
+  const savedWorkspaceRoot = editingWorkspaceRoot;
   const hadUnsavedChanges = unsavedChanges;
 
-  console.log('[noteEditor] switchNote()', { savedPath, savedModified, hadUnsavedChanges, saving });
+  console.log('[noteEditor] switchNote()', { savedPath, savedModified, hadUnsavedChanges, saving, savedWorkspaceRoot });
 
   // Cancel any pending auto-save timer
   cancelAutoSave();
@@ -120,6 +130,7 @@ export async function switchNote(): Promise<void> {
   editingPath = null;
   editorContent = '';
   modified = null;
+  editingWorkspaceRoot = '';
   unsavedChanges = false;
   saveError = null;
   saveStatus = 'idle';
@@ -127,20 +138,23 @@ export async function switchNote(): Promise<void> {
 
   // Flush old note's content if it had unsaved changes
   if (hadUnsavedChanges && savedPath) {
-    console.log('[noteEditor] switchNote() flushing', { savedPath, savedModified });
-    await flushSavedNote(savedPath, savedContent, savedModified);
+    console.log('[noteEditor] switchNote() flushing', { savedPath, savedModified, savedWorkspaceRoot });
+    await flushSavedNote(savedPath, savedContent, savedModified, savedWorkspaceRoot);
   }
 }
 
-/** Flush unsaved changes for a note using saved values. */
-async function flushSavedNote(path: string, content: string, modifiedTime: number | null): Promise<boolean> {
+/** Flush unsaved changes for a note using saved values.
+ *  Takes a savedWorkspaceRoot parameter that was captured before state changes,
+ *  preventing the race condition where workspaceRoot has already been updated
+ *  to a new workspace (P1-038). */
+async function flushSavedNote(path: string, content: string, modifiedTime: number | null, savedWorkspaceRoot: string): Promise<boolean> {
   try {
     const data: UpdateNoteRequest = { content };
     if (modifiedTime !== null) {
       data.expected_modified = modifiedTime;
     }
-    console.log('[noteEditor] flushSavedNote()', { path, expected_modified: data.expected_modified });
-    await updateNote(path, data, workspaceRoot || undefined);
+    console.log('[noteEditor] flushSavedNote()', { path, expected_modified: data.expected_modified, savedWorkspaceRoot });
+    await updateNote(path, data, savedWorkspaceRoot || undefined);
     return true;
   } catch (err) {
     console.warn(`[noteEditor] flushSavedNote failed for ${path}:`, err);
@@ -149,7 +163,9 @@ async function flushSavedNote(path: string, content: string, modifiedTime: numbe
 }
 
 /** Initialize editor for a note.
- *  Called when a note's content has finished loading. */
+ *  Called when a note's content has finished loading.
+ *  Captures the current workspaceRoot so that switchNote/stopEditing flush
+ *  unsaved changes to the correct workspace even after a workspace switch (P1-038). */
 export function startEditing(path: string, content: string, modifiedTime: number | null): void {
   cancelAutoSave();
 
@@ -161,13 +177,20 @@ export function startEditing(path: string, content: string, modifiedTime: number
   unsavedChanges = false;
   saveError = null;
   saveStatus = 'idle';
+  // Capture the workspace root that was active when this note was loaded
+  editingWorkspaceRoot = workspaceRoot;
 }
 
-/** Exit edit mode (e.g., when no note is selected). */
+/** Exit edit mode (e.g., when no note is selected).
+ *  Uses editingWorkspaceRoot (captured at startEditing time) so the flush targets
+ *  the workspace where the note was originally loaded, not the current one (P1-038). */
 export async function stopEditing(): Promise<void> {
   const savedPath = editingPath;
   const savedContent = editorContent;
   const savedModified = modified;
+  // Use editingWorkspaceRoot (captured at load time), NOT workspaceRoot (which may
+  // have already been changed by applyWorkspaceChange)
+  const savedWorkspaceRoot = editingWorkspaceRoot;
   const hadUnsavedChanges = unsavedChanges;
 
   cancelAutoSave();
@@ -175,13 +198,14 @@ export async function stopEditing(): Promise<void> {
   editingPath = null;
   editorContent = '';
   modified = null;
+  editingWorkspaceRoot = '';
   unsavedChanges = false;
   saveError = null;
   saveStatus = 'idle';
   saving = false;
 
   if (hadUnsavedChanges && savedPath) {
-    await flushSavedNote(savedPath, savedContent, savedModified);
+    await flushSavedNote(savedPath, savedContent, savedModified, savedWorkspaceRoot);
   }
 }
 
@@ -389,4 +413,5 @@ export function resetStore(): void {
   unsavedChanges = false;
   suppressChangeCallback = false;
   workspaceRoot = '';
+  editingWorkspaceRoot = '';
 }

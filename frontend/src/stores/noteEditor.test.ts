@@ -498,5 +498,100 @@ describe('noteEditor store', () => {
       resetStore();
       expect(getWorkspaceRoot()).toBe('');
     });
+
+    // P2-040: Tests verifying saveNote/forceOverwrite/reloadNote pass workspaceRoot to API
+
+    it('saveNote passes workspace root to updateNote', async () => {
+      setWorkspaceRoot('workspace-a');
+      startEditing('notes/test.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'workspace-a/notes/test.md', modified: 1001 });
+      await saveNote();
+      expect(mockedUpdateNote).toHaveBeenCalledWith('notes/test.md', expect.objectContaining({
+        content: 'Modified',
+        expected_modified: 1000,
+      }), 'workspace-a');
+    });
+
+    it('saveNote passes undefined when workspace root is empty', async () => {
+      startEditing('notes/test.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'notes/test.md', modified: 1001 });
+      await saveNote();
+      expect(mockedUpdateNote).toHaveBeenCalledWith('notes/test.md', expect.objectContaining({
+        content: 'Modified',
+        expected_modified: 1000,
+      }), undefined);
+    });
+
+    it('forceOverwrite passes workspace root to updateNote', async () => {
+      setWorkspaceRoot('workspace-b');
+      startEditing('notes/test.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'workspace-b/notes/test.md', modified: 1002 });
+      const result = await forceOverwrite();
+      expect(result).toBe(true);
+      expect(mockedUpdateNote).toHaveBeenCalledWith('notes/test.md', expect.objectContaining({
+        content: 'Modified',
+      }), 'workspace-b');
+    });
+
+    it('forceOverwrite passes undefined when workspace root is empty', async () => {
+      startEditing('notes/test.md', 'Hello', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'notes/test.md', modified: 1002 });
+      await forceOverwrite();
+      expect(mockedUpdateNote).toHaveBeenCalledWith('notes/test.md', expect.objectContaining({
+        content: 'Modified',
+      }), undefined);
+    });
+
+    it('reloadNote passes workspace root to getNote', async () => {
+      setWorkspaceRoot('workspace-c');
+      startEditing('notes/test.md', 'Hello', 1000);
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002 });
+      const result = await reloadNote();
+      expect(result).toBe('Server content');
+      expect(mockedGetNote).toHaveBeenCalledWith('notes/test.md', 'workspace-c');
+    });
+
+    it('reloadNote passes undefined when workspace root is empty', async () => {
+      startEditing('notes/test.md', 'Hello', 1000);
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002 });
+      await reloadNote();
+      expect(mockedGetNote).toHaveBeenCalledWith('notes/test.md', undefined);
+    });
+
+    // P1-038: switchNote uses captured workspace root, not current one
+
+    it('switchNote flushes unsaved changes using captured workspace root (P1-038)', async () => {
+      setWorkspaceRoot('workspace-old');
+      startEditing('notes/meeting.md', 'Meeting notes', 1000);
+      setEditorContent('Modified meeting');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'workspace-old/notes/meeting.md', modified: 1001 });
+      // Simulate workspace switch: root changes BEFORE clearSelection triggers switchNote
+      setWorkspaceRoot('workspace-new');
+      await switchNote();
+      // The flush should use 'workspace-old' (captured), NOT 'workspace-new' (current)
+      expect(mockedUpdateNote).toHaveBeenCalledWith('notes/meeting.md', expect.objectContaining({
+        content: 'Modified meeting',
+        expected_modified: 1000,
+      }), 'workspace-old');
+    });
+
+    it('stopEditing flushes unsaved changes using captured workspace root (P1-038)', async () => {
+      setWorkspaceRoot('workspace-old');
+      startEditing('notes/meeting.md', 'Meeting notes', 1000);
+      setEditorContent('Modified meeting');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'workspace-old/notes/meeting.md', modified: 1001 });
+      // Simulate workspace switch: root changes BEFORE stopEditing is called
+      setWorkspaceRoot('workspace-new');
+      await stopEditing();
+      // The flush should use 'workspace-old' (captured at start of stopEditing), NOT 'workspace-new'
+      expect(mockedUpdateNote).toHaveBeenCalledWith('notes/meeting.md', expect.objectContaining({
+        content: 'Modified meeting',
+        expected_modified: 1000,
+      }), 'workspace-old');
+    });
   });
 });

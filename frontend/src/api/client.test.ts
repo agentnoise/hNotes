@@ -280,6 +280,18 @@ describe('joinWorkspacePath', () => {
   it('joins workspaceRoot without leading slash', () => {
     expect(joinWorkspacePath('workspace-a', 'notes/hello.md')).toBe('workspace-a/notes/hello.md');
   });
+
+  it('strips trailing slashes from workspaceRoot (P2-039)', () => {
+    expect(joinWorkspacePath('workspace-a/', 'notes/hello.md')).toBe('workspace-a/notes/hello.md');
+  });
+
+  it('strips both leading and trailing slashes from workspaceRoot', () => {
+    expect(joinWorkspacePath('/workspace-a/', 'notes/hello.md')).toBe('workspace-a/notes/hello.md');
+  });
+
+  it('strips multiple trailing slashes from workspaceRoot', () => {
+    expect(joinWorkspacePath('workspace-a///', 'notes/hello.md')).toBe('workspace-a/notes/hello.md');
+  });
 });
 
 // ============================================================

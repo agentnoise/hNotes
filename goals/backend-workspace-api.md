@@ -2,7 +2,7 @@
 goal_id: goal-16a-backend-workspace-api
 phase: Middle
 priority: P2
-status: in_progress
+status: shipped
 owner_skill: hnotes-backend-dev
 depends_on: [backend-mvp-api-endpoints]
 requirements_refs:
@@ -32,20 +32,20 @@ Implement workspace management API endpoints that allow users to create, read, u
 8. Bump version in `Cargo.toml`.
 
 ## Acceptance Criteria
-- [ ] `GET /api/v1/workspaces` returns 200 with a JSON array of workspaces, each containing `id`, `name`, `root_path`, `settings`, `created_at`.
-- [ ] `POST /api/v1/workspaces` with `{name, root_path}` returns 201 with the created workspace.
-- [ ] `POST /api/v1/workspaces` with empty `name` or empty `root_path` returns 400 Bad Request.
-- [ ] `PUT /api/v1/workspaces/{id}` updates the workspace and returns 200 with the updated workspace.
-- [ ] `DELETE /api/v1/workspaces/{id}` returns 204 No Content.
-- [ ] `DELETE /api/v1/workspaces/{id}` for non-existent workspace returns 404 Not Found.
-- [ ] `GET /api/v1/workspaces/active` returns 200 with `{workspace_id: string}` when a preference is set.
-- [ ] `GET /api/v1/workspaces/active` returns 404 when no active workspace preference exists.
-- [ ] `PUT /api/v1/workspaces/active` with `{workspace_id}` returns 204 No Content.
-- [ ] `PUT /api/v1/workspaces/active` with empty or non-existent `workspace_id` returns 400 Bad Request.
-- [ ] Workspace configuration persists across server restarts (stored in `.workspaces.json`).
-- [ ] Active workspace preference persists across server restarts (stored in `.workspaces.json`).
-- [ ] Deleting a workspace does NOT delete files on disk.
-- [ ] All existing tests continue to pass.
+- [x] `GET /api/v1/workspaces` returns 200 with a JSON array of workspaces, each containing `id`, `name`, `root_path`, `settings`, `created_at`.
+- [x] `POST /api/v1/workspaces` with `{name, root_path}` returns 201 with the created workspace.
+- [x] `POST /api/v1/workspaces` with empty `name` or empty `root_path` returns 400 Bad Request.
+- [x] `PUT /api/v1/workspaces/{id}` updates the workspace and returns 200 with the updated workspace.
+- [x] `DELETE /api/v1/workspaces/{id}` returns 204 No Content.
+- [x] `DELETE /api/v1/workspaces/{id}` for non-existent workspace returns 404 Not Found.
+- [x] `GET /api/v1/workspaces/active` returns 200 with `{workspace_id: string}` when a preference is set.
+- [x] `GET /api/v1/workspaces/active` returns 404 when no active workspace preference exists.
+- [x] `PUT /api/v1/workspaces/active` with `{workspace_id}` returns 204 No Content.
+- [x] `PUT /api/v1/workspaces/active` with empty or non-existent `workspace_id` returns 400 Bad Request.
+- [x] Workspace configuration persists across server restarts (stored in `.workspaces.json`).
+- [x] Active workspace preference persists across server restarts (stored in `.workspaces.json`).
+- [x] Deleting a workspace does NOT delete files on disk.
+- [x] All existing tests continue to pass.
 
 ## Out of Scope
 - File tree scoped to workspace root (handled in Goal 16c).

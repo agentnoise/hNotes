@@ -151,9 +151,9 @@ export async function getFileTree(rootPath?: string): Promise<FileNode[]> {
 // ============================================================
 
 /** Join a workspace root path with a relative note path.
- *  Strips leading slashes from workspaceRoot to produce clean relative paths. */
+ *  Strips leading and trailing slashes from workspaceRoot to produce clean relative paths. */
 export function joinWorkspacePath(workspaceRoot: string, relativePath: string): string {
-  const root = workspaceRoot.replace(/^\/+/, '');   // strip leading slashes
+  const root = workspaceRoot.replace(/^\/+|\/+$/g, '');   // strip leading and trailing slashes
   if (!root) return relativePath;
   return `${root}/${relativePath}`;
 }
