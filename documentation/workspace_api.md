@@ -187,7 +187,73 @@ The server logs an informational message when auto-provisioning occurs: `"No wor
 - The `id` field is a UUID v4 generated at creation time.
 - The `settings` field is a free-form `HashMap<String, String>` for workspace-specific preferences like theme selection.
 
+## Frontend API Client
+
+The frontend workspace API client (`frontend/src/api/workspace.ts`) provides typed methods for all workspace endpoints:
+
+### `getWorkspaces(): Promise<Workspace[]>`
+Fetches all workspaces. Corresponds to `GET /api/v1/workspaces`.
+
+### `getActiveWorkspace(): Promise<ActiveWorkspace>`
+Fetches the active workspace preference. Corresponds to `GET /api/v1/workspaces/active`.
+
+### `setActiveWorkspace(workspaceId: string): Promise<void>`
+Sets the active workspace. Corresponds to `PUT /api/v1/workspaces/active`.
+
+### `createWorkspace(name: string, rootPath: string, settings?: Record<string, string>): Promise<Workspace>`
+Creates a new workspace. Corresponds to `POST /api/v1/workspaces`.
+
+- `name` — Display name for the workspace.
+- `rootPath` — Root directory path for the workspace's notes.
+- `settings` — Optional key-value settings (e.g., `{ theme: 'dark' }`).
+
+Returns the created `Workspace` object with server-assigned `id` and `created_at`.
+
+### `updateWorkspace(id: string, updates: UpdateWorkspaceRequest): Promise<Workspace>`
+Partially updates an existing workspace. Corresponds to `PUT /api/v1/workspaces/{id}`.
+
+- `id` — UUID of the workspace to update.
+- `updates` — Object with optional `name`, `root_path`, and/or `settings` fields. Only provided fields are updated.
+
+Returns the updated `Workspace` object.
+
+### `deleteWorkspace(id: string): Promise<void>`
+Deletes a workspace by ID. Corresponds to `DELETE /api/v1/workspaces/{id}`.
+
+- `id` — UUID of the workspace to delete.
+
+Resolves successfully on 204 No Content. Throws `ApiRequestError` on 404 (workspace not found).
+
+## Frontend Store Actions (Goal 16e)
+
+The workspace store (`frontend/src/stores/workspaceStore.svelte.ts`) exposes these CRUD actions:
+
+### `createWorkspace(name: string, rootPath: string, options?: { setActive?: boolean; settings?: Record<string, string> }): Promise<Workspace>`
+Creates a workspace via the API, refreshes the workspace list from the backend, and optionally sets the new workspace as active.
+
+- `options.setActive` — Default `true`. When true, the new workspace becomes active and triggers a tree reload. When false, the workspace is created but the active workspace does not change.
+- `options.settings` — Optional settings passed to the API.
+
+### `updateWorkspace(id: string, updates: UpdateWorkspaceRequest): Promise<Workspace>`
+Updates a workspace via the API, refreshes the workspace list. If the updated workspace is the active one, triggers a tree reload with the updated root path.
+
+### `deleteWorkspace(id: string): Promise<void>`
+Deletes a workspace via the API, refreshes the workspace list. If the deleted workspace was the active one, falls back to the first remaining workspace (or null if the list is empty) and triggers a tree reload. If the deleted workspace was not active, the active workspace stays the same and no tree reload occurs.
+
+All store mutation actions always refresh the full workspace list from `GET /api/v1/workspaces` after the API call, rather than appending/removing locally, to avoid stale state.
+
 ## Changelog
+
+### v0.7.45 — Frontend workspace CRUD API layer (Goal 16e)
+
+- Added `createWorkspace()`, `updateWorkspace()`, and `deleteWorkspace()` API methods to `frontend/src/api/workspace.ts`.
+- Added `CreateWorkspaceRequest` and `UpdateWorkspaceRequest` types to `frontend/src/types/index.ts`.
+- Added `createWorkspace`, `updateWorkspace`, and `deleteWorkspace` store actions to `frontend/src/stores/workspaceStore.svelte.ts`:
+  - Store `createWorkspace` accepts `options.setActive` (default `true`) to optionally avoid switching active workspace.
+  - Store `updateWorkspace` triggers tree reload only when the updated workspace is the active one.
+  - Store `deleteWorkspace` falls back to the first remaining workspace when deleting the active workspace.
+  - All store mutation actions refresh the full workspace list from the backend after the API call.
+- Added 11 unit tests covering API methods and store actions.
 
 ### v0.7.3 — Auto-provision default workspace on first run
 

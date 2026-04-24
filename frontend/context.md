@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.7.44
+**Current Version**: v0.7.45
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -90,6 +90,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 |-----------|-------|
 | `src/types/index.test.ts` | Type validation tests |
 | `src/api/client.test.ts` | API client unit tests |
+| `src/api/workspace.test.ts` | Workspace API client tests |
 | `src/stores/selectedNote.test.ts` | Selected note store tests |
 | `src/stores/fileTree.test.ts` | File tree store tests |
 | `src/stores/noteViewer.test.ts` | Note viewer store tests |
@@ -103,6 +104,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `src/stores/trash.test.ts` | Trash store tests |
 | `src/stores/slashMenu.test.ts` | Slash menu store tests |
 | `src/stores/wikilinkMenu.test.ts` | Wikilink menu store tests |
+| `src/stores/workspaceStore.test.ts` | Workspace store tests (CRUD, init, active switching) |
 | `src/utils/format.test.ts` | Format utility tests |
 | `src/utils/markdown.test.ts` | Markdown rendering tests |
 | `src/utils/editorConfig.test.ts` | TipTap editor config tests |
@@ -130,4 +132,4 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-04-22. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-04-24. If you find this file stale, flag it to the user — do not silently work around it.*
