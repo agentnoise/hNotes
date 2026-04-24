@@ -1,5 +1,5 @@
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use serde::{Serialize, Deserialize};
 
 pub const TRASH_DIR_NAME: &str = ".trash";
 pub const TRASH_METADATA_FILE: &str = ".trash_metadata.json";
@@ -11,7 +11,9 @@ pub const EXDEV_ERROR_CODE: i32 = 18; // EXDEV on Linux/macOS
 #[cfg(windows)]
 pub const EXDEV_ERROR_CODE: i32 = 17; // ERROR_NOT_SAME_DEVICE on Windows
 #[cfg(not(any(unix, windows)))]
-compile_error!("EXDEV_ERROR_CODE is not defined for this platform; only unix and windows are supported");
+compile_error!(
+    "EXDEV_ERROR_CODE is not defined for this platform; only unix and windows are supported"
+);
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct FileNode {
@@ -75,4 +77,29 @@ impl Default for ActiveTheme {
             mode: "light".to_string(),
         }
     }
+}
+
+/// A named workspace with a root path and optional settings.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct Workspace {
+    /// Unique identifier for the workspace (UUID v4).
+    pub id: String,
+    /// Display name for the workspace.
+    pub name: String,
+    /// Root directory path for workspace notes (relative to data dir).
+    pub root_path: String,
+    /// Optional key-value settings (e.g., theme preference).
+    pub settings: HashMap<String, String>,
+    /// Creation timestamp as Unix epoch seconds.
+    pub created_at: u64,
+}
+
+/// Container for all persisted workspaces and the active workspace preference.
+///
+/// Stored as a single JSON file (`data/.workspaces.json`) containing both
+/// the workspace list and the active preference.
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+pub struct WorkspacesConfig {
+    pub workspaces: Vec<Workspace>,
+    pub active_workspace_id: Option<String>,
 }

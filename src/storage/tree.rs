@@ -1,5 +1,5 @@
-use std::io;
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -37,7 +37,8 @@ impl StorageEngine {
 
                 let children = self.build_tree(&path, canonical_root)?;
                 let canonical_path = path.canonicalize()?;
-                let relative_path = canonical_path.strip_prefix(canonical_root)
+                let relative_path = canonical_path
+                    .strip_prefix(canonical_root)
                     .map(|p| p.to_string_lossy().into_owned())
                     .unwrap_or_else(|_| {
                         path.strip_prefix(&self.root_dir)
@@ -67,7 +68,8 @@ impl StorageEngine {
             } else {
                 if path.extension().and_then(|s| s.to_str()) == Some("md") {
                     let canonical_path = path.canonicalize()?;
-                    let relative_path = canonical_path.strip_prefix(canonical_root)
+                    let relative_path = canonical_path
+                        .strip_prefix(canonical_root)
                         .map(|p| p.to_string_lossy().into_owned())
                         .unwrap_or_else(|_| {
                             path.strip_prefix(&self.root_dir)

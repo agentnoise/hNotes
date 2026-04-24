@@ -1,5 +1,5 @@
-use std::io;
 use std::fs;
+use std::io;
 use std::path::Path;
 
 use super::types::EXDEV_ERROR_CODE;
@@ -8,7 +8,10 @@ use super::types::EXDEV_ERROR_CODE;
 /// optimistic concurrency control. The API layer can use this to return
 /// a 409 Conflict response instead of a generic 500.
 pub fn is_write_conflict(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::Other && error.to_string().starts_with(super::types::WRITE_CONFLICT_PREFIX)
+    error.kind() == io::ErrorKind::Other
+        && error
+            .to_string()
+            .starts_with(super::types::WRITE_CONFLICT_PREFIX)
 }
 
 // --- Helper Functions ---
@@ -50,7 +53,10 @@ pub fn rename_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
         // For directories: check existence then rename
         // TOCTOU window is acceptable for directory operations
         if dst.exists() {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Destination already exists"));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Destination already exists",
+            ));
         }
         rename_with_fallback(src, dst)?;
     } else {
@@ -66,7 +72,10 @@ pub fn rename_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
                 if e.raw_os_error() == Some(EXDEV_ERROR_CODE) {
                     // Cross-device: check then copy+delete (narrower TOCTOU window)
                     if dst.exists() {
-                        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Destination already exists"));
+                        return Err(io::Error::new(
+                            io::ErrorKind::AlreadyExists,
+                            "Destination already exists",
+                        ));
                     }
                     fs::copy(src, dst)?;
                     fs::remove_file(src)?;
@@ -78,7 +87,6 @@ pub fn rename_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
     }
     Ok(())
 }
-
 
 /// Recursively copies a directory and all its contents from src to dst.
 pub fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
@@ -95,4 +103,3 @@ pub fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
     }
     Ok(())
 }
-

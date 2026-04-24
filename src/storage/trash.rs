@@ -1,5 +1,5 @@
-use std::io::{self, Write};
 use std::fs;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use chrono::Utc;
@@ -48,11 +48,16 @@ impl StorageEngine {
             return Ok(Vec::new());
         }
         let content = fs::read_to_string(&metadata_path)?;
-        let entries: Vec<TrashEntry> = serde_json::from_str(&content)
-            .map_err(|e| io::Error::new(
+        let entries: Vec<TrashEntry> = serde_json::from_str(&content).map_err(|e| {
+            io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("Failed to parse trash metadata at {}: {}", metadata_path.display(), e)
-            ))?;
+                format!(
+                    "Failed to parse trash metadata at {}: {}",
+                    metadata_path.display(),
+                    e
+                ),
+            )
+        })?;
         Ok(entries)
     }
 
@@ -60,8 +65,12 @@ impl StorageEngine {
     fn save_trash_metadata(&self, entries: &[TrashEntry]) -> io::Result<()> {
         self.ensure_trash_dir()?;
         let metadata_path = self.trash_metadata_path();
-        let content = serde_json::to_string_pretty(entries)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("Failed to serialize trash metadata: {}", e)))?;
+        let content = serde_json::to_string_pretty(entries).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Failed to serialize trash metadata: {}", e),
+            )
+        })?;
 
         // Atomic write: temp file then rename
         let temp_path = metadata_path.with_extension("json.tmp");
@@ -84,7 +93,7 @@ impl StorageEngine {
         if !safe_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("Path not found: {}", user_path)
+                format!("Path not found: {}", user_path),
             ));
         }
 
@@ -93,7 +102,10 @@ impl StorageEngine {
         if safe_path == canonical_trash || safe_path.starts_with(&canonical_trash) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!("Cannot delete items inside the trash directory: {}", user_path)
+                format!(
+                    "Cannot delete items inside the trash directory: {}",
+                    user_path
+                ),
             ));
         }
 
@@ -109,13 +121,13 @@ impl StorageEngine {
             if re_meta.is_dir() != is_dir {
                 return Err(io::Error::new(
                     io::ErrorKind::Other,
-                    "Path changed during operation: file type mismatch"
+                    "Path changed during operation: file type mismatch",
                 ));
             }
         } else {
             return Err(io::Error::new(
                 io::ErrorKind::Other,
-                "Path changed during operation: path no longer resolves"
+                "Path changed during operation: path no longer resolves",
             ));
         }
 
@@ -129,10 +141,12 @@ impl StorageEngine {
         // Compute the relative path from root for metadata
         let relative_path = safe_path
             .strip_prefix(&self.root_dir.canonicalize()?)
-            .map_err(|_| io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Failed to compute relative path from root directory"
-            ))?
+            .map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Failed to compute relative path from root directory",
+                )
+            })?
             .to_string_lossy()
             .into_owned();
 
@@ -140,7 +154,6 @@ impl StorageEngine {
 
         // Move the file/folder into .trash/<uuid> (with EXDEV fallback)
         rename_with_fallback(&safe_path, &trash_dest)?;
-
 
         // Record metadata
         let entry = TrashEntry {
@@ -177,26 +190,34 @@ impl StorageEngine {
     /// (recorded in the trash metadata).
     ///
     /// Returns the path where the item was restored.
-    pub fn restore_from_trash(&self, trash_id: &str, target_path: Option<&str>) -> io::Result<PathBuf> {
+    pub fn restore_from_trash(
+        &self,
+        trash_id: &str,
+        target_path: Option<&str>,
+    ) -> io::Result<PathBuf> {
         // Acquire metadata lock for the load-modify-save sequence
         let _lock = self.metadata_lock.lock().unwrap_or_else(|e| e.into_inner());
 
         let mut metadata = self.load_trash_metadata()?;
-        
+
         // Find the entry by ID
-        let entry_index = metadata.iter().position(|e| e.id == trash_id)
-            .ok_or_else(|| io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Trash entry not found: {}", trash_id)
-            ))?;
-        
+        let entry_index = metadata
+            .iter()
+            .position(|e| e.id == trash_id)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("Trash entry not found: {}", trash_id),
+                )
+            })?;
+
         let entry = metadata[entry_index].clone();
         let trash_item_path = self.trash_dir().join(&entry.id);
-        
+
         if !trash_item_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("Trashed item not found on disk: {}", trash_id)
+                format!("Trashed item not found on disk: {}", trash_id),
             ));
         }
 
@@ -213,14 +234,20 @@ impl StorageEngine {
         if restore_path == canonical_trash || restore_path.starts_with(&canonical_trash) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!("Cannot restore items inside the trash directory: {}", restore_rel_path)
+                format!(
+                    "Cannot restore items inside the trash directory: {}",
+                    restore_rel_path
+                ),
             ));
         }
 
         if restore_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                format!("Cannot restore: destination already exists: {}", restore_rel_path)
+                format!(
+                    "Cannot restore: destination already exists: {}",
+                    restore_rel_path
+                ),
             ));
         }
 
@@ -248,7 +275,7 @@ impl StorageEngine {
         let _lock = self.metadata_lock.lock().unwrap_or_else(|e| e.into_inner());
 
         let trash_dir = self.trash_dir();
-        
+
         if !trash_dir.exists() {
             return Ok(()); // Nothing to empty
         }
@@ -314,7 +341,8 @@ impl StorageEngine {
         }
 
         // Step 2: Scan .trash directory for orphaned items not in metadata
-        let known_ids: std::collections::HashSet<String> = metadata.iter().map(|e| e.id.clone()).collect();
+        let known_ids: std::collections::HashSet<String> =
+            metadata.iter().map(|e| e.id.clone()).collect();
         for entry in fs::read_dir(&trash_dir)? {
             let entry = entry?;
             let file_name = entry.file_name().into_string().unwrap_or_default();

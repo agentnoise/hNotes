@@ -1,17 +1,16 @@
+use super::error::AppError;
+use super::state::AppState;
+use crate::tags::{NoteInfo, TagCount};
 /// Tag API handlers for listing tags and querying notes by tag.
 ///
 /// Provides two endpoints:
 /// - `GET /api/v1/tags` — Return all unique tags with note counts, sorted by count descending.
 /// - `GET /api/v1/tags/{tag}` — Return all notes containing a specific tag.
-
 use axum::{
-    extract::{State, Path},
-    Json,
+    extract::{Path, State},
     http::StatusCode,
+    Json,
 };
-use crate::tags::{TagCount, NoteInfo};
-use super::error::AppError;
-use super::state::AppState;
 
 /// GET /api/v1/tags — Return all unique tags with note counts.
 ///
@@ -19,9 +18,7 @@ use super::state::AppState;
 /// then alphabetically for equal counts.
 ///
 /// **Response**: `200 OK` with `[{"tag": "rust", "count": 5}, ...]`
-pub async fn list_tags(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<TagCount>>, AppError> {
+pub async fn list_tags(State(state): State<AppState>) -> Result<Json<Vec<TagCount>>, AppError> {
     let index = state.tag_index.read().await;
     let tags = index.all_tags();
     Ok(Json(tags))

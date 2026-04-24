@@ -4,11 +4,10 @@
 /// to sets of relative file paths. It supports building from a full directory
 /// scan, incremental updates on CRUD operations, and queries for tag listings
 /// and tag-to-notes lookups.
-
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::fs;
 use std::io;
+use std::path::Path;
 
 use super::extractor::extract_tags;
 
@@ -25,7 +24,11 @@ pub fn collect_md_contents(dir_path: &Path, root_dir: &Path) -> io::Result<Vec<(
 }
 
 /// Recursive helper for `collect_md_contents`.
-fn walk_dir_for_md(current_dir: &Path, root_dir: &Path, results: &mut Vec<(String, String)>) -> io::Result<()> {
+fn walk_dir_for_md(
+    current_dir: &Path,
+    root_dir: &Path,
+    results: &mut Vec<(String, String)>,
+) -> io::Result<()> {
     let entries = fs::read_dir(current_dir)?;
     for entry in entries {
         let entry = entry?;
@@ -119,7 +122,8 @@ impl TagIndex {
                                 path = %path.display(),
                                 error = %e,
                                 "Failed to read markdown file for tag indexing"
-                            );                        }
+                            );
+                        }
                     }
                 }
             }
@@ -418,7 +422,6 @@ mod tests {
         assert!(tags.iter().any(|t| t.tag == "z" && t.count == 1));
     }
 
-
     #[test]
     fn test_remove_prefix_removes_child_paths() {
         let mut index = TagIndex::new();
@@ -495,9 +498,8 @@ mod tests {
         assert_eq!(contents.len(), 3);
 
         // Verify all three .md files were found
-        let paths: std::collections::HashSet<&str> = contents.iter()
-            .map(|(p, _)| p.as_str())
-            .collect();
+        let paths: std::collections::HashSet<&str> =
+            contents.iter().map(|(p, _)| p.as_str()).collect();
         assert!(paths.contains("note1.md"));
         assert!(paths.contains("note2.md"));
         assert!(paths.contains("subdir/note3.md"));

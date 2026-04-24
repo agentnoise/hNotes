@@ -1,8 +1,8 @@
 pub mod handler;
 
+use crate::storage::types::{ActiveTheme, Theme, ThemesConfig};
 use std::path::PathBuf;
 use tokio::sync::RwLock;
-use crate::storage::types::{ThemesConfig, ActiveTheme, Theme};
 
 /// Path to the themes configuration file relative to the data directory.
 pub const THEMES_CONFIG_FILE: &str = "themes.json";
@@ -53,7 +53,11 @@ impl ThemeManager {
     pub async fn create_theme(&self, theme: Theme) -> std::io::Result<()> {
         let mut guard = self.config.write().await;
         let name_lower = theme.name.to_lowercase();
-        if guard.themes.iter().any(|t| t.name.to_lowercase() == name_lower) {
+        if guard
+            .themes
+            .iter()
+            .any(|t| t.name.to_lowercase() == name_lower)
+        {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 "A theme with this name already exists",
@@ -133,6 +137,8 @@ impl ThemeManager {
 
 /// Validates that all CSS property keys start with `--`.
 /// Returns the first invalid key if any, otherwise None.
-pub fn validate_css_properties(props: &std::collections::HashMap<String, String>) -> Option<String> {
+pub fn validate_css_properties(
+    props: &std::collections::HashMap<String, String>,
+) -> Option<String> {
     props.keys().find(|k| !k.starts_with("--")).cloned()
 }

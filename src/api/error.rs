@@ -1,10 +1,10 @@
+use crate::storage::is_write_conflict;
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
 use std::io;
-use crate::storage::is_write_conflict;
 
 /// Application error type that maps io::Error to appropriate HTTP status codes.
 #[derive(Debug)]
@@ -25,29 +25,18 @@ impl IntoResponse for AppError {
         // contain useful context (the relative note path) and no
         // absolute filesystem paths.
         let (status, message) = match self.0.kind() {
-            io::ErrorKind::NotFound => (
-                StatusCode::NOT_FOUND,
-                "Resource not found".to_string(),
-            ),
-            io::ErrorKind::PermissionDenied => (
-                StatusCode::FORBIDDEN,
-                "Access denied".to_string(),
-            ),
-            io::ErrorKind::AlreadyExists => (
-                StatusCode::CONFLICT,
-                "Resource already exists".to_string(),
-            ),
-            io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => (
-                StatusCode::BAD_REQUEST,
-                "Invalid request".to_string(),
-            ),
+            io::ErrorKind::NotFound => (StatusCode::NOT_FOUND, "Resource not found".to_string()),
+            io::ErrorKind::PermissionDenied => (StatusCode::FORBIDDEN, "Access denied".to_string()),
+            io::ErrorKind::AlreadyExists => {
+                (StatusCode::CONFLICT, "Resource already exists".to_string())
+            }
+            io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => {
+                (StatusCode::BAD_REQUEST, "Invalid request".to_string())
+            }
             _ => {
                 // Check for write conflict (optimistic concurrency)
                 if is_write_conflict(&self.0) {
-                    (
-                        StatusCode::CONFLICT,
-                        self.0.to_string(),
-                    )
+                    (StatusCode::CONFLICT, self.0.to_string())
                 } else {
                     tracing::error!(error = %self.0, "Internal server error");
                     (

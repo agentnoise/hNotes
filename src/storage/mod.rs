@@ -1,25 +1,28 @@
+use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::fs;
 
-pub mod types;
-pub mod path_util;
-pub mod helpers;
-pub mod tree;
 pub mod crud;
-pub mod trash;
+pub mod helpers;
+pub mod path_util;
 #[cfg(test)]
 mod tests;
+pub mod trash;
+pub mod tree;
+pub mod types;
 
 // Re-export public items for backward compatibility
 // Some re-exports are used by downstream consumers or tests;
 // suppress unused-import warnings at the module level.
 #[allow(unused_imports)]
-pub use types::{FileNode, TrashEntry, TRASH_DIR_NAME, TRASH_METADATA_FILE, WRITE_CONFLICT_PREFIX, EXDEV_ERROR_CODE};
+pub use helpers::{copy_dir_recursive, is_write_conflict, rename_exclusive, rename_with_fallback};
 #[allow(unused_imports)]
 pub use path_util::PathUtil;
 #[allow(unused_imports)]
-pub use helpers::{is_write_conflict, rename_with_fallback, rename_exclusive, copy_dir_recursive};
+pub use types::{
+    FileNode, TrashEntry, EXDEV_ERROR_CODE, TRASH_DIR_NAME, TRASH_METADATA_FILE,
+    WRITE_CONFLICT_PREFIX,
+};
 
 /// StorageEngine handles the mapping of the filesystem to the application's note tree.
 pub struct StorageEngine {

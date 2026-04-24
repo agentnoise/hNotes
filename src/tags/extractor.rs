@@ -7,7 +7,6 @@
 /// - Heading markers (`# `, `## `, etc.) are NOT treated as tags
 /// - Tags in YAML frontmatter (between `---` delimiters) are excluded
 /// - Tags adjacent to punctuation like `#tag.` or `#tag,` are extracted as `tag`
-
 use std::collections::HashSet;
 
 /// Extracts all unique tags from markdown content.

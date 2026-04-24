@@ -4,17 +4,19 @@ mod logging;
 mod storage;
 mod tags;
 mod themes;
+mod workspaces;
 
+use nix::unistd::{getuid, Uid};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tracing::{info, error, warn};
-use nix::unistd::{getuid, Uid};
 use storage::StorageEngine;
 use tags::TagIndex;
 use themes::ThemeManager;
 use tokio::sync::RwLock as TokioRwLock;
-use tower_http::trace::{TraceLayer, DefaultMakeSpan, DefaultOnResponse};
-use tower_http::cors::{CorsLayer, Any};
+use tower_http::cors::{Any, CorsLayer};
+use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+use tracing::{error, info, warn};
+use workspaces::WorkspaceManager;
 
 /// Handles the `--health-check` CLI flag for container HEALTHCHECK.
 /// Connects to the configured port using a raw TCP socket and sends
@@ -87,16 +89,18 @@ async fn main() {
         warn!("hnotes is running as root. For security, rootless Podman is recommended.");
     }
 
-    info!("Configuration loaded. Port: {}, Data Dir: {:?}", settings.port, settings.data_dir);
+    info!(
+        "Configuration loaded. Port: {}, Data Dir: {:?}",
+        settings.port, settings.data_dir
+    );
 
     // Validate data directory exists and is a directory
     let data_path = std::path::Path::new(&settings.data_dir);
     if !data_path.exists() {
-        std::fs::create_dir_all(data_path)
-            .unwrap_or_else(|e| {
-                error!("Failed to create data directory {:?}: {}", data_path, e);
-                std::process::exit(1);
-            });
+        std::fs::create_dir_all(data_path).unwrap_or_else(|e| {
+            error!("Failed to create data directory {:?}: {}", data_path, e);
+            std::process::exit(1);
+        });
         info!("Created data directory: {:?}", data_path);
     } else if !data_path.is_dir() {
         error!("Data path {:?} exists but is not a directory", data_path);
@@ -110,10 +114,16 @@ async fn main() {
     info!("Building tag index from data directory...");
     let mut tag_index = TagIndex::new();
     if let Err(e) = tag_index.build_from_dir(data_path) {
-        warn!("Failed to build initial tag index: {}. Continuing with empty index.", e);
+        warn!(
+            "Failed to build initial tag index: {}. Continuing with empty index.",
+            e
+        );
     } else {
         let tag_count = tag_index.len();
-        info!("Tag index built successfully. {} unique tags indexed.", tag_count);
+        info!(
+            "Tag index built successfully. {} unique tags indexed.",
+            tag_count
+        );
     }
     let tag_index = Arc::new(TokioRwLock::new(tag_index));
 
@@ -121,10 +131,22 @@ async fn main() {
     info!("Initializing theme manager...");
     let theme_manager = ThemeManager::new(settings.data_dir.clone()).await;
     let theme_count = theme_manager.config().await.themes.len();
-    info!("Theme manager initialized. {} custom themes loaded.", theme_count);
+    info!(
+        "Theme manager initialized. {} custom themes loaded.",
+        theme_count
+    );
 
-    // Create AppState with storage engine, tag index, and theme manager
-    let state = api::AppState::new(storage, tag_index, theme_manager);
+    // Initialize workspace manager
+    info!("Initializing workspace manager...");
+    let workspace_manager = WorkspaceManager::new(settings.data_dir.clone()).await;
+    let workspace_count = workspace_manager.config().await.workspaces.len();
+    info!(
+        "Workspace manager initialized. {} workspaces loaded.",
+        workspace_count
+    );
+
+    // Create AppState with storage engine, tag index, theme manager, and workspace manager
+    let state = api::AppState::new(storage, tag_index, theme_manager, workspace_manager);
 
     // CORS layer for development compatibility.
     // Allows the TypeScript frontend (e.g., localhost:3000) to call the API.
@@ -135,13 +157,11 @@ async fn main() {
         .allow_headers(Any);
 
     // Build API router with all endpoints, CORS, and request tracing
-    let app = api::router(state)
-        .layer(cors)
-        .layer(
-            TraceLayer::new_for_http()
-                .make_span_with(DefaultMakeSpan::new().level(tracing::Level::INFO))
-                .on_response(DefaultOnResponse::new().level(tracing::Level::INFO))
-        );
+    let app = api::router(state).layer(cors).layer(
+        TraceLayer::new_for_http()
+            .make_span_with(DefaultMakeSpan::new().level(tracing::Level::INFO))
+            .on_response(DefaultOnResponse::new().level(tracing::Level::INFO)),
+    );
 
     // Run it with tokio using configured port
     let addr = SocketAddr::from(([0, 0, 0, 0], settings.port));

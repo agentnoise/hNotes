@@ -1,15 +1,15 @@
-use axum::{
-    extract::{State, Path},
-    Json,
-    http::{StatusCode, HeaderValue, header},
-    response::Response,
-    body::Body,
-};
-use serde::{Deserialize, Serialize};
-use crate::storage::TrashEntry;
-use crate::tags::collect_md_contents;
 use super::error::AppError;
 use super::state::AppState;
+use crate::storage::TrashEntry;
+use crate::tags::collect_md_contents;
+use axum::{
+    body::Body,
+    extract::{Path, State},
+    http::{header, HeaderValue, StatusCode},
+    response::Response,
+    Json,
+};
+use serde::{Deserialize, Serialize};
 
 /// Request body for creating a new note or folder.
 #[derive(Debug, Deserialize)]
@@ -129,11 +129,10 @@ pub async fn get_note(
     // The returned std::fs::File handle is then converted to tokio::fs::File
     // for async streaming — no second open() call is needed, which also
     // preserves proper error kinds (C4).
-    let (std_file, modified, file_size) = tokio::task::spawn_blocking(move || {
-        state.storage.open_note(&path)
-    })
-    .await
-    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+    let (std_file, modified, file_size) =
+        tokio::task::spawn_blocking(move || state.storage.open_note(&path))
+            .await
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
 
     // Convert modification time to epoch seconds.
     // Use 0 as fallback for pre-epoch timestamps instead of current time (m13).
@@ -159,23 +158,11 @@ pub async fn get_note(
             header::CONTENT_TYPE,
             HeaderValue::from_static("text/markdown; charset=utf-8"),
         )
-        .header(
-            "X-Modified-Time",
-            modified_str,
-        )
-        .header(
-            "Last-Modified",
-            last_modified_str,
-        )
-        .header(
-            header::CONTENT_LENGTH,
-            content_length_str,
-        )
+        .header("X-Modified-Time", modified_str)
+        .header("Last-Modified", last_modified_str)
+        .header(header::CONTENT_LENGTH, content_length_str)
         // Prevent browser/CDN caching — stale mtime causes false 409 conflicts
-        .header(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("no-store"),
-        )
+        .header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))
         // Expose X-Modified-Time to JavaScript (required for cross-origin requests)
         .header(
             "Access-Control-Expose-Headers",
@@ -207,11 +194,9 @@ pub async fn create_note(
     let tag_index = state.tag_index.clone();
 
     if is_folder {
-        tokio::task::spawn_blocking(move || {
-            state.storage.create_folder(&path)
-        })
-        .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+        tokio::task::spawn_blocking(move || state.storage.create_folder(&path))
+            .await
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
     } else {
         // P1-002: Non-atomic create+write can leave orphaned empty files.
         // If write_note fails after create_note, we attempt cleanup by
@@ -242,7 +227,12 @@ pub async fn create_note(
         }
     }
 
-    Ok((StatusCode::CREATED, Json(CreateNoteResponse { path: path_for_response })))
+    Ok((
+        StatusCode::CREATED,
+        Json(CreateNoteResponse {
+            path: path_for_response,
+        }),
+    ))
 }
 
 /// PUT /api/v1/notes/*path - Update a note's content.
@@ -255,16 +245,18 @@ pub async fn update_note(
     validate_content(&body.content)?;
 
     let path_for_response = path.clone();
-    let expected_modified = body.expected_modified.map(|secs| {
-        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs)
-    });
+    let expected_modified = body
+        .expected_modified
+        .map(|secs| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs));
     let content = body.content;
     let content_for_tags = content.clone();
     let tag_index = state.tag_index.clone();
     let path_for_tags = path.clone();
 
     let modified = tokio::task::spawn_blocking(move || {
-        let final_path = state.storage.write_note(&path, &content, expected_modified)?;
+        let final_path = state
+            .storage
+            .write_note(&path, &content, expected_modified)?;
         // Read modification time after successful write
         let meta = std::fs::metadata(&final_path)?;
         let mtime = meta.modified()?;
@@ -281,7 +273,10 @@ pub async fn update_note(
     let mut index = tag_index.write().await;
     index.update_note(&path_for_tags, &content_for_tags);
 
-    Ok(Json(UpdateNoteResponse { path: path_for_response, modified }))
+    Ok(Json(UpdateNoteResponse {
+        path: path_for_response,
+        modified,
+    }))
 }
 
 /// DELETE /api/v1/notes/*path - Move a note to trash.
@@ -292,11 +287,9 @@ pub async fn delete_note(
     let tag_index = state.tag_index.clone();
     let path_for_tags = path.clone();
 
-    let entry = tokio::task::spawn_blocking(move || {
-        state.storage.move_to_trash(&path)
-    })
-    .await
-    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+    let entry = tokio::task::spawn_blocking(move || state.storage.move_to_trash(&path))
+        .await
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
 
     // Remove note/directory from tag index after successful move to trash
     let mut index = tag_index.write().await;
@@ -337,20 +330,17 @@ pub async fn move_note(
     // Update tag index: handle both single files and directories
     // Read file/directory contents BEFORE acquiring the write lock to avoid blocking I/O under lock
     let new_abs_path_clone = new_abs_path.clone();
-    let is_dir = tokio::task::spawn_blocking(move || {
-        new_abs_path_clone.is_dir()
-    })
-    .await
-    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+    let is_dir = tokio::task::spawn_blocking(move || new_abs_path_clone.is_dir())
+        .await
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
 
     if is_dir {
         // Directory move: collect all .md files at new location, remove old prefix, add new entries
         let root_dir = state.storage.root_dir.clone();
-        let child_contents = tokio::task::spawn_blocking(move || {
-            collect_md_contents(&new_abs_path, &root_dir)
-        })
-        .await
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
+        let child_contents =
+            tokio::task::spawn_blocking(move || collect_md_contents(&new_abs_path, &root_dir))
+                .await
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
 
         let mut index = tag_index.write().await;
         index.remove_prefix(&old_path_for_tags);
@@ -363,7 +353,8 @@ pub async fn move_note(
         let content = tokio::task::spawn_blocking({
             let new_full_path = state.storage.root_dir.join(&relative_path_clone);
             move || std::fs::read_to_string(&new_full_path)
-        }).await
+        })
+        .await
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?
         .ok();
 
@@ -374,5 +365,10 @@ pub async fn move_note(
         }
     }
 
-    Ok((StatusCode::OK, Json(MoveResponse { path: relative_path })))
+    Ok((
+        StatusCode::OK,
+        Json(MoveResponse {
+            path: relative_path,
+        }),
+    ))
 }

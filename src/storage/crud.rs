@@ -16,7 +16,10 @@ impl StorageEngine {
             final_path.set_extension("md");
         }
         if final_path.exists() {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Note already exists"));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Note already exists",
+            ));
         }
         if let Some(parent) = final_path.parent() {
             fs::create_dir_all(parent)?;
@@ -28,7 +31,10 @@ impl StorageEngine {
     pub fn create_folder(&self, user_path: &str) -> io::Result<PathBuf> {
         let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
         if safe_path.exists() {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Folder already exists"));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Folder already exists",
+            ));
         }
         fs::create_dir_all(&safe_path)?;
         Ok(safe_path)
@@ -67,7 +73,10 @@ impl StorageEngine {
         let old_safe_path = PathUtil::sanitize_path(&self.root_dir, old_user_path)?;
         let mut new_safe_path = PathUtil::sanitize_path(&self.root_dir, new_user_path)?;
         if !old_safe_path.exists() {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "Source path not found"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Source path not found",
+            ));
         }
         // P2-009: Enforce .md extension for files (non-directories) at destination
         if !old_safe_path.is_dir() {
@@ -82,7 +91,6 @@ impl StorageEngine {
         rename_exclusive(&old_safe_path, &new_safe_path)?;
         Ok(new_safe_path)
     }
-
 
     /// Writes note content atomically using a temporary file.
     ///
@@ -101,7 +109,7 @@ impl StorageEngine {
         expected_modified: Option<SystemTime>,
     ) -> io::Result<PathBuf> {
         let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
-        
+
         // Ensure .md extension
         let mut final_path = safe_path;
         if final_path.extension().and_then(|s| s.to_str()) != Some("md") {
@@ -126,14 +134,20 @@ impl StorageEngine {
                 if current_secs != expected_secs {
                     return Err(io::Error::new(
                         io::ErrorKind::Other,
-                        format!("{} file modified since last read: {}", WRITE_CONFLICT_PREFIX, user_path)
+                        format!(
+                            "{} file modified since last read: {}",
+                            WRITE_CONFLICT_PREFIX, user_path
+                        ),
                     ));
                 }
             } else {
                 // File was deleted since the read — also a conflict
                 return Err(io::Error::new(
                     io::ErrorKind::Other,
-                    format!("{} file deleted since last read: {}", WRITE_CONFLICT_PREFIX, user_path)
+                    format!(
+                        "{} file deleted since last read: {}",
+                        WRITE_CONFLICT_PREFIX, user_path
+                    ),
                 ));
             }
         }

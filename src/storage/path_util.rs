@@ -1,5 +1,5 @@
 use std::io;
-use std::path::{Path, PathBuf, Component};
+use std::path::{Component, Path, PathBuf};
 
 /// PathUtil provides utilities for system-agnostic path handling
 /// and prevents directory traversal attacks.
@@ -11,10 +11,13 @@ impl PathUtil {
         let path = Path::new(user_path);
         let full_path = root.join(path);
         let canonical_root = root.canonicalize()?;
-        
+
         if !full_path.exists() {
             if path.components().any(|c| matches!(c, Component::ParentDir)) {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "Directory traversal detected via parent component"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Directory traversal detected via parent component",
+                ));
             }
             return Ok(full_path);
         }
@@ -23,7 +26,10 @@ impl PathUtil {
         if canonical_path.starts_with(&canonical_root) {
             Ok(canonical_path)
         } else {
-            Err(io::Error::new(io::ErrorKind::PermissionDenied, "Path is outside the allowed data directory"))
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Path is outside the allowed data directory",
+            ))
         }
     }
 }
