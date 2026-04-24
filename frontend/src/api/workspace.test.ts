@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { getWorkspaces, getActiveWorkspace, setActiveWorkspace } from './workspace';
+import {
+  getWorkspaces,
+  getActiveWorkspace,
+  setActiveWorkspace,
+  createWorkspace,
+  updateWorkspace,
+  deleteWorkspace,
+} from './workspace';
 import { ApiRequestError } from './client';
 
 const fetchMock = vi.fn();
@@ -122,6 +129,190 @@ describe('workspace API client', () => {
     it('throws ApiRequestError on 400 for invalid workspace_id', async () => {
       fetchMock.mockResolvedValueOnce(mockResponse({ error: 'Invalid workspace ID' }, 400));
       await expect(setActiveWorkspace('invalid-id')).rejects.toThrow(ApiRequestError);
+    });
+  });
+
+  describe('createWorkspace', () => {
+    it('sends POST /workspaces with name and root_path', async () => {
+      const created = {
+        id: 'ws-new',
+        name: 'My Notes',
+        root_path: 'my-notes',
+        settings: {},
+        created_at: 1713945800,
+      };
+      fetchMock.mockResolvedValueOnce(mockResponse(created, 201));
+      const result = await createWorkspace('My Notes', 'my-notes');
+      expect(result).toEqual(created);
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toContain('/workspaces');
+      expect(options).toMatchObject({
+        method: 'POST',
+        body: JSON.stringify({ name: 'My Notes', root_path: 'my-notes' }),
+      });
+    });
+
+    it('sends POST /workspaces with settings when provided', async () => {
+      const created = {
+        id: 'ws-new',
+        name: 'My Notes',
+        root_path: 'my-notes',
+        settings: { theme: 'dark' },
+        created_at: 1713945800,
+      };
+      fetchMock.mockResolvedValueOnce(mockResponse(created, 201));
+      const result = await createWorkspace('My Notes', 'my-notes', { theme: 'dark' });
+      expect(result).toEqual(created);
+      const [, options] = fetchMock.mock.calls[0];
+      expect(options).toMatchObject({
+        method: 'POST',
+        body: JSON.stringify({ name: 'My Notes', root_path: 'my-notes', settings: { theme: 'dark' } }),
+      });
+    });
+
+    it('sends Content-Type header', async () => {
+      const created = {
+        id: 'ws-new',
+        name: 'My Notes',
+        root_path: 'my-notes',
+        settings: {},
+        created_at: 1713945800,
+      };
+      fetchMock.mockResolvedValueOnce(mockResponse(created, 201));
+      await createWorkspace('My Notes', 'my-notes');
+      const [, options] = fetchMock.mock.calls[0];
+      expect(options.headers).toMatchObject({
+        'Content-Type': 'application/json',
+      });
+    });
+
+    it('throws ApiRequestError on 400 for empty name', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse({ error: 'Name cannot be empty' }, 400));
+      await expect(createWorkspace('', 'path')).rejects.toThrow(ApiRequestError);
+    });
+
+    it('throws ApiRequestError on 409 for duplicate name', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse({ error: 'Workspace name already exists' }, 409));
+      await expect(createWorkspace('Personal', 'personal')).rejects.toThrow(ApiRequestError);
+    });
+  });
+
+  describe('updateWorkspace', () => {
+    it('sends PUT /workspaces/:id with partial update', async () => {
+      const updated = {
+        id: 'ws-1',
+        name: 'Renamed',
+        root_path: '/Documents',
+        settings: {},
+        created_at: 1713945600,
+      };
+      fetchMock.mockResolvedValueOnce(mockResponse(updated));
+      const result = await updateWorkspace('ws-1', { name: 'Renamed' });
+      expect(result).toEqual(updated);
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toContain('/workspaces/ws-1');
+      expect(options).toMatchObject({
+        method: 'PUT',
+        body: JSON.stringify({ name: 'Renamed' }),
+      });
+    });
+
+    it('sends PUT /workspaces/:id with URL-encoded id', async () => {
+      const updated = {
+        id: 'ws-special/id',
+        name: 'Updated',
+        root_path: '/path',
+        settings: {},
+        created_at: 1713945600,
+      };
+      fetchMock.mockResolvedValueOnce(mockResponse(updated));
+      await updateWorkspace('ws-special/id', { name: 'Updated' });
+      const [url] = fetchMock.mock.calls[0];
+      expect(url).toContain('/workspaces/ws-special%2Fid');
+    });
+
+    it('sends PUT with multiple fields', async () => {
+      const updated = {
+        id: 'ws-1',
+        name: 'Renamed',
+        root_path: '/new-path',
+        settings: { theme: 'light' },
+        created_at: 1713945600,
+      };
+      fetchMock.mockResolvedValueOnce(mockResponse(updated));
+      const result = await updateWorkspace('ws-1', {
+        name: 'Renamed',
+        root_path: '/new-path',
+        settings: { theme: 'light' },
+      });
+      expect(result).toEqual(updated);
+      const [, options] = fetchMock.mock.calls[0];
+      const body = JSON.parse(options.body as string);
+      expect(body).toEqual({
+        name: 'Renamed',
+        root_path: '/new-path',
+        settings: { theme: 'light' },
+      });
+    });
+
+    it('sends Content-Type header', async () => {
+      const updated = {
+        id: 'ws-1',
+        name: 'Renamed',
+        root_path: '/Documents',
+        settings: {},
+        created_at: 1713945600,
+      };
+      fetchMock.mockResolvedValueOnce(mockResponse(updated));
+      await updateWorkspace('ws-1', { name: 'Renamed' });
+      const [, options] = fetchMock.mock.calls[0];
+      expect(options.headers).toMatchObject({
+        'Content-Type': 'application/json',
+      });
+    });
+
+    it('throws ApiRequestError on 404 for non-existent workspace', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse({ error: 'Workspace not found' }, 404));
+      await expect(updateWorkspace('ws-missing', { name: 'X' })).rejects.toThrow(ApiRequestError);
+    });
+
+    it('throws ApiRequestError on 409 for duplicate name', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse({ error: 'Workspace name already exists' }, 409));
+      await expect(updateWorkspace('ws-1', { name: 'Personal' })).rejects.toThrow(ApiRequestError);
+    });
+  });
+
+  describe('deleteWorkspace', () => {
+    it('sends DELETE /workspaces/:id and resolves on 204', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse(undefined, 204));
+      await expect(deleteWorkspace('ws-1')).resolves.toBeUndefined();
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toContain('/workspaces/ws-1');
+      expect(options).toMatchObject({ method: 'DELETE' });
+    });
+
+    it('sends DELETE with URL-encoded id', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse(undefined, 204));
+      await deleteWorkspace('ws-special/id');
+      const [url] = fetchMock.mock.calls[0];
+      expect(url).toContain('/workspaces/ws-special%2Fid');
+    });
+
+    it('does not send Content-Type header (no body)', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse(undefined, 204));
+      await deleteWorkspace('ws-1');
+      const [, options] = fetchMock.mock.calls[0];
+      expect(options.headers).not.toHaveProperty('Content-Type');
+    });
+
+    it('throws ApiRequestError on 404 for non-existent workspace', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse({ error: 'Workspace not found' }, 404));
+      await expect(deleteWorkspace('ws-missing')).rejects.toThrow(ApiRequestError);
+    });
+
+    it('throws ApiRequestError on 400 for invalid id', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse({ error: 'Invalid workspace ID' }, 400));
+      await expect(deleteWorkspace('')).rejects.toThrow(ApiRequestError);
     });
   });
 });

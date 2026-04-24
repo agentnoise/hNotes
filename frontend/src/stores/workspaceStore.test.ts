@@ -8,6 +8,9 @@ import {
   isInitialized,
   initWorkspaces,
   setActiveWorkspace,
+  createWorkspace,
+  updateWorkspace,
+  deleteWorkspace,
   resetStore,
 } from './workspaceStore.svelte';
 
@@ -16,6 +19,9 @@ vi.mock('@api/workspace', () => ({
   getWorkspaces: vi.fn(() => Promise.resolve([])),
   getActiveWorkspace: vi.fn(() => Promise.resolve({ workspace_id: null })),
   setActiveWorkspace: vi.fn(() => Promise.resolve()),
+  createWorkspace: vi.fn(() => Promise.resolve({})),
+  updateWorkspace: vi.fn(() => Promise.resolve({})),
+  deleteWorkspace: vi.fn(() => Promise.resolve()),
 }));
 
 // Mock the file tree store (workspace store calls loadTree + setCurrentRootPath)
@@ -47,6 +53,9 @@ import {
   getWorkspaces as fetchWorkspaces,
   getActiveWorkspace as fetchActiveWorkspace,
   setActiveWorkspace as pushActiveWorkspace,
+  createWorkspace as apiCreateWorkspace,
+  updateWorkspace as apiUpdateWorkspace,
+  deleteWorkspace as apiDeleteWorkspace,
 } from '@api/workspace';
 
 import { loadTree, setCurrentRootPath } from '@stores/fileTree.svelte';
@@ -57,6 +66,9 @@ import { setWorkspaceRoot as setEditorWorkspaceRoot } from '@stores/noteEditor.s
 const mockFetchWorkspaces = vi.mocked(fetchWorkspaces);
 const mockFetchActiveWorkspace = vi.mocked(fetchActiveWorkspace);
 const mockPushActiveWorkspace = vi.mocked(pushActiveWorkspace);
+const mockApiCreateWorkspace = vi.mocked(apiCreateWorkspace);
+const mockApiUpdateWorkspace = vi.mocked(apiUpdateWorkspace);
+const mockApiDeleteWorkspace = vi.mocked(apiDeleteWorkspace);
 
 // Mock localStorage
 const localStorageStore: Record<string, string> = {};
@@ -635,6 +647,399 @@ describe('workspaceStore', () => {
       await setActiveWorkspace('ws-1');
 
       expect(setCurrentRootPath).toHaveBeenCalledWith('Documents/Notes');
+    });
+  });
+
+  // ============================================================
+  // Workspace CRUD store actions (Goal 16e)
+  // ============================================================
+
+  describe('createWorkspace', () => {
+    it('calls API, refreshes list, and sets new workspace as active by default', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      // Reset mocks to clear stale mockResolvedValueOnce queues from prior tests
+      vi.resetAllMocks();
+      // Re-establish default mock implementations after reset
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const newWorkspace: Workspace = {
+        id: 'ws-2',
+        name: 'Work',
+        root_path: '/Work',
+        settings: {} as Record<string, string>,
+        created_at: 1713945800,
+      };
+      const refreshedWorkspaces: Workspace[] = [workspaces[0], newWorkspace];
+
+      mockApiCreateWorkspace.mockResolvedValueOnce(newWorkspace);
+      // After create, refresh returns the full list including the new workspace
+      mockFetchWorkspaces.mockResolvedValueOnce(refreshedWorkspaces);
+
+      const result = await createWorkspace('Work', '/Work');
+
+      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('Work', '/Work', undefined);
+      expect(result).toEqual(newWorkspace);
+      expect(getActiveWorkspaceId()).toBe('ws-2');
+      // Should have reloaded the tree for the new workspace
+      expect(loadTree).toHaveBeenCalledWith('Work');
+    });
+
+    it('calls API with settings when provided', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const newWorkspace: Workspace = {
+        id: 'ws-2',
+        name: 'Work',
+        root_path: '/Work',
+        settings: { theme: 'dark' } as Record<string, string>,
+        created_at: 1713945800,
+      };
+
+      mockApiCreateWorkspace.mockResolvedValueOnce(newWorkspace);
+      mockFetchWorkspaces.mockResolvedValueOnce([workspaces[0], newWorkspace]);
+
+      await createWorkspace('Work', '/Work', { settings: { theme: 'dark' } });
+
+      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('Work', '/Work', { theme: 'dark' });
+    });
+
+    it('with setActive=false, creates workspace without switching active', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const newWorkspace: Workspace = {
+        id: 'ws-2',
+        name: 'Work',
+        root_path: '/Work',
+        settings: {} as Record<string, string>,
+        created_at: 1713945800,
+      };
+
+      mockApiCreateWorkspace.mockResolvedValueOnce(newWorkspace);
+      mockFetchWorkspaces.mockResolvedValueOnce([workspaces[0], newWorkspace]);
+
+      const result = await createWorkspace('Work', '/Work', { setActive: false });
+
+      expect(result).toEqual(newWorkspace);
+      // Active workspace should NOT change
+      expect(getActiveWorkspaceId()).toBe('ws-1');
+      // Should NOT call pushActiveWorkspace
+      expect(mockPushActiveWorkspace).not.toHaveBeenCalled();
+      // Should NOT reload tree (active workspace didn't change)
+      expect(loadTree).not.toHaveBeenCalled();
+    });
+
+    it('finds new workspace in refreshed list by name', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const newWorkspace: Workspace = {
+        id: 'ws-new-id',
+        name: 'My Project',
+        root_path: '/project',
+        settings: {} as Record<string, string>,
+        created_at: 1713945900,
+      };
+
+      mockApiCreateWorkspace.mockResolvedValueOnce(newWorkspace);
+      mockFetchWorkspaces.mockResolvedValueOnce([workspaces[0], newWorkspace]);
+
+      await createWorkspace('My Project', '/project');
+
+      // Verify list was refreshed and new workspace is present
+      const allWorkspaces = getWorkspaces();
+      const found = allWorkspaces.find((ws) => ws.name === 'My Project');
+      expect(found).toBeDefined();
+      expect(found!.id).toBe('ws-new-id');
+    });
+  });
+
+  describe('updateWorkspace', () => {
+    it('calls API, refreshes list, and reloads tree when updating active workspace', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const updatedWorkspace: Workspace = {
+        id: 'ws-1',
+        name: 'Personal Renamed',
+        root_path: '/Personal',
+        settings: {} as Record<string, string>,
+        created_at: 1713945600,
+      };
+
+      mockApiUpdateWorkspace.mockResolvedValueOnce(updatedWorkspace);
+      mockFetchWorkspaces.mockResolvedValueOnce([updatedWorkspace]);
+
+      const result = await updateWorkspace('ws-1', { name: 'Personal Renamed', root_path: '/Personal' });
+
+      expect(mockApiUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
+        name: 'Personal Renamed',
+        root_path: '/Personal',
+      });
+      expect(result).toEqual(updatedWorkspace);
+      // Should reload tree since ws-1 is active and its root_path changed
+      expect(loadTree).toHaveBeenCalledWith('Personal');
+      expect(setCurrentRootPath).toHaveBeenCalledWith('Personal');
+    });
+
+    it('refreshes list but does not reload tree when updating inactive workspace', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+        {
+          id: 'ws-2',
+          name: 'Work',
+          root_path: '/Work',
+          settings: {} as Record<string, string>,
+          created_at: 1713945700,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const updatedWorkspace: Workspace = {
+        id: 'ws-2',
+        name: 'Work Renamed',
+        root_path: '/WorkNew',
+        settings: {} as Record<string, string>,
+        created_at: 1713945700,
+      };
+
+      mockApiUpdateWorkspace.mockResolvedValueOnce(updatedWorkspace);
+      mockFetchWorkspaces.mockResolvedValueOnce([workspaces[0], updatedWorkspace]);
+
+      await updateWorkspace('ws-2', { name: 'Work Renamed' });
+
+      expect(mockApiUpdateWorkspace).toHaveBeenCalledWith('ws-2', { name: 'Work Renamed' });
+      // Active workspace should remain ws-1
+      expect(getActiveWorkspaceId()).toBe('ws-1');
+      // Should NOT reload tree since ws-2 is not active
+      expect(loadTree).not.toHaveBeenCalled();
+    });
+
+    it('surfaces API errors as rejected promises', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const { ApiRequestError } = await import('@api/client');
+      mockApiUpdateWorkspace.mockRejectedValueOnce(new ApiRequestError(404, { error: 'Workspace not found' }));
+
+      await expect(updateWorkspace('ws-missing', { name: 'X' })).rejects.toThrow(ApiRequestError);
+    });
+  });
+
+  describe('deleteWorkspace', () => {
+    it('calls API, refreshes list, and falls back to first remaining workspace when deleting active', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+        {
+          id: 'ws-2',
+          name: 'Work',
+          root_path: '/Work',
+          settings: {} as Record<string, string>,
+          created_at: 1713945700,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      // After deletion, only ws-2 remains
+      const remainingWorkspaces: Workspace[] = [workspaces[1]];
+      mockApiDeleteWorkspace.mockResolvedValueOnce(undefined);
+      mockFetchWorkspaces.mockResolvedValueOnce(remainingWorkspaces);
+
+      await deleteWorkspace('ws-1');
+
+      expect(mockApiDeleteWorkspace).toHaveBeenCalledWith('ws-1');
+      // Should fall back to ws-2 as the new active workspace
+      expect(getActiveWorkspaceId()).toBe('ws-2');
+      // Should reload tree for the new active workspace
+      expect(loadTree).toHaveBeenCalledWith('Work');
+    });
+
+    it('sets active to null when deleting the last workspace', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      mockApiDeleteWorkspace.mockResolvedValueOnce(undefined);
+      // After deletion, no workspaces remain
+      mockFetchWorkspaces.mockResolvedValueOnce([]);
+
+      await deleteWorkspace('ws-1');
+
+      expect(mockApiDeleteWorkspace).toHaveBeenCalledWith('ws-1');
+      // No remaining workspaces — active should be null
+      expect(getActiveWorkspaceId()).toBeNull();
+    });
+
+    it('does not change active workspace or reload tree when deleting inactive workspace', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+        {
+          id: 'ws-2',
+          name: 'Work',
+          root_path: '/Work',
+          settings: {} as Record<string, string>,
+          created_at: 1713945700,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const remainingWorkspaces: Workspace[] = [workspaces[0]];
+      mockApiDeleteWorkspace.mockResolvedValueOnce(undefined);
+      mockFetchWorkspaces.mockResolvedValueOnce(remainingWorkspaces);
+
+      await deleteWorkspace('ws-2');
+
+      expect(mockApiDeleteWorkspace).toHaveBeenCalledWith('ws-2');
+      // Active workspace should still be ws-1
+      expect(getActiveWorkspaceId()).toBe('ws-1');
+      // Should NOT reload tree since active workspace didn't change
+      expect(loadTree).not.toHaveBeenCalled();
+    });
+
+    it('surfaces API errors as rejected promises', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'Personal',
+          root_path: '/Documents',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      vi.resetAllMocks();
+      mockPushActiveWorkspace.mockResolvedValue(undefined);
+
+      const { ApiRequestError } = await import('@api/client');
+      mockApiDeleteWorkspace.mockRejectedValueOnce(new ApiRequestError(404, { error: 'Workspace not found' }));
+
+      await expect(deleteWorkspace('ws-missing')).rejects.toThrow(ApiRequestError);
     });
   });
 });

@@ -142,6 +142,20 @@ export interface Workspace {
   created_at: number;
 }
 
+/** Request body for creating a workspace */
+export interface CreateWorkspaceRequest {
+  name: string;
+  root_path: string;
+  settings?: Record<string, string>;
+}
+
+/** Request body for updating a workspace (partial) */
+export interface UpdateWorkspaceRequest {
+  name?: string;
+  root_path?: string;
+  settings?: Record<string, string>;
+}
+
 /** Active workspace preference returned by GET /workspaces/active */
 export interface ActiveWorkspace {
   workspace_id: string | null;

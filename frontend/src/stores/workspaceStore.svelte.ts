@@ -11,11 +11,14 @@
  * root in the file tree, note viewer, and note editor stores.
  */
 
-import type { Workspace } from '@app-types/index';
+import type { Workspace, UpdateWorkspaceRequest } from '@app-types/index';
 import {
   getWorkspaces as fetchWorkspaces,
   getActiveWorkspace as fetchActiveWorkspace,
   setActiveWorkspace as pushActiveWorkspace,
+  createWorkspace as apiCreateWorkspace,
+  updateWorkspace as apiUpdateWorkspace,
+  deleteWorkspace as apiDeleteWorkspace,
 } from '@api/workspace';
 import { ApiRequestError } from '@api/client';
 import { loadTree, setCurrentRootPath } from './fileTree.svelte';
@@ -194,6 +197,69 @@ export async function setActiveWorkspace(id: string): Promise<void> {
     await pushActiveWorkspace(id);
   } catch (err) {
     console.warn('[workspaceStore] Failed to persist active workspace to backend:', err);
+  }
+}
+
+/**
+ * Create a new workspace.
+ * Calls the API, refreshes the workspace list from the backend, and optionally
+ * sets the new workspace as active (default: true). When set as active, triggers
+ * a tree reload scoped to the new workspace root.
+ */
+export async function createWorkspace(
+  name: string,
+  rootPath: string,
+  options?: { setActive?: boolean; settings?: Record<string, string> },
+): Promise<Workspace> {
+  const shouldSetActive = options?.setActive ?? true;
+  const workspace = await apiCreateWorkspace(name, rootPath, options?.settings);
+  // Refresh the full list from the backend
+  workspaces = await fetchWorkspaces();
+  if (shouldSetActive) {
+    await setActiveWorkspace(workspace.id);
+  }
+  return workspace;
+}
+
+/**
+ * Update an existing workspace.
+ * Calls the API, refreshes the workspace list from the backend, and if the
+ * updated workspace is the active one, triggers a tree reload.
+ */
+export async function updateWorkspace(
+  id: string,
+  updates: UpdateWorkspaceRequest,
+): Promise<Workspace> {
+  const wasActive = activeWorkspaceId === id;
+  const workspace = await apiUpdateWorkspace(id, updates);
+  // Refresh the full list from the backend
+  workspaces = await fetchWorkspaces();
+  if (wasActive) {
+    // Trigger tree reload with updated workspace root path
+    applyWorkspaceChange(getActiveWorkspace());
+  }
+  return workspace;
+}
+
+/**
+ * Delete a workspace.
+ * Calls the API, refreshes the workspace list from the backend. If the deleted
+ * workspace was active, falls back to the first remaining workspace (or null
+ * if the list is empty) and triggers a tree reload.
+ */
+export async function deleteWorkspace(id: string): Promise<void> {
+  const wasActive = activeWorkspaceId === id;
+  await apiDeleteWorkspace(id);
+  // Refresh the full list from the backend
+  workspaces = await fetchWorkspaces();
+  if (wasActive) {
+    // Fall back to first remaining workspace, or null if list is empty
+    if (workspaces.length > 0) {
+      await setActiveWorkspace(workspaces[0].id);
+    } else {
+      activeWorkspaceId = null;
+      applyWorkspaceChange(null);
+    }
   }
 }
 
