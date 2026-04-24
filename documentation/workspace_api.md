@@ -159,6 +159,24 @@ Workspaces and the active preference are stored in `data/.workspaces.json`:
 
 Data persists across server restarts. If the file does not exist on startup, an empty configuration is used.
 
+## Auto-Provisioning
+
+When the backend starts and finds no workspaces in the configuration (either because `.workspaces.json` does not exist, or because it contains an empty `workspaces` array), the server automatically creates a default workspace:
+
+- **Name**: `"hnotes"` (via the `DEFAULT_WORKSPACE_NAME` constant)
+- **Root path**: `"Documents"` (via the `DEFAULT_WORKSPACE_ROOT_PATH` constant)
+- **Settings**: Empty (`{}`)
+- **Active**: The default workspace is automatically set as the active workspace
+
+This ensures that:
+- `GET /api/v1/workspaces` returns an array containing the default workspace instead of `[]`
+- `GET /api/v1/workspaces/active` returns the default workspace's ID instead of 404
+- The `.workspaces.json` file is written to disk with the default workspace
+
+Auto-provisioning only occurs when the workspace list is empty. If one or more workspaces already exist, no additional workspace is created, and existing data is preserved.
+
+The server logs an informational message when auto-provisioning occurs: `"No workspaces found; created default workspace 'hnotes'"`
+
 ## Notes
 
 - Workspace names are unique (case-insensitive comparison).
@@ -170,6 +188,13 @@ Data persists across server restarts. If the file does not exist on startup, an 
 - The `settings` field is a free-form `HashMap<String, String>` for workspace-specific preferences like theme selection.
 
 ## Changelog
+
+### v0.7.3 — Auto-provision default workspace on first run
+
+- Added auto-provisioning: when `WorkspaceManager::new()` finds an empty workspace list, it creates a default workspace with name `"hnotes"`, root path `"Documents"`, sets it as the active workspace, and persists the config to disk.
+- Added named constants `DEFAULT_WORKSPACE_NAME` (`"hnotes"`) and `DEFAULT_WORKSPACE_ROOT_PATH` (`"Documents"`) in `src/workspaces/mod.rs`.
+- Server logs an informational message when auto-provisioning: `"No workspaces found; created default workspace 'hnotes'"`.
+- Existing workspaces are never overwritten — auto-provisioning only triggers when the workspace list is empty.
 
 ### v0.7.2 — Round 1 critique fixes
 

@@ -1,11 +1,14 @@
 use crate::storage::types::WorkspacesConfig;
+use crate::storage::types::Workspace;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
 use crate::themes::ThemeManager;
 use crate::workspaces::WorkspaceManager;
+use crate::workspaces::{DEFAULT_WORKSPACE_NAME, DEFAULT_WORKSPACE_ROOT_PATH};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
+use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -1540,4 +1543,116 @@ async fn test_workspace_persistence_across_restart() {
 
     let active_id = restarted.active_workspace_id().await;
     assert_eq!(active_id, Some(id));
+}
+
+// ─── Workspace Auto-Provisioning Tests ─────────────────────────────────────
+
+#[tokio::test]
+async fn test_workspace_auto_provision_on_fresh_start() {
+    // When no config file exists, WorkspaceManager::new() should auto-create
+    // a default workspace with name "hnotes" and root_path "Documents".
+    let tmp = tempfile::tempdir().unwrap();
+    let manager = WorkspaceManager::new(tmp.path().to_path_buf()).await;
+    let config = manager.config().await;
+
+    // Should have exactly one workspace
+    assert_eq!(config.workspaces.len(), 1);
+    assert_eq!(config.workspaces[0].name, DEFAULT_WORKSPACE_NAME);
+    assert_eq!(config.workspaces[0].root_path, DEFAULT_WORKSPACE_ROOT_PATH);
+    assert!(config.workspaces[0].id.len() > 0);
+    assert!(config.workspaces[0].created_at > 0);
+    assert!(config.workspaces[0].settings.is_empty());
+
+    // The default workspace should be set as active
+    assert_eq!(
+        config.active_workspace_id,
+        Some(config.workspaces[0].id.clone())
+    );
+
+    // The config file should exist on disk
+    let config_path = tmp.path().join(".workspaces.json");
+    assert!(config_path.exists());
+    let content = std::fs::read_to_string(&config_path).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
+    assert_eq!(parsed["workspaces"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn test_workspace_no_auto_provision_when_workspaces_exist() {
+    // When workspaces already exist, WorkspaceManager::new() should NOT
+    // auto-provision a default workspace.
+    let tmp = tempfile::tempdir().unwrap();
+
+    // Pre-create a config with an existing workspace
+    let existing_workspace = Workspace {
+        id: "existing-id".to_string(),
+        name: "Existing".to_string(),
+        root_path: "/existing".to_string(),
+        settings: HashMap::new(),
+        created_at: 12345,
+    };
+    let existing_config = WorkspacesConfig {
+        workspaces: vec![existing_workspace],
+        active_workspace_id: Some("existing-id".to_string()),
+    };
+
+    // Write it to disk so load_config picks it up
+    let config_path = tmp.path().join(".workspaces.json");
+    let json = serde_json::to_string_pretty(&existing_config).unwrap();
+    std::fs::write(&config_path, json).unwrap();
+
+    let manager = WorkspaceManager::new(tmp.path().to_path_buf()).await;
+    let config = manager.config().await;
+
+    // Should still have exactly one workspace — the existing one, no default added
+    assert_eq!(config.workspaces.len(), 1);
+    assert_eq!(config.workspaces[0].name, "Existing");
+    assert_eq!(config.workspaces[0].root_path, "/existing");
+}
+
+#[tokio::test]
+async fn test_workspace_auto_provision_api_returns_default() {
+    // When a fresh server starts (using WorkspaceManager::new), the API should
+    // return the default workspace instead of an empty array.
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    // Use WorkspaceManager::new() to trigger auto-provisioning
+    let workspace_manager = WorkspaceManager::new(tmp.path().to_path_buf()).await;
+    let state = crate::api::state::AppState::new(
+        storage.clone(),
+        tag_index.clone(),
+        theme_manager.clone(),
+        workspace_manager.clone(),
+    );
+    let app = crate::api::router(state);
+
+    // GET /workspaces should return exactly one default workspace
+    let req = Request::builder()
+        .uri("/api/v1/workspaces")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["name"], DEFAULT_WORKSPACE_NAME);
+    assert_eq!(list[0]["root_path"], DEFAULT_WORKSPACE_ROOT_PATH);
+
+    let default_id = list[0]["id"].as_str().unwrap().to_string();
+
+    // GET /workspaces/active should return the default workspace's ID
+    let req = Request::builder()
+        .uri("/api/v1/workspaces/active")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let active: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(active["workspace_id"], default_id);
 }

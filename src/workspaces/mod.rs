@@ -3,9 +3,16 @@ pub mod handler;
 use crate::storage::types::{Workspace, WorkspacesConfig};
 use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
+use tracing::info;
 
 /// Path to the workspaces configuration file relative to the data directory.
 pub const WORKSPACES_CONFIG_FILE: &str = ".workspaces.json";
+
+/// Default workspace name used when auto-provisioning on first run.
+pub const DEFAULT_WORKSPACE_NAME: &str = "hnotes";
+
+/// Default workspace root path used when auto-provisioning on first run.
+pub const DEFAULT_WORKSPACE_ROOT_PATH: &str = "Documents";
 
 /// Manages workspace configuration and persistence.
 ///
@@ -23,8 +30,41 @@ impl WorkspaceManager {
     /// Creates a new WorkspaceManager, loading existing config if present.
     ///
     /// If the config file does not exist, starts with an empty config.
+    /// When no workspaces exist after loading, auto-provisions a default
+    /// workspace named "hnotes" with root path "Documents", sets it as the
+    /// active workspace, and persists the config to disk.
     pub async fn new(data_dir: PathBuf) -> Self {
-        let config = Self::load_config(&data_dir).await;
+        let mut config = Self::load_config(&data_dir).await;
+
+        if config.workspaces.is_empty() {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+
+            let default_workspace = Workspace {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: DEFAULT_WORKSPACE_NAME.to_string(),
+                root_path: DEFAULT_WORKSPACE_ROOT_PATH.to_string(),
+                settings: std::collections::HashMap::new(),
+                created_at: now,
+            };
+
+            config.active_workspace_id = Some(default_workspace.id.clone());
+            config.workspaces.push(default_workspace);
+
+            info!(
+                "No workspaces found; created default workspace '{}'",
+                DEFAULT_WORKSPACE_NAME
+            );
+
+            // Persist the auto-provisioned config to disk
+            let path = data_dir.join(WORKSPACES_CONFIG_FILE);
+            if let Ok(json) = serde_json::to_string_pretty(&config) {
+                let _ = tokio::fs::write(&path, json).await;
+            }
+        }
+
         Self {
             data_dir,
             config: std::sync::Arc::new(RwLock::new(config)),
