@@ -64,13 +64,37 @@ impl WorkspaceManager {
         self.persist(&guard).await
     }
 
-    /// Atomically updates an existing workspace by id, applies the mutation
-    /// closure, writes to disk, and updates memory. Returns true if found.
-    pub async fn update_workspace<F>(&self, id: &str, f: F) -> std::io::Result<bool>
+    /// Atomically updates an existing workspace by id, checks for duplicate
+    /// name if provided, applies the mutation closure, writes to disk, and
+    /// updates memory. Returns true if found.
+    ///
+    /// The `new_name` parameter allows an atomic duplicate-name check inside
+    /// the write lock, preventing a TOCTOU race between the read-check and
+    /// the write. Pass `None` if the name is not being changed.
+    pub async fn update_workspace<F>(
+        &self,
+        id: &str,
+        new_name: Option<&str>,
+        f: F,
+    ) -> std::io::Result<bool>
     where
         F: FnOnce(&mut Workspace),
     {
         let mut guard = self.config.write().await;
+        // Check for duplicate name atomically inside the write lock
+        if let Some(name) = new_name {
+            let name_lower = name.trim().to_lowercase();
+            if guard
+                .workspaces
+                .iter()
+                .any(|w| w.id != id && w.name.to_lowercase() == name_lower)
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "A workspace with this name already exists",
+                ));
+            }
+        }
         if let Some(w) = guard.workspaces.iter_mut().find(|w| w.id == id) {
             f(w);
             self.persist(&guard).await?;
@@ -83,14 +107,12 @@ impl WorkspaceManager {
     /// Atomically deletes a workspace by id, writes to disk, and updates memory.
     /// Returns true if the workspace was found and removed.
     /// Does NOT delete files on disk.
+    /// Does NOT automatically clear the active workspace preference — this
+    /// must be done explicitly by the client to avoid silent data loss.
     pub async fn delete_workspace(&self, id: &str) -> std::io::Result<bool> {
         let mut guard = self.config.write().await;
         if let Some(idx) = guard.workspaces.iter().position(|w| w.id == id) {
             guard.workspaces.remove(idx);
-            // If the deleted workspace was active, clear the active preference
-            if guard.active_workspace_id.as_deref() == Some(id) {
-                guard.active_workspace_id = None;
-            }
             self.persist(&guard).await?;
             Ok(true)
         } else {
@@ -99,12 +121,12 @@ impl WorkspaceManager {
     }
 
     /// Sets the active workspace preference and persists to disk.
-    /// Returns an error if the workspace id does not exist.
+    /// Returns an error if the workspace id does not exist (InvalidInput).
     pub async fn set_active(&self, workspace_id: String) -> std::io::Result<()> {
         let mut guard = self.config.write().await;
         if !guard.workspaces.iter().any(|w| w.id == workspace_id) {
             return Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+                std::io::ErrorKind::InvalidInput,
                 "Workspace not found",
             ));
         }

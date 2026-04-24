@@ -47,7 +47,8 @@ pub struct ActiveWorkspaceResponse {
     pub workspace_id: Option<String>,
 }
 
-/// Validates that workspace name and root_path are non-empty.
+/// Validates that workspace name and root_path are non-empty and root_path
+/// does not contain path traversal sequences.
 fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Result<(), AppError> {
     if let Some(n) = name {
         if n.trim().is_empty() {
@@ -62,6 +63,13 @@ fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Res
             return Err(AppError(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "Workspace root_path cannot be empty",
+            )));
+        }
+        // Defense-in-depth: reject path traversal sequences in root_path
+        if p.split(&['/', '\\']).any(|segment| segment == "..") {
+            return Err(AppError(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Workspace root_path cannot contain '..' path segments",
             )));
         }
     }
@@ -146,6 +154,8 @@ pub async fn create_workspace(
 /// PUT /api/v1/workspaces/:id — Update an existing workspace (partial update).
 ///
 /// Any of name, root_path, or settings may be provided.
+/// Duplicate name check is performed atomically inside the write lock to
+/// prevent TOCTOU races.
 /// Returns 404 if the workspace does not exist.
 pub async fn update_workspace(
     State(state): State<AppState>,
@@ -154,26 +164,10 @@ pub async fn update_workspace(
 ) -> Result<(StatusCode, Json<WorkspaceResponse>), AppError> {
     validate_workspace_fields(body.name.as_deref(), body.root_path.as_deref())?;
 
-    // Pre-check for duplicate name before atomic update
-    if let Some(ref name) = body.name {
-        let config = state.workspace_manager.config().await;
-        let name_lower = name.trim().to_lowercase();
-        if config
-            .workspaces
-            .iter()
-            .any(|w| w.id != id && w.name.to_lowercase() == name_lower)
-        {
-            return Err(AppError(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "A workspace with this name already exists",
-            )));
-        }
-    }
-
     let id_clone = id.clone();
     let found = state
         .workspace_manager
-        .update_workspace(&id, |workspace| {
+        .update_workspace(&id, body.name.as_deref(), |workspace| {
             if let Some(ref name) = body.name {
                 workspace.name = name.trim().to_string();
             }

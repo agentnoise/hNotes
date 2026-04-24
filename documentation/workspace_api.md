@@ -58,7 +58,7 @@ The `settings` field is optional and defaults to an empty object.
 ```
 
 **Error Responses**:
-- `400 Bad Request` — `name` or `root_path` is empty or whitespace-only.
+- `400 Bad Request` — `name` or `root_path` is empty or whitespace-only, or `root_path` contains `..` path segments.
 - `409 Conflict` — A workspace with the same name (case-insensitive) already exists.
 
 ### Update Workspace
@@ -89,7 +89,7 @@ All fields are optional; only provided fields are updated.
 ```
 
 **Error Responses**:
-- `400 Bad Request` — `name` or `root_path` is provided but empty.
+- `400 Bad Request` — `name` or `root_path` is provided but empty, or `root_path` contains `..` path segments.
 - `404 Not Found` — Workspace with the given `id` does not exist.
 - `409 Conflict` — Updated name conflicts with an existing workspace name (case-insensitive).
 
@@ -97,7 +97,7 @@ All fields are optional; only provided fields are updated.
 
 `DELETE /api/v1/workspaces/{id}`
 
-Deletes a workspace by ID. **Does not delete files on disk.** If the deleted workspace was the active workspace, the active preference is cleared.
+Deletes a workspace by ID. **Does not delete files on disk.** The active workspace preference is NOT automatically cleared when a workspace is deleted — the client must explicitly update it.
 
 **Response** `204 No Content` — Workspace deleted successfully.
 
@@ -136,8 +136,7 @@ Sets the active workspace preference. The workspace must exist.
 **Response** `204 No Content` — Active workspace set successfully.
 
 **Error Responses**:
-- `400 Bad Request` — `workspace_id` is empty or whitespace-only.
-- `404 Not Found` — `workspace_id` does not correspond to an existing workspace.
+- `400 Bad Request` — `workspace_id` is empty, whitespace-only, or does not correspond to an existing workspace.
 
 ## Persistence
 
@@ -164,7 +163,8 @@ Data persists across server restarts. If the file does not exist on startup, an 
 
 - Workspace names are unique (case-insensitive comparison).
 - Deleting a workspace does **not** delete any files on disk.
-- If the active workspace is deleted, the active preference is automatically cleared.
+- Deleting a workspace does **not** automatically clear the active workspace preference. The client is responsible for updating the active preference if the deleted workspace was active.
+- `root_path` values containing `..` path segments are rejected (400 Bad Request) as a defense against path traversal.
 - The `created_at` field is a Unix epoch timestamp (seconds) set at creation time.
 - The `id` field is a UUID v4 generated at creation time.
 - The `settings` field is a free-form `HashMap<String, String>` for workspace-specific preferences like theme selection.

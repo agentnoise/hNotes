@@ -1027,6 +1027,51 @@ async fn test_create_workspace_empty_root_path() {
 }
 
 #[tokio::test]
+async fn test_create_workspace_root_path_traversal() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "name": "Traversal",
+        "root_path": "../../etc"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_update_workspace_root_path_traversal() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "name": "Normal",
+        "root_path": "/safe"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap();
+
+    let update = serde_json::json!({"root_path": "../secret"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn test_create_workspace_duplicate_name() {
     let (app, _tmp) = test_app();
     let body = serde_json::json!({
@@ -1329,11 +1374,11 @@ async fn test_set_active_workspace_nonexistent_id() {
         .body(Body::from(serde_json::to_string(&body).unwrap()))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
-async fn test_delete_workspace_clears_active() {
+async fn test_delete_workspace_does_not_clear_active() {
     let (app, _tmp) = test_app();
 
     // Create workspace and set as active
@@ -1366,8 +1411,21 @@ async fn test_delete_workspace_clears_active() {
         .uri(format!("/api/v1/workspaces/{}", id))
         .body(Body::empty())
         .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    // Active preference still points to the deleted workspace (not auto-cleared).
+    // The client must explicitly clear it.
+    // GET /workspaces/active should still return the workspace_id,
+    // even though the workspace no longer exists.
+    let req = Request::builder()
+        .uri("/api/v1/workspaces/active")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let active: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(active["workspace_id"], id);
 }
 
 #[tokio::test]
