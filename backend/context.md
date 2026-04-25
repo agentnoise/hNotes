@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.7.3
+- **Package**: `hnotes-backend` v0.7.4
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -149,4 +149,4 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 | `target/debug/deps/` | Incremental compilation cache |
 
 ---
-*Last updated: 2026-04-24. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-04-25. If you find this file stale, flag it to the user — do not silently work around it.*

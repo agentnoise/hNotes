@@ -255,6 +255,10 @@ All store mutation actions always refresh the full workspace list from `GET /api
   - All store mutation actions refresh the full workspace list from the backend after the API call.
 - Added 11 unit tests covering API methods and store actions.
 
+### v0.7.4 — Round 1 critique fix (Goal 16d)
+
+- **[P2-001]** Auto-provision persist now logs warnings instead of silently discarding errors. If `serde_json::to_string_pretty` fails during auto-provisioning, a `"Failed to serialize auto-provisioned config"` warning is logged. If `tokio::fs::write` fails, a `"Failed to persist auto-provisioned default workspace"` warning is logged. Previously both errors were silently discarded, which could cause in-memory/disk state divergence and broken workspace identity on restart.
+
 ### v0.7.3 — Auto-provision default workspace on first run
 
 - Added auto-provisioning: when `WorkspaceManager::new()` finds an empty workspace list, it creates a default workspace with name `"hnotes"`, root path `"Documents"`, sets it as the active workspace, and persists the config to disk.

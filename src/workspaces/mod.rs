@@ -3,7 +3,7 @@ pub mod handler;
 use crate::storage::types::{Workspace, WorkspacesConfig};
 use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
-use tracing::info;
+use tracing::{info, warn};
 
 /// Path to the workspaces configuration file relative to the data directory.
 pub const WORKSPACES_CONFIG_FILE: &str = ".workspaces.json";
@@ -60,8 +60,15 @@ impl WorkspaceManager {
 
             // Persist the auto-provisioned config to disk
             let path = data_dir.join(WORKSPACES_CONFIG_FILE);
-            if let Ok(json) = serde_json::to_string_pretty(&config) {
-                let _ = tokio::fs::write(&path, json).await;
+            match serde_json::to_string_pretty(&config) {
+                Ok(json) => {
+                    if let Err(e) = tokio::fs::write(&path, json).await {
+                        warn!("Failed to persist auto-provisioned default workspace: {}", e);
+                    }
+                }
+                Err(e) => {
+                    warn!("Failed to serialize auto-provisioned config: {}", e);
+                }
             }
         }
 
