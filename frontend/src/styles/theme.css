@@ -26,6 +26,7 @@
   --color-surface-hover-strong: rgba(0, 0, 0, 0.08);
   --color-surface-active: #eff6ff;
   --color-surface-overview: rgba(59, 130, 246, 0.04);
+  --color-surface-multi-selected: rgba(99, 102, 241, 0.12);
   --color-surface-inverse: #1f2937;
   --color-surface-code: #282c34;
   --color-surface-toast: #1f2937;
@@ -134,6 +135,7 @@
   --color-surface-hover-strong: rgba(0, 0, 0, 0.08);
   --color-surface-active: #eff6ff;
   --color-surface-overview: rgba(59, 130, 246, 0.04);
+  --color-surface-multi-selected: rgba(99, 102, 241, 0.12);
   --color-surface-inverse: #1f2937;
   --color-surface-code: #282c34;
   --color-surface-toast: #1f2937;
@@ -243,6 +245,7 @@
   --color-surface-hover-strong: rgba(255, 255, 255, 0.1);
   --color-surface-active: rgba(99, 102, 241, 0.15);
   --color-surface-overview: rgba(129, 140, 248, 0.08);
+  --color-surface-multi-selected: rgba(129, 140, 248, 0.18);
   --color-surface-inverse: #f9fafb;
   --color-surface-code: #1a1b26;
   --color-surface-toast: #2a2a3c;

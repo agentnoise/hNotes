@@ -163,3 +163,21 @@ export interface UpdateWorkspaceRequest {
 export interface ActiveWorkspace {
   workspace_id: string | null;
 }
+
+/** Single failure entry returned by batch operations */
+export interface BatchFailure {
+  path: string;
+  error: string;
+}
+
+/** Response from POST /api/v1/batch/trash */
+export interface BatchTrashResponse {
+  succeeded: string[];
+  failed: BatchFailure[];
+}
+
+/** Response from POST /api/v1/batch/move */
+export interface BatchMoveResponse {
+  succeeded: string[];
+  failed: BatchFailure[];
+}

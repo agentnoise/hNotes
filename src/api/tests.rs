@@ -1932,3 +1932,484 @@ async fn test_delete_folder_removes_overview_note() {
     let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
     assert!(!all_names.contains(&"temp"), "Deleted folder should not appear in tree");
 }
+
+// ─── Batch Trash Tests ──────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_batch_trash_all_succeed() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_note("a.md").unwrap();
+    storage.write_note("a.md", "Content A", None).unwrap();
+    storage.create_note("b.md").unwrap();
+    storage.write_note("b.md", "Content B", None).unwrap();
+    storage.create_note("c.md").unwrap();
+    storage.write_note("c.md", "Content C", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["a.md", "b.md", "c.md"]
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/trash")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["succeeded"].as_array().unwrap().len(), 3);
+    assert_eq!(result["failed"].as_array().unwrap().len(), 0);
+
+    // Verify files no longer appear in the file tree
+    let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
+    assert!(!all_names.contains(&"a.md"));
+    assert!(!all_names.contains(&"b.md"));
+    assert!(!all_names.contains(&"c.md"));
+
+    // Verify files appear in trash
+    let storage3 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index3 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager3 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager3 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app3 = fresh_router(storage3, tag_index3, theme_manager3, workspace_manager3);
+    let req = Request::builder()
+        .uri("/api/v1/trash")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app3.oneshot(req).await.unwrap();
+    let trash_list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert_eq!(trash_list.len(), 3);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_trash_partial_failure() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_note("exists.md").unwrap();
+    storage.write_note("exists.md", "Content", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["exists.md", "missing.md"]
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/trash")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    let succeeded = result["succeeded"].as_array().unwrap();
+    let failed = result["failed"].as_array().unwrap();
+    assert_eq!(succeeded.len(), 1);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(succeeded[0].as_str().unwrap(), "exists.md");
+    assert_eq!(failed[0]["path"].as_str().unwrap(), "missing.md");
+    assert!(failed[0]["error"].as_str().unwrap().contains("Not found"), "Error message should mention 'Not found', got: {}", failed[0]["error"]);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_trash_empty_paths_returns_400() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "paths": []
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/trash")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_batch_trash_exceeds_limit_returns_400() {
+    let (app, _tmp) = test_app();
+    let paths: Vec<String> = (0..101).map(|i| format!("note{}.md", i)).collect();
+    let body = serde_json::json!({
+        "paths": paths
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/trash")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_batch_trash_with_workspace_root() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("Documents").unwrap();
+    storage.create_note("Documents/doc1.md").unwrap();
+    storage.write_note("Documents/doc1.md", "Doc 1", None).unwrap();
+    storage.create_note("Documents/doc2.md").unwrap();
+    storage.write_note("Documents/doc2.md", "Doc 2", None).unwrap();
+    // Create a file outside the workspace root — should not be affected
+    storage.create_note("outside.md").unwrap();
+    storage.write_note("outside.md", "Outside", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["doc1.md", "doc2.md"]
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/trash?root=Documents")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["succeeded"].as_array().unwrap().len(), 2);
+    assert_eq!(result["failed"].as_array().unwrap().len(), 0);
+
+    // Verify outside.md still exists in the file tree
+    let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
+    assert!(all_names.contains(&"outside.md"), "outside.md should still exist");
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_trash_folder() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("my-folder").unwrap();
+    storage.create_note("my-folder/note.md").unwrap();
+    storage.write_note("my-folder/note.md", "Inside folder", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["my-folder"]
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/trash")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["succeeded"].as_array().unwrap().len(), 1);
+
+    // Verify folder is gone from the tree
+    let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
+    assert!(!all_names.contains(&"my-folder"));
+    let _ = tmp;
+}
+
+// ─── Batch Move Tests ──────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_batch_move_all_succeed() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("target").unwrap();
+    storage.create_note("a.md").unwrap();
+    storage.write_note("a.md", "Content A", None).unwrap();
+    storage.create_note("b.md").unwrap();
+    storage.write_note("b.md", "Content B", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["a.md", "b.md"],
+        "destination": "target"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["succeeded"].as_array().unwrap().len(), 2);
+    assert_eq!(result["failed"].as_array().unwrap().len(), 0);
+
+    // Verify files appear under the target folder in the file tree
+    let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    let target_folder = tree.iter().find(|n| n["name"] == "target").expect("target folder should exist");
+    let children = target_folder["children"].as_array().unwrap();
+    let child_names: Vec<&str> = children.iter().filter_map(|c| c["name"].as_str()).collect();
+    assert!(child_names.contains(&"a.md"), "a.md should be in target folder, got: {:?}", child_names);
+    assert!(child_names.contains(&"b.md"), "b.md should be in target folder, got: {:?}", child_names);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_move_partial_failure() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("target").unwrap();
+    storage.create_note("exists.md").unwrap();
+    storage.write_note("exists.md", "Content", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["exists.md", "missing.md"],
+        "destination": "target"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["succeeded"].as_array().unwrap().len(), 1);
+    assert_eq!(result["failed"].as_array().unwrap().len(), 1);
+    assert_eq!(result["failed"][0]["path"].as_str().unwrap(), "missing.md");
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_move_nonexistent_destination_returns_400() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_note("note.md").unwrap();
+    storage.write_note("note.md", "Content", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["note.md"],
+        "destination": "nonexistent-folder"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_move_destination_is_file_returns_400() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_note("not-a-folder.md").unwrap();
+    storage.write_note("not-a-folder.md", "Content", None).unwrap();
+    storage.create_note("source.md").unwrap();
+    storage.write_note("source.md", "Source", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["source.md"],
+        "destination": "not-a-folder.md"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_move_circular_move_prevented() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("parent").unwrap();
+    storage.create_folder("parent/child").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    // Try to move "parent" into "parent/child" — circular
+    let body = serde_json::json!({
+        "paths": ["parent"],
+        "destination": "parent/child"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["succeeded"].as_array().unwrap().len(), 0);
+    assert_eq!(result["failed"].as_array().unwrap().len(), 1);
+    assert_eq!(result["failed"][0]["path"].as_str().unwrap(), "parent");
+    assert!(result["failed"][0]["error"].as_str().unwrap().contains("Circular move"));
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_move_empty_paths_returns_400() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "paths": [],
+        "destination": "target"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_batch_move_exceeds_limit_returns_400() {
+    let (app, _tmp) = test_app();
+    let paths: Vec<String> = (0..101).map(|i| format!("note{}.md", i)).collect();
+    let body = serde_json::json!({
+        "paths": paths,
+        "destination": "target"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_batch_move_empty_destination_returns_400() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "paths": ["note.md"],
+        "destination": "  "
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_batch_move_with_workspace_root() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("Documents").unwrap();
+    storage.create_folder("Documents/target").unwrap();
+    storage.create_note("Documents/doc1.md").unwrap();
+    storage.write_note("Documents/doc1.md", "Doc 1", None).unwrap();
+    storage.create_note("Documents/doc2.md").unwrap();
+    storage.write_note("Documents/doc2.md", "Doc 2", None).unwrap();
+    // Create a file outside workspace — should not be affected
+    storage.create_note("outside.md").unwrap();
+    storage.write_note("outside.md", "Outside", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let body = serde_json::json!({
+        "paths": ["doc1.md", "doc2.md"],
+        "destination": "target"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move?root=Documents")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["succeeded"].as_array().unwrap().len(), 2);
+
+    // Verify outside.md still exists at the top level
+    let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
+    assert!(all_names.contains(&"outside.md"), "outside.md should still exist at root");
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_batch_move_folder_into_its_own_subfolder_prevented() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("mydir").unwrap();
+    storage.create_folder("mydir/sub").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    // Try to move "mydir" into "mydir/sub" — circular
+    let body = serde_json::json!({
+        "paths": ["mydir"],
+        "destination": "mydir/sub"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["succeeded"].as_array().unwrap().len(), 0);
+    assert_eq!(result["failed"].as_array().unwrap().len(), 1);
+    assert!(result["failed"][0]["error"].as_str().unwrap().contains("Circular move"));
+    let _ = tmp;
+}

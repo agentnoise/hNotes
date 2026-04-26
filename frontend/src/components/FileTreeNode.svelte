@@ -10,8 +10,20 @@
     pathExists,
     getLastErrorStatus,
     ensureOverviewNote,
+    getTree,
   } from '@stores/fileTree.svelte';
   import { isSelected, setSelectedPath } from '@stores/selectedNote.svelte';
+  import {
+    isMultiSelected,
+    toggleInSelection,
+    addToSelection,
+    clearMultiSelection,
+    setLastClickedPath,
+    getLastClickedPath,
+    selectRange,
+    flattenTree,
+    getMultiSelectionCount,
+  } from '@stores/multiSelect.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { restoreItem } from '@stores/trash.svelte';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
@@ -42,12 +54,52 @@
   let isFolder = $derived(node.is_dir);
   let expanded = $derived(isExpanded(node.path));
   let selected = $derived(!node.is_dir && isSelected(node.path));
+  let multiSelected = $derived(isMultiSelected(node.path));
   let displayName = $derived(
     node.is_dir ? node.name : node.name.replace(/\.md$/, ''),
   );
   let hasOverview = $derived(isFolder && !!node.overview_path);
 
-  function handleClick(): void {
+  /**
+   * Handle click on a tree node.
+   * - Ctrl/Cmd+Click: toggle item in multi-selection
+   * - Shift+Click: range select from last clicked item to this one
+   * - Plain click: clear multi-selection, perform normal action (open/folder toggle)
+   */
+  function handleClick(e: MouseEvent): void {
+    // Ctrl/Cmd+Click → toggle in multi-selection
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      toggleInSelection(node.path);
+      setLastClickedPath(node.path);
+      return;
+    }
+
+    // Shift+Click → range selection (replaces current selection)
+    if (e.shiftKey) {
+      e.preventDefault();
+      const lastPath = getLastClickedPath();
+      if (lastPath) {
+        const flatPaths = flattenTree(getTree(), isExpanded);
+        clearMultiSelection();
+        selectRange(flatPaths, lastPath, node.path);
+      } else {
+        // No anchor yet — just select this item
+        clearMultiSelection();
+        addToSelection(node.path);
+      }
+      setLastClickedPath(node.path);
+      return;
+    }
+
+    // Plain click → clear multi-selection and perform normal action
+    if (getMultiSelectionCount() > 0) {
+      clearMultiSelection();
+    }
+
+    // Always record the last clicked path as the Shift+Click anchor
+    setLastClickedPath(node.path);
+
     if (isFolder) {
       toggleExpanded(node.path);
       // Open (or auto-create) the folder's overview note
@@ -324,12 +376,13 @@
   <div
     class="tree-node"
     class:selected
+    class:multi-selected={multiSelected}
     class:drag-over={dropTargetPath === node.path}
     class:has-overview={hasOverview}
     draggable="true"
   role="treeitem"
   aria-expanded={isFolder ? expanded : undefined}
-  aria-selected={selected}
+  aria-selected={selected || multiSelected}
   ondragstart={handleDragStart}
   ondragover={handleDragOver}
   ondragleave={handleDragLeave}
@@ -464,6 +517,13 @@
   .selected .node-row {
     background-color: var(--color-drag-over, rgba(59, 130, 246, 0.15));
     font-weight: 500;
+  }
+
+  .multi-selected .node-row {
+    background-color: var(--color-surface-multi-selected, rgba(99, 102, 241, 0.12));
+    border-left: 3px solid var(--color-primary, #6366f1);
+    margin-left: -3px;
+    padding-right: 8px;
   }
 
   .has-overview .node-row {

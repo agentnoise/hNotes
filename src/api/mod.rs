@@ -4,6 +4,7 @@ use axum::{
     routing::{delete, get, post, put},
     Router,
 };
+pub mod batch;
 pub mod error;
 pub mod files;
 pub mod notes;
@@ -50,6 +51,8 @@ pub fn router(state: AppState) -> Router {
         .route("/trash", get(trash::list_trash))
         .route("/trash/restore", post(trash::restore_trash))
         .route("/trash/empty", delete(trash::empty_trash))
+        .route("/batch/trash", post(batch::batch_trash))
+        .route("/batch/move", post(batch::batch_move))
         .with_state(state);
 
     // Backward-compatible redirects from /api/... to /api/v1/...

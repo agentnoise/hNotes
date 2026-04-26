@@ -8,7 +8,9 @@
     createNewNote,
     createNewFolder,
   } from '@stores/fileTree.svelte';
+  import { clearMultiSelection } from '@stores/multiSelect.svelte';
   import FileTreeNode from './FileTreeNode.svelte';
+  import MultiSelectActionBar from './MultiSelectActionBar.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
   import ThemeToggle from '@components/ThemeToggle.svelte';
   import SettingsModal from '@components/SettingsModal.svelte';
@@ -48,6 +50,24 @@
       consumeOpenSettingsRequest();
       settingsModalOpen = true;
     }
+  });
+
+  // Escape key clears multi-selection (only when no modal/dialog is open)
+  $effect(() => {
+    function handleKeydown(e: KeyboardEvent): void {
+      if (e.key === 'Escape') {
+        // Don't clear if a modal, context menu, or input is active —
+        // those handlers should manage their own Escape behavior
+        const activeEl = document.activeElement;
+        const isInputFocused = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+        const isModalOpen = document.querySelector('.modal-overlay, .context-menu-overlay, [role="dialog"]');
+        if (isInputFocused || isModalOpen) return;
+
+        clearMultiSelection();
+      }
+    }
+    window.addEventListener('keydown', handleKeydown);
+    return () => window.removeEventListener('keydown', handleKeydown);
   });
 
   function openSettings(): void {
@@ -92,6 +112,17 @@
     createModalOpen = false;
   }
 
+  /** Click on non-node areas of the tree content clears multi-selection.
+   *  This handles clicks on empty space, status messages, and error text.
+   *  Clicks on tree nodes are handled by FileTreeNode.handleClick and
+   *  should not trigger this handler. */
+  function handleTreeContentClick(e: MouseEvent): void {
+    // Don't clear if the click was on or inside a tree node
+    const target = e.target as HTMLElement;
+    if (target.closest('.tree-node')) return;
+    clearMultiSelection();
+  }
+
   function handleRefresh(): void {
     refreshTree();
   }
@@ -132,7 +163,7 @@
     </div>
   </div>
 
-  <div class="tree-content">
+  <div class="tree-content" onclick={handleTreeContentClick}>
     {#if isLoading()}
       <div class="tree-status">Loading...</div>
     {:else if getError()}
@@ -145,6 +176,8 @@
       {/each}
     {/if}
   </div>
+
+  <MultiSelectActionBar />
 </div>
 
 <CreateItemModal

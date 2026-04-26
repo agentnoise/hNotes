@@ -16,6 +16,8 @@ import type {
   ApiError,
   TagCount,
   TagNote,
+  BatchTrashResponse,
+  BatchMoveResponse,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -263,6 +265,37 @@ export async function getTags(): Promise<TagCount[]> {
 /** Get notes for a specific tag */
 export async function getTagNotes(tag: string): Promise<TagNote[]> {
   return request<TagNote[]>(`/tags/${encodeURIComponent(tag)}`);
+}
+
+// ============================================================
+// Batch Operations
+// ============================================================
+
+/** Move multiple items to trash in a single request.
+ *  Returns lists of succeeded and failed items. */
+export async function batchTrash(
+  paths: string[],
+  root?: string,
+): Promise<BatchTrashResponse> {
+  const path = root ? `/batch/trash?root=${encodeURIComponent(root)}` : '/batch/trash';
+  return request<BatchTrashResponse>(path, {
+    method: 'POST',
+    body: JSON.stringify({ paths }),
+  });
+}
+
+/** Move multiple items to a destination folder in a single request.
+ *  Returns lists of succeeded and failed items. */
+export async function batchMove(
+  paths: string[],
+  destination: string,
+  root?: string,
+): Promise<BatchMoveResponse> {
+  const path = root ? `/batch/move?root=${encodeURIComponent(root)}` : '/batch/move';
+  return request<BatchMoveResponse>(path, {
+    method: 'POST',
+    body: JSON.stringify({ paths, destination }),
+  });
 }
 
 export { ApiRequestError };
