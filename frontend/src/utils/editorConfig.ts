@@ -72,6 +72,7 @@ export function getHnotesExtensions() {
     }),
     Table.configure({
       resizable: false,
+      cellMinWidth: 80,
     }),
     TableRow,
     TableCell,

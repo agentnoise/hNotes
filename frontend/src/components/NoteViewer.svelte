@@ -414,16 +414,23 @@
   }
 
   .prose :global(table) {
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     border-collapse: collapse;
+    table-layout: auto;
     margin-bottom: 1em;
+  }
+
+  .prose :global(colgroup col) {
+    min-width: 4em;
   }
 
   .prose :global(th),
   .prose :global(td) {
-    padding: 0.5em 0.75em;
+    padding: 0.2em 0.5em;
     border: 1px solid var(--color-table-border, #d1d5db);
     text-align: left;
+    white-space: normal;
   }
 
   .prose :global(th) {

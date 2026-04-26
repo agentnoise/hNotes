@@ -4,7 +4,7 @@ phase: Middle
 priority: P2
 status: not_started
 owner_skill: hnotes-backend-dev
-depends_on: [backend-mvp-api-endpoints]
+depends_on: []
 requirements_refs:
   - requirements.md#2-search--organization
 ---

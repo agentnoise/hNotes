@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.7.7
+- **Package**: `hnotes-backend` v0.7.8
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -58,7 +58,7 @@
 | `storage/path_util.rs` | `PathUtil` struct: path sanitization, traversal prevention |
 | `storage/helpers.rs` | `rename_with_fallback`, `rename_exclusive`, `copy_dir_recursive`, `is_write_conflict`, `cleanup_empty_parents` |
 | `storage/tree.rs` | `build_tree` recursive, `get_file_tree` impl |
-| `storage/crud.rs` | `create_note`, `create_folder`, `open_note` (returns File + SystemTime + u64 size), `move_or_rename`, `write_note`, `get_folder_overview` (returns overview note content + mtime for a folder) |
+| `storage/crud.rs` | `create_note`, `create_folder`, `open_note` (returns File + SystemTime + u64 size), `move_or_rename`, `write_note` |
 | `storage/trash.rs` | `move_to_trash`, `restore_from_trash`, `empty_trash`, `reconcile_trash` |
 | `storage/tests.rs` | Unit tests for storage module |
 | `themes/mod.rs` | `ThemeManager`: CRUD for custom themes, active theme persistence (themes.json + active_theme.json) |

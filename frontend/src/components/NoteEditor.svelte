@@ -662,18 +662,36 @@
     background: var(--color-primary-ghost-hover, rgba(99, 102, 241, 0.15));
   }
 
-  /* Table styling — ProseMirror tables rendered by TipTap */
-  .note-editor__content :global(table) {
-    width: 100%;
-    border-collapse: collapse;
+  /* Table styling — ProseMirror tables rendered by TipTap.
+     Tables size to content (auto-fit columns) rather than stretching
+     to full width. Max-width 100% prevents overflow. */
+  .note-editor__content :global(.tableWrapper) {
+    overflow-x: auto;
     margin-bottom: 1em;
+  }
+
+  .note-editor__content :global(table) {
+    width: auto;
+    max-width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+    margin-bottom: 0;
+  }
+
+  .note-editor__content :global(colgroup col) {
+    /* Ensure columns are at least wide enough for content,
+       but don't stretch beyond what's needed. The browser's
+       auto layout will size columns to fit cell content. */
+    min-width: 4em;
   }
 
   .note-editor__content :global(th),
   .note-editor__content :global(td) {
-    padding: 0.5em 0.75em;
+    padding: 0.2em 0.5em;
     border: 1px solid var(--color-table-border, #d1d5db);
     text-align: left;
+    /* Allow cells to shrink-wrap content but wrap long text */
+    white-space: normal;
   }
 
   .note-editor__content :global(th) {

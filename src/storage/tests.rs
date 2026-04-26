@@ -936,48 +936,6 @@ fn test_create_folder_overview_note_idempotent() {
 }
 
 #[test]
-fn test_get_folder_overview_returns_content() {
-    let dir = tempdir().unwrap();
-    let root = dir.path();
-    let engine = StorageEngine::new(root.to_path_buf());
-
-    engine.create_folder("projects").unwrap();
-
-    // Write some content to the overview note
-    let overview = root.join("projects").join(".projects.md");
-    fs::write(&overview, "# Projects Overview").unwrap();
-
-    let (content, _modified) = engine.get_folder_overview("projects").unwrap();
-    assert_eq!(content, "# Projects Overview");
-}
-
-#[test]
-fn test_get_folder_overview_not_found() {
-    let dir = tempdir().unwrap();
-    let root = dir.path();
-    let engine = StorageEngine::new(root.to_path_buf());
-
-    // Create a folder but delete its overview note
-    engine.create_folder("projects").unwrap();
-    let overview = root.join("projects").join(".projects.md");
-    fs::remove_file(&overview).unwrap();
-
-    let result = engine.get_folder_overview("projects");
-    assert!(result.is_err());
-    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
-}
-
-#[test]
-fn test_get_folder_overview_folder_not_found() {
-    let dir = tempdir().unwrap();
-    let engine = StorageEngine::new(dir.path().to_path_buf());
-
-    let result = engine.get_folder_overview("nonexistent");
-    assert!(result.is_err());
-    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
-}
-
-#[test]
 fn test_move_folder_renames_overview_note() {
     let dir = tempdir().unwrap();
     let root = dir.path();

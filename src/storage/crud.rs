@@ -62,45 +62,6 @@ impl StorageEngine {
         Ok(safe_path)
     }
 
-    /// Returns the content and modification time of a folder's overview note.
-    ///
-    /// The overview note is named `.<folder_name>.md` and lives inside the folder.
-    /// Returns `NotFound` if the folder has no overview note.
-    pub fn get_folder_overview(&self, folder_path: &str) -> io::Result<(String, SystemTime)> {
-        let safe_path = PathUtil::sanitize_path(&self.root_dir, folder_path)?;
-
-        if !safe_path.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "Folder not found",
-            ));
-        }
-
-        let dir_name = safe_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Cannot determine folder name",
-            ))?;
-
-        let overview_name = format!(".{}.md", dir_name);
-        let overview_path = safe_path.join(&overview_name);
-
-        if !overview_path.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Overview note '{}' not found in folder", overview_name),
-            ));
-        }
-
-        let content = fs::read_to_string(&overview_path)?;
-        let metadata = fs::metadata(&overview_path)?;
-        let modified = metadata.modified()?;
-
-        Ok((content, modified))
-    }
-
     /// Opens a note file for streaming, returning the file handle, modification
     /// time, and file size in bytes.
     ///

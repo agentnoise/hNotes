@@ -65,33 +65,53 @@
 - CreateItemModal for new note/folder creation with custom naming.
 - Focus trap, Escape-to-close, ARIA attributes, theme support.
 
-### 11. Folder Overviews
+### 11. Folder Overviews ✅
 - When a folder is created, a hidden overview note is automatically generated alongside it.
 - The overview note is named with a dot prefix matching the folder name (e.g., folder `projects` → `.projects.md`).
 - Clicking a folder in the file tree opens its overview note in the editor, providing a landing page for that folder's contents.
 - Overview notes are regular markdown files that can be edited like any other note.
 - The overview note acts as a summary or table of contents for the folder, allowing folders to serve as self-documenting organizational units.
+- Folders without an overview note auto-create one on first click.
+- Folders with overviews display a visual indicator (📂 icon, blue tint) in the file tree.
+
+### 12. Note Banner Images
+- Each note can have a banner image displayed at the top of the note view, above the editor content.
+- Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
+- A default header space is reserved at the top of every note (even when no banner image is set), serving as a consistent visual anchor point.
+- Users can set a custom banner image for any note via the note's frontmatter (YAML `banner` field) or through a UI action.
+- When no custom banner is set, the header space shows a subtle default treatment (gradient, pattern, or solid color from the theme).
+- Banner images are stored in the note's folder and referenced by relative path, or via a configurable default assets directory.
+- Notes with banners display a small indicator in the file tree or editor title area.
 
 ---
 
 ## Phase 3: Full (Planned)
 
-### 12. Full-Text Search
+### 13. Full-Text Search
 - Tantivy-based search index.
 - `GET /api/v1/search?q=` with relevance ranking and content snippets.
 - Debounced search input (300ms) in the UI.
 - Search results show note name, path, and highlighted match terms.
 
-### 13. Import / Export
+### 14. Import / Export
 - Import from Siyuan Notes, Obsidian markdown vaults, Notion HTML exports, and generic markdown/ZIP.
 - Export single notes to PDF or standalone HTML.
 - Export workspace as ZIP of `.md` files.
 - Progress indication for bulk import/export.
 
-### 14. Drag-and-Drop Enhancements
+### 15. Drag-and-Drop Enhancements
 - Visual feedback during drag (drop target highlight, drag preview).
 - Folder-as-drop-target with auto-expand on hover.
 - Cross-folder moves via drag.
+
+### 16. Custom Icons for Notes and Folders
+- Users can click a note or folder's default icon in the file tree to open an emoji picker and select a custom icon.
+- The selected emoji replaces the default icon (📄 for notes, 📁 for folders) in the file tree.
+- Icons are persisted via the backend and survive page reloads and workspace switches.
+- A built-in default emoji set is provided covering common note/folder categories (people, places, work, hobbies, etc.).
+- Users can import custom emoji sets (JSON files defining a named collection of emoji characters).
+- Imported emoji sets appear as tabs or groups in the emoji picker for organized browsing.
+- Notes and folders without a custom icon continue to display the default icons.
 
 ---
 
@@ -100,5 +120,5 @@
 | Phase | Status |
 |-------|--------|
 | Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — themes shipped, workspaces 16a–16e + 16c shipped, 16f/16g remaining, folder overviews not started |
-| Phase 3 (Full) | 📋 Planned |
+| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, tags shipped, modals shipped, folder overviews shipped, banner images not started |
+| Phase 3 (Full) | 📋 Planned — search, import/export, drag-and-drop enhancements, custom icons |
