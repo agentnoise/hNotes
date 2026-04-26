@@ -30,7 +30,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 | GET | `/api/v1/files?root={path}` | Get the folder/file tree scoped to a workspace subdirectory |
 
 **Query Parameters**:
-- `root` (optional): A relative path within the data directory to scope the tree to. When provided, paths in the response are relative to this root rather than the full data directory. Used primarily for workspace-scoped file trees. Example: `?root=Documents`.
+- `root` (optional): A relative path within the data directory to scope the tree to. When provided, paths in the response are relative to this root rather than the full data directory. Used primarily for workspace-scoped file trees. If the specified directory does not exist, it is auto-created and an empty tree is returned. Example: `?root=Documents`.
 
 **Response**: `200 OK`
 ```json
@@ -97,8 +97,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 - `size` (number | null): File size in bytes. `null` for directories (directories don't have meaningful size).
 
 **Errors**:
-- `404 Not Found` — The specified `root` directory does not exist
-- `400 Bad Request` — The specified `root` is outside the data directory (path traversal)
+- `400 Bad Request` — The specified `root` is outside the data directory (path traversal) or is an absolute path
 - `500 Internal Server Error`
 
 ---

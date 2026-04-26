@@ -199,15 +199,18 @@ async fn test_get_files_scoped_to_workspace_root() {
 }
 
 #[tokio::test]
-async fn test_get_files_scoped_nonexistent_root() {
+async fn test_get_files_scoped_nonexistent_root_returns_empty_tree() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    // A nonexistent workspace root should be auto-created and return an empty tree
     let req = Request::builder()
         .uri("/api/v1/files?root=nonexistent")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(tree.is_empty(), "Nonexistent root should auto-create and return empty tree");
     let _ = tmp;
 }
 

@@ -28,29 +28,48 @@ impl StorageEngine {
     /// are relative to this subdirectory, not the data root.
     ///
     /// If `root` is empty or "/", returns the full tree from the data root.
-    /// Returns 404-style error if the subdirectory does not exist.
+    /// If the subdirectory does not exist, it is auto-created (empty workspace scenario).
+    /// Returns an error only for path traversal attempts.
     pub fn get_file_tree_scoped(&self, root: &str) -> io::Result<Vec<FileNode>> {
         let scoped_path = self.root_dir.join(root);
 
-        // Validate the scoped path is within the data root (no path traversal)
-        let canonical_scoped = scoped_path.canonicalize()
-            .map_err(|_| io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Workspace root '{}' not found", root),
-            ))?;
+        // Validate against path traversal *before* creating the directory.
+        // We check the individual path components (not canonicalize, since the
+        // directory may not exist yet). This prevents paths like "../../etc".
+        let sanitized = Path::new(root);
+        for component in sanitized.components() {
+            match component {
+                std::path::Component::ParentDir => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("Path '{}' contains path traversal (..)", root),
+                    ));
+                }
+                std::path::Component::RootDir => {
+                    // Absolute paths like "/etc" are not allowed
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("Path '{}' must be a relative path", root),
+                    ));
+                }
+                _ => {} // Normal and CurDir components are fine
+            }
+        }
+
+        // Auto-create the workspace root directory if it doesn't exist.
+        // This handles the empty workspace scenario: a newly created workspace
+        // has no directory yet, and the first file tree request should return
+        // an empty list, not a 404 error.
+        if !scoped_path.exists() {
+            fs::create_dir_all(&scoped_path)?;
+        }
+
+        let canonical_scoped = scoped_path.canonicalize()?;
         let canonical_root = self.root_dir.canonicalize()?;
         if !canonical_scoped.starts_with(&canonical_root) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("Path '{}' is outside the data root", root),
-            ));
-        }
-
-        // The scoped root must be a directory
-        if !canonical_scoped.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Workspace root '{}' is not a directory", root),
             ));
         }
 

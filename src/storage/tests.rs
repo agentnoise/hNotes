@@ -845,16 +845,18 @@ fn test_get_file_tree_scoped_empty_root_returns_full_tree() {
 }
 
 #[test]
-fn test_get_file_tree_scoped_nonexistent_root_returns_error() {
+fn test_get_file_tree_scoped_nonexistent_root_auto_creates() {
     let dir = tempdir().unwrap();
     let root = dir.path();
 
     let engine = StorageEngine::new(root.to_path_buf());
+    // A nonexistent root directory should be auto-created and return an empty tree
     let result = engine.get_file_tree_scoped("nonexistent");
-
-    assert!(result.is_err(), "Should return error for nonexistent root");
-    let err = result.unwrap_err();
-    assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+    assert!(result.is_ok(), "Should succeed for nonexistent root (auto-created)");
+    let tree = result.unwrap();
+    assert!(tree.is_empty(), "Auto-created empty workspace should return empty tree");
+    // Verify the directory was actually created on disk
+    assert!(root.join("nonexistent").is_dir(), "Directory should be auto-created on disk");
 }
 
 #[test]
