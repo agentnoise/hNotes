@@ -34,9 +34,7 @@ Enable the frontend to display folder overview notes when a user clicks a folder
 
 3. **Update `FileTreeNode.svelte` visual treatment**: add a subtle visual indicator on folders that have an overview note (e.g., a small document icon overlay, a subtle background tint, or an italicized name). This helps users discover which folders have overviews. Folders without an overview note should look the same as today.
 
-4. **Handle the "no overview" case gracefully**: when a user clicks a folder with `overview_path: null`, do not attempt to load a note. Instead, either:
-   - Simply expand/collapse the folder (current behavior), or
-   - Show a brief "No overview note for this folder" message in the editor pane (optional, can be deferred).
+4. **Auto-create overview notes for folders that lack them**: when a user clicks a folder with `overview_path: null`, the frontend should create the missing overview note by calling `POST /api/v1/notes` with the path `<folder_path>/.<folder_name>.md` and empty content. After creation, select the new overview note in the editor and toggle the folder's expand/collapse state. This ensures backward compatibility with folders created before this feature shipped and handles cases where someone deleted their overview file. The creation call should be fire-and-forget if creation fails — fall back to simply expanding/collapsing the folder without opening a note.
 
 5. **Update `FileTree.svelte`** (and the `fileTree.svelte.ts` store) to ensure `overview_path` data from the backend is preserved through the tree data flow. No special processing needed — just pass it through.
 
@@ -48,7 +46,8 @@ Enable the frontend to display folder overview notes when a user clicks a folder
 
 9. **Write component tests** for `FileTreeNode.svelte`:
    - Clicking a folder with `overview_path` calls both `toggleExpanded` and `setSelectedPath` with the overview path.
-   - Clicking a folder without `overview_path` calls `toggleExpanded` only (no `setSelectedPath`).
+   - Clicking a folder without `overview_path` calls the create-note API to auto-create the overview, then calls `setSelectedPath` with the new path, and calls `toggleExpanded`.
+   - Clicking a folder without `overview_path` where creation fails still calls `toggleExpanded` (graceful degradation).
    - Folders with `overview_path` display a visual indicator.
 
 10. **Write store tests** for the `fileTree.svelte.ts` store:
@@ -63,7 +62,7 @@ Enable the frontend to display folder overview notes when a user clicks a folder
 
 - [ ] Updating the `FileNode` type to include `overview_path?: string | null` does not break any existing tests.
 - [ ] Clicking a folder node with `overview_path` set (e.g., `"projects/.projects.md"`) opens that overview note in the editor AND toggles the folder's expand/collapse state.
-- [ ] Clicking a folder node with `overview_path: null` only toggles the folder's expand/collapse state (current behavior, no note opens).
+- [ ] Clicking a folder node with `overview_path: null` auto-creates the overview note (via `POST /api/v1/notes` with path `<folder_path>/.<folder_name>.md` and empty content), then opens the newly created overview note in the editor AND toggles the folder's expand/collapse state. If creation fails, the folder still expands/collapses but no editor content loads.
 - [ ] Folders with an `overview_path` display a visual indicator distinguishing them from folders without one.
 - [ ] After creating a new folder via `POST /api/v1/notes` with `is_folder: true`, the file tree refreshes and the new folder's overview note is automatically opened in the editor.
 - [ ] After renaming a folder via `PUT /api/v1/notes/move`, the file tree refreshes and the overview note path updates. If the overview note was open in the editor, it reflects the new path.
@@ -74,7 +73,6 @@ Enable the frontend to display folder overview notes when a user clicks a folder
 ## Out of Scope
 
 - Backend API changes for creating/renaming overview notes (handled by Goal 17a).
-- Creating overview notes for existing folders that lack them (can be a future enhancement — "add overview" button).
 - Editing the overview note content — it's a regular note, the existing editor handles it.
 - Any special formatting or rendering of overview notes in the file tree (they are not shown as separate nodes in the tree, only as the folder's landing page).
 - Workspace-specific behavior — overview notes follow the same workspace-scoping as regular notes.
@@ -84,5 +82,5 @@ Enable the frontend to display folder overview notes when a user clicks a folder
 
 - The `overview_path` from the backend will look like `"projects/.projects.md"`. The frontend passes this directly to `setSelectedPath`, which triggers the existing note-loading flow. No special API call is needed to load an overview note — it's just a regular note loaded by path.
 - The dual action on folder click (expand + open note) is intentional. If the user only wants to expand/collapse, they can click the expand arrow (the `handleArrowClick` function already handles this — it calls only `toggleExpanded` and does not open the note).
-- For existing folders created before this feature ships, `overview_path` will be `null`. The frontend should handle this naturally — the folder simply won't open an overview note when clicked.
+- For folders created before this feature shipped, `overview_path` will be `null`. The frontend handles this by auto-creating the overview note on first click. This also covers the case where a user deleted their overview file — clicking the folder again will recreate it.
 - The visual indicator for folders with overviews should be subtle (not distractingly prominent). Consider a small overlay icon or a slightly different folder icon color.
