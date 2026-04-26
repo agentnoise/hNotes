@@ -27,6 +27,10 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/v1/files` | Get the full folder/file tree |
+| GET | `/api/v1/files?root={path}` | Get the folder/file tree scoped to a workspace subdirectory |
+
+**Query Parameters**:
+- `root` (optional): A relative path within the data directory to scope the tree to. When provided, paths in the response are relative to this root rather than the full data directory. Used primarily for workspace-scoped file trees. Example: `?root=Documents`.
 
 **Response**: `200 OK`
 ```json
@@ -53,12 +57,49 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 ]
 ```
 
+**Scoped Tree Example** (`GET /api/v1/files?root=Documents`):
+```json
+[
+  {
+    "name": "readme.md",
+    "path": "readme.md",
+    "is_dir": false,
+    "modified": 1712851200,
+    "created": 1712851000,
+    "size": 5,
+    "children": null
+  },
+  {
+    "name": "projects",
+    "path": "projects",
+    "is_dir": true,
+    "modified": 1712851200,
+    "created": 1712851000,
+    "size": null,
+    "children": [
+      {
+        "name": "notes.md",
+        "path": "projects/notes.md",
+        "is_dir": false,
+        "modified": 1712851200,
+        "created": 1712851000,
+        "size": 12,
+        "children": null
+      }
+    ]
+  }
+]
+```
+
 **Field Descriptions**:
 - `modified` (number | null): Last modification time as Unix epoch seconds. `null` if unavailable.
 - `created` (number | null): Creation (birth) time as Unix epoch seconds. `null` if unavailable (not all platforms support birth time).
 - `size` (number | null): File size in bytes. `null` for directories (directories don't have meaningful size).
 
-**Error**: `500 Internal Server Error`
+**Errors**:
+- `404 Not Found` — The specified `root` directory does not exist
+- `400 Bad Request` — The specified `root` is outside the data directory (path traversal)
+- `500 Internal Server Error`
 
 ---
 

@@ -142,6 +142,96 @@ async fn test_get_files_with_notes() {
     let _ = tmp;
 }
 
+// ─── Scoped File Tree (Workspace Root) ────────────────────────────────
+
+#[tokio::test]
+async fn test_get_files_scoped_to_workspace_root() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    // Create a "Documents" directory (simulating default workspace root)
+    storage.create_folder("Documents").unwrap();
+    storage.create_note("Documents/readme.md").unwrap();
+    storage.write_note("Documents/readme.md", "Hello", None).unwrap();
+    storage.create_folder("Documents/projects").unwrap();
+    storage.create_note("Documents/projects/notes.md").unwrap();
+    storage.write_note("Documents/projects/notes.md", "Project notes", None).unwrap();
+    // Create a file outside the workspace root (should NOT appear in scoped tree)
+    storage.create_note("top-level.md").unwrap();
+    storage.write_note("top-level.md", "Outside", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let req = Request::builder()
+        .uri("/api/v1/files?root=Documents")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+
+    // Should NOT include top-level.md
+    let all_paths: Vec<&str> = tree.iter()
+        .filter_map(|n| n.get("path").and_then(|p| p.as_str()))
+        .collect();
+    assert!(
+        !all_paths.contains(&"top-level.md"),
+        "Scoped tree should not include files outside the root, got: {:?}",
+        all_paths
+    );
+    // Should NOT include "Documents" as a folder — that's the root itself
+    assert!(
+        !all_paths.contains(&"Documents"),
+        "Scoped tree root should not appear as a folder, got: {:?}",
+        all_paths
+    );
+    // Should include readme.md at the top level
+    assert!(
+        all_paths.contains(&"readme.md"),
+        "Scoped tree should include readme.md, got: {:?}",
+        all_paths
+    );
+    // Should include projects folder
+    assert!(
+        all_paths.contains(&"projects"),
+        "Scoped tree should include projects folder, got: {:?}",
+        all_paths
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_get_files_scoped_nonexistent_root() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let req = Request::builder()
+        .uri("/api/v1/files?root=nonexistent")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_get_files_scoped_empty_root_returns_full_tree() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_note("top.md").unwrap();
+    storage.write_note("top.md", "Top", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    // Empty root parameter should behave like no root
+    let req = Request::builder()
+        .uri("/api/v1/files?root=")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    // Should include the top-level note (unscoped behavior)
+    let top = tree.iter().find(|n| n.get("name").and_then(|v| v.as_str()) == Some("top.md"));
+    assert!(top.is_some(), "Empty root should return full tree with top.md");
+    let _ = tmp;
+}
+
 // ─── Create Note ────────────────────────────────────────────────────
 
 #[tokio::test]

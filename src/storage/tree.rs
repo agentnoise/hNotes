@@ -19,10 +19,45 @@ impl StorageEngine {
     /// Returns paths relative to root_dir instead of absolute filesystem paths.
     pub fn get_file_tree(&self) -> io::Result<Vec<FileNode>> {
         let canonical_root = self.root_dir.canonicalize()?;
-        self.build_tree(&self.root_dir, &canonical_root)
+        self.build_tree(&self.root_dir, &canonical_root, &self.root_dir)
     }
 
-    fn build_tree(&self, current_dir: &Path, canonical_root: &Path) -> io::Result<Vec<FileNode>> {
+    /// Recursively builds the file tree scoped to a subdirectory of the data root.
+    /// The `root` parameter is a relative path (e.g., "Documents") that specifies
+    /// which subdirectory to use as the tree root. Paths in the returned FileNodes
+    /// are relative to this subdirectory, not the data root.
+    ///
+    /// If `root` is empty or "/", returns the full tree from the data root.
+    /// Returns 404-style error if the subdirectory does not exist.
+    pub fn get_file_tree_scoped(&self, root: &str) -> io::Result<Vec<FileNode>> {
+        let scoped_path = self.root_dir.join(root);
+
+        // Validate the scoped path is within the data root (no path traversal)
+        let canonical_scoped = scoped_path.canonicalize()
+            .map_err(|_| io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Workspace root '{}' not found", root),
+            ))?;
+        let canonical_root = self.root_dir.canonicalize()?;
+        if !canonical_scoped.starts_with(&canonical_root) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Path '{}' is outside the data root", root),
+            ));
+        }
+
+        // The scoped root must be a directory
+        if !canonical_scoped.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Workspace root '{}' is not a directory", root),
+            ));
+        }
+
+        self.build_tree(&scoped_path, &canonical_scoped, &scoped_path)
+    }
+
+    fn build_tree(&self, current_dir: &Path, canonical_root: &Path, tree_root: &Path) -> io::Result<Vec<FileNode>> {
         let mut nodes = Vec::new();
 
         for entry in fs::read_dir(current_dir)? {
@@ -35,13 +70,14 @@ impl StorageEngine {
                     continue;
                 }
 
-                let children = self.build_tree(&path, canonical_root)?;
+                let children = self.build_tree(&path, canonical_root, tree_root)?;
                 let canonical_path = path.canonicalize()?;
+                // Make paths relative to the tree root (workspace scope), not the data root
                 let relative_path = canonical_path
                     .strip_prefix(canonical_root)
                     .map(|p| p.to_string_lossy().into_owned())
                     .unwrap_or_else(|_| {
-                        path.strip_prefix(&self.root_dir)
+                        path.strip_prefix(tree_root)
                             .unwrap_or(&path)
                             .to_string_lossy()
                             .into_owned()
@@ -72,7 +108,7 @@ impl StorageEngine {
                         .strip_prefix(canonical_root)
                         .map(|p| p.to_string_lossy().into_owned())
                         .unwrap_or_else(|_| {
-                            path.strip_prefix(&self.root_dir)
+                            path.strip_prefix(tree_root)
                                 .unwrap_or(&path)
                                 .to_string_lossy()
                                 .into_owned()

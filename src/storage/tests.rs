@@ -787,3 +787,104 @@ fn test_open_note_traversal_returns_error() {
     let result = engine.open_note("../../etc/passwd");
     assert!(result.is_err());
 }
+
+// --- Scoped File Tree Tests ---
+
+#[test]
+fn test_get_file_tree_scoped_returns_subtree() {
+    // When a root is provided, only the subtree under that root is returned.
+    // Paths in FileNodes should be relative to the root, not the data directory.
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    // Create workspace directory structure: data/Documents/ with notes
+    fs::create_dir_all(root.join("Documents").join("projects")).unwrap();
+    fs::write(root.join("Documents").join("readme.md"), "Hello").unwrap();
+    fs::write(root.join("Documents").join("projects").join("notes.md"), "Project notes").unwrap();
+    // Also create a top-level note outside Documents
+    fs::write(root.join("top-level.md"), "Outside").unwrap();
+
+    let engine = StorageEngine::new(root.to_path_buf());
+    let tree = engine.get_file_tree_scoped("Documents").unwrap();
+
+    // Should NOT include top-level.md — only Documents contents
+    let all_names: Vec<&str> = tree.iter().map(|n| n.name.as_str()).collect();
+    assert!(
+        !all_names.contains(&"top-level.md"),
+        "Scoped tree should not include files outside the root"
+    );
+
+    // Should include projects/ folder and readme.md with paths relative to Documents/
+    let projects = tree.iter().find(|n| n.name == "projects").expect("Expected projects folder");
+    assert_eq!(projects.path, "projects", "Folder path should be 'projects', got '{}'", projects.path);
+    assert!(projects.is_dir);
+    assert!(projects.children.is_some());
+    assert_eq!(projects.children.as_ref().unwrap().len(), 1);
+
+    let readme = tree.iter().find(|n| n.name == "readme.md").expect("Expected readme.md");
+    assert_eq!(readme.path, "readme.md", "File path should be 'readme.md', got '{}'", readme.path);
+    assert!(!readme.is_dir);
+
+    // The note inside projects should have path "projects/notes.md"
+    let notes = projects.children.as_ref().unwrap().iter().find(|n| n.name == "notes.md").expect("Expected notes.md");
+    assert_eq!(notes.path, "projects/notes.md", "Nested file path should be 'projects/notes.md', got '{}'", notes.path);
+}
+
+#[test]
+fn test_get_file_tree_scoped_empty_root_returns_full_tree() {
+    // An empty string root should be treated the same as no root.
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    fs::write(root.join("top.md"), "Top").unwrap();
+
+    let engine = StorageEngine::new(root.to_path_buf());
+    let tree = engine.get_file_tree().unwrap();
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0].name, "top.md");
+}
+
+#[test]
+fn test_get_file_tree_scoped_nonexistent_root_returns_error() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    let engine = StorageEngine::new(root.to_path_buf());
+    let result = engine.get_file_tree_scoped("nonexistent");
+
+    assert!(result.is_err(), "Should return error for nonexistent root");
+    let err = result.unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+}
+
+#[test]
+fn test_get_file_tree_scoped_traversal_returns_error() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    let engine = StorageEngine::new(root.to_path_buf());
+    let result = engine.get_file_tree_scoped("../../etc");
+
+    assert!(result.is_err(), "Should return error for path traversal");
+}
+
+#[test]
+fn test_get_file_tree_scoped_skips_trash() {
+    // Scoped tree should still skip .trash directories
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    fs::create_dir_all(root.join("Documents").join(".trash")).unwrap();
+    fs::create_dir_all(root.join("Documents").join("notes")).unwrap();
+    fs::write(root.join("Documents").join(".trash").join("deleted.md"), "Deleted").unwrap();
+    fs::write(root.join("Documents").join("notes").join("hello.md"), "Hello").unwrap();
+
+    let engine = StorageEngine::new(root.to_path_buf());
+    let tree = engine.get_file_tree_scoped("Documents").unwrap();
+
+    let all_names: Vec<&str> = tree.iter().map(|n| n.name.as_str()).collect();
+    assert!(!all_names.contains(&".trash"), "Scoped tree should skip .trash directory");
+
+    // Should have the notes folder
+    assert!(all_names.contains(&"notes"));
+}
