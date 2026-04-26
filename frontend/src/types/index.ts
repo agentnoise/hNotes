@@ -11,6 +11,9 @@ export interface FileNode {
   modified?: number | null;
   created?: number | null;
   size?: number | null;
+  /** Path to the folder's overview note (e.g., "projects/.projects.md").
+   *  Only present on directory nodes. Null means no overview note exists yet. */
+  overview_path?: string | null;
 }
 
 /** Trash entry returned when deleting a note/folder or listing trash */

@@ -49,6 +49,43 @@ describe('TypeScript interfaces compile correctly', () => {
     expect(dir.children).toEqual([]);
   });
 
+  it('FileNode overview_path is optional and nullable for directories', () => {
+    const dirWithOverview: FileNode = {
+      name: 'projects',
+      path: 'projects',
+      is_dir: true,
+      children: [],
+      overview_path: 'projects/.projects.md',
+    };
+    const dirWithoutOverview: FileNode = {
+      name: 'old-folder',
+      path: 'old-folder',
+      is_dir: true,
+      children: [],
+      overview_path: null,
+    };
+    const dirOmitted: FileNode = {
+      name: 'simple',
+      path: 'simple',
+      is_dir: true,
+      children: [],
+    };
+    expect(dirWithOverview.overview_path).toBe('projects/.projects.md');
+    expect(dirWithoutOverview.overview_path).toBeNull();
+    expect(dirOmitted.overview_path).toBeUndefined();
+  });
+
+  it('FileNode overview_path is undefined on file nodes in practice', () => {
+    const file: FileNode = {
+      name: 'note.md',
+      path: 'note.md',
+      is_dir: false,
+      children: null,
+      overview_path: undefined,
+    };
+    expect(file.overview_path).toBeUndefined();
+  });
+
   it('TrashEntry interface is valid', () => {
     const entry: TrashEntry = {
       id: '550e8400-e29b-41d4-a716-446655440000',

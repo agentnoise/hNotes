@@ -38,6 +38,7 @@ import {
   moveNode,
   findNodeByPath,
   pathExists,
+  ensureOverviewNote,
   resetStore,
 } from './fileTree.svelte';
 import { setSelectedPath, isSelected, clearSelection } from '@stores/selectedNote.svelte';
@@ -59,6 +60,16 @@ const mockFileTree: FileNode[] = [
     ],
     modified: 1712851000,
     size: null,
+    overview_path: 'notes/.notes.md',
+  },
+  {
+    name: 'projects',
+    path: 'projects',
+    is_dir: true,
+    children: [],
+    modified: 1712851000,
+    size: null,
+    overview_path: null,
   },
   {
     name: 'readme.md',
@@ -295,6 +306,40 @@ describe('fileTree store', () => {
       const result = await createNewFolder(null, 'test');
       expect(result).toBeNull();
       expect(getError()).toBe('Conflict');
+    });
+
+    it('auto-opens overview note after folder creation', async () => {
+      await refreshTree();
+      vi.mocked(createNote).mockResolvedValue({ path: 'my-folder' });
+
+      // After tree refresh, the new folder comes back with overview_path
+      const refreshedTree: FileNode[] = [
+        ...mockFileTree,
+        {
+          name: 'my-folder',
+          path: 'my-folder',
+          is_dir: true,
+          children: [],
+          overview_path: 'my-folder/.my-folder.md',
+        },
+      ];
+      vi.mocked(getFileTree).mockResolvedValue(refreshedTree);
+
+      await createNewFolder(null, 'my-folder');
+      expect(setSelectedPath).toHaveBeenCalledWith('my-folder/.my-folder.md');
+    });
+
+    it('does not select overview path when folder node not found in refreshed tree', async () => {
+      await refreshTree();
+      vi.mocked(createNote).mockResolvedValue({ path: 'my-folder' });
+
+      // Tree refresh returns tree without the new folder (edge case)
+      vi.mocked(getFileTree).mockResolvedValue([...mockFileTree]);
+
+      await createNewFolder(null, 'my-folder');
+      // The folder node is not found in the refreshed tree, so no overview
+      // note is auto-selected. The folder is still created successfully.
+      expect(setSelectedPath).not.toHaveBeenCalledWith(expect.stringContaining('.my-folder.md'));
     });
   });
 
@@ -600,6 +645,171 @@ describe('fileTree store', () => {
       await refreshTree();
       await createNewNote(null, 'test');
       expect(createNote).toHaveBeenCalledWith(expect.objectContaining({ path: 'test.md' }), 'workspace-a');
+    });
+  });
+
+  // ============================================================
+  // Overview path handling
+  // ============================================================
+
+  describe('overview_path handling', () => {
+    it('preserves overview_path on directory nodes from API', async () => {
+      await refreshTree();
+      const notesDir = findNodeByPath('notes');
+      expect(notesDir).not.toBeNull();
+      expect(notesDir?.overview_path).toBe('notes/.notes.md');
+    });
+
+    it('preserves overview_path: null on directory nodes from API', async () => {
+      await refreshTree();
+      const projectsDir = findNodeByPath('projects');
+      expect(projectsDir).not.toBeNull();
+      expect(projectsDir?.overview_path).toBeNull();
+    });
+
+    it('file nodes have undefined overview_path when not provided', async () => {
+      await refreshTree();
+      const readme = findNodeByPath('readme.md');
+      expect(readme).not.toBeNull();
+      expect(readme?.overview_path).toBeUndefined();
+    });
+  });
+
+  // ============================================================
+  // ensureOverviewNote
+  // ============================================================
+
+  describe('ensureOverviewNote', () => {
+    it('selects existing overview note when folder has overview_path', async () => {
+      await refreshTree();
+      const notesDir = findNodeByPath('notes')!;
+      const result = await ensureOverviewNote(notesDir);
+      expect(result).toBe('notes/.notes.md');
+      expect(setSelectedPath).toHaveBeenCalledWith('notes/.notes.md');
+    });
+
+    it('creates overview note when folder has null overview_path', async () => {
+      await refreshTree();
+      const projectsDir = findNodeByPath('projects')!;
+      vi.mocked(createNote).mockResolvedValue({ path: 'projects/.projects.md' });
+
+      // After creation, refresh returns tree with overview_path set
+      const updatedTree: FileNode[] = [
+        {
+          name: 'projects',
+          path: 'projects',
+          is_dir: true,
+          children: [],
+          modified: 1712851000,
+          size: null,
+          overview_path: 'projects/.projects.md',
+        },
+      ];
+      vi.mocked(getFileTree).mockResolvedValue(updatedTree);
+
+      const result = await ensureOverviewNote(projectsDir);
+      expect(createNote).toHaveBeenCalledWith(
+        { path: 'projects/.projects.md', content: '' },
+        undefined,
+      );
+      expect(result).toBe('projects/.projects.md');
+      expect(setSelectedPath).toHaveBeenCalledWith('projects/.projects.md');
+    });
+
+    it('creates overview note for root-level folder', async () => {
+      await refreshTree();
+      // New Folder has no overview_path
+      const newFolder = findNodeByPath('New Folder')!;
+      vi.mocked(createNote).mockResolvedValue({ path: 'New Folder/.New Folder.md' });
+
+      const updatedTree: FileNode[] = [
+        {
+          name: 'New Folder',
+          path: 'New Folder',
+          is_dir: true,
+          children: [],
+          modified: 1712851000,
+          size: null,
+          overview_path: 'New Folder/.New Folder.md',
+        },
+      ];
+      vi.mocked(getFileTree).mockResolvedValue(updatedTree);
+
+      const result = await ensureOverviewNote(newFolder);
+      expect(createNote).toHaveBeenCalledWith(
+        { path: 'New Folder/.New Folder.md', content: '' },
+        undefined,
+      );
+      expect(result).toBe('New Folder/.New Folder.md');
+    });
+
+    it('returns null and does not select when folder creation fails', async () => {
+      await refreshTree();
+      const projectsDir = findNodeByPath('projects')!;
+      vi.mocked(createNote).mockRejectedValue(new Error('Conflict'));
+
+      const result = await ensureOverviewNote(projectsDir);
+      expect(result).toBeNull();
+      expect(setSelectedPath).not.toHaveBeenCalled();
+    });
+
+    it('returns null for non-directory nodes', async () => {
+      await refreshTree();
+      const readme = findNodeByPath('readme.md')!;
+      const result = await ensureOverviewNote(readme);
+      expect(result).toBeNull();
+      expect(setSelectedPath).not.toHaveBeenCalled();
+    });
+
+    it('passes workspace root path when creating overview note', async () => {
+      setCurrentRootPath('workspace-a');
+      await refreshTree();
+      const projectsDir = findNodeByPath('projects')!;
+      vi.mocked(createNote).mockResolvedValue({ path: 'workspace-a/projects/.projects.md' });
+
+      const updatedTree: FileNode[] = [
+        {
+          name: 'projects',
+          path: 'projects',
+          is_dir: true,
+          children: [],
+          overview_path: 'projects/.projects.md',
+        },
+      ];
+      vi.mocked(getFileTree).mockResolvedValue(updatedTree);
+
+      await ensureOverviewNote(projectsDir);
+      expect(createNote).toHaveBeenCalledWith(
+        { path: 'projects/.projects.md', content: '' },
+        'workspace-a',
+      );
+    });
+
+    it('handles undefined overview_path (missing field) by creating overview', async () => {
+      await refreshTree();
+      // New Folder has no overview_path field at all (undefined)
+      const newFolder = findNodeByPath('New Folder')!;
+      expect(newFolder.overview_path).toBeUndefined();
+
+      vi.mocked(createNote).mockResolvedValue({ path: 'New Folder/.New Folder.md' });
+
+      const updatedTree: FileNode[] = [
+        {
+          name: 'New Folder',
+          path: 'New Folder',
+          is_dir: true,
+          children: [],
+          overview_path: 'New Folder/.New Folder.md',
+        },
+      ];
+      vi.mocked(getFileTree).mockResolvedValue(updatedTree);
+
+      const result = await ensureOverviewNote(newFolder);
+      expect(createNote).toHaveBeenCalledWith(
+        { path: 'New Folder/.New Folder.md', content: '' },
+        undefined,
+      );
+      expect(result).toBe('New Folder/.New Folder.md');
     });
   });
 });

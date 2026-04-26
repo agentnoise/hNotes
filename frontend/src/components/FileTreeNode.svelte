@@ -9,6 +9,7 @@
     createNewFolder,
     pathExists,
     getLastErrorStatus,
+    ensureOverviewNote,
   } from '@stores/fileTree.svelte';
   import { isSelected, setSelectedPath } from '@stores/selectedNote.svelte';
   import { showToast } from '@stores/toast.svelte';
@@ -44,10 +45,13 @@
   let displayName = $derived(
     node.is_dir ? node.name : node.name.replace(/\.md$/, ''),
   );
+  let hasOverview = $derived(isFolder && !!node.overview_path);
 
   function handleClick(): void {
     if (isFolder) {
       toggleExpanded(node.path);
+      // Open (or auto-create) the folder's overview note
+      ensureOverviewNote(node);
     } else {
       setSelectedPath(node.path);
     }
@@ -317,11 +321,12 @@
   </div>
 {/if}
 
-<div
-  class="tree-node"
-  class:selected
-  class:drag-over={dropTargetPath === node.path}
-  draggable="true"
+  <div
+    class="tree-node"
+    class:selected
+    class:drag-over={dropTargetPath === node.path}
+    class:has-overview={hasOverview}
+    draggable="true"
   role="treeitem"
   aria-expanded={isFolder ? expanded : undefined}
   aria-selected={selected}
@@ -352,7 +357,7 @@
     {/if}
 
     <!-- Icon -->
-    <span class="icon">{isFolder ? '📁' : '📄'}</span>
+    <span class="icon" class:has-overview={hasOverview}>{isFolder ? (hasOverview ? '📂' : '📁') : '📄'}</span>
 
     <!-- Name or rename input -->
     {#if renaming}
@@ -459,6 +464,14 @@
   .selected .node-row {
     background-color: var(--color-drag-over, rgba(59, 130, 246, 0.15));
     font-weight: 500;
+  }
+
+  .has-overview .node-row {
+    background-color: var(--color-surface-overview, rgba(59, 130, 246, 0.04));
+  }
+
+  .has-overview .name-btn {
+    color: var(--color-interactive, #3b82f6);
   }
 
   .drag-over .node-row {

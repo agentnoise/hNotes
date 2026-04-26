@@ -157,7 +157,9 @@ export async function createNewNote(
 }
 
 /** Create a new folder in the given parent (or root).
- *  If a folder with the default name already exists, appends ' - 1', ' - 2', etc. */
+ *  If a folder with the default name already exists, appends ' - 1', ' - 2', etc.
+ *  After creation, the file tree is refreshed and the new folder's overview
+ *  note is automatically opened in the editor. */
 export async function createNewFolder(
   parentPath: string | null,
   name?: string,
@@ -180,10 +182,20 @@ export async function createNewFolder(
     if (parentPath) {
       expandPath(parentPath);
     }
-    // Refresh tree
+    // Refresh tree so the new folder's overview_path is available
     await refreshTree();
-    // Bug 7 fix: return locally-constructed path, not API response path
     refreshTags(); // Update tag index after folder create
+
+    // Auto-open the new folder's overview note
+    const newNode = findNodeByPath(fullPath);
+    if (newNode?.is_dir && newNode.overview_path) {
+      setSelectedPath(newNode.overview_path);
+    } else if (newNode?.is_dir) {
+      // Fallback: construct the expected overview path and select it
+      const expectedOverviewPath = `${fullPath}/.${newNode.name}.md`;
+      setSelectedPath(expectedOverviewPath);
+    }
+
     return fullPath;
   } catch (err: unknown) {
     // Backend may still reject (race condition) — try once more
@@ -197,6 +209,16 @@ export async function createNewFolder(
         if (parentPath) expandPath(parentPath);
         await refreshTree();
         refreshTags(); // Update tag index after folder create
+
+        // Auto-open the new folder's overview note
+        const newNode = findNodeByPath(fullPath);
+        if (newNode?.is_dir && newNode.overview_path) {
+          setSelectedPath(newNode.overview_path);
+        } else if (newNode?.is_dir) {
+          const expectedOverviewPath = `${fullPath}/.${newNode.name}.md`;
+          setSelectedPath(expectedOverviewPath);
+        }
+
         return fullPath;
       } catch {
         // fall through to error handler
@@ -258,6 +280,44 @@ export function findNodeByPath(path: string): FileNode | null {
     return null;
   }
   return search(tree);
+}
+
+/** Ensure a folder's overview note exists and open it in the editor.
+ *  If the folder has an overview_path, select it directly.
+ *  If overview_path is null/undefined, create the overview note first
+ *  (POST /api/v1/notes with path "<folder_path>/.<folder_name>.md"),
+ *  then refresh the tree and select it.
+ *  Returns the overview note path on success, or null on failure. */
+export async function ensureOverviewNote(folderNode: FileNode): Promise<string | null> {
+  if (!folderNode.is_dir) return null;
+
+  // If the folder already has an overview note, just select it
+  if (folderNode.overview_path) {
+    setSelectedPath(folderNode.overview_path);
+    return folderNode.overview_path;
+  }
+
+  // Auto-create the overview note.
+  // Path convention: <folder_path>/.<folder_name>.md
+  const folderName = folderNode.name;
+  const overviewPath = folderNode.path
+    ? `${folderNode.path}/.${folderName}.md`
+    : `.${folderName}.md`;
+
+  try {
+    await createNote(
+      { path: overviewPath, content: '' },
+      currentRootPath || undefined,
+    );
+    // Refresh tree so it picks up the new overview_path on the folder node
+    await refreshTree();
+    setSelectedPath(overviewPath);
+    return overviewPath;
+  } catch (err) {
+    // Creation failed (e.g., race condition) — graceful degradation
+    console.error('Failed to create overview note:', err);
+    return null;
+  }
 }
 
 /** Reset store state (for testing) */
