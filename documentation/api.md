@@ -42,6 +42,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
     "modified": 1712851200,
     "created": 1712851000,
     "size": null,
+    "overview_path": "folder/.folder.md",
     "children": [
       {
         "name": "note.md",
@@ -76,6 +77,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
     "modified": 1712851200,
     "created": 1712851000,
     "size": null,
+    "overview_path": "projects/.projects.md",
     "children": [
       {
         "name": "notes.md",
@@ -95,6 +97,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 - `modified` (number | null): Last modification time as Unix epoch seconds. `null` if unavailable.
 - `created` (number | null): Creation (birth) time as Unix epoch seconds. `null` if unavailable (not all platforms support birth time).
 - `size` (number | null): File size in bytes. `null` for directories (directories don't have meaningful size).
+- `overview_path` (string | null): **Directory nodes only.** Path to the folder's overview note (e.g., `"projects/.projects.md"`). Set when the folder contains a `.<foldername>.md` file; `null` or absent otherwise. Overview notes are hidden from the `children` array — they are represented exclusively via this field. The overview note can be read and edited like any other note via `GET /api/v1/notes/<overview_path>` and `PUT /api/v1/notes/<overview_path>`.
 
 **Errors**:
 - `400 Bad Request` — The specified `root` is outside the data directory (path traversal) or is an absolute path
@@ -163,6 +166,8 @@ Hello world
 - `path` (required): Relative path from data root
 - `content` (optional): Initial content for notes (ignored for folders). Must not contain null bytes (`\0`).
 - `is_folder` (optional, default `false`): Create a folder instead of a note
+
+**Folder Overview Notes**: When creating a folder with `is_folder: true`, the server automatically creates an empty overview note inside the folder. The overview note follows the naming convention `.<foldername>.md` (e.g., creating folder `projects` also creates `projects/.projects.md`). This overview note can be read and edited like any other note. If the overview note file already exists, it is not overwritten.
 
 **Response**: `201 Created`
 ```json

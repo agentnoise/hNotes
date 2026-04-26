@@ -27,6 +27,11 @@ pub struct FileNode {
     pub created: Option<u64>,
     /// File size in bytes. None for directories.
     pub size: Option<u64>,
+    /// Path to the folder's overview note (e.g., "projects/.projects.md").
+    /// Only set on directory nodes. None if the folder has no overview note
+    /// (e.g., folders created before this feature, or where the user deleted it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overview_path: Option<String>,
 }
 
 /// Metadata for a single trashed item, tracking its origin and deletion time.

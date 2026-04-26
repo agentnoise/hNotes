@@ -890,3 +890,322 @@ fn test_get_file_tree_scoped_skips_trash() {
     // Should have the notes folder
     assert!(all_names.contains(&"notes"));
 }
+
+// --- Folder Overview Tests ---
+
+#[test]
+fn test_create_folder_produces_overview_note() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_folder("projects").unwrap();
+
+    // The folder should exist
+    assert!(root.join("projects").is_dir());
+
+    // The overview note should exist
+    let overview = root.join("projects").join(".projects.md");
+    assert!(overview.exists(), "Overview note .projects.md should exist after folder creation");
+    assert!(overview.is_file(), "Overview note should be a file");
+
+    // The overview note should be empty
+    let content = fs::read_to_string(&overview).unwrap();
+    assert_eq!(content, "", "Overview note should start empty");
+}
+
+#[test]
+fn test_create_folder_overview_note_idempotent() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Pre-create the overview note manually with some content
+    engine.create_folder("projects").unwrap();
+    let overview = root.join("projects").join(".projects.md");
+    fs::write(&overview, "Existing overview content").unwrap();
+
+    // Create the folder again — should fail because it already exists
+    let result = engine.create_folder("projects");
+    assert!(result.is_err(), "Creating an existing folder should fail");
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+
+    // But the original overview note content should be preserved
+    let content = fs::read_to_string(&overview).unwrap();
+    assert_eq!(content, "Existing overview content", "Existing overview note should not be overwritten");
+}
+
+#[test]
+fn test_get_folder_overview_returns_content() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_folder("projects").unwrap();
+
+    // Write some content to the overview note
+    let overview = root.join("projects").join(".projects.md");
+    fs::write(&overview, "# Projects Overview").unwrap();
+
+    let (content, _modified) = engine.get_folder_overview("projects").unwrap();
+    assert_eq!(content, "# Projects Overview");
+}
+
+#[test]
+fn test_get_folder_overview_not_found() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create a folder but delete its overview note
+    engine.create_folder("projects").unwrap();
+    let overview = root.join("projects").join(".projects.md");
+    fs::remove_file(&overview).unwrap();
+
+    let result = engine.get_folder_overview("projects");
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn test_get_folder_overview_folder_not_found() {
+    let dir = tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_path_buf());
+
+    let result = engine.get_folder_overview("nonexistent");
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn test_move_folder_renames_overview_note() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create a folder with its overview note
+    engine.create_folder("projects").unwrap();
+
+    // Verify the overview note exists
+    let old_overview = root.join("projects").join(".projects.md");
+    assert!(old_overview.exists(), "Overview note should exist after folder creation");
+
+    // Write some content to it
+    fs::write(&old_overview, "My projects overview").unwrap();
+
+    // Rename the folder
+    engine.move_or_rename("projects", "work-projects").unwrap();
+
+    // The new overview note should exist with the new name
+    let new_overview = root.join("work-projects").join(".work-projects.md");
+    assert!(new_overview.exists(), "New overview note should exist after rename");
+
+    // The old overview note should NOT exist
+    assert!(!old_overview.exists(), "Old overview note should be renamed, not copied");
+
+    // Content should be preserved
+    let content = fs::read_to_string(&new_overview).unwrap();
+    assert_eq!(content, "My projects overview");
+}
+
+#[test]
+fn test_move_folder_no_overview_note() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let engine = StorageEngine::new(root.clone());
+
+    // Create a folder and delete its overview note (simulating a pre-existing folder)
+    engine.create_folder("old-folder").unwrap();
+    let overview = root.join("old-folder").join(".old-folder.md");
+    fs::remove_file(&overview).unwrap();
+
+    // Rename should succeed without error
+    engine.move_or_rename("old-folder", "new-folder").unwrap();
+
+    // New folder should exist without an overview note
+    assert!(root.join("new-folder").is_dir());
+    assert!(!root.join("new-folder").join(".new-folder.md").exists());
+}
+
+#[test]
+fn test_move_folder_overview_note_destination_exists() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let engine = StorageEngine::new(root.clone());
+
+    // Create the source folder with an overview note
+    engine.create_folder("projects").unwrap();
+    let src_overview = root.join("projects").join(".projects.md");
+    fs::write(&src_overview, "Original overview").unwrap();
+
+    // Rename "projects" to "work"
+    engine.move_or_rename("projects", "work").unwrap();
+
+    // Now the overview has been renamed to .work.md with content "Original overview"
+    assert!(root.join("work").join(".work.md").exists());
+
+    // Create a new folder "research" with its own overview
+    engine.create_folder("research").unwrap();
+    let research_overview = root.join("research").join(".research.md");
+    fs::write(&research_overview, "Research overview").unwrap();
+
+    // Now we want to test: rename the .work.md inside "work" to .research.md
+    // but .research.md already exists. We simulate this manually:
+    // Create a regular note inside "research" called ".research.md"
+    // (already done above). Then try the folder rename scenario.
+
+    // The key scenario: if we move a directory and its internal overview note
+    // would collide with an existing file in the new directory, the existing file wins.
+
+    // Let's test this more directly: create "work" with ".work.md" and also
+    // pre-create ".research.md" inside "work" before renaming.
+    // Then rename the folder from "work" to "research"... but "research" already exists.
+    // So instead, let's delete "research" and recreate "work" with both files.
+
+    // Cleanup:
+    engine.move_to_trash("research").unwrap();
+    engine.move_to_trash("work").unwrap();
+
+    // Create fresh "work" folder
+    engine.create_folder("work").unwrap();
+    // It has .work.md by default. Also create .research.md manually inside it.
+    let work_overview = root.join("work").join(".work.md");
+    fs::write(&work_overview, "Work overview").unwrap();
+    let extra_overview = root.join("work").join(".research.md");
+    fs::write(&extra_overview, "Should not be overwritten").unwrap();
+
+    // Now rename the folder from "work" to "research"
+    engine.move_or_rename("work", "research").unwrap();
+
+    // The overview note should be renamed from .work.md to .research.md
+    // But .research.md already exists inside the directory! The implementation
+    // should NOT overwrite it.
+    let new_research = root.join("research").join(".research.md");
+    assert!(new_research.exists());
+    let content = fs::read_to_string(&new_research).unwrap();
+    assert_eq!(content, "Should not be overwritten",
+        "Existing overview note should not be overwritten when renamed overview collides");
+}
+
+#[test]
+fn test_file_tree_includes_overview_path() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create a folder with an overview note
+    engine.create_folder("projects").unwrap();
+
+    let tree = engine.get_file_tree().unwrap();
+
+    // Find the "projects" directory node
+    let projects_node = tree.iter().find(|n| n.name == "projects").expect("projects folder should exist");
+    assert!(projects_node.is_dir);
+    assert_eq!(
+        projects_node.overview_path,
+        Some("projects/.projects.md".to_string()),
+        "Directory with overview note should have overview_path set"
+    );
+
+    // The .projects.md file should NOT appear as a child in the tree
+    let child_names: Vec<&str> = projects_node.children.as_ref().unwrap().iter().map(|c| c.name.as_str()).collect();
+    assert!(!child_names.contains(&".projects.md"), "Overview note should not appear as a child node");
+}
+
+#[test]
+fn test_file_tree_no_overview_path_when_missing() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create a folder and then delete its overview note (pre-existing folder scenario)
+    engine.create_folder("old-projects").unwrap();
+    fs::remove_file(root.join("old-projects").join(".old-projects.md")).unwrap();
+
+    // Create a regular note inside
+    engine.create_note("old-projects/readme.md").unwrap();
+
+    let tree = engine.get_file_tree().unwrap();
+    let old_node = tree.iter().find(|n| n.name == "old-projects").unwrap();
+    assert_eq!(
+        old_node.overview_path,
+        None,
+        "Directory without overview note should have overview_path: null"
+    );
+}
+
+#[test]
+fn test_overview_note_not_in_file_tree_children() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_folder("docs").unwrap();
+    // Create a regular note inside the folder
+    engine.create_note("docs/readme.md").unwrap();
+    fs::write(root.join("docs").join("readme.md"), "Readme content").unwrap();
+
+    let tree = engine.get_file_tree().unwrap();
+    let docs_node = tree.iter().find(|n| n.name == "docs").unwrap();
+
+    let child_names: Vec<&str> = docs_node.children.as_ref().unwrap().iter().map(|c| c.name.as_str()).collect();
+
+    // .docs.md should not appear as a child
+    assert!(!child_names.contains(&".docs.md"), "Overview note should be hidden from tree children");
+    // But readme.md should appear
+    assert!(child_names.contains(&"readme.md"), "Regular notes should appear as children");
+}
+
+#[test]
+fn test_delete_folder_removes_overview_note() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create a folder with an overview note
+    engine.create_folder("temp-folder").unwrap();
+    assert!(root.join("temp-folder").join(".temp-folder.md").exists());
+
+    // Move to trash
+    let entry = engine.move_to_trash("temp-folder").unwrap();
+    assert!(entry.is_dir);
+
+    // Both the folder and its overview note should be gone from the data dir
+    assert!(!root.join("temp-folder").exists(), "Folder should be moved to trash");
+}
+
+#[test]
+fn test_sanitize_path_allows_dot_prefixed_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create a folder
+    engine.create_folder("notes").unwrap();
+
+    // Should be able to access a dot-prefixed file via the normal note API
+    let result = PathUtil::sanitize_path(root, "notes/.notes.md");
+    assert!(result.is_ok(), "Dot-prefixed filenames should be allowed");
+
+    // Should reject path traversal
+    let result = PathUtil::sanitize_path(root, "../etc/passwd");
+    assert!(result.is_err(), "Path traversal should be rejected");
+}
+
+#[test]
+fn test_nested_folder_overview_paths() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    // Create nested folders
+    engine.create_folder("projects").unwrap();
+    engine.create_folder("projects/code").unwrap();
+
+    let tree = engine.get_file_tree().unwrap();
+    let projects_node = tree.iter().find(|n| n.name == "projects").unwrap();
+    assert_eq!(projects_node.overview_path, Some("projects/.projects.md".to_string()));
+
+    let code_node = projects_node.children.as_ref().unwrap().iter().find(|n| n.name == "code").unwrap();
+    assert_eq!(code_node.overview_path, Some("projects/code/.code.md".to_string()));
+}

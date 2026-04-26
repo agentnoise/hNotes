@@ -102,6 +102,20 @@ impl StorageEngine {
                             .into_owned()
                     });
 
+                // Check for overview note: .<dirname>.md inside the directory
+                let overview_path = {
+                    let dir_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    let overview_name = format!(".{}.md", dir_name);
+                    let overview_file = path.join(&overview_name);
+                    if overview_file.exists() {
+                        // Build the relative path to the overview note
+                        // (relative to tree_root, same as the directory's relative_path)
+                        Some(format!("{}/{}", relative_path, overview_name))
+                    } else {
+                        None
+                    }
+                };
+
                 // Read directory metadata for modified/created times
                 let (modified, created) = fs::metadata(&path)
                     .map(|m| {
@@ -119,9 +133,23 @@ impl StorageEngine {
                     modified,
                     created,
                     size: None, // Directories don't have a meaningful size
+                    overview_path,
                 });
             } else {
                 if path.extension().and_then(|s| s.to_str()) == Some("md") {
+                    // Skip overview notes from the children list — they are represented
+                    // via overview_path on their parent directory node, not as standalone files.
+                    // An overview note matches the pattern .<dirname>.md inside its parent dir.
+                    if file_name.starts_with('.') && file_name.ends_with(".md") {
+                        // Check if this is an overview note for the parent directory
+                        if let Some(parent_dir_name) = current_dir.file_name().and_then(|n| n.to_str()) {
+                            let expected_overview = format!(".{}.md", parent_dir_name);
+                            if file_name == expected_overview {
+                                continue;
+                            }
+                        }
+                    }
+
                     let canonical_path = path.canonicalize()?;
                     let relative_path = canonical_path
                         .strip_prefix(canonical_root)
@@ -151,6 +179,7 @@ impl StorageEngine {
                         modified,
                         created,
                         size,
+                        overview_path: None, // Files never have overview_path
                     });
                 }
             }
