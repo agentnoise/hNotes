@@ -19,6 +19,7 @@
     deleteWorkspace,
   } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
+  import { isWorkspaceCreateRequested, consumeWorkspaceCreateRequest } from '@stores/settings.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import type { Workspace } from '@app-types/index';
 
@@ -37,6 +38,14 @@
   // Delete confirmation modal
   let showDeleteConfirm = $state(false);
   let deleteTarget = $state<Workspace | null>(null);
+
+  // Watch for workspace create request from WorkspaceSwitcher shortcut
+  $effect(() => {
+    if (isWorkspaceCreateRequested()) {
+      consumeWorkspaceCreateRequest();
+      openCreateForm();
+    }
+  });
 
   /** Generate a root path from a workspace name (lowercase, spaces→hyphens) */
   function nameToRootPath(name: string): string {

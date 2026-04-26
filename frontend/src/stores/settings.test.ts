@@ -10,6 +10,11 @@ import {
   registerSection,
   setActiveSection,
   loadActiveSection,
+  getOpenSettingsRequest,
+  consumeOpenSettingsRequest,
+  isWorkspaceCreateRequested,
+  consumeWorkspaceCreateRequest,
+  requestOpenSettings,
   resetStore,
 } from './settings.svelte';
 
@@ -184,6 +189,73 @@ describe('Settings store', () => {
     });
   });
 
+  describe('requestOpenSettings', () => {
+    beforeEach(() => {
+      registerSection({
+        id: 'appearance',
+        label: 'Appearance',
+        icon: '🎨',
+        component: async () => ({ default: {} as never }),
+      });
+      registerSection({
+        id: 'workspaces',
+        label: 'Workspaces',
+        icon: '📁',
+        component: async () => ({ default: {} as never }),
+      });
+    });
+
+    it('should set an open-settings request', () => {
+      requestOpenSettings('workspaces');
+      const req = getOpenSettingsRequest();
+      expect(req).not.toBeNull();
+      expect(req!.sectionId).toBe('workspaces');
+      expect(req!.createMode).toBe(false);
+    });
+
+    it('should set createMode in request when specified', () => {
+      requestOpenSettings('workspaces', true);
+      const req = getOpenSettingsRequest();
+      expect(req!.createMode).toBe(true);
+    });
+
+    it('should switch active section to the requested section', () => {
+      expect(getActiveSection()).toBe('appearance');
+      requestOpenSettings('workspaces');
+      expect(getActiveSection()).toBe('workspaces');
+    });
+
+    it('should set workspaceCreateRequested when create mode is true', () => {
+      expect(isWorkspaceCreateRequested()).toBe(false);
+      requestOpenSettings('workspaces', true);
+      expect(isWorkspaceCreateRequested()).toBe(true);
+    });
+
+    it('should not set workspaceCreateRequested when create mode is false', () => {
+      requestOpenSettings('workspaces', false);
+      expect(isWorkspaceCreateRequested()).toBe(false);
+    });
+
+    it('should not set workspaceCreateRequested for non-workspace section', () => {
+      requestOpenSettings('appearance', true);
+      expect(isWorkspaceCreateRequested()).toBe(false);
+    });
+
+    it('consumeOpenSettingsRequest should clear the request', () => {
+      requestOpenSettings('workspaces');
+      expect(getOpenSettingsRequest()).not.toBeNull();
+      consumeOpenSettingsRequest();
+      expect(getOpenSettingsRequest()).toBeNull();
+    });
+
+    it('consumeWorkspaceCreateRequest should clear the create flag', () => {
+      requestOpenSettings('workspaces', true);
+      expect(isWorkspaceCreateRequested()).toBe(true);
+      consumeWorkspaceCreateRequest();
+      expect(isWorkspaceCreateRequested()).toBe(false);
+    });
+  });
+
   describe('resetStore', () => {
     it('should clear registry and active section', () => {
       registerSection({
@@ -197,6 +269,16 @@ describe('Settings store', () => {
       resetStore();
       expect(getRegistry()).toHaveLength(0);
       expect(getActiveSection()).toBe('');
+    });
+
+    it('should clear open-settings request and workspace create flag', () => {
+      requestOpenSettings('workspaces', true);
+      expect(getOpenSettingsRequest()).not.toBeNull();
+      expect(isWorkspaceCreateRequested()).toBe(true);
+
+      resetStore();
+      expect(getOpenSettingsRequest()).toBeNull();
+      expect(isWorkspaceCreateRequested()).toBe(false);
     });
   });
 });

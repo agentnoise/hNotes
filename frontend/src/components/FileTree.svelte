@@ -16,6 +16,8 @@
   import {
     registerSection,
     resetStore as resetSettingsStore,
+    getOpenSettingsRequest,
+    consumeOpenSettingsRequest,
   } from '@stores/settings.svelte';
 
   let showNewMenu = $state(false);
@@ -37,6 +39,15 @@
       component: () => import('@components/WorkspaceSection.svelte'),
     });
     refreshTree();
+  });
+
+  // Watch for open-settings requests from other components (e.g., WorkspaceSwitcher)
+  $effect(() => {
+    const request = getOpenSettingsRequest();
+    if (request) {
+      consumeOpenSettingsRequest();
+      settingsModalOpen = true;
+    }
   });
 
   function openSettings(): void {

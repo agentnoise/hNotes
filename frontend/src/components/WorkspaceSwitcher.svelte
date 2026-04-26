@@ -5,19 +5,32 @@
     getActiveWorkspace,
     setActiveWorkspace as setActiveWorkspaceId,
   } from '@stores/workspaceStore.svelte';
+  import { requestOpenSettings } from '@stores/settings.svelte';
 
   let dropdownOpen = $state(false);
 
   /** Index of the workspace option currently focused by keyboard (-1 = none) */
   let focusedIndex = $state(-1);
 
-  // Reactive derived values from store
+  // Reactive derived values from store getters
   const workspaces = $derived(getWorkspaces());
   const activeWorkspaceId = $derived(getActiveWorkspaceId());
   const activeWorkspace = $derived(getActiveWorkspace());
 
   /** Display name for the active workspace */
   const activeName = $derived(activeWorkspace?.name ?? 'No workspace');
+
+  /** Total focusable items in the dropdown: workspace entries + 2 action items */
+  const totalFocusable = $derived(workspaces.length + 2);
+
+  /**
+   * Map a logical focus index to an item type.
+   * 0..workspaces.length-1 = workspace entries
+   * workspaces.length = "Create workspace" action
+   * workspaces.length+1 = "Manage workspaces" action
+   */
+  const CREATE_ACTION_INDEX = $derived(workspaces.length);
+  const MANAGE_ACTION_INDEX = $derived(workspaces.length + 1);
 
   function toggleDropdown(): void {
     dropdownOpen = !dropdownOpen;
@@ -42,10 +55,20 @@
     closeDropdown();
   }
 
-  /** Focus a workspace option by index, clamping to valid range */
+  function handleCreateWorkspace(): void {
+    closeDropdown();
+    requestOpenSettings('workspaces', true);
+  }
+
+  function handleManageWorkspaces(): void {
+    closeDropdown();
+    requestOpenSettings('workspaces', false);
+  }
+
+  /** Focus an item by index, clamping to valid range including action items */
   function focusOption(index: number): void {
-    if (workspaces.length === 0) return;
-    focusedIndex = Math.max(0, Math.min(index, workspaces.length - 1));
+    if (totalFocusable === 0) return;
+    focusedIndex = Math.max(0, Math.min(index, totalFocusable - 1));
     const el = document.getElementById(`workspace-option-${focusedIndex}`);
     if (el) {
       el.focus();
@@ -57,15 +80,13 @@
     switch (event.key) {
       case 'ArrowDown': {
         event.preventDefault();
-        // Wrap from last to first
-        const next = focusedIndex < workspaces.length - 1 ? focusedIndex + 1 : 0;
+        const next = focusedIndex < totalFocusable - 1 ? focusedIndex + 1 : 0;
         focusOption(next);
         break;
       }
       case 'ArrowUp': {
         event.preventDefault();
-        // Wrap from first to last
-        const prev = focusedIndex > 0 ? focusedIndex - 1 : workspaces.length - 1;
+        const prev = focusedIndex > 0 ? focusedIndex - 1 : totalFocusable - 1;
         focusOption(prev);
         break;
       }
@@ -76,7 +97,7 @@
       }
       case 'End': {
         event.preventDefault();
-        focusOption(workspaces.length - 1);
+        focusOption(totalFocusable - 1);
         break;
       }
       case 'Escape': {
@@ -90,10 +111,21 @@
 
   /** Handle keyboard events on individual option buttons */
   function handleItemKeydown(event: KeyboardEvent, id: string): void {
-    // Arrow and Home/End are handled by the list-level handler via bubbling
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       handleSelect(id);
+    }
+  }
+
+  /** Handle keyboard events on action items */
+  function handleActionKeydown(event: KeyboardEvent, action: 'create' | 'manage'): void {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (action === 'create') {
+        handleCreateWorkspace();
+      } else {
+        handleManageWorkspaces();
+      }
     }
   }
 </script>
@@ -136,6 +168,37 @@
           </button>
         </li>
       {/each}
+      <li class="workspace-dropdown-divider" role="separator"></li>
+      <li>
+        <button
+          id="workspace-option-{CREATE_ACTION_INDEX}"
+          class="workspace-action"
+          class:workspace-option--focused={focusedIndex === CREATE_ACTION_INDEX}
+          role="option"
+          tabindex="-1"
+          onclick={handleCreateWorkspace}
+          onkeydown={(e) => handleActionKeydown(e, 'create')}
+          onfocus={() => (focusedIndex = CREATE_ACTION_INDEX)}
+        >
+          <span class="workspace-action-icon" aria-hidden="true">➕</span>
+          <span>Create workspace</span>
+        </button>
+      </li>
+      <li>
+        <button
+          id="workspace-option-{MANAGE_ACTION_INDEX}"
+          class="workspace-action"
+          class:workspace-option--focused={focusedIndex === MANAGE_ACTION_INDEX}
+          role="option"
+          tabindex="-1"
+          onclick={handleManageWorkspaces}
+          onkeydown={(e) => handleActionKeydown(e, 'manage')}
+          onfocus={() => (focusedIndex = MANAGE_ACTION_INDEX)}
+        >
+          <span class="workspace-action-icon" aria-hidden="true">⚙️</span>
+          <span>Manage workspaces</span>
+        </button>
+      </li>
     </ul>
   {/if}
 </div>
@@ -252,6 +315,44 @@
   .workspace-option-check {
     font-size: 12px;
     color: var(--color-interactive, #3b82f6);
+    flex-shrink: 0;
+  }
+
+  .workspace-dropdown-divider {
+    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    margin: 4px 0;
+  }
+
+  .workspace-action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 12px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    text-align: left;
+    font-size: 12px;
+    color: var(--color-text-secondary, #6b7280);
+    transition: background-color 0.1s ease;
+  }
+
+  .workspace-action:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    color: var(--color-text-primary, #374151);
+  }
+
+  .workspace-action:focus-visible,
+  .workspace-action.workspace-option--focused {
+    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline-offset: -2px;
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .workspace-action-icon {
+    font-size: 12px;
+    line-height: 1;
     flex-shrink: 0;
   }
 </style>
