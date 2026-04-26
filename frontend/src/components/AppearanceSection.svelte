@@ -652,7 +652,7 @@
     letter-spacing: 0.04em;
     padding: 8px 8px 4px;
     position: sticky;
-    top: 28px;
+    top: 0;
     background: var(--color-surface-secondary, #f9fafb);
     z-index: 1;
   }
