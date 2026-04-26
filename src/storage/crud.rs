@@ -37,7 +37,68 @@ impl StorageEngine {
             ));
         }
         fs::create_dir_all(&safe_path)?;
+
+        // Auto-create the overview note inside the new folder.
+        // The overview note follows the pattern <folder_path>/.<folder_name>.md
+        // e.g., "projects" → "projects/.projects.md"
+        // Idempotent-safe: if the file already exists, do not overwrite it.
+        if let Some(dir_name) = safe_path.file_name().and_then(|n| n.to_str()) {
+            let overview_name = format!(".{}.md", dir_name);
+            let overview_path = safe_path.join(&overview_name);
+            if !overview_path.exists() {
+                // Create an empty overview note
+                if let Err(e) = fs::File::create(&overview_path) {
+                    tracing::warn!(
+                        path = %overview_path.display(),
+                        error = %e,
+                        "Failed to create overview note for folder"
+                    );
+                    // Non-fatal: the folder was created successfully,
+                    // the overview note is optional.
+                }
+            }
+        }
+
         Ok(safe_path)
+    }
+
+    /// Returns the content and modification time of a folder's overview note.
+    ///
+    /// The overview note is named `.<folder_name>.md` and lives inside the folder.
+    /// Returns `NotFound` if the folder has no overview note.
+    pub fn get_folder_overview(&self, folder_path: &str) -> io::Result<(String, SystemTime)> {
+        let safe_path = PathUtil::sanitize_path(&self.root_dir, folder_path)?;
+
+        if !safe_path.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Folder not found",
+            ));
+        }
+
+        let dir_name = safe_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Cannot determine folder name",
+            ))?;
+
+        let overview_name = format!(".{}.md", dir_name);
+        let overview_path = safe_path.join(&overview_name);
+
+        if !overview_path.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Overview note '{}' not found in folder", overview_name),
+            ));
+        }
+
+        let content = fs::read_to_string(&overview_path)?;
+        let metadata = fs::metadata(&overview_path)?;
+        let modified = metadata.modified()?;
+
+        Ok((content, modified))
     }
 
     /// Opens a note file for streaming, returning the file handle, modification
@@ -89,6 +150,43 @@ impl StorageEngine {
             fs::create_dir_all(parent)?;
         }
         rename_exclusive(&old_safe_path, &new_safe_path)?;
+
+        // Rename the overview note inside a renamed directory.
+        // If a folder "projects" has ".projects.md" inside it, and it's renamed
+        // to "work-projects", the overview note should become ".work-projects.md".
+        if new_safe_path.is_dir() {
+            let old_dir_name = old_safe_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+            let new_dir_name = new_safe_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+
+            if !old_dir_name.is_empty() && !new_dir_name.is_empty() && old_dir_name != new_dir_name {
+                let old_overview_name = format!(".{}.md", old_dir_name);
+                let new_overview_name = format!(".{}.md", new_dir_name);
+                let old_overview_path = new_safe_path.join(&old_overview_name);
+                let new_overview_path = new_safe_path.join(&new_overview_name);
+
+                // Only rename if the old overview note exists and the new name doesn't
+                if old_overview_path.exists() && !new_overview_path.exists() {
+                    if let Err(e) = fs::rename(&old_overview_path, &new_overview_path) {
+                        tracing::warn!(
+                            old_path = %old_overview_path.display(),
+                            new_path = %new_overview_path.display(),
+                            error = %e,
+                            "Failed to rename overview note during folder rename"
+                        );
+                        // Non-fatal: the folder rename succeeded, but the overview
+                        // note keeps its old name. The file tree will show
+                        // overview_path: null for this folder.
+                    }
+                }
+            }
+        }
+
         Ok(new_safe_path)
     }
 

@@ -1749,3 +1749,186 @@ async fn test_workspace_auto_provision_api_returns_default() {
     let active: serde_json::Value = body_json(resp.into_body()).await;
     assert_eq!(active["workspace_id"], default_id);
 }
+
+// ─── Folder Overview Notes ───────────────────────────────────────────
+
+#[tokio::test]
+async fn test_create_folder_creates_overview_note() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("projects").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    // GET /api/v1/files should show the folder with overview_path
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+
+    let projects = tree.iter().find(|n| n["name"] == "projects").expect("projects folder should exist");
+    assert_eq!(projects["is_dir"], true);
+    assert_eq!(projects["overview_path"], "projects/.projects.md");
+
+    // The overview note should be accessible via GET /api/v1/notes
+    let app2 = fresh_router(
+        Arc::new(StorageEngine::new(tmp.path().to_path_buf())),
+        Arc::new(RwLock::new(TagIndex::new())),
+        ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default()),
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default()),
+    );
+    let req = Request::builder()
+        .uri("/api/v1/notes/projects/.projects.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // The overview note should NOT appear as a child in the tree
+    let children = projects["children"].as_array().unwrap();
+    let child_names: Vec<&str> = children.iter().filter_map(|c| c["name"].as_str()).collect();
+    assert!(!child_names.contains(&".projects.md"), "Overview note should be hidden from children");
+}
+
+#[tokio::test]
+async fn test_get_overview_note_returns_content() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("projects").unwrap();
+    storage.write_note("projects/.projects.md", "# Projects Overview", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    let req = Request::builder()
+        .uri("/api/v1/notes/projects/.projects.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    // Verify the X-Modified-Time header exists
+    assert!(resp.headers().contains_key("x-modified-time"));
+}
+
+#[tokio::test]
+async fn test_folder_without_overview_has_null_overview_path() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("old-folder").unwrap();
+    // Delete the overview note (simulating a pre-existing folder scenario)
+    std::fs::remove_file(tmp.path().join("old-folder").join(".old-folder.md")).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+
+    let folder = tree.iter().find(|n| n["name"] == "old-folder").unwrap();
+    // overview_path should be null (not present) when there's no overview note
+    assert!(folder.get("overview_path").is_none() || folder["overview_path"].is_null(),
+        "Folder without overview note should have null/absent overview_path");
+}
+
+#[tokio::test]
+async fn test_move_folder_renames_overview_note() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("projects").unwrap();
+    storage.write_note("projects/.projects.md", "My projects", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    // Rename the folder
+    let move_body = serde_json::json!({
+        "old_path": "projects",
+        "new_path": "work-projects"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/notes/move")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&move_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Verify the overview note was renamed using a fresh router
+    let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+
+    // The old note path should no longer exist
+    let req = Request::builder()
+        .uri("/api/v1/notes/projects/.projects.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    // The new overview note path should work — need a fresh app for a second request
+    let storage3 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index3 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager3 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager3 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app3 = fresh_router(storage3, tag_index3, theme_manager3, workspace_manager3);
+
+    let req = Request::builder()
+        .uri("/api/v1/notes/work-projects/.work-projects.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app3.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // File tree should show updated overview_path
+    let storage4 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index4 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager4 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager4 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app4 = fresh_router(storage4, tag_index4, theme_manager4, workspace_manager4);
+
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app4.oneshot(req).await.unwrap();
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    let folder = tree.iter().find(|n| n["name"] == "work-projects").unwrap();
+    assert_eq!(folder["overview_path"], "work-projects/.work-projects.md");
+}
+
+#[tokio::test]
+async fn test_delete_folder_removes_overview_note() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_folder("temp").unwrap();
+    storage.write_note("temp/.temp.md", "Temp overview", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    // Delete the folder
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/notes/temp")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Both the folder and its overview should be gone from the file tree
+    let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
+    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
+    assert!(!all_names.contains(&"temp"), "Deleted folder should not appear in tree");
+}

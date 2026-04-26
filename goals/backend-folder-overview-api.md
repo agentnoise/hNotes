@@ -2,7 +2,7 @@
 goal_id: goal-17a-backend-folder-overviews
 phase: Middle
 priority: P2
-status: not_started
+status: in_progress
 owner_skill: hnotes-backend-dev
 depends_on: []
 requirements_refs:
