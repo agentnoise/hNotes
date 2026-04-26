@@ -1,0 +1,513 @@
+<script lang="ts">
+  /**
+   * WorkspaceSection — Workspace management settings section.
+   *
+   * Features:
+   * - List all workspaces with name, root path, and active indicator
+   * - Create a new workspace (name + root path form)
+   * - Edit workspace name and root path
+   * - Delete workspace with confirmation (does not delete notes on disk)
+   * - Set active workspace by clicking in the list
+   * - Uses existing ConfirmModal, PromptModal patterns from the app
+   */
+  import {
+    getWorkspaces,
+    getActiveWorkspaceId,
+    setActiveWorkspace,
+    createWorkspace,
+    updateWorkspace,
+    deleteWorkspace,
+  } from '@stores/workspaceStore.svelte';
+  import { showToast } from '@stores/toast.svelte';
+  import ConfirmModal from './ConfirmModal.svelte';
+  import type { Workspace } from '@app-types/index';
+
+  // Reactive derived values from store getters
+  const workspaces = $derived(getWorkspaces());
+  const activeWorkspaceId = $derived(getActiveWorkspaceId());
+
+  // UI state
+  let editingWorkspace = $state<Workspace | null>(null);
+  let creatingNew = $state(false);
+  let formName = $state('');
+  let formRootPath = $state('');
+  let formError = $state<string | null>(null);
+  let saving = $state(false);
+
+  // Delete confirmation modal
+  let showDeleteConfirm = $state(false);
+  let deleteTarget = $state<Workspace | null>(null);
+
+  /** Generate a root path from a workspace name (lowercase, spaces→hyphens) */
+  function nameToRootPath(name: string): string {
+    return name
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9\-]/g, '')
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  /** Open the create form with auto-generated root path */
+  function openCreateForm(): void {
+    creatingNew = true;
+    editingWorkspace = null;
+    formName = '';
+    formRootPath = '';
+    formError = null;
+    requestAnimationFrame(() => {
+      document.getElementById('workspace-name-input')?.focus();
+    });
+  }
+
+  /** Open the edit form for an existing workspace */
+  function openEditForm(workspace: Workspace): void {
+    editingWorkspace = workspace;
+    creatingNew = false;
+    formName = workspace.name;
+    formRootPath = workspace.root_path.replace(/^\/+/, '');
+    formError = null;
+    requestAnimationFrame(() => {
+      document.getElementById('workspace-name-input')?.focus();
+    });
+  }
+
+  /** Cancel form */
+  function cancelForm(): void {
+    creatingNew = false;
+    editingWorkspace = null;
+    formName = '';
+    formRootPath = '';
+    formError = null;
+  }
+
+  /** Auto-populate root path from name when creating */
+  function handleNameInput(): void {
+    if (creatingNew && formRootPath === nameToRootPath(formName.slice(0, -1) || '')) {
+      // Only auto-populate if the root path hasn't been manually edited
+      formRootPath = nameToRootPath(formName);
+    } else if (creatingNew && !formRootPath) {
+      formRootPath = nameToRootPath(formName);
+    }
+  }
+
+  /** Validate and submit the form */
+  async function handleSubmit(): Promise<void> {
+    const trimmedName = formName.trim();
+    const trimmedRootPath = formRootPath.trim();
+
+    if (!trimmedName) {
+      formError = 'Name is required';
+      return;
+    }
+    if (trimmedName.length > 100) {
+      formError = 'Name must be 100 characters or less';
+      return;
+    }
+    if (!trimmedRootPath) {
+      formError = 'Root path is required';
+      return;
+    }
+
+    // Check for duplicate name (excluding the workspace being edited)
+    const duplicate = workspaces.find(
+      (ws) => ws.name.toLowerCase() === trimmedName.toLowerCase() && ws.id !== editingWorkspace?.id,
+    );
+    if (duplicate) {
+      formError = 'A workspace with this name already exists';
+      return;
+    }
+
+    saving = true;
+    formError = null;
+
+    try {
+      if (editingWorkspace) {
+        await updateWorkspace(editingWorkspace.id, {
+          name: trimmedName,
+          root_path: trimmedRootPath,
+        });
+        showToast(`Workspace "${trimmedName}" updated`);
+      } else {
+        await createWorkspace(trimmedName, trimmedRootPath, { setActive: false });
+        showToast(`Workspace "${trimmedName}" created`);
+      }
+      cancelForm();
+    } catch (err) {
+      formError = err instanceof Error ? err.message : 'Failed to save workspace';
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Initiate delete confirmation */
+  function promptDelete(workspace: Workspace): void {
+    deleteTarget = workspace;
+    showDeleteConfirm = true;
+  }
+
+  /** Confirm deletion */
+  async function handleDeleteConfirm(): Promise<void> {
+    if (!deleteTarget) return;
+    const name = deleteTarget.name;
+    try {
+      await deleteWorkspace(deleteTarget.id);
+      showToast(`Workspace "${name}" deleted`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete workspace');
+    }
+    showDeleteConfirm = false;
+    deleteTarget = null;
+  }
+
+  /** Set workspace as active — only if click originated on the item itself, not a button */
+  function handleSetActive(id: string, event?: MouseEvent | KeyboardEvent): void {
+    if (id === activeWorkspaceId) return;
+    // Don't activate if clicking a button inside the actions area
+    if (event && (event.target as HTMLElement).closest('.workspace-actions')) return;
+    setActiveWorkspace(id).catch((err: unknown) => {
+      showToast(err instanceof Error ? err.message : 'Failed to switch workspace');
+    });
+  }
+</script>
+
+<div class="workspace-section">
+  <h2 class="section-heading">Workspaces</h2>
+
+  <!-- Workspace List -->
+  <div class="workspace-list">
+    {#each workspaces as workspace (workspace.id)}
+      <div
+        class="workspace-item"
+        class:active={workspace.id === activeWorkspaceId}
+        role="button"
+        tabindex="0"
+        onclick={(e) => handleSetActive(workspace.id, e)}
+        onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSetActive(workspace.id, e); } }}
+      >
+        <div class="workspace-info">
+          <span class="workspace-name">
+            {workspace.name}
+            {#if workspace.id === activeWorkspaceId}
+              <span class="active-badge">Active</span>
+            {/if}
+          </span>
+          <span class="workspace-path">/{workspace.root_path.replace(/^\/+/, '')}</span>
+        </div>
+        <div class="workspace-actions" role="group" aria-label="Workspace actions">
+          <button
+            class="action-btn edit-btn"
+            onclick={() => openEditForm(workspace)}
+            aria-label="Edit {workspace.name}"
+            title="Edit"
+          >✏️</button>
+          <button
+            class="action-btn delete-btn"
+            onclick={() => promptDelete(workspace)}
+            aria-label="Delete {workspace.name}"
+            title="Delete"
+          >🗑️</button>
+        </div>
+      </div>
+    {/each}
+
+    {#if workspaces.length === 0}
+      <div class="workspace-empty">No workspaces found.</div>
+    {/if}
+  </div>
+
+  <!-- Create Workspace Button / Form -->
+  {#if creatingNew || editingWorkspace}
+    <div class="workspace-form" role="region" aria-label="Workspace form">
+      <h3 class="form-title">
+        {editingWorkspace ? `Edit "${editingWorkspace.name}"` : 'Create Workspace'}
+      </h3>
+
+      <div class="form-group">
+        <label for="workspace-name-input" class="form-label">Name</label>
+        <input
+          id="workspace-name-input"
+          type="text"
+          class="form-input"
+          bind:value={formName}
+          oninput={handleNameInput}
+          placeholder="My Workspace"
+          maxlength="100"
+        />
+      </div>
+
+      <div class="form-group">
+        <label for="workspace-root-input" class="form-label">Root Path</label>
+        <input
+          id="workspace-root-input"
+          type="text"
+          class="form-input"
+          bind:value={formRootPath}
+          placeholder="my-workspace"
+        />
+        <span class="form-hint">The folder path where this workspace's notes are stored.</span>
+      </div>
+
+      {#if formError}
+        <p class="error-text" role="alert">{formError}</p>
+      {/if}
+
+      <div class="form-actions">
+        <button class="cancel-btn" onclick={cancelForm} disabled={saving}>Cancel</button>
+        <button class="save-btn" onclick={handleSubmit} disabled={saving}>
+          {saving ? 'Saving…' : (editingWorkspace ? 'Update' : 'Create')}
+        </button>
+      </div>
+    </div>
+  {:else}
+    <button class="create-btn" onclick={openCreateForm}>
+      + Create Workspace
+    </button>
+  {/if}
+</div>
+
+<!-- Delete Confirmation Modal -->
+<ConfirmModal
+  isOpen={showDeleteConfirm}
+  title="Delete Workspace"
+  message="Are you sure you want to delete workspace &quot;{deleteTarget?.name ?? ''}&quot;? This will not delete notes on disk."
+  confirmLabel="Delete"
+  destructive={true}
+  onConfirm={handleDeleteConfirm}
+  onCancel={() => { showDeleteConfirm = false; deleteTarget = null; }}
+/>
+
+<style>
+  .workspace-section {
+    padding: 8px 0;
+  }
+
+  .section-heading {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--color-text-primary, #374151);
+    margin: 0 0 16px 0;
+  }
+
+  .workspace-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 16px;
+  }
+
+  .workspace-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-primary, #ffffff);
+    cursor: pointer;
+    transition: background 0.1s ease;
+  }
+
+  .workspace-item:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .workspace-item.active {
+    background: var(--color-surface-active, #eff6ff);
+    border-color: var(--color-border-focus, #3b82f6);
+  }
+
+  .workspace-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .workspace-name {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-text-primary, #374151);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .active-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--color-primary, #6366f1);
+    background: var(--color-surface-active, #eff6ff);
+    border: 1px solid var(--color-border-focus, #3b82f6);
+    border-radius: 4px;
+    padding: 1px 6px;
+    line-height: 1;
+    vertical-align: middle;
+  }
+
+  .workspace-path {
+    font-size: 12px;
+    color: var(--color-text-tertiary, #9ca3af);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .workspace-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .action-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 4px 6px;
+    font-size: 14px;
+    border-radius: 4px;
+    line-height: 1;
+    transition: background 0.1s ease;
+    color: var(--color-text-secondary, #6b7280);
+  }
+
+  .action-btn:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .delete-btn:hover {
+    color: var(--color-danger, #dc2626);
+    background: var(--color-danger-light, #fef2f2);
+  }
+
+  .workspace-empty {
+    font-size: 14px;
+    color: var(--color-text-tertiary, #9ca3af);
+    font-style: italic;
+    padding: 16px 0;
+    text-align: center;
+  }
+
+  .create-btn {
+    width: 100%;
+    padding: 10px 16px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-primary, #6366f1);
+    background: var(--color-surface-primary, #ffffff);
+    border: 1px dashed var(--color-border-focus, #3b82f6);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .create-btn:hover {
+    background: var(--color-surface-active, #eff6ff);
+  }
+
+  .workspace-form {
+    margin-top: 16px;
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 8px;
+    padding: 16px;
+    background: var(--color-surface-secondary, #f9fafb);
+  }
+
+  .form-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-text-primary, #374151);
+    margin: 0 0 12px 0;
+  }
+
+  .form-group {
+    margin-bottom: 12px;
+  }
+
+  .form-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-secondary, #6b7280);
+    margin-bottom: 4px;
+  }
+
+  .form-input {
+    width: 100%;
+    padding: 8px 12px;
+    font-size: 14px;
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 6px;
+    background: var(--color-surface-primary, #ffffff);
+    color: var(--color-text-primary, #374151);
+    box-sizing: border-box;
+  }
+
+  .form-input:focus {
+    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline-offset: 2px;
+  }
+
+  .form-hint {
+    display: block;
+    font-size: 12px;
+    color: var(--color-text-tertiary, #9ca3af);
+    margin-top: 4px;
+  }
+
+  .error-text {
+    font-size: 13px;
+    color: var(--color-danger, #dc2626);
+    margin: 0 0 12px 0;
+  }
+
+  .form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .cancel-btn {
+    padding: 8px 16px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-primary, #ffffff);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .cancel-btn:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .cancel-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .save-btn {
+    padding: 8px 16px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-primary, #6366f1);
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .save-btn:hover:not(:disabled) {
+    background: var(--color-primary-dark, #4338ca);
+  }
+
+  .save-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+</style>

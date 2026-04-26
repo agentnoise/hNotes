@@ -30,6 +30,12 @@
       icon: '🎨',
       component: () => import('@components/AppearanceSection.svelte'),
     });
+    registerSection({
+      id: 'workspaces',
+      label: 'Workspaces',
+      icon: '📁',
+      component: () => import('@components/WorkspaceSection.svelte'),
+    });
     refreshTree();
   });
 

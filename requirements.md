@@ -100,5 +100,5 @@
 | Phase | Status |
 |-------|--------|
 | Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — themes shipped, workspaces 16a–16e shipped, 16f/16g remaining, folder overviews not started |
+| Phase 2 (Middle) | 🔄 In Progress — themes shipped, workspaces 16a–16e + 16c shipped, 16f/16g remaining, folder overviews not started |
 | Phase 3 (Full) | 📋 Planned |
