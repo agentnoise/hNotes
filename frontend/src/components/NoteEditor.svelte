@@ -390,6 +390,10 @@
     </div>
   </div>
 
+  {#if selectedPath && !viewerError}
+    <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} />
+  {/if}
+
   {#if loading}
     <div class="note-editor__loading">
       <div class="note-editor__spinner"></div>
@@ -407,7 +411,6 @@
       {/if}
     </div>
   {:else if editor}
-    <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} />
     <div class="note-editor__toolbar">
       <EditorToolbar {editor} />
     </div>

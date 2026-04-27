@@ -70,6 +70,9 @@ export function parseFrontmatter(content: string): Frontmatter | null {
       value = value.slice(1, -1);
     }
 
+    // Skip keys with empty values (e.g., "banner:" with no value after the colon)
+    if (!value) continue;
+
     result[key] = value;
   }
 

@@ -78,6 +78,6 @@
   }
 
   .note-banner--default {
-    background: var(--color-banner-default, linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%));
+    background: var(--color-banner-default, linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.04) 100%));
   }
 </style>

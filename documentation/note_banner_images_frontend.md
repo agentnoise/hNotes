@@ -118,10 +118,10 @@ Defines the background for the default banner treatment (when no image is presen
 
 | Theme | Value |
 |-------|-------|
-| Light / Fallback | `linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)` |
-| Dark | `linear-gradient(135deg, #4338ca 0%, #5b21b6 100%)` |
+| Light / Fallback | `linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.04) 100%)` |
+| Dark | `linear-gradient(135deg, rgba(129, 140, 248, 0.12) 0%, rgba(167, 139, 250, 0.06) 100%)` |
 
-The dark theme uses deeper indigo/purple tones for consistency with the dark palette.
+The default banner treatment uses very subtle brand-color gradients — the indigo/purple family at ~4–8% opacity on light and ~6–12% on dark. This provides a hint of visual identity without being distracting.
 
 ---
 
@@ -155,9 +155,13 @@ Pure utility module with no Svelte dependencies.
 
 3. **Image error fallback**: If a custom banner image fails to load (404, broken link), the default gradient treatment is shown. The error state resets when the banner path changes so a new image can be attempted.
 
-4. **`NoteBanner` always renders**: The component always renders the banner area (with either an image or gradient), providing consistent visual space. It only appears when the editor is active (a note is loaded).
+4. **`NoteBanner` shows during loading and editing**: The component renders the banner area whenever a note path is selected and no error has occurred. During loading (before the editor is created), the default gradient is shown. Once the editor is active, the actual banner image (or gradient) is displayed. When no note is selected or an error occurs, the banner area is hidden.
 
 5. **No drag-and-drop upload yet**: A `<!-- TODO: drag-drop image upload -->` comment is placed in the default treatment section for future implementation.
+
+6. **Empty frontmatter values are skipped**: The `parseFrontmatter` function skips keys with empty or whitespace-only values (e.g., `banner:` with nothing after the colon). This prevents empty-string values from triggering image load attempts.
+
+7. **X-Banner header null-guarded**: The `requestStream` function treats empty or whitespace-only `X-Banner` header values as `null`, matching the behavior of `getBannerFromFrontmatter()`.
 
 ---
 
@@ -176,8 +180,8 @@ SVG files are served with a `Content-Security-Policy` header by the backend to m
 
 ## Tests
 
-- **23 frontmatter parser tests** (`src/utils/frontmatter.test.ts`)
+- **25 frontmatter parser tests** (`src/utils/frontmatter.test.ts`)
 - **4 banner-specific client tests** (`src/api/client.test.ts`)
 - **3 banner-specific viewer tests** (`src/stores/noteViewer.test.ts`)
 - **10 banner-specific editor tests** (`src/stores/noteEditor.test.ts`)
-- **1000 total tests passing** (full suite)
+- **1002 total tests passing** (full suite)

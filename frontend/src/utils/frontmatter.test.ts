@@ -86,6 +86,22 @@ describe('parseFrontmatter', () => {
     expect(result!['banner']).toBe('images/header.jpg');
     expect(Object.keys(result!).length).toBe(1);
   });
+
+  it('skips keys with empty values', () => {
+    const content = '---\nbanner:\ntitle: My Note\n---\n# Note';
+    const result = parseFrontmatter(content);
+    expect(result).not.toBeNull();
+    expect(result!['banner']).toBeUndefined();
+    expect(result!['title']).toBe('My Note');
+  });
+
+  it('skips keys with whitespace-only values', () => {
+    const content = '---\nbanner:   \ntitle: My Note\n---\n# Note';
+    const result = parseFrontmatter(content);
+    expect(result).not.toBeNull();
+    expect(result!['banner']).toBeUndefined();
+    expect(result!['title']).toBe('My Note');
+  });
 });
 
 describe('getBannerFromFrontmatter', () => {
@@ -132,7 +148,7 @@ describe('extractBannerPath', () => {
 
   it('returns null when banner is empty', () => {
     const content = '---\nbanner:\ntitle: My Note\n---\n# My Note';
-    // An empty banner value is trimmed to empty string, which returns null
+    // parseFrontmatter skips keys with empty values, so banner key is absent
     expect(extractBannerPath(content)).toBeNull();
   });
 

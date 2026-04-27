@@ -78,11 +78,42 @@ function normalizeCssValue(value: string): string {
 /** Extract all var(--property, fallback) pairs from file content */
 function extractVarFallbacks(content: string): { property: string; fallback: string }[] {
   const results: { property: string; fallback: string }[] = [];
-  // Match var(--property, fallback) - handle nested parens in rgba()/calc()
-  const pattern = /var\(\s*(--[a-zA-Z0-9-]+)\s*,\s*((?:[^()]|\([^)]*\))*)\s*\)/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(content)) !== null) {
-    results.push({ property: match[1], fallback: match[2].trim() });
+  // Find var( and then extract property and fallback by tracking paren depth
+  let i = 0;
+  while (i < content.length) {
+    const varIdx = content.indexOf('var(', i);
+    if (varIdx === -1) break;
+
+    // Find the comma separating property from fallback
+    let pos = varIdx + 4; // skip 'var('
+    // Skip whitespace
+    while (pos < content.length && /\s/.test(content[pos])) pos++;
+    const propertyStart = pos;
+    // Find the comma (property ends at comma or closing paren)
+    while (pos < content.length && content[pos] !== ',' && content[pos] !== ')') pos++;
+    if (content[pos] !== ',') { i = varIdx + 1; continue; } // no fallback
+    const property = content.substring(propertyStart, pos).trim();
+    pos++; // skip comma
+
+    // Skip whitespace after comma
+    while (pos < content.length && /\s/.test(content[pos])) pos++;
+    const fallbackStart = pos;
+
+    // Now find the end of the var() by tracking paren depth
+    let depth = 1; // we're inside var(
+    while (pos < content.length && depth > 0) {
+      if (content[pos] === '(') {
+        depth++;
+      } else if (content[pos] === ')') {
+        depth--;
+      }
+      pos++;
+    }
+    // pos is now one past the closing paren of var()
+    // The fallback is everything from fallbackStart to the character before the closing ')' of var()
+    const fallback = content.substring(fallbackStart, pos - 1).trim();
+    results.push({ property, fallback });
+    i = pos;
   }
   return results;
 }

@@ -124,7 +124,7 @@
   --color-table-row-alt: #f9fafb;
 
   /* Banner */
-  --color-banner-default: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  --color-banner-default: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.04) 100%);
 }
 
 /* === Light theme (default, explicit) === */
@@ -237,7 +237,7 @@
   --color-table-row-alt: #f9fafb;
 
   /* Banner */
-  --color-banner-default: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  --color-banner-default: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.04) 100%);
 }
 
 /* === Dark theme === */
@@ -350,5 +350,5 @@
   --color-table-row-alt: #252536;
 
   /* Banner */
-  --color-banner-default: linear-gradient(135deg, #4338ca 0%, #5b21b6 100%);
+  --color-banner-default: linear-gradient(135deg, rgba(129, 140, 248, 0.12) 0%, rgba(167, 139, 250, 0.06) 100%);
 }
