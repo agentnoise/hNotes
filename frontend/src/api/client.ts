@@ -106,7 +106,7 @@ async function requestText(
 async function requestStream(
   path: string,
   options: RequestInit = {},
-): Promise<{ content: string; modified: number | null }> {
+): Promise<{ content: string; modified: number | null; banner: string | null }> {
   const url = `${API_BASE}${path}`;
   // Force no-cache to prevent stale X-Modified-Time from browser HTTP cache
   // (causes false 409 Conflict on OCC-protected saves)
@@ -126,7 +126,11 @@ async function requestStream(
   const parsed = modifiedHeader ? parseInt(modifiedHeader, 10) : null;
   const modified = parsed !== null && Number.isNaN(parsed) ? null : parsed;
 
-  return { content, modified };
+  // X-Banner header contains the relative path to the note's banner image
+  // from YAML frontmatter. Omitted when no banner is set.
+  const banner = response.headers.get('X-Banner');
+
+  return { content, modified, banner };
 }
 
 // ============================================================
@@ -160,12 +164,13 @@ export function joinWorkspacePath(workspaceRoot: string, relativePath: string): 
   return `${root}/${relativePath}`;
 }
 
-/** Read a note's content with modification time for optimistic concurrency.
+/** Read a note's content with modification time and banner path for optimistic concurrency.
+ *  Returns content, modified timestamp, and banner path (from X-Banner header).
  *  If workspaceRoot is provided, the path is prefixed with the workspace root. */
 export async function getNote(
   path: string,
   workspaceRoot?: string,
-): Promise<{ content: string; modified: number | null }> {
+): Promise<{ content: string; modified: number | null; banner: string | null }> {
   const fullPath = workspaceRoot ? joinWorkspacePath(workspaceRoot, path) : path;
   return requestStream(`/notes/${encodeURIComponent(fullPath)}`);
 }

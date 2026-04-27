@@ -10,6 +10,7 @@ import {
   getCurrentPath,
   getContent,
   getModified,
+  getBanner,
   isLoading,
   getError,
   loadNote,
@@ -25,6 +26,7 @@ beforeEach(() => {
   vi.mocked(getNote).mockResolvedValue({
     content: '# Hello World\n\nThis is a test note.',
     modified: 1712851200,
+    banner: null,
   });
 });
 
@@ -44,6 +46,10 @@ describe('noteViewer store', () => {
 
     it('starts with null modified', () => {
       expect(getModified()).toBeNull();
+    });
+
+    it('starts with null banner', () => {
+      expect(getBanner()).toBeNull();
     });
 
     it('starts not loading', () => {
@@ -80,7 +86,7 @@ describe('noteViewer store', () => {
       let loadingDuringLoad = false;
       vi.mocked(getNote).mockImplementation(async () => {
         loadingDuringLoad = isLoading();
-        return { content: 'test', modified: 123 };
+        return { content: 'test', modified: 123, banner: null };
       });
 
       await loadNote('notes/test.md');
@@ -100,6 +106,7 @@ describe('noteViewer store', () => {
       vi.mocked(getNote).mockResolvedValue({
         content: 'fresh content',
         modified: 999,
+        banner: null,
       });
       await loadNote('notes/fresh.md');
       expect(getError()).toBeNull();
@@ -142,6 +149,7 @@ describe('noteViewer store', () => {
       vi.mocked(getNote).mockResolvedValue({
         content: 'no modified header',
         modified: null,
+        banner: null,
       });
 
       await loadNote('notes/no-mtime.md');
@@ -149,12 +157,34 @@ describe('noteViewer store', () => {
       expect(getContent()).toBe('no modified header');
     });
 
+    it('stores banner path from X-Banner header', async () => {
+      vi.mocked(getNote).mockResolvedValue({
+        content: '---\nbanner: images/header.jpg\n---\n# Note',
+        modified: 1712851200,
+        banner: 'images/header.jpg',
+      });
+
+      await loadNote('notes/banner-note.md');
+      expect(getBanner()).toBe('images/header.jpg');
+    });
+
+    it('stores null banner when X-Banner header is absent', async () => {
+      vi.mocked(getNote).mockResolvedValue({
+        content: '# No banner note',
+        modified: 1712851200,
+        banner: null,
+      });
+
+      await loadNote('notes/no-banner.md');
+      expect(getBanner()).toBeNull();
+    });
+
     // Bug 4 fix: loadNote should skip duplicate loads for the same path
     it('skips duplicate load for same path while already loading', async () => {
       let callCount = 0;
       vi.mocked(getNote).mockImplementation(async () => {
         callCount++;
-        return { content: 'test', modified: 123 };
+        return { content: 'test', modified: 123, banner: null };
       });
 
       // Start first load
@@ -194,6 +224,7 @@ describe('noteViewer store', () => {
       expect(getCurrentPath()).toBeNull();
       expect(getContent()).toBe('');
       expect(getModified()).toBeNull();
+      expect(getBanner()).toBeNull();
       expect(isLoading()).toBe(false);
       expect(getError()).toBeNull();
     });
@@ -215,13 +246,13 @@ describe('noteViewer store', () => {
 
     it('loadNote passes workspace root to getNote', async () => {
       setWorkspaceRoot('workspace-a');
-      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123 });
+      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123, banner: null });
       await loadNote('notes/hello.md');
       expect(getNote).toHaveBeenCalledWith('notes/hello.md', 'workspace-a');
     });
 
     it('loadNote passes undefined when workspace root is empty', async () => {
-      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123 });
+      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123, banner: null });
       await loadNote('notes/hello.md');
       expect(getNote).toHaveBeenCalledWith('notes/hello.md', undefined);
     });
@@ -244,6 +275,7 @@ describe('noteViewer store', () => {
       expect(getCurrentPath()).toBeNull();
       expect(getContent()).toBe('');
       expect(getModified()).toBeNull();
+      expect(getBanner()).toBeNull();
       expect(isLoading()).toBe(false);
       expect(getError()).toBeNull();
     });

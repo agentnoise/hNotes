@@ -9,6 +9,7 @@
 
 import { updateNote } from '@api/client';
 import type { UpdateNoteRequest } from '@app-types/index';
+import { extractBannerPath } from '@utils/frontmatter';
 import { refreshTags } from './tags.svelte';
 
 /** Auto-save debounce delay in milliseconds */
@@ -56,6 +57,11 @@ let workspaceRoot = $state<string>('');
  *  even if workspaceRoot has already been changed by a workspace switch (P1-038). */
 let editingWorkspaceRoot = $state<string>('');
 
+/** Banner image path for the currently edited note (from frontmatter).
+ *  Set when a note is loaded, updated when frontmatter changes in editor content.
+ *  Null when the note has no banner frontmatter field. */
+let currentBanner = $state<string | null>(null);
+
 /** Get current editor content (markdown) */
 export function getEditorContent(): string {
   return editorContent;
@@ -96,6 +102,11 @@ export function isEditing(): boolean {
   return editingPath !== null;
 }
 
+/** Get the current banner path (from frontmatter) */
+export function getCurrentBanner(): string | null {
+  return currentBanner;
+}
+
 /** Get the current workspace root */
 export function getWorkspaceRoot(): string {
   return workspaceRoot;
@@ -130,6 +141,7 @@ export async function switchNote(): Promise<void> {
   editingPath = null;
   editorContent = '';
   modified = null;
+  currentBanner = null;
   editingWorkspaceRoot = '';
   unsavedChanges = false;
   saveError = null;
@@ -165,7 +177,8 @@ async function flushSavedNote(path: string, content: string, modifiedTime: numbe
 /** Initialize editor for a note.
  *  Called when a note's content has finished loading.
  *  Captures the current workspaceRoot so that switchNote/stopEditing flush
- *  unsaved changes to the correct workspace even after a workspace switch (P1-038). */
+ *  unsaved changes to the correct workspace even after a workspace switch (P1-038).
+ *  Also parses the banner from the content's frontmatter. */
 export function startEditing(path: string, content: string, modifiedTime: number | null): void {
   cancelAutoSave();
 
@@ -174,6 +187,7 @@ export function startEditing(path: string, content: string, modifiedTime: number
   editingPath = path;
   editorContent = content;
   modified = modifiedTime;
+  currentBanner = extractBannerPath(content);
   unsavedChanges = false;
   saveError = null;
   saveStatus = 'idle';
@@ -198,6 +212,7 @@ export async function stopEditing(): Promise<void> {
   editingPath = null;
   editorContent = '';
   modified = null;
+  currentBanner = null;
   editingWorkspaceRoot = '';
   unsavedChanges = false;
   saveError = null;
@@ -211,6 +226,7 @@ export async function stopEditing(): Promise<void> {
 
 /** Update editor content (called when editor content changes).
  *  Marks as unsaved and triggers auto-save debounce.
+ *  Also re-parses the frontmatter to detect banner changes.
  *  If suppressChangeCallback is true, updates content only. */
 export function setEditorContent(content: string): void {
   const wasSuppressed = suppressChangeCallback;
@@ -222,6 +238,9 @@ export function setEditorContent(content: string): void {
   }
 
   console.log('[noteEditor] setEditorContent()', { editingPath, modified, contentLen: content.length });
+
+  // Re-parse frontmatter to detect banner changes from editing
+  currentBanner = extractBannerPath(content);
 
   unsavedChanges = true;
   saveError = null;
@@ -388,6 +407,7 @@ export async function reloadNote(): Promise<string | null> {
     const result = await getNote(editingPath, workspaceRoot || undefined);
     editorContent = result.content;
     modified = result.modified;
+    currentBanner = extractBannerPath(result.content);
     unsavedChanges = false;
     saveError = null;
     saveStatus = 'saved';
@@ -407,6 +427,7 @@ export function resetStore(): void {
   editorContent = '';
   editingPath = null;
   modified = null;
+  currentBanner = null;
   saving = false;
   saveError = null;
   saveStatus = 'idle';

@@ -17,6 +17,10 @@ let content = $state<string>('');
  *  CRITICAL for Goal 5 OCC auto-save — must be preserved across loads. */
 let modified = $state<number | null>(null);
 
+/** Banner image path from X-Banner header (relative path from frontmatter).
+ *  Null when the note has no banner frontmatter field. */
+let banner = $state<string | null>(null);
+
 /** Whether a note load is in progress */
 let loading = $state<boolean>(false);
 
@@ -39,6 +43,11 @@ export function getContent(): string {
 /** Get the last modified timestamp (epoch seconds) */
 export function getModified(): number | null {
   return modified;
+}
+
+/** Get the current banner path (from X-Banner header) */
+export function getBanner(): string | null {
+  return banner;
 }
 
 /** Get the loading state */
@@ -73,14 +82,16 @@ export async function loadNote(path: string): Promise<void> {
   error = null;
   content = '';
   modified = null;
+  banner = null;
 
   try {
     const result = await getNote(path, workspaceRoot || undefined);
-    console.debug('[WIKILINK-BUG] loadNote() FETCH COMPLETE', { path, contentLen: result.content.length });
+    console.debug('[WIKILINK-BUG] loadNote() FETCH COMPLETE', { path, contentLen: result.content.length, banner: result.banner });
     // Only update if this is still the current request (no race condition)
     if (currentPath === path) {
       content = result.content;
       modified = result.modified;
+      banner = result.banner;
     }
   } catch (err) {
     // Only set error if this is still the current request
@@ -112,6 +123,7 @@ export function clearViewer(): void {
   currentPath = null;
   content = '';
   modified = null;
+  banner = null;
   loading = false;
   error = null;
 }
@@ -121,6 +133,7 @@ export function resetStore(): void {
   currentPath = null;
   content = '';
   modified = null;
+  banner = null;
   loading = false;
   error = null;
   workspaceRoot = '';

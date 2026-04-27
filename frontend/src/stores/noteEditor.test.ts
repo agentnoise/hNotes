@@ -13,6 +13,7 @@ import {
   getEditorContent,
   getEditingPath,
   getModified,
+  getCurrentBanner,
   isSaving,
   getSaveError,
   getSaveStatus,
@@ -83,6 +84,10 @@ describe('noteEditor store', () => {
     it('has idle save status by default', () => {
       expect(getSaveStatus()).toBe('idle');
     });
+
+    it('has null banner by default', () => {
+      expect(getCurrentBanner()).toBeNull();
+    });
   });
 
   describe('startEditing', () => {
@@ -115,6 +120,21 @@ describe('noteEditor store', () => {
       // Advance timer — old auto-save should NOT fire
       vi.advanceTimersByTime(1500);
       expect(mockedUpdateNote).not.toHaveBeenCalled();
+    });
+
+    it('parses banner from frontmatter on startEditing', () => {
+      startEditing('test/note.md', '---\nbanner: images/header.jpg\n---\n# Note', 1000);
+      expect(getCurrentBanner()).toBe('images/header.jpg');
+    });
+
+    it('sets null banner when no frontmatter in content', () => {
+      startEditing('test/note.md', '# No frontmatter note', 1000);
+      expect(getCurrentBanner()).toBeNull();
+    });
+
+    it('sets null banner when frontmatter has no banner field', () => {
+      startEditing('test/note.md', '---\ntitle: My Note\n---\n# Note', 1000);
+      expect(getCurrentBanner()).toBeNull();
     });
   });
 
@@ -269,6 +289,68 @@ describe('noteEditor store', () => {
     });
   });
 
+  // ============================================================
+  // Banner (Goal 18b)
+  // ============================================================
+
+  describe('banner from frontmatter editing', () => {
+    it('updates banner when frontmatter is added via setEditorContent', () => {
+      startEditing('test/note.md', '# No frontmatter', 1000);
+      expect(getCurrentBanner()).toBeNull();
+      setEditorContent('---\nbanner: images/new-banner.jpg\n---\n# Note');
+      expect(getCurrentBanner()).toBe('images/new-banner.jpg');
+    });
+
+    it('updates banner when banner path is changed in frontmatter', () => {
+      startEditing('test/note.md', '---\nbanner: images/old.jpg\n---\n# Note', 1000);
+      expect(getCurrentBanner()).toBe('images/old.jpg');
+      setEditorContent('---\nbanner: images/new.jpg\n---\n# Note');
+      expect(getCurrentBanner()).toBe('images/new.jpg');
+    });
+
+    it('clears banner when frontmatter banner is removed', () => {
+      startEditing('test/note.md', '---\nbanner: images/header.jpg\n---\n# Note', 1000);
+      expect(getCurrentBanner()).toBe('images/header.jpg');
+      setEditorContent('# Note without banner');
+      expect(getCurrentBanner()).toBeNull();
+    });
+
+    it('clears banner when frontmatter is removed entirely', () => {
+      startEditing('test/note.md', '---\nbanner: images/header.jpg\n---\n# Note', 1000);
+      setEditorContent('# Just a note');
+      expect(getCurrentBanner()).toBeNull();
+    });
+
+    it('clears banner when switching notes via switchNote', async () => {
+      startEditing('test/note.md', '---\nbanner: images/header.jpg\n---\n# Note', 1000);
+      expect(getCurrentBanner()).toBe('images/header.jpg');
+      await switchNote();
+      expect(getCurrentBanner()).toBeNull();
+    });
+
+    it('clears banner when switching notes with unsaved changes', async () => {
+      startEditing('test/note.md', '---\nbanner: images/header.jpg\n---\n# Note', 1000);
+      setEditorContent('Modified');
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      await switchNote();
+      expect(getCurrentBanner()).toBeNull();
+    });
+
+    it('clears banner on stopEditing', async () => {
+      startEditing('test/note.md', '---\nbanner: images/header.jpg\n---\n# Note', 1000);
+      expect(getCurrentBanner()).toBe('images/header.jpg');
+      await stopEditing();
+      expect(getCurrentBanner()).toBeNull();
+    });
+
+    it('resets banner on resetStore', () => {
+      startEditing('test/note.md', '---\nbanner: images/header.jpg\n---\n# Note', 1000);
+      expect(getCurrentBanner()).toBe('images/header.jpg');
+      resetStore();
+      expect(getCurrentBanner()).toBeNull();
+    });
+  });
+
   describe('saveNote', () => {
     it('saves note with OCC timestamp', async () => {
       startEditing('test/note.md', 'Hello', 1000);
@@ -405,7 +487,7 @@ describe('noteEditor store', () => {
       mockedUpdateNote.mockRejectedValueOnce(conflictError);
       await saveNote();
       expect(getSaveStatus()).toBe('conflict');
-      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002 });
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null });
       const result = await reloadNote();
       expect(result).toBe('Server content');
       expect(hasUnsavedChanges()).toBe(false);
@@ -424,6 +506,16 @@ describe('noteEditor store', () => {
       const result = await reloadNote();
       expect(result).toBeNull();
       expect(getSaveError()).toBe('Failed to reload note');
+    });
+
+    it('updates banner from reloaded content', async () => {
+      startEditing('test/note.md', '---\nbanner: images/old.jpg\n---\n# Note', 1000);
+      expect(getCurrentBanner()).toBe('images/old.jpg');
+      mockedGetNote.mockResolvedValueOnce({ content: '---\nbanner: images/new.jpg\n---\n# Note', modified: 1002, banner: 'images/new.jpg' });
+      const result = await reloadNote();
+      expect(result).toBe('---\nbanner: images/new.jpg\n---\n# Note');
+      // The banner should be parsed from the content, not from the API header
+      expect(getCurrentBanner()).toBe('images/new.jpg');
     });
   });
 
@@ -467,13 +559,14 @@ describe('noteEditor store', () => {
 
   describe('resetStore', () => {
     it('resets all state to defaults', () => {
-      startEditing('test/note.md', 'Hello', 1000);
+      startEditing('test/note.md', '---\nbanner: images/h.jpg\n---\n# Note', 1000);
       setEditorContent('Modified');
       resetStore();
       expect(isEditing()).toBe(false);
       expect(getEditorContent()).toBe('');
       expect(getEditingPath()).toBeNull();
       expect(getModified()).toBeNull();
+      expect(getCurrentBanner()).toBeNull();
       expect(hasUnsavedChanges()).toBe(false);
       expect(getSaveStatus()).toBe('idle');
     });
@@ -549,7 +642,7 @@ describe('noteEditor store', () => {
     it('reloadNote passes workspace root to getNote', async () => {
       setWorkspaceRoot('workspace-c');
       startEditing('notes/test.md', 'Hello', 1000);
-      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002 });
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null });
       const result = await reloadNote();
       expect(result).toBe('Server content');
       expect(mockedGetNote).toHaveBeenCalledWith('notes/test.md', 'workspace-c');
@@ -557,7 +650,7 @@ describe('noteEditor store', () => {
 
     it('reloadNote passes undefined when workspace root is empty', async () => {
       startEditing('notes/test.md', 'Hello', 1000);
-      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002 });
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null });
       await reloadNote();
       expect(mockedGetNote).toHaveBeenCalledWith('notes/test.md', undefined);
     });

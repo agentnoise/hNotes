@@ -91,6 +91,27 @@ describe('getNote', () => {
     expect(result.modified).toBeNull();
   });
 
+  it('returns banner from X-Banner header when present', async () => {
+    mockFetchResponse(200, '---\nbanner: images/header.jpg\n---\n# Note', { 'X-Modified-Time': '1712851200', 'X-Banner': 'images/header.jpg' });
+    const result = await getNote('folder/note.md');
+    expect(result.content).toBe('---\nbanner: images/header.jpg\n---\n# Note');
+    expect(result.modified).toBe(1712851200);
+    expect(result.banner).toBe('images/header.jpg');
+  });
+
+  it('returns null banner when X-Banner header is absent', async () => {
+    mockFetchResponse(200, '# Note without banner', { 'X-Modified-Time': '1712851200' });
+    const result = await getNote('note.md');
+    expect(result.banner).toBeNull();
+  });
+
+  it('returns null banner and null modified when both headers absent', async () => {
+    mockFetchResponse(200, 'content');
+    const result = await getNote('note.md');
+    expect(result.modified).toBeNull();
+    expect(result.banner).toBeNull();
+  });
+
   it('throws ApiRequestError on 404', async () => {
     mockFetchResponse(404, { error: 'Resource not found' });
     await expect(getNote('missing.md')).rejects.toThrow(ApiRequestError);

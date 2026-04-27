@@ -5,6 +5,7 @@
   import SlashMenu from '@components/SlashMenu.svelte';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
+  import NoteBanner from '@components/NoteBanner.svelte';
   import {
     getEditingPath,
     getSaveStatus,
@@ -15,6 +16,8 @@
     forceOverwrite,
     reloadNote,
     flushAutoSave,
+    getCurrentBanner,
+    getWorkspaceRoot as getEditorWorkspaceRoot,
   } from '@stores/noteEditor.svelte';
   import { isLoading as isViewerLoading, getError as getViewerError, getContent, getModified as getViewerModified, getCurrentPath } from '@stores/noteViewer.svelte';
   import { getSelectedPath, setSelectedPath } from '@stores/selectedNote.svelte';
@@ -89,6 +92,8 @@
   const loading = $derived(isViewerLoading());
   const viewerError = $derived(getViewerError());
   const modified = $derived(getModified());
+  const currentBanner = $derived(getCurrentBanner());
+  const workspaceRootForBanner = $derived(getEditorWorkspaceRoot());
 
   /** Formatted last-modified string */
   const modifiedText = $derived(formatRelativeTime(modified));
@@ -402,6 +407,7 @@
       {/if}
     </div>
   {:else if editor}
+    <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} />
     <div class="note-editor__toolbar">
       <EditorToolbar {editor} />
     </div>
