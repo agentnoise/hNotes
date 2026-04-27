@@ -124,11 +124,10 @@ pub async fn batch_trash(
         let path_for_tags = full_path.clone();
         let state_clone = state.clone();
 
-        let result = tokio::task::spawn_blocking(move || {
-            state_clone.storage.move_to_trash(&full_path)
-        })
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let result =
+            tokio::task::spawn_blocking(move || state_clone.storage.move_to_trash(&full_path))
+                .await
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
 
         match result {
             Ok(entry) => {
@@ -156,10 +155,7 @@ pub async fn batch_trash(
         }
     }
 
-    Ok(Json(BatchTrashResponse {
-        succeeded,
-        failed,
-    }))
+    Ok(Json(BatchTrashResponse { succeeded, failed }))
 }
 
 /// POST /api/v1/batch/move — Move multiple items to a destination folder.
@@ -230,7 +226,7 @@ pub async fn batch_move(
     // Validate that the destination exists and is a directory
     let state_clone = state.clone();
     let dest_for_validation = full_destination.clone();
-    let _dest_validation = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         use crate::storage::PathUtil;
         // First try to sanitize — if the path doesn't exist yet, sanitize_path
         // will validate against traversal but return the non-canonical path.
@@ -277,7 +273,8 @@ pub async fn batch_move(
         if is_circular_move(&full_path, &full_destination) {
             failed.push(BatchFailure {
                 path,
-                error: "Circular move: cannot move a folder into itself or a descendant".to_string(),
+                error: "Circular move: cannot move a folder into itself or a descendant"
+                    .to_string(),
             });
             continue;
         }
@@ -299,7 +296,9 @@ pub async fn batch_move(
         let tag_index = state.tag_index.clone();
 
         let result = tokio::task::spawn_blocking(move || {
-            state_clone.storage.move_or_rename(&full_path, &new_path_owned)
+            state_clone
+                .storage
+                .move_or_rename(&full_path, &new_path_owned)
         })
         .await
         .map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -320,12 +319,11 @@ pub async fn batch_move(
                 if is_dir {
                     let root_dir = state.storage.root_dir.clone();
                     let new_abs_path_clone = new_abs_path.clone();
-                    let child_contents =
-                        tokio::task::spawn_blocking(move || {
-                            collect_md_contents(&new_abs_path_clone, &root_dir)
-                        })
-                        .await
-                        .map_err(|e| std::io::Error::other(e.to_string()))??;
+                    let child_contents = tokio::task::spawn_blocking(move || {
+                        collect_md_contents(&new_abs_path_clone, &root_dir)
+                    })
+                    .await
+                    .map_err(|e| std::io::Error::other(e.to_string()))??;
 
                     let mut index = tag_index.write().await;
                     index.remove_prefix(&old_path_for_tags);
@@ -354,7 +352,9 @@ pub async fn batch_move(
                 let message = match e.kind() {
                     std::io::ErrorKind::NotFound => "Not found".to_string(),
                     std::io::ErrorKind::PermissionDenied => "Permission denied".to_string(),
-                    std::io::ErrorKind::AlreadyExists => "Already exists at destination".to_string(),
+                    std::io::ErrorKind::AlreadyExists => {
+                        "Already exists at destination".to_string()
+                    }
                     std::io::ErrorKind::InvalidInput => "Invalid path".to_string(),
                     _ => e.to_string(),
                 };
@@ -366,10 +366,7 @@ pub async fn batch_move(
         }
     }
 
-    Ok(Json(BatchMoveResponse {
-        succeeded,
-        failed,
-    }))
+    Ok(Json(BatchMoveResponse { succeeded, failed }))
 }
 
 /// Checks whether moving `src` into `dst` would create a circular reference.
@@ -389,10 +386,7 @@ fn is_circular_move(src: &str, dst: &str) -> bool {
     // e.g., src = "folder", dst = "folder/sub" → circular
     if dst_normalized.starts_with(src_normalized)
         && dst_normalized.len() > src_normalized.len()
-        && dst_normalized
-            .as_bytes()
-            .get(src_normalized.len())
-            == Some(&b'/')
+        && dst_normalized.as_bytes().get(src_normalized.len()) == Some(&b'/')
     {
         return true;
     }

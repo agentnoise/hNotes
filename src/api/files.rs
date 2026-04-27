@@ -37,11 +37,9 @@ pub async fn get_file_tree(
                     .map_err(|e| std::io::Error::other(e.to_string()))??
             } else {
                 let root_owned = root.to_string();
-                tokio::task::spawn_blocking(move || {
-                    state.storage.get_file_tree_scoped(&root_owned)
-                })
-                .await
-                .map_err(|e| std::io::Error::other(e.to_string()))??
+                tokio::task::spawn_blocking(move || state.storage.get_file_tree_scoped(&root_owned))
+                    .await
+                    .map_err(|e| std::io::Error::other(e.to_string()))??
             }
         }
     };

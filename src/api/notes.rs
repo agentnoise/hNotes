@@ -1,10 +1,11 @@
 use super::error::AppError;
 use super::state::AppState;
+use crate::frontmatter;
 use crate::storage::TrashEntry;
 use crate::tags::collect_md_contents;
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderValue, StatusCode},
     response::Response,
     Json,
@@ -116,65 +117,99 @@ fn format_http_date(time: std::time::SystemTime) -> String {
     dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
+/// Query parameters for note read/update/delete endpoints.
+#[derive(Debug, Deserialize, Default)]
+pub struct NoteQuery {
+    /// Optional workspace root path for scoping.
+    pub root: Option<String>,
+}
+
 /// GET /api/v1/notes/*path - Read a note's content as a streaming markdown response.
 ///
-///
-/// **BREAKING CHANGE**: This endpoint changed from returning JSON to streaming
-/// raw markdown with Content-Type text/markdown. API versioning (e.g. /api/v1/)
-/// should be added in a future release to manage such changes gracefully.
-///
 /// Returns the note content with Content-Type: text/markdown; charset=utf-8,
-/// X-Modified-Time header containing epoch seconds, Last-Modified header in
-/// RFC 7232 HTTP-date format, and Content-Length header.
+/// X-Modified-Time header containing epoch seconds, X-Banner header containing
+/// the banner image path from frontmatter (or omitted if none), Last-Modified
+/// header in RFC 7232 HTTP-date format, and Content-Length header.
+/// Supports workspace scoping via the `?root=` query parameter.
 pub async fn get_note(
     State(state): State<AppState>,
     Path(path): Path<String>,
+    Query(query): Query<NoteQuery>,
 ) -> Result<Response, AppError> {
-    // Sanitize the path, validate the file exists, and open the file handle
-    // all within the same synchronous call to eliminate the TOCTOU race window (C3).
-    // The returned std::fs::File handle is then converted to tokio::fs::File
-    // for async streaming — no second open() call is needed, which also
-    // preserves proper error kinds (C4).
-    let (std_file, modified, file_size) =
-        tokio::task::spawn_blocking(move || state.storage.open_note(&path))
-            .await
-            .map_err(|e| std::io::Error::other(e.to_string()))??;
+    // Resolve effective root directory for workspace scoping
+    let root_dir = if let Some(ref root) = query.root {
+        let root_trimmed = root.trim();
+        if root_trimmed.is_empty() {
+            state.storage.root_dir.clone()
+        } else {
+            state.storage.root_dir.join(root_trimmed)
+        }
+    } else {
+        state.storage.root_dir.clone()
+    };
 
-    // Convert modification time to epoch seconds.
-    // Use 0 as fallback for pre-epoch timestamps instead of current time (m13).
+    // Read file content, metadata, and parse frontmatter all in one blocking call
+    let path_clone = path.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let safe_path = crate::storage::PathUtil::sanitize_path(&root_dir, &path_clone)?;
+        if !safe_path.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "Note not found",
+            ));
+        }
+        let content = std::fs::read(&safe_path)?;
+        let metadata = std::fs::metadata(&safe_path)?;
+        let modified = metadata.modified()?;
+        let size = metadata.len();
+        Ok::<_, std::io::Error>((content, modified, size))
+    })
+    .await
+    .map_err(|e| std::io::Error::other(e.to_string()))??;
+
+    let (content_bytes, modified, file_size) = result;
+
+    // Parse frontmatter for the banner field (from_utf8_lossy avoids cloning the bytes)
+    let lossy_str = String::from_utf8_lossy(&content_bytes);
+    let banner = frontmatter::parse_frontmatter(&lossy_str).banner;
+
+    // Convert modification time to epoch seconds
     let modified_secs = modified
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    // Convert std::fs::File to tokio::fs::File for async streaming.
-    let file = tokio::fs::File::from_std(std_file);
-
-    // Convert to a streaming body using tokio_util::ReaderStream
-    let stream = tokio_util::io::ReaderStream::new(file);
-    let body = Body::from_stream(stream);
-
-    // Build the response with appropriate headers
-    let modified_str = modified_secs.to_string();
+    // Build the response headers
     let last_modified_str = format_http_date(modified);
     let content_length_str = file_size.to_string();
-    let response = Response::builder()
+
+    let mut response_builder = Response::builder()
         .status(StatusCode::OK)
         .header(
             header::CONTENT_TYPE,
             HeaderValue::from_static("text/markdown; charset=utf-8"),
         )
-        .header("X-Modified-Time", modified_str)
+        .header("X-Modified-Time", modified_secs.to_string())
         .header("Last-Modified", last_modified_str)
         .header(header::CONTENT_LENGTH, content_length_str)
         // Prevent browser/CDN caching — stale mtime causes false 409 conflicts
         .header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))
-        // Expose X-Modified-Time to JavaScript (required for cross-origin requests)
+        // Expose custom headers to JavaScript (required for cross-origin requests)
         .header(
             "Access-Control-Expose-Headers",
-            HeaderValue::from_static("X-Modified-Time"),
-        )
-        .body(body)
+            HeaderValue::from_static("X-Modified-Time, X-Banner"),
+        );
+
+    // Add X-Banner header if the note has a banner in frontmatter
+    if let Some(ref banner_path) = banner {
+        response_builder = response_builder.header(
+            "X-Banner",
+            HeaderValue::from_str(banner_path).unwrap_or_else(|_| HeaderValue::from_static("")),
+        );
+    }
+
+    let response = response_builder
+        .body(Body::from(content_bytes))
         .expect("response builder with valid status and headers cannot fail");
 
     Ok(response)

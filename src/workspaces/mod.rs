@@ -63,7 +63,10 @@ impl WorkspaceManager {
             match serde_json::to_string_pretty(&config) {
                 Ok(json) => {
                     if let Err(e) = tokio::fs::write(&path, json).await {
-                        warn!("Failed to persist auto-provisioned default workspace: {}", e);
+                        warn!(
+                            "Failed to persist auto-provisioned default workspace: {}",
+                            e
+                        );
                     }
                 }
                 Err(e) => {

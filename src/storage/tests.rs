@@ -79,7 +79,7 @@ fn test_write_note_conflict_detected() {
     engine.create_note("conflict.md").unwrap();
     fs::write(root.join("conflict.md"), "v1").unwrap();
 
-    let (_file, expected_modified, _size) = engine.open_note("conflict.md").unwrap();
+    let (_file, _expected_modified, _size) = engine.open_note("conflict.md").unwrap();
 
     // Simulate an external modification between read and write
     fs::write(root.join("conflict.md"), "sneaky edit").unwrap();
@@ -800,7 +800,11 @@ fn test_get_file_tree_scoped_returns_subtree() {
     // Create workspace directory structure: data/Documents/ with notes
     fs::create_dir_all(root.join("Documents").join("projects")).unwrap();
     fs::write(root.join("Documents").join("readme.md"), "Hello").unwrap();
-    fs::write(root.join("Documents").join("projects").join("notes.md"), "Project notes").unwrap();
+    fs::write(
+        root.join("Documents").join("projects").join("notes.md"),
+        "Project notes",
+    )
+    .unwrap();
     // Also create a top-level note outside Documents
     fs::write(root.join("top-level.md"), "Outside").unwrap();
 
@@ -815,19 +819,43 @@ fn test_get_file_tree_scoped_returns_subtree() {
     );
 
     // Should include projects/ folder and readme.md with paths relative to Documents/
-    let projects = tree.iter().find(|n| n.name == "projects").expect("Expected projects folder");
-    assert_eq!(projects.path, "projects", "Folder path should be 'projects', got '{}'", projects.path);
+    let projects = tree
+        .iter()
+        .find(|n| n.name == "projects")
+        .expect("Expected projects folder");
+    assert_eq!(
+        projects.path, "projects",
+        "Folder path should be 'projects', got '{}'",
+        projects.path
+    );
     assert!(projects.is_dir);
     assert!(projects.children.is_some());
     assert_eq!(projects.children.as_ref().unwrap().len(), 1);
 
-    let readme = tree.iter().find(|n| n.name == "readme.md").expect("Expected readme.md");
-    assert_eq!(readme.path, "readme.md", "File path should be 'readme.md', got '{}'", readme.path);
+    let readme = tree
+        .iter()
+        .find(|n| n.name == "readme.md")
+        .expect("Expected readme.md");
+    assert_eq!(
+        readme.path, "readme.md",
+        "File path should be 'readme.md', got '{}'",
+        readme.path
+    );
     assert!(!readme.is_dir);
 
     // The note inside projects should have path "projects/notes.md"
-    let notes = projects.children.as_ref().unwrap().iter().find(|n| n.name == "notes.md").expect("Expected notes.md");
-    assert_eq!(notes.path, "projects/notes.md", "Nested file path should be 'projects/notes.md', got '{}'", notes.path);
+    let notes = projects
+        .children
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|n| n.name == "notes.md")
+        .expect("Expected notes.md");
+    assert_eq!(
+        notes.path, "projects/notes.md",
+        "Nested file path should be 'projects/notes.md', got '{}'",
+        notes.path
+    );
 }
 
 #[test]
@@ -852,11 +880,20 @@ fn test_get_file_tree_scoped_nonexistent_root_auto_creates() {
     let engine = StorageEngine::new(root.to_path_buf());
     // A nonexistent root directory should be auto-created and return an empty tree
     let result = engine.get_file_tree_scoped("nonexistent");
-    assert!(result.is_ok(), "Should succeed for nonexistent root (auto-created)");
+    assert!(
+        result.is_ok(),
+        "Should succeed for nonexistent root (auto-created)"
+    );
     let tree = result.unwrap();
-    assert!(tree.is_empty(), "Auto-created empty workspace should return empty tree");
+    assert!(
+        tree.is_empty(),
+        "Auto-created empty workspace should return empty tree"
+    );
     // Verify the directory was actually created on disk
-    assert!(root.join("nonexistent").is_dir(), "Directory should be auto-created on disk");
+    assert!(
+        root.join("nonexistent").is_dir(),
+        "Directory should be auto-created on disk"
+    );
 }
 
 #[test]
@@ -878,14 +915,25 @@ fn test_get_file_tree_scoped_skips_trash() {
 
     fs::create_dir_all(root.join("Documents").join(".trash")).unwrap();
     fs::create_dir_all(root.join("Documents").join("notes")).unwrap();
-    fs::write(root.join("Documents").join(".trash").join("deleted.md"), "Deleted").unwrap();
-    fs::write(root.join("Documents").join("notes").join("hello.md"), "Hello").unwrap();
+    fs::write(
+        root.join("Documents").join(".trash").join("deleted.md"),
+        "Deleted",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Documents").join("notes").join("hello.md"),
+        "Hello",
+    )
+    .unwrap();
 
     let engine = StorageEngine::new(root.to_path_buf());
     let tree = engine.get_file_tree_scoped("Documents").unwrap();
 
     let all_names: Vec<&str> = tree.iter().map(|n| n.name.as_str()).collect();
-    assert!(!all_names.contains(&".trash"), "Scoped tree should skip .trash directory");
+    assert!(
+        !all_names.contains(&".trash"),
+        "Scoped tree should skip .trash directory"
+    );
 
     // Should have the notes folder
     assert!(all_names.contains(&"notes"));
@@ -906,7 +954,10 @@ fn test_create_folder_produces_overview_note() {
 
     // The overview note should exist
     let overview = root.join("projects").join(".projects.md");
-    assert!(overview.exists(), "Overview note .projects.md should exist after folder creation");
+    assert!(
+        overview.exists(),
+        "Overview note .projects.md should exist after folder creation"
+    );
     assert!(overview.is_file(), "Overview note should be a file");
 
     // The overview note should be empty
@@ -932,7 +983,10 @@ fn test_create_folder_overview_note_idempotent() {
 
     // But the original overview note content should be preserved
     let content = fs::read_to_string(&overview).unwrap();
-    assert_eq!(content, "Existing overview content", "Existing overview note should not be overwritten");
+    assert_eq!(
+        content, "Existing overview content",
+        "Existing overview note should not be overwritten"
+    );
 }
 
 #[test]
@@ -946,7 +1000,10 @@ fn test_move_folder_renames_overview_note() {
 
     // Verify the overview note exists
     let old_overview = root.join("projects").join(".projects.md");
-    assert!(old_overview.exists(), "Overview note should exist after folder creation");
+    assert!(
+        old_overview.exists(),
+        "Overview note should exist after folder creation"
+    );
 
     // Write some content to it
     fs::write(&old_overview, "My projects overview").unwrap();
@@ -956,10 +1013,16 @@ fn test_move_folder_renames_overview_note() {
 
     // The new overview note should exist with the new name
     let new_overview = root.join("work-projects").join(".work-projects.md");
-    assert!(new_overview.exists(), "New overview note should exist after rename");
+    assert!(
+        new_overview.exists(),
+        "New overview note should exist after rename"
+    );
 
     // The old overview note should NOT exist
-    assert!(!old_overview.exists(), "Old overview note should be renamed, not copied");
+    assert!(
+        !old_overview.exists(),
+        "Old overview note should be renamed, not copied"
+    );
 
     // Content should be preserved
     let content = fs::read_to_string(&new_overview).unwrap();
@@ -1041,8 +1104,10 @@ fn test_move_folder_overview_note_destination_exists() {
     let new_research = root.join("research").join(".research.md");
     assert!(new_research.exists());
     let content = fs::read_to_string(&new_research).unwrap();
-    assert_eq!(content, "Should not be overwritten",
-        "Existing overview note should not be overwritten when renamed overview collides");
+    assert_eq!(
+        content, "Should not be overwritten",
+        "Existing overview note should not be overwritten when renamed overview collides"
+    );
 }
 
 #[test]
@@ -1057,7 +1122,10 @@ fn test_file_tree_includes_overview_path() {
     let tree = engine.get_file_tree().unwrap();
 
     // Find the "projects" directory node
-    let projects_node = tree.iter().find(|n| n.name == "projects").expect("projects folder should exist");
+    let projects_node = tree
+        .iter()
+        .find(|n| n.name == "projects")
+        .expect("projects folder should exist");
     assert!(projects_node.is_dir);
     assert_eq!(
         projects_node.overview_path,
@@ -1066,8 +1134,17 @@ fn test_file_tree_includes_overview_path() {
     );
 
     // The .projects.md file should NOT appear as a child in the tree
-    let child_names: Vec<&str> = projects_node.children.as_ref().unwrap().iter().map(|c| c.name.as_str()).collect();
-    assert!(!child_names.contains(&".projects.md"), "Overview note should not appear as a child node");
+    let child_names: Vec<&str> = projects_node
+        .children
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert!(
+        !child_names.contains(&".projects.md"),
+        "Overview note should not appear as a child node"
+    );
 }
 
 #[test]
@@ -1086,8 +1163,7 @@ fn test_file_tree_no_overview_path_when_missing() {
     let tree = engine.get_file_tree().unwrap();
     let old_node = tree.iter().find(|n| n.name == "old-projects").unwrap();
     assert_eq!(
-        old_node.overview_path,
-        None,
+        old_node.overview_path, None,
         "Directory without overview note should have overview_path: null"
     );
 }
@@ -1106,12 +1182,24 @@ fn test_overview_note_not_in_file_tree_children() {
     let tree = engine.get_file_tree().unwrap();
     let docs_node = tree.iter().find(|n| n.name == "docs").unwrap();
 
-    let child_names: Vec<&str> = docs_node.children.as_ref().unwrap().iter().map(|c| c.name.as_str()).collect();
+    let child_names: Vec<&str> = docs_node
+        .children
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
 
     // .docs.md should not appear as a child
-    assert!(!child_names.contains(&".docs.md"), "Overview note should be hidden from tree children");
+    assert!(
+        !child_names.contains(&".docs.md"),
+        "Overview note should be hidden from tree children"
+    );
     // But readme.md should appear
-    assert!(child_names.contains(&"readme.md"), "Regular notes should appear as children");
+    assert!(
+        child_names.contains(&"readme.md"),
+        "Regular notes should appear as children"
+    );
 }
 
 #[test]
@@ -1129,7 +1217,10 @@ fn test_delete_folder_removes_overview_note() {
     assert!(entry.is_dir);
 
     // Both the folder and its overview note should be gone from the data dir
-    assert!(!root.join("temp-folder").exists(), "Folder should be moved to trash");
+    assert!(
+        !root.join("temp-folder").exists(),
+        "Folder should be moved to trash"
+    );
 }
 
 #[test]
@@ -1162,8 +1253,20 @@ fn test_nested_folder_overview_paths() {
 
     let tree = engine.get_file_tree().unwrap();
     let projects_node = tree.iter().find(|n| n.name == "projects").unwrap();
-    assert_eq!(projects_node.overview_path, Some("projects/.projects.md".to_string()));
+    assert_eq!(
+        projects_node.overview_path,
+        Some("projects/.projects.md".to_string())
+    );
 
-    let code_node = projects_node.children.as_ref().unwrap().iter().find(|n| n.name == "code").unwrap();
-    assert_eq!(code_node.overview_path, Some("projects/code/.code.md".to_string()));
+    let code_node = projects_node
+        .children
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|n| n.name == "code")
+        .unwrap();
+    assert_eq!(
+        code_node.overview_path,
+        Some("projects/code/.code.md".to_string())
+    );
 }

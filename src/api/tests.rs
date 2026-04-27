@@ -1,5 +1,5 @@
-use crate::storage::types::WorkspacesConfig;
 use crate::storage::types::Workspace;
+use crate::storage::types::WorkspacesConfig;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
 use crate::themes::ThemeManager;
@@ -151,10 +151,14 @@ async fn test_get_files_scoped_to_workspace_root() {
     // Create a "Documents" directory (simulating default workspace root)
     storage.create_folder("Documents").unwrap();
     storage.create_note("Documents/readme.md").unwrap();
-    storage.write_note("Documents/readme.md", "Hello", None).unwrap();
+    storage
+        .write_note("Documents/readme.md", "Hello", None)
+        .unwrap();
     storage.create_folder("Documents/projects").unwrap();
     storage.create_note("Documents/projects/notes.md").unwrap();
-    storage.write_note("Documents/projects/notes.md", "Project notes", None).unwrap();
+    storage
+        .write_note("Documents/projects/notes.md", "Project notes", None)
+        .unwrap();
     // Create a file outside the workspace root (should NOT appear in scoped tree)
     storage.create_note("top-level.md").unwrap();
     storage.write_note("top-level.md", "Outside", None).unwrap();
@@ -169,7 +173,8 @@ async fn test_get_files_scoped_to_workspace_root() {
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
 
     // Should NOT include top-level.md
-    let all_paths: Vec<&str> = tree.iter()
+    let all_paths: Vec<&str> = tree
+        .iter()
         .filter_map(|n| n.get("path").and_then(|p| p.as_str()))
         .collect();
     assert!(
@@ -210,7 +215,10 @@ async fn test_get_files_scoped_nonexistent_root_returns_empty_tree() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
-    assert!(tree.is_empty(), "Nonexistent root should auto-create and return empty tree");
+    assert!(
+        tree.is_empty(),
+        "Nonexistent root should auto-create and return empty tree"
+    );
     let _ = tmp;
 }
 
@@ -230,8 +238,13 @@ async fn test_get_files_scoped_empty_root_returns_full_tree() {
     assert_eq!(resp.status(), StatusCode::OK);
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
     // Should include the top-level note (unscoped behavior)
-    let top = tree.iter().find(|n| n.get("name").and_then(|v| v.as_str()) == Some("top.md"));
-    assert!(top.is_some(), "Empty root should return full tree with top.md");
+    let top = tree
+        .iter()
+        .find(|n| n.get("name").and_then(|v| v.as_str()) == Some("top.md"));
+    assert!(
+        top.is_some(),
+        "Empty root should return full tree with top.md"
+    );
     let _ = tmp;
 }
 
@@ -582,7 +595,7 @@ async fn test_list_tags_empty() {
 
 #[tokio::test]
 async fn test_get_notes_for_tag() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, _tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("tagged.md").unwrap();
     storage
         .write_note("tagged.md", "# Hello\n\nThis has a #rust tag.", None)
@@ -893,7 +906,7 @@ async fn test_update_theme_duplicate_name() {
         .body(Body::from(serde_json::to_string(&body).unwrap()))
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
-    let created_a: serde_json::Value = body_json(resp.into_body()).await;
+    let _created_a: serde_json::Value = body_json(resp.into_body()).await;
 
     let body = serde_json::json!({"name": "B", "light": {}, "dark": {}});
     let req = Request::builder()
@@ -1768,7 +1781,10 @@ async fn test_create_folder_creates_overview_note() {
     assert_eq!(resp.status(), StatusCode::OK);
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
 
-    let projects = tree.iter().find(|n| n["name"] == "projects").expect("projects folder should exist");
+    let projects = tree
+        .iter()
+        .find(|n| n["name"] == "projects")
+        .expect("projects folder should exist");
     assert_eq!(projects["is_dir"], true);
     assert_eq!(projects["overview_path"], "projects/.projects.md");
 
@@ -1776,7 +1792,11 @@ async fn test_create_folder_creates_overview_note() {
     let app2 = fresh_router(
         Arc::new(StorageEngine::new(tmp.path().to_path_buf())),
         Arc::new(RwLock::new(TagIndex::new())),
-        ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default()),
+        ThemeManager::from_config(
+            tmp.path().to_path_buf(),
+            Default::default(),
+            Default::default(),
+        ),
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default()),
     );
     let req = Request::builder()
@@ -1789,14 +1809,19 @@ async fn test_create_folder_creates_overview_note() {
     // The overview note should NOT appear as a child in the tree
     let children = projects["children"].as_array().unwrap();
     let child_names: Vec<&str> = children.iter().filter_map(|c| c["name"].as_str()).collect();
-    assert!(!child_names.contains(&".projects.md"), "Overview note should be hidden from children");
+    assert!(
+        !child_names.contains(&".projects.md"),
+        "Overview note should be hidden from children"
+    );
 }
 
 #[tokio::test]
 async fn test_get_overview_note_returns_content() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, _tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("projects").unwrap();
-    storage.write_note("projects/.projects.md", "# Projects Overview", None).unwrap();
+    storage
+        .write_note("projects/.projects.md", "# Projects Overview", None)
+        .unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
 
@@ -1827,15 +1852,19 @@ async fn test_folder_without_overview_has_null_overview_path() {
 
     let folder = tree.iter().find(|n| n["name"] == "old-folder").unwrap();
     // overview_path should be null (not present) when there's no overview note
-    assert!(folder.get("overview_path").is_none() || folder["overview_path"].is_null(),
-        "Folder without overview note should have null/absent overview_path");
+    assert!(
+        folder.get("overview_path").is_none() || folder["overview_path"].is_null(),
+        "Folder without overview note should have null/absent overview_path"
+    );
 }
 
 #[tokio::test]
 async fn test_move_folder_renames_overview_note() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("projects").unwrap();
-    storage.write_note("projects/.projects.md", "My projects", None).unwrap();
+    storage
+        .write_note("projects/.projects.md", "My projects", None)
+        .unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
 
@@ -1856,8 +1885,13 @@ async fn test_move_folder_renames_overview_note() {
     // Verify the overview note was renamed using a fresh router
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager2 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager2 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
 
     // The old note path should no longer exist
@@ -1871,8 +1905,13 @@ async fn test_move_folder_renames_overview_note() {
     // The new overview note path should work — need a fresh app for a second request
     let storage3 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index3 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager3 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager3 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager3 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager3 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app3 = fresh_router(storage3, tag_index3, theme_manager3, workspace_manager3);
 
     let req = Request::builder()
@@ -1885,8 +1924,13 @@ async fn test_move_folder_renames_overview_note() {
     // File tree should show updated overview_path
     let storage4 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index4 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager4 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager4 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager4 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager4 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app4 = fresh_router(storage4, tag_index4, theme_manager4, workspace_manager4);
 
     let req = Request::builder()
@@ -1903,7 +1947,9 @@ async fn test_move_folder_renames_overview_note() {
 async fn test_delete_folder_removes_overview_note() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("temp").unwrap();
-    storage.write_note("temp/.temp.md", "Temp overview", None).unwrap();
+    storage
+        .write_note("temp/.temp.md", "Temp overview", None)
+        .unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
 
@@ -1919,8 +1965,13 @@ async fn test_delete_folder_removes_overview_note() {
     // Both the folder and its overview should be gone from the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager2 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager2 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
 
     let req = Request::builder()
@@ -1930,7 +1981,10 @@ async fn test_delete_folder_removes_overview_note() {
     let resp = app2.oneshot(req).await.unwrap();
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
     let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
-    assert!(!all_names.contains(&"temp"), "Deleted folder should not appear in tree");
+    assert!(
+        !all_names.contains(&"temp"),
+        "Deleted folder should not appear in tree"
+    );
 }
 
 // ─── Batch Trash Tests ──────────────────────────────────────────────
@@ -1964,8 +2018,13 @@ async fn test_batch_trash_all_succeed() {
     // Verify files no longer appear in the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager2 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager2 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri("/api/v1/files")
@@ -1981,8 +2040,13 @@ async fn test_batch_trash_all_succeed() {
     // Verify files appear in trash
     let storage3 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index3 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager3 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager3 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager3 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager3 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app3 = fresh_router(storage3, tag_index3, theme_manager3, workspace_manager3);
     let req = Request::builder()
         .uri("/api/v1/trash")
@@ -2019,7 +2083,11 @@ async fn test_batch_trash_partial_failure() {
     assert_eq!(failed.len(), 1);
     assert_eq!(succeeded[0].as_str().unwrap(), "exists.md");
     assert_eq!(failed[0]["path"].as_str().unwrap(), "missing.md");
-    assert!(failed[0]["error"].as_str().unwrap().contains("Not found"), "Error message should mention 'Not found', got: {}", failed[0]["error"]);
+    assert!(
+        failed[0]["error"].as_str().unwrap().contains("Not found"),
+        "Error message should mention 'Not found', got: {}",
+        failed[0]["error"]
+    );
     let _ = tmp;
 }
 
@@ -2061,9 +2129,13 @@ async fn test_batch_trash_with_workspace_root() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("Documents").unwrap();
     storage.create_note("Documents/doc1.md").unwrap();
-    storage.write_note("Documents/doc1.md", "Doc 1", None).unwrap();
+    storage
+        .write_note("Documents/doc1.md", "Doc 1", None)
+        .unwrap();
     storage.create_note("Documents/doc2.md").unwrap();
-    storage.write_note("Documents/doc2.md", "Doc 2", None).unwrap();
+    storage
+        .write_note("Documents/doc2.md", "Doc 2", None)
+        .unwrap();
     // Create a file outside the workspace root — should not be affected
     storage.create_note("outside.md").unwrap();
     storage.write_note("outside.md", "Outside", None).unwrap();
@@ -2087,8 +2159,13 @@ async fn test_batch_trash_with_workspace_root() {
     // Verify outside.md still exists in the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager2 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager2 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri("/api/v1/files")
@@ -2097,7 +2174,10 @@ async fn test_batch_trash_with_workspace_root() {
     let resp = app2.oneshot(req).await.unwrap();
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
     let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
-    assert!(all_names.contains(&"outside.md"), "outside.md should still exist");
+    assert!(
+        all_names.contains(&"outside.md"),
+        "outside.md should still exist"
+    );
     let _ = tmp;
 }
 
@@ -2106,7 +2186,9 @@ async fn test_batch_trash_folder() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("my-folder").unwrap();
     storage.create_note("my-folder/note.md").unwrap();
-    storage.write_note("my-folder/note.md", "Inside folder", None).unwrap();
+    storage
+        .write_note("my-folder/note.md", "Inside folder", None)
+        .unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
@@ -2126,8 +2208,13 @@ async fn test_batch_trash_folder() {
     // Verify folder is gone from the tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager2 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager2 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri("/api/v1/files")
@@ -2171,8 +2258,13 @@ async fn test_batch_move_all_succeed() {
     // Verify files appear under the target folder in the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager2 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager2 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri("/api/v1/files")
@@ -2180,11 +2272,22 @@ async fn test_batch_move_all_succeed() {
         .unwrap();
     let resp = app2.oneshot(req).await.unwrap();
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
-    let target_folder = tree.iter().find(|n| n["name"] == "target").expect("target folder should exist");
+    let target_folder = tree
+        .iter()
+        .find(|n| n["name"] == "target")
+        .expect("target folder should exist");
     let children = target_folder["children"].as_array().unwrap();
     let child_names: Vec<&str> = children.iter().filter_map(|c| c["name"].as_str()).collect();
-    assert!(child_names.contains(&"a.md"), "a.md should be in target folder, got: {:?}", child_names);
-    assert!(child_names.contains(&"b.md"), "b.md should be in target folder, got: {:?}", child_names);
+    assert!(
+        child_names.contains(&"a.md"),
+        "a.md should be in target folder, got: {:?}",
+        child_names
+    );
+    assert!(
+        child_names.contains(&"b.md"),
+        "b.md should be in target folder, got: {:?}",
+        child_names
+    );
     let _ = tmp;
 }
 
@@ -2241,7 +2344,9 @@ async fn test_batch_move_nonexistent_destination_returns_400() {
 async fn test_batch_move_destination_is_file_returns_400() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("not-a-folder.md").unwrap();
-    storage.write_note("not-a-folder.md", "Content", None).unwrap();
+    storage
+        .write_note("not-a-folder.md", "Content", None)
+        .unwrap();
     storage.create_note("source.md").unwrap();
     storage.write_note("source.md", "Source", None).unwrap();
 
@@ -2285,7 +2390,10 @@ async fn test_batch_move_circular_move_prevented() {
     assert_eq!(result["succeeded"].as_array().unwrap().len(), 0);
     assert_eq!(result["failed"].as_array().unwrap().len(), 1);
     assert_eq!(result["failed"][0]["path"].as_str().unwrap(), "parent");
-    assert!(result["failed"][0]["error"].as_str().unwrap().contains("Circular move"));
+    assert!(result["failed"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("Circular move"));
     let _ = tmp;
 }
 
@@ -2347,9 +2455,13 @@ async fn test_batch_move_with_workspace_root() {
     storage.create_folder("Documents").unwrap();
     storage.create_folder("Documents/target").unwrap();
     storage.create_note("Documents/doc1.md").unwrap();
-    storage.write_note("Documents/doc1.md", "Doc 1", None).unwrap();
+    storage
+        .write_note("Documents/doc1.md", "Doc 1", None)
+        .unwrap();
     storage.create_note("Documents/doc2.md").unwrap();
-    storage.write_note("Documents/doc2.md", "Doc 2", None).unwrap();
+    storage
+        .write_note("Documents/doc2.md", "Doc 2", None)
+        .unwrap();
     // Create a file outside workspace — should not be affected
     storage.create_note("outside.md").unwrap();
     storage.write_note("outside.md", "Outside", None).unwrap();
@@ -2373,8 +2485,13 @@ async fn test_batch_move_with_workspace_root() {
     // Verify outside.md still exists at the top level
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let theme_manager2 = ThemeManager::from_config(tmp.path().to_path_buf(), Default::default(), Default::default());
-    let workspace_manager2 = WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let theme_manager2 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager2 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri("/api/v1/files")
@@ -2383,7 +2500,10 @@ async fn test_batch_move_with_workspace_root() {
     let resp = app2.oneshot(req).await.unwrap();
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
     let all_names: Vec<&str> = tree.iter().filter_map(|n| n["name"].as_str()).collect();
-    assert!(all_names.contains(&"outside.md"), "outside.md should still exist at root");
+    assert!(
+        all_names.contains(&"outside.md"),
+        "outside.md should still exist at root"
+    );
     let _ = tmp;
 }
 
@@ -2410,6 +2530,271 @@ async fn test_batch_move_folder_into_its_own_subfolder_prevented() {
     let result: serde_json::Value = body_json(resp.into_body()).await;
     assert_eq!(result["succeeded"].as_array().unwrap().len(), 0);
     assert_eq!(result["failed"].as_array().unwrap().len(), 1);
-    assert!(result["failed"][0]["error"].as_str().unwrap().contains("Circular move"));
+    assert!(result["failed"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("Circular move"));
+    let _ = tmp;
+}
+
+// ============================================================
+// Banner image / frontmatter tests
+// ============================================================
+
+#[tokio::test]
+async fn test_get_note_with_banner() {
+    let (app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    // Create a note with banner frontmatter
+    let content = "---\nbanner: images/header.jpg\n---\n# My Note\nSome content";
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({
+                "path": "bannernote.md",
+                "content": content
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Now create a fresh router and read the note back
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/notes/bannernote.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    // Check X-Banner header
+    let banner_header = resp.headers().get("X-Banner");
+    assert!(banner_header.is_some(), "X-Banner header should be present");
+    assert_eq!(
+        banner_header.unwrap().to_str().unwrap(),
+        "images/header.jpg"
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_get_note_without_banner() {
+    let (app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    // Create a note without banner frontmatter
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({
+                "path": "plainnote.md",
+                "content": "Just a plain note"
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/notes/plainnote.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    // X-Banner should NOT be present
+    let banner_header = resp.headers().get("X-Banner");
+    assert!(
+        banner_header.is_none(),
+        "X-Banner header should not be present for notes without banner"
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_get_note_with_frontmatter_no_banner() {
+    let (app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    // Create a note with frontmatter but no banner field
+    let content = "---\ntitle: Test\nauthor: Me\n---\nSome content";
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({
+                "path": "frontmatter-no-banner.md",
+                "content": content
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/notes/frontmatter-no-banner.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(
+        resp.headers().get("X-Banner").is_none(),
+        "X-Banner header should not be present"
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_serve_jpeg() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+    // Create an image file in the data directory
+    let images_dir = tmp.path().join("images");
+    fs::create_dir_all(&images_dir).unwrap();
+    // Write a minimal JPEG-like file (not real JPEG, but sufficient for serving test)
+    fs::write(
+        images_dir.join("header.jpg"),
+        b"\xff\xd8\xff\xe0fake_jpeg_data",
+    )
+    .unwrap();
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/images/header.jpg")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "image/jpeg"
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_serve_png() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+    fs::create_dir_all(tmp.path().join("photos")).unwrap();
+    fs::write(tmp.path().join("photos/cover.png"), b"\x89PNG\r\nfake_png").unwrap();
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/photos/cover.png")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "image/png"
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_404_for_missing_file() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/nonexistent/image.jpg")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_reject_unsupported_type() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+    fs::write(tmp.path().join("document.pdf"), b"fake pdf").unwrap();
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/document.pdf")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_workspace_scoping() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+    // Create workspace images directory
+    let ws_images = tmp.path().join("MyWorkspace").join("images");
+    fs::create_dir_all(&ws_images).unwrap();
+    fs::write(ws_images.join("banner.jpg"), b"\xff\xd8workspace_image").unwrap();
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/images/banner.jpg?root=MyWorkspace")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "image/jpeg"
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_path_traversal_blocked() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+    // Write a file in a sibling directory
+    let secret_dir = tmp.path().parent().unwrap().join("secret_dir_test");
+    fs::create_dir_all(&secret_dir).unwrap();
+    fs::write(secret_dir.join("secret.jpg"), b"secret_data").unwrap();
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    // Try directory traversal
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/../secret_dir_test/secret.jpg")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    // PathUtil::sanitize_path blocks traversal — should return 404 or 400
+    assert_ne!(
+        resp.status(),
+        StatusCode::OK,
+        "Directory traversal should be blocked"
+    );
+    // Clean up
+    let _ = fs::remove_dir_all(&secret_dir);
     let _ = tmp;
 }

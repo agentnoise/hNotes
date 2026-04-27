@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.7.8
+- **Package**: `hnotes-backend` v0.7.11
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -22,7 +22,6 @@
 | uuid | 1.0 (v4) | Trash entry IDs, workspace IDs |
 | chrono | 0.4 (serde) | Timestamps (ISO 8601) |
 | nix | 0.29 (user) | Rootless UID check |
-| tokio-util | 0.7 (io) | StreamReader for streaming notes |
 
 ### Dev Dependencies
 
@@ -40,8 +39,11 @@
 | `main.rs` | Entry point, CLI flag handling (`--health-check`), config loading, server startup, tag index build |
 | `config.rs` | `Settings` struct: loads from `config.yaml` + `HNOTES_*` env vars |
 | `logging.rs` | `init()` fn: sets up tracing subscriber (pretty or JSON format) |
+| `frontmatter/mod.rs` | YAML frontmatter parser: extracts `banner` field from note frontmatter |
 | `api/mod.rs` | Router construction, route definitions, health handler |
 | `api/state.rs` | `AppState` struct: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `ThemeManager`, `WorkspaceManager`, shared state |
+| `api/assets.rs` | `GET /api/v1/assets/*path` handler for serving image files |
+| `api/batch.rs` | Batch trash and batch move handlers for `/api/v1/batch/trash` and `/batch/move` |
 | `api/error.rs` | `AppError { error, message }` → `IntoResponse`, maps io errors to HTTP status, preserves safe user messages for 4xx |
 | `api/files.rs` | `GET /api/v1/files` handler |
 | `api/notes.rs` | CRUD + move handlers for `/api/v1/notes/*`, tag index updates on create/update/delete/move |
@@ -58,7 +60,7 @@
 | `storage/path_util.rs` | `PathUtil` struct: path sanitization, traversal prevention |
 | `storage/helpers.rs` | `rename_with_fallback`, `rename_exclusive`, `copy_dir_recursive`, `is_write_conflict`, `cleanup_empty_parents` |
 | `storage/tree.rs` | `build_tree` recursive, `get_file_tree` impl |
-| `storage/crud.rs` | `create_note`, `create_folder`, `open_note` (returns File + SystemTime + u64 size), `move_or_rename`, `write_note` |
+| `storage/crud.rs` | `create_note`, `create_folder`, `open_note` (retained for tests/future streaming, currently unused by handlers), `move_or_rename`, `write_note` |
 | `storage/trash.rs` | `move_to_trash`, `restore_from_trash`, `empty_trash`, `reconcile_trash` |
 | `storage/tests.rs` | Unit tests for storage module |
 | `themes/mod.rs` | `ThemeManager`: CRUD for custom themes, active theme persistence (themes.json + active_theme.json) |
@@ -91,6 +93,7 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 | Method | Path | Handler |
 |--------|------|--------|
 | GET | `/api/v1/health` | `health` |
+| GET | `/api/v1/assets/*path` | `assets::get_asset` |
 | GET | `/api/v1/files` | `files::get_file_tree` |
 | GET | `/api/v1/tags` | `tags::list_tags` |
 | GET | `/api/v1/tags/:tag` | `tags::get_notes_for_tag` |

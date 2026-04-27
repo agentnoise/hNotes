@@ -76,7 +76,12 @@ impl StorageEngine {
         self.build_tree(&scoped_path, &canonical_scoped, &scoped_path)
     }
 
-    fn build_tree(&self, current_dir: &Path, canonical_root: &Path, tree_root: &Path) -> io::Result<Vec<FileNode>> {
+    fn build_tree(
+        &self,
+        current_dir: &Path,
+        canonical_root: &Path,
+        tree_root: &Path,
+    ) -> io::Result<Vec<FileNode>> {
         let mut nodes = Vec::new();
 
         for entry in fs::read_dir(current_dir)? {
@@ -142,7 +147,9 @@ impl StorageEngine {
                     // An overview note matches the pattern .<dirname>.md inside its parent dir.
                     if file_name.starts_with('.') && file_name.ends_with(".md") {
                         // Check if this is an overview note for the parent directory
-                        if let Some(parent_dir_name) = current_dir.file_name().and_then(|n| n.to_str()) {
+                        if let Some(parent_dir_name) =
+                            current_dir.file_name().and_then(|n| n.to_str())
+                        {
                             let expected_overview = format!(".{}.md", parent_dir_name);
                             if file_name == expected_overview {
                                 continue;

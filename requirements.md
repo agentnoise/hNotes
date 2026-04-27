@@ -83,12 +83,12 @@
 - Banner images are stored in the note's folder and referenced by relative path, or via a configurable default assets directory.
 - Notes with banners display a small indicator in the file tree or editor title area.
 
-### 17. Multi-Select File Tree
-- Users can select multiple items in the file tree using standard desktop conventions: Ctrl+Click to toggle individual items, Shift+Click to select a contiguous range.
-- Selected items are visually highlighted with a distinct selection style (using a CSS custom property from the theme system).
-- A context action bar or floating toolbar appears when multiple items are selected, offering bulk operations: move to trash, move to folder, duplicate.
+### 17. Multi-Select File Tree ✅
+- Users can select multiple items in the file tree using standard desktop conventions: Ctrl+Click (Cmd+Click on Mac) to toggle individual items, Shift+Click to select a contiguous range (replaces current selection).
+- Selected items are visually highlighted with a distinct selection style (using `--color-surface-multi-selected` CSS custom property from the theme system).
+- A floating action bar appears at the bottom of the file tree when items are selected, offering bulk operations: move to trash, move to folder.
 - Backend provides batch API endpoints for bulk operations: `POST /api/v1/batch/trash` (move multiple items to trash), `POST /api/v1/batch/move` (move multiple items to a target folder).
-- Batch operations are atomic — either all items are processed or none are. If partial failure occurs, a detailed error response lists which items failed and why.
+- Batch operations follow a best-effort model — all items are processed and results reported as succeeded/failed arrays, enabling granular error feedback.
 - Clicking on empty space in the file tree or pressing Escape clears the multi-selection.
 - Single-click (without modifier) replaces the multi-selection with a single selection, reverting to normal behavior.
 
@@ -129,5 +129,5 @@
 | Phase | Status |
 |-------|--------|
 | Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, tags shipped, modals shipped, folder overviews shipped, banner images not started, multi-select (backend shipped ✅, frontend not started) |
+| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, tags shipped, modals shipped, folder overviews shipped, multi-select shipped, banner images not started |
 | Phase 3 (Full) | 📋 Planned — search, import/export, drag-and-drop enhancements, custom icons |

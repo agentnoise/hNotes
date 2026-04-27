@@ -72,6 +72,10 @@ impl StorageEngine {
     ///
     /// The file size is obtained from the same `metadata()` call as the modification
     /// time, avoiding a redundant syscall (M16).
+    ///
+    /// **Note**: Not currently called from API handlers (get_note reads bytes directly
+    /// for frontmatter parsing). Retained for unit tests and potential future streaming use.
+    #[allow(dead_code)]
     pub fn open_note(&self, user_path: &str) -> io::Result<(std::fs::File, SystemTime, u64)> {
         let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
         if !safe_path.is_file() {
@@ -125,7 +129,8 @@ impl StorageEngine {
                 .and_then(|n| n.to_str())
                 .unwrap_or("");
 
-            if !old_dir_name.is_empty() && !new_dir_name.is_empty() && old_dir_name != new_dir_name {
+            if !old_dir_name.is_empty() && !new_dir_name.is_empty() && old_dir_name != new_dir_name
+            {
                 let old_overview_name = format!(".{}.md", old_dir_name);
                 let new_overview_name = format!(".{}.md", new_dir_name);
                 let old_overview_path = new_safe_path.join(&old_overview_name);
