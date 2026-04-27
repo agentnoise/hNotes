@@ -116,11 +116,18 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `src/utils/wikilinkExtension.test.ts` | Wikilink extension tests |
 | `src/utils/wikilink.probe.test.ts` | Wikilink probe tests |
 | `src/utils/wikilinkMark.test.ts` | Wikilink mark tests |
-| `src/utils/frontmatter.test.ts` | Frontmatter parser + setBannerPath tests (38 tests) |
+| `src/utils/frontmatter.test.ts` | Frontmatter parser + setBannerPath + stripFrontmatter tests (46 tests) |
 | `src/components/Modal.test.ts` | Modal integration tests |
 | `src/components/SlashMenu.test.ts` | Slash menu integration tests |
 | `src/components/ThemeToggle.test.ts` | Theme toggle integration tests |
 | `src/components/Toast.test.ts` | Toast component integration tests |
+| `src/components/SettingsModal.test.ts` | Settings modal integration tests |
+| `src/components/AppearanceSection.test.ts` | Appearance section integration tests |
+| `src/components/WorkspaceSection.test.ts` | Workspace section integration tests |
+| `src/api/themes.test.ts` | Theme API client tests |
+| `src/api/batch.test.ts` | Batch API client tests |
+| `src/stores/multiSelect.test.ts` | Multi-select store tests |
+| `src/stores/settings.test.ts` | Settings store tests |
 | `src/styles/theme.test.ts` | CSS custom properties theme tests |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`

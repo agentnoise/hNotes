@@ -74,14 +74,15 @@
 - Folders without an overview note auto-create one on first click.
 - Folders with overviews display a visual indicator (📂 icon, blue tint) in the file tree.
 
-### 12. Note Banner Images
-  - Each note can have a banner image displayed at the top of the note view, above the editor content.
+### 12. Note Banner Images ✅
+  - Each note can have a banner image displayed at the top of the note view, below the toolbar.
   - Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
   - A default header space is reserved at the top of every note (even when no banner image is set), serving as a consistent visual anchor point.
-  - Users can set a custom banner image for any note via the note's frontmatter (YAML `banner` field) or through a UI action (click on the banner header to set/change/remove).
-  - When no custom banner is set, the header space shows a subtle default treatment (gradient, pattern, or solid color from the theme).
-  - Banner images are stored in the note's folder and referenced by relative path, or via a configurable default assets directory.
-  - Notes with banners display a small indicator in the file tree or editor title area.
+  - Users can set, change, or remove a banner image by clicking the banner header area, which opens a picker modal with live image preview.
+  - Banner images are set via the note's YAML frontmatter (`banner` field) — the UI modifies frontmatter automatically.
+  - When no custom banner is set, the header space shows a subtle default treatment (gradient) from the theme system.
+  - Banner images are served by the backend assets endpoint and referenced by relative path in frontmatter.
+  - **Remaining**: OS file picker for uploading/selection (see requirement #18).
 
 ### 18. OS File Picker Integration
   - Users can invoke the native OS file picker (open/save dialog) from the web UI to select files for import, export, and asset operations.

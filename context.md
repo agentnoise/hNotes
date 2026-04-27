@@ -2,7 +2,13 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.7.4** (backend) / **v0.7.45** (frontend). Phase 1 MVP complete; Phase 2 in progress. Implemented: in-app modals, theme system, URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel, workspace management API, workspace auto-provisioning, workspace CRUD API layer. Not yet implemented: search, custom theme editor, settings modal.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.7.11** (backend) / **v0.7.54** (frontend). Phase 1 MVP complete; Phase 2 in progress.
+
+**Shipped (Phase 1 & 2):** In-app modals, theme system (light/dark + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel, workspace management (CRUD, switcher, auto-provisioning, settings section), folder overviews, multi-select file tree with batch operations, banner images (backend API + frontend UI with frontmatter parsing, TipTap integration, live preview picker), batch trash/move API.
+
+**In progress:** OS file picker for banner image upload and import/export.
+
+**Not yet implemented:** Full-text search, import/export, drag-and-drop enhancements, custom icons for notes/folders.
 
 ## Tech Stack
 
@@ -15,7 +21,6 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 
 ## Repo Layout
 ```
-
 /a0/usr/projects/project_1/
 ├── src/                  # Rust backend source
 │   ├── api/              # API handlers, state, routes
@@ -27,7 +32,7 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 ├── frontend/             # Svelte frontend (separate package.json)
 │   ├── src/              # Source code (components, stores, utils, styles, types)
 │   ├── data/             # Test fixture data (empty)
-│   └── public/             # Static assets
+│   └── public/           # Static assets
 ├── context/              # Cross-cutting context docs (conventions, workflows)
 ├── data/                 # Runtime data directory (gitignored, volume-mounted)
 ├── documentation/        # Feature/API docs
@@ -72,4 +77,4 @@ Config files are summarized in the context files above. Do not re-read them for 
 - `/.gitignore` — git exclusions
 
 ---
-*Last updated: 2026-04-25.
+*Last updated: 2026-04-27.*

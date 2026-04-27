@@ -1,6 +1,6 @@
 # Wikilinks & Backlinks Feature Documentation
 
-**Version**: v0.7.0 (frontend)
+**Version**: v0.7.0 (frontend, initially — updated through v0.7.54)
 **Goal**: Frontend Goal 7
 **Status**: Implemented
 
@@ -179,4 +179,4 @@ Wikilinks are styled with a purple/violet theme distinct from regular blue links
 4. **No broken wikilink indicator**: Non-existent wikilink targets don't have a distinct visual indicator in view mode. This could be added as a future enhancement.
 
 ---
-*Last updated: 2026-04-16. Frontend v0.7.0.*
+*Last updated: 2026-04-27. Wikilink/backlinks system stable through v0.7.54.*

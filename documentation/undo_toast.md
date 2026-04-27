@@ -1,6 +1,6 @@
 # Undo Toast After Delete — Feature Documentation
 
-**Version**: v0.7.11  
+**Version**: v0.7.11 (initially — stable through v0.7.54)
 **Date**: 2026-04-17  
 **Goal**: Frontend Goal 8 (remaining P1 task)
 

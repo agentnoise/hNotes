@@ -1,0 +1,357 @@
+# Banner Images
+
+**Consolidated from**: banner_images_api.md, note_banner_images_frontend.md
+**Last updated**: 2026-04-27
+
+## Overview
+
+Banner images allow notes to display a header image at the top of the note editor view. The feature works across the full stack: the backend parses a `banner` field from a note's YAML frontmatter and returns it as an `X-Banner` response header; image files are served through a dedicated assets endpoint; the frontend renders the banner below the toolbar, and users can set, change, or remove banner images by clicking the banner area. Notes without a banner show a subtle gradient default treatment.
+
+**Backend added in**: v0.7.11
+**Frontend added in**: v0.7.51
+**Frontend updated in**: v0.7.54 (frontmatter stripping for TipTap, BannerImagePicker modal with live preview, asset URL fix)
+
+---
+
+## Concept & Data Flow
+
+1. A note contains a `banner` field in its YAML frontmatter specifying a relative path to an image file (e.g., `banner: images/my-header.jpg`).
+2. When the note is loaded, the backend returns the `X-Banner` response header with the banner path.
+3. The `noteViewer` store receives the banner path from the API response.
+4. The `noteEditor` store parses the banner from frontmatter in `startEditing()`.
+5. On content edits, `setEditorContent()` re-parses frontmatter and updates `currentBanner`.
+6. The `NoteBanner` component reads the banner from the `noteEditor` store via props and renders the image (or default gradient if no banner).
+
+### Setting/Changing/Removing Banners
+
+1. User clicks on the banner area (default gradient or existing image).
+2. A `PromptModal` opens asking for the image path (relative to workspace).
+3. If a banner already exists, the prompt includes a "Remove banner" button.
+4. On submit: `setBannerPath()` updates the frontmatter, `setEditorContent()` triggers auto-save.
+5. On remove: Confirmation dialog, then `setBannerPath(content, null)` removes the field.
+6. The editor content is updated via `setMarkdownContent()` and auto-saved.
+
+---
+
+## Backend API
+
+### Frontmatter Parsing
+
+When a note contains YAML frontmatter with a `banner` field, the backend extracts the value and returns it in the `X-Banner` response header.
+
+**Example note:**
+
+```markdown
+---
+banner: images/my-header.jpg
+title: My Note
+---
+# My Note
+
+Content here...
+```
+
+#### Banner Value Convention
+
+- The `banner` value is a **relative path** from the note's directory to the image file.
+- For example, `banner: images/header.jpg` means the image is at `<note-directory>/images/header.jpg`.
+- If the `banner` field is missing or the frontmatter is absent, the `X-Banner` header is omitted from the response.
+- Supported image formats: JPEG (`.jpg`, `.jpeg`), PNG (`.png`), GIF (`.gif`), WebP (`.webp`), SVG (`.svg`).
+
+SVG files are served with a `Content-Security-Policy` header by the backend to mitigate XSS.
+
+### GET /api/v1/notes/*path — X-Banner Header
+
+**No changes to the existing endpoint behavior.** The response now includes an additional header:
+
+| Header | Description |
+|--------|------------|
+| `X-Banner` | The relative path to the note's banner image, extracted from frontmatter. Omitted if no banner is set. |
+
+The `X-Banner` header is exposed to JavaScript via `Access-Control-Expose-Headers: X-Modified-Time, X-Banner`.
+
+**Example response:**
+
+```
+HTTP/1.1 200 OK
+Content-Type: text/markdown; charset=utf-8
+X-Modified-Time: 1745270400
+X-Banner: images/header.jpg
+Last-Modified: Mon, 21 Apr 2026 12:00:00 GMT
+Content-Length: 142
+Cache-Control: no-store
+```
+
+**Query Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `root` | string | Optional workspace root for scoping the note path. |
+
+### GET /api/v1/assets/*path
+
+Serves image files from the data directory. Only supported image types are allowed.
+
+**Method**: GET
+**Path**: `/api/v1/assets/{path}`
+**Path Parameter**: `path` — Relative path from the data root (or workspace root) to the image file.
+
+**Query Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `root` | string | Optional workspace root for scoping. The asset path is resolved relative to this root. |
+
+**Response** (200 OK):
+
+| Header | Value |
+|--------|-------|
+| `Content-Type` | Appropriate MIME type based on file extension (e.g., `image/jpeg`) |
+| `Content-Length` | File size in bytes |
+| `Cache-Control` | `public, max-age=86400` (1 day cache) |
+
+**Error Responses:**
+
+| Status | Condition |
+|--------|-----------|
+| 400 | File extension is not a supported image type (jpg, jpeg, png, gif, webp, svg) |
+| 400 | Path is empty or contains null bytes |
+| 404 | File not found |
+
+**Security**: The endpoint uses the same path sanitization as note access (`PathUtil::sanitize_path`) to prevent directory traversal attacks.
+
+**Examples:**
+
+```
+GET /api/v1/assets/images/header.jpg
+GET /api/v1/assets/photos/cover.png?root=MyWorkspace
+GET /api/v1/assets/icons/logo.svg
+```
+
+---
+
+## Frontend Components
+
+### NoteBanner.svelte
+
+**Location**: `src/components/NoteBanner.svelte`
+
+**Props:**
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `banner` | `string \| null` | Relative path to the banner image (from frontmatter). Null when no banner is set. |
+| `workspaceRoot` | `string` | Current workspace root for scoping asset URLs. |
+| `onSetBanner` | `() => void` | Callback when user clicks the banner to set or change it. |
+
+**Behavior:**
+- When `banner` is a string, renders an `<img>` tag with `object-fit: cover`
+- When `banner` is null (or image load fails), renders a default gradient treatment
+- Fixed height of `clamp(80px, 14vh, 160px)` — consistent regardless of banner presence
+- On image load error, falls back to the default treatment
+- Resets error state when the banner path changes (so a new image can be loaded)
+- Clickable: opens the PromptModal for setting/changing/removing the banner
+- Hover overlay with CTA text: "Click to set banner image" or "Click to change or remove banner"
+- Keyboard accessible: Enter/Space triggers the same action as click
+
+**Usage in NoteEditor:**
+
+```svelte
+<NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
+```
+
+### BannerImagePicker
+
+Clicking the NoteBanner area opens a `PromptModal` that serves as the banner image picker. The user types in the relative path to the image file. If a banner already exists, the prompt pre-fills the current path and shows a "Remove" button. For notes without a banner, the prompt starts empty. This avoids having to edit frontmatter manually.
+
+### PromptModal.svelte (updated for onRemove)
+
+**Location**: `src/components/PromptModal.svelte`
+
+Added optional `onRemove` and `removeLabel` props:
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `onRemove` | `(() => void) \| undefined` | When provided, shows a destructive "Remove" button. |
+| `removeLabel` | `string` | Label for the remove button (default: "Remove"). |
+
+When `onRemove` is provided, the modal renders [Remove] ... [Cancel] [OK] with a spacer pushing Cancel/OK to the right.
+
+---
+
+## Frontmatter Utility
+
+**Location**: `src/utils/frontmatter.ts`
+
+Pure utility module with no Svelte dependencies.
+
+### Functions
+
+| Function | Description |
+|----------|-------------|
+| `parseFrontmatter(content)` | Parses YAML frontmatter block, returns `Record<string, string>` or null |
+| `getBannerFromFrontmatter(fm)` | Extracts `banner` field from parsed frontmatter |
+| `extractBannerPath(content)` | Convenience function: parses + extracts banner in one call |
+| `setBannerPath(content, bannerPath)` | Sets, updates, or removes the `banner` field in frontmatter. Returns modified content. |
+| `stripFrontmatter(content)` | Separates frontmatter block from body. Returns `{ raw, body }`. |
+| `prependFrontmatter(raw, body)` | Reassembles a raw frontmatter block with a body string. |
+
+### setBannerPath Behavior
+
+- **No frontmatter exists**: Creates a new frontmatter block with `banner: <path>`
+- **Frontmatter exists, no banner key**: Adds `banner: <path>` as the first field
+- **Frontmatter exists, banner key present**: Updates the value
+- **`bannerPath` is null**: Removes the `banner` field. If it was the only field, removes the entire frontmatter block.
+- **Round-trip safe**: `extractBannerPath(setBannerPath(content, path)) === path`
+
+### Supported Values
+
+- Unquoted: `banner: images/header.jpg`
+- Single-quoted: `banner: 'images/header.jpg'`
+- Double-quoted: `banner: "images/my header.jpg"` (allows spaces)
+
+### Empty Value Handling
+
+The `parseFrontmatter` function skips keys with empty or whitespace-only values (e.g., `banner:` with nothing after the colon). This prevents empty-string values from triggering image load attempts. Similarly, the `requestStream` function treats empty or whitespace-only `X-Banner` header values as `null`, matching the behavior of `getBannerFromFrontmatter()`.
+
+---
+
+## Note Editor Integration
+
+### storedFrontmatter
+
+YAML frontmatter is stripped from the content before loading into TipTap and stored separately in `noteEditor.storedFrontmatter`. This prevents `---` delimiters from rendering as horizontal rules and `banner: path` from showing as visible text in the editor.
+
+### fromEditor Flag
+
+When TipTap content changes (`handleContentChange` with `fromEditor=true`), the stored frontmatter is re-prepended before saving. This distinguishes editor-driven content changes (body only, frontmatter stays intact) from external content changes (where the full markdown including frontmatter is replaced).
+
+### getBodyContent
+
+The editor retrieves only the body content (without frontmatter) for TipTap display. The frontmatter is managed separately, ensuring it is never visible or editable within the WYSIWYG editor.
+
+### Store Changes
+
+#### noteEditor.svelte.ts
+
+Added `currentBanner` state that tracks the current note's banner path:
+
+- `getCurrentBanner()` — returns the current banner path or null
+- `getEditorContent()` — returns the current editor markdown content (used by banner set/remove handlers)
+- Set in `startEditing()` — parsed from the note's frontmatter content
+- Updated in `setEditorContent()` — re-parsed when content changes (detects frontmatter edits)
+- Updated in `reloadNote()` — parsed from reloaded content
+- Cleared in `switchNote()`, `stopEditing()`, `resetStore()`
+
+#### noteViewer.svelte.ts
+
+Added `banner` field in the note load response:
+
+- `getBanner()` — returns the banner path from `X-Banner` header
+- Stored in `loadNote()` from the API response
+- Cleared in `clearViewer()` and `resetStore()`
+
+#### API client (client.ts)
+
+Updated `getNote()` return type to include `banner`:
+
+```typescript
+function getNote(path, workspaceRoot?): Promise<{
+  content: string;
+  modified: number | null;
+  banner: string | null;
+}>
+```
+
+The `banner` field is parsed from the `X-Banner` response header by `requestStream()`.
+
+### Banner Set/Remove Flow
+
+When setting or removing a banner, the flow is: `setBannerPath(content, path)` → `setEditorContent(updated)` (triggers auto-save + re-parses banner) → `setMarkdownContent(editor, updated)` (updates the TipTap editor view).
+
+However, the TipTap editor is NOT updated with new content when only the frontmatter changes — it only sees the body. This prevents frontmatter from appearing as visible text. The banner image updates reactively from the `noteEditor` store.
+
+---
+
+## CSS Custom Properties
+
+### --color-banner-default
+
+Defines the background for the default banner treatment (when no image is present).
+
+| Theme | Value |
+|-------|-------|
+| Light / Fallback | `linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.04) 100%)` |
+| Dark | `linear-gradient(135deg, rgba(129, 140, 248, 0.12) 0%, rgba(167, 139, 250, 0.06) 100%)` |
+
+The default banner treatment uses very subtle brand-color gradients — the indigo/purple family at ~4–8% opacity on light and ~6–12% on dark. This provides a hint of visual identity without being distracting.
+
+---
+
+## Design Decisions
+
+1. **X-Banner header instead of JSON response**: The note GET endpoint returns raw markdown (Content-Type: text/markdown). Adding metadata as a response header avoids changing the response format.
+
+2. **Frontmatter-only, no database**: The banner path is parsed from the note's YAML frontmatter on every read. No additional storage or indexing is required. This keeps the implementation simple and consistent with the note-as-file model.
+
+3. **Relative paths**: Banner paths are relative to the note's directory, consistent with how Obsidian and other markdown tools reference images. No path resolution is done by the backend — the frontend constructs the full asset URL.
+
+4. **Assets endpoint with type restriction**: Only image MIME types are served through the assets endpoint. This prevents the endpoint from becoming a general file server.
+
+5. **Workspace scoping**: Both the assets endpoint and the note endpoint respect the `?root=` query parameter for workspace scoping, consistent with all other API endpoints.
+
+6. **Banner NOT in FileNode**: The `FileNode` response in the file tree API does not include a `banner` field. Reading every note's frontmatter during tree traversal would be too expensive. The frontend loads banner info only when it opens a note.
+
+7. **Banner from editor content, not API header**: The `NoteBanner` component reads the banner from the `noteEditor` store (which parses frontmatter from editor content), not from the `noteViewer` store. This ensures the banner updates live when the user edits the frontmatter — no save/reload required.
+
+8. **Re-parse on every content change**: `setEditorContent()` calls `extractBannerPath()` on every editor change. This is acceptable because the parser is O(n) where n is frontmatter size (typically < 200 characters), not the full note content.
+
+9. **Image error fallback**: If a custom banner image fails to load (404, broken link), the default gradient treatment is shown. The error state resets when the banner path changes so a new image can be attempted.
+
+10. **`NoteBanner` renders below toolbar**: The banner area renders after the `EditorToolbar` inside the `{:else if editor}` branch. It does not appear during loading or error states — only when the editor is active.
+
+11. **Click-to-set UX**: Clicking the banner area opens a `PromptModal`. For notes with an existing banner, the prompt pre-fills the current path and shows a "Remove" button. For notes without a banner, the prompt starts empty. This avoids having to edit frontmatter manually.
+
+12. **setBannerPath + setEditorContent + setMarkdownContent**: When setting or removing a banner, the flow is: `setBannerPath(content, path)` → `setEditorContent(updated)` (triggers auto-save + re-parses banner) → `setMarkdownContent(editor, updated)` (updates the TipTap editor view).
+
+13. **Empty frontmatter values are skipped**: The `parseFrontmatter` function skips keys with empty or whitespace-only values (e.g., `banner:` with nothing after the colon). This prevents empty-string values from triggering image load attempts.
+
+14. **X-Banner header null-guarded**: The `requestStream` function treats empty or whitespace-only `X-Banner` header values as `null`, matching the behavior of `getBannerFromFrontmatter()`.
+
+15. **No drag-and-drop upload yet**: The banner path must currently be typed in. A drag-and-drop image upload feature is a future enhancement.
+
+16. **Frontmatter is hidden from TipTap editor**: YAML frontmatter is stripped from the content before loading into TipTap and stored separately in `noteEditor.storedFrontmatter`. When TipTap content changes (`handleContentChange` with `fromEditor=true`), the stored frontmatter is re-prepended before saving. This prevents `---` delimiters from rendering as horizontal rules and `banner: path` from showing as visible text.
+
+17. **setBannerPath + setEditorContent + no setMarkdownContent (frontmatter-only changes)**: When setting or removing a banner, the TipTap editor is NOT updated with new content (it only sees the body). The flow is: `setBannerPath(content, path)` → `setEditorContent(updated)` → auto-save + banner image updates reactively. This prevents frontmatter from appearing as visible text.
+
+18. **Asset URLs use path segments, not encoded paths**: Banner image URLs are constructed as `/api/v1/assets/images/header.jpg?root=workspace`, NOT `/api/v1/assets/images%2Fheader.jpg?root=workspace`. The `encodeURIComponent` was incorrectly encoding slashes, breaking multi-segment paths. This was fixed in v0.7.54.
+
+---
+
+## Supported Image Formats
+
+Banner images support the same formats across backend and frontend:
+
+- JPEG (`.jpg`, `.jpeg`)
+- PNG (`.png`)
+- GIF (`.gif`)
+- WebP (`.webp`)
+- SVG (`.svg`)
+
+SVG files are served with a `Content-Security-Policy` header by the backend to mitigate XSS.
+
+---
+
+## Tests
+
+- **46 frontmatter parser tests** (`src/utils/frontmatter.test.ts`)
+  - 25 original parser tests
+  - 13 `setBannerPath` tests (add, update, remove, round-trip, edge cases)
+  - 8 `stripFrontmatter`/`prependFrontmatter` tests
+- **4 banner-specific client tests** (`src/api/client.test.ts`)
+- **3 banner-specific viewer tests** (`src/stores/noteViewer.test.ts`)
+- **18 banner-specific editor tests** (`src/stores/noteEditor.test.ts`)
+  - 10 original banner tests
+  - 8 frontmatter stripping/reassembly tests
+- **75 fileTree tests** (including `.md.md` double-extension fix)
+- **1033 total tests passing** (full suite)
