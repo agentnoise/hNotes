@@ -75,13 +75,21 @@
 - Folders with overviews display a visual indicator (📂 icon, blue tint) in the file tree.
 
 ### 12. Note Banner Images
-- Each note can have a banner image displayed at the top of the note view, above the editor content.
-- Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
-- A default header space is reserved at the top of every note (even when no banner image is set), serving as a consistent visual anchor point.
-- Users can set a custom banner image for any note via the note's frontmatter (YAML `banner` field) or through a UI action.
-- When no custom banner is set, the header space shows a subtle default treatment (gradient, pattern, or solid color from the theme).
-- Banner images are stored in the note's folder and referenced by relative path, or via a configurable default assets directory.
-- Notes with banners display a small indicator in the file tree or editor title area.
+  - Each note can have a banner image displayed at the top of the note view, above the editor content.
+  - Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
+  - A default header space is reserved at the top of every note (even when no banner image is set), serving as a consistent visual anchor point.
+  - Users can set a custom banner image for any note via the note's frontmatter (YAML `banner` field) or through a UI action (click on the banner header to set/change/remove).
+  - When no custom banner is set, the header space shows a subtle default treatment (gradient, pattern, or solid color from the theme).
+  - Banner images are stored in the note's folder and referenced by relative path, or via a configurable default assets directory.
+  - Notes with banners display a small indicator in the file tree or editor title area.
+
+### 18. OS File Picker Integration
+  - Users can invoke the native OS file picker (open/save dialog) from the web UI to select files for import, export, and asset operations.
+  - Required for: banner image selection (picking an image file to copy into the workspace), import of markdown/ZIP archives, export of notes to local files.
+  - The picker must support multi-file selection where applicable (bulk import, multi-file export).
+  - Selected files are read client-side (FileReader/Blob APIs) and sent to the backend via appropriate API endpoints.
+  - For banner images: the picker filters for image MIME types (image/jpeg, image/png, image/gif, image/webp, image/svg+xml).
+  - Backend must provide endpoints for uploading assets and for importing/exporting archives (see Goal 14 for import/export scope).
 
 ### 17. Multi-Select File Tree ✅
 - Users can select multiple items in the file tree using standard desktop conventions: Ctrl+Click (Cmd+Click on Mac) to toggle individual items, Shift+Click to select a contiguous range (replaces current selection).
@@ -129,5 +137,5 @@
 | Phase | Status |
 |-------|--------|
 | Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, tags shipped, modals shipped, folder overviews shipped, multi-select shipped, banner images not started |
+| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, tags shipped, modals shipped, folder overviews shipped, multi-select shipped, banner images in progress, OS file picker not started |
 | Phase 3 (Full) | 📋 Planned — search, import/export, drag-and-drop enhancements, custom icons |

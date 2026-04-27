@@ -109,7 +109,9 @@ export async function createNewNote(
   parentPath: string | null,
   name?: string,
 ): Promise<string | null> {
-  const baseName = name ?? 'Untitled';
+  // Strip .md extension if caller already included it (modal passes "Untitled.md")
+  const rawName = name ?? 'Untitled';
+  const baseName = rawName.endsWith('.md') ? rawName.slice(0, -3) : rawName;
   let noteName = baseName;
   let counter = 1;
 

@@ -11,6 +11,7 @@ import {
   isEditing,
   hasUnsavedChanges,
   getEditorContent,
+  getBodyContent,
   getEditingPath,
   getModified,
   getCurrentBanner,
@@ -348,6 +349,64 @@ describe('noteEditor store', () => {
       expect(getCurrentBanner()).toBe('images/header.jpg');
       resetStore();
       expect(getCurrentBanner()).toBeNull();
+    });
+  });
+
+  describe('frontmatter stripping and reassembly', () => {
+    it('strips frontmatter when starting editing, getBodyContent returns body only', () => {
+      startEditing('test/note.md', '---\nbanner: x.jpg\n---\n# Note\nBody', 1000);
+      expect(getEditorContent()).toBe('---\nbanner: x.jpg\n---\n# Note\nBody');
+      expect(getBodyContent()).toBe('# Note\nBody');
+    });
+
+    it('returns full content as body when no frontmatter', () => {
+      startEditing('test/note.md', '# No frontmatter\nBody', 1000);
+      expect(getBodyContent()).toBe('# No frontmatter\nBody');
+    });
+
+    it('re-prepends stored frontmatter when setEditorContent called with fromEditor=true', () => {
+      startEditing('test/note.md', '---\nbanner: x.jpg\n---\n# Note\nBody', 1000);
+      // TipTap sends body-only content (no frontmatter)
+      setEditorContent('# Modified Note\nNew body', true);
+      // editorContent should have frontmatter re-prepended
+      expect(getEditorContent()).toBe('---\nbanner: x.jpg\n---\n# Modified Note\nNew body');
+      expect(getCurrentBanner()).toBe('x.jpg');
+    });
+
+    it('does not prepend frontmatter when fromEditor=false', () => {
+      startEditing('test/note.md', '---\nbanner: x.jpg\n---\n# Note\nBody', 1000);
+      // Direct content update (e.g., from setBannerPath) includes frontmatter already
+      setEditorContent('---\nbanner: new.jpg\n---\n# Note\nBody');
+      expect(getEditorContent()).toBe('---\nbanner: new.jpg\n---\n# Note\nBody');
+      expect(getCurrentBanner()).toBe('new.jpg');
+    });
+
+    it('handles fromEditor=true when no frontmatter was stored', () => {
+      startEditing('test/note.md', '# No frontmatter\nBody', 1000);
+      setEditorContent('# Modified\nNew body', true);
+      // No frontmatter to prepend — content should be as-is
+      expect(getEditorContent()).toBe('# Modified\nNew body');
+    });
+
+    it('clears storedFrontmatter on switchNote', async () => {
+      startEditing('test/note.md', '---\nbanner: x.jpg\n---\n# Note', 1000);
+      expect(getBodyContent()).toBe('# Note');
+      await switchNote();
+      // After switchNote, getEditorContent is '' — getBodyContent should be ''
+      expect(getBodyContent()).toBe('');
+    });
+
+    it('clears storedFrontmatter on stopEditing', async () => {
+      startEditing('test/note.md', '---\nbanner: x.jpg\n---\n# Note', 1000);
+      expect(getBodyContent()).toBe('# Note');
+      await stopEditing();
+      expect(getBodyContent()).toBe('');
+    });
+
+    it('clears storedFrontmatter on resetStore', () => {
+      startEditing('test/note.md', '---\nbanner: x.jpg\n---\n# Note', 1000);
+      resetStore();
+      expect(getBodyContent()).toBe('');
     });
   });
 

@@ -9,7 +9,7 @@
 
 import { updateNote } from '@api/client';
 import type { UpdateNoteRequest } from '@app-types/index';
-import { extractBannerPath } from '@utils/frontmatter';
+import { extractBannerPath, stripFrontmatter, prependFrontmatter } from '@utils/frontmatter';
 import { refreshTags } from './tags.svelte';
 
 /** Auto-save debounce delay in milliseconds */
@@ -62,9 +62,24 @@ let editingWorkspaceRoot = $state<string>('');
  *  Null when the note has no banner frontmatter field. */
 let currentBanner = $state<string | null>(null);
 
-/** Get current editor content (markdown) */
+/** Raw frontmatter block (including --- delimiters) stripped from the note content.
+ *  TipTap does not understand YAML frontmatter, so we strip it before loading
+ *  into the editor and re-prepend it when saving. This prevents the --- delimiters
+ *  from rendering as horizontal rules and frontmatter fields from showing as text.
+ *  Null when the note has no frontmatter. */
+let storedFrontmatter = $state<string | null>(null);
+
+/** Get current editor content (markdown, including frontmatter) */
 export function getEditorContent(): string {
   return editorContent;
+}
+
+/** Get the body content for the TipTap editor (frontmatter stripped).
+ *  Returns only the note body without the YAML frontmatter block.
+ *  Used when creating/reloading the editor so TipTap only sees the body. */
+export function getBodyContent(): string {
+  const { body } = stripFrontmatter(editorContent);
+  return body;
 }
 
 /** Get the path of the note being edited */
@@ -142,6 +157,7 @@ export async function switchNote(): Promise<void> {
   editorContent = '';
   modified = null;
   currentBanner = null;
+  storedFrontmatter = null;
   editingWorkspaceRoot = '';
   unsavedChanges = false;
   saveError = null;
@@ -178,6 +194,8 @@ async function flushSavedNote(path: string, content: string, modifiedTime: numbe
  *  Called when a note's content has finished loading.
  *  Captures the current workspaceRoot so that switchNote/stopEditing flush
  *  unsaved changes to the correct workspace even after a workspace switch (P1-038).
+ *  Strips and stores frontmatter separately — TipTap doesn't understand YAML
+ *  frontmatter, so we keep it out of the WYSIWYG editor and re-prepend on save.
  *  Also parses the banner from the content's frontmatter. */
 export function startEditing(path: string, content: string, modifiedTime: number | null): void {
   cancelAutoSave();
@@ -188,6 +206,9 @@ export function startEditing(path: string, content: string, modifiedTime: number
   editorContent = content;
   modified = modifiedTime;
   currentBanner = extractBannerPath(content);
+  // Strip and store frontmatter separately so TipTap only sees the body
+  const stripped = stripFrontmatter(content);
+  storedFrontmatter = stripped.raw;
   unsavedChanges = false;
   saveError = null;
   saveStatus = 'idle';
@@ -213,6 +234,7 @@ export async function stopEditing(): Promise<void> {
   editorContent = '';
   modified = null;
   currentBanner = null;
+  storedFrontmatter = null;
   editingWorkspaceRoot = '';
   unsavedChanges = false;
   saveError = null;
@@ -225,22 +247,36 @@ export async function stopEditing(): Promise<void> {
 }
 
 /** Update editor content (called when editor content changes).
+ *  If `fromEditor` is true, the content comes from TipTap's serializer and does NOT
+ *  include frontmatter — we re-prepend the stored frontmatter before saving.
+ *  If `fromEditor` is false (default), the content already includes frontmatter
+ *  (e.g., from a banner change or a direct store update).
  *  Marks as unsaved and triggers auto-save debounce.
  *  Also re-parses the frontmatter to detect banner changes.
  *  If suppressChangeCallback is true, updates content only. */
-export function setEditorContent(content: string): void {
+export function setEditorContent(content: string, fromEditor: boolean = false): void {
   const wasSuppressed = suppressChangeCallback;
-  editorContent = content;
+
+  // If content comes from the TipTap editor (body only), re-prepend stored frontmatter
+  if (fromEditor && storedFrontmatter) {
+    editorContent = prependFrontmatter(storedFrontmatter, content);
+  } else {
+    editorContent = content;
+  }
 
   if (wasSuppressed) {
     console.log('[noteEditor] setEditorContent() SUPPRESSED', { editingPath });
     return;
   }
 
-  console.log('[noteEditor] setEditorContent()', { editingPath, modified, contentLen: content.length });
+  console.log('[noteEditor] setEditorContent()', { editingPath, modified, contentLen: editorContent.length, fromEditor });
 
   // Re-parse frontmatter to detect banner changes from editing
-  currentBanner = extractBannerPath(content);
+  currentBanner = extractBannerPath(editorContent);
+
+  // Update stored frontmatter to match current editorContent
+  const stripped = stripFrontmatter(editorContent);
+  storedFrontmatter = stripped.raw;
 
   unsavedChanges = true;
   saveError = null;
@@ -408,6 +444,9 @@ export async function reloadNote(): Promise<string | null> {
     editorContent = result.content;
     modified = result.modified;
     currentBanner = extractBannerPath(result.content);
+    // Update stored frontmatter from reloaded content
+    const stripped = stripFrontmatter(result.content);
+    storedFrontmatter = stripped.raw;
     unsavedChanges = false;
     saveError = null;
     saveStatus = 'saved';
@@ -428,6 +467,7 @@ export function resetStore(): void {
   editingPath = null;
   modified = null;
   currentBanner = null;
+  storedFrontmatter = null;
   saving = false;
   saveError = null;
   saveStatus = 'idle';

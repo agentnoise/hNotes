@@ -20,6 +20,11 @@
     submitLabel?: string;
     /** Label for the cancel button (default: "Cancel") */
     cancelLabel?: string;
+    /** Optional callback when user clicks the "Remove" button.
+     *  When provided, a destructive remove button is shown. */
+    onRemove?: () => void;
+    /** Label for the remove button (default: "Remove") */
+    removeLabel?: string;
   }
 
   let {
@@ -32,6 +37,8 @@
     placeholder = '',
     submitLabel = 'OK',
     cancelLabel = 'Cancel',
+    onRemove,
+    removeLabel = 'Remove',
   }: Props = $props();
 
   /** Unique IDs for ARIA attributes */
@@ -90,6 +97,12 @@
     />
   </div>
   <div class="modal-actions">
+    {#if onRemove}
+      <button class="btn-danger" onclick={onRemove}>
+        {removeLabel}
+      </button>
+      <div class="modal-actions__spacer"></div>
+    {/if}
     <button class="btn-cancel" onclick={onCancel}>
       {cancelLabel}
     </button>
@@ -99,7 +112,7 @@
   </div>
 </Modal>
 
-<style>
+  <style>
   .modal-title {
     margin: 0 0 12px;
     font-size: 18px;
@@ -139,6 +152,11 @@
     display: flex;
     gap: 10px;
     justify-content: flex-end;
+    align-items: center;
+  }
+
+  .modal-actions__spacer {
+    flex: 1;
   }
 
   .btn-cancel {
@@ -171,5 +189,21 @@
 
   .btn-confirm:hover {
     background: var(--color-interactive-hover, #2563eb);
+  }
+
+  .btn-danger {
+    background: var(--color-danger-bright, #ef4444);
+    color: var(--color-text-inverse, #ffffff);
+    border: none;
+    padding: 8px 16px;
+    font-size: 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 500;
+    transition: background 0.15s ease;
+  }
+
+  .btn-danger:hover {
+    background: var(--color-danger, #dc2626);
   }
 </style>

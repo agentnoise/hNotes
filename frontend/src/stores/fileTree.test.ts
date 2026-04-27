@@ -241,6 +241,25 @@ describe('fileTree store', () => {
       }, undefined);
     });
 
+    it('strips .md extension from name if caller already includes it (prevents .md.md)', async () => {
+      const result = await createNewNote(null, 'my-note.md');
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'my-note.md',
+        content: '',
+      }, undefined);
+      expect(result).toBe('my-note.md');
+    });
+
+    it('strips .md from default Untitled name if passed with extension', async () => {
+      vi.mocked(createNote).mockResolvedValue({ path: 'Untitled.md' });
+      const result = await createNewNote(null, 'Untitled.md');
+      expect(createNote).toHaveBeenCalledWith({
+        path: 'Untitled.md',
+        content: '',
+      }, undefined);
+      expect(result).toBe('Untitled.md');
+    });
+
     it('selects the new note after creation using locally-constructed path', async () => {
       await createNewNote(null, 'test');
       expect(setSelectedPath).toHaveBeenCalledWith('test.md');

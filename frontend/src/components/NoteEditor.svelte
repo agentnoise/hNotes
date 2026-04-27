@@ -5,9 +5,13 @@
   import SlashMenu from '@components/SlashMenu.svelte';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
+  import BannerImagePicker from '@components/BannerImagePicker.svelte';
   import NoteBanner from '@components/NoteBanner.svelte';
+  import { setBannerPath } from '@utils/frontmatter';
   import {
     getEditingPath,
+    getEditorContent,
+    getBodyContent,
     getSaveStatus,
     getSaveError,
     setEditorContent,
@@ -55,6 +59,54 @@
   let confirmCreateOpen = $state(false);
   let wikilinkTargetName = $state('');
 
+  // Banner modal state
+  let bannerPromptOpen = $state(false);
+  let bannerRemoveConfirmOpen = $state(false);
+
+  /** Open the banner picker modal */
+  function handleSetBanner(): void {
+    bannerPromptOpen = true;
+  }
+
+  /** Submit the banner prompt — set or change the banner path.
+   *  Updates the stored frontmatter in the editor store. The TipTap editor
+   *  only sees the body (no frontmatter), so we do NOT push frontmatter into it.
+   *  The banner image updates reactively from the store. */
+  function handleBannerPromptSubmit(path: string): void {
+    bannerPromptOpen = false;
+    const content = getEditorContent();
+    const updated = setBannerPath(content, path);
+    // setEditorContent with fromEditor=false — content already includes frontmatter
+    setEditorContent(updated);
+  }
+
+  /** Cancel the banner prompt */
+  function handleBannerPromptCancel(): void {
+    bannerPromptOpen = false;
+  }
+
+  /** Open the remove-banner confirmation after clicking "Remove" in the prompt */
+  function handleRemoveBanner(): void {
+    bannerPromptOpen = false;
+    bannerRemoveConfirmOpen = true;
+  }
+
+  /** Confirm removing the banner.
+   *  Removes the banner field from frontmatter. The TipTap editor only sees
+   *  the body content, so no editor update is needed. */
+  function handleRemoveBannerConfirm(): void {
+    bannerRemoveConfirmOpen = false;
+    const content = getEditorContent();
+    const updated = setBannerPath(content, null);
+    // setEditorContent with fromEditor=false — content already includes frontmatter
+    setEditorContent(updated);
+  }
+
+  /** Cancel the remove-banner confirmation */
+  function handleRemoveBannerCancel(): void {
+    bannerRemoveConfirmOpen = false;
+  }
+
   /** Get the editor scroll container as an HTMLElement, or null if not found / wrong type.
    *  Centralizes the querySelector + type guard to avoid repeated `as HTMLElement` casts. */
   function getEditorScrollEl(): HTMLElement | null {
@@ -99,9 +151,11 @@
   const modifiedText = $derived(formatRelativeTime(modified));
 
   /** Handle content changes from the editor — update the store (triggers auto-save)
-   *  and save cursor position for non-scrolling edits. */
+   *  and save cursor position for non-scrolling edits.
+   *  The markdown from TipTap is body-only (no frontmatter), so we pass fromEditor=true
+   *  so the store re-prepends the stored frontmatter before saving. */
   function handleContentChange(markdown: string): void {
-    setEditorContent(markdown);
+    setEditorContent(markdown, true);
     // Save cursor position on content change to handle non-scrolling edits (P1-002)
     if (editingPath && editor && editor.state && editor.state.selection) {
       saveCursorPosition(editingPath, editor.state.selection.from);
@@ -168,7 +222,8 @@
   async function handleReload(): Promise<void> {
     const content = await reloadNote();
     if (content !== null && editor) {
-      setMarkdownContent(editor, content);
+      // Only push the body (no frontmatter) to TipTap — frontmatter is stored separately
+      setMarkdownContent(editor, getBodyContent());
     }
   }
 
@@ -241,7 +296,8 @@
       untrack(() => {
         const content = getContent() || '';
         startEditing(path, content, getViewerModified());
-        const newEditor = createHnotesEditor(content, handleContentChange) as Editor;
+        // Pass body-only content (no frontmatter) to TipTap — frontmatter is stored separately
+        const newEditor = createHnotesEditor(getBodyContent(), handleContentChange) as Editor;
         editor = newEditor;
 
         // Focus the editor, restore cursor position, then restore scroll position.
@@ -390,10 +446,6 @@
     </div>
   </div>
 
-  {#if selectedPath && !viewerError}
-    <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} />
-  {/if}
-
   {#if loading}
     <div class="note-editor__loading">
       <div class="note-editor__spinner"></div>
@@ -414,6 +466,7 @@
     <div class="note-editor__toolbar">
       <EditorToolbar {editor} />
     </div>
+    <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
     <div class="note-editor__content" onclick={handleEditorWikilinkClick}>
       <EditorContent {editor} />
     </div>
@@ -436,6 +489,23 @@
     onConfirm={handleConfirmCreate}
     onCancel={handleCancelCreate}
     confirmLabel="Create"
+  />
+  <BannerImagePicker
+    isOpen={bannerPromptOpen}
+    currentBanner={getCurrentBanner()}
+    workspaceRoot={workspaceRootForBanner}
+    onSubmit={handleBannerPromptSubmit}
+    onRemove={getCurrentBanner() ? handleRemoveBanner : undefined}
+    onCancel={handleBannerPromptCancel}
+  />
+  <ConfirmModal
+    isOpen={bannerRemoveConfirmOpen}
+    title="Remove banner?"
+    message="The banner image path will be removed from this note's frontmatter."
+    onConfirm={handleRemoveBannerConfirm}
+    onCancel={handleRemoveBannerCancel}
+    confirmLabel="Remove"
+    destructive={true}
   />
 </div>
 

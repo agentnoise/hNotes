@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.7.52
+**Current Version**: v0.7.54
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -30,7 +30,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote |
 | `src/api/` | Backend API client functions (`client.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
-| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items |
+| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser |
 | `src/styles/` | CSS custom properties theme file (`theme.css`) + theme tests |
 | `src/routes/` | URL-based route components (not used — custom router in `@stores/router.svelte.ts`) |
 | `data/` | Test fixture data (currently empty) |
@@ -75,7 +75,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Routing**: Custom History API-based router since `svelte-routing` v2.13.0 is incompatible with Svelte 5. URL pattern `/notes/:path*`.
 - **{@html}**: Used in `NoteViewer.svelte` for rendered markdown; sanitized via DOMPurify.
 - **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop.
-- **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks.
+- **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions (e.g., removing a banner).
+- **Banner**: `NoteBanner.svelte` renders banner image or default gradient above editor. Clickable — opens PromptModal to set/change banner path. Shows "Remove" button when banner exists. Uses `@utils/frontmatter.ts` `setBannerPath` for frontmatter manipulation.
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
 - **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.
@@ -115,6 +116,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `src/utils/wikilinkExtension.test.ts` | Wikilink extension tests |
 | `src/utils/wikilink.probe.test.ts` | Wikilink probe tests |
 | `src/utils/wikilinkMark.test.ts` | Wikilink mark tests |
+| `src/utils/frontmatter.test.ts` | Frontmatter parser + setBannerPath tests (38 tests) |
 | `src/components/Modal.test.ts` | Modal integration tests |
 | `src/components/SlashMenu.test.ts` | Slash menu integration tests |
 | `src/components/ThemeToggle.test.ts` | Theme toggle integration tests |
@@ -132,4 +134,4 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-04-24. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-04-27. If you find this file stale, flag it to the user — do not silently work around it.*

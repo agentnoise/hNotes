@@ -88,3 +88,113 @@ export function extractBannerPath(content: string): string | null {
   const fm = parseFrontmatter(content);
   return getBannerFromFrontmatter(fm);
 }
+
+/** Set, update, or remove the banner field in a note's frontmatter.
+ *  - If frontmatter exists, updates or adds the `banner` field.
+ *  - If no frontmatter exists, creates one with the banner field.
+ *  - If bannerPath is null, removes the `banner` field from frontmatter.
+ *  Returns the modified content string. */
+export function setBannerPath(content: string, bannerPath: string | null): string {
+  if (!content.startsWith('---')) {
+    // No frontmatter — add one if bannerPath is provided
+    if (bannerPath) {
+      return `---\nbanner: ${bannerPath}\n---\n${content}`;
+    }
+    return content;
+  }
+
+  const afterOpen = content.indexOf('\n', 0);
+  if (afterOpen === -1) return content;
+
+  const closeIdx = content.indexOf('\n---', afterOpen);
+  if (closeIdx === -1) return content;
+
+  const afterClose = closeIdx + 4;
+  const nextChar = content[afterClose];
+  if (nextChar !== undefined && nextChar !== '\n' && nextChar !== '\r') {
+    return content;
+  }
+
+  const yamlBlock = content.substring(afterOpen + 1, closeIdx);
+  const bodyStart = content[afterClose] === '\r' ? afterClose + 2 : afterClose + 1;
+
+  if (bannerPath === null) {
+    // Remove the banner field from frontmatter
+    const lines = yamlBlock.split('\n');
+    const filtered = lines.filter((line) => {
+      const trimmed = line.trim();
+      return !trimmed.startsWith('banner:');
+    });
+
+    if (filtered.length === 0) {
+      // Frontmatter is now empty — remove it entirely
+      return content.substring(bodyStart);
+    }
+    const newYaml = filtered.join('\n');
+    return `---\n${newYaml}\n---\n${content.substring(bodyStart)}`;
+  }
+
+  // Check if banner field already exists
+  const lines = yamlBlock.split('\n');
+  let bannerFound = false;
+  const updated = lines.map((line) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('banner:')) {
+      bannerFound = true;
+      return `banner: ${bannerPath}`;
+    }
+    return line;
+  });
+
+  if (!bannerFound) {
+    // Add banner as the first field in frontmatter
+    updated.splice(0, 0, `banner: ${bannerPath}`);
+  }
+
+  const newYaml = updated.join('\n');
+  return `---\n${newYaml}\n---\n${content.substring(bodyStart)}`;
+}
+
+/** Result of stripping frontmatter from a markdown document.
+ *  If no valid frontmatter exists, `raw` is null and `body` equals the original content. */
+export interface StrippedFrontmatter {
+  /** The raw frontmatter block INCLUDING the --- delimiters (e.g. "---\nbanner: x\n---"), or null */
+  raw: string | null;
+  /** The body content (everything after the frontmatter closing ---) */
+  body: string;
+}
+
+/** Strip YAML frontmatter from markdown content, returning both parts.
+ *  If the content starts with a valid frontmatter block, separates it from the body.
+ *  If no frontmatter exists, returns { raw: null, body: content }. */
+export function stripFrontmatter(content: string): StrippedFrontmatter {
+  if (!content.startsWith('---')) {
+    return { raw: null, body: content };
+  }
+
+  const afterOpen = content.indexOf('\n', 0);
+  if (afterOpen === -1) return { raw: null, body: content };
+
+  const closeIdx = content.indexOf('\n---', afterOpen);
+  if (closeIdx === -1) return { raw: null, body: content };
+
+  const afterClose = closeIdx + 4;
+  const nextChar = content[afterClose];
+  if (nextChar !== undefined && nextChar !== '\n' && nextChar !== '\r') {
+    // Not a proper closing delimiter
+    return { raw: null, body: content };
+  }
+
+  const raw = content.substring(0, afterClose);
+  const bodyStart = content[afterClose] === '\r' ? afterClose + 2 : afterClose + 1;
+  const body = content.substring(bodyStart);
+
+  return { raw, body };
+}
+
+/** Prepend a raw frontmatter block to a body string.
+ *  The `raw` parameter should include --- delimiters (e.g. "---\nbanner: x\n---").
+ *  Returns the combined content string. */
+export function prependFrontmatter(raw: string, body: string): string {
+  return `${raw}\n${body}`;
+}
