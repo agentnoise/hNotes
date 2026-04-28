@@ -106,13 +106,37 @@ impl ThemeManager {
         self.persist_themes(&guard).await
     }
 
-    /// Atomically updates an existing theme by id, applies the mutation closure,
-    /// writes to disk, and updates memory. Returns true if theme was found.
-    pub async fn update_theme<F>(&self, id: &str, f: F) -> std::io::Result<bool>
+    /// Atomically updates an existing theme by id, checks for duplicate name
+    /// inside the write lock, applies the mutation closure, writes to disk,
+    /// and updates memory. Returns true if theme was found.
+    ///
+    /// The `new_name` parameter allows an atomic duplicate-name check inside
+    /// the write lock, preventing a TOCTOU race between the read-check and
+    /// the write. Pass `None` if the name is not being changed.
+    pub async fn update_theme<F>(
+        &self,
+        id: &str,
+        new_name: Option<&str>,
+        f: F,
+    ) -> std::io::Result<bool>
     where
         F: FnOnce(&mut Theme),
     {
         let mut guard = self.config.write().await;
+        // Check for duplicate name atomically inside the write lock
+        if let Some(name) = new_name {
+            let name_lower = name.trim().to_lowercase();
+            if guard
+                .themes
+                .iter()
+                .any(|t| t.id != id && t.name.to_lowercase() == name_lower)
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "A theme with this name already exists",
+                ));
+            }
+        }
         if let Some(t) = guard.themes.iter_mut().find(|t| t.id == id) {
             f(t);
             self.persist_themes(&guard).await?;
@@ -135,24 +159,39 @@ impl ThemeManager {
         }
     }
 
-    /// Replaces the active theme and persists it to disk.
+    /// Replaces the active theme and persists it to disk atomically.
+    /// Updates in-memory state first, then writes to disk. If the disk write
+    /// fails, the in-memory change is reverted to the previous value.
     pub async fn save_active(&self, new_active: ActiveTheme) -> std::io::Result<()> {
+        let old_active = {
+            let mut guard = self.active.write().await;
+            let old = guard.clone();
+            *guard = new_active.clone();
+            old
+        };
         let path = self.data_dir.join(ACTIVE_THEME_FILE);
-        let json = serde_json::to_string_pretty(&new_active)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        tokio::fs::write(&path, json).await?;
-        let mut guard = self.active.write().await;
-        *guard = new_active;
+        let result: std::io::Result<()> = tokio::task::spawn_blocking(move || {
+            crate::storage::atomic_write_json(&path, &new_active)
+        })
+        .await
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        if let Err(e) = result {
+            // Revert in-memory state on disk write failure
+            let mut guard = self.active.write().await;
+            *guard = old_active;
+            return Err(e);
+        }
         Ok(())
     }
 
-    /// Persists themes config to disk without modifying in-memory state.
+    /// Persists themes config to disk atomically (write to temp then rename).
     /// Caller must hold the write lock when calling this.
     async fn persist_themes(&self, config: &ThemesConfig) -> std::io::Result<()> {
         let path = self.data_dir.join(THEMES_CONFIG_FILE);
-        let json = serde_json::to_string_pretty(config)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        tokio::fs::write(&path, json).await
+        let config_clone = config.clone();
+        tokio::task::spawn_blocking(move || crate::storage::atomic_write_json(&path, &config_clone))
+            .await
+            .map_err(|e| std::io::Error::other(e.to_string()))?
     }
 
     /// Loads themes config from disk, or returns default if not present.

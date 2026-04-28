@@ -4,6 +4,8 @@ use std::path::Path;
 
 use super::types::EXDEV_ERROR_CODE;
 
+use std::io::Write;
+
 /// Checks whether an io::Error represents a write conflict detected by
 /// optimistic concurrency control. The API layer can use this to return
 /// a 409 Conflict response instead of a generic 500.
@@ -121,4 +123,22 @@ pub fn overview_note_name(dir_name: &str) -> String {
 /// Returns true if `file_name` is the overview note for the directory named `parent_dir_name`.
 pub fn is_overview_note(file_name: &str, parent_dir_name: &str) -> bool {
     file_name == overview_note_name(parent_dir_name)
+}
+
+/// Atomically writes a JSON-serializable value to a file by writing to a
+/// temporary file then renaming. Prevents corruption from crashes during write.
+pub fn atomic_write_json<T: serde::Serialize>(path: &Path, data: &T) -> io::Result<()> {
+    let json = serde_json::to_string_pretty(data)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let temp_path = path.with_extension("tmp");
+    {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(json.as_bytes())?;
+        file.sync_all()?;
+    }
+    rename_with_fallback(&temp_path, path)?;
+    Ok(())
 }

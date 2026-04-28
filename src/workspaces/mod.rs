@@ -84,20 +84,13 @@ impl WorkspaceManager {
                 DEFAULT_WORKSPACE_NAME
             );
 
-            // Persist the auto-provisioned config to disk
+            // Persist the auto-provisioned config to disk atomically
             let path = data_dir.join(WORKSPACES_CONFIG_FILE);
-            match serde_json::to_string_pretty(&config) {
-                Ok(json) => {
-                    if let Err(e) = tokio::fs::write(&path, json).await {
-                        warn!(
-                            "Failed to persist auto-provisioned default workspace: {}",
-                            e
-                        );
-                    }
-                }
-                Err(e) => {
-                    warn!("Failed to serialize auto-provisioned config: {}", e);
-                }
+            if let Err(e) = crate::storage::atomic_write_json(&path, &config) {
+                warn!(
+                    "Failed to persist auto-provisioned default workspace: {}",
+                    e
+                );
             }
         }
 
@@ -228,12 +221,14 @@ impl WorkspaceManager {
         self.config.read().await.active_workspace_id.clone()
     }
 
-    /// Persists workspaces config to disk. Caller must hold the write lock.
+    /// Persists workspaces config to disk atomically (write to temp then rename).
+    /// Caller must hold the write lock.
     async fn persist(&self, config: &WorkspacesConfig) -> std::io::Result<()> {
         let path = self.data_dir.join(WORKSPACES_CONFIG_FILE);
-        let json = serde_json::to_string_pretty(config)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        tokio::fs::write(&path, json).await
+        let config_clone = config.clone();
+        tokio::task::spawn_blocking(move || crate::storage::atomic_write_json(&path, &config_clone))
+            .await
+            .map_err(|e| std::io::Error::other(e.to_string()))?
     }
 
     /// Loads workspaces config from disk, or returns default if not present.

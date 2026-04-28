@@ -204,29 +204,10 @@ pub async fn update_theme(
         body.dark.as_ref(),
     )?;
 
-    // Pre-check for duplicate name before atomic update
-    if let Some(ref name) = body.name {
-        let config = state.theme_manager.config().await;
-        let trimmed_lower = name.trim().to_lowercase();
-        if config
-            .themes
-            .iter()
-            .any(|t| t.id != id && t.name.to_lowercase() == trimmed_lower)
-        {
-            return Err(AppError::user(
-                std::io::Error::new(
-                    std::io::ErrorKind::AlreadyExists,
-                    "A theme with this name already exists",
-                ),
-                "A theme with this name already exists".to_string(),
-            ));
-        }
-    }
-
     let id_clone = id.clone();
     let found = state
         .theme_manager
-        .update_theme(&id, |theme| {
+        .update_theme(&id, body.name.as_deref(), |theme| {
             if let Some(ref name) = body.name {
                 theme.name = name.trim().to_string();
             }
@@ -237,7 +218,13 @@ pub async fn update_theme(
                 theme.dark = dark;
             }
         })
-        .await?; // ThemeManager::update_theme does not return AlreadyExists errors
+        .await
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                AppError::user(e, "A theme with this name already exists".to_string())
+            }
+            _ => AppError::new(e),
+        })?;
 
     if !found {
         return Err(AppError::user(
