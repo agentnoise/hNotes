@@ -79,53 +79,18 @@ impl TagIndex {
 
     /// Builds the tag index by scanning all `.md` files in the data directory.
     ///
-    /// Recursively walks the directory tree, reads each `.md` file,
-    /// extracts tags from its content, and populates the index.
+    /// Uses `collect_md_contents` to walk the directory, then indexes tags
+    /// from each file's content.
     pub fn build_from_dir(&mut self, data_dir: &Path) -> io::Result<()> {
         self.index.clear();
-        self.scan_dir_recursive(data_dir, data_dir)?;
-        Ok(())
-    }
-
-    /// Recursively scans a directory for `.md` files and indexes their tags.
-    fn scan_dir_recursive(&mut self, current_dir: &Path, root_dir: &Path) -> io::Result<()> {
-        let entries = fs::read_dir(current_dir)?;
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-
-            // Skip hidden directories and files (e.g., .trash)
-            if let Some(name) = path.file_name() {
-                if name.to_string_lossy().starts_with('.') {
-                    continue;
-                }
-            }
-
-            if path.is_dir() {
-                self.scan_dir_recursive(&path, root_dir)?;
-            } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
-                // Compute relative path from root
-                if let Ok(relative) = path.strip_prefix(root_dir) {
-                    let relative_path = relative.to_string_lossy().into_owned();
-                    match fs::read_to_string(&path) {
-                        Ok(content) => {
-                            let tags = extract_tags(&content);
-                            for tag in tags {
-                                self.index
-                                    .entry(tag)
-                                    .or_default()
-                                    .insert(relative_path.clone());
-                            }
-                        }
-                        Err(e) => {
-                            tracing::warn!(
-                                path = %path.display(),
-                                error = %e,
-                                "Failed to read markdown file for tag indexing"
-                            );
-                        }
-                    }
-                }
+        let contents = collect_md_contents(data_dir, data_dir)?;
+        for (relative_path, content) in contents {
+            let tags = extract_tags(&content);
+            for tag in tags {
+                self.index
+                    .entry(tag)
+                    .or_default()
+                    .insert(relative_path.clone());
             }
         }
         Ok(())

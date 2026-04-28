@@ -256,16 +256,14 @@ pub async fn batch_move(
     let mut succeeded: Vec<String> = Vec::new();
     let mut failed: Vec<BatchFailure> = Vec::new();
 
-    // Process each path individually (best effort)
+    // Pre-compute move mappings and filter circular moves
+    let mut move_jobs: Vec<(String, String, String)> = Vec::new(); // (original_path, full_src, full_dst)
     for path in paths {
-        // Apply workspace root prefix
         let full_path = match &root_prefix {
             Some(root) => join_root(root, &path),
             None => path.clone(),
         };
 
-        // Circular move prevention: check if moving this path into the destination
-        // would create a circular reference (e.g., moving "folder" into "folder/sub")
         if is_circular_move(&full_path, &full_destination) {
             failed.push(BatchFailure {
                 path,
@@ -275,7 +273,6 @@ pub async fn batch_move(
             continue;
         }
 
-        // Compute the new path: destination/filename
         let filename = std::path::Path::new(&full_path)
             .file_name()
             .and_then(|n| n.to_str())
@@ -286,52 +283,31 @@ pub async fn batch_move(
             format!("{}/{}", full_destination, filename)
         };
 
-        let old_path_for_tags = full_path.clone();
-        let new_path_owned = new_path.clone();
-        let storage = state.storage.clone();
-        let tag_index = state.tag_index.clone();
+        move_jobs.push((path, full_path, new_path));
+    }
 
-        let result = blocking(move || storage.move_or_rename(&full_path, &new_path_owned)).await?;
+    // Execute all moves in a single blocking call
+    let storage = state.storage.clone();
+    let jobs_clone = move_jobs.clone();
+    let move_results: Vec<(String, Result<std::path::PathBuf, std::io::Error>)> =
+        blocking(move || {
+            let mut results = Vec::new();
+            for (original_path, full_src, full_dst) in jobs_clone {
+                let result = storage.move_or_rename(&full_src, &full_dst);
+                results.push((original_path, result));
+            }
+            results
+        })
+        .await?;
 
+    // Update tag index for all successful moves
+    let mut tag_updates_needed: Vec<(String, std::path::PathBuf, bool)> = Vec::new();
+    for (original_path, result) in move_results {
         match result {
             Ok(new_abs_path) => {
-                // Convert absolute path to relative path
-                let relative_path = state.storage.relative_path(&new_abs_path);
-
-                // Update tag index
-                let new_abs_path_clone = new_abs_path.clone();
-                let is_dir = blocking(move || new_abs_path_clone.is_dir()).await?;
-
-                if is_dir {
-                    let root_dir = state.storage.root_dir.clone();
-                    let new_abs_path_clone = new_abs_path.clone();
-                    let child_contents =
-                        blocking(move || collect_md_contents(&new_abs_path_clone, &root_dir))
-                            .await??;
-
-                    let mut index = tag_index.write().await;
-                    index.remove_prefix(&old_path_for_tags);
-                    for (rel_path, content) in child_contents {
-                        index.update_note(&rel_path, &content);
-                    }
-                } else {
-                    let relative_path_clone = relative_path.clone();
-                    let storage_for_read = state.storage.clone();
-                    let content = blocking(move || {
-                        let full_path = storage_for_read.root_dir.join(&relative_path_clone);
-                        std::fs::read_to_string(&full_path)
-                    })
-                    .await?
-                    .ok();
-
-                    let mut index = tag_index.write().await;
-                    index.remove_path(&old_path_for_tags);
-                    if let Some(content) = content {
-                        index.update_note(&relative_path, &content);
-                    }
-                }
-
-                succeeded.push(path);
+                let is_dir = new_abs_path.is_dir();
+                tag_updates_needed.push((original_path.clone(), new_abs_path, is_dir));
+                succeeded.push(original_path);
             }
             Err(e) => {
                 let message = match e.kind() {
@@ -344,9 +320,58 @@ pub async fn batch_move(
                     _ => "Internal error".to_string(),
                 };
                 failed.push(BatchFailure {
-                    path,
+                    path: original_path,
                     error: message,
                 });
+            }
+        }
+    }
+
+    // Collect tag index data in a single blocking call (before acquiring async lock)
+    let storage = state.storage.clone();
+    let tag_updates_clone = tag_updates_needed.clone();
+    #[allow(clippy::type_complexity)]
+    let tag_data: Vec<(String, Option<Vec<(String, String)>>)> = blocking(move || {
+        let mut data = Vec::new();
+        for (_original_path, new_abs_path, is_dir) in &tag_updates_clone {
+            let relative_path = storage.relative_path(new_abs_path);
+            if *is_dir {
+                let root_dir = storage.root_dir.clone();
+                let children = collect_md_contents(new_abs_path, &root_dir).unwrap_or_default();
+                data.push((relative_path, Some(children)));
+            } else {
+                let full_note_path = storage.root_dir.join(&relative_path);
+                if let Ok(content) = std::fs::read_to_string(&full_note_path) {
+                    data.push((relative_path.clone(), Some(vec![(relative_path, content)])));
+                } else {
+                    data.push((relative_path, None));
+                }
+            }
+        }
+        data
+    })
+    .await?;
+
+    // Apply tag index updates under write lock
+    let mut index = state.tag_index.write().await;
+    for (i, (original_path, _, is_dir)) in tag_updates_needed.iter().enumerate() {
+        // Find old full path for removal
+        let old_full_path = move_jobs
+            .iter()
+            .find(|(p, _, _)| p == original_path)
+            .map(|(_, src, _)| src.clone())
+            .unwrap_or_default();
+
+        if *is_dir {
+            index.remove_prefix(&old_full_path);
+        } else {
+            index.remove_path(&old_full_path);
+        }
+
+        let (_relative_path, children_opt) = &tag_data[i];
+        if let Some(children) = children_opt {
+            for (rel_path, content) in children {
+                index.update_note(rel_path, content);
             }
         }
     }
