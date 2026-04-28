@@ -69,10 +69,62 @@ pub struct AssetListResponse {
 }
 
 /// Resolve the effective root directory, handling optional workspace scoping.
-fn resolve_effective_root(storage_root: &std::path::Path, root: &Option<String>) -> PathBuf {
+/// Validates that the workspace root does not contain path traversal sequences.
+fn resolve_effective_root(storage_root: &std::path::Path, root: &Option<String>) -> Result<PathBuf, AppError> {
     match root {
-        Some(r) if !r.trim().is_empty() => storage_root.join(r.trim()),
-        _ => storage_root.to_path_buf(),
+        Some(r) if !r.trim().is_empty() => {
+            let root_str = r.trim();
+            // Defense-in-depth: reject path traversal sequences in root path.
+            // The workspace manager already validates this on creation, but
+            // we check again here to prevent crafted API requests.
+            if root_str.split(&['/', '\\']).any(|segment| segment == "..") {
+                return Err(AppError::user(
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "Workspace root path cannot contain '..' path segments",
+                    ),
+                    "Workspace root path cannot contain '..' path segments".to_string(),
+                ));
+            }
+            // Also reject empty segments from double slashes
+            if root_str.contains("//") || root_str.contains("\\\\") {
+                return Err(AppError::user(
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "Workspace root path cannot contain empty path segments",
+                    ),
+                    "Workspace root path cannot contain empty path segments".to_string(),
+                ));
+            }
+            let resolved = storage_root.join(root_str);
+            // Canonicalize to verify the path stays within storage_root.
+            // If the directory doesn't exist yet, we skip this check (it will
+            // be created by the upload handler). For the serve and list handlers,
+            // a nonexistent root will simply return 404 or empty list.
+            if resolved.exists() {
+                let canonical_root = storage_root.canonicalize().map_err(|e| {
+                    AppError::new(std::io::Error::other(format!(
+                        "Failed to canonicalize storage root: {}", e
+                    )))
+                })?;
+                let canonical_resolved = resolved.canonicalize().map_err(|e| {
+                    AppError::new(std::io::Error::other(format!(
+                        "Failed to canonicalize workspace root: {}", e
+                    )))
+                })?;
+                if !canonical_resolved.starts_with(&canonical_root) {
+                    return Err(AppError::user(
+                        std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            "Workspace root path is outside the allowed data directory",
+                        ),
+                        "Workspace root path is outside the allowed data directory".to_string(),
+                    ));
+                }
+            }
+            Ok(resolved)
+        }
+        _ => Ok(storage_root.to_path_buf()),
     }
 }
 
@@ -128,8 +180,8 @@ pub async fn get_asset(
         }
     };
 
-    // Resolve the effective root: workspace root or global data root
-    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root);
+    // Resolve the effective root: workspace root or global data root (validates path traversal)
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     // Read the file within a spawn_blocking to avoid blocking the async runtime
     let path_clone = path.clone();
@@ -245,8 +297,8 @@ pub async fn upload_asset(
     // Validate content type is a supported image type
     let extension = validate_image_content_type(&content_type, &filename)?;
 
-    // Resolve the effective root directory
-    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root);
+    // Resolve the effective root directory (validates path traversal)
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let assets_dir = effective_root.join(ASSETS_DIR);
 
     // Create the assets directory if it doesn't exist, inside spawn_blocking
@@ -260,11 +312,12 @@ pub async fn upload_asset(
         // Generate a safe filename
         let safe_filename = sanitize_filename(&filename_clone, &extension_clone);
 
-        // Build the full path and handle name collisions
-        let target_path = resolve_unique_path(&assets_dir, &safe_filename)?;
+        // Create the .assets/images/ directory
+        std::fs::create_dir_all(&assets_dir)?;
 
-        // Write the file
-        std::fs::write(&target_path, &data)?;
+        // Write the file atomically using create_new(true) to prevent
+        // TOCTOU races. Try up to 1000 times with incrementing suffixes.
+        let target_path = write_file_atomic(&assets_dir, &safe_filename, &data)?;
 
         // Compute the relative path from the effective root
         let rel = target_path
@@ -294,7 +347,7 @@ pub async fn list_assets(
     State(state): State<AppState>,
     Query(query): Query<AssetsQuery>,
 ) -> Result<Json<AssetListResponse>, AppError> {
-    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root);
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let assets_dir = effective_root.join(ASSETS_DIR);
 
     let effective_root_clone = effective_root.clone();
@@ -440,15 +493,15 @@ fn sanitize_filename(filename: &str, extension: &str) -> String {
     format!("{}.{}", safe_stem, extension)
 }
 
-/// Given a desired filename (e.g., "photo.jpg"), find a unique filename
-/// by appending a numeric suffix if the file already exists.
-fn resolve_unique_path(dir: &std::path::Path, filename: &str) -> std::io::Result<PathBuf> {
-    let target = dir.join(filename);
-    if !target.exists() {
-        return Ok(target);
-    }
+/// Atomically write data to a file in the given directory, handling name collisions
+/// by appending numeric suffixes. Uses `create_new(true)` to prevent TOCTOU races.
+fn write_file_atomic(
+    dir: &std::path::Path,
+    filename: &str,
+    data: &[u8],
+) -> std::io::Result<PathBuf> {
+    use std::io::Write;
 
-    // Extract stem and extension
     let path = std::path::Path::new(filename);
     let stem = path
         .file_stem()
@@ -456,16 +509,36 @@ fn resolve_unique_path(dir: &std::path::Path, filename: &str) -> std::io::Result
         .unwrap_or("upload");
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
 
-    // Try incrementing suffix until we find a unique name
-    for i in 1..1000 {
-        let new_name = if ext.is_empty() {
-            format!("{}_{}", stem, i)
+    // Try the original filename first, then with numeric suffixes
+    let mut names = Vec::new();
+    names.push(filename.to_string());
+    for i in 1..1000i32 {
+        if ext.is_empty() {
+            names.push(format!("{}_{}", stem, i));
         } else {
-            format!("{}_{}.{}", stem, i, ext)
-        };
-        let candidate = dir.join(&new_name);
-        if !candidate.exists() {
-            return Ok(candidate);
+            names.push(format!("{}_{}.{}", stem, i, ext));
+        }
+    }
+
+    for name in &names {
+        let candidate = dir.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(mut file) => {
+                file.write_all(data)?;
+                file.sync_all()?;
+                return Ok(candidate);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // Name collision, try next
+                continue;
+            }
+            Err(e) => {
+                return Err(e);
+            }
         }
     }
 

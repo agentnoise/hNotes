@@ -6,7 +6,7 @@
  * file dialog cannot be simulated in jsdom, we test the utility's
  * contract: options and the basic DOM structure it creates.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { openFilePicker } from '@utils/filePicker';
 
 describe('filePicker', () => {

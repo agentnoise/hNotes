@@ -1,4 +1,5 @@
 use axum::{
+    extract::DefaultBodyLimit,
     extract::Path,
     response::Redirect,
     routing::{delete, get, post, put},
@@ -57,6 +58,9 @@ pub fn router(state: AppState) -> Router {
         .route("/assets/*path", get(assets::get_asset))
         .route("/assets/upload", post(assets::upload_asset))
         .route("/assets/list", get(assets::list_assets))
+        // Set a 10 MB body limit for the upload endpoint. Axum's default is 2 MB,
+        // which would reject most image uploads before the handler code runs.
+        .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .with_state(state);
 
     // Backward-compatible redirects from /api/... to /api/v1/...
