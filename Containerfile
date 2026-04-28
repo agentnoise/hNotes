@@ -7,7 +7,7 @@
 # Pin Rust version for reproducible builds (m4)
 FROM docker.io/library/rust:1.85.0-bookworm AS builder
 
-ARG VERSION=0.6.0
+ARG VERSION=0.8.5
 
 WORKDIR /usr/src/hnotes-backend
 
@@ -33,8 +33,6 @@ RUN cargo build --release
 
 # --- Stage 2: Runtime ---
 FROM docker.io/library/debian:bookworm-slim
-
-ARG VERSION=0.6.0
 
 # OCI image labels (M1)
 LABEL org.opencontainers.image.title="hnotes-backend" \

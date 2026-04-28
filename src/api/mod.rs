@@ -138,21 +138,13 @@ async fn health() -> &'static str {
 }
 
 /// Redirect handler for legacy /api/notes/*path routes to /api/v1/notes/*path.
-/// URL-encodes the path segment to produce a valid URI-reference in the Location header.
+/// URL-encodes the path segments to produce a valid URI-reference in the Location header.
 async fn redirect_notes_path(Path(path): Path<String>) -> Redirect {
     let encoded = path
         .split('/')
         .map(|segment| {
-            let mut buf = String::with_capacity(segment.len());
-            for b in segment.bytes() {
-                match b {
-                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                        buf.push(b as char)
-                    }
-                    _ => buf.push_str(&format!("%{:02X}", b)),
-                }
-            }
-            buf
+            percent_encoding::utf8_percent_encode(segment, percent_encoding::NON_ALPHANUMERIC)
+                .to_string()
         })
         .collect::<Vec<_>>()
         .join("/");
@@ -161,5 +153,6 @@ async fn redirect_notes_path(Path(path): Path<String>) -> Redirect {
 
 /// Redirect handler for legacy /api/workspaces/*id routes to /api/v1/workspaces/*id.
 async fn redirect_workspace_id(Path(id): Path<String>) -> Redirect {
-    Redirect::temporary(&format!("/api/v1/workspaces/{}", id))
+    let encoded = percent_encoding::utf8_percent_encode(&id, percent_encoding::NON_ALPHANUMERIC);
+    Redirect::temporary(&format!("/api/v1/workspaces/{}", encoded))
 }

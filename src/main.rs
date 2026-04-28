@@ -19,6 +19,8 @@ use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
 use tracing::{error, info, warn};
 use workspaces::WorkspaceManager;
 
+use axum::http::HeaderValue;
+
 /// Handles the `--health-check` CLI flag for container HEALTHCHECK.
 /// Connects to the configured port using a raw TCP socket and sends
 /// a minimal HTTP GET request, then checks for a 200 OK response.
@@ -149,13 +151,26 @@ async fn main() {
     // Create AppState with storage engine, tag index, theme manager, and workspace manager
     let state = api::AppState::new(storage, tag_index, theme_manager, workspace_manager);
 
-    // CORS layer for development compatibility.
-    // Allows the TypeScript frontend (e.g., localhost:3000) to call the API.
-    // For production, consider restricting allow_origin to specific domains.
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    // CORS layer: config-driven origins.
+    // If cors_origins is empty or contains "*", allow all origins (development mode).
+    // Otherwise, restrict to the specified origins.
+    let cors = if settings.cors_origins.is_empty() || settings.cors_origins.iter().any(|o| o == "*")
+    {
+        CorsLayer::new()
+            .allow_origin(Any)
+            .allow_methods(Any)
+            .allow_headers(Any)
+    } else {
+        let origins: Vec<HeaderValue> = settings
+            .cors_origins
+            .iter()
+            .filter_map(|o| o.parse::<HeaderValue>().ok())
+            .collect();
+        CorsLayer::new()
+            .allow_origin(origins)
+            .allow_methods(Any)
+            .allow_headers(Any)
+    };
 
     // Build API router with all endpoints, CORS, and request tracing
     let app = api::router(state).layer(cors).layer(
