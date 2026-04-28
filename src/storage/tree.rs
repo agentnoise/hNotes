@@ -3,6 +3,7 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
+use super::helpers::{is_overview_note, overview_note_name};
 use super::types::{FileNode, TRASH_DIR_NAME};
 use super::StorageEngine;
 
@@ -19,7 +20,7 @@ impl StorageEngine {
     /// Returns paths relative to root_dir instead of absolute filesystem paths.
     pub fn get_file_tree(&self) -> io::Result<Vec<FileNode>> {
         let canonical_root = self.root_dir.canonicalize()?;
-        self.build_tree(&self.root_dir, &canonical_root, &self.root_dir)
+        self.build_tree(&self.root_dir, &canonical_root)
     }
 
     /// Recursively builds the file tree scoped to a subdirectory of the data root.
@@ -32,10 +33,9 @@ impl StorageEngine {
     /// Returns an error only for path traversal attempts.
     pub fn get_file_tree_scoped(&self, root: &str) -> io::Result<Vec<FileNode>> {
         let scoped_path = self.root_dir.join(root);
+        let canonical_root = self.root_dir.canonicalize()?;
 
-        // Validate against path traversal *before* creating the directory.
-        // We check the individual path components (not canonicalize, since the
-        // directory may not exist yet). This prevents paths like "../../etc".
+        // Validate components against path traversal before any filesystem operations
         let sanitized = Path::new(root);
         for component in sanitized.components() {
             match component {
@@ -46,42 +46,46 @@ impl StorageEngine {
                     ));
                 }
                 std::path::Component::RootDir => {
-                    // Absolute paths like "/etc" are not allowed
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         format!("Path '{}' must be a relative path", root),
                     ));
                 }
-                _ => {} // Normal and CurDir components are fine
+                _ => {}
             }
         }
 
-        // Auto-create the workspace root directory if it doesn't exist.
+        // If scoped_path already exists, validate containment before creating anything
+        if scoped_path.exists() {
+            let canonical_scoped = scoped_path.canonicalize()?;
+            if !canonical_scoped.starts_with(&canonical_root) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("Path '{}' is outside the data root", root),
+                ));
+            }
+            return self.build_tree(&scoped_path, &canonical_scoped);
+        }
+
+        // Auto-create the workspace root directory only after validation passes.
         // This handles the empty workspace scenario: a newly created workspace
         // has no directory yet, and the first file tree request should return
         // an empty list, not a 404 error.
-        if !scoped_path.exists() {
-            fs::create_dir_all(&scoped_path)?;
-        }
+        fs::create_dir_all(&scoped_path)?;
 
         let canonical_scoped = scoped_path.canonicalize()?;
-        let canonical_root = self.root_dir.canonicalize()?;
         if !canonical_scoped.starts_with(&canonical_root) {
+            let _ = fs::remove_dir(&scoped_path);
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("Path '{}' is outside the data root", root),
             ));
         }
 
-        self.build_tree(&scoped_path, &canonical_scoped, &scoped_path)
+        self.build_tree(&scoped_path, &canonical_scoped)
     }
 
-    fn build_tree(
-        &self,
-        current_dir: &Path,
-        canonical_root: &Path,
-        tree_root: &Path,
-    ) -> io::Result<Vec<FileNode>> {
+    fn build_tree(&self, current_dir: &Path, canonical_base: &Path) -> io::Result<Vec<FileNode>> {
         let mut nodes = Vec::new();
 
         for entry in fs::read_dir(current_dir)? {
@@ -94,28 +98,16 @@ impl StorageEngine {
                     continue;
                 }
 
-                let children = self.build_tree(&path, canonical_root, tree_root)?;
-                let canonical_path = path.canonicalize()?;
-                // Make paths relative to the tree root (workspace scope), not the data root
-                let relative_path = canonical_path
-                    .strip_prefix(canonical_root)
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_else(|_| {
-                        path.strip_prefix(tree_root)
-                            .unwrap_or(&path)
-                            .to_string_lossy()
-                            .into_owned()
-                    });
+                let children = self.build_tree(&path, canonical_base)?;
+                let relative_path = self.relative_path_from(&path, canonical_base);
 
                 // Check for overview note: .<dirname>.md inside the directory
                 let overview_path = {
                     let dir_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                    let overview_name = format!(".{}.md", dir_name);
-                    let overview_file = path.join(&overview_name);
+                    let ov_name = overview_note_name(dir_name);
+                    let overview_file = path.join(&ov_name);
                     if overview_file.exists() {
-                        // Build the relative path to the overview note
-                        // (relative to tree_root, same as the directory's relative_path)
-                        Some(format!("{}/{}", relative_path, overview_name))
+                        Some(format!("{}/{}", relative_path, ov_name))
                     } else {
                         None
                     }
@@ -146,27 +138,16 @@ impl StorageEngine {
                     // via overview_path on their parent directory node, not as standalone files.
                     // An overview note matches the pattern .<dirname>.md inside its parent dir.
                     if file_name.starts_with('.') && file_name.ends_with(".md") {
-                        // Check if this is an overview note for the parent directory
                         if let Some(parent_dir_name) =
                             current_dir.file_name().and_then(|n| n.to_str())
                         {
-                            let expected_overview = format!(".{}.md", parent_dir_name);
-                            if file_name == expected_overview {
+                            if is_overview_note(&file_name, parent_dir_name) {
                                 continue;
                             }
                         }
                     }
 
-                    let canonical_path = path.canonicalize()?;
-                    let relative_path = canonical_path
-                        .strip_prefix(canonical_root)
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .unwrap_or_else(|_| {
-                            path.strip_prefix(tree_root)
-                                .unwrap_or(&path)
-                                .to_string_lossy()
-                                .into_owned()
-                        });
+                    let relative_path = self.relative_path_from(&path, canonical_base);
 
                     // Read file metadata for modified/created times and size
                     let (modified, created, size) = fs::metadata(&path)

@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use super::helpers::{rename_exclusive, rename_with_fallback};
+use super::helpers::{overview_note_name, rename_exclusive, rename_with_fallback};
 use super::path_util::PathUtil;
 use super::types::WRITE_CONFLICT_PREFIX;
 use super::StorageEngine;
@@ -15,16 +15,23 @@ impl StorageEngine {
         if final_path.extension().and_then(|s| s.to_str()) != Some("md") {
             final_path.set_extension("md");
         }
-        if final_path.exists() {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "Note already exists",
-            ));
-        }
         if let Some(parent) = final_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::File::create(&final_path)?;
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&final_path)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "Note already exists",
+                ));
+            }
+            Err(e) => return Err(e),
+        }
         Ok(final_path)
     }
 
@@ -43,7 +50,7 @@ impl StorageEngine {
         // e.g., "projects" → "projects/.projects.md"
         // Idempotent-safe: if the file already exists, do not overwrite it.
         if let Some(dir_name) = safe_path.file_name().and_then(|n| n.to_str()) {
-            let overview_name = format!(".{}.md", dir_name);
+            let overview_name = overview_note_name(dir_name);
             let overview_path = safe_path.join(&overview_name);
             if !overview_path.exists() {
                 // Create an empty overview note
@@ -131,8 +138,8 @@ impl StorageEngine {
 
             if !old_dir_name.is_empty() && !new_dir_name.is_empty() && old_dir_name != new_dir_name
             {
-                let old_overview_name = format!(".{}.md", old_dir_name);
-                let new_overview_name = format!(".{}.md", new_dir_name);
+                let old_overview_name = overview_note_name(old_dir_name);
+                let new_overview_name = overview_note_name(new_dir_name);
                 let old_overview_path = new_safe_path.join(&old_overview_name);
                 let new_overview_path = new_safe_path.join(&new_overview_name);
 
@@ -217,7 +224,10 @@ impl StorageEngine {
 
         // Write content to temp file
         {
-            let mut file = fs::File::create(&temp_path)?;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)?;
             file.write_all(content.as_bytes())?;
             file.sync_all()?;
         }

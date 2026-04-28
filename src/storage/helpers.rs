@@ -89,17 +89,36 @@ pub fn rename_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
 }
 
 /// Recursively copies a directory and all its contents from src to dst.
+/// Skips symbolic links to prevent leaking files from outside the data root.
 pub fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            tracing::warn!(
+                path = %entry.path().display(),
+                "Skipping symbolic link during directory copy"
+            );
+            continue;
+        }
         let src_path = entry.path();
         let dst_path = dst.join(entry.file_name());
-        if src_path.is_dir() {
+        if file_type.is_dir() {
             copy_dir_recursive(&src_path, &dst_path)?;
         } else {
             fs::copy(&src_path, &dst_path)?;
         }
     }
     Ok(())
+}
+
+/// Returns the overview note filename for a directory, e.g. ".projects.md" for "projects".
+pub fn overview_note_name(dir_name: &str) -> String {
+    format!(".{}.md", dir_name)
+}
+
+/// Returns true if `file_name` is the overview note for the directory named `parent_dir_name`.
+pub fn is_overview_note(file_name: &str, parent_dir_name: &str) -> bool {
+    file_name == overview_note_name(parent_dir_name)
 }

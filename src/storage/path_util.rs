@@ -19,6 +19,17 @@ impl PathUtil {
                     "Directory traversal detected via parent component",
                 ));
             }
+            if let Some(parent) = full_path.parent() {
+                if parent != root && parent.exists() {
+                    let canonical_parent = parent.canonicalize()?;
+                    if !canonical_parent.starts_with(&canonical_root) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "Path is outside the allowed data directory",
+                        ));
+                    }
+                }
+            }
             return Ok(full_path);
         }
 

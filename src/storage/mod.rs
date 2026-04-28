@@ -15,7 +15,10 @@ pub mod types;
 // Some re-exports are used by downstream consumers or tests;
 // suppress unused-import warnings at the module level.
 #[allow(unused_imports)]
-pub use helpers::{copy_dir_recursive, is_write_conflict, rename_exclusive, rename_with_fallback};
+pub use helpers::{
+    copy_dir_recursive, is_overview_note, is_write_conflict, overview_note_name, rename_exclusive,
+    rename_with_fallback,
+};
 #[allow(unused_imports)]
 pub use path_util::PathUtil;
 #[allow(unused_imports)]
@@ -52,16 +55,22 @@ impl StorageEngine {
     /// Handles the case where root_dir is relative but abs_path is absolute
     /// (or vice versa) by canonicalizing both paths before comparison.
     pub fn relative_path(&self, abs_path: &std::path::Path) -> String {
-        if let Ok(canonical_root) = self.root_dir.canonicalize() {
+        self.relative_path_from(abs_path, &self.root_dir)
+    }
+
+    /// Converts an absolute filesystem path to a relative path from the given base.
+    /// Returns the original path if stripping the prefix fails.
+    /// Canonicalizes both paths before comparison.
+    pub fn relative_path_from(&self, abs_path: &std::path::Path, base: &std::path::Path) -> String {
+        if let Ok(canonical_base) = base.canonicalize() {
             if let Ok(canonical_path) = abs_path.canonicalize() {
-                if let Ok(stripped) = canonical_path.strip_prefix(&canonical_root) {
+                if let Ok(stripped) = canonical_path.strip_prefix(&canonical_base) {
                     return stripped.to_string_lossy().into_owned();
                 }
             }
         }
-        // Fallback: try direct prefix strip
         abs_path
-            .strip_prefix(&self.root_dir)
+            .strip_prefix(base)
             .unwrap_or(abs_path)
             .to_string_lossy()
             .into_owned()
