@@ -9,6 +9,7 @@ pub mod assets;
 pub mod batch;
 pub mod error;
 pub mod files;
+pub mod helpers;
 pub mod notes;
 pub mod state;
 pub mod tags;
@@ -17,6 +18,10 @@ mod tests;
 pub mod themes;
 pub mod trash;
 pub mod workspaces;
+
+// Re-export shared security helpers for convenient access from handler modules
+#[allow(unused_imports)]
+pub use helpers::{join_root, resolve_effective_root, validate_root_path};
 
 // Re-export state for convenience
 pub use state::AppState;

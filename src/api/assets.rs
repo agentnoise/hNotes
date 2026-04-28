@@ -7,6 +7,7 @@
 ///
 /// All endpoints support workspace scoping via the `?root=` query parameter.
 use super::error::AppError;
+use super::helpers::resolve_effective_root;
 use super::state::AppState;
 use axum::{
     body::Body,
@@ -66,66 +67,6 @@ pub struct AssetEntry {
 pub struct AssetListResponse {
     /// List of image assets in the workspace `.assets/` directory.
     pub assets: Vec<AssetEntry>,
-}
-
-/// Resolve the effective root directory, handling optional workspace scoping.
-/// Validates that the workspace root does not contain path traversal sequences.
-fn resolve_effective_root(storage_root: &std::path::Path, root: &Option<String>) -> Result<PathBuf, AppError> {
-    match root {
-        Some(r) if !r.trim().is_empty() => {
-            let root_str = r.trim();
-            // Defense-in-depth: reject path traversal sequences in root path.
-            // The workspace manager already validates this on creation, but
-            // we check again here to prevent crafted API requests.
-            if root_str.split(&['/', '\\']).any(|segment| segment == "..") {
-                return Err(AppError::user(
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "Workspace root path cannot contain '..' path segments",
-                    ),
-                    "Workspace root path cannot contain '..' path segments".to_string(),
-                ));
-            }
-            // Also reject empty segments from double slashes
-            if root_str.contains("//") || root_str.contains("\\\\") {
-                return Err(AppError::user(
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "Workspace root path cannot contain empty path segments",
-                    ),
-                    "Workspace root path cannot contain empty path segments".to_string(),
-                ));
-            }
-            let resolved = storage_root.join(root_str);
-            // Canonicalize to verify the path stays within storage_root.
-            // If the directory doesn't exist yet, we skip this check (it will
-            // be created by the upload handler). For the serve and list handlers,
-            // a nonexistent root will simply return 404 or empty list.
-            if resolved.exists() {
-                let canonical_root = storage_root.canonicalize().map_err(|e| {
-                    AppError::new(std::io::Error::other(format!(
-                        "Failed to canonicalize storage root: {}", e
-                    )))
-                })?;
-                let canonical_resolved = resolved.canonicalize().map_err(|e| {
-                    AppError::new(std::io::Error::other(format!(
-                        "Failed to canonicalize workspace root: {}", e
-                    )))
-                })?;
-                if !canonical_resolved.starts_with(&canonical_root) {
-                    return Err(AppError::user(
-                        std::io::Error::new(
-                            std::io::ErrorKind::PermissionDenied,
-                            "Workspace root path is outside the allowed data directory",
-                        ),
-                        "Workspace root path is outside the allowed data directory".to_string(),
-                    ));
-                }
-            }
-            Ok(resolved)
-        }
-        _ => Ok(storage_root.to_path_buf()),
-    }
 }
 
 /// GET /api/v1/assets/*path - Serve an image file from the data directory.

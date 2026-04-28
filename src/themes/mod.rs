@@ -1,8 +1,46 @@
 pub mod handler;
 
-use crate::storage::types::{ActiveTheme, Theme, ThemesConfig};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
+
+/// A user-created custom theme with light and dark mode CSS custom properties.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct Theme {
+    /// Unique identifier for the theme (UUID v4).
+    pub id: String,
+    /// Display name for the theme.
+    pub name: String,
+    /// CSS custom property → value map for light mode.
+    pub light: HashMap<String, String>,
+    /// CSS custom property → value map for dark mode.
+    pub dark: HashMap<String, String>,
+}
+
+/// Container for all persisted custom themes.
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+pub struct ThemesConfig {
+    pub themes: Vec<Theme>,
+}
+
+/// The currently active theme selection.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct ActiveTheme {
+    /// Theme id or null for built-in default.
+    pub theme_id: Option<String>,
+    /// Active mode: "light" or "dark".
+    pub mode: String,
+}
+
+impl Default for ActiveTheme {
+    fn default() -> Self {
+        Self {
+            theme_id: None,
+            mode: "light".to_string(),
+        }
+    }
+}
 
 /// Path to the themes configuration file relative to the data directory.
 pub const THEMES_CONFIG_FILE: &str = "themes.json";

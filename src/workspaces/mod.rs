@@ -1,6 +1,7 @@
 pub mod handler;
 
-use crate::storage::types::{Workspace, WorkspacesConfig};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
 use tracing::{info, warn};
@@ -13,6 +14,31 @@ pub const DEFAULT_WORKSPACE_NAME: &str = "hnotes";
 
 /// Default workspace root path used when auto-provisioning on first run.
 pub const DEFAULT_WORKSPACE_ROOT_PATH: &str = "Documents";
+
+/// A named workspace with a root path and optional settings.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct Workspace {
+    /// Unique identifier for the workspace (UUID v4).
+    pub id: String,
+    /// Display name for the workspace.
+    pub name: String,
+    /// Root directory path for workspace notes (relative to data dir).
+    pub root_path: String,
+    /// Optional key-value settings (e.g., theme preference).
+    pub settings: HashMap<String, String>,
+    /// Creation timestamp as Unix epoch seconds.
+    pub created_at: u64,
+}
+
+/// Container for all persisted workspaces and the active workspace preference.
+///
+/// Stored as a single JSON file (`data/.workspaces.json`) containing both
+/// the workspace list and the active preference.
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+pub struct WorkspacesConfig {
+    pub workspaces: Vec<Workspace>,
+    pub active_workspace_id: Option<String>,
+}
 
 /// Manages workspace configuration and persistence.
 ///

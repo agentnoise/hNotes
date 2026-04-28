@@ -1,4 +1,5 @@
 use super::error::AppError;
+use super::helpers::validate_root_path;
 use super::state::AppState;
 use crate::storage::FileNode;
 use axum::extract::{Query, State};
@@ -24,6 +25,14 @@ pub async fn get_file_tree(
     State(state): State<AppState>,
     Query(query): Query<FilesQuery>,
 ) -> Result<Json<Vec<FileNode>>, AppError> {
+    // Validate root parameter for early rejection if present
+    if let Some(ref root) = query.root {
+        let root_trimmed = root.trim();
+        if !root_trimmed.is_empty() {
+            validate_root_path(root_trimmed)?;
+        }
+    }
+
     let tree = match query.root {
         None => tokio::task::spawn_blocking(move || state.storage.get_file_tree())
             .await

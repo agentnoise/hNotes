@@ -1,10 +1,10 @@
-use crate::storage::types::Workspace;
-use crate::storage::types::WorkspacesConfig;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
 use crate::themes::ThemeManager;
 use crate::workspaces::WorkspaceManager;
-use crate::workspaces::{DEFAULT_WORKSPACE_NAME, DEFAULT_WORKSPACE_ROOT_PATH};
+use crate::workspaces::{
+    Workspace, WorkspacesConfig, DEFAULT_WORKSPACE_NAME, DEFAULT_WORKSPACE_ROOT_PATH,
+};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;

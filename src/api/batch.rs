@@ -5,6 +5,8 @@
 //! report results, rather than failing fast on the first error.
 
 use super::error::AppError;
+use super::helpers::{join_root, validate_root_path};
+use super::notes::validate_path;
 use super::state::AppState;
 use crate::tags::collect_md_contents;
 use axum::extract::{Query, State};
@@ -97,11 +99,20 @@ pub async fn batch_trash(
         ));
     }
 
-    // Determine workspace root prefix (if any)
-    let root_prefix = query
-        .root
-        .map(|r| r.trim().to_string())
-        .filter(|r| !r.is_empty());
+    // Validate each path in the batch array
+    for path in &body.paths {
+        validate_path(path)?;
+    }
+
+    // Validate and determine workspace root prefix (if any)
+    let root_prefix = match &query.root {
+        Some(r) if !r.trim().is_empty() => {
+            validate_root_path(r)?;
+            let trimmed = r.trim().to_string();
+            Some(trimmed)
+        }
+        _ => None,
+    };
 
     let mut succeeded: Vec<String> = Vec::new();
     let mut failed: Vec<BatchFailure> = Vec::new();
@@ -110,13 +121,7 @@ pub async fn batch_trash(
     for path in body.paths {
         // Apply workspace root prefix
         let full_path = match &root_prefix {
-            Some(root) => {
-                if root.ends_with('/') {
-                    format!("{}{}", root, path)
-                } else {
-                    format!("{}/{}", root, path)
-                }
-            }
+            Some(root) => join_root(root, &path),
             None => path.clone(),
         };
 
@@ -202,24 +207,27 @@ pub async fn batch_move(
         ));
     }
 
-    // Determine workspace root prefix (if any)
-    let root_prefix = query
-        .root
-        .map(|r| r.trim().to_string())
-        .filter(|r| !r.is_empty());
+    // Validate each path in the batch array
+    for path in &body.paths {
+        validate_path(path)?;
+    }
+
+    // Validate and determine workspace root prefix (if any)
+    let root_prefix = match &query.root {
+        Some(r) if !r.trim().is_empty() => {
+            validate_root_path(r)?;
+            let trimmed = r.trim().to_string();
+            Some(trimmed)
+        }
+        _ => None,
+    };
 
     let destination = body.destination;
     let paths = body.paths;
 
     // Apply workspace root to destination
     let full_destination = match &root_prefix {
-        Some(root) => {
-            if root.ends_with('/') {
-                format!("{}{}", root, destination)
-            } else {
-                format!("{}/{}", root, destination)
-            }
-        }
+        Some(root) => join_root(root, &destination),
         None => destination,
     };
 
@@ -258,13 +266,7 @@ pub async fn batch_move(
     for path in paths {
         // Apply workspace root prefix
         let full_path = match &root_prefix {
-            Some(root) => {
-                if root.ends_with('/') {
-                    format!("{}{}", root, path)
-                } else {
-                    format!("{}/{}", root, path)
-                }
-            }
+            Some(root) => join_root(root, &path),
             None => path.clone(),
         };
 

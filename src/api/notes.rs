@@ -1,4 +1,5 @@
 use super::error::AppError;
+use super::helpers::{resolve_effective_root, validate_root_path};
 use super::state::AppState;
 use crate::frontmatter;
 use crate::storage::TrashEntry;
@@ -66,12 +67,23 @@ pub struct UpdateNoteResponse {
 }
 
 /// Validates a note/path string for basic sanity.
-/// Rejects empty paths, whitespace-only paths, and paths containing null bytes.
-fn validate_path(path: &str) -> Result<(), AppError> {
+/// Rejects empty paths, whitespace-only paths, paths containing `..`
+/// traversal components, and paths containing null bytes.
+pub fn validate_path(path: &str) -> Result<(), AppError> {
     if path.is_empty() || path.trim().is_empty() {
         return Err(AppError::user(
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "Path cannot be empty"),
             "Path cannot be empty".to_string(),
+        ));
+    }
+    // Defense-in-depth: reject path traversal at the API layer.
+    if path.split('/').any(|s| s == "..") || path.split('\\').any(|s| s == "..") {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid path: traversal not allowed",
+            ),
+            "invalid path: traversal not allowed".to_string(),
         ));
     }
     if path.contains('\0') {
@@ -136,17 +148,19 @@ pub async fn get_note(
     Path(path): Path<String>,
     Query(query): Query<NoteQuery>,
 ) -> Result<Response, AppError> {
-    // Resolve effective root directory for workspace scoping
-    let root_dir = if let Some(ref root) = query.root {
+    // Validate the path before processing
+    validate_path(&path)?;
+
+    // Validate the root parameter for early rejection if present
+    if let Some(ref root) = query.root {
         let root_trimmed = root.trim();
-        if root_trimmed.is_empty() {
-            state.storage.root_dir.clone()
-        } else {
-            state.storage.root_dir.join(root_trimmed)
+        if !root_trimmed.is_empty() {
+            validate_root_path(root_trimmed)?;
         }
-    } else {
-        state.storage.root_dir.clone()
-    };
+    }
+
+    // Resolve effective root directory for workspace scoping (with containment verification)
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     // Read file content, metadata, and parse frontmatter all in one blocking call
     let path_clone = path.clone();
@@ -282,6 +296,9 @@ pub async fn update_note(
     Path(path): Path<String>,
     Json(body): Json<UpdateNoteRequest>,
 ) -> Result<Json<UpdateNoteResponse>, AppError> {
+    // Validate the path before processing
+    validate_path(&path)?;
+
     // Validate content does not contain null bytes
     validate_content(&body.content)?;
 
@@ -325,6 +342,9 @@ pub async fn delete_note(
     State(state): State<AppState>,
     Path(path): Path<String>,
 ) -> Result<Json<TrashEntry>, AppError> {
+    // Validate the path before processing
+    validate_path(&path)?;
+
     let tag_index = state.tag_index.clone();
     let path_for_tags = path.clone();
 

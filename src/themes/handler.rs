@@ -1,7 +1,7 @@
 use crate::api::error::AppError;
 use crate::api::state::AppState;
-use crate::storage::types::{ActiveTheme, Theme};
 use crate::themes::validate_css_properties;
+use crate::themes::{ActiveTheme, Theme};
 use axum::{
     extract::{Path, State},
     http::StatusCode,

@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 pub const TRASH_DIR_NAME: &str = ".trash";
 pub const TRASH_METADATA_FILE: &str = ".trash_metadata.json";
@@ -47,64 +46,6 @@ pub struct TrashEntry {
     pub deleted_at: String,
 }
 
-/// A user-created custom theme with light and dark mode CSS custom properties.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
-pub struct Theme {
-    /// Unique identifier for the theme (UUID v4).
-    pub id: String,
-    /// Display name for the theme.
-    pub name: String,
-    /// CSS custom property → value map for light mode.
-    pub light: HashMap<String, String>,
-    /// CSS custom property → value map for dark mode.
-    pub dark: HashMap<String, String>,
-}
-
-/// Container for all persisted custom themes.
-#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
-pub struct ThemesConfig {
-    pub themes: Vec<Theme>,
-}
-
-/// The currently active theme selection.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
-pub struct ActiveTheme {
-    /// Theme id or null for built-in default.
-    pub theme_id: Option<String>,
-    /// Active mode: "light" or "dark".
-    pub mode: String,
-}
-
-impl Default for ActiveTheme {
-    fn default() -> Self {
-        Self {
-            theme_id: None,
-            mode: "light".to_string(),
-        }
-    }
-}
-
-/// A named workspace with a root path and optional settings.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
-pub struct Workspace {
-    /// Unique identifier for the workspace (UUID v4).
-    pub id: String,
-    /// Display name for the workspace.
-    pub name: String,
-    /// Root directory path for workspace notes (relative to data dir).
-    pub root_path: String,
-    /// Optional key-value settings (e.g., theme preference).
-    pub settings: HashMap<String, String>,
-    /// Creation timestamp as Unix epoch seconds.
-    pub created_at: u64,
-}
-
-/// Container for all persisted workspaces and the active workspace preference.
-///
-/// Stored as a single JSON file (`data/.workspaces.json`) containing both
-/// the workspace list and the active preference.
-#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
-pub struct WorkspacesConfig {
-    pub workspaces: Vec<Workspace>,
-    pub active_workspace_id: Option<String>,
-}
+// Theme and Workspace types have been moved to their own modules:
+// - Theme, ThemesConfig, ActiveTheme → themes/mod.rs
+// - Workspace, WorkspacesConfig → workspaces/mod.rs

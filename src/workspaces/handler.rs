@@ -1,6 +1,6 @@
 use crate::api::error::AppError;
 use crate::api::state::AppState;
-use crate::storage::types::Workspace;
+use crate::workspaces::Workspace;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
