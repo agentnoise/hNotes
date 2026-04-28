@@ -55,6 +55,8 @@ pub fn router(state: AppState) -> Router {
         .route("/batch/trash", post(batch::batch_trash))
         .route("/batch/move", post(batch::batch_move))
         .route("/assets/*path", get(assets::get_asset))
+        .route("/assets/upload", post(assets::upload_asset))
+        .route("/assets/list", get(assets::list_assets))
         .with_state(state);
 
     // Backward-compatible redirects from /api/... to /api/v1/...

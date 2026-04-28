@@ -81,7 +81,7 @@
   {#if hovering}
     <div class="note-banner__overlay">
       <span class="note-banner__cta">
-        {showDefault ? 'Click to set banner image' : 'Click to change or remove banner'}
+        {showDefault ? 'Click to set banner image' : 'Click to change or remove banner image'}
       </span>
     </div>
   {/if}

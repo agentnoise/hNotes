@@ -1,17 +1,22 @@
-/// Assets handler module for serving image and static files.
+/// Assets handler module for serving, uploading, and listing image files.
 ///
-/// Provides `GET /api/v1/assets/*path` to serve image files (JPEG, PNG, GIF,
-/// WebP, SVG) from the data directory. Supports workspace scoping via the
-/// `?root=` query parameter, consistent with other API endpoints.
+/// Provides:
+/// - `GET /api/v1/assets/*path` — serve image files from the data directory
+/// - `POST /api/v1/assets/upload` — upload an image to the workspace `.assets/images/` directory
+/// - `GET /api/v1/assets/list` — list image files in the workspace `.assets/` directory
+///
+/// All endpoints support workspace scoping via the `?root=` query parameter.
 use super::error::AppError;
 use super::state::AppState;
 use axum::{
     body::Body,
-    extract::{Path, Query, State},
+    extract::{Multipart, Path, Query, State},
     http::{header, HeaderValue, StatusCode},
     response::Response,
+    Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// Supported image MIME types mapped from file extensions.
 const IMAGE_TYPES: &[(&str, &str)] = &[
@@ -23,12 +28,52 @@ const IMAGE_TYPES: &[(&str, &str)] = &[
     (".svg", "image/svg+xml"),
 ];
 
+/// Maximum upload file size: 10 MB.
+const MAX_UPLOAD_SIZE: u64 = 10 * 1024 * 1024;
+
+/// Directory within the workspace root where uploaded assets are stored.
+const ASSETS_DIR: &str = ".assets/images";
+
 /// Query parameters for the assets endpoint.
 #[derive(Debug, Deserialize, Default)]
 pub struct AssetsQuery {
     /// Optional workspace root path. When provided, the asset path is
     /// resolved relative to the workspace directory.
     pub root: Option<String>,
+}
+
+/// Response body for a successful upload.
+#[derive(Debug, Serialize)]
+pub struct UploadResponse {
+    /// Relative path from the data root (or workspace root) to the uploaded file.
+    /// This path can be used directly in the `banner` frontmatter field.
+    pub path: String,
+}
+
+/// A single asset entry in the list response.
+#[derive(Debug, Serialize)]
+pub struct AssetEntry {
+    /// Relative path from the data root (or workspace root) to the asset file.
+    pub path: String,
+    /// File name (last component of the path).
+    pub name: String,
+    /// File size in bytes.
+    pub size: u64,
+}
+
+/// Response body for the list endpoint.
+#[derive(Debug, Serialize)]
+pub struct AssetListResponse {
+    /// List of image assets in the workspace `.assets/` directory.
+    pub assets: Vec<AssetEntry>,
+}
+
+/// Resolve the effective root directory, handling optional workspace scoping.
+fn resolve_effective_root(storage_root: &std::path::Path, root: &Option<String>) -> PathBuf {
+    match root {
+        Some(r) if !r.trim().is_empty() => storage_root.join(r.trim()),
+        _ => storage_root.to_path_buf(),
+    }
 }
 
 /// GET /api/v1/assets/*path - Serve an image file from the data directory.
@@ -84,16 +129,7 @@ pub async fn get_asset(
     };
 
     // Resolve the effective root: workspace root or global data root
-    let effective_root = if let Some(ref root) = query.root {
-        let root_path = root.trim().to_string();
-        if root_path.is_empty() {
-            state.storage.root_dir.clone()
-        } else {
-            state.storage.root_dir.join(&root_path)
-        }
-    } else {
-        state.storage.root_dir.clone()
-    };
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root);
 
     // Read the file within a spawn_blocking to avoid blocking the async runtime
     let path_clone = path.clone();
@@ -135,4 +171,306 @@ pub async fn get_asset(
         .expect("response builder with valid status and headers cannot fail");
 
     Ok(response)
+}
+
+/// POST /api/v1/assets/upload - Upload an image file to the workspace.
+///
+/// Accepts a multipart form with a `file` field containing the image data.
+/// The file is saved to `.assets/images/` within the data root (or workspace root
+/// if `?root=` is provided). If a file with the same name already exists, a
+/// numeric suffix is appended to avoid overwriting.
+///
+/// Returns a JSON response with the relative path to the uploaded file.
+/// This path can be used directly in the `banner` frontmatter field.
+///
+/// Supported image types: JPEG, PNG, GIF, WebP, SVG.
+/// Maximum file size: 10 MB.
+pub async fn upload_asset(
+    State(state): State<AppState>,
+    Query(query): Query<AssetsQuery>,
+    mut multipart: Multipart,
+) -> Result<Json<UploadResponse>, AppError> {
+    // Find the file field in the multipart form
+    let mut file_data: Option<(String, Vec<u8>, String)> = None; // (filename, bytes, content_type)
+
+    while let Some(field) = multipart.next_field().await.map_err(|e| {
+        AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()),
+            "Failed to parse multipart form".to_string(),
+        )
+    })? {
+        let field_name = field.name().unwrap_or("").to_string();
+        if field_name != "file" {
+            // Skip non-file fields
+            continue;
+        }
+
+        let filename = field.file_name().unwrap_or("upload").to_string();
+
+        let content_type = field
+            .content_type()
+            .unwrap_or("application/octet-stream")
+            .to_string();
+
+        // Read the file data with size limit
+        let data = field.bytes().await.map_err(|e| {
+            AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()),
+                "Failed to read upload data".to_string(),
+            )
+        })?;
+
+        // Check size limit
+        if data.len() as u64 > MAX_UPLOAD_SIZE {
+            return Err(AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "File too large"),
+                format!(
+                    "File size exceeds maximum of {} MB",
+                    MAX_UPLOAD_SIZE / (1024 * 1024)
+                ),
+            ));
+        }
+
+        file_data = Some((filename, data.to_vec(), content_type));
+        break; // Only process the first file field
+    }
+
+    let (filename, data, content_type) = file_data.ok_or_else(|| {
+        AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "No file field in upload"),
+            "No file field found in multipart form. Expected a 'file' field.".to_string(),
+        )
+    })?;
+
+    // Validate content type is a supported image type
+    let extension = validate_image_content_type(&content_type, &filename)?;
+
+    // Resolve the effective root directory
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root);
+    let assets_dir = effective_root.join(ASSETS_DIR);
+
+    // Create the assets directory if it doesn't exist, inside spawn_blocking
+    let filename_clone = filename.clone();
+    let extension_clone = extension.clone();
+    let effective_root_clone = effective_root.clone();
+    let relative_path = tokio::task::spawn_blocking(move || {
+        // Create .assets/images/ directory
+        std::fs::create_dir_all(&assets_dir)?;
+
+        // Generate a safe filename
+        let safe_filename = sanitize_filename(&filename_clone, &extension_clone);
+
+        // Build the full path and handle name collisions
+        let target_path = resolve_unique_path(&assets_dir, &safe_filename)?;
+
+        // Write the file
+        std::fs::write(&target_path, &data)?;
+
+        // Compute the relative path from the effective root
+        let rel = target_path
+            .strip_prefix(&effective_root_clone)
+            .map_err(|_| std::io::Error::other("Failed to compute relative path"))?
+            .to_string_lossy()
+            .to_string();
+
+        Ok::<String, std::io::Error>(rel)
+    })
+    .await
+    .map_err(|e| std::io::Error::other(e.to_string()))??;
+
+    // Normalize path separators to forward slashes for cross-platform compatibility
+    let relative_path = relative_path.replace('\\', "/");
+
+    Ok(Json(UploadResponse {
+        path: relative_path,
+    }))
+}
+
+/// GET /api/v1/assets/list - List image assets in the workspace `.assets/` directory.
+///
+/// Returns a JSON array of asset entries with their relative paths, names, and sizes.
+/// Only lists files with supported image extensions.
+pub async fn list_assets(
+    State(state): State<AppState>,
+    Query(query): Query<AssetsQuery>,
+) -> Result<Json<AssetListResponse>, AppError> {
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root);
+    let assets_dir = effective_root.join(ASSETS_DIR);
+
+    let effective_root_clone = effective_root.clone();
+    let entries = tokio::task::spawn_blocking(move || {
+        // If the directory doesn't exist, return empty list
+        if !assets_dir.is_dir() {
+            return Ok(Vec::new());
+        }
+
+        let mut entries = Vec::new();
+        visit_dir(&assets_dir, &effective_root_clone, &mut entries)?;
+        Ok::<Vec<AssetEntry>, std::io::Error>(entries)
+    })
+    .await
+    .map_err(|e| std::io::Error::other(e.to_string()))??;
+
+    // Normalize path separators
+    let assets = entries
+        .into_iter()
+        .map(|mut e| {
+            e.path = e.path.replace('\\', "/");
+            e
+        })
+        .collect();
+
+    Ok(Json(AssetListResponse { assets }))
+}
+
+/// Recursively visit a directory and collect image file entries.
+fn visit_dir(
+    dir: &std::path::Path,
+    base: &std::path::Path,
+    entries: &mut Vec<AssetEntry>,
+) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            visit_dir(&path, base, entries)?;
+            continue;
+        }
+
+        // Check if the file has a supported image extension
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .unwrap_or_default();
+
+        if !IMAGE_TYPES
+            .iter()
+            .any(|(supported_ext, _)| supported_ext.trim_start_matches('.') == ext)
+        {
+            continue;
+        }
+
+        // Get file metadata for size
+        let size = path.metadata().map(|m| m.len()).unwrap_or(0);
+
+        // Compute relative path from base
+        let rel_path = path
+            .strip_prefix(base)
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| path.to_string_lossy().to_string());
+
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+
+        entries.push(AssetEntry {
+            path: rel_path,
+            name,
+            size,
+        });
+    }
+    Ok(())
+}
+
+/// Validate that the content type (or filename extension) is a supported image type.
+/// Returns the canonical extension (e.g., "jpg", "png") for the validated type.
+fn validate_image_content_type(content_type: &str, filename: &str) -> Result<String, AppError> {
+    // Try matching by content type first
+    for (ext, mime) in IMAGE_TYPES {
+        if content_type == *mime {
+            return Ok(ext.trim_start_matches('.').to_string());
+        }
+    }
+
+    // Fall back to filename extension
+    let file_ext = std::path::Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default();
+
+    for (ext, _) in IMAGE_TYPES {
+        if ext.trim_start_matches('.') == file_ext {
+            return Ok(ext.trim_start_matches('.').to_string());
+        }
+    }
+
+    Err(AppError::user(
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "Unsupported image type. Content-Type: {}, filename: {}",
+                content_type, filename
+            ),
+        ),
+        "Unsupported image type. Supported: jpg, jpeg, png, gif, webp, svg".to_string(),
+    ))
+}
+
+/// Sanitize a filename to be safe for filesystem storage.
+/// Preserves the original name as much as possible but removes/replaces dangerous characters.
+fn sanitize_filename(filename: &str, extension: &str) -> String {
+    let stem = std::path::Path::new(filename)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("upload");
+
+    // Replace characters that are unsafe in filenames
+    let safe_stem: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    // Don't let the stem be empty or just dots
+    let safe_stem = if safe_stem.trim().is_empty() || safe_stem.chars().all(|c| c == '.') {
+        "upload".to_string()
+    } else {
+        safe_stem
+    };
+
+    format!("{}.{}", safe_stem, extension)
+}
+
+/// Given a desired filename (e.g., "photo.jpg"), find a unique filename
+/// by appending a numeric suffix if the file already exists.
+fn resolve_unique_path(dir: &std::path::Path, filename: &str) -> std::io::Result<PathBuf> {
+    let target = dir.join(filename);
+    if !target.exists() {
+        return Ok(target);
+    }
+
+    // Extract stem and extension
+    let path = std::path::Path::new(filename);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("upload");
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+
+    // Try incrementing suffix until we find a unique name
+    for i in 1..1000 {
+        let new_name = if ext.is_empty() {
+            format!("{}_{}", stem, i)
+        } else {
+            format!("{}_{}.{}", stem, i, ext)
+        };
+        let candidate = dir.join(&new_name);
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "Could not find a unique filename after 1000 attempts",
+    ))
 }

@@ -2798,3 +2798,335 @@ async fn test_assets_path_traversal_blocked() {
     let _ = fs::remove_dir_all(&secret_dir);
     let _ = tmp;
 }
+
+// ─── Assets Upload & List ───────────────────────────────────────────
+
+/// Helper to construct a multipart/form-data request body for file upload.
+fn make_multipart_body(boundary: &str, filename: &str, content_type: &str, data: &[u8]) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        format!(
+            "Content-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\n",
+            filename
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", content_type).as_bytes());
+    body.extend_from_slice(data);
+    body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+    body
+}
+
+#[tokio::test]
+async fn test_assets_upload_jpeg() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+
+    let boundary = "test_boundary_12345";
+    let data = b"\xff\xd8\xff\xe0fake_jpeg_data_for_upload";
+    let body = make_multipart_body(boundary, "banner.jpg", "image/jpeg", data);
+
+    let app = fresh_router(
+        _storage.clone(),
+        _tag_index.clone(),
+        _theme_manager.clone(),
+        _workspace_manager.clone(),
+    );
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/assets/upload")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "Upload should succeed");
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    let path = result["path"].as_str().expect("response should have path");
+    assert!(
+        path.starts_with(".assets/images/"),
+        "path should start with .assets/images/, got: {}",
+        path
+    );
+    assert!(
+        path.ends_with(".jpg"),
+        "path should end with .jpg, got: {}",
+        path
+    );
+
+    // Verify the file was actually saved on disk
+    let saved_path = tmp.path().join(path);
+    assert!(saved_path.exists(), "Uploaded file should exist on disk");
+    let saved_data = fs::read(&saved_path).unwrap();
+    assert_eq!(saved_data, data, "Uploaded file content should match");
+
+    // Verify we can serve the uploaded file via GET
+    let app2 = fresh_router(
+        _storage.clone(),
+        _tag_index.clone(),
+        _theme_manager.clone(),
+        _workspace_manager.clone(),
+    );
+    let req2 = Request::builder()
+        .method(Method::GET)
+        .uri(&format!("/api/v1/assets/{}", path))
+        .body(Body::empty())
+        .unwrap();
+    let resp2 = app2.oneshot(req2).await.unwrap();
+    assert_eq!(
+        resp2.status(),
+        StatusCode::OK,
+        "Should be able to serve uploaded file"
+    );
+    assert_eq!(
+        resp2
+            .headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "image/jpeg"
+    );
+}
+
+#[tokio::test]
+async fn test_assets_upload_with_workspace_root() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+
+    // Create the workspace root directory
+    let ws_dir = tmp.path().join("MyWorkspace");
+    fs::create_dir_all(&ws_dir).unwrap();
+
+    let boundary = "test_boundary_456";
+    let data = b"\x89PNG\r\nfake_png_data";
+    let body = make_multipart_body(boundary, "logo.png", "image/png", data);
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/assets/upload?root=MyWorkspace")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "Upload with workspace root should succeed"
+    );
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    let path = result["path"].as_str().expect("response should have path");
+    assert!(
+        path.starts_with(".assets/images/"),
+        "path should start with .assets/images/, got: {}",
+        path
+    );
+
+    // Verify file is within workspace directory
+    let saved_path = tmp.path().join("MyWorkspace").join(path);
+    assert!(
+        saved_path.exists(),
+        "Uploaded file should exist in workspace dir"
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_upload_rejects_unsupported_type() {
+    let (_app, _tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+
+    let boundary = "test_boundary_789";
+    let data = b"fake pdf content";
+    let body = make_multipart_body(boundary, "document.pdf", "application/pdf", data);
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/assets/upload")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::BAD_REQUEST,
+        "Upload should reject unsupported image type"
+    );
+}
+
+#[tokio::test]
+async fn test_assets_upload_rejects_no_file_field() {
+    let (_app, _tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+
+    let boundary = "test_boundary_no_file";
+    let body = format!("--{}\r\n--\r\n", boundary).into_bytes();
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/assets/upload")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::BAD_REQUEST,
+        "Upload should reject missing file field"
+    );
+}
+
+#[tokio::test]
+async fn test_assets_upload_name_collision() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+
+    let boundary = "test_boundary_collision";
+    let data = b"\xff\xd8\xff\xe0image_data";
+    let body = make_multipart_body(boundary, "banner.jpg", "image/jpeg", data);
+
+    // First upload
+    let app = fresh_router(
+        _storage.clone(),
+        _tag_index.clone(),
+        _theme_manager.clone(),
+        _workspace_manager.clone(),
+    );
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/assets/upload")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body.clone()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result1: serde_json::Value = body_json(resp.into_body()).await;
+    let path1 = result1["path"].as_str().unwrap();
+
+    // Second upload with same filename — should get a numeric suffix
+    let app2 = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req2 = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/assets/upload")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp2 = app2.oneshot(req2).await.unwrap();
+    assert_eq!(
+        resp2.status(),
+        StatusCode::OK,
+        "Second upload should succeed"
+    );
+    let result2: serde_json::Value = body_json(resp2.into_body()).await;
+    let path2 = result2["path"].as_str().unwrap();
+
+    assert_ne!(
+        path1, path2,
+        "Second upload with same filename should get a different path"
+    );
+    assert!(
+        path2.contains("banner_1.jpg"),
+        "Second upload should have numeric suffix, got: {}",
+        path2
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_list_empty() {
+    let (_app, _tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+
+    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/list")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    let assets = result["assets"].as_array().unwrap();
+    assert!(
+        assets.is_empty(),
+        "Assets list should be empty when no files uploaded"
+    );
+}
+
+#[tokio::test]
+async fn test_assets_list_after_upload() {
+    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+
+    // Upload a file first
+    let boundary = "test_boundary_list";
+    let data = b"\xff\xd8\xff\xe0list_test_data";
+    let body = make_multipart_body(boundary, "test_image.jpg", "image/jpeg", data);
+
+    let app = fresh_router(
+        _storage.clone(),
+        _tag_index.clone(),
+        _theme_manager.clone(),
+        _workspace_manager.clone(),
+    );
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/assets/upload")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Now list assets
+    let app2 = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let req2 = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/list")
+        .body(Body::empty())
+        .unwrap();
+    let resp2 = app2.oneshot(req2).await.unwrap();
+    assert_eq!(resp2.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp2.into_body()).await;
+    let assets = result["assets"].as_array().unwrap();
+    assert_eq!(
+        assets.len(),
+        1,
+        "Should have exactly one asset after upload"
+    );
+    let asset = &assets[0];
+    assert!(
+        asset["path"]
+            .as_str()
+            .unwrap()
+            .starts_with(".assets/images/"),
+        "Asset path should start with .assets/images/"
+    );
+    assert_eq!(asset["name"].as_str().unwrap(), "test_image.jpg");
+    assert_eq!(asset["size"].as_u64().unwrap(), data.len() as u64);
+    let _ = tmp;
+}

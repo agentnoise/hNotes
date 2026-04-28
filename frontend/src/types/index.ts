@@ -181,3 +181,24 @@ export interface BatchMoveResponse {
   succeeded: string[];
   failed: BatchFailure[];
 }
+
+/** Response from POST /api/v1/assets/upload */
+export interface AssetUploadResponse {
+  /** Relative path from the data root (or workspace root) to the uploaded file. */
+  path: string;
+}
+
+/** A single asset in the list response from GET /api/v1/assets/list */
+export interface AssetEntry {
+  /** Relative path from the data root (or workspace root) to the asset file. */
+  path: string;
+  /** File name (last component of the path). */
+  name: string;
+  /** File size in bytes. */
+  size: number;
+}
+
+/** Response from GET /api/v1/assets/list */
+export interface AssetListResponse {
+  assets: AssetEntry[];
+}

@@ -82,15 +82,16 @@
   - Banner images are set via the note's YAML frontmatter (`banner` field) — the UI modifies frontmatter automatically.
   - When no custom banner is set, the header space shows a subtle default treatment (gradient) from the theme system.
   - Banner images are served by the backend assets endpoint and referenced by relative path in frontmatter.
-  - **Remaining**: OS file picker for uploading/selection (see requirement #18).
+  - OS file picker integration (v0.8.0): users can upload images directly from their computer via the "Upload image" button in the banner picker. Selected files are copied to `.assets/images/` in the workspace via `POST /api/v1/assets/upload`, and the returned path is set as the banner.
 
 ### 18. OS File Picker Integration
   - Users can invoke the native OS file picker (open/save dialog) from the web UI to select files for import, export, and asset operations.
   - Required for: banner image selection (picking an image file to copy into the workspace), import of markdown/ZIP archives, export of notes to local files.
   - The picker must support multi-file selection where applicable (bulk import, multi-file export).
   - Selected files are read client-side (FileReader/Blob APIs) and sent to the backend via appropriate API endpoints.
-  - For banner images: the picker filters for image MIME types (image/jpeg, image/png, image/gif, image/webp, image/svg+xml).
-  - Backend must provide endpoints for uploading assets and for importing/exporting archives (see Goal 14 for import/export scope).
+  - For banner images: the picker filters for image MIME types (image/jpeg, image/png, image/gif, image/webp, image/svg+xml). ✅ Implemented in v0.8.0.
+  - Backend must provide endpoints for uploading assets (`POST /api/v1/assets/upload`, `GET /api/v1/assets/list`) — ✅ Implemented in v0.8.0.
+  - **Remaining**: Import/export flows (Goal 14 dependency) — the file picker utility is reusable but the import/export UI has not been built yet.
 
 ### 17. Multi-Select File Tree ✅
 - Users can select multiple items in the file tree using standard desktop conventions: Ctrl+Click (Cmd+Click on Mac) to toggle individual items, Shift+Click to select a contiguous range (replaces current selection).
@@ -138,5 +139,5 @@
 | Phase | Status |
 |-------|--------|
 | Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, tags shipped, modals shipped, folder overviews shipped, multi-select shipped, banner images in progress, OS file picker not started |
+| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, tags shipped, modals shipped, folder overviews shipped, multi-select shipped, banner images shipped (including OS file picker for upload), OS file picker for import/export pending Goal 14 |
 | Phase 3 (Full) | 📋 Planned — search, import/export, drag-and-drop enhancements, custom icons |

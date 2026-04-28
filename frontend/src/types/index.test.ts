@@ -11,6 +11,9 @@ import type {
   ApiError,
   CreateNoteRequest,
   UpdateNoteRequest,
+  AssetUploadResponse,
+  AssetEntry,
+  AssetListResponse,
 } from '@app-types/index';
 
 describe('TypeScript interfaces compile correctly', () => {
@@ -139,5 +142,31 @@ describe('TypeScript interfaces compile correctly', () => {
     const reqMinimal: UpdateNoteRequest = { content: 'Simple' };
     expect(req.expected_modified).toBe(1712851200);
     expect(reqMinimal.expected_modified).toBeUndefined();
+  });
+
+  it('AssetUploadResponse interface is valid', () => {
+    const res: AssetUploadResponse = { path: '.assets/images/banner.jpg' };
+    expect(res.path).toBe('.assets/images/banner.jpg');
+  });
+
+  it('AssetEntry interface is valid', () => {
+    const entry: AssetEntry = {
+      path: '.assets/images/photo.png',
+      name: 'photo.png',
+      size: 12345,
+    };
+    expect(entry.name).toBe('photo.png');
+    expect(entry.size).toBe(12345);
+  });
+
+  it('AssetListResponse interface is valid', () => {
+    const res: AssetListResponse = {
+      assets: [
+        { path: '.assets/images/banner.jpg', name: 'banner.jpg', size: 50000 },
+        { path: '.assets/images/logo.svg', name: 'logo.svg', size: 2048 },
+      ],
+    };
+    expect(res.assets.length).toBe(2);
+    expect(res.assets[0].name).toBe('banner.jpg');
   });
 });

@@ -1,25 +1,28 @@
 <script lang="ts">
   /**
-   * BannerImagePicker — a modal for selecting a banner image path.
-   * Shows a text input with live image preview and buttons to
-   * set, change, or remove the banner.
+   * BannerImagePicker — a modal for selecting or uploading a banner image.
+   * Shows a text input with live image preview, an "Upload image" button
+   * that opens the OS file picker, and buttons to set, change, or remove
+   * the banner.
    *
    * Props:
    *   isOpen — whether the modal is open
    *   currentBanner — the current banner path (if any), for pre-filling and showing Remove
-   *   workspaceRoot — the current workspace root for building asset URLs
+   *   workspaceRoot — the current workspace root for building asset URLs and uploads
    *   onSubmit — callback with the new path when user submits
    *   onRemove — callback when user clicks Remove (only shown when currentBanner is set)
    *   onCancel — callback when user cancels
    */
   import Modal from './Modal.svelte';
+  import { openFilePicker } from '@utils/filePicker';
+  import { uploadAsset } from '@api/client';
 
   interface Props {
     /** Whether the modal is open */
     isOpen: boolean;
     /** Current banner path (null if no banner set) */
     currentBanner: string | null;
-    /** Workspace root path for constructing asset URLs */
+    /** Workspace root path for constructing asset URLs and scoping uploads */
     workspaceRoot: string;
     /** Callback when user submits a new path */
     onSubmit: (value: string) => void;
@@ -46,11 +49,17 @@
   /** Current input value */
   let inputValue = $state('');
 
-  /** Whether the preview image loaded successfully — used for accessibility feedback */
+  /** Whether the preview image loaded successfully */
   let previewOk = $state(false);
 
   /** Whether the preview image failed to load */
   let previewFailed = $state(false);
+
+  /** Whether an upload is in progress */
+  let uploading = $state(false);
+
+  /** Upload error message */
+  let uploadError = $state<string | null>(null);
 
   // Sync inputValue with currentBanner when modal opens
   $effect(() => {
@@ -58,6 +67,8 @@
       inputValue = currentBanner ?? '';
       previewOk = false;
       previewFailed = false;
+      uploadError = null;
+      uploading = false;
       requestAnimationFrame(() => {
         const el = document.getElementById(inputId);
         if (el instanceof HTMLInputElement) {
@@ -84,7 +95,7 @@
   const hasValue = $derived(inputValue.trim().length > 0);
 
   /** Whether submit should be enabled */
-  const canSubmit = $derived(inputValue.trim().length > 0);
+  const canSubmit = $derived(inputValue.trim().length > 0 && !uploading);
 
   function handleSubmit(): void {
     const trimmed = inputValue.trim();
@@ -109,6 +120,34 @@
     previewOk = false;
     previewFailed = true;
   }
+
+  /** Open the OS file picker, upload the selected file, and set the banner path */
+  async function handleUpload(): Promise<void> {
+    uploadError = null;
+
+    const files = await openFilePicker({
+      accept: 'image/jpeg,image/png,image/gif,image/webp,image/svg+xml',
+    });
+
+    if (files.length === 0) {
+      return; // User cancelled
+    }
+
+    const file = files[0];
+    uploading = true;
+
+    try {
+      const result = await uploadAsset(file, workspaceRoot || undefined);
+      // Set the input to the uploaded path so the preview updates
+      inputValue = result.path;
+      // Auto-submit — the uploaded file is in .assets/images/ and ready to use
+      onSubmit(result.path);
+    } catch (err) {
+      uploadError = err instanceof Error ? err.message : 'Upload failed';
+    } finally {
+      uploading = false;
+    }
+  }
 </script>
 
 <Modal {isOpen} onClose={onCancel} {titleId} {descriptionId}>
@@ -116,9 +155,33 @@
     {currentBanner ? 'Change banner image' : 'Set banner image'}
   </h3>
   <p id={descriptionId} class="modal-message">
-    Enter the path to the image file, relative to your workspace root.
+    Upload an image from your computer or enter a path relative to your workspace root.
     Supported formats: JPEG, PNG, GIF, WebP, SVG.
   </p>
+
+  <div class="banner-picker__upload-row">
+    <button
+      class="btn-upload"
+      onclick={handleUpload}
+      disabled={uploading}
+      aria-label="Upload image from your computer"
+    >
+      {#if uploading}
+        <span class="banner-picker__upload-spinner"></span>
+        Uploading…
+      {:else}
+        📁 Upload image
+      {/if}
+    </button>
+    <span class="banner-picker__or">or enter path:</span>
+  </div>
+
+  {#if uploadError}
+    <div class="banner-picker__upload-error" role="alert">
+      {uploadError}
+    </div>
+  {/if}
+
   <div class="banner-picker__input-row">
     <input
       id={inputId}
@@ -126,7 +189,7 @@
       type="text"
       bind:value={inputValue}
       onkeydown={handleKeydown}
-      placeholder="images/banner.jpg"
+      placeholder=".assets/images/banner.jpg"
       aria-labelledby={titleId}
     />
   </div>
@@ -186,6 +249,69 @@
     font-size: 14px;
     color: var(--color-text-secondary, #6b7280);
     line-height: 1.5;
+  }
+
+  .banner-picker__upload-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .banner-picker__or {
+    font-size: 13px;
+    color: var(--color-text-tertiary, #9ca3af);
+  }
+
+  .btn-upload {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--color-interactive, #3b82f6);
+    color: var(--color-text-inverse, #ffffff);
+    border: none;
+    padding: 8px 16px;
+    font-size: 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 500;
+    transition: background 0.15s ease;
+  }
+
+  .btn-upload:hover {
+    background: var(--color-interactive-hover, #2563eb);
+  }
+
+  .btn-upload:disabled {
+    background: var(--color-interactive-muted, #e5e7eb);
+    color: var(--color-text-tertiary, #9ca3af);
+    cursor: not-allowed;
+  }
+
+  .banner-picker__upload-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--color-text-inverse, #ffffff);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .banner-picker__upload-error {
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    font-size: 13px;
+    color: var(--color-danger, #dc2626);
+    background: var(--color-danger-light, #fef2f2);
+    border-radius: 6px;
+    border: 1px solid var(--color-border-danger, #fca5a5);
   }
 
   .banner-picker__input-row {

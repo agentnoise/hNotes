@@ -9,7 +9,8 @@ Banner images allow notes to display a header image at the top of the note edito
 
 **Backend added in**: v0.7.11
 **Frontend added in**: v0.7.51
-**Frontend updated in**: v0.7.54 (frontmatter stripping for TipTap, BannerImagePicker modal with live preview, asset URL fix)
+**Frontend updated in**: v0.8.0 (OS file picker for banner upload, `.assets/images/` directory for uploaded files)
+**Backend updated in**: v0.8.0 (uploaded assets endpoint)
 
 ---
 
@@ -25,11 +26,13 @@ Banner images allow notes to display a header image at the top of the note edito
 ### Setting/Changing/Removing Banners
 
 1. User clicks on the banner area (default gradient or existing image).
-2. A `PromptModal` opens asking for the image path (relative to workspace).
-3. If a banner already exists, the prompt includes a "Remove banner" button.
-4. On submit: `setBannerPath()` updates the frontmatter, `setEditorContent()` triggers auto-save.
-5. On remove: Confirmation dialog, then `setBannerPath(content, null)` removes the field.
-6. The editor content is updated via `setMarkdownContent()` and auto-saved.
+2. A `BannerImagePicker` modal opens with two options:
+   - **Upload image** — opens the native OS file picker (filtered to image types), uploads the file to `.assets/images/`, and automatically sets the banner path.
+   - **Enter path** — manually type a relative path to an image in the workspace.
+3. If a banner already exists, the modal includes a "Remove banner" button.
+4. On upload: the file is copied to `.assets/images/` via `POST /api/v1/assets/upload`, the returned path is set as the banner, and `setEditorContent()` triggers auto-save.
+5. On manual submit: `setBannerPath()` updates the frontmatter, `setEditorContent()` triggers auto-save.
+6. On remove: Confirmation dialog, then `setBannerPath(content, null)` removes the field.
 
 ---
 
@@ -124,6 +127,98 @@ Serves image files from the data directory. Only supported image types are allow
 
 ```
 GET /api/v1/assets/images/header.jpg
+GET /api/v1/assets/photos/cover.png?root=MyWorkspace
+GET /api/v1/assets/icons/logo.svg
+```
+
+### POST /api/v1/assets/upload
+
+Uploads an image file to the workspace's `.assets/images/` directory. The file is saved with a sanitized filename; if a file with the same name exists, a numeric suffix is appended automatically. Returns the relative path to the uploaded file, which can be used directly in the `banner` frontmatter field.
+
+**Method**: POST
+**Content-Type**: `multipart/form-data`
+**Body**: A `file` field containing the image data.
+
+**Query Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `root` | string | Optional workspace root for scoping. The file is stored in `.{root}/.assets/images/`. |
+
+**Supported MIME types**: `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/svg+xml`
+
+**Maximum file size**: 10 MB
+
+**Response** (200 OK):
+
+```json
+{
+  "path": ".assets/images/banner.jpg"
+}
+```
+
+**Error Responses:**
+
+| Status | Condition |
+|--------|-----------|
+| 400 | File extension/MIME type is not a supported image type |
+| 400 | No `file` field in the multipart form |
+| 400 | File size exceeds 10 MB |
+| 500 | Could not find unique filename after 1000 attempts |
+
+**Security**: Uploaded filenames are sanitized (special characters replaced with underscores). Path traversal is prevented by storing files only in `.assets/images/`.
+
+**Examples:**
+
+```
+POST /api/v1/assets/upload
+POST /api/v1/assets/upload?root=MyWorkspace
+Content-Type: multipart/form-data; boundary=----boundary
+------boundary
+Content-Disposition: form-data; name="file"; filename="banner.jpg"
+Content-Type: image/jpeg
+
+<binary data>
+------boundary--
+```
+
+### GET /api/v1/assets/list
+
+Lists image files in the workspace's `.assets/images/` directory. Only files with supported image extensions are included.
+
+**Method**: GET
+
+**Query Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `root` | string | Optional workspace root for scoping. Lists assets in `.{root}/.assets/images/`. |
+
+**Response** (200 OK):
+
+```json
+{
+  "assets": [
+    {
+      "path": ".assets/images/banner.jpg",
+      "name": "banner.jpg",
+      "size": 52428
+    },
+    {
+      "path": ".assets/images/logo.svg",
+      "name": "logo.svg",
+      "size": 2048
+    }
+  ]
+}
+```
+
+**Examples:**
+
+```
+GET /api/v1/assets/list
+GET /api/v1/assets/list?root=MyWorkspace
+```
 GET /api/v1/assets/photos/cover.png?root=MyWorkspace
 GET /api/v1/assets/icons/logo.svg
 ```
@@ -318,7 +413,7 @@ The default banner treatment uses very subtle brand-color gradients — the indi
 
 14. **X-Banner header null-guarded**: The `requestStream` function treats empty or whitespace-only `X-Banner` header values as `null`, matching the behavior of `getBannerFromFrontmatter()`.
 
-15. **No drag-and-drop upload yet**: The banner path must currently be typed in. A drag-and-drop image upload feature is a future enhancement.
+15. **OS file picker for banner uploads**: The `BannerImagePicker` modal includes an "Upload image" button that opens the native OS file picker (filtered to image MIME types). The selected file is uploaded to `POST /api/v1/assets/upload` (which copies it to `.assets/images/`), and the returned path is automatically set as the banner. Users can still manually enter a path to reference images already in their workspace.
 
 16. **Frontmatter is hidden from TipTap editor**: YAML frontmatter is stripped from the content before loading into TipTap and stored separately in `noteEditor.storedFrontmatter`. When TipTap content changes (`handleContentChange` with `fromEditor=true`), the stored frontmatter is re-prepended before saving. This prevents `---` delimiters from rendering as horizontal rules and `banner: path` from showing as visible text.
 
