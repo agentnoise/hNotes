@@ -383,6 +383,10 @@ pub async fn batch_move(
 ///
 /// A circular move occurs when `dst` is `src` itself or a descendant of `src`.
 /// For example, moving "folder" into "folder/sub" is circular.
+///
+/// **Note**: This is a lexical best-effort check that uses string matching.
+/// It does not resolve `..` segments or handle symlinks. The subsequent
+/// `sanitize_path` call in the storage layer catches actual path traversal.
 fn is_circular_move(src: &str, dst: &str) -> bool {
     // Normalize paths: ensure no trailing slash for comparison
     let src_normalized = src.trim_end_matches('/');

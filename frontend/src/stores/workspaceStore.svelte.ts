@@ -25,24 +25,9 @@ import { loadTree, setCurrentRootPath } from './fileTree.svelte';
 import { clearSelection } from './selectedNote.svelte';
 import { setWorkspaceRoot as setViewerWorkspaceRoot } from './noteViewer.svelte';
 import { setWorkspaceRoot as setEditorWorkspaceRoot } from './noteEditor.svelte';
+import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
-
-function safeSetItem(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // ignore storage errors (Safari private mode, quota exceeded, etc.)
-  }
-}
-
-function safeGetItem(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
 
 /** Reactive state — list of workspaces from backend */
 let workspaces = $state<Workspace[]>([]);

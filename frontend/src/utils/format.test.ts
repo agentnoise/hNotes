@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatFileSize, formatRelativeTime } from './format';
+import { formatFileSize, formatRelativeTime, formatRelativeTimeISO } from './format';
 
 // ============================================================
 // formatFileSize
@@ -145,5 +145,34 @@ describe('formatRelativeTime', () => {
   it('returns "just now" for future timestamps', () => {
     const future = Math.floor(Date.now() / 1000) + 300;
     expect(formatRelativeTime(future)).toBe('just now');
+  });
+});
+
+describe('formatRelativeTimeISO', () => {
+  it('returns "—" for null', () => {
+    expect(formatRelativeTimeISO(null)).toBe('—');
+  });
+
+  it('returns "—" for undefined', () => {
+    expect(formatRelativeTimeISO(undefined)).toBe('—');
+  });
+
+  it('returns "just now" for current time', () => {
+    const now = new Date().toISOString();
+    expect(formatRelativeTimeISO(now)).toBe('just now');
+  });
+
+  it('returns "5 min ago" for 5 minutes ago', () => {
+    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    expect(formatRelativeTimeISO(fiveMinAgo)).toBe('5 min ago');
+  });
+
+  it('returns "1 day ago" for 1 day ago', () => {
+    const oneDayAgo = new Date(Date.now() - 86400 * 1000).toISOString();
+    expect(formatRelativeTimeISO(oneDayAgo)).toBe('1 day ago');
+  });
+
+  it('returns original string for unparseable input', () => {
+    expect(formatRelativeTimeISO('not-a-date')).toBe('not-a-date');
   });
 });

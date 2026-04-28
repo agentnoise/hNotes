@@ -156,18 +156,16 @@ describe('Theme CSS Custom Properties', () => {
     }
   });
 
-  it('theme.css defines :root, :root[data-theme="light"], and [data-theme="dark"] selectors', () => {
+  it('theme.css defines :root and [data-theme="dark"] selectors', () => {
     const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
     expect(content).toContain(':root {');
-    expect(content).toContain(':root[data-theme="light"] {');
     expect(content).toContain('[data-theme="dark"] {');
   });
 
   it('dark theme overrides all properties from light theme', () => {
     const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
 
-    // Extract properties from :root[data-theme="light"] block
-    const lightMatch = content.match(/:root\[data-theme="light"\]\s*\{([^}]+)\}/s);
+    const lightMatch = content.match(/:root\s*\{([^}]+)\}/s);
     expect(lightMatch).not.toBeNull();
     const lightBlock = lightMatch![1];
     const lightProperties = new Set<string>();

@@ -16,6 +16,7 @@
   import Modal from './Modal.svelte';
   import { openFilePicker } from '@utils/filePicker';
   import { uploadAsset } from '@api/client';
+  import { getAssetUrl } from '@utils/assetUrls';
 
   interface Props {
     /** Whether the modal is open */
@@ -79,16 +80,11 @@
     }
   });
 
-  /** Computed asset URL for preview.
-   *  The path is appended directly (not encodeURIComponent) because it
-   *  contains slashes that must remain as URL path separators. */
+  /** Computed asset URL for preview */
   const previewUrl = $derived.by(() => {
     const path = inputValue.trim();
     if (!path) return '';
-    if (workspaceRoot) {
-      return `/api/v1/assets/${path}?root=${encodeURIComponent(workspaceRoot)}`;
-    }
-    return `/api/v1/assets/${path}`;
+    return getAssetUrl(path, workspaceRoot || undefined);
   });
 
   /** Whether the input has a non-empty trimmed value */

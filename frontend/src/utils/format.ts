@@ -55,3 +55,18 @@ export function formatRelativeTime(epoch: number | null | undefined): string {
   if (years === 1) return '1 year ago';
   return `${years} years ago`;
 }
+
+/**
+ * Format an ISO 8601 timestamp into a relative time string.
+ * Returns the original string on parse failure; returns "—" for null/undefined.
+ */
+export function formatRelativeTimeISO(iso: string | null | undefined): string {
+  if (iso == null) return '—';
+  try {
+    const epoch = new Date(iso).getTime() / 1000;
+    if (Number.isNaN(epoch)) return iso;
+    return formatRelativeTime(epoch);
+  } catch {
+    return iso;
+  }
+}

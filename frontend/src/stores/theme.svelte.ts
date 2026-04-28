@@ -18,25 +18,10 @@ import {
   getActiveTheme,
   setActiveTheme,
 } from '@api/themes';
+import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes-theme-mode';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
-
-function safeSetItem(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // ignore storage errors (Safari private mode, quota exceeded, etc.)
-  }
-}
-
-function safeGetItem(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
 
 /** Reactive state — current theme mode */
 let currentMode = $state<'light' | 'dark'>('light');

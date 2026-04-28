@@ -76,7 +76,6 @@ export async function loadNote(path: string): Promise<void> {
   // Avoid duplicate loads for the same path while already loading
   if (loading && currentPath === path) return;
 
-  console.debug('[WIKILINK-BUG] loadNote() START', { path, previousCurrentPath: currentPath, wasLoading: loading });
   currentPath = path;
   loading = true;
   error = null;
@@ -86,7 +85,6 @@ export async function loadNote(path: string): Promise<void> {
 
   try {
     const result = await getNote(path, workspaceRoot || undefined);
-    console.debug('[WIKILINK-BUG] loadNote() FETCH COMPLETE', { path, contentLen: result.content.length, banner: result.banner });
     // Only update if this is still the current request (no race condition)
     if (currentPath === path) {
       content = result.content;
@@ -113,7 +111,6 @@ export async function loadNote(path: string): Promise<void> {
   } finally {
     if (currentPath === path) {
       loading = false;
-      console.debug('[WIKILINK-BUG] loadNote() COMPLETE', { path, loading: false, currentPath, contentLen: content.length });
     }
   }
 }

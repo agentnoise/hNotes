@@ -40,10 +40,8 @@
   // by the time this $effect runs, making scrollTop unreliable).
   $effect(() => {
     const path = getSelectedPath();
-    console.debug('[WIKILINK-BUG] App.svelte $effect', { path, lastLoadedPath });
     if (path && path !== lastLoadedPath) {
       lastLoadedPath = path;
-      console.debug('[WIKILINK-BUG] App.svelte calling loadNote', path);
       loadNote(path);
       // Update browser URL — only after router is initialized to avoid
       // clobbering deep link URLs before onMount can read them

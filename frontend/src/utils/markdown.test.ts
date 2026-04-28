@@ -327,5 +327,12 @@ describe('markdown utility', () => {
       // --- in the middle is an <hr>, not frontmatter
       expect(html).toContain('<hr');
     });
+
+    it('strips frontmatter with leading whitespace (Rust parity)', () => {
+      const md = '  ---\ntitle: My Note\n---\n\nHello #world';
+      const html = renderMarkdown(md);
+      expect(html).toContain('data-tag="world"');
+      expect(html).not.toContain('title');
+    });
   });
 });

@@ -147,9 +147,6 @@ export async function switchNote(): Promise<void> {
   const savedWorkspaceRoot = editingWorkspaceRoot;
   const hadUnsavedChanges = unsavedChanges;
 
-  console.log('[noteEditor] switchNote()', { savedPath, savedModified, hadUnsavedChanges, saving, savedWorkspaceRoot });
-
-  // Cancel any pending auto-save timer
   cancelAutoSave();
 
   // IMMEDIATELY clear editing state — no await before this point
@@ -166,7 +163,6 @@ export async function switchNote(): Promise<void> {
 
   // Flush old note's content if it had unsaved changes
   if (hadUnsavedChanges && savedPath) {
-    console.log('[noteEditor] switchNote() flushing', { savedPath, savedModified, savedWorkspaceRoot });
     await flushSavedNote(savedPath, savedContent, savedModified, savedWorkspaceRoot);
   }
 }
@@ -181,7 +177,6 @@ async function flushSavedNote(path: string, content: string, modifiedTime: numbe
     if (modifiedTime !== null) {
       data.expected_modified = modifiedTime;
     }
-    console.log('[noteEditor] flushSavedNote()', { path, expected_modified: data.expected_modified, savedWorkspaceRoot });
     await updateNote(path, data, savedWorkspaceRoot || undefined);
     return true;
   } catch (err) {
@@ -200,7 +195,7 @@ async function flushSavedNote(path: string, content: string, modifiedTime: numbe
 export function startEditing(path: string, content: string, modifiedTime: number | null): void {
   cancelAutoSave();
 
-  console.log('[noteEditor] startEditing()', { path, modifiedTime, previousPath: editingPath, previousModified: modified });
+  cancelAutoSave();
 
   editingPath = path;
   editorContent = content;
@@ -265,11 +260,8 @@ export function setEditorContent(content: string, fromEditor: boolean = false): 
   }
 
   if (wasSuppressed) {
-    console.log('[noteEditor] setEditorContent() SUPPRESSED', { editingPath });
     return;
   }
-
-  console.log('[noteEditor] setEditorContent()', { editingPath, modified, contentLen: editorContent.length, fromEditor });
 
   // Re-parse frontmatter to detect banner changes from editing
   currentBanner = extractBannerPath(editorContent);
@@ -322,11 +314,9 @@ export async function flushAutoSave(): Promise<void> {
  *  Uses OCC with the stored modified timestamp. */
 export async function saveNote(): Promise<boolean> {
   if (!editingPath) {
-    console.log('[noteEditor] saveNote() SKIP — no editingPath');
     return false;
   }
   if (saving) {
-    console.log('[noteEditor] saveNote() SKIP — already saving');
     return false;
   }
 
@@ -342,16 +332,8 @@ export async function saveNote(): Promise<boolean> {
     data.expected_modified = modified;
   }
 
-  console.log('[noteEditor] saveNote() SENDING', {
-    savedPath, expected_modified: data.expected_modified, modified, contentLen: editorContent.length
-  });
-
   try {
     const result = await updateNote(savedPath, data, workspaceRoot || undefined);
-
-    console.log('[noteEditor] saveNote() SUCCESS', {
-      savedPath, newModified: result.modified, stillEditing: editingPath === savedPath
-    });
 
     if (editingPath === savedPath) {
       modified = result.modified;
@@ -361,12 +343,6 @@ export async function saveNote(): Promise<boolean> {
     }
     return true;
   } catch (err) {
-    console.log('[noteEditor] saveNote() ERROR', {
-      savedPath, currentEditingPath: editingPath,
-      err: err instanceof Error ? err.message : String(err),
-      status: err instanceof Error && 'status' in err ? (err as Error & { status: number }).status : undefined
-    });
-
     if (editingPath !== savedPath) {
       return false;
     }
@@ -450,7 +426,6 @@ export async function reloadNote(): Promise<string | null> {
     unsavedChanges = false;
     saveError = null;
     saveStatus = 'saved';
-    console.log('[noteEditor] reloadNote() SUCCESS', { editingPath, modified: result.modified });
     return result.content;
   } catch {
     saveError = 'Failed to reload note';

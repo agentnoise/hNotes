@@ -10,24 +10,9 @@
  */
 
 import type { Component } from 'svelte';
+import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes-settings-section';
-
-function safeSetItem(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // ignore storage errors (Safari private mode, quota exceeded, etc.)
-  }
-}
-
-function safeGetItem(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
 
 /** A settings section entry in the registry */
 export interface SettingsSection {

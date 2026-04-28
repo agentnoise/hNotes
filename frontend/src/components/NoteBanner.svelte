@@ -13,6 +13,9 @@
    *   workspaceRoot — the current workspace root path, for constructing asset URLs
    *   onSetBanner — callback when user clicks the banner area to set/change it
    */
+
+  import { getAssetUrl } from '@utils/assetUrls';
+
   interface Props {
     /** Relative path to the banner image from frontmatter (null if no banner) */
     banner: string | null;
@@ -37,16 +40,6 @@
     banner;
     imageError = false;
   });
-
-  /** Construct the full asset URL for the banner image.
-   *  The path is appended directly (not encodeURIComponent) because it
-   *  contains slashes that must remain as URL path separators. */
-  function getAssetUrl(bannerPath: string, root: string): string {
-    if (root) {
-      return `/api/v1/assets/${bannerPath}?root=${encodeURIComponent(root)}`;
-    }
-    return `/api/v1/assets/${bannerPath}`;
-  }
 
   /** Handle image load error — fall back to default treatment */
   function handleImageError(): void {

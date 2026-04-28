@@ -92,5 +92,40 @@ describe('filePicker', () => {
       // The input should have been removed from the DOM
       expect(fileInput.parentElement).toBeNull();
     });
+
+    it('resolves with empty array when cancel event fires on input', async () => {
+      const pickerPromise = openFilePicker({ accept: 'image/*' });
+
+      const fileInput = document.body.querySelector(
+        'input[type="file"]:last-child'
+      ) as HTMLInputElement;
+
+      expect(fileInput).not.toBeNull();
+
+      // Simulate the cancel event (modern browsers fire this when user dismisses the dialog)
+      fileInput.dispatchEvent(new Event('cancel'));
+
+      const files = await pickerPromise;
+      expect(files).toEqual([]);
+
+      // The input should have been removed from the DOM
+      expect(fileInput.parentElement).toBeNull();
+    });
+
+    it('cleans up input element when cancel event fires', async () => {
+      const pickerPromise = openFilePicker();
+
+      const fileInput = document.body.querySelector(
+        'input[type="file"]:last-child'
+      ) as HTMLInputElement;
+
+      // Fire cancel to resolve
+      fileInput.dispatchEvent(new Event('cancel'));
+
+      await pickerPromise;
+
+      // Verify cleanup happened — input should be removed from DOM
+      expect(fileInput.parentElement).toBeNull();
+    });
   });
 });

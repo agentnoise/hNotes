@@ -73,6 +73,7 @@ export async function request<T>(
   const url = `${API_BASE}${path}`;
   const response = await fetchWithTimeout(url, {
     ...options,
+    cache: 'no-store',
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
@@ -124,7 +125,6 @@ async function requestStream(
   const content = await response.text();
   const modifiedHeader = response.headers.get('X-Modified-Time');
   const bannerHeader = response.headers.get('X-Banner');
-  console.debug('[requestStream]', path, 'X-Modified-Time:', modifiedHeader, 'X-Banner:', bannerHeader);
   // P2-001: Guard against NaN from non-numeric header values
   const parsed = modifiedHeader ? parseInt(modifiedHeader, 10) : null;
   const modified = parsed !== null && Number.isNaN(parsed) ? null : parsed;
@@ -176,7 +176,7 @@ export async function getNote(
   workspaceRoot?: string,
 ): Promise<{ content: string; modified: number | null; banner: string | null }> {
   const fullPath = workspaceRoot ? joinWorkspacePath(workspaceRoot, path) : path;
-  return requestStream(`/notes/${encodeURIComponent(fullPath)}`);
+  return requestStream(`/notes/${fullPath.split('/').map(encodeURIComponent).join('/')}`);
 }
 
 /** Create a new note or folder.
@@ -202,7 +202,7 @@ export async function updateNote(
   workspaceRoot?: string,
 ): Promise<UpdateNoteResponse> {
   const fullPath = workspaceRoot ? joinWorkspacePath(workspaceRoot, path) : path;
-  return request<UpdateNoteResponse>(`/notes/${encodeURIComponent(fullPath)}`, {
+  return request<UpdateNoteResponse>(`/notes/${fullPath.split('/').map(encodeURIComponent).join('/')}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   });
@@ -212,7 +212,7 @@ export async function updateNote(
  *  If workspaceRoot is provided, the path is prefixed with it. */
 export async function deleteNote(path: string, workspaceRoot?: string): Promise<TrashEntry> {
   const fullPath = workspaceRoot ? joinWorkspacePath(workspaceRoot, path) : path;
-  return request<TrashEntry>(`/notes/${encodeURIComponent(fullPath)}`, {
+  return request<TrashEntry>(`/notes/${fullPath.split('/').map(encodeURIComponent).join('/')}`, {
     method: 'DELETE',
   });
 }

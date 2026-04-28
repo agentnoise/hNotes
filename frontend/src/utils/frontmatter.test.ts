@@ -105,6 +105,20 @@ describe('parseFrontmatter', () => {
     expect(result!['banner']).toBeUndefined();
     expect(result!['title']).toBe('My Note');
   });
+
+  it('does not match keys that start with "banner" but have different names', () => {
+    const content = '---\nbanner-alt: images/alt.jpg\nbanner: images/main.jpg\n---\n# Note';
+    const result = setBannerPath(content, 'images/new.jpg');
+    expect(result).toContain('banner: images/new.jpg');
+    expect(result).toContain('banner-alt: images/alt.jpg');
+  });
+
+  it('does not remove banner-alt when removing banner', () => {
+    const content = '---\nbanner-alt: images/alt.jpg\nbanner: images/old.jpg\n---\n# Note';
+    const result = setBannerPath(content, null);
+    expect(result).toContain('banner-alt: images/alt.jpg');
+    expect(extractBannerPath(result)).toBeNull();
+  });
 });
 
 describe('getBannerFromFrontmatter', () => {
@@ -312,5 +326,30 @@ describe('prependFrontmatter', () => {
     const content = '---\nbanner: x.jpg\n---\n# Hello\nWorld';
     const { raw, body } = stripFrontmatter(content);
     expect(prependFrontmatter(raw!, body)).toBe(content);
+  });
+
+  it('handles leading whitespace before --- (Rust parity)', () => {
+    const content = '   ---\nbanner: hero.webp\n---\nContent';
+    const result = parseFrontmatter(content);
+    expect(result).not.toBeNull();
+    expect(result!['banner']).toBe('hero.webp');
+  });
+
+  it('extracts banner from content with leading whitespace (Rust parity)', () => {
+    const content = '\t---\nbanner: hero.webp\n---\nContent';
+    expect(extractBannerPath(content)).toBe('hero.webp');
+  });
+
+  it('strips frontmatter from content with leading whitespace (Rust parity)', () => {
+    const content = '  ---\nbanner: x.jpg\n---\n# Hello';
+    const result = stripFrontmatter(content);
+    expect(result.raw).not.toBeNull();
+    expect(result.body).toBe('# Hello');
+  });
+
+  it('setBannerPath works on content with leading whitespace (Rust parity)', () => {
+    const content = ' ---\ntitle: My Note\n---\n# Hello';
+    const result = setBannerPath(content, 'new.jpg');
+    expect(extractBannerPath(result)).toBe('new.jpg');
   });
 });

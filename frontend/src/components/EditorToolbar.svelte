@@ -1,7 +1,8 @@
 <script lang="ts">
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  import type { Editor } from '@tiptap/core';
+
   interface Props {
-    editor: any;
+    editor: Editor;
   }
 
   let { editor }: Props = $props();
@@ -23,14 +24,22 @@
   function submitLink(): void {
     const url = linkUrl.trim();
     if (url === '') {
-      // Empty — remove link
       editor.chain().focus().extendMarkRange('link').unsetLink().run();
-    } else {
-      // Update link
+    } else if (isSafeUrl(url)) {
       editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
     }
     showLinkDialog = false;
     linkUrl = '';
+  }
+
+  /** Reject dangerous URI schemes (javascript:, data:, vbscript:).
+   *  Allow http, https, mailto, and relative paths. */
+  function isSafeUrl(url: string): boolean {
+    const trimmed = url.trim().toLowerCase();
+    if (trimmed.startsWith('javascript:') || trimmed.startsWith('data:') || trimmed.startsWith('vbscript:')) {
+      return false;
+    }
+    return true;
   }
 
   /** Cancel the link dialog — restore focus to editor */

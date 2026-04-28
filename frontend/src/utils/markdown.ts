@@ -14,6 +14,7 @@ import type { TokenizerAndRendererExtension } from 'marked';
 import hljs from 'highlight.js';
 import DOMPurify from 'dompurify';
 import { encodeWikilinkPath } from './wikilinkMark';
+import { stripFrontmatter } from './frontmatter';
 
 /**
  * Custom Marked extension for [[wikilink]] syntax.
@@ -146,16 +147,7 @@ marked.use({
  * @returns Sanitized HTML string safe for {@html}
  */
 export function renderMarkdown(markdown: string): string {
-  let content = markdown;
-  // Strip YAML frontmatter (matching backend exclusion)
-  // The backend extractor excludes tags inside frontmatter blocks,
-  // so the frontend must also strip frontmatter before rendering
-  if (content.startsWith('---')) {
-    const endIndex = content.indexOf('---', 3);
-    if (endIndex !== -1) {
-      content = content.substring(endIndex + 3);
-    }
-  }
+  const { body: content } = stripFrontmatter(markdown);
   const rawHtml = marked.parse(content) as string;
   return DOMPurify.sanitize(rawHtml, {
     USE_PROFILES: { html: true },

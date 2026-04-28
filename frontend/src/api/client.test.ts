@@ -11,6 +11,8 @@ import {
   restoreFromTrash,
   emptyTrash,
   joinWorkspacePath,
+  uploadAsset,
+  listAssets,
   ApiRequestError,
 } from './client';
 
@@ -225,6 +227,7 @@ describe('emptyTrash', () => {
     mockFetchResponse(500, { error: 'Internal Server Error' });
     await expect(emptyTrash()).rejects.toThrow(ApiRequestError);
   });
+});
 
 // ============================================================
 // Network Failures
@@ -249,12 +252,6 @@ describe('network failures', () => {
     );
     await expect(healthCheck()).rejects.toThrow();
   });
-});
-
-// ============================================================
-// ApiRequestError
-// ============================================================
-
 });
 
 // ============================================================
@@ -357,7 +354,7 @@ describe('getNote with workspaceRoot', () => {
     const result = await getNote('notes/hello.md', 'workspace-a');
     expect(result.content).toBe('content');
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('/notes/workspace-a%2Fnotes%2Fhello.md'),
+      expect.stringContaining('/notes/workspace-a/notes/hello.md'),
       expect.anything(),
     );
   });
@@ -366,7 +363,7 @@ describe('getNote with workspaceRoot', () => {
     mockFetchResponse(200, 'content', { 'X-Modified-Time': '1712851200' });
     await getNote('notes/hello.md');
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('/notes/notes%2Fhello.md'),
+      expect.stringContaining('/notes/notes/hello.md'),
       expect.anything(),
     );
   });
@@ -392,7 +389,7 @@ describe('updateNote with workspaceRoot', () => {
     const result = await updateNote('notes/hello.md', { content: 'Updated' }, 'workspace-a');
     expect(result.modified).toBe(1712851300);
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('/notes/workspace-a%2Fnotes%2Fhello.md'),
+      expect.stringContaining('/notes/workspace-a/notes/hello.md'),
       expect.anything(),
     );
   });
@@ -410,7 +407,7 @@ describe('deleteNote with workspaceRoot', () => {
     const result = await deleteNote('notes/hello.md', 'workspace-a');
     expect(result).toEqual(trashEntry);
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('/notes/workspace-a%2Fnotes%2Fhello.md'),
+      expect.stringContaining('/notes/workspace-a/notes/hello.md'),
       expect.anything(),
     );
   });
@@ -421,5 +418,133 @@ describe('moveNote with workspaceRoot', () => {
     mockFetchResponse(200, { path: 'workspace-a/notes/new.md' });
     const result = await moveNote({ old_path: 'notes/old.md', new_path: 'notes/new.md' }, 'workspace-a');
     expect(result.path).toBe('workspace-a/notes/new.md');
+  });
+});
+
+// ============================================================
+// Asset Upload & Listing
+// ============================================================
+
+describe('uploadAsset', () => {
+  it('uploads a file and returns the asset path', async () => {
+    const response = { path: '.assets/images/banner.jpg' };
+    mockFetchResponse(200, response);
+
+    const file = new File(['dummy'], 'banner.jpg', { type: 'image/jpeg' });
+    const result = await uploadAsset(file);
+
+    expect(result.path).toBe('.assets/images/banner.jpg');
+    // Verify the request was made with POST and included the file
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    expect(fetchCall[1]?.method).toBe('POST');
+  });
+
+  it('includes workspace root in query parameter when provided', async () => {
+    const response = { path: '.assets/images/photo.png' };
+    mockFetchResponse(200, response);
+
+    const file = new File(['dummy'], 'photo.png', { type: 'image/png' });
+    const result = await uploadAsset(file, 'my-workspace');
+
+    expect(result.path).toBe('.assets/images/photo.png');
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('/assets/upload');
+    expect(url).toContain('root=my-workspace');
+  });
+
+  it('uses /assets/upload without query when workspaceRoot is undefined', async () => {
+    const response = { path: '.assets/images/img.gif' };
+    mockFetchResponse(200, response);
+
+    const file = new File(['dummy'], 'img.gif', { type: 'image/gif' });
+    await uploadAsset(file);
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('/assets/upload');
+    expect(url).not.toContain('root=');
+  });
+
+  it('does not set Content-Type header (browser sets multipart boundary)', async () => {
+    const response = { path: '.assets/images/test.webp' };
+    mockFetchResponse(200, response);
+
+    const file = new File(['dummy'], 'test.webp', { type: 'image/webp' });
+    await uploadAsset(file);
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const options = fetchCall[1] as RequestInit;
+    // The request should NOT have an explicit Content-Type header;
+    // the browser must set it with the correct multipart boundary
+    const headers = options?.headers as Record<string, string> | undefined;
+    expect(headers?.['Content-Type']).toBeUndefined();
+  });
+
+  it('throws ApiRequestError on 413 Payload Too Large', async () => {
+    mockFetchResponse(413, { error: 'File too large' });
+
+    const file = new File([new ArrayBuffer(11 * 1024 * 1024)], 'huge.jpg', { type: 'image/jpeg' });
+    await expect(uploadAsset(file)).rejects.toThrow(ApiRequestError);
+  });
+
+  it('throws ApiRequestError on 415 Unsupported Media Type', async () => {
+    mockFetchResponse(415, { error: 'Unsupported file type' });
+
+    const file = new File(['data'], 'malware.exe', { type: 'application/x-msdownload' });
+    await expect(uploadAsset(file)).rejects.toThrow(ApiRequestError);
+  });
+
+  it('throws ApiRequestError on 500 server error', async () => {
+    mockFetchResponse(500, { error: 'Internal Server Error' });
+
+    const file = new File(['dummy'], 'banner.jpg', { type: 'image/jpeg' });
+    await expect(uploadAsset(file)).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('listAssets', () => {
+  it('returns list of assets on success', async () => {
+    const assets = [
+      { path: '.assets/images/banner.jpg', name: 'banner.jpg', size: 1024 },
+      { path: '.assets/images/photo.png', name: 'photo.png', size: 2048 },
+    ];
+    mockFetchResponse(200, { assets });
+
+    const result = await listAssets();
+    expect(result.assets).toHaveLength(2);
+    expect(result.assets[0].name).toBe('banner.jpg');
+    expect(result.assets[1].size).toBe(2048);
+  });
+
+  it('returns empty assets array when no images uploaded', async () => {
+    mockFetchResponse(200, { assets: [] });
+    const result = await listAssets();
+    expect(result.assets).toEqual([]);
+  });
+
+  it('includes workspace root in query parameter when provided', async () => {
+    mockFetchResponse(200, { assets: [] });
+    await listAssets('my-workspace');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('/assets/list');
+    expect(url).toContain('root=my-workspace');
+  });
+
+  it('uses /assets/list without query when workspaceRoot is undefined', async () => {
+    mockFetchResponse(200, { assets: [] });
+    await listAssets();
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('/assets/list');
+    expect(url).not.toContain('root=');
+  });
+
+  it('throws ApiRequestError on server error', async () => {
+    mockFetchResponse(500, { error: 'Internal Server Error' });
+    await expect(listAssets()).rejects.toThrow(ApiRequestError);
   });
 });

@@ -137,13 +137,17 @@ export const WikilinkMark = Mark.create({
   },
 
   renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, string> }) {
+    const target = HTMLAttributes['data-wikilink'] || '';
+    if (!target) {
+      return ['span', { class: 'wikilink' }, 0];
+    }
     return [
       'a',
       {
         ...HTMLAttributes,
         class: 'wikilink',
-        'data-wikilink': HTMLAttributes['data-wikilink'] || '',
-        href: `/notes/${encodeWikilinkPath(HTMLAttributes['data-wikilink'] || '')}`,
+        'data-wikilink': target,
+        href: `/notes/${encodeWikilinkPath(target)}`,
       },
       0,
     ];
