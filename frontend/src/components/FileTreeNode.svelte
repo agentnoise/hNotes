@@ -5,8 +5,6 @@
     toggleExpanded,
     deleteNode,
     moveNode,
-    createNewNote,
-    createNewFolder,
     pathExists,
     getLastErrorStatus,
     ensureOverviewNote,
@@ -30,6 +28,14 @@
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
+  import {
+    getIsOpen as getCreateModalOpen,
+    getType as getCreateModalType,
+    getParentPath as getCreateModalParent,
+    openCreateItemModal,
+    closeCreateItemModal,
+    confirmCreateItem,
+  } from '@stores/createItemModal.svelte';
 
   interface Props {
     node: FileNode;
@@ -45,11 +51,8 @@
   let dropTargetPath = $state<string | null>(null);
   let showAddMenu = $state(false);
 
-  // Modal state
+  // Delete confirmation modal state
   let confirmDeleteOpen = $state(false);
-  let createModalOpen = $state(false);
-  let createModalType = $state<'note' | 'folder'>('note');
-  let createModalParent = $state<string | null>(null);
 
   let isFolder = $derived(node.is_dir);
   let expanded = $derived(isExpanded(node.path));
@@ -331,32 +334,21 @@
   }
 
   function handleAddNote(): void {
-    createModalType = 'note';
-    createModalParent = node.path;
-    createModalOpen = true;
+    openCreateItemModal('note', node.path);
     showAddMenu = false;
   }
 
   function handleAddFolder(): void {
-    createModalType = 'folder';
-    createModalParent = node.path;
-    createModalOpen = true;
+    openCreateItemModal('folder', node.path);
     showAddMenu = false;
   }
 
-  /** Handle create item from modal */
   function handleCreateItem(name: string): void {
-    createModalOpen = false;
-    if (createModalType === 'note') {
-      createNewNote(createModalParent, name);
-    } else {
-      createNewFolder(createModalParent, name);
-    }
+    confirmCreateItem(name);
   }
 
-  /** Handle cancel create item modal */
   function handleCancelCreateItem(): void {
-    createModalOpen = false;
+    closeCreateItemModal();
   }
 </script>
 
@@ -486,9 +478,9 @@
 />
 
 <CreateItemModal
-  isOpen={createModalOpen}
-  type={createModalType}
-  parentPath={createModalParent}
+  isOpen={getCreateModalOpen()}
+  type={getCreateModalType()}
+  parentPath={getCreateModalParent()}
   onCreate={handleCreateItem}
   onCancel={handleCancelCreateItem}
 />

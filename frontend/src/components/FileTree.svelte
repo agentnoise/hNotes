@@ -5,10 +5,16 @@
     isLoading,
     getError,
     refreshTree,
-    createNewNote,
-    createNewFolder,
   } from '@stores/fileTree.svelte';
   import { clearMultiSelection } from '@stores/multiSelect.svelte';
+  import {
+    getIsOpen as getCreateModalOpen,
+    getType as getCreateModalType,
+    getParentPath as getCreateModalParent,
+    openCreateItemModal,
+    closeCreateItemModal,
+    confirmCreateItem,
+  } from '@stores/createItemModal.svelte';
   import FileTreeNode from './FileTreeNode.svelte';
   import MultiSelectActionBar from './MultiSelectActionBar.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
@@ -78,38 +84,22 @@
     settingsModalOpen = false;
   }
 
-  // CreateItemModal state
-  let createModalOpen = $state(false);
-  let createModalType = $state<'note' | 'folder'>('note');
-  let createModalParent: string | null = $state(null);
-
   function handleNewNote(): void {
-    createModalType = 'note';
-    createModalParent = null; // Root level
-    createModalOpen = true;
+    openCreateItemModal('note', null);
     showNewMenu = false;
   }
 
   function handleNewFolder(): void {
-    createModalType = 'folder';
-    createModalParent = null; // Root level
-    createModalOpen = true;
+    openCreateItemModal('folder', null);
     showNewMenu = false;
   }
 
-  /** Handle create item from modal */
   function handleCreateItem(name: string): void {
-    createModalOpen = false;
-    if (createModalType === 'note') {
-      createNewNote(createModalParent, name);
-    } else {
-      createNewFolder(createModalParent, name);
-    }
+    confirmCreateItem(name);
   }
 
-  /** Handle cancel create item modal */
   function handleCancelCreateItem(): void {
-    createModalOpen = false;
+    closeCreateItemModal();
   }
 
   /** Click on non-node areas of the tree content clears multi-selection.
@@ -181,9 +171,9 @@
 </div>
 
 <CreateItemModal
-  isOpen={createModalOpen}
-  type={createModalType}
-  parentPath={createModalParent}
+  isOpen={getCreateModalOpen()}
+  type={getCreateModalType()}
+  parentPath={getCreateModalParent()}
   onCreate={handleCreateItem}
   onCancel={handleCancelCreateItem}
 />

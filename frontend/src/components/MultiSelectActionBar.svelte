@@ -7,6 +7,7 @@
   import { batchTrash, batchMove } from '@api/client';
   import { refreshTree, getCurrentRootPath } from '@stores/fileTree.svelte';
   import { showToast } from '@stores/toast.svelte';
+  import Modal from '@components/Modal.svelte';
 
   let moving = $state(false);
   let showMoveModal = $state(false);
@@ -67,53 +68,12 @@
     clearMultiSelection();
   }
 
-  /** Focus trap: keep Tab cycling within the modal */
-  function handleOverlayKeydown(e: KeyboardEvent): void {
-    if (e.key === 'Escape') {
-      cancelMove();
-      return;
-    }
-    if (e.key !== 'Tab') return;
-
-    const modal = document.getElementById('move-modal-dialog');
-    if (!modal) return;
-
-    const focusable = modal.querySelectorAll<HTMLElement>(
-      'input, button, [tabindex]:not([tabindex="-1"])',
-    );
-    if (focusable.length === 0) return;
-
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-
-    if (e.shiftKey) {
-      if (document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      }
-    } else {
-      if (document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  }
-
-  /** Auto-focus the destination input when modal opens */
-  $effect(() => {
-    if (showMoveModal) {
-      // Use requestAnimationFrame to ensure the DOM has rendered
-      requestAnimationFrame(() => {
-        const input = document.getElementById('move-destination');
-        if (input) input.focus();
-      });
-    }
-  });
+  const count = $derived(getMultiSelectionCount());
 </script>
 
-{#if getMultiSelectionCount() > 0}
+{#if count > 0}
   <div class="action-bar">
-    <span class="count">{getMultiSelectionCount()} item{getMultiSelectionCount() !== 1 ? 's' : ''} selected</span>
+    <span class="count">{count} item{count !== 1 ? 's' : ''} selected</span>
     <div class="actions">
       <button class="action-btn trash-btn" onclick={handleTrash} title="Move to trash">
         🗑️ Trash
@@ -128,35 +88,23 @@
   </div>
 {/if}
 
-{#if showMoveModal}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="modal-overlay" onclick={cancelMove} onkeydown={handleOverlayKeydown}>
-    <div
-      id="move-modal-dialog"
-      class="modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="move-modal-title"
-      onclick={(e) => e.stopPropagation()}
-    >
-      <h3 id="move-modal-title">Move {getMultiSelectionCount()} item{getMultiSelectionCount() !== 1 ? 's' : ''}</h3>
-      <label class="label" for="move-destination">Destination folder path:</label>
-      <input
-        id="move-destination"
-        type="text"
-        bind:value={destination}
-        placeholder="e.g. projects"
-        onkeydown={(e) => { if (e.key === 'Enter') handleMove(); }}
-      />
-      <div class="modal-actions">
-        <button class="btn btn-primary" onclick={handleMove} disabled={moving || !destination.trim()}>
-          {moving ? 'Moving…' : 'Move'}
-        </button>
-        <button class="btn btn-secondary" onclick={cancelMove} disabled={moving}>Cancel</button>
-      </div>
-    </div>
+<Modal isOpen={showMoveModal} onClose={cancelMove} titleId="move-modal-title">
+  <h3 id="move-modal-title">Move {count} item{count !== 1 ? 's' : ''}</h3>
+  <label class="label" for="move-destination">Destination folder path:</label>
+  <input
+    id="move-destination"
+    type="text"
+    bind:value={destination}
+    placeholder="e.g. projects"
+    onkeydown={(e) => { if (e.key === 'Enter') handleMove(); }}
+  />
+  <div class="modal-actions">
+    <button class="btn btn-primary" onclick={handleMove} disabled={moving || !destination.trim()}>
+      {moving ? 'Moving…' : 'Move'}
+    </button>
+    <button class="btn btn-secondary" onclick={cancelMove} disabled={moving}>Cancel</button>
   </div>
-{/if}
+</Modal>
 
 <style>
   .action-bar {
@@ -214,31 +162,6 @@
 
   .clear-btn:hover {
     color: var(--color-text-primary, #374151);
-  }
-
-  .modal-overlay {
-    position: fixed;
-    top: 0; left: 0; right: 0; bottom: 0;
-    background: var(--color-overlay, rgba(0, 0, 0, 0.5));
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 1000;
-  }
-
-  .modal {
-    background: var(--color-surface-primary, #ffffff);
-    border-radius: 8px;
-    padding: 20px;
-    min-width: 320px;
-    max-width: 420px;
-    box-shadow: var(--shadow-modal, 0 8px 32px rgba(0, 0, 0, 0.2));
-  }
-
-  .modal h3 {
-    margin: 0 0 12px 0;
-    font-size: 16px;
-    color: var(--color-text-heading, #111827);
   }
 
   .label {
