@@ -1,3 +1,4 @@
+use super::blocking;
 use super::error::AppError;
 use super::helpers::{resolve_effective_root, validate_root_path};
 use super::state::AppState;
@@ -162,9 +163,10 @@ pub async fn get_note(
     // Resolve effective root directory for workspace scoping (with containment verification)
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
-    // Read file content, metadata, and parse frontmatter all in one blocking call
+    // Read file content and metadata in one blocking call using a single file handle
+    // to avoid the TOCTOU window between separate read() and metadata() calls.
     let path_clone = path.clone();
-    let result = tokio::task::spawn_blocking(move || {
+    let result = blocking(move || {
         let safe_path = crate::storage::PathUtil::sanitize_path(&root_dir, &path_clone)?;
         if !safe_path.is_file() {
             return Err(std::io::Error::new(
@@ -172,14 +174,15 @@ pub async fn get_note(
                 "Note not found",
             ));
         }
-        let content = std::fs::read(&safe_path)?;
-        let metadata = std::fs::metadata(&safe_path)?;
+        let mut file = std::fs::File::open(&safe_path)?;
+        let metadata = file.metadata()?;
         let modified = metadata.modified()?;
         let size = metadata.len();
+        let mut content = Vec::with_capacity(size as usize);
+        std::io::Read::read_to_end(&mut file, &mut content)?;
         Ok::<_, std::io::Error>((content, modified, size))
     })
-    .await
-    .map_err(|e| std::io::Error::other(e.to_string()))??;
+    .await??;
 
     let (content_bytes, modified, file_size) = result;
 
@@ -246,12 +249,13 @@ pub async fn create_note(
     let is_folder = body.is_folder;
     let content = body.content.unwrap_or_default();
     let path = body.path;
+    let path_for_tag = path.clone();
+    let content_for_tag = content.clone();
     let tag_index = state.tag_index.clone();
 
     if is_folder {
-        tokio::task::spawn_blocking(move || state.storage.create_folder(&path))
-            .await
-            .map_err(|e| std::io::Error::other(e.to_string()))??;
+        let storage = state.storage.clone();
+        blocking(move || storage.create_folder(&path)).await??;
     } else {
         // P1-002: Non-atomic create+write can leave orphaned empty files.
         // If write_note fails after create_note, we attempt cleanup by
@@ -259,21 +263,18 @@ pub async fn create_note(
         // if trash move also fails, the empty file remains (non-catastrophic).
         // A future improvement would add initial_content to StorageEngine::create_note
         // for true atomic create-with-content.
-        let path_for_tag = path.clone();
-        let content_for_tag = content.clone();
-        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            state.storage.create_note(&path)?;
+        let storage = state.storage.clone();
+        blocking(move || -> std::io::Result<()> {
+            storage.create_note(&path)?;
             if !content.is_empty() {
-                if let Err(e) = state.storage.write_note(&path, &content, None) {
-                    // Best-effort cleanup: move the orphaned empty file to trash
-                    let _ = state.storage.move_to_trash(&path);
+                if let Err(e) = storage.write_note(&path, &content, None) {
+                    let _ = storage.move_to_trash(&path);
                     return Err(e);
                 }
             }
             Ok(())
         })
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))??;
+        .await??;
 
         // Update tag index with tags from the new note content
         if !content_for_tag.is_empty() {
@@ -311,11 +312,9 @@ pub async fn update_note(
     let tag_index = state.tag_index.clone();
     let path_for_tags = path.clone();
 
-    let modified = tokio::task::spawn_blocking(move || {
-        let final_path = state
-            .storage
-            .write_note(&path, &content, expected_modified)?;
-        // Read modification time after successful write
+    let storage = state.storage.clone();
+    let modified = blocking(move || {
+        let final_path = storage.write_note(&path, &content, expected_modified)?;
         let meta = std::fs::metadata(&final_path)?;
         let mtime = meta.modified()?;
         let epoch_secs = mtime
@@ -324,8 +323,7 @@ pub async fn update_note(
             .unwrap_or(0);
         Ok::<u64, std::io::Error>(epoch_secs)
     })
-    .await
-    .map_err(|e| std::io::Error::other(e.to_string()))??;
+    .await??;
 
     // Update tag index after successful write
     let mut index = tag_index.write().await;
@@ -345,12 +343,11 @@ pub async fn delete_note(
     // Validate the path before processing
     validate_path(&path)?;
 
+    let storage = state.storage.clone();
     let tag_index = state.tag_index.clone();
     let path_for_tags = path.clone();
 
-    let entry = tokio::task::spawn_blocking(move || state.storage.move_to_trash(&path))
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))??;
+    let entry = blocking(move || storage.move_to_trash(&path)).await??;
 
     // Remove note/directory from tag index after successful move to trash
     let mut index = tag_index.write().await;
@@ -376,14 +373,10 @@ pub async fn move_note(
     let old_path = body.old_path;
     let old_path_for_tags = old_path.clone();
     let new_path = body.new_path;
-    let state_clone = state.clone();
     let tag_index = state.tag_index.clone();
+    let storage = state.storage.clone();
 
-    let new_abs_path = tokio::task::spawn_blocking(move || {
-        state_clone.storage.move_or_rename(&old_path, &new_path)
-    })
-    .await
-    .map_err(|e| std::io::Error::other(e.to_string()))??;
+    let new_abs_path = blocking(move || storage.move_or_rename(&old_path, &new_path)).await??;
 
     // Convert absolute path to relative path for response and tag index
     let relative_path = state.storage.relative_path(&new_abs_path);
@@ -391,17 +384,13 @@ pub async fn move_note(
     // Update tag index: handle both single files and directories
     // Read file/directory contents BEFORE acquiring the write lock to avoid blocking I/O under lock
     let new_abs_path_clone = new_abs_path.clone();
-    let is_dir = tokio::task::spawn_blocking(move || new_abs_path_clone.is_dir())
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let is_dir = blocking(move || new_abs_path_clone.is_dir()).await?;
 
     if is_dir {
         // Directory move: collect all .md files at new location, remove old prefix, add new entries
         let root_dir = state.storage.root_dir.clone();
         let child_contents =
-            tokio::task::spawn_blocking(move || collect_md_contents(&new_abs_path, &root_dir))
-                .await
-                .map_err(|e| std::io::Error::other(e.to_string()))??;
+            blocking(move || collect_md_contents(&new_abs_path, &root_dir)).await??;
 
         let mut index = tag_index.write().await;
         index.remove_prefix(&old_path_for_tags);
@@ -411,12 +400,12 @@ pub async fn move_note(
     } else {
         // Single file move: read content and update index
         let relative_path_clone = relative_path.clone();
-        let content = tokio::task::spawn_blocking({
-            let new_full_path = state.storage.root_dir.join(&relative_path_clone);
-            move || std::fs::read_to_string(&new_full_path)
+        let storage_for_read = state.storage.clone();
+        let content = blocking(move || {
+            let full_path = storage_for_read.root_dir.join(&relative_path_clone);
+            std::fs::read_to_string(&full_path)
         })
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?
+        .await?
         .ok();
 
         let mut index = tag_index.write().await;

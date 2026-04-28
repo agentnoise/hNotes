@@ -1,3 +1,4 @@
+use super::blocking;
 use super::error::AppError;
 use super::helpers::validate_root_path;
 use super::state::AppState;
@@ -33,22 +34,17 @@ pub async fn get_file_tree(
         }
     }
 
+    let storage = state.storage.clone();
     let tree = match query.root {
-        None => tokio::task::spawn_blocking(move || state.storage.get_file_tree())
-            .await
-            .map_err(|e| std::io::Error::other(e.to_string()))??,
+        None => blocking(move || storage.get_file_tree()).await??,
         Some(root) => {
-            // Treat empty string the same as no root
             let root = root.trim();
             if root.is_empty() {
-                tokio::task::spawn_blocking(move || state.storage.get_file_tree())
-                    .await
-                    .map_err(|e| std::io::Error::other(e.to_string()))??
+                let storage = state.storage.clone();
+                blocking(move || storage.get_file_tree()).await??
             } else {
                 let root_owned = root.to_string();
-                tokio::task::spawn_blocking(move || state.storage.get_file_tree_scoped(&root_owned))
-                    .await
-                    .map_err(|e| std::io::Error::other(e.to_string()))??
+                blocking(move || storage.get_file_tree_scoped(&root_owned)).await??
             }
         }
     };

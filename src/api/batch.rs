@@ -4,6 +4,7 @@
 //! Both endpoints follow a "best effort" model — they process all items and
 //! report results, rather than failing fast on the first error.
 
+use super::blocking;
 use super::error::AppError;
 use super::helpers::{join_root, validate_root_path};
 use super::notes::validate_path;
@@ -125,14 +126,11 @@ pub async fn batch_trash(
             None => path.clone(),
         };
 
+        let storage = state.storage.clone();
         let tag_index = state.tag_index.clone();
         let path_for_tags = full_path.clone();
-        let state_clone = state.clone();
 
-        let result =
-            tokio::task::spawn_blocking(move || state_clone.storage.move_to_trash(&full_path))
-                .await
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let result = blocking(move || storage.move_to_trash(&full_path)).await?;
 
         match result {
             Ok(entry) => {
@@ -150,7 +148,7 @@ pub async fn batch_trash(
                     std::io::ErrorKind::NotFound => "Not found".to_string(),
                     std::io::ErrorKind::PermissionDenied => "Permission denied".to_string(),
                     std::io::ErrorKind::AlreadyExists => "Already exists".to_string(),
-                    _ => e.to_string(),
+                    _ => "Internal error".to_string(),
                 };
                 failed.push(BatchFailure {
                     path,
@@ -232,14 +230,11 @@ pub async fn batch_move(
     };
 
     // Validate that the destination exists and is a directory
-    let state_clone = state.clone();
+    let storage = state.storage.clone();
     let dest_for_validation = full_destination.clone();
-    tokio::task::spawn_blocking(move || {
+    blocking(move || {
         use crate::storage::PathUtil;
-        // First try to sanitize — if the path doesn't exist yet, sanitize_path
-        // will validate against traversal but return the non-canonical path.
-        // We then check existence and directoryness ourselves.
-        let root_dir = &state_clone.storage.root_dir;
+        let root_dir = &storage.root_dir;
         let safe_path = PathUtil::sanitize_path(root_dir, &dest_for_validation)?;
 
         if !safe_path.exists() {
@@ -256,8 +251,7 @@ pub async fn batch_move(
         }
         Ok(())
     })
-    .await
-    .map_err(|e| std::io::Error::other(e.to_string()))??;
+    .await??;
 
     let mut succeeded: Vec<String> = Vec::new();
     let mut failed: Vec<BatchFailure> = Vec::new();
@@ -294,16 +288,10 @@ pub async fn batch_move(
 
         let old_path_for_tags = full_path.clone();
         let new_path_owned = new_path.clone();
-        let state_clone = state.clone();
+        let storage = state.storage.clone();
         let tag_index = state.tag_index.clone();
 
-        let result = tokio::task::spawn_blocking(move || {
-            state_clone
-                .storage
-                .move_or_rename(&full_path, &new_path_owned)
-        })
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let result = blocking(move || storage.move_or_rename(&full_path, &new_path_owned)).await?;
 
         match result {
             Ok(new_abs_path) => {
@@ -311,21 +299,15 @@ pub async fn batch_move(
                 let relative_path = state.storage.relative_path(&new_abs_path);
 
                 // Update tag index
-                let is_dir = tokio::task::spawn_blocking({
-                    let p = new_abs_path.clone();
-                    move || p.is_dir()
-                })
-                .await
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
+                let new_abs_path_clone = new_abs_path.clone();
+                let is_dir = blocking(move || new_abs_path_clone.is_dir()).await?;
 
                 if is_dir {
                     let root_dir = state.storage.root_dir.clone();
                     let new_abs_path_clone = new_abs_path.clone();
-                    let child_contents = tokio::task::spawn_blocking(move || {
-                        collect_md_contents(&new_abs_path_clone, &root_dir)
-                    })
-                    .await
-                    .map_err(|e| std::io::Error::other(e.to_string()))??;
+                    let child_contents =
+                        blocking(move || collect_md_contents(&new_abs_path_clone, &root_dir))
+                            .await??;
 
                     let mut index = tag_index.write().await;
                     index.remove_prefix(&old_path_for_tags);
@@ -333,12 +315,13 @@ pub async fn batch_move(
                         index.update_note(&rel_path, &content);
                     }
                 } else {
-                    let content = tokio::task::spawn_blocking({
-                        let full_path = state.storage.root_dir.join(&relative_path);
-                        move || std::fs::read_to_string(&full_path)
+                    let relative_path_clone = relative_path.clone();
+                    let storage_for_read = state.storage.clone();
+                    let content = blocking(move || {
+                        let full_path = storage_for_read.root_dir.join(&relative_path_clone);
+                        std::fs::read_to_string(&full_path)
                     })
-                    .await
-                    .map_err(|e| std::io::Error::other(e.to_string()))?
+                    .await?
                     .ok();
 
                     let mut index = tag_index.write().await;
@@ -358,7 +341,7 @@ pub async fn batch_move(
                         "Already exists at destination".to_string()
                     }
                     std::io::ErrorKind::InvalidInput => "Invalid path".to_string(),
-                    _ => e.to_string(),
+                    _ => "Internal error".to_string(),
                 };
                 failed.push(BatchFailure {
                     path,

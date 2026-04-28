@@ -6,9 +6,11 @@
 /// - `GET /api/v1/assets/list` — list image files in the workspace `.assets/` directory
 ///
 /// All endpoints support workspace scoping via the `?root=` query parameter.
+use super::blocking;
 use super::error::AppError;
 use super::helpers::resolve_effective_root;
 use super::state::AppState;
+use super::{ASSETS_DIR, MAX_UPLOAD_SIZE};
 use axum::{
     body::Body,
     extract::{Multipart, Path, Query, State},
@@ -29,11 +31,8 @@ const IMAGE_TYPES: &[(&str, &str)] = &[
     (".svg", "image/svg+xml"),
 ];
 
-/// Maximum upload file size: 10 MB.
-const MAX_UPLOAD_SIZE: u64 = 10 * 1024 * 1024;
-
-/// Directory within the workspace root where uploaded assets are stored.
-const ASSETS_DIR: &str = ".assets/images";
+/// Maximum depth for recursive directory traversal in visit_dir.
+const MAX_VISIT_DEPTH: u32 = 2;
 
 /// Query parameters for the assets endpoint.
 #[derive(Debug, Deserialize, Default)]
@@ -124,10 +123,10 @@ pub async fn get_asset(
     // Resolve the effective root: workspace root or global data root (validates path traversal)
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
-    // Read the file within a spawn_blocking to avoid blocking the async runtime
+    // Read the file within a blocking task to avoid blocking the async runtime
     let path_clone = path.clone();
     let root_clone = effective_root.clone();
-    let result = tokio::task::spawn_blocking(move || {
+    let result = blocking(move || {
         // Use PathUtil to sanitize and resolve the path
         let safe_path = crate::storage::PathUtil::sanitize_path(&root_clone, &path_clone)?;
 
@@ -143,8 +142,7 @@ pub async fn get_asset(
         let data = std::fs::read(&safe_path)?;
         Ok::<Vec<u8>, std::io::Error>(data)
     })
-    .await
-    .map_err(|e| std::io::Error::other(e.to_string()))??;
+    .await??;
 
     let content_length = result.len().to_string();
     let response = Response::builder()
@@ -242,19 +240,16 @@ pub async fn upload_asset(
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let assets_dir = effective_root.join(ASSETS_DIR);
 
-    // Create the assets directory if it doesn't exist, inside spawn_blocking
+    // Create the assets directory if it doesn't exist, inside blocking task
     let filename_clone = filename.clone();
     let extension_clone = extension.clone();
     let effective_root_clone = effective_root.clone();
-    let relative_path = tokio::task::spawn_blocking(move || {
+    let relative_path = blocking(move || {
         // Create .assets/images/ directory
         std::fs::create_dir_all(&assets_dir)?;
 
         // Generate a safe filename
         let safe_filename = sanitize_filename(&filename_clone, &extension_clone);
-
-        // Create the .assets/images/ directory
-        std::fs::create_dir_all(&assets_dir)?;
 
         // Write the file atomically using create_new(true) to prevent
         // TOCTOU races. Try up to 1000 times with incrementing suffixes.
@@ -269,8 +264,7 @@ pub async fn upload_asset(
 
         Ok::<String, std::io::Error>(rel)
     })
-    .await
-    .map_err(|e| std::io::Error::other(e.to_string()))??;
+    .await??;
 
     // Normalize path separators to forward slashes for cross-platform compatibility
     let relative_path = relative_path.replace('\\', "/");
@@ -292,18 +286,17 @@ pub async fn list_assets(
     let assets_dir = effective_root.join(ASSETS_DIR);
 
     let effective_root_clone = effective_root.clone();
-    let entries = tokio::task::spawn_blocking(move || {
+    let entries = blocking(move || {
         // If the directory doesn't exist, return empty list
         if !assets_dir.is_dir() {
             return Ok(Vec::new());
         }
 
         let mut entries = Vec::new();
-        visit_dir(&assets_dir, &effective_root_clone, &mut entries)?;
+        visit_dir(&assets_dir, &effective_root_clone, &mut entries, 0)?;
         Ok::<Vec<AssetEntry>, std::io::Error>(entries)
     })
-    .await
-    .map_err(|e| std::io::Error::other(e.to_string()))??;
+    .await??;
 
     // Normalize path separators
     let assets = entries
@@ -318,16 +311,20 @@ pub async fn list_assets(
 }
 
 /// Recursively visit a directory and collect image file entries.
+/// Limited to MAX_VISIT_DEPTH levels to prevent stack overflow from deeply nested structures.
 fn visit_dir(
     dir: &std::path::Path,
     base: &std::path::Path,
     entries: &mut Vec<AssetEntry>,
+    depth: u32,
 ) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
         if path.is_dir() {
-            visit_dir(&path, base, entries)?;
+            if depth < MAX_VISIT_DEPTH {
+                visit_dir(&path, base, entries, depth + 1)?;
+            }
             continue;
         }
 

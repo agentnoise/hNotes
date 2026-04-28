@@ -24,7 +24,15 @@ pub mod workspaces;
 pub use helpers::{join_root, resolve_effective_root, validate_root_path};
 
 // Re-export state for convenience
+pub use state::blocking;
 pub use state::AppState;
+
+/// Maximum upload file size: 10 MB.
+/// Shared between the upload handler and the router's body limit layer.
+pub const MAX_UPLOAD_SIZE: u64 = 10 * 1024 * 1024;
+
+/// Directory within the workspace root where uploaded assets are stored.
+pub const ASSETS_DIR: &str = ".assets/images";
 
 /// Builds the API router with all endpoints mounted under /api/v1/.
 ///
@@ -63,9 +71,9 @@ pub fn router(state: AppState) -> Router {
         .route("/assets/*path", get(assets::get_asset))
         .route("/assets/upload", post(assets::upload_asset))
         .route("/assets/list", get(assets::list_assets))
-        // Set a 10 MB body limit for the upload endpoint. Axum's default is 2 MB,
-        // which would reject most image uploads before the handler code runs.
-        .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
+        // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
+        // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.
+        .layer(DefaultBodyLimit::max(MAX_UPLOAD_SIZE as usize))
         .with_state(state);
 
     // Backward-compatible redirects from /api/... to /api/v1/...

@@ -5,6 +5,8 @@ use crate::workspaces::WorkspaceManager;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+use super::error::AppError;
+
 /// Shared application state passed to all Axum handlers.
 ///
 /// Contains the storage engine for file operations, the tag index
@@ -36,4 +38,19 @@ impl AppState {
             workspace_manager,
         }
     }
+}
+
+/// Runs a blocking synchronous operation on the Tokio blocking thread pool
+/// and maps `JoinError` to `AppError`.
+///
+/// This replaces the verbose `spawn_blocking(...).await.map_err(|e| io::Error::other(...))??`
+/// pattern used throughout the API handlers.
+pub async fn blocking<F, T>(f: F) -> Result<T, AppError>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| AppError::new(std::io::Error::other(e.to_string())))
 }
