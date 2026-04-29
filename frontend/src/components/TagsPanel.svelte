@@ -162,9 +162,7 @@
     flex-direction: column;
     padding: 0;
     border-top: 1px solid var(--color-border-primary, #e5e7eb);
-    overflow-y: auto;
-    flex-shrink: 1;
-    min-height: 0;
+    flex-shrink: 0;
   }
 
   .tags-panel__header {
