@@ -136,12 +136,24 @@ mod tests {
     }
 
     #[test]
-    fn test_non_array_tags_value() {
-        // If tags is set to a non-array value like a string, serde_yaml may fail
-        // and we should get no tags (graceful degradation)
-        let content = "---\ntags: not-an-array\n---\nContent";
+    fn test_bare_string_tags_value() {
+        // If tags is set to a bare string (not an array), it should be
+        // treated as a single-element tag list
+        let content = "---\ntags: design\n---\nContent";
         let tags = extract_tags(content);
-        // Graceful: malformed tags field returns empty (parse_frontmatter returns default)
-        assert!(tags.is_empty());
+        assert_eq!(tags.len(), 1);
+        assert!(tags.contains("design"));
+    }
+
+    #[test]
+    fn test_numeric_tags_value() {
+        // If tags is set to a number (non-string, non-array), serde returns default
+        // and we get no tags (graceful degradation, banner not affected)
+        let content = "---\nbanner: img.jpg\ntags: 42\n---\nContent";
+        let tags = extract_tags(content);
+        assert!(
+            tags.is_empty(),
+            "Numeric tags value should produce no tags"
+        );
     }
 }
