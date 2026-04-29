@@ -3130,3 +3130,108 @@ async fn test_assets_list_after_upload() {
     assert_eq!(asset["size"].as_u64().unwrap(), data.len() as u64);
     let _ = tmp;
 }
+
+// ─── Dot File Hiding Integration Tests ──────────────────────────────────
+
+#[tokio::test]
+async fn test_file_tree_hides_dot_entries() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+
+    // Create visible and hidden entries directly on disk
+    let root = tmp.path();
+    std::fs::write(root.join("visible.md"), "visible").unwrap();
+    std::fs::write(root.join(".hidden.md"), "hidden").unwrap();
+    std::fs::write(root.join(".icons.json"), "{}").unwrap();
+    std::fs::create_dir_all(root.join(".assets").join("images")).unwrap();
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    std::fs::write(root.join("notes").join("readme.md"), "readme").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: serde_json::Value = body_json(resp.into_body()).await;
+    let nodes = tree.as_array().unwrap();
+
+    // Collect all names recursively from the JSON tree
+    fn collect_node_names(value: &serde_json::Value, names: &mut Vec<String>) {
+        if let Some(arr) = value.as_array() {
+            for node in arr {
+                if let Some(name) = node.get("name").and_then(|n| n.as_str()) {
+                    names.push(name.to_string());
+                }
+                if let Some(children) = node.get("children") {
+                    collect_node_names(children, names);
+                }
+            }
+        }
+    }
+    let mut all_names = Vec::new();
+    collect_node_names(&serde_json::Value::Array(nodes.clone()), &mut all_names);
+
+    // No dot-prefixed entry should appear
+    assert!(
+        !all_names.iter().any(|n| n.starts_with('.')),
+        "No dot-prefixed entries should appear in API tree, found: {:?}",
+        all_names.iter().filter(|n| n.starts_with('.')).collect::<Vec<_>>()
+    );
+    assert!(all_names.contains(&"visible.md".to_string()));
+    assert!(all_names.contains(&"notes".to_string()));
+    assert!(all_names.contains(&"readme.md".to_string()));
+}
+
+#[tokio::test]
+async fn test_file_tree_overview_path_still_set() {
+    let (_app, _tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+
+    // Create a folder (which auto-creates the overview note)
+    let app = fresh_router(
+        storage.clone(),
+        tag_index.clone(),
+        theme_manager.clone(),
+        workspace_manager.clone(),
+    );
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"path":"projects","is_folder":true}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Get the file tree
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: serde_json::Value = body_json(resp.into_body()).await;
+    let nodes = tree.as_array().unwrap();
+
+    let projects = nodes.iter().find(|n| n["name"] == "projects").unwrap();
+    // overview_path should still be set even though .projects.md is hidden
+    assert_eq!(
+        projects["overview_path"].as_str(),
+        Some("projects/.projects.md"),
+        "overview_path should be set on the directory node"
+    );
+    // The overview note should NOT appear as a child
+    if let Some(children) = projects["children"].as_array() {
+        let child_names: Vec<&str> = children.iter().map(|c| c["name"].as_str().unwrap_or("")).collect();
+        assert!(
+            !child_names.contains(&".projects.md"),
+            ".projects.md should not appear as a child, found: {:?}",
+            child_names
+        );
+    }
+}

@@ -3,8 +3,8 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
-use super::helpers::{is_overview_note, overview_note_name};
-use super::types::{FileNode, TRASH_DIR_NAME};
+use super::helpers::overview_note_name;
+use super::types::FileNode;
 use super::StorageEngine;
 
 /// Convert a SystemTime to epoch seconds as u64.
@@ -93,15 +93,22 @@ impl StorageEngine {
             let path = entry.path();
             let file_name = entry.file_name().into_string().unwrap_or_default();
 
-            if entry.path().is_dir() {
-                if file_name == TRASH_DIR_NAME {
-                    continue;
-                }
+            // Skip all dot-prefixed entries (files and directories).
+            // This hides system/internal entries like .trash, .assets, .icons.json,
+            // and overview notes (.dirname.md) from the file tree.
+            // Overview notes are still accessible via the overview_path field on
+            // directory nodes, which is resolved by path construction, not iteration.
+            if file_name.starts_with('.') {
+                continue;
+            }
 
+            if entry.path().is_dir() {
                 let children = self.build_tree(&path, canonical_base)?;
                 let relative_path = self.relative_path_from(&path, canonical_base);
 
-                // Check for overview note: .<dirname>.md inside the directory
+                // Check for overview note: .<dirname>.md inside the directory.
+                // Uses path construction rather than iteration — the dot-file filter
+                // above hides it from children, but we still detect it here explicitly.
                 let overview_path = {
                     let dir_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                     let ov_name = overview_note_name(dir_name);
@@ -134,19 +141,6 @@ impl StorageEngine {
                 });
             } else {
                 if path.extension().and_then(|s| s.to_str()) == Some("md") {
-                    // Skip overview notes from the children list — they are represented
-                    // via overview_path on their parent directory node, not as standalone files.
-                    // An overview note matches the pattern .<dirname>.md inside its parent dir.
-                    if file_name.starts_with('.') && file_name.ends_with(".md") {
-                        if let Some(parent_dir_name) =
-                            current_dir.file_name().and_then(|n| n.to_str())
-                        {
-                            if is_overview_note(&file_name, parent_dir_name) {
-                                continue;
-                            }
-                        }
-                    }
-
                     let relative_path = self.relative_path_from(&path, canonical_base);
 
                     // Read file metadata for modified/created times and size

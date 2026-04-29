@@ -53,11 +53,12 @@
 - Backend theme API: CRUD for custom themes, active theme persistence.
 - Custom theme editor with color pickers and live preview.
 
-### 9. Tagging System
-- Backend tag extraction from note content (excludes code blocks, headings, frontmatter).
-- In-memory tag index with incremental updates on create/update/delete/move.
-- Tag panel showing all tags with note counts.
-- Click tag to filter notes.
+### 9. Tagging System (Frontmatter-Only)
+- Tags are extracted exclusively from the `tags:` field in YAML frontmatter (e.g., `tags: [design, ideas]`). Inline `#tag` syntax in note content is treated as plain text — not parsed, not indexed, not rendered as tag badges.
+- Backend `extractor.rs` parses `tags:` from YAML frontmatter into a `Vec<String>`. The in-memory tag index rebuilds incrementally on create/update/delete/move.
+- Tag panel showing all tags with note counts; click a tag to filter notes.
+- Tags editor accessible via: (1) toolbar button in the editor, (2) `/tags` slash command in the editor, (3) the Attributes modal (Goal 19).
+- The TipTap `tagExtension` that rendered inline `#tag` syntax as `[data-tag]` styled badges is removed. The `NoteViewer.svelte` `[data-tag]` event handler and `.tag-badge` CSS are removed.
 
 ### 10. In-App Modals
 - Reusable Modal, ConfirmModal, PromptModal, AlertModal components.
@@ -75,16 +76,16 @@
 - Folders with overviews display a visual indicator (📂 icon, blue tint) in the file tree.
 
 ### 12. Note Banner Images ✅
-  - Each note can have a banner image displayed at the top of the note view, below the toolbar.
-  - Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
-  - A default header space is reserved at the top of every note (even when no banner image is set), serving as a consistent visual anchor point.
-  - Users can set, change, or remove a banner image by clicking the banner header area, which opens a picker modal with live image preview.
-  - Banner images are set via the note's YAML frontmatter (`banner` field) — the UI modifies frontmatter automatically.
-  - When no custom banner is set, the header space shows a subtle default treatment (gradient) from the theme system.
-  - Banner images are served by the backend assets endpoint and referenced by relative path in frontmatter.
-  - OS file picker integration (v0.8.0): users can upload images directly from their computer via the "Upload image" button in the banner picker. Selected files are copied to `.assets/images/` in the workspace via `POST /api/v1/assets/upload`, and the returned path is set as the banner.
+   - Each note can have a banner image displayed at the top of the note view, below the toolbar.
+   - Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
+   - When no banner image is set, no default gradient or placeholder is shown. Instead, an "Add banner" button appears in the editor toolbar, allowing users to add a banner without editing frontmatter.
+   - When a banner image is set, the toolbar shows a "Change banner" / "Remove banner" action.
+   - Users can set, change, or remove a banner image by clicking the banner header area, which opens a picker modal with live image preview, or via the "Add banner" / "Change banner" toolbar button.
+   - Banner images are set via the note's YAML frontmatter (`banner` field) — the UI modifies frontmatter automatically.
+   - Banner images are served by the backend assets endpoint and referenced by relative path in frontmatter.
+   - OS file picker integration (v0.8.0): users can upload images directly from their computer via the "Upload image" button in the banner picker. Selected files are copied to `.assets/images/` in the workspace via `POST /api/v1/assets/upload`, and the returned path is set as the banner.
 
-### 18. OS File Picker Integration
+### 18. OS File Picker Integration ✅
   - Users can invoke the native OS file picker (open/save dialog) from the web UI to select files for import, export, and asset operations.
   - Required for: banner image selection (picking an image file to copy into the workspace), import of markdown/ZIP archives, export of notes to local files.
   - The picker must support multi-file selection where applicable (bulk import, multi-file export).
@@ -102,6 +103,22 @@
 - Clicking on empty space in the file tree or pressing Escape clears the multi-selection.
 - Single-click (without modifier) replaces the multi-selection with a single selection, reverting to normal behavior.
 
+### 19. Attributes Modal
+- A modal that allows users to inspect and edit YAML frontmatter key-value pairs for the selected note.
+- Displays all frontmatter keys (e.g., `banner`, `tags`, custom keys) with their current values in an editable form.
+- Users can add new frontmatter keys, edit existing values, and remove keys.
+- The modal does not allow editing the note content — only frontmatter metadata.
+- Utility functions: `setFrontmatterKey(content, key, value)` and `removeFrontmatterKey(content, key)` in `frontmatter.ts` handle programmatic frontmatter manipulation.
+- Accessible via: (1) "Attributes" context menu item on a file tree node, (2) `/attributes` slash command, (3) toolbar button.
+- Tags can be viewed and edited within the Attributes modal (Goal 9 integration).
+
+### 20. Dot File/Folder Hiding
+- Files and folders whose names start with a dot (e.g., `.trash`, `.assets`, `.icons.json`, `.obsidian`) are always hidden from the file tree.
+- There is no toggle to show dot entries — they are always filtered out at the backend `build_tree()` level.
+- Overview notes (`.foldername.md`) are still found and opened when the user clicks a folder, using path construction (`.<dirname>.md`) rather than appearing in the tree listing.
+- The dot-file filter applies to both regular files and directories at all tree depth levels.
+- This ensures internal/system files (`.trash`, `.assets`, `.icons.json`, `.emoji-sets`, etc.) never clutter the user-facing tree view.
+
 ---
 
 ## Phase 3: Full (Planned)
@@ -113,7 +130,11 @@
 - Search results show note name, path, and highlighted match terms.
 
 ### 14. Import / Export
-- Import from Siyuan Notes, Obsidian markdown vaults, Notion HTML exports, and generic markdown/ZIP.
+- Import markdown files and folder hierarchies into the workspace.
+- Folder import: users can right-click a folder in the file tree and select "Import" to open a directory picker (`webkitdirectory`), or drag-and-drop files/folders from the OS onto a file tree node.
+- Imported files are placed under the target folder; name collisions are auto-resolved by appending `-2`, `-3`, etc. (e.g., `note.md` → `note-2.md`).
+- Backend `POST /api/v1/notes/import` endpoint accepts multipart file uploads with a target path parameter, handles directory structure preservation, and auto-suffixes colliding names.
+- Import from Siyuan Notes, Obsidian markdown vaults, Notion HTML exports, and generic markdown/ZIP (Phase 3 Full scope).
 - Export single notes to PDF or standalone HTML.
 - Export workspace as ZIP of `.md` files.
 - Progress indication for bulk import/export.
@@ -121,7 +142,9 @@
 ### 15. Drag-and-Drop Enhancements
 - Visual feedback during drag (drop target highlight, drag preview).
 - Folder-as-drop-target with auto-expand on hover.
-- Cross-folder moves via drag.
+- Cross-folder moves via drag (internal file tree items).
+- External file drop: drag files/folders from the OS file manager onto the file tree to import them (delegates to Goal 14 import endpoint).
+- Drop targets highlight with a visual indicator; invalid drop targets (e.g., dropping a parent onto its own child) show a rejection state.
 
 ### 16. Custom Icons for Notes and Folders
 - Users can click a note or folder's default icon in the file tree to open an emoji picker and select a custom icon.
@@ -139,5 +162,5 @@
 | Phase | Status |
 |-------|--------|
 | Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, tags shipped, modals shipped, folder overviews shipped, multi-select shipped, banner images shipped (including OS file picker for upload), OS file picker for import/export pending Goal 14 |
-| Phase 3 (Full) | 📋 Planned — search, import/export, drag-and-drop enhancements, custom icons |
+| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, modals shipped, folder overviews shipped, multi-select shipped, banner images shipped (including OS file picker for upload), OS file picker shipped. **Next up**: dot file hiding (§20), tag overhaul (§9 frontmatter-only), banner behavior change (§12 no default gradient), attributes modal (§19), folder import + drag-and-drop (§14/15) |
+| Phase 3 (Full) | 📋 Planned — search, full import/export, drag-and-drop enhancements, custom icons |

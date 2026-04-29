@@ -99,6 +99,8 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 - `size` (number | null): File size in bytes. `null` for directories (directories don't have meaningful size).
 - `overview_path` (string | null): **Directory nodes only.** Path to the folder's overview note (e.g., `"projects/.projects.md"`). Set when the folder contains a `.<foldername>.md` file; `null` or absent otherwise. Overview notes are hidden from the `children` array — they are represented exclusively via this field. The overview note can be read and edited like any other note via `GET /api/v1/notes/<overview_path>` and `PUT /api/v1/notes/<overview_path>`.
 
+**Dot File/Directory Hiding** (v0.10.0): The file tree API never returns entries whose names start with a dot (`.`). This includes `.trash`, `.assets`, `.icons.json`, `.obsidian`, overview notes (e.g., `.projects.md`), and any other dot-prefixed files or directories at any depth. Dot-prefixed files are still accessible via the note API (`GET /api/v1/notes/.hidden.md`) — they are simply hidden from the tree listing. This filter applies to both unscoped and scoped (`?root=`) tree queries.
+
 **Errors**:
 - `400 Bad Request` — The specified `root` is outside the data directory (path traversal) or is an absolute path
 - `500 Internal Server Error`

@@ -121,6 +121,9 @@ pub fn overview_note_name(dir_name: &str) -> String {
 }
 
 /// Returns true if `file_name` is the overview note for the directory named `parent_dir_name`.
+/// Retained as a public utility even though the tree builder now uses a general dot-file filter
+/// instead of per-entry checks — this function may be useful for other modules.
+#[allow(dead_code)]
 pub fn is_overview_note(file_name: &str, parent_dir_name: &str) -> bool {
     file_name == overview_note_name(parent_dir_name)
 }
