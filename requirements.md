@@ -56,7 +56,7 @@
 ### 9. Tagging System (Frontmatter-Only)
 - Tags are extracted exclusively from the `tags:` field in YAML frontmatter (e.g., `tags: [design, ideas]`). Inline `#tag` syntax in note content is treated as plain text — not parsed, not indexed, not rendered as tag badges.
 - Backend `extractor.rs` parses `tags:` from YAML frontmatter into a `Vec<String>`. The in-memory tag index rebuilds incrementally on create/update/delete/move.
-- Tag panel showing all tags with note counts; click a tag to filter notes.
+- Tag panel showing all tags with note counts; click a tag to filter notes. The tag panel is collapsible and collapsed by default — users click the panel header to expand it, revealing the tag list.
 - Tags editor accessible via: (1) toolbar button in the editor, (2) `/tags` slash command in the editor, (3) the Attributes modal (Goal 19).
 - The TipTap `tagExtension` that rendered inline `#tag` syntax as `[data-tag]` styled badges is removed. The `NoteViewer.svelte` `[data-tag]` event handler and `.tag-badge` CSS are removed.
 
