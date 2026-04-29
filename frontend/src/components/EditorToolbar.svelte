@@ -8,11 +8,9 @@
     banner?: string | null;
     /** Callback to open the banner picker modal */
     onSetBanner?: () => void;
-    /** Callback to remove the banner from frontmatter */
-    onRemoveBanner?: () => void;
   }
 
-  let { editor, banner = null, onSetBanner, onRemoveBanner }: Props = $props();
+  let { editor, banner = null, onSetBanner }: Props = $props();
 
   /** Whether the link dialog is visible */
   let showLinkDialog = $state(false);
@@ -248,38 +246,19 @@
     </button>
   </div>
 
-  {#if onSetBanner}
+  {#if onSetBanner && !banner}
     <span class="toolbar-divider" role="separator" aria-hidden="true"></span>
 
     <!-- Banner group -->
     <div role="group" aria-label="Banner">
-      {#if banner}
-        <button
-          class="toolbar-btn"
-          onclick={onSetBanner}
-          title="Change banner image"
-          aria-label="Change banner image"
-        >
-          🖼️ Change banner
-        </button>
-        <button
-          class="toolbar-btn toolbar-btn--danger"
-          onclick={onRemoveBanner}
-          title="Remove banner image"
-          aria-label="Remove banner image"
-        >
-          ✕ Remove banner
-        </button>
-      {:else}
-        <button
-          class="toolbar-btn"
-          onclick={onSetBanner}
-          title="Add banner image"
-          aria-label="Add banner image"
-        >
-          🖼️ Add banner
-        </button>
-      {/if}
+      <button
+        class="toolbar-btn"
+        onclick={onSetBanner}
+        title="Add banner image"
+        aria-label="Add banner image"
+      >
+        🖼️ Add banner
+      </button>
     </div>
   {/if}
 </div>
@@ -356,15 +335,6 @@
   .toolbar-btn:focus-visible {
     outline: 2px solid var(--color-border-focus, #3b82f6);
     outline-offset: 1px;
-  }
-
-  .toolbar-btn--danger {
-    color: var(--color-danger, #dc2626);
-  }
-
-  .toolbar-btn--danger:hover {
-    background: var(--color-danger-light, #fef2f2);
-    border-color: var(--color-border-danger, #fca5a5);
   }
 
   .toolbar-divider {

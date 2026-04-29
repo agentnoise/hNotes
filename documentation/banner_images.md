@@ -27,15 +27,14 @@ Banner images allow notes to display a header image at the top of the note edito
 ### Setting/Changing/Removing Banners
 
 1. When no banner is set, the `EditorToolbar` shows an "🖼️ Add banner" button. Clicking it opens the `BannerImagePicker` modal.
-2. When a banner is set, the `EditorToolbar` shows "🖼️ Change banner" and "✕ Remove banner" buttons.
-3. The `BannerImagePicker` modal offers two options:
+2. When a banner is already set, the toolbar does not show banner buttons — changing or removing the banner is done by clicking the banner image itself.
+3. Clicking a displayed banner image opens the `BannerImagePicker` modal (for changing the path) and shows a "Remove banner" button (destructive action with confirmation).
+4. The `BannerImagePicker` modal offers two ways to set a banner:
    - **Upload image** — opens the native OS file picker (filtered to image types), uploads the file to `.assets/images/`, and automatically sets the banner path.
    - **Enter path** — manually type a relative path to an image in the workspace.
-4. If a banner already exists, the modal includes a "Remove banner" button (destructive action with confirmation).
-5. Clicking an existing banner image also opens the `BannerImagePicker` modal (for changing the banner).
-6. On upload: the file is copied to `.assets/images/` via `POST /api/v1/assets/upload`, the returned path is set as the banner, and `setEditorContent()` triggers auto-save.
-7. On manual submit: `setBannerPath()` updates the frontmatter, `setEditorContent()` triggers auto-save.
-8. On remove: confirmation dialog, then `setBannerPath(content, null)` removes the field from frontmatter.
+5. On upload: the file is copied to `.assets/images/` via `POST /api/v1/assets/upload`, the returned path is set as the banner, and `setEditorContent()` triggers auto-save.
+6. On manual submit: `setBannerPath()` updates the frontmatter, `setEditorContent()` triggers auto-save.
+7. On remove: confirmation dialog, then `setBannerPath(content, null)` removes the field from frontmatter.
 
 ---
 
@@ -258,22 +257,16 @@ GET /api/v1/assets/icons/logo.svg
 <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
 ```
 
-### EditorToolbar Banner Buttons
+### EditorToolbar Banner Button
 
-The `EditorToolbar` component shows banner management buttons based on the current banner state:
-
-- **No banner**: Shows an "🖼️ Add banner" button that opens the `BannerImagePicker` modal
-- **Banner set**: Shows "🖼️ Change banner" and "✕ Remove banner" buttons
-  - "Change banner" opens the `BannerImagePicker` modal
-  - "Remove banner" triggers a confirmation dialog and then calls `handleRemoveBanner()` which uses `setBannerPath(content, null)`
+The `EditorToolbar` component shows an "🖼️ Add banner" button when the current note has no banner. When a banner is set, the button is hidden — the user clicks the banner image itself to change or remove it.
 
 **Props added to EditorToolbar:**
 
 | Prop | Type | Description |
 |------|------|-------------|
 | `banner` | `string \| null` | Current banner path (null if no banner set) |
-| `onSetBanner` | `(() => void) \| undefined` | Callback to open the banner picker modal. When undefined, banner buttons are hidden. |
-| `onRemoveBanner` | `(() => void) \| undefined` | Callback to remove the banner from frontmatter. Only shown when banner is set. |
+| `onSetBanner` | `(() => void) \| undefined` | Callback to open the banner picker modal. When undefined, the banner button is hidden. |
 
 ### BannerImagePicker
 
@@ -423,7 +416,7 @@ However, the TipTap editor is NOT updated with new content when only the frontma
 
 10. **`NoteBanner` renders below toolbar**: The banner area renders after the `EditorToolbar` inside the `{:else if editor}` branch. It does not appear during loading or error states — only when the editor is active. When no banner is set, the component renders nothing (no gradient, no placeholder).
 
-11. **Toolbar buttons for banner management**: The `EditorToolbar` shows contextual banner buttons based on the current state. When no banner is set, an "🖼️ Add banner" button appears. When a banner is set, "🖼️ Change banner" and "✕ Remove banner" buttons replace it. Clicking the banner image itself also opens the `BannerImagePicker` modal for changing the banner. The "Remove banner" button triggers a confirmation dialog then calls `setBannerPath(content, null)`.
+11. **Toolbar button for adding banners**: The `EditorToolbar` shows an "🖼️ Add banner" button only when no banner is set. When a banner exists, the button is hidden and the user interacts with the banner image directly (clicking it opens the `BannerImagePicker` modal for changing, which includes a "Remove banner" button with confirmation). This keeps the toolbar clean — only one contextual banner action at a time.
 
 12. **setBannerPath + setEditorContent + setMarkdownContent**: When setting or removing a banner, the flow is: `setBannerPath(content, path)` → `setEditorContent(updated)` (triggers auto-save + re-parses banner) → `setMarkdownContent(editor, updated)` (updates the TipTap editor view).
 
@@ -470,8 +463,8 @@ SVG files are served with a `Content-Security-Policy` header by the backend to m
   - conditional rendering logic (banner absent → no render, banner set → render)
   - no default gradient behavior verification
   - hasBanner derived state logic
-- **8 EditorToolbar banner button logic tests** (`src/components/EditorToolbar.test.ts`)
-  - banner state determines button visibility ("Add" vs "Change/Remove")
+- **6 EditorToolbar banner button logic tests** (`src/components/EditorToolbar.test.ts`)
+  - banner state determines "Add banner" visibility (shown only when no banner)
   - callback invocation tests
   - conditional rendering when onSetBanner is undefined
 - **1109 total tests passing** (full suite)

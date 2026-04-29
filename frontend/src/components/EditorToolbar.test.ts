@@ -1,10 +1,9 @@
 /**
  * Tests for EditorToolbar banner button logic.
  *
- * Verifies that the toolbar renders the correct banner actions based
- * on the current banner state:
- * - No banner → "Add banner" button shown
- * - Banner set → "Change banner" and "Remove banner" buttons shown
+ * Verifies that the toolbar shows an "Add banner" button only when
+ * no banner is set. When a banner exists, the toolbar does not show
+ * banner buttons — change/remove is handled by clicking the banner.
  *
  * Since Svelte 5 components with $state/$effect runes cannot be rendered
  * in jsdom, these tests verify the prop-driven conditional logic.
@@ -15,27 +14,23 @@
 import { describe, it, expect, vi } from 'vitest';
 
 describe('EditorToolbar banner button logic', () => {
-  describe('banner state determines which buttons are shown', () => {
+  describe('banner state determines whether Add banner is shown', () => {
     it('should show "Add banner" when no banner is set', () => {
       const banner: string | null = null;
-      const hasBanner = !!banner;
-      // When hasBanner is false, "Add banner" button is shown
-      expect(hasBanner).toBe(false);
-      // The "Add banner" button label should be "🖼️ Add banner"
+      const shouldShowAddBanner = !banner;
+      expect(shouldShowAddBanner).toBe(true);
     });
 
-    it('should show "Change banner" and "Remove banner" when banner is set', () => {
+    it('should not show banner button when banner is set', () => {
       const banner = 'images/header.jpg';
-      const hasBanner = !!banner;
-      // When hasBanner is true, "Change banner" and "Remove banner" buttons are shown
-      expect(hasBanner).toBe(true);
+      const shouldShowAddBanner = !banner;
+      expect(shouldShowAddBanner).toBe(false);
     });
 
-    it('should show "Add banner" when banner is empty string', () => {
+    it('should not show banner button when banner is empty string', () => {
       const banner = '';
-      const hasBanner = !!banner;
-      expect(hasBanner).toBe(false);
-      // Empty string = no banner = "Add banner" button
+      const shouldShowAddBanner = !banner;
+      expect(shouldShowAddBanner).toBe(true);
     });
   });
 
@@ -45,24 +40,11 @@ describe('EditorToolbar banner button logic', () => {
       onSetBanner();
       expect(onSetBanner).toHaveBeenCalledOnce();
     });
-
-    it('should call onSetBanner when "Change banner" is clicked', () => {
-      const onSetBanner = vi.fn();
-      onSetBanner();
-      expect(onSetBanner).toHaveBeenCalledOnce();
-    });
-
-    it('should call onRemoveBanner when "Remove banner" is clicked', () => {
-      const onRemoveBanner = vi.fn();
-      onRemoveBanner();
-      expect(onRemoveBanner).toHaveBeenCalledOnce();
-    });
   });
 
   describe('banner buttons only render when onSetBanner is provided', () => {
     it('should not render banner section when onSetBanner is undefined', () => {
       const onSetBanner: (() => void) | undefined = undefined;
-      // The {#if onSetBanner} conditional means the banner section is hidden
       expect(onSetBanner).toBeUndefined();
     });
 
