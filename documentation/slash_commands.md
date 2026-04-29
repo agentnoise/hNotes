@@ -81,6 +81,8 @@ SlashMenu.svelte (Svelte — floating menu UI)
 | Horizontal Rule | horizontalRule | `setHorizontalRule()` |
 | Table | table | `insertTable({ rows: 3, cols: 3, withHeaderRow: true })` |
 | Date | date | `insertContent(today's date)` |
+| Tags | tags | `deleteRange()` → `openTagsEditor()` |
+| Attributes | attributes | `deleteRange()` → `openAttributesModal()` |
 
 ## User Interactions
 

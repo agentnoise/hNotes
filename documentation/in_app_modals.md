@@ -44,6 +44,15 @@ Note/folder creation dialog with custom name:
 - File extension (.md) is automatically appended for notes if not typed
 - Cancel means no item is created
 
+### AttributesModal.svelte
+Frontmatter key-value pair editor:
+- Props: `isOpen`, `onClose`
+- Displays all parsed frontmatter entries in editable fields
+- The `tags` key renders as a read-only label with comma-separated editing
+- The `banner` key renders as read-only with a hint to use the BannerImagePicker
+- Supports adding new keys (with duplicate prevention) and removing existing ones
+- Opened via toolbar button, `/attributes` slash command, or context menu
+
 ## System Dialog Replacements
 
 | File | Before | After |
