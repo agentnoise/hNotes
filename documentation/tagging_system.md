@@ -1,6 +1,6 @@
 # Tagging System — Frontmatter-Only Tags
 
-**Version**: 0.11.0  
+**Version**: 0.11.1  
 **Last Updated**: 2026-04-29
 
 ## Overview
@@ -76,17 +76,26 @@ The in-memory `TagIndex` maps tag names to note paths. It is:
 | GET | `/api/v1/tags` | All tags with note counts, sorted by count descending |
 | GET | `/api/v1/tags/{tag}` | Notes containing the specified tag |
 
-## Frontend (Future Work)
+## Frontend
 
-The frontend tag system is being updated to support frontmatter-only tags:
-- Remove TipTap `tagExtension` that rendered inline `#tag` as badges
-- Remove `[data-tag]` click handler and `.tag-badge` CSS from NoteViewer
-- Add tags editor via toolbar button, `/tags` slash command, and Attributes modal
-- Make tags panel collapsible (collapsed by default)
+The frontend tag system supports frontmatter-only tags (v0.9.0+):
+
+- **TipTap `tagExtension` removed** — inline `#tag` renders as plain text, not as styled badges
+- **`[data-tag]` click handler and `.tag-badge` CSS removed** from `NoteViewer.svelte`
+- **TagsEditor popover** — accessible via the "🏷️ Tags" toolbar button and the `/tags` slash command. Reads current tags from frontmatter using `extractTags()`, adds/removes tags via `setTagsInFrontmatter()` and writes back through the `noteEditor` store
+- **TagsPanel collapsible** — collapsed by default with a clickable header, chevron toggle, and tag count badge. Expand/collapse state is persisted to localStorage. Clicking a tag filters notes by that tag
+- **Frontmatter utilities** — `extractTags()`, `setFrontmatterKey()`, `setTagsInFrontmatter()`, `removeFrontmatterKey()` in `frontmatter.ts` for programmatic YAML editing
 
 ## Test Coverage
 
+### Backend
 - **`frontmatter/mod.rs`**: 13 tests (banner extraction + tags extraction, array/multiline/missing/empty)
 - **`tags/extractor.rs`**: 12 tests (frontmatter-only extraction, inline #tag ignored, trimming, empty filtering)
 - **`tags/index.rs`**: 22 tests (build, update, remove, prefix removal, inline #tag not indexed)
 - **`api/tags.rs`**: Integration tests for tag listing and tag-to-notes lookup
+
+### Frontend
+- **`frontmatter.test.ts`**: 74 tests (including extractTags, setTagsInFrontmatter, setFrontmatterKey, removeFrontmatterKey)
+- **`tagsEditor.test.ts`**: 9 tests (open/close/toggle/reset)
+- **`markdown.test.ts`**: 8 tests confirming inline #tag renders as plain text (no tag-badge, no data-tag)
+- **`slashCommandItems.test.ts`**: Tags command included in slash menu

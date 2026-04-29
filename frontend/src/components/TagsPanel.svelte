@@ -10,7 +10,7 @@
     fetchTags,
   } from '@stores/tags.svelte';
   import { setSelectedPath } from '@stores/selectedNote.svelte';
-  import { safeGetItem } from '@utils/storage';
+  import { safeGetItem, safeSetItem } from '@utils/storage';
   import { onMount } from 'svelte';
 
   interface Props {
@@ -45,11 +45,7 @@
   /** Toggle panel expand/collapse and persist state */
   function toggleExpanded(): void {
     expanded = !expanded;
-    try {
-      localStorage.setItem('hnotes-tags-panel-expanded', String(expanded));
-    } catch {
-      // Safari private mode — ignore quota error
-    }
+    safeSetItem('hnotes-tags-panel-expanded', String(expanded));
   }
 
   /** Handle clicking a tag in the list */
