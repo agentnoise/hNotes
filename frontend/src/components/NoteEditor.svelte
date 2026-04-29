@@ -433,7 +433,7 @@
     </div>
   {:else if editor}
     <div class="note-editor__toolbar">
-      <EditorToolbar {editor} />
+      <EditorToolbar {editor} banner={currentBanner} onSetBanner={handleSetBanner} />
       <TagsEditor />
     </div>
     <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />

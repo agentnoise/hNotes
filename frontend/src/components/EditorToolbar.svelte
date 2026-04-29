@@ -4,9 +4,13 @@
 
   interface Props {
     editor: Editor;
+    /** Current banner path (null if no banner set) */
+    banner?: string | null;
+    /** Callback to open the banner picker modal */
+    onSetBanner?: () => void;
   }
 
-  let { editor }: Props = $props();
+  let { editor, banner = null, onSetBanner }: Props = $props();
 
   /** Whether the link dialog is visible */
   let showLinkDialog = $state(false);
@@ -241,6 +245,22 @@
       🏷️ Tags
     </button>
   </div>
+
+  {#if onSetBanner && !banner}
+    <span class="toolbar-divider" role="separator" aria-hidden="true"></span>
+
+    <!-- Banner group -->
+    <div role="group" aria-label="Banner">
+      <button
+        class="toolbar-btn"
+        onclick={onSetBanner}
+        title="Add banner image"
+        aria-label="Add banner image"
+      >
+        🖼️ Add banner
+      </button>
+    </div>
+  {/if}
 </div>
 
 <!-- Link dialog (accessible inline popover replacing window.prompt) -->
@@ -315,12 +335,6 @@
   .toolbar-btn:focus-visible {
     outline: 2px solid var(--color-border-focus, #3b82f6);
     outline-offset: 1px;
-  }
-
-  .toolbar-btn--link.active {
-    background: var(--color-interactive-light, #dbeafe);
-    color: var(--color-interactive-active, #1d4ed8);
-    border-color: var(--color-border-interactive, #93c5fd);
   }
 
   .toolbar-divider {

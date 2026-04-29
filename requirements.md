@@ -162,5 +162,5 @@
 | Phase | Status |
 |-------|--------|
 | Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — workspaces shipped, themes shipped, modals shipped, folder overviews shipped, multi-select shipped, banner images shipped (including OS file picker for upload), OS file picker shipped. **Next up**: dot file hiding (§20), tag overhaul (§9 frontmatter-only), banner behavior change (§12 no default gradient), attributes modal (§19), folder import + drag-and-drop (§14/15) |
+| Phase 2 (Middle) | 🔄 In Progress — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker (partial — upload only, import/export pending), dot file hiding ✅, tag overhaul (frontmatter-only) ✅. **Next up**: banner behavior change (§12 no default gradient), attributes modal (§19), folder import + drag-and-drop (§14/15) |
 | Phase 3 (Full) | 📋 Planned — search, full import/export, drag-and-drop enhancements, custom icons |
