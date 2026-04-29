@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.10.3
+**Current Version**: v0.10.5
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -75,9 +75,9 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Routing**: Custom History API-based router since `svelte-routing` v2.13.0 is incompatible with Svelte 5. URL pattern `/notes/:path*`.
 - **{@html}**: Used in `NoteViewer.svelte` for rendered markdown; sanitized via DOMPurify.
 - **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop.
-- **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`, `AttributesModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions (e.g., removing a banner). `AttributesModal` edits frontmatter key-value pairs via `setFrontmatterKey`/`removeFrontmatterKey`/`setTagsInFrontmatter`.
+- **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions. `AttributesModal.svelte` does NOT wrap `Modal.svelte` — it renders its own overlay/dialog directly with `{#if isOpen}` to ensure store reactivity works correctly (avoids prop-indirection reactivity issues with Svelte 5 `$derived` values passed through component props).
 - **Banner**: `NoteBanner.svelte` conditionally renders a banner image above the editor (no render when banner is null — no default gradient). Clicking a displayed banner opens the `BannerImagePicker` modal to change or remove it. `EditorToolbar.svelte` shows an "Add banner" button (only visible when no banner is set) that opens the same picker. Uses `@utils/frontmatter.ts` `setBannerPath` for frontmatter manipulation.
-- **Attributes**: `AttributesModal.svelte` edits frontmatter key-value pairs. Accessed via toolbar "📋 Attributes" button, `/attributes` slash command, or "Attributes" context menu item on file tree nodes. Uses `attributesModal.svelte.ts` store for open/close state. The `tags` key renders as a read-only label with comma-separated editing; the `banner` key is read-only with a hint to use the BannerImagePicker. Entries have stable unique IDs for `<style>` keyed each blocks. Duplicate key names are prevented with inline validation. `canSave` is derived from validation (no empty keys, no duplicates).
+- **Attributes**: `AttributesModal.svelte` edits frontmatter key-value pairs. Self-contained component that reads open/close state directly from `@stores/attributesModal.svelte` store via `$derived(getIsOpen())`. Renders overlay+dialog inline with `{#if isOpen}` (no `Modal.svelte` wrapper). Handles own focus trapping, Escape key, and overlay click dismissal. Filters out `banner` key (managed by BannerImagePicker). Displays `tags` as comma-separated text (no brackets). "Add Attribute" button appends an empty editable entry row. Entries have stable unique IDs for `{#each}` keying. Duplicate key names prevented. `canSave` derived from validation (no empty keys, no duplicates).
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
 - **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.

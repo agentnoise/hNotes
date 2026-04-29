@@ -9,7 +9,6 @@
   import BannerImagePicker from '@components/BannerImagePicker.svelte';
   import NoteBanner from '@components/NoteBanner.svelte';
   import AttributesModal from '@components/AttributesModal.svelte';
-  import { getIsOpen as getAttributesModalOpen, closeAttributesModal } from '@stores/attributesModal.svelte';
   import { setBannerPath } from '@utils/frontmatter';
   import {
     getEditingPath,
@@ -479,10 +478,7 @@
     confirmLabel="Remove"
     destructive={true}
   />
-  <AttributesModal
-    isOpen={getAttributesModalOpen()}
-    onClose={closeAttributesModal}
-  />
+  <AttributesModal />
 </div>
 
 <style>
