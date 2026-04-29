@@ -5,12 +5,13 @@
 
 ## Overview
 
-Banner images allow notes to display a header image at the top of the note editor view. The feature works across the full stack: the backend parses a `banner` field from a note's YAML frontmatter and returns it as an `X-Banner` response header; image files are served through a dedicated assets endpoint; the frontend renders the banner below the toolbar, and users can set, change, or remove banner images by clicking the banner area. Notes without a banner show a subtle gradient default treatment.
+Banner images allow notes to display a header image at the top of the note editor view. The feature works across the full stack: the backend parses a `banner` field from a note's YAML frontmatter and returns it as an `X-Banner` response header; image files are served through a dedicated assets endpoint; the frontend renders the banner below the toolbar, and users can set, change, or remove banner images via toolbar buttons. Notes without a banner show no default treatment — the banner area is simply absent.
 
 **Backend added in**: v0.7.11
 **Frontend added in**: v0.7.51
 **Frontend updated in**: v0.8.0 (OS file picker for banner upload, `.assets/images/` directory for uploaded files)
 **Backend updated in**: v0.8.0 (uploaded assets endpoint)
+**Banner behavior change**: v0.10.0 (no default gradient, toolbar buttons for banner management)
 
 ---
 
@@ -21,18 +22,20 @@ Banner images allow notes to display a header image at the top of the note edito
 3. The `noteViewer` store receives the banner path from the API response.
 4. The `noteEditor` store parses the banner from frontmatter in `startEditing()`.
 5. On content edits, `setEditorContent()` re-parses frontmatter and updates `currentBanner`.
-6. The `NoteBanner` component reads the banner from the `noteEditor` store via props and renders the image (or default gradient if no banner).
+6. The `NoteBanner` component reads the banner from the `noteEditor` store via props and renders the image. When no banner is set, the component renders nothing — no gradient, no placeholder.
 
 ### Setting/Changing/Removing Banners
 
-1. User clicks on the banner area (default gradient or existing image).
-2. A `BannerImagePicker` modal opens with two options:
+1. When no banner is set, the `EditorToolbar` shows an "🖼️ Add banner" button. Clicking it opens the `BannerImagePicker` modal.
+2. When a banner is set, the `EditorToolbar` shows "🖼️ Change banner" and "✕ Remove banner" buttons.
+3. The `BannerImagePicker` modal offers two options:
    - **Upload image** — opens the native OS file picker (filtered to image types), uploads the file to `.assets/images/`, and automatically sets the banner path.
    - **Enter path** — manually type a relative path to an image in the workspace.
-3. If a banner already exists, the modal includes a "Remove banner" button.
-4. On upload: the file is copied to `.assets/images/` via `POST /api/v1/assets/upload`, the returned path is set as the banner, and `setEditorContent()` triggers auto-save.
-5. On manual submit: `setBannerPath()` updates the frontmatter, `setEditorContent()` triggers auto-save.
-6. On remove: Confirmation dialog, then `setBannerPath(content, null)` removes the field.
+4. If a banner already exists, the modal includes a "Remove banner" button (destructive action with confirmation).
+5. Clicking an existing banner image also opens the `BannerImagePicker` modal (for changing the banner).
+6. On upload: the file is copied to `.assets/images/` via `POST /api/v1/assets/upload`, the returned path is set as the banner, and `setEditorContent()` triggers auto-save.
+7. On manual submit: `setBannerPath()` updates the frontmatter, `setEditorContent()` triggers auto-save.
+8. On remove: confirmation dialog, then `setBannerPath(content, null)` removes the field from frontmatter.
 
 ---
 
@@ -237,16 +240,16 @@ GET /api/v1/assets/icons/logo.svg
 |------|------|-------------|
 | `banner` | `string \| null` | Relative path to the banner image (from frontmatter). Null when no banner is set. |
 | `workspaceRoot` | `string` | Current workspace root for scoping asset URLs. |
-| `onSetBanner` | `() => void` | Callback when user clicks the banner to set or change it. |
+| `onSetBanner` | `() => void` | Callback when user clicks the banner to change it. |
 
 **Behavior:**
 - When `banner` is a string, renders an `<img>` tag with `object-fit: cover`
-- When `banner` is null (or image load fails), renders a default gradient treatment
-- Fixed height of `clamp(80px, 14vh, 160px)` — consistent regardless of banner presence
-- On image load error, falls back to the default treatment
+- When `banner` is null, renders **nothing** — no gradient, no placeholder, no reserved space
+- When the image fails to load (`onerror`), the component hides entirely (no fallback gradient)
+- On image load error, `imageError` state is set to true and the entire component is hidden (`hasBanner` becomes false)
 - Resets error state when the banner path changes (so a new image can be loaded)
-- Clickable: opens the PromptModal for setting/changing/removing the banner
-- Hover overlay with CTA text: "Click to set banner image" or "Click to change or remove banner"
+- Clickable: opens the BannerImagePicker modal for changing the banner
+- Hover overlay with CTA text: "Click to change or remove banner image"
 - Keyboard accessible: Enter/Space triggers the same action as click
 
 **Usage in NoteEditor:**
@@ -254,6 +257,23 @@ GET /api/v1/assets/icons/logo.svg
 ```svelte
 <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
 ```
+
+### EditorToolbar Banner Buttons
+
+The `EditorToolbar` component shows banner management buttons based on the current banner state:
+
+- **No banner**: Shows an "🖼️ Add banner" button that opens the `BannerImagePicker` modal
+- **Banner set**: Shows "🖼️ Change banner" and "✕ Remove banner" buttons
+  - "Change banner" opens the `BannerImagePicker` modal
+  - "Remove banner" triggers a confirmation dialog and then calls `handleRemoveBanner()` which uses `setBannerPath(content, null)`
+
+**Props added to EditorToolbar:**
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `banner` | `string \| null` | Current banner path (null if no banner set) |
+| `onSetBanner` | `(() => void) \| undefined` | Callback to open the banner picker modal. When undefined, banner buttons are hidden. |
+| `onRemoveBanner` | `(() => void) \| undefined` | Callback to remove the banner from frontmatter. Only shown when banner is set. |
 
 ### BannerImagePicker
 
@@ -370,16 +390,14 @@ However, the TipTap editor is NOT updated with new content when only the frontma
 
 ## CSS Custom Properties
 
-### --color-banner-default
+### Banner hover overlay
 
-Defines the background for the default banner treatment (when no image is present).
+| Property | Light / Fallback | Dark |
+|----------|-------------------|------|
+| `--color-banner-overlay` | `rgba(0, 0, 0, 0.35)` | `rgba(0, 0, 0, 0.55)` |
+| `--color-banner-cta-bg` | `rgba(0, 0, 0, 0.4)` | `rgba(0, 0, 0, 0.6)` |
 
-| Theme | Value |
-|-------|-------|
-| Light / Fallback | `linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.04) 100%)` |
-| Dark | `linear-gradient(135deg, rgba(129, 140, 248, 0.12) 0%, rgba(167, 139, 250, 0.06) 100%)` |
-
-The default banner treatment uses very subtle brand-color gradients — the indigo/purple family at ~4–8% opacity on light and ~6–12% on dark. This provides a hint of visual identity without being distracting.
+> **Note**: The `--color-banner-default` CSS custom property (gradient) was removed in v0.10.0. Notes without a banner no longer show a default gradient — the `NoteBanner` component simply does not render when there is no banner image.
 
 ---
 
@@ -401,11 +419,11 @@ The default banner treatment uses very subtle brand-color gradients — the indi
 
 8. **Re-parse on every content change**: `setEditorContent()` calls `extractBannerPath()` on every editor change. This is acceptable because the parser is O(n) where n is frontmatter size (typically < 200 characters), not the full note content.
 
-9. **Image error fallback**: If a custom banner image fails to load (404, broken link), the default gradient treatment is shown. The error state resets when the banner path changes so a new image can be attempted.
+9. **Image error fallback**: If a custom banner image fails to load (404, broken link), the entire banner component is hidden — no fallback treatment is shown. The error state resets when the banner path changes so a new image can be attempted. The "Add banner" button remains available in the toolbar.
 
-10. **`NoteBanner` renders below toolbar**: The banner area renders after the `EditorToolbar` inside the `{:else if editor}` branch. It does not appear during loading or error states — only when the editor is active.
+10. **`NoteBanner` renders below toolbar**: The banner area renders after the `EditorToolbar` inside the `{:else if editor}` branch. It does not appear during loading or error states — only when the editor is active. When no banner is set, the component renders nothing (no gradient, no placeholder).
 
-11. **Click-to-set UX**: Clicking the banner area opens a `PromptModal`. For notes with an existing banner, the prompt pre-fills the current path and shows a "Remove" button. For notes without a banner, the prompt starts empty. This avoids having to edit frontmatter manually.
+11. **Toolbar buttons for banner management**: The `EditorToolbar` shows contextual banner buttons based on the current state. When no banner is set, an "🖼️ Add banner" button appears. When a banner is set, "🖼️ Change banner" and "✕ Remove banner" buttons replace it. Clicking the banner image itself also opens the `BannerImagePicker` modal for changing the banner. The "Remove banner" button triggers a confirmation dialog then calls `setBannerPath(content, null)`.
 
 12. **setBannerPath + setEditorContent + setMarkdownContent**: When setting or removing a banner, the flow is: `setBannerPath(content, path)` → `setEditorContent(updated)` (triggers auto-save + re-parses banner) → `setMarkdownContent(editor, updated)` (updates the TipTap editor view).
 
@@ -448,5 +466,12 @@ SVG files are served with a `Content-Security-Policy` header by the backend to m
 - **18 banner-specific editor tests** (`src/stores/noteEditor.test.ts`)
   - 10 original banner tests
   - 8 frontmatter stripping/reassembly tests
-- **75 fileTree tests** (including `.md.md` double-extension fix)
-- **1033 total tests passing** (full suite)
+- **11 NoteBanner component logic tests** (`src/components/NoteBanner.test.ts`)
+  - conditional rendering logic (banner absent → no render, banner set → render)
+  - no default gradient behavior verification
+  - hasBanner derived state logic
+- **8 EditorToolbar banner button logic tests** (`src/components/EditorToolbar.test.ts`)
+  - banner state determines button visibility ("Add" vs "Change/Remove")
+  - callback invocation tests
+  - conditional rendering when onSetBanner is undefined
+- **1109 total tests passing** (full suite)

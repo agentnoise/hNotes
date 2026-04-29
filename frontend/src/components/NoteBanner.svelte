@@ -3,15 +3,15 @@
    * NoteBanner — displays a banner image header above the note editor.
    * When a note has a `banner` field in its YAML frontmatter, this component
    * renders the image at the top of the note view. Notes without a banner
-   * show a subtle default treatment using a CSS gradient.
+   * render nothing — no gradient, no placeholder, no reserved space.
    *
    * Clicking the banner triggers onSetBanner so the parent can show a prompt
-   * to set or change the banner image path.
+   * to change or remove the banner image path.
    *
    * Props:
    *   banner — the relative path to the banner image (from frontmatter), or null
    *   workspaceRoot — the current workspace root path, for constructing asset URLs
-   *   onSetBanner — callback when user clicks the banner area to set/change it
+   *   onSetBanner — callback when user clicks the banner area to change it
    */
 
   import { getAssetUrl } from '@utils/assetUrls';
@@ -41,44 +41,44 @@
     imageError = false;
   });
 
-  /** Handle image load error — fall back to default treatment */
+  /** Handle image load error — there is no fallback treatment; simply hide */
   function handleImageError(): void {
     imageError = true;
   }
 
-  /** Whether we're showing the default gradient (no image or image errored) */
-  const showDefault = $derived(!banner || imageError);
+  /** Whether there is a valid banner to display */
+  const hasBanner = $derived(!!banner && !imageError);
 </script>
 
-<div
-  class="note-banner {showDefault ? 'note-banner--default' : ''}"
-  class:note-banner--hovering={hovering}
-  role="button"
-  tabindex="0"
-  aria-label={showDefault ? 'Click to set banner image' : 'Click to change banner image'}
-  onclick={onSetBanner}
-  onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSetBanner(); } }}
-  onpointerenter={() => { hovering = true; }}
-  onpointerleave={() => { hovering = false; }}
->
-  {#if banner && !imageError}
+{#if hasBanner}
+  <div
+    class="note-banner"
+    class:note-banner--hovering={hovering}
+    role="button"
+    tabindex="0"
+    aria-label="Click to change or remove banner image"
+    onclick={onSetBanner}
+    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSetBanner(); } }}
+    onpointerenter={() => { hovering = true; }}
+    onpointerleave={() => { hovering = false; }}
+  >
     <img
-      src={getAssetUrl(banner, workspaceRoot)}
+      src={getAssetUrl(banner!, workspaceRoot)}
       alt=""
       class="note-banner__image"
       onerror={handleImageError}
     />
-  {/if}
 
-  <!-- Hover overlay with CTA -->
-  {#if hovering}
-    <div class="note-banner__overlay">
-      <span class="note-banner__cta">
-        {showDefault ? 'Click to set banner image' : 'Click to change or remove banner image'}
-      </span>
-    </div>
-  {/if}
-</div>
+    <!-- Hover overlay with CTA -->
+    {#if hovering}
+      <div class="note-banner__overlay">
+        <span class="note-banner__cta">
+          Click to change or remove banner image
+        </span>
+      </div>
+    {/if}
+  </div>
+{/if}
 
 <style>
   .note-banner {
@@ -100,10 +100,6 @@
     height: 100%;
     object-fit: cover;
     display: block;
-  }
-
-  .note-banner--default {
-    background: var(--color-banner-default, linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.04) 100%));
   }
 
   .note-banner__overlay {
