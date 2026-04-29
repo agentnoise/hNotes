@@ -178,5 +178,11 @@ Wikilinks are styled with a purple/violet theme distinct from regular blue links
 3. **No wikilink renaming**: If a note is renamed, existing wikilinks referencing the old name will break. This is a Phase 2+ feature.
 4. **No broken wikilink indicator**: Non-existent wikilink targets don't have a distinct visual indicator in view mode. This could be added as a future enhancement.
 
+## Changelog
+
+### v0.10.9 — Keyboard navigation fix (Bug 12)
+
+Arrow key navigation (ArrowUp/ArrowDown) and Enter key in the wikilink autocomplete menu did not work because TipTap's cursor-movement keymap consumed the events before the Suggestion plugin could process them. Fixed by adding document-level capture-phase keydown listeners in `NoteEditor.svelte` that intercept these events before they reach ProseMirror. See `documentation/slash_commands.md` for full details.
+
 ---
-*Last updated: 2026-04-27. Wikilink/backlinks system stable through v0.7.54.*
+*Last updated: 2026-04-29. Wikilink/backlinks system stable through v0.10.9.*

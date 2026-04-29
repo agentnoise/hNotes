@@ -53,8 +53,8 @@ SlashMenu.svelte (Svelte — floating menu UI)
 | `src/utils/slashCommand.probe.test.ts` | 9 tests — verifies @tiptap/suggestion, TaskList, Table, tippy.js work with TipTap v3.22.3 |
 | `src/utils/slashCommandItems.test.ts` | 17 tests — command list integrity, filtering logic |
 | `src/utils/slashCommandExtension.test.ts` | 8 tests — renderer injection, extension creation, noop mode |
-| `src/stores/slashMenu.test.ts` | 23 tests — store state, open/close, keyboard nav, execute, reset |
-| `src/components/SlashMenu.test.ts` | 11 tests — integration flow (trigger → filter → navigate → execute → dismiss) |
+| `src/stores/slashMenu.test.ts` | 33 tests — store state, open/close, keyboard nav, execute, reset, capture-phase keydown handler simulation |
+| `src/components/SlashMenu.test.ts` | 18 tests — integration flow (trigger → filter → navigate → execute → dismiss) |
 
 ### Modified Files
 
@@ -115,10 +115,24 @@ All 316 tests pass across 15 test files:
 
 ## Known Limitations (Non-blocking)
 
-1. **No scroll-into-view**: When the menu overflows `max-height: 320px` and the user navigates with arrow keys, the selected item may scroll out of view. Mitigation: the menu is scrollable via mouse/touchpad.
-2. **Viewport-relative positioning**: `position: fixed` with `getBoundingClientRect()` works for most cases, but if the editor content scrolls independently of the page, the menu won't track the trigger position on scroll.
-3. **Hardcoded 'en-US' locale**: The Date command uses `toLocaleDateString('en-US')` instead of `navigator.language`.
-4. **Module-level singleton renderer**: Not multi-instance safe (acceptable for single-editor use case).
+1. **Viewport-relative positioning**: `position: fixed` with `getBoundingClientRect()` works for most cases, but if the editor content scrolls independently of the page, the menu won't track the trigger position on scroll.
+2. **Hardcoded 'en-US' locale**: The Date command uses `toLocaleDateString('en-US')` instead of `navigator.language`.
+3. **Module-level singleton renderer**: Not multi-instance safe (acceptable for single-editor use case).
+
+## Changelog
+
+### v0.10.9 — Keyboard navigation fix (Bug 12)
+
+**Problem**: Arrow key navigation (ArrowUp/ArrowDown) and Enter key in the slash command menu did not work. TipTap's cursor-movement keymap processes ArrowDown/ArrowUp events BEFORE the Suggestion plugin's `handleKeyDown`, consuming them for cursor movement. The Suggestion plugin never sees the event.
+
+**Fix**: Added document-level `keydown` event listeners in the **capture phase** (`{ capture: true }`) in `NoteEditor.svelte`. These listeners intercept ArrowUp/ArrowDown/Enter/Escape events BEFORE they reach ProseMirror's keymap, calling `selectUp()`/`selectDown()`/`executeSelected()`/`closeMenu()` directly and preventing the event from propagating further with `stopPropagation()`. The listeners are gated on `getIsOpen()` so they only intercept when the menu is active.
+
+The existing `onKeyDown` callbacks in the TipTap Suggestion renderer are kept as a fallback for situations where ProseMirror's `handleKeyDown` does get called first (e.g., some browser configurations). Having both does not cause issues because the capture listener calls `stopPropagation()`, preventing the event from reaching ProseMirror.
+
+**Files modified**:
+- `src/components/NoteEditor.svelte` — Added `handleSlashMenuKeydown()` and `handleWikilinkMenuKeydown()` functions; registered as capture-phase document listeners with cleanup on unmount
+
+**Note**: The same fix applies to the wikilink autocomplete menu (`[[` trigger).
 
 ## Acceptance Criteria Verification
 

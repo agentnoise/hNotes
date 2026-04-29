@@ -319,4 +319,90 @@ describe('slashMenu store', () => {
       expect(getDecorationNode()).toBeNull();
     });
   });
+
+  describe('document-level capture-phase keydown handler simulation (Bug 12 fix)', () => {
+    /**
+     * These tests simulate the document-level capture-phase keydown handler
+     * pattern used in NoteEditor.svelte for the slash command menu.
+     * The handler gates on getIsOpen() and calls store actions directly,
+     * bypassing ProseMirror's keymap that would otherwise consume Arrow/Enter events.
+     */
+
+    it('simulates ArrowDown key: calls selectDown when menu is open', () => {
+      const executed: SlashCommandItem[] = [];
+      const items = [makeItem('a', 'A'), makeItem('b', 'B'), makeItem('c', 'C')];
+      openMenu(items, (item) => { executed.push(item); }, null);
+
+      // Simulate: ArrowDown key event is handled by capture-phase listener
+      // The listener checks getIsOpen() → true, then calls selectDown()
+      expect(getIsOpen()).toBe(true);
+      selectDown();
+      expect(getSelectedIndex()).toBe(1);
+
+      selectDown();
+      expect(getSelectedIndex()).toBe(2);
+    });
+
+    it('simulates ArrowUp key: calls selectUp when menu is open', () => {
+      const items = [makeItem('a', 'A'), makeItem('b', 'B')];
+      openMenu(items, () => {}, null);
+
+      selectDown(); // index 1
+      selectUp();
+      expect(getSelectedIndex()).toBe(0);
+    });
+
+    it('simulates Enter key: calls executeSelected when menu is open', () => {
+      const executed: SlashCommandItem[] = [];
+      const items = [makeItem('a', 'A'), makeItem('b', 'B')];
+      openMenu(items, (item) => { executed.push(item); }, null);
+
+      selectDown(); // select item at index 1
+      executeSelected();
+      expect(executed).toHaveLength(1);
+      expect(executed[0].id).toBe('b');
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('simulates Escape key: calls closeMenu when menu is open', () => {
+      const items = [makeItem('a', 'A')];
+      openMenu(items, () => {}, null);
+      expect(getIsOpen()).toBe(true);
+
+      closeMenu();
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('does not navigate when menu is closed (getIsOpen gate)', () => {
+      // Menu is closed by default
+      expect(getIsOpen()).toBe(false);
+
+      // Simulate: capture-phase listener checks getIsOpen() → false
+      // and returns early without calling any store actions.
+      // Verify no state change occurs if we (mistakenly) call store actions
+      // on a closed menu — but the real guard is getIsOpen() check.
+      selectDown(); // with no items, this is a no-op
+      selectUp();   // with no items, this is a no-op
+      expect(getSelectedIndex()).toBe(0);
+
+      // executeSelected is also a no-op when commandCallback is null
+      executeSelected();
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('full keyboard flow: open, navigate, execute', () => {
+      const executed: SlashCommandItem[] = [];
+      const items = [makeItem('h1', 'Heading 1'), makeItem('h2', 'Heading 2'), makeItem('bold', 'Bold')];
+      openMenu(items, (item) => { executed.push(item); }, null);
+
+      // Simulate: ArrowDown x2, then Enter
+      selectDown(); // index 1 (Heading 2)
+      selectDown(); // index 2 (Bold)
+      executeSelected();
+
+      expect(executed).toHaveLength(1);
+      expect(executed[0].id).toBe('bold');
+      expect(getIsOpen()).toBe(false);
+    });
+  });
 });

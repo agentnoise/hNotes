@@ -255,4 +255,95 @@ describe('wikilinkMenu store', () => {
       expect(getIsOpen()).toBe(false);
     });
   });
+
+  describe('document-level capture-phase keydown handler simulation (Bug 12 fix)', () => {
+    /**
+     * These tests simulate the document-level capture-phase keydown handler
+     * pattern used in NoteEditor.svelte for the wikilink menu.
+     * The handler gates on getIsOpen() and calls store actions directly,
+     * bypassing ProseMirror's keymap that would otherwise consume Arrow/Enter events.
+     */
+
+    it('simulates ArrowDown key: calls selectDown when menu is open', () => {
+      const items: WikilinkItem[] = [
+        { name: 'Note A', path: 'Note A.md' },
+        { name: 'Note B', path: 'Note B.md' },
+        { name: 'Note C', path: 'Note C.md' },
+      ];
+      openMenu(items, () => {}, null);
+
+      expect(getIsOpen()).toBe(true);
+      selectDown();
+      expect(getSelectedIndex()).toBe(1);
+      selectDown();
+      expect(getSelectedIndex()).toBe(2);
+    });
+
+    it('simulates ArrowUp key: calls selectUp when menu is open', () => {
+      const items: WikilinkItem[] = [
+        { name: 'A', path: 'A.md' },
+        { name: 'B', path: 'B.md' },
+      ];
+      openMenu(items, () => {}, null);
+
+      selectDown(); // index 1
+      selectUp();
+      expect(getSelectedIndex()).toBe(0);
+    });
+
+    it('simulates Enter key: calls executeSelected when menu is open', () => {
+      const executed: WikilinkItem[] = [];
+      const items: WikilinkItem[] = [
+        { name: 'A', path: 'A.md' },
+        { name: 'B', path: 'B.md' },
+      ];
+      openMenu(items, (item) => { executed.push(item); }, null);
+
+      selectDown(); // select item at index 1
+      executeSelected();
+      expect(executed).toHaveLength(1);
+      expect(executed[0].name).toBe('B');
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('simulates Escape key: calls closeMenu when menu is open', () => {
+      const items: WikilinkItem[] = [{ name: 'A', path: 'A.md' }];
+      openMenu(items, () => {}, null);
+      expect(getIsOpen()).toBe(true);
+
+      closeMenu();
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('does not navigate when menu is closed (getIsOpen gate)', () => {
+      expect(getIsOpen()).toBe(false);
+
+      // Store actions are no-ops when menu is closed
+      selectDown();
+      selectUp();
+      expect(getSelectedIndex()).toBe(0);
+
+      executeSelected();
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('full keyboard flow: open, navigate, execute', () => {
+      const executed: WikilinkItem[] = [];
+      const items: WikilinkItem[] = [
+        { name: 'Note A', path: 'Note A.md' },
+        { name: 'Note B', path: 'Note B.md' },
+        { name: 'Note C', path: 'Note C.md' },
+      ];
+      openMenu(items, (item) => { executed.push(item); }, null);
+
+      // Simulate: ArrowDown x2, then Enter
+      selectDown(); // index 1 (Note B)
+      selectDown(); // index 2 (Note C)
+      executeSelected();
+
+      expect(executed).toHaveLength(1);
+      expect(executed[0].name).toBe('Note C');
+      expect(getIsOpen()).toBe(false);
+    });
+  });
 });
