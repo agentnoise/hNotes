@@ -1,7 +1,8 @@
 /// Frontmatter parsing module for extracting structured metadata from note content.
 ///
 /// Notes can contain YAML frontmatter delimited by `---` at the top of the file.
-/// This module parses the frontmatter and extracts specific fields like `banner`.
+/// This module parses the frontmatter and extracts specific fields like `banner`
+/// and `tags`.
 use serde::Deserialize;
 
 /// Parsed frontmatter fields from a note's YAML header.
@@ -9,17 +10,63 @@ use serde::Deserialize;
 pub struct Frontmatter {
     /// The `banner` field value, if present. A relative path to an image file.
     pub banner: Option<String>,
+    /// The `tags` field value, if present. A list of tag strings from the frontmatter.
+    pub tags: Option<Vec<String>>,
 }
 
 /// Intermediate struct for deserializing the full frontmatter YAML.
-/// We only care about the `banner` field for now, but this can be extended.
+/// We only care about the `banner` and `tags` fields for now, but this can be extended.
+/// The `tags` field uses `serde_yaml::Value` to gracefully handle any YAML type:
+/// arrays, strings, numbers, null — without cascading deserialization failures
+/// that would lose the `banner` field.
 #[derive(Debug, Deserialize, Default)]
 struct FrontmatterYaml {
     #[serde(default)]
     banner: Option<String>,
+    #[serde(default)]
+    tags: Option<serde_yaml::Value>,
 }
 
-/// Parses YAML frontmatter from note content and extracts the `banner` field.
+/// Converts a `serde_yaml::Value` (from the `tags` frontmatter field) into a `Vec<String>`.
+///
+/// Supported formats:
+/// - Array: `tags: [a, b, c]` or `tags:\n  - a\n  - b` → `["a", "b", "c"]`
+/// - String: `tags: single-tag` → `["single-tag"]`
+/// - Number/Bool/Null/other: treated as empty (graceful degradation, no cascade)
+fn value_to_tags(value: serde_yaml::Value) -> Option<Vec<String>> {
+    match value {
+        serde_yaml::Value::Sequence(seq) => {
+            let tags: Vec<String> = seq
+                .into_iter()
+                .filter_map(|v| match v {
+                    serde_yaml::Value::String(s) => {
+                        let trimmed = s.trim();
+                        if trimmed.is_empty() {
+                            None
+                        } else {
+                            Some(trimmed.to_string())
+                        }
+                    }
+                    // Non-string array elements are silently skipped
+                    _ => None,
+                })
+                .collect();
+            Some(tags)
+        }
+        serde_yaml::Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                Some(vec![])
+            } else {
+                Some(vec![trimmed.to_string()])
+            }
+        }
+        // Numbers, bools, null, etc. — treat as empty tags, no cascade
+        _ => None,
+    }
+}
+
+/// Parses YAML frontmatter from note content and extracts the `banner` and `tags` fields.
 ///
 /// Frontmatter is expected at the very start of the content, enclosed between
 /// `---` delimiters:
@@ -63,6 +110,7 @@ pub fn parse_frontmatter(content: &str) -> Frontmatter {
     match serde_yaml::from_str::<FrontmatterYaml>(&yaml_str) {
         Ok(parsed) => Frontmatter {
             banner: parsed.banner,
+            tags: parsed.tags.and_then(value_to_tags),
         },
         Err(e) => {
             tracing::debug!("Failed to parse frontmatter YAML: {}", e);
@@ -144,5 +192,78 @@ mod tests {
         let content = "---\nbanner:\n---\nContent";
         let fm = parse_frontmatter(content);
         assert!(fm.banner.is_none());
+    }
+
+    #[test]
+    fn parse_frontmatter_with_tags_array() {
+        let content = "---\ntags: [design, ideas, rust]\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert_eq!(
+            fm.tags,
+            Some(vec![
+                "design".to_string(),
+                "ideas".to_string(),
+                "rust".to_string()
+            ])
+        );
+    }
+
+    #[test]
+    fn parse_frontmatter_with_tags_multiline() {
+        let content = "---\ntags:\n  - design\n  - ideas\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert_eq!(
+            fm.tags,
+            Some(vec!["design".to_string(), "ideas".to_string()])
+        );
+    }
+
+    #[test]
+    fn parse_frontmatter_with_banner_and_tags() {
+        let content = "---\nbanner: images/header.jpg\ntags: [rust, programming]\n---\nContent";
+        let fm = parse_frontmatter(content);
+        assert_eq!(fm.banner, Some("images/header.jpg".to_string()));
+        assert_eq!(
+            fm.tags,
+            Some(vec!["rust".to_string(), "programming".to_string()])
+        );
+    }
+
+    #[test]
+    fn parse_frontmatter_tags_empty_array() {
+        let content = "---\ntags: []\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert_eq!(fm.tags, Some(vec![]));
+    }
+
+    #[test]
+    fn parse_frontmatter_tags_missing() {
+        let content = "---\ntitle: My Note\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert!(fm.tags.is_none());
+    }
+
+    #[test]
+    fn parse_frontmatter_tags_bare_string() {
+        let content = "---\ntags: design\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert_eq!(fm.tags, Some(vec!["design".to_string()]));
+    }
+
+    #[test]
+    fn parse_frontmatter_tags_non_array_preserves_banner() {
+        // A non-array tags value (e.g., a number) should not cascade failure to banner
+        let content = "---\nbanner: images/header.jpg\ntags: 42\n---\nContent";
+        let fm = parse_frontmatter(content);
+        // Banner should still be parsed even if tags is a non-string/non-array value
+        assert_eq!(fm.banner, Some("images/header.jpg".to_string()));
+    }
+
+    #[test]
+    fn parse_frontmatter_tags_bare_string_with_banner() {
+        let content = "---\nbanner: cover.jpg\ntags: single-tag\n---\nContent";
+        let fm = parse_frontmatter(content);
+        assert_eq!(fm.banner, Some("cover.jpg".to_string()));
+        assert_eq!(fm.tags, Some(vec!["single-tag".to_string()]));
     }
 }

@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.7.11
+- **Package**: `hnotes-backend` v0.11.0
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -39,7 +39,7 @@
 | `main.rs` | Entry point, CLI flag handling (`--health-check`), config loading, server startup, tag index build |
 | `config.rs` | `Settings` struct: loads from `config.yaml` + `HNOTES_*` env vars |
 | `logging.rs` | `init()` fn: sets up tracing subscriber (pretty or JSON format) |
-| `frontmatter/mod.rs` | YAML frontmatter parser: extracts `banner` field from note frontmatter |
+| `frontmatter/mod.rs` | YAML frontmatter parser: extracts `banner` and `tags` fields from note frontmatter |
 | `api/mod.rs` | Router construction, route definitions, health handler |
 | `api/state.rs` | `AppState` struct: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `ThemeManager`, `WorkspaceManager`, shared state |
 | `api/assets.rs` | `GET /api/v1/assets/*path` handler for serving image files |
@@ -53,7 +53,7 @@
 | `api/workspaces.rs` | Re-exports from `workspaces::handler` (workspace CRUD + active workspace) |
 | `api/tests.rs` | Integration tests for all API endpoints including tag, theme, and workspace APIs |
 | `tags/mod.rs` | Module declaration, re-exports (`extract_tags`, `TagIndex`, `TagCount`, `NoteInfo`) |
-| `tags/extractor.rs` | Tag extraction from markdown content (excludes code blocks, headings, frontmatter) |
+| `tags/extractor.rs` | Tag extraction from YAML frontmatter `tags:` field (frontmatter-only, inline `#tag` NOT recognized) |
 | `tags/index.rs` | `TagIndex` with build/lookup/update/remove methods, `TagCount` and `NoteInfo` structs |
 | `storage/mod.rs` | `StorageEngine` struct (root_dir, metadata_lock), re-exports |
 | `storage/types.rs` | `FileNode` (with `overview_path` for folder overview notes), `TrashEntry` structs, constants (`TRASH_DIR_NAME`, etc.) |
