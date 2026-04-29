@@ -16,6 +16,19 @@ let error = $state<string | null>(null);
 /** Request version counter for race condition prevention in selectTag */
 let selectTagVersion = 0;
 
+/** Current workspace root for scoping API calls */
+let workspaceRoot = $state<string>('');
+
+/** Set the workspace root (called when workspace changes) */
+export function setWorkspaceRoot(root: string): void {
+  workspaceRoot = root;
+}
+
+/** Get the current workspace root */
+export function getWorkspaceRoot(): string {
+  return workspaceRoot;
+}
+
 /** Get the current tags list */
 export function getTagsList(): TagCount[] {
   return tags;
@@ -46,7 +59,7 @@ export async function fetchTags(): Promise<void> {
   isLoading = true;
   error = null;
   try {
-    tags = await getTags();
+    tags = await getTags(workspaceRoot || undefined);
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to load tags';
     console.error('Failed to fetch tags:', err);
@@ -62,7 +75,7 @@ export async function selectTag(tag: string): Promise<void> {
   isLoading = true;
   error = null;
   try {
-    const notes = await getTagNotes(tag);
+    const notes = await getTagNotes(tag, workspaceRoot || undefined);
     if (version !== selectTagVersion) return; // Stale response, discard
     tagNotes = notes;
   } catch (err) {
@@ -84,7 +97,7 @@ export function clearTagSelection(): void {
 /** Refresh the tag list (call after CRUD operations) */
 export async function refreshTags(): Promise<void> {
   try {
-    tags = await getTags();
+    tags = await getTags(workspaceRoot || undefined);
   } catch (err) {
     console.error('Failed to refresh tags:', err);
     // Don't update error state for background refreshes
@@ -99,4 +112,5 @@ export function resetStore(): void {
   isLoading = false;
   error = null;
   selectTagVersion = 0;
+  workspaceRoot = '';
 }

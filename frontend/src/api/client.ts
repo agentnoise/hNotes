@@ -266,14 +266,21 @@ export async function emptyTrash(): Promise<void> {
 // Tags
 // ============================================================
 
-/** Get all tags with note counts */
-export async function getTags(): Promise<TagCount[]> {
-  return request<TagCount[]>('/tags');
+/** Get all tags with note counts. Optionally scoped to a workspace root. */
+export async function getTags(workspaceRoot?: string): Promise<TagCount[]> {
+  const path = workspaceRoot
+    ? `/tags?root=${encodeURIComponent(workspaceRoot)}`
+    : '/tags';
+  return request<TagCount[]>(path);
 }
 
-/** Get notes for a specific tag */
-export async function getTagNotes(tag: string): Promise<TagNote[]> {
-  return request<TagNote[]>(`/tags/${encodeURIComponent(tag)}`);
+/** Get notes for a specific tag. Optionally scoped to a workspace root. */
+export async function getTagNotes(tag: string, workspaceRoot?: string): Promise<TagNote[]> {
+  let path = `/tags/${encodeURIComponent(tag)}`;
+  if (workspaceRoot) {
+    path += `?root=${encodeURIComponent(workspaceRoot)}`;
+  }
+  return request<TagNote[]>(path);
 }
 
 // ============================================================

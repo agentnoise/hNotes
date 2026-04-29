@@ -190,7 +190,7 @@ impl TagIndex {
 ///
 /// Uses the filename (without `.md` extension) as the title.
 /// Replaces underscores and hyphens with spaces for readability.
-fn path_to_title(path: &str) -> String {
+pub fn path_to_title(path: &str) -> String {
     let filename = Path::new(path)
         .file_stem()
         .and_then(|s| s.to_str())

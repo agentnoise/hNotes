@@ -5,4 +5,4 @@
 pub mod extractor;
 pub mod index;
 
-pub use index::{collect_md_contents, NoteInfo, TagCount, TagIndex};
+pub use index::{collect_md_contents, path_to_title, NoteInfo, TagCount, TagIndex};

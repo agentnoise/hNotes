@@ -17,6 +17,8 @@ import {
   selectTag,
   clearTagSelection,
   refreshTags,
+  setWorkspaceRoot,
+  getWorkspaceRoot,
   resetStore,
 } from './tags.svelte';
 import type { TagCount, TagNote } from '@app-types/index';
@@ -53,7 +55,7 @@ describe('tags store', () => {
   });
 
   describe('fetchTags', () => {
-    it('fetches tags from the API', async () => {
+    it('fetches tags from the API without workspace root', async () => {
       const mockTags: TagCount[] = [
         { tag: 'rust', count: 5 },
         { tag: 'programming', count: 3 },
@@ -62,10 +64,19 @@ describe('tags store', () => {
 
       await fetchTags();
 
-      expect(mockedGetTags).toHaveBeenCalledOnce();
+      expect(mockedGetTags).toHaveBeenCalledWith(undefined);
       expect(getTagsList()).toEqual(mockTags);
       expect(isTagsLoading()).toBe(false);
       expect(getTagsError()).toBeNull();
+    });
+
+    it('passes workspace root to API calls', async () => {
+      mockedGetTags.mockResolvedValue([]);
+      setWorkspaceRoot('my-workspace');
+
+      await fetchTags();
+
+      expect(mockedGetTags).toHaveBeenCalledWith('my-workspace');
     });
 
     it('sets loading state while fetching', async () => {
@@ -114,7 +125,7 @@ describe('tags store', () => {
       await selectTag('rust');
 
       expect(getSelectedTag()).toBe('rust');
-      expect(mockedGetTagNotes).toHaveBeenCalledWith('rust');
+      expect(mockedGetTagNotes).toHaveBeenCalledWith('rust', undefined);
       expect(getTagNotesList()).toEqual(mockNotes);
       expect(isTagsLoading()).toBe(false);
     });
@@ -162,7 +173,7 @@ describe('tags store', () => {
 
       await selectTag('javascript');
       expect(getSelectedTag()).toBe('javascript');
-      expect(mockedGetTagNotes).toHaveBeenCalledWith('javascript');
+      expect(mockedGetTagNotes).toHaveBeenCalledWith('javascript', undefined);
     });
 
     it('discards stale response when rapid tag clicks occur (P2-001)', async () => {
@@ -240,6 +251,32 @@ describe('tags store', () => {
 
       // Error state should NOT change (background refresh)
       expect(getTagsError()).toBeNull();
+    });
+  });
+
+  describe('workspace root', () => {
+    it('starts with empty workspace root', () => {
+      expect(getWorkspaceRoot()).toBe('');
+    });
+
+    it('setWorkspaceRoot updates the workspace root', () => {
+      setWorkspaceRoot('my-workspace');
+      expect(getWorkspaceRoot()).toBe('my-workspace');
+    });
+
+    it('passes workspace root to selectTag API calls', async () => {
+      mockedGetTagNotes.mockResolvedValue([]);
+      setWorkspaceRoot('my-workspace');
+
+      await selectTag('rust');
+
+      expect(mockedGetTagNotes).toHaveBeenCalledWith('rust', 'my-workspace');
+    });
+
+    it('resetStore clears workspace root', () => {
+      setWorkspaceRoot('my-workspace');
+      resetStore();
+      expect(getWorkspaceRoot()).toBe('');
     });
   });
 

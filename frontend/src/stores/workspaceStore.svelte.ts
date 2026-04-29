@@ -25,6 +25,7 @@ import { loadTree, setCurrentRootPath } from './fileTree.svelte';
 import { clearSelection } from './selectedNote.svelte';
 import { setWorkspaceRoot as setViewerWorkspaceRoot } from './noteViewer.svelte';
 import { setWorkspaceRoot as setEditorWorkspaceRoot } from './noteEditor.svelte';
+import { setWorkspaceRoot as setTagsWorkspaceRoot, refreshTags } from './tags.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
@@ -77,11 +78,16 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
   setCurrentRootPath(rootPath);
   setViewerWorkspaceRoot(rootPath);
   setEditorWorkspaceRoot(rootPath);
+  setTagsWorkspaceRoot(rootPath);
   // Clear the currently selected note (prevents stale loads during switch)
   clearSelection();
   // Trigger tree reload scoped to the new workspace root
   loadTree(rootPath || undefined).catch((err: unknown) => {
     console.warn('[workspaceStore] Failed to reload tree after workspace change:', err);
+  });
+  // Refresh tags for the new workspace scope
+  refreshTags().catch((err: unknown) => {
+    console.warn('[workspaceStore] Failed to refresh tags after workspace change:', err);
   });
 }
 

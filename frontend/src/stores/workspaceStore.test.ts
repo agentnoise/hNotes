@@ -49,6 +49,12 @@ vi.mock('@stores/noteEditor.svelte', () => ({
   setWorkspaceRoot: vi.fn(),
 }));
 
+// Mock the tags store (workspace store calls setWorkspaceRoot + refreshTags)
+vi.mock('@stores/tags.svelte', () => ({
+  setWorkspaceRoot: vi.fn(),
+  refreshTags: vi.fn(() => Promise.resolve()),
+}));
+
 import {
   getWorkspaces as fetchWorkspaces,
   getActiveWorkspace as fetchActiveWorkspace,
@@ -62,6 +68,11 @@ import { loadTree, setCurrentRootPath } from '@stores/fileTree.svelte';
 import { clearSelection } from '@stores/selectedNote.svelte';
 import { setWorkspaceRoot as setViewerWorkspaceRoot } from '@stores/noteViewer.svelte';
 import { setWorkspaceRoot as setEditorWorkspaceRoot } from '@stores/noteEditor.svelte';
+// Tags store: setWorkspaceRoot and refreshTags are mocked above via vi.mock;
+// imported for type-safe reference in assertions below.
+import { setWorkspaceRoot as setTagsWorkspaceRoot } from '@stores/tags.svelte';
+// refreshTags is mocked via vi.mock; the explicit import above provides
+// the type-safe reference for assertions. The mock module is defined earlier.
 
 const mockFetchWorkspaces = vi.mocked(fetchWorkspaces);
 const mockFetchActiveWorkspace = vi.mocked(fetchActiveWorkspace);
@@ -591,6 +602,7 @@ describe('workspaceStore', () => {
       expect(setCurrentRootPath).toHaveBeenCalledWith('Documents');
       expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('Documents');
       expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('Documents');
+      expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('Documents');
     });
 
     it('initWorkspaces calls loadTree with workspace root after determining active workspace', async () => {
@@ -623,6 +635,7 @@ describe('workspaceStore', () => {
       expect(setCurrentRootPath).toHaveBeenCalledWith('');
       expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('');
       expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('');
+      expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('');
       expect(loadTree).toHaveBeenCalledWith(undefined);
     });
 

@@ -619,7 +619,103 @@ async fn test_get_notes_for_tag() {
     let _ = tmp;
 }
 
-// ─── Theme API Tests ──────────────────────────────────────────────────
+#[tokio::test]
+async fn test_get_notes_for_tag_with_root() {
+    let (_app, tmp, storage, _tag_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    // Create notes inside and outside the "docs" workspace
+    storage.create_folder("docs").unwrap();
+    storage.create_note("docs/rust.md").unwrap();
+    storage
+        .write_note("docs/rust.md", "---\ntags: [rust, systems]\n---\nRust note.", None)
+        .unwrap();
+    storage.create_note("outside.md").unwrap();
+    storage
+        .write_note("outside.md", "---\ntags: [rust]\n---\nOutside note.", None)
+        .unwrap();
+
+    // Build tag index
+    let mut index = TagIndex::new();
+    index.build_from_dir(tmp.path()).unwrap();
+    let tag_index = Arc::new(RwLock::new(index));
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    // Without root: returns all tagged notes
+    let req = Request::builder()
+        .uri("/api/v1/tags/rust")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let notes: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert_eq!(notes.len(), 2);
+
+    // With root=docs: returns only notes under "docs/", paths stripped of root
+    let req = Request::builder()
+        .uri("/api/v1/tags/rust?root=docs")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let notes: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert_eq!(notes.len(), 1);
+    // Path should be relative to root (without "docs/" prefix)
+    assert_eq!(notes[0]["path"], "rust.md");
+
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_list_tags_with_root() {
+    let (_app, tmp, storage, _tag_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    // Create notes inside and outside the "docs" workspace
+    storage.create_folder("docs").unwrap();
+    storage.create_note("docs/rust.md").unwrap();
+    storage
+        .write_note("docs/rust.md", "---\ntags: [rust, systems]\n---\nRust note.", None)
+        .unwrap();
+    storage.create_note("outside.md").unwrap();
+    storage
+        .write_note("outside.md", "---\ntags: [rust, general]\n---\nOutside note.", None)
+        .unwrap();
+
+    // Build tag index
+    let mut index = TagIndex::new();
+    index.build_from_dir(tmp.path()).unwrap();
+    let tag_index = Arc::new(RwLock::new(index));
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    // Without root: returns all tags
+    let req = Request::builder()
+        .uri("/api/v1/tags")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tags: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    // Should have rust (2), systems (1), general (1)
+    assert_eq!(tags.len(), 3);
+
+    // With root=docs: returns only tags from notes under "docs/"
+    let req = Request::builder()
+        .uri("/api/v1/tags?root=docs")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tags: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    // Only rust (1 in docs) and systems (1 in docs)
+    assert_eq!(tags.len(), 2);
+    let tag_names: Vec<&str> = tags.iter().filter_map(|t| t["tag"].as_str()).collect();
+    assert!(tag_names.contains(&"rust"));
+    assert!(tag_names.contains(&"systems"));
+    assert!(!tag_names.contains(&"general"));
+
+    let _ = tmp;
+}
 
 #[tokio::test]
 async fn test_list_themes_empty() {
