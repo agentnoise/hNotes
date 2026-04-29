@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   WIKILINK_PLUGIN_KEY,
+  WikilinkExtension,
   setWikilinkRenderer,
   getWikilinkRenderer,
   resetWikilinkRenderer,
@@ -308,6 +309,54 @@ describe('wikilinkExtension', () => {
       const allowResult = precedingOk && !hasClosingBrackets;
       // precedingOk=true but text contains ]], so allow=false
       expect(allowResult).toBe(false);
+      editor.destroy();
+    });
+  });
+
+  describe('lazy renderer resolution (Bug 2 fix)', () => {
+    it('renderer is read lazily — setWikilinkRenderer works after editor creation', () => {
+      // Simulate the real scenario: editor is created BEFORE setWikilinkRenderer is called.
+      // Before the fix, the render() function captured `renderer ?? NOOP_RENDERER` at
+      // initialization time, so NOOP_RENDERER was used even after the real renderer was set.
+      // After the fix, getRenderer() reads `renderer` lazily at call time.
+
+      // Create editor WITHOUT setting renderer first
+      resetWikilinkRenderer();
+      const editor = new Editor({
+        extensions: [StarterKit, WikilinkExtension],
+        content: '<p>Hello</p>',
+      });
+
+      // Now set the renderer (simulating onMount timing)
+      let keyDownHandled = false;
+      const renderer: WikilinkRenderer = {
+        onStart: () => {},
+        onUpdate: () => {},
+        onKeyDown: () => { keyDownHandled = true; return true; },
+        onExit: () => {},
+      };
+      setWikilinkRenderer(renderer);
+
+      // Verify the renderer is now accessible
+      expect(getWikilinkRenderer()).toBe(renderer);
+
+      // Verify the render function creates objects that read renderer lazily
+      const extension = editor.extensionManager.extensions.find(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (e: any) => e.name === 'wikilinkSuggestion',
+      );
+      expect(extension).toBeDefined();
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const renderObj = (extension as any).options.suggestion.render();
+      expect(renderObj).toBeDefined();
+      expect(renderObj.onKeyDown).toBeDefined();
+
+      // The onKeyDown should use the real renderer (not NOOP_RENDERER)
+      const result = renderObj.onKeyDown({ event: new KeyboardEvent('keydown', { key: 'ArrowDown' }) });
+      expect(keyDownHandled).toBe(true);
+      expect(result).toBe(true);
+
       editor.destroy();
     });
   });

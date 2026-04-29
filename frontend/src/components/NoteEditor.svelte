@@ -37,6 +37,7 @@
   import {
     openMenu,
     updateItems,
+    updateCommand,
     closeMenu,
     selectUp,
     selectDown,
@@ -45,6 +46,7 @@
   import {
     openMenu as openWikilinkMenu,
     updateItems as updateWikilinkItems,
+    updateCommand as updateWikilinkCommand,
     closeMenu as closeWikilinkMenu,
     selectUp as wikilinkSelectUp,
     selectDown as wikilinkSelectDown,
@@ -311,6 +313,7 @@
       },
       onUpdate: (props) => {
         updateItems(props.items);
+        updateCommand(props.command, props.decorationNode);
       },
       onKeyDown: ({ event }) => {
         if (event.key === 'ArrowUp') {
@@ -342,6 +345,7 @@
       },
       onUpdate: (props) => {
         updateWikilinkItems(props.items);
+        updateWikilinkCommand(props.command, props.decorationNode);
       },
       onKeyDown: ({ event }) => {
         if (event.key === 'ArrowUp') {

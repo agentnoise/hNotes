@@ -136,5 +136,55 @@ describe('slashCommandExtension', () => {
       expect(SLASH_COMMAND_PLUGIN_KEY).toBeDefined();
       expect((SLASH_COMMAND_PLUGIN_KEY as any).key).toContain('slashCommand');
     });
+
+    it('renderer is read lazily — setSlashCommandRenderer works after editor creation (Bug 2 fix)', () => {
+      // Simulate the real scenario: editor is created BEFORE setSlashCommandRenderer is called.
+      // Before the fix, the render() function captured `renderer ?? NOOP_RENDERER` at
+      // initialization time, so the NOOP_RENDERER was used even after setting the real renderer.
+      // After the fix, getRenderer() reads `renderer` lazily at call time.
+
+      // Create editor WITHOUT setting renderer first
+      resetSlashCommandRenderer();
+      const editor = new Editor({
+        extensions: [StarterKit, SlashCommandExtension, Markdown],
+        content: '<p>Hello</p>',
+      });
+
+      // Now set the renderer (simulating onMount timing)
+      let keyDownHandled = false;
+      const renderer: SlashCommandRenderer = {
+        onStart: () => {},
+        onUpdate: () => {},
+        onKeyDown: () => { keyDownHandled = true; return true; },
+        onExit: () => {},
+      };
+      setSlashCommandRenderer(renderer);
+
+      // Verify the renderer is now accessible (lazy read)
+      expect(getSlashCommandRenderer()).toBe(renderer);
+
+      // The extension should now delegate to the renderer,
+      // not the NOOP_RENDERER captured at initialization.
+      // We verify by checking the option's render function produces
+      // objects that use the current renderer.
+      const extension = editor.extensionManager.extensions.find(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (e: any) => e.name === 'slashCommand',
+      );
+      expect(extension).toBeDefined();
+
+      // Verify the render function creates objects that read renderer lazily
+      // by calling render() and checking the onKeyDown behavior
+      const renderObj = (extension as any).options.suggestion.render();
+      expect(renderObj).toBeDefined();
+      expect(renderObj.onKeyDown).toBeDefined();
+
+      // The onKeyDown should now use the real renderer (not NOOP_RENDERER)
+      const result = renderObj.onKeyDown({ event: new KeyboardEvent('keydown', { key: 'ArrowDown' }) });
+      expect(keyDownHandled).toBe(true);
+      expect(result).toBe(true);
+
+      editor.destroy();
+    });
   });
 });

@@ -13,6 +13,7 @@ export interface FloatingMenuApi<T> {
   getDecorationNode(): Element | null;
   openMenu(items: T[], callback: (item: T) => void, node: Element | null): void;
   updateItems(items: T[]): void;
+  updateCommand(callback: (item: T) => void, node: Element | null): void;
   closeMenu(): void;
   selectUp(): void;
   selectDown(): void;
@@ -59,6 +60,11 @@ export function createFloatingMenuStore<T>(): FloatingMenuApi<T> {
       if (selectedIndex >= newItems.length) {
         selectedIndex = Math.max(0, newItems.length - 1);
       }
+    },
+
+    updateCommand(callback: (item: T) => void, node: Element | null): void {
+      commandCallback = callback;
+      decorationNode = node;
     },
 
     closeMenu(): void {

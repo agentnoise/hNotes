@@ -12,6 +12,7 @@ import {
   getDecorationNode,
   openMenu,
   updateItems,
+  updateCommand,
   closeMenu,
   selectUp,
   selectDown,
@@ -218,6 +219,74 @@ describe('slashMenu store', () => {
       expect(executed).toHaveLength(0);
       executeByIndex(5);
       expect(executed).toHaveLength(0);
+    });
+  });
+
+  describe('updateCommand', () => {
+    it('updates the command callback without resetting selectedIndex or items', () => {
+      const items = [makeItem('a', 'A'), makeItem('b', 'B'), makeItem('c', 'C')];
+      const callback1 = () => {};
+      openMenu(items, callback1, null);
+      selectDown(); // selectedIndex = 1
+      expect(getSelectedIndex()).toBe(1);
+
+      const callback2 = () => {};
+      updateCommand(callback2, null);
+
+      // selectedIndex and items should be unchanged
+      expect(getSelectedIndex()).toBe(1);
+      expect(getItems()).toEqual(items);
+    });
+
+    it('updates the decoration node', () => {
+      const node1 = document.createElement('span');
+      const items = [makeItem('a', 'A')];
+      openMenu(items, () => {}, node1);
+      expect(getDecorationNode()).toBe(node1);
+
+      const node2 = document.createElement('div');
+      updateCommand(() => {}, node2);
+      expect(getDecorationNode()).toBe(node2);
+    });
+
+    it('uses the updated callback for executeSelected', () => {
+      const executed: SlashCommandItem[] = [];
+      const items = [makeItem('a', 'A'), makeItem('b', 'B')];
+
+      // Open with initial callback that does nothing
+      openMenu(items, () => {}, null);
+
+      // Update to a callback that records items
+      const recordingCallback = (item: SlashCommandItem) => {
+        executed.push(item);
+      };
+      updateCommand(recordingCallback, null);
+
+      selectDown(); // selectedIndex = 1
+      executeSelected();
+
+      expect(executed).toHaveLength(1);
+      expect(executed[0].id).toBe('b');
+      expect(getIsOpen()).toBe(false);
+    });
+
+    it('uses the updated callback for executeByIndex', () => {
+      const executed: SlashCommandItem[] = [];
+      const items = [makeItem('a', 'A'), makeItem('b', 'B')];
+
+      // Open with initial callback that does nothing
+      openMenu(items, () => {}, null);
+
+      // Update to a callback that records items
+      const recordingCallback = (item: SlashCommandItem) => {
+        executed.push(item);
+      };
+      updateCommand(recordingCallback, null);
+
+      executeByIndex(0);
+
+      expect(executed).toHaveLength(1);
+      expect(executed[0].id).toBe('a');
     });
   });
 

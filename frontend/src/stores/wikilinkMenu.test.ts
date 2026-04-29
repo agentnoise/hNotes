@@ -11,6 +11,7 @@ import {
   getDecorationNode,
   openMenu,
   updateItems,
+  updateCommand,
   closeMenu,
   selectUp,
   selectDown,
@@ -200,6 +201,58 @@ describe('wikilinkMenu store', () => {
       expect(getItems()).toEqual([]);
       expect(getSelectedIndex()).toBe(0);
       expect(getDecorationNode()).toBeNull();
+    });
+  });
+
+  describe('updateCommand', () => {
+    it('updates the command callback without resetting selectedIndex or items', () => {
+      const items: WikilinkItem[] = [
+        { name: 'A', path: 'A.md' },
+        { name: 'B', path: 'B.md' },
+        { name: 'C', path: 'C.md' },
+      ];
+      openMenu(items, () => {}, null);
+      setSelectedIndex(1);
+      expect(getSelectedIndex()).toBe(1);
+
+      const newCallback = () => {};
+      updateCommand(newCallback, null);
+
+      // selectedIndex and items should be unchanged
+      expect(getSelectedIndex()).toBe(1);
+      expect(getItems()).toEqual(items);
+    });
+
+    it('updates the decoration node', () => {
+      const node1 = document.createElement('span');
+      openMenu([{ name: 'A', path: 'A.md' }], () => {}, node1);
+      expect(getDecorationNode()).toBe(node1);
+
+      const node2 = document.createElement('div');
+      updateCommand(() => {}, node2);
+      expect(getDecorationNode()).toBe(node2);
+    });
+
+    it('uses the updated callback for executeSelected', () => {
+      const executed: WikilinkItem[] = [];
+      const items: WikilinkItem[] = [
+        { name: 'A', path: 'A.md' },
+        { name: 'B', path: 'B.md' },
+      ];
+
+      // Open with no-op callback
+      openMenu(items, () => {}, null);
+
+      // Update to recording callback
+      const recordingCallback = (item: WikilinkItem) => { executed.push(item); };
+      updateCommand(recordingCallback, null);
+
+      setSelectedIndex(1);
+      executeSelected();
+
+      expect(executed).toHaveLength(1);
+      expect(executed[0].name).toBe('B');
+      expect(getIsOpen()).toBe(false);
     });
   });
 });

@@ -119,29 +119,36 @@ export const SlashCommandExtension = Extension.create({
         /**
          * Render — delegates to the injected renderer.
          * If no renderer is set (e.g., in unit tests), uses no-ops.
+         *
+         * IMPORTANT: The renderer is read lazily (via getRenderer()) instead
+         * of being captured at render() call time. This is because setSlashCommandRenderer()
+         * is called in Svelte's onMount, which runs AFTER the TipTap editor is created
+         * (in an $effect). If renderer were captured at render() time, it would be null
+         * and onKeyDown would always return false, causing arrow keys to scroll instead
+         * of navigating menu items.
          */
         render: () => {
-          const activeRenderer = renderer ?? NOOP_RENDERER;
+          const getRenderer = (): SlashCommandRenderer => renderer ?? NOOP_RENDERER;
           return {
             onStart: (props: {
               items: SlashCommandItem[];
               command: (props: SlashCommandItem) => void;
               decorationNode: Element | null;
             }) => {
-              activeRenderer.onStart(props);
+              getRenderer().onStart(props);
             },
             onUpdate: (props: {
               items: SlashCommandItem[];
               command: (props: SlashCommandItem) => void;
               decorationNode: Element | null;
             }) => {
-              activeRenderer.onUpdate(props);
+              getRenderer().onUpdate(props);
             },
             onKeyDown: ({ event }: { event: KeyboardEvent }) => {
-              return activeRenderer.onKeyDown({ event });
+              return getRenderer().onKeyDown({ event });
             },
             onExit: () => {
-              activeRenderer.onExit();
+              getRenderer().onExit();
             },
           };
         },

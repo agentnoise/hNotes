@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.10.5
+**Current Version**: v0.10.8
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -54,7 +54,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Trash**: `trash.svelte.ts` manages trash list, restore, empty operations. `TrashView.svelte` displays trash items with undo toast.
 - **Toast**: `toast.svelte.ts` manages ephemeral toast notifications (auto-dismiss, undo callback support). `Toast.svelte` renders toast stack.
 - **Theme**: `theme.svelte.ts` manages light/dark mode toggle, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` renders sun/moon toggle.
-- **Slash Menu**: `slashMenu.svelte.ts` manages slash command menu state. `SlashMenu.svelte` renders command palette. `@utils/slashCommandExtension.ts` provides TipTap `/` trigger.
+- **Slash Menu**: `slashMenu.svelte.ts` manages slash command menu state (including `updateCommand` for range updates). `SlashMenu.svelte` renders command palette with its own scoped CSS for item layout. `@utils/slashCommandExtension.ts` provides TipTap `/` trigger with lazy renderer resolution (reads `renderer` at call time, not at initialization).
 - **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation.
 - **Cross-store calls**: stores import from other stores (e.g., `fileTree.svelte.ts` calls `setSelectedPath()`, `tags.svelte.ts` calls `refreshFileTree()`).
 - **Testing**: all stores export `resetStore()` to reset state between tests.
@@ -153,15 +153,15 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `@stores/tags.svelte.ts` | `getTagsList`, `getSelectedTag`, `getTagNotesList`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
 | `@stores/trash.svelte.ts` | `getItems`, `fetchTrash`, `restoreItem`, `emptyAllTrash` |
 | `@stores/backlinks.svelte.ts` | `getBacklinks`, `scanBacklinks`, `clearBacklinks` |
-| `@stores/slashMenu.svelte.ts` | `openMenu`, `updateItems`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `getIsOpen` |
-| `@stores/wikilinkMenu.svelte.ts` | `openMenu`, `updateItems`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `getIsOpen` |
+| `@stores/slashMenu.svelte.ts` | `openMenu`, `updateItems`, `updateCommand`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `getIsOpen` |
+| `@stores/wikilinkMenu.svelte.ts` | `openMenu`, `updateItems`, `updateCommand`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `getIsOpen` |
 | `@stores/multiSelect.svelte.ts` | `getLastClickedPath`, `isMultiSelected`, `addToSelection`, `removeFromSelection`, `toggleInSelection`, `clearMultiSelection`, `getMultiSelectedPaths`, `getMultiSelectionCount`, `flattenTree`, `selectRange` |
 | `@stores/settings.svelte.ts` | `getRegistry`, `getActiveSection`, `requestOpenSettings`, `registerSection`, `setActiveSection` |
 | `@stores/workspaceStore.svelte.ts` | `getWorkspaces`, `getActiveWorkspaceId`, `getActiveWorkspace`, `initWorkspaces`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
 | `@stores/createItemModal.svelte.ts` | `getIsOpen`, `getType`, `getParentPath`, `openCreateItemModal`, `closeCreateItemModal`, `confirmCreateItem` |
 | `@stores/wikilinkCreate.svelte.ts` | `getIsOpen`, `getTargetName`, `openWikilinkCreate`, `resolveWikilinkClick`, `handleConfirmCreate`, `handleCancelCreate` |
 | `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
-| `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory |
+| `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
 | `@stores/attributesModal.svelte.ts` | `getIsOpen`, `openAttributesModal`, `closeAttributesModal`, `resetStore` |
 
 ### API Client (`@api/*`)

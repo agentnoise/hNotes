@@ -187,45 +187,6 @@
     outline-offset: -2px;
   }
 
-  .slash-menu__item-icon,
-  .wikilink-menu__item-icon {
-    flex-shrink: 0;
-    width: 28px;
-    height: 28px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 4px;
-    background: var(--color-surface-tertiary, #f3f4f6);
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .slash-menu__item-text,
-  .wikilink-menu__item-text {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
-  }
-
-  .slash-menu__item-label,
-  .wikilink-menu__item-label {
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .slash-menu__item-desc,
-  .wikilink-menu__item-desc {
-    font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .slash-menu__empty,
   .wikilink-menu__empty {
     padding: 12px 16px;
