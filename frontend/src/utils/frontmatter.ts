@@ -221,3 +221,187 @@ export function stripFrontmatter(content: string): StrippedFrontmatter {
 export function prependFrontmatter(raw: string, body: string): string {
   return `${raw}\n${body}`;
 }
+
+/** Extract tags from a note's frontmatter `tags:` field.
+ *  Supports:
+ *  - Array format: `tags: [a, b, c]` or `tags:\n  - a\n  - b`
+ *  - Bare string: `tags: single-tag`
+ *  Returns an empty array if no tags field is found or the format is not parseable. */
+export function extractTags(content: string): string[] {
+  const bounds = findFrontmatterBounds(content);
+  if (!bounds) return [];
+
+  const yamlBlock = content.substring(bounds.afterOpen + 1, bounds.closeIdx);
+
+  for (const line of yamlBlock.split('\n')) {
+    const trimmed = line.trim();
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx === -1) continue;
+    const key = trimmed.substring(0, colonIdx).trim();
+    if (key !== 'tags') continue;
+
+    const value = trimmed.substring(colonIdx + 1).trim();
+    if (!value) {
+      // Empty value after colon — could be a multiline array (tags:\n  - a\n  - b)
+      // Fall through to extractMultilineTags
+      break;
+    }
+
+    // Array format: [a, b, c]
+    if (value.startsWith('[') && value.endsWith(']')) {
+      const inner = value.slice(1, -1);
+      return inner
+        .split(',')
+        .map((s) => s.trim().replace(/^['"]|['"]$/g, ''))
+        .filter((s) => s.length > 0);
+    }
+
+    // Bare string: tags: single-tag
+    if (!value.startsWith('-') && !value.startsWith('[')) {
+      // Check if multiline YAML array follows (handled below)
+      // For single-line values, it's either a bare string or empty
+      const bare = value.replace(/^['"]|['"]$/g, '');
+      if (bare) return [bare];
+      return [];
+    }
+  }
+
+  // Check for multiline array: lines starting with "- " under the tags key
+  return extractMultilineTags(yamlBlock);
+}
+
+/** Extract multiline YAML array tags (tags:\n  - a\n  - b) */
+function extractMultilineTags(yamlBlock: string): string[] {
+  const lines = yamlBlock.split('\n');
+  let tagsLineIndex = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (trimmed === 'tags:' || trimmed.startsWith('tags:')) {
+      const afterColon = trimmed.substring(trimmed.indexOf(':') + 1).trim();
+      if (afterColon === '') {
+        tagsLineIndex = i;
+        break;
+      }
+      // If there's content after the colon, it's not a multiline format
+      return [];
+    }
+  }
+
+  if (tagsLineIndex === -1) return [];
+
+  const tags: string[] = [];
+  for (let i = tagsLineIndex + 1; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (trimmed.startsWith('- ')) {
+      const tag = trimmed.substring(2).trim().replace(/^['"]|['"]$/g, '');
+      if (tag) tags.push(tag);
+    } else if (trimmed === '' || trimmed.startsWith('#')) {
+      // Skip empty lines and comments
+      continue;
+    } else {
+      // Non-list item means the tags array is over
+      break;
+    }
+  }
+
+  return tags;
+}
+
+/** Set or update a frontmatter key with a string value.
+ *  - If frontmatter exists, updates or adds the key.
+ *  - If no frontmatter exists, creates one with the key.
+ *  Returns the modified content string. */
+export function setFrontmatterKey(content: string, key: string, value: string): string {
+  const bounds = findFrontmatterBounds(content);
+
+  if (!bounds) {
+    return `---\n${key}: ${value}\n---\n${content}`;
+  }
+
+  const yamlBlock = content.substring(bounds.afterOpen + 1, bounds.closeIdx);
+  const bodyStart = bounds.bodyStart;
+
+  const lines = yamlBlock.split('\n');
+  let keyFound = false;
+  const updated = lines.map((line) => {
+    const trimmed = line.trim();
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx !== -1 && trimmed.substring(0, colonIdx).trim() === key) {
+      keyFound = true;
+      return `${key}: ${value}`;
+    }
+    return line;
+  });
+
+  if (!keyFound) {
+    updated.splice(0, 0, `${key}: ${value}`);
+  }
+
+  const newYaml = updated.join('\n');
+  return `---\n${newYaml}\n---\n${content.substring(bodyStart)}`;
+}
+
+/** Set the `tags` frontmatter key with an array value.
+ *  Formats as YAML inline array: `tags: [a, b, c]`
+ *  If the array is empty, removes the `tags` key entirely.
+ *  Returns the modified content string. */
+export function setTagsInFrontmatter(content: string, tags: string[]): string {
+  if (tags.length === 0) {
+    return removeFrontmatterKey(content, 'tags');
+  }
+  const value = `[${tags.join(', ')}]`;
+  return setFrontmatterKey(content, 'tags', value);
+}
+
+/** Remove a key from note frontmatter.
+ *  If the key is the only frontmatter field, removes the entire frontmatter block.
+ *  Returns the modified content string. */
+export function removeFrontmatterKey(content: string, key: string): string {
+  const bounds = findFrontmatterBounds(content);
+  if (!bounds) return content;
+
+  const yamlBlock = content.substring(bounds.afterOpen + 1, bounds.closeIdx);
+  const bodyStart = bounds.bodyStart;
+
+  // Filter lines: keep lines that are not the target key
+  // Also filter multiline array items that belong to the target key
+  const lines = yamlBlock.split('\n');
+  const filtered: string[] = [];
+  let skippingMultiLine = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+
+    // If we were skipping multiline items, check if this line is still a list item
+    if (skippingMultiLine) {
+      if (trimmed.startsWith('- ') || trimmed === '' || trimmed.startsWith('#')) {
+        continue;
+      }
+      skippingMultiLine = false;
+    }
+
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx !== -1) {
+      const lineKey = trimmed.substring(0, colonIdx).trim();
+      if (lineKey === key) {
+        // Check if the value is empty (multiline array follows)
+        const afterColon = trimmed.substring(colonIdx + 1).trim();
+        if (afterColon === '') {
+          skippingMultiLine = true;
+        }
+        continue; // Skip this key line
+      }
+    }
+
+    filtered.push(lines[i]);
+  }
+
+  // If no lines remain, remove entire frontmatter
+  if (filtered.length === 0 || filtered.every((l) => l.trim() === '')) {
+    return content.substring(bodyStart);
+  }
+
+  const newYaml = filtered.join('\n');
+  return `---\n${newYaml}\n---\n${content.substring(bodyStart)}`;
+}

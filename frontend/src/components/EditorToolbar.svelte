@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Editor } from '@tiptap/core';
+  import { openTagsEditor, getIsOpen as getTagsEditorOpen } from '@stores/tagsEditor.svelte';
 
   interface Props {
     editor: Editor;
@@ -12,6 +13,9 @@
 
   /** URL input value for link dialog */
   let linkUrl = $state('');
+
+  /** Whether the tags editor is open */
+  let tagsEditorOpen = $derived(getTagsEditorOpen());
 
   /** Open the link dialog, pre-filling with current link if any */
   function openLinkDialog(): void {
@@ -219,6 +223,22 @@
       aria-label="Insert or edit link"
     >
       Link
+    </button>
+  </div>
+
+  <span class="toolbar-divider" role="separator" aria-hidden="true"></span>
+
+  <!-- Tags group -->
+  <div role="group" aria-label="Tags">
+    <button
+      class="toolbar-btn toolbar-btn--tags"
+      onclick={openTagsEditor}
+      class:active={tagsEditorOpen}
+      aria-pressed={tagsEditorOpen}
+      title="Edit tags"
+      aria-label="Edit note tags"
+    >
+      🏷️ Tags
     </button>
   </div>
 </div>

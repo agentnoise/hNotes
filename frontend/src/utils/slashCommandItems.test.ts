@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 13 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(13);
+    it('contains 14 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(14);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -27,7 +27,7 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('codeBlock');
     });
 
-    it('includes additional commands: Numbered List, Blockquote, Horizontal Rule, Task List, Table, Date', () => {
+    it('includes additional commands: Numbered List, Blockquote, Horizontal Rule, Task List, Table, Date, Tags', () => {
       const ids = SLASH_COMMANDS.map((c) => c.id);
       expect(ids).toContain('numberedList');
       expect(ids).toContain('blockquote');
@@ -35,6 +35,7 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('taskList');
       expect(ids).toContain('table');
       expect(ids).toContain('date');
+      expect(ids).toContain('tags');
     });
 
     it('each command has required properties', () => {
@@ -130,6 +131,13 @@ describe('slashCommandItems', () => {
       const result = filterSlashCommands('date');
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe('date');
+    });
+
+    it('partial match works: "tag" matches Tags', () => {
+      const result = filterSlashCommands('tag');
+      expect(result.length).toBeGreaterThanOrEqual(1);
+      const ids = result.map((c) => c.id);
+      expect(ids).toContain('tags');
     });
   });
 });

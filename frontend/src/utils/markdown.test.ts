@@ -192,147 +192,63 @@ describe('markdown utility', () => {
     });
   });
 
-  describe('tag rendering', () => {
-    it('renders #tag as a clickable badge', () => {
+  describe('tag rendering (frontmatter-only — inline #tag is plain text)', () => {
+    it('renders #tag as plain text, not as a styled badge', () => {
       const html = renderMarkdown('Hello #world test');
-      expect(html).toContain('class="tag-badge"');
-      expect(html).toContain('data-tag="world"');
-      expect(html).toContain('>#world</a>');
+      expect(html).not.toContain('class="tag-badge"');
+      expect(html).not.toContain('data-tag="world"');
+      // #world should appear as plain text (possibly with markup, but no tag-badge)
+      expect(html).toContain('#world');
     });
 
-    it('renders multiple tags', () => {
+    it('renders multiple #tags as plain text', () => {
       const html = renderMarkdown('#rust and #programming');
-      expect(html).toContain('data-tag="rust"');
-      expect(html).toContain('data-tag="programming"');
+      expect(html).not.toContain('data-tag="rust"');
+      expect(html).not.toContain('data-tag="programming"');
+      expect(html).not.toContain('class="tag-badge"');
     });
 
-    it('allows data-tag attribute through DOMPurify', () => {
+    it('does NOT allow data-tag attribute through DOMPurify', () => {
+      // Since tagExtension is removed, no data-tag attributes should appear
       const html = renderMarkdown('#test');
-      expect(html).toContain('data-tag');
+      expect(html).not.toContain('data-tag');
     });
 
-    it('renders tag with href using /notes?tag= format', () => {
-      const html = renderMarkdown('#mytag');
-      expect(html).toContain('href="/notes?tag=mytag"');
-    });
-
-    it('does NOT render C# as a tag', () => {
+    it('C# is plain text (no special handling needed)', () => {
       const html = renderMarkdown('I love C# programming');
-      expect(html).not.toContain('data-tag="C"');
       expect(html).not.toContain('class="tag-badge"');
+      expect(html).toContain('C#');
     });
 
-    it('renders tag at start of line (not heading)', () => {
-      const html = renderMarkdown('#tagname at start');
-      expect(html).toContain('data-tag="tagname"');
-      expect(html).toContain('class="tag-badge"');
-    });
-
-    it('does NOT render heading markers as tags', () => {
+    it('#tag at start of line is a heading if space follows', () => {
       const html = renderMarkdown('# Heading text');
-      // # followed by space is a heading, not a tag
+      // # followed by space is a heading, not a tag (standard markdown)
       expect(html).toContain('<h1');
       expect(html).not.toContain('data-tag');
     });
 
-    it('does NOT render ## heading as tag', () => {
-      const html = renderMarkdown('## Sub heading');
-      expect(html).toContain('<h2');
+    it('strips frontmatter before rendering content', () => {
+      const md = '---\ntags: [rust, programming]\n---\n\nHello #world';
+      const html = renderMarkdown(md);
+      // Frontmatter is stripped, content is rendered
+      // #world in body should be plain text (no tag badge)
+      expect(html).not.toContain('data-tag="world"');
+      expect(html).toContain('#world');
+      expect(html).not.toContain('tags:'); // frontmatter stripped
+    });
+
+    it('renderMarkdown does not produce tag-badge class', () => {
+      const html = renderMarkdown('#mytag and #your-tag');
+      expect(html).not.toContain('tag-badge');
+    });
+
+    it('no data-tag in ALLOWED_ATTR after tagExtension removal', () => {
+      // Verify that DOMPurify does not produce data-tag attributes
+      // even if somehow injected into HTML
+      const html = renderMarkdown('Text with [[wikilink]]');
+      // data-wikilink should work, but data-tag should not be in output
+      expect(html).toContain('data-wikilink');
       expect(html).not.toContain('data-tag');
-    });
-
-    it('does NOT render tags inside fenced code blocks', () => {
-      const html = renderMarkdown('```\n#notatag\n```');
-      expect(html).not.toContain('data-tag');
-      expect(html).toContain('#notatag'); // Raw text in code block
-    });
-
-    it('does NOT render tags inside inline code', () => {
-      const html = renderMarkdown('Use the `#notatag` pattern');
-      expect(html).not.toContain('data-tag');
-      expect(html).toContain('#notatag'); // Raw text in code
-    });
-
-    it('renders tag with hyphens and underscores', () => {
-      const html = renderMarkdown('#my-tag_name');
-      expect(html).toContain('data-tag="my-tag_name"');
-    });
-
-    it('renders tag with numbers', () => {
-      const html = renderMarkdown('#tag123');
-      expect(html).toContain('data-tag="tag123"');
-    });
-
-    it('strips trailing punctuation from tag', () => {
-      const html = renderMarkdown('#tag.');
-      // The tag is "tag", period is outside
-      expect(html).toContain('data-tag="tag"');
-    });
-
-    it('renders tag alongside wikilinks', () => {
-      const html = renderMarkdown('#tag and [[wikilink]]');
-      expect(html).toContain('data-tag="tag"');
-      expect(html).toContain('data-wikilink="wikilink"');
-    });
-
-    it('does NOT render tags inside heading text (P1-001)', () => {
-      const html = renderMarkdown('# heading text #mytag');
-      expect(html).toContain('<h1');
-      expect(html).not.toContain('data-tag="mytag"');
-      expect(html).not.toContain('class="tag-badge"');
-    });
-
-    it('does NOT render tags inside h2 heading text (P1-001)', () => {
-      const html = renderMarkdown('## Another Heading #important');
-      expect(html).toContain('<h2');
-      expect(html).not.toContain('data-tag="important"');
-      expect(html).not.toContain('class="tag-badge"');
-    });
-
-    it('does NOT render tags inside h3 heading text (P1-001)', () => {
-      const html = renderMarkdown('### Section #tag');
-      expect(html).toContain('<h3');
-      expect(html).not.toContain('data-tag="tag"');
-    });
-
-    it('renders #tag at line start when NOT a heading (no space after #)', () => {
-      const html = renderMarkdown('#tagname at start');
-      expect(html).toContain('data-tag="tagname"');
-      expect(html).toContain('class="tag-badge"');
-    });
-
-    it('renders tags in body text but NOT tags in heading text (mixed)', () => {
-      const html = renderMarkdown('# Title #headingtag\n\nSome text #bodytag here');
-      expect(html).not.toContain('data-tag="headingtag"');
-      expect(html).toContain('data-tag="bodytag"');
-    });
-
-    it('does NOT render tags inside YAML frontmatter (P2-002)', () => {
-      const md = '---\ntags: #frontmatter_tag\n---\n\n# Real content\n\nText with #realtag';
-      const html = renderMarkdown(md);
-      expect(html).not.toContain('data-tag="frontmatter_tag"');
-      expect(html).toContain('data-tag="realtag"');
-    });
-
-    it('strips frontmatter and renders content after it', () => {
-      const md = '---\ntitle: My Note\n---\n\nHello #world';
-      const html = renderMarkdown(md);
-      expect(html).toContain('data-tag="world"');
-      expect(html).not.toContain('title');
-    });
-
-    it('does not strip frontmatter-like content that is not at start', () => {
-      const md = 'Text before\n\n---\ntags: #tag\n---\n\nAfter';
-      const html = renderMarkdown(md);
-      // --- in the middle is an <hr>, not frontmatter
-      expect(html).toContain('<hr');
-    });
-
-    it('strips frontmatter with leading whitespace (Rust parity)', () => {
-      const md = '  ---\ntitle: My Note\n---\n\nHello #world';
-      const html = renderMarkdown(md);
-      expect(html).toContain('data-tag="world"');
-      expect(html).not.toContain('title');
     });
   });
 });

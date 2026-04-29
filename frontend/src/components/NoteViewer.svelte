@@ -11,7 +11,6 @@
   import { formatRelativeTime } from '@utils/format';
   import { renderMarkdown } from '@utils/markdown';
   import { scanBacklinks, clearBacklinks } from '@stores/backlinks.svelte';
-  import { selectTag } from '@stores/tags.svelte';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import BacklinksPanel from '@components/BacklinksPanel.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -43,20 +42,9 @@
     }
   });
 
-  /** Handle clicks on wikilinks and tags in the rendered markdown */
+  /** Handle clicks on wikilinks in the rendered markdown */
   function handleContentClick(event: MouseEvent): void {
     const target = event.target as HTMLElement;
-
-    // Handle tag badge clicks
-    const tagEl = target.closest('[data-tag]');
-    if (tagEl) {
-      event.preventDefault();
-      const tagName = tagEl.getAttribute('data-tag');
-      if (tagName) {
-        selectTag(tagName);
-      }
-      return;
-    }
 
     // Handle wikilink clicks
     const wikilinkEl = target.closest('[data-wikilink]');
@@ -432,25 +420,5 @@
     border-bottom-style: solid;
     background: var(--color-primary-subtle-hover, #f5f3ff);
     border-radius: 2px;
-  }
-
-  /* Tag badges — styled as small rounded badges */
-  .prose :global(a.tag-badge) {
-    display: inline;
-    padding: 1px 6px;
-    border-radius: 10px;
-    background: var(--color-primary-light, #e0e7ff);
-    color: var(--color-primary, #6366f1);
-    text-decoration: none;
-    font-size: 0.85em;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-    border: 1px solid transparent;
-  }
-
-  .prose :global(a.tag-badge:hover) {
-    background: var(--color-primary, #6366f1);
-    color: var(--color-text-inverse, #ffffff);
   }
 </style>
