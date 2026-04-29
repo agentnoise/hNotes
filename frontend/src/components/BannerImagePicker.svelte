@@ -367,7 +367,7 @@
     background: var(--color-surface-primary, #ffffff);
     padding: 2px 8px;
     border-radius: 4px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    box-shadow: var(--shadow-sm);
     pointer-events: none;
   }
 

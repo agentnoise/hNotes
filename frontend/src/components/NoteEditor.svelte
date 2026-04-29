@@ -49,15 +49,11 @@
     executeSelected as wikilinkExecuteSelected,
   } from '@stores/wikilinkMenu.svelte';
   import { getScrollPosition, saveScrollPosition, getCursorPosition, saveCursorPosition, navigateToRoot } from '@stores/router.svelte';
-  import { getTree, createNewNote } from '@stores/fileTree.svelte';
-  import { showToast } from '@stores/toast.svelte';
-  import { getAllNoteNames, filterNoteNames, resolveWikilink } from '@utils/wikilinkResolver';
+  import { getTree } from '@stores/fileTree.svelte';
+  import { getAllNoteNames, filterNoteNames } from '@utils/wikilinkResolver';
+  import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   /** Scroll event listener reference for cleanup */
   let scrollListener: (() => void) | null = null;
-
-  // Modal state for wikilink creation confirmation
-  let confirmCreateOpen = $state(false);
-  let wikilinkTargetName = $state('');
 
   // Banner modal state
   let bannerPromptOpen = $state(false);
@@ -163,46 +159,18 @@
   }
   /** Handle clicks on wikilinks in the editor.
    *  - Always prevents browser navigation (the <a href> is a proper SPA route).
-   *  - On any click: resolves the wikilink target and navigates to it.
    *  - Single click navigates; cursor positioning is available by clicking elsewhere. */
   function handleEditorWikilinkClick(event: MouseEvent): void {
     if (!(event.target instanceof HTMLElement)) return;
     const wikilinkEl = event.target.closest('[data-wikilink]');
     if (!wikilinkEl) return;
 
-    // Always prevent the browser from following the href on wikilink <a> elements
     event.preventDefault();
 
     const wikilinkTarget = wikilinkEl.getAttribute('data-wikilink');
     if (!wikilinkTarget) return;
 
-    const tree = getTree();
-    const resolution = resolveWikilink(wikilinkTarget, tree);
-
-    if (resolution && resolution.exists) {
-      setSelectedPath(resolution.path);
-    } else {
-      // Offer to create the note via modal
-      wikilinkTargetName = wikilinkTarget;
-      confirmCreateOpen = true;
-    }
-  }
-
-  /** Handle confirm from wikilink creation modal */
-  function handleConfirmCreate(): void {
-    confirmCreateOpen = false;
-    createNewNote(null, wikilinkTargetName).then((newPath) => {
-      if (newPath) {
-        setSelectedPath(newPath);
-      } else {
-        showToast(`Failed to create note "${wikilinkTargetName}"`);
-      }
-    });
-  }
-
-  /** Handle cancel from wikilink creation modal */
-  function handleCancelCreate(): void {
-    confirmCreateOpen = false;
+    resolveWikilinkClick(wikilinkTarget);
   }
 
   /** Handle Ctrl+S — flush auto-save immediately */
@@ -483,11 +451,11 @@
   <SlashMenu />
   <WikilinkMenu />
   <ConfirmModal
-    isOpen={confirmCreateOpen}
+    isOpen={getWikilinkCreateOpen()}
     title="Create Note?"
-    message='Note "{wikilinkTargetName}" does not exist. Create it?'
-    onConfirm={handleConfirmCreate}
-    onCancel={handleCancelCreate}
+    message='Note "{getWikilinkTargetName()}" does not exist. Create it?'
+    onConfirm={handleWikilinkConfirmCreate}
+    onCancel={handleWikilinkCancelCreate}
     confirmLabel="Create"
   />
   <BannerImagePicker
@@ -529,7 +497,7 @@
   }
 
   .note-editor__path {
-    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 0.8rem;
     color: var(--color-text-secondary, #6b7280);
     overflow: hidden;
@@ -698,7 +666,7 @@
   }
 
   .note-editor__error code {
-    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 0.85rem;
     background: var(--color-surface-tertiary, #f3f4f6);
     padding: 0.15rem 0.4rem;
@@ -742,43 +710,14 @@
   }
 
   /* Table styling — ProseMirror tables rendered by TipTap.
-     Tables size to content (auto-fit columns) rather than stretching
-     to full width. Max-width 100% prevents overflow. */
+     Core table styles live in theme.css (.note-editor__content :global(table), etc.).
+     Only editor-specific overrides remain here. */
   .note-editor__content :global(.tableWrapper) {
     overflow-x: auto;
     margin-bottom: 1em;
   }
 
   .note-editor__content :global(table) {
-    width: auto;
-    max-width: 100%;
-    border-collapse: collapse;
-    table-layout: auto;
     margin-bottom: 0;
-  }
-
-  .note-editor__content :global(colgroup col) {
-    /* Ensure columns are at least wide enough for content,
-       but don't stretch beyond what's needed. The browser's
-       auto layout will size columns to fit cell content. */
-    min-width: 4em;
-  }
-
-  .note-editor__content :global(th),
-  .note-editor__content :global(td) {
-    padding: 0.2em 0.5em;
-    border: 1px solid var(--color-table-border, #d1d5db);
-    text-align: left;
-    /* Allow cells to shrink-wrap content but wrap long text */
-    white-space: normal;
-  }
-
-  .note-editor__content :global(th) {
-    background: var(--color-table-header-bg, #f3f4f6);
-    font-weight: 600;
-  }
-
-  .note-editor__content :global(tr:nth-child(even)) {
-    background: var(--color-table-row-alt, #f9fafb);
   }
 </style>

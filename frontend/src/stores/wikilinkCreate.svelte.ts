@@ -1,0 +1,65 @@
+/**
+ * WikilinkCreate store — shared state for the "create note from wikilink" modal.
+ *
+ * Both NoteEditor and NoteViewer handle wikilink clicks that may
+ * reference a non-existent note. This store centralizes the confirm/cancel
+ * modal state so the ConfirmModal only needs to be rendered once.
+ *
+ * Only one of NoteEditor or NoteViewer is mounted at a time (edit vs view mode),
+ * so there is no conflict from shared state.
+ */
+
+import { getTree } from '@stores/fileTree.svelte';
+import { setSelectedPath } from '@stores/selectedNote.svelte';
+import { createNewNote } from '@stores/fileTree.svelte';
+import { resolveWikilink } from '@utils/wikilinkResolver';
+import { showToast } from '@stores/toast.svelte';
+
+let isOpen = $state(false);
+let targetName = $state('');
+
+export function getIsOpen(): boolean {
+  return isOpen;
+}
+
+export function getTargetName(): string {
+  return targetName;
+}
+
+export function openWikilinkCreate(name: string): void {
+  targetName = name;
+  isOpen = true;
+}
+
+/** Resolve a wikilink target: navigate if it exists, otherwise open the create modal.
+ *  Returns true if the target existed and navigation occurred. */
+export function resolveWikilinkClick(wikilinkTarget: string): boolean {
+  const tree = getTree();
+  const resolution = resolveWikilink(wikilinkTarget, tree);
+
+  if (resolution && resolution.exists) {
+    setSelectedPath(resolution.path);
+    return true;
+  }
+
+  openWikilinkCreate(wikilinkTarget);
+  return false;
+}
+
+/** Confirm creation — create the note and navigate to it */
+export function handleConfirmCreate(): void {
+  const name = targetName;
+  isOpen = false;
+  createNewNote(null, name).then((newPath: string | null) => {
+    if (newPath) {
+      setSelectedPath(newPath);
+    } else {
+      showToast(`Failed to create note "${name}"`);
+    }
+  });
+}
+
+/** Cancel the modal */
+export function handleCancelCreate(): void {
+  isOpen = false;
+}

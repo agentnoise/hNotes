@@ -10,12 +10,9 @@
   import { isEditing, startEditing } from '@stores/noteEditor.svelte';
   import { formatRelativeTime } from '@utils/format';
   import { renderMarkdown } from '@utils/markdown';
-  import { setSelectedPath } from '@stores/selectedNote.svelte';
-  import { resolveWikilink } from '@utils/wikilinkResolver';
-  import { getTree, createNewNote } from '@stores/fileTree.svelte';
-  import { showToast } from '@stores/toast.svelte';
   import { scanBacklinks, clearBacklinks } from '@stores/backlinks.svelte';
   import { selectTag } from '@stores/tags.svelte';
+  import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import BacklinksPanel from '@components/BacklinksPanel.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
 
@@ -36,10 +33,6 @@
   // Formatted last-modified string
   const modifiedText = $derived(formatRelativeTime(modified));
 
-  // Modal state for wikilink creation confirmation
-  let confirmCreateOpen = $state(false);
-  let wikilinkTargetName = $state('');
-
   // Scan for backlinks when the current note changes
   $effect(() => {
     const path = currentPath;
@@ -50,7 +43,7 @@
     }
   });
 
-  /** Handle clicks on wikilinks in the rendered markdown */
+  /** Handle clicks on wikilinks and tags in the rendered markdown */
   function handleContentClick(event: MouseEvent): void {
     const target = event.target as HTMLElement;
 
@@ -72,35 +65,8 @@
       const wikilinkTarget = wikilinkEl.getAttribute('data-wikilink');
       if (!wikilinkTarget) return;
 
-      const tree = getTree();
-      const resolution = resolveWikilink(wikilinkTarget, tree);
-
-      if (resolution && resolution.exists) {
-        // Navigate to the existing note
-        setSelectedPath(resolution.path);
-      } else {
-        // Offer to create the note via modal
-        wikilinkTargetName = wikilinkTarget;
-        confirmCreateOpen = true;
-      }
+      resolveWikilinkClick(wikilinkTarget);
     }
-  }
-
-  /** Handle confirm from wikilink creation modal */
-  function handleConfirmCreate(): void {
-    confirmCreateOpen = false;
-    createNewNote(null, wikilinkTargetName).then((newPath) => {
-      if (newPath) {
-        setSelectedPath(newPath);
-      } else {
-        showToast(`Failed to create note "${wikilinkTargetName}"`);
-      }
-    });
-  }
-
-  /** Handle cancel from wikilink creation modal */
-  function handleCancelCreate(): void {
-    confirmCreateOpen = false;
   }
 
   /** Enter edit mode for the current note */
@@ -173,11 +139,11 @@
   </div>
 
   <ConfirmModal
-    isOpen={confirmCreateOpen}
+    isOpen={getWikilinkCreateOpen()}
     title="Create Note?"
-    message='Note "{wikilinkTargetName}" does not exist. Create it?'
-    onConfirm={handleConfirmCreate}
-    onCancel={handleCancelCreate}
+    message='Note "{getWikilinkTargetName()}" does not exist. Create it?'
+    onConfirm={handleWikilinkConfirmCreate}
+    onCancel={handleWikilinkCancelCreate}
     confirmLabel="Create"
   />
 {/if}
@@ -202,7 +168,7 @@
   }
 
   .note-viewer__path {
-    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 0.8rem;
     color: var(--color-text-secondary, #6b7280);
     overflow: hidden;
@@ -413,38 +379,14 @@
     margin: 2em 0;
   }
 
+  /* Core table styles live in theme.css (.prose :global(table), etc.). */
   .prose :global(table) {
-    width: auto;
-    max-width: 100%;
-    border-collapse: collapse;
-    table-layout: auto;
     margin-bottom: 1em;
-  }
-
-  .prose :global(colgroup col) {
-    min-width: 4em;
-  }
-
-  .prose :global(th),
-  .prose :global(td) {
-    padding: 0.2em 0.5em;
-    border: 1px solid var(--color-table-border, #d1d5db);
-    text-align: left;
-    white-space: normal;
-  }
-
-  .prose :global(th) {
-    background: var(--color-table-header-bg, #f3f4f6);
-    font-weight: 600;
-  }
-
-  .prose :global(tr:nth-child(even)) {
-    background: var(--color-table-row-alt, #f9fafb);
   }
 
   /* Inline code */
   .prose :global(code) {
-    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 0.875em;
     padding: 0.2em 0.4em;
     background: var(--color-surface-tertiary, #f3f4f6);

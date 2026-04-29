@@ -145,7 +145,7 @@
   </button>
   {#if dropdownOpen}
     <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-    <div class="workspace-overlay" onclick={closeDropdown}></div>
+    <div class="click-overlay" onclick={closeDropdown}></div>
     <ul class="workspace-dropdown" role="listbox" aria-label="Workspace list">
       {#each workspaces as ws, index (ws.id)}
         <li>
@@ -245,15 +245,6 @@
   .workspace-arrow {
     font-size: 10px;
     opacity: 0.6;
-  }
-
-  .workspace-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 998;
   }
 
   .workspace-dropdown {

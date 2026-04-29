@@ -112,7 +112,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, 0.35);
+    background: var(--color-banner-overlay);
     transition: background 0.15s ease;
   }
 
@@ -122,7 +122,7 @@
     font-weight: 500;
     padding: 6px 14px;
     border-radius: 6px;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--color-banner-cta-bg);
     backdrop-filter: blur(4px);
     pointer-events: none;
   }

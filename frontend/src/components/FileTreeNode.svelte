@@ -354,7 +354,7 @@
 
 {#if contextMenu}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="context-menu-overlay" onclick={closeContextMenu} oncontextmenu={closeContextMenu}>
+  <div class="click-overlay" onclick={closeContextMenu} oncontextmenu={closeContextMenu}>
     <div
       class="context-menu"
       style="left: {contextMenu.x}px; top: {contextMenu.y}px"
@@ -443,7 +443,7 @@
             <button class="action-btn" onclick={toggleAddMenu} title="Add sub-item">➕</button>
             {#if showAddMenu}
               <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div class="add-menu-overlay" onclick={closeAddMenu} onkeydown={handleAddMenuKeydown}></div>
+              <div class="click-overlay" onclick={closeAddMenu} onkeydown={handleAddMenuKeydown}></div>
               <div class="add-menu">
                 <button class="add-menu-item" onclick={handleAddNote}>📄 New Note</button>
                 <button class="add-menu-item" onclick={handleAddFolder}>📁 New Folder</button>
@@ -638,15 +638,6 @@
   }
 
   /* Context menu */
-  .context-menu-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 999;
-  }
-
   .context-menu {
     position: fixed;
     background: var(--color-surface-primary, #ffffff);
@@ -683,15 +674,6 @@
   }
 
   /* Add menu (dropdown from + button on folders) */
-  .add-menu-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 999;
-  }
-
   .add-menu {
     position: absolute;
     right: 0;

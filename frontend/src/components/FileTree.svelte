@@ -143,7 +143,7 @@
         </button>
         {#if showNewMenu}
           <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-          <div class="new-menu-overlay" onclick={closeNewMenu}></div>
+          <div class="click-overlay" onclick={closeNewMenu}></div>
           <div class="new-menu">
             <button class="menu-item" onclick={handleNewNote}>📄 New Note</button>
             <button class="menu-item" onclick={handleNewFolder}>📁 New Folder</button>
@@ -222,15 +222,6 @@
 
   .new-menu-container {
     position: relative;
-  }
-
-  .new-menu-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 999;
   }
 
   .new-menu {

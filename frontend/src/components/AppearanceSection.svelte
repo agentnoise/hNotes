@@ -688,7 +688,7 @@
 
   .property-name {
     font-size: 11px;
-    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     color: var(--color-text-tertiary, #9ca3af);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -716,7 +716,7 @@
     width: 80px;
     padding: 4px 6px;
     font-size: 12px;
-    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     border: 1px solid var(--color-border-primary, #e5e7eb);
     border-radius: 4px;
     background: var(--color-surface-primary, #ffffff);
