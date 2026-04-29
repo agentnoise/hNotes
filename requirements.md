@@ -79,8 +79,8 @@
    - Each note can have a banner image displayed at the top of the note view, below the toolbar.
    - Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
    - When no banner image is set, no default gradient or placeholder is shown. Instead, an "Add banner" button appears in the editor toolbar, allowing users to add a banner without editing frontmatter.
-   - When a banner image is set, the toolbar shows a "Change banner" / "Remove banner" action.
-   - Users can set, change, or remove a banner image by clicking the banner header area, which opens a picker modal with live image preview, or via the "Add banner" / "Change banner" toolbar button.
+   - When a banner image is set, clicking the banner opens a picker modal to change or remove it (no toolbar buttons for change/remove — the toolbar stays clean).
+   - Users can set a banner image via the "Add banner" toolbar button (when no banner is set), or by clicking the banner header area when one exists, which opens a picker modal with live image preview, upload support, and a "Remove banner" action.
    - Banner images are set via the note's YAML frontmatter (`banner` field) — the UI modifies frontmatter automatically.
    - Banner images are served by the backend assets endpoint and referenced by relative path in frontmatter.
    - OS file picker integration (v0.8.0): users can upload images directly from their computer via the "Upload image" button in the banner picker. Selected files are copied to `.assets/images/` in the workspace via `POST /api/v1/assets/upload`, and the returned path is set as the banner.
@@ -162,5 +162,5 @@
 | Phase | Status |
 |-------|--------|
 | Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker (partial — upload only, import/export pending), dot file hiding ✅, tag overhaul (frontmatter-only) ✅. **Next up**: banner behavior change (§12 no default gradient), attributes modal (§19), folder import + drag-and-drop (§14/15) |
+| Phase 2 (Middle) | 🔄 In Progress — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker (partial — upload only, import/export pending), dot file hiding ✅, tag overhaul (frontmatter-only) ✅, banner behavior change (§12 no default gradient) ✅. **Next up**: attributes modal (§19), folder import + drag-and-drop (§14/15) |
 | Phase 3 (Full) | 📋 Planned — search, full import/export, drag-and-drop enhancements, custom icons |
