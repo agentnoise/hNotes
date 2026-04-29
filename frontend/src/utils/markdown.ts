@@ -5,8 +5,10 @@
  * Includes custom [[wikilink]] tokenizer for rendering wikilinks
  * as clickable links styled differently from regular links.
  *
- * Includes custom #tag tokenizer for rendering tags
- * as clickable badges styled with tag-badge class.
+ * Tags are frontmatter-only: `tags: [a, b, c]` in YAML frontmatter.
+ * Inline `#tag` syntax is NOT recognized (renders as plain text).
+ * The tag badge rendering extension was removed in the frontmatter-only
+ * tag overhaul (Goal 9b).
  */
 
 import { Marked } from 'marked';
@@ -63,53 +65,9 @@ const wikilinkExtension = {
 } as TokenizerAndRendererExtension;
 
 /**
- * Custom Marked extension for #tag syntax.
- * Renders tags as <a> elements with class="tag-badge"
- * and data-tag attribute for click handling.
- *
- * Tag rules (matching backend):
- * - # followed by [a-zA-Z0-9_-]+
- * - NOT preceded by a word character (so C# isn't a tag)
- * - # with space after is a heading, NOT a tag
- * - Tags inside code blocks are excluded (Marked handles this)
- */
-const tagExtension = {
-  name: 'tag',
-  level: 'inline' as const,
-  start(src: string): number {
-    // Look for #tag pattern: # not preceded by word char, followed by tag chars
-    const match = src.match(/(?<!\w)#[a-zA-Z0-9_-]+/);
-    return match ? match.index as number : -1;
-  },
-  tokenizer(src: string) {
-    // Match #tag at the start of the remaining source
-    // Pattern: optional non-word char before #, then # + tag name chars
-    // The lookbehind ensures we don't match C# style patterns
-    const match = src.match(/^(?<![\w])#([a-zA-Z0-9_-]+)/);
-    if (match) {
-      const tagName = match[1];
-      // Exclude heading markers: # followed by space (markdown headings)
-      // At the tokenizer level, headings should already be processed by block-level
-      // rules, but we need to handle edge cases where #tag appears at line start
-      // A heading is "# " with space, so #tag (no space) is a tag even at line start
-      return {
-        type: 'tag',
-        raw: match[0],
-        tag: tagName,
-      };
-    }
-    return false;
-  },
-  renderer(token: { tag: string }): string {
-    const encoded = encodeURIComponent(token.tag);
-    return `<a class="tag-badge" href="/notes?tag=${encoded}" data-tag="${token.tag}">#${token.tag}</a>`;
-  },
-} as TokenizerAndRendererExtension;
-
-/**
  * Custom Marked instance with highlight.js configured for code blocks,
- * wikilink extension for [[wikilink]] syntax,
- * and tag extension for #tag syntax.
+ * wikilink extension for [[wikilink]] syntax.
+ * Tags are frontmatter-only; inline #tag rendering has been removed.
  * Uses a Marked class instance to avoid polluting global state.
  */
 const marked = new Marked({
@@ -123,24 +81,12 @@ const marked = new Marked({
     },
   },
 });
-// Register the wikilink and tag extensions
-marked.use({ extensions: [wikilinkExtension, tagExtension] });
-
-// Remove tag tokens from heading content to match backend extraction rules.
-// The backend extractor skips entire heading lines, so tags inside headings
-// should NOT be rendered as clickable badges on the frontend either.
-marked.use({
-  walkTokens(token) {
-    if (token.type === 'heading' && token.tokens) {
-      token.tokens = token.tokens.filter((t) => t.type !== 'tag');
-    }
-  },
-});
+// Register the wikilink extension
+marked.use({ extensions: [wikilinkExtension] });
 
 /**
  * Render markdown to sanitized HTML.
  * Wikilinks are rendered as <a class="wikilink" data-wikilink="target">
- * Tags are rendered as <a class="tag-badge" data-tag="tagname">
  * Both are allowed through DOMPurify.
  *
  * @param markdown - Raw markdown string
@@ -151,11 +97,11 @@ export function renderMarkdown(markdown: string): string {
   const rawHtml = marked.parse(content) as string;
   return DOMPurify.sanitize(rawHtml, {
     USE_PROFILES: { html: true },
-    // Allow hljs class names on code blocks, wikilink class, tag-badge class,
-    // and data-wikilink/data-tag attributes
-    ALLOWED_ATTR: ['class', 'data-wikilink', 'data-tag', 'href', 'target', 'rel'],
-    // Allow all tags that marked might produce plus the wikilink/tag-specific attributes
-    ADD_ATTR: ['data-wikilink', 'data-tag'],
+    // Allow hljs class names on code blocks, wikilink class,
+    // and data-wikilink attribute
+    ALLOWED_ATTR: ['class', 'data-wikilink', 'href', 'target', 'rel'],
+    // Allow all tags that marked might produce plus the wikilink-specific attributes
+    ADD_ATTR: ['data-wikilink'],
   });
 }
 

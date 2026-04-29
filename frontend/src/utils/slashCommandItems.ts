@@ -7,6 +7,7 @@
  */
 
 import type { Editor, Range } from '@tiptap/core';
+import { openTagsEditor } from '@stores/tagsEditor.svelte';
 
 /** A single slash command item */
 export interface SlashCommandItem {
@@ -159,6 +160,17 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     id: 'date',
     action: ({ editor, range }) => {
       insertDate(editor, range);
+    },
+  },
+  {
+    label: 'Tags',
+    description: 'Edit note tags',
+    icon: '🏷️',
+    id: 'tags',
+    action: ({ editor, range }) => {
+      // Delete the /tags trigger text and open the tags editor
+      editor.chain().focus().deleteRange(range).run();
+      openTagsEditor();
     },
   },
 ];

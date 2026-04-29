@@ -11,6 +11,10 @@ import {
   setBannerPath,
   stripFrontmatter,
   prependFrontmatter,
+  extractTags,
+  setFrontmatterKey,
+  setTagsInFrontmatter,
+  removeFrontmatterKey,
 } from '@utils/frontmatter';
 
 describe('parseFrontmatter', () => {
@@ -351,5 +355,143 @@ describe('prependFrontmatter', () => {
     const content = ' ---\ntitle: My Note\n---\n# Hello';
     const result = setBannerPath(content, 'new.jpg');
     expect(extractBannerPath(result)).toBe('new.jpg');
+  });
+});
+
+describe('extractTags', () => {
+  it('extracts inline array tags', () => {
+    const content = '---\ntags: [rust, programming, systems]\n---\n# Note';
+    expect(extractTags(content)).toEqual(['rust', 'programming', 'systems']);
+  });
+
+  it('extracts multiline array tags', () => {
+    const content = '---\ntags:\n  - rust\n  - programming\n---\n# Note';
+    expect(extractTags(content)).toEqual(['rust', 'programming']);
+  });
+
+  it('extracts bare string tag', () => {
+    const content = '---\ntags: design\n---\n# Note';
+    expect(extractTags(content)).toEqual(['design']);
+  });
+
+  it('returns empty array when no tags field', () => {
+    const content = '---\ntitle: My Note\n---\n# Note';
+    expect(extractTags(content)).toEqual([]);
+  });
+
+  it('returns empty array when no frontmatter', () => {
+    expect(extractTags('# No frontmatter')).toEqual([]);
+  });
+
+  it('returns empty array for empty tags', () => {
+    const content = '---\ntags: []\n---\n# Note';
+    expect(extractTags(content)).toEqual([]);
+  });
+
+  it('handles quoted tag values in array', () => {
+    const content = '---\ntags: ["tag one", \'tag two\', unquoted]\n---\n# Note';
+    expect(extractTags(content)).toEqual(['tag one', 'tag two', 'unquoted']);
+  });
+
+  it('handles tags alongside other frontmatter', () => {
+    const content = '---\nbanner: hero.jpg\ntags: [rust]\ntitle: My Note\n---\n# Note';
+    expect(extractTags(content)).toEqual(['rust']);
+  });
+});
+
+describe('setFrontmatterKey', () => {
+  it('adds a key to existing frontmatter', () => {
+    const content = '---\ntitle: My Note\n---\n# Note';
+    const result = setFrontmatterKey(content, 'tags', '[rust]');
+    expect(result).toContain('tags: [rust]');
+    expect(result).toContain('title: My Note');
+  });
+
+  it('creates frontmatter when none exists', () => {
+    const content = '# No frontmatter';
+    const result = setFrontmatterKey(content, 'tags', '[rust]');
+    expect(result).toContain('tags: [rust]');
+    expect(result).toContain('# No frontmatter');
+  });
+
+  it('updates existing key', () => {
+    const content = '---\ntags: [old]\n---\n# Note';
+    const result = setFrontmatterKey(content, 'tags', '[new, updated]');
+    expect(result).toContain('tags: [new, updated]');
+    expect(result).not.toContain('[old]');
+  });
+});
+
+describe('setTagsInFrontmatter', () => {
+  it('sets tags as inline array', () => {
+    const content = '---\ntitle: My Note\n---\n# Note';
+    const result = setTagsInFrontmatter(content, ['rust', 'programming']);
+    expect(result).toContain('tags: [rust, programming]');
+  });
+
+  it('removes tags key when array is empty', () => {
+    const content = '---\ntags: [rust]\ntitle: My Note\n---\n# Note';
+    const result = setTagsInFrontmatter(content, []);
+    expect(result).not.toContain('tags:');
+    expect(result).toContain('title: My Note');
+  });
+
+  it('removes entire frontmatter when tags was the only field', () => {
+    const content = '---\ntags: [rust]\n---\n# Note';
+    const result = setTagsInFrontmatter(content, []);
+    expect(result).toBe('# Note');
+  });
+
+  it('creates frontmatter with tags when none exists', () => {
+    const content = '# No frontmatter';
+    const result = setTagsInFrontmatter(content, ['design']);
+    expect(result).toContain('tags: [design]');
+  });
+
+  it('round-trips: set then extract returns same tags', () => {
+    const content = '# Note';
+    const step1 = setTagsInFrontmatter(content, ['rust', 'programming']);
+    expect(extractTags(step1)).toEqual(['rust', 'programming']);
+  });
+
+  it('update then extract returns new tags', () => {
+    const content = '---\ntags: [old]\n---\n# Note';
+    const result = setTagsInFrontmatter(content, ['new1', 'new2']);
+    expect(extractTags(result)).toEqual(['new1', 'new2']);
+  });
+});
+
+describe('removeFrontmatterKey', () => {
+  it('removes a key from frontmatter', () => {
+    const content = '---\nbanner: hero.jpg\ntags: [rust]\n---\n# Note';
+    const result = removeFrontmatterKey(content, 'tags');
+    expect(result).not.toContain('tags:');
+    expect(result).toContain('banner: hero.jpg');
+  });
+
+  it('removes entire frontmatter when key was the only field', () => {
+    const content = '---\ntags: [rust]\n---\n# Note';
+    const result = removeFrontmatterKey(content, 'tags');
+    expect(result).toBe('# Note');
+  });
+
+  it('returns content unchanged when no frontmatter exists', () => {
+    const content = '# No frontmatter';
+    const result = removeFrontmatterKey(content, 'tags');
+    expect(result).toBe(content);
+  });
+
+  it('returns content unchanged when key not found', () => {
+    const content = '---\ntitle: My Note\n---\n# Note';
+    const result = removeFrontmatterKey(content, 'tags');
+    expect(result).toBe(content);
+  });
+
+  it('removes multiline array key', () => {
+    const content = '---\ntags:\n  - rust\n  - programming\nbanner: hero.jpg\n---\n# Note';
+    const result = removeFrontmatterKey(content, 'tags');
+    expect(result).not.toContain('tags:');
+    expect(result).not.toContain('- rust');
+    expect(result).toContain('banner: hero.jpg');
   });
 });

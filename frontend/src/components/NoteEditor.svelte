@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { EditorContent } from 'svelte-tiptap';
   import EditorToolbar from '@components/EditorToolbar.svelte';
+  import TagsEditor from '@components/TagsEditor.svelte';
   import SlashMenu from '@components/SlashMenu.svelte';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -433,6 +434,7 @@
   {:else if editor}
     <div class="note-editor__toolbar">
       <EditorToolbar {editor} />
+      <TagsEditor />
     </div>
     <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
     <div class="note-editor__content" onclick={handleEditorWikilinkClick}>
