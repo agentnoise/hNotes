@@ -164,7 +164,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    label: 'Tags',
+    label: 'Edit Tags',
     description: 'Edit note tags',
     icon: '🏷️',
     id: 'tags',
@@ -175,7 +175,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    label: 'Attributes',
+    label: 'Edit Attributes',
     description: 'Edit frontmatter attributes',
     icon: '📋',
     id: 'attributes',

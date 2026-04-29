@@ -30,6 +30,9 @@
   /** Whether the editor is open */
   let open = $derived(getIsOpen());
 
+  /** Reference to the tags editor container element */
+  let tagsEditorEl: HTMLDivElement | null = $state(null);
+
   /** Add a new tag */
   function addTag(): void {
     const trimmed = newTag.trim();
@@ -61,10 +64,32 @@
       closeTagsEditor();
     }
   }
+
+  /** Close the tags editor when clicking outside it */
+  function handleClickOutside(event: MouseEvent): void {
+    if (!tagsEditorEl) return;
+    const target = event.target as HTMLElement;
+    if (!tagsEditorEl.contains(target)) {
+      closeTagsEditor();
+    }
+  }
+
+  // Register click-outside listener when open
+  $effect(() => {
+    if (open) {
+      const timer = setTimeout(() => {
+        document.addEventListener('mousedown', handleClickOutside);
+      }, 0);
+      return () => {
+        clearTimeout(timer);
+        document.removeEventListener('mousedown', handleClickOutside);
+      };
+    }
+  });
 </script>
 
 {#if open}
-  <div class="tags-editor" role="dialog" aria-label="Edit tags">
+  <div class="tags-editor" role="dialog" aria-label="Edit tags" bind:this={tagsEditorEl}>
     <div class="tags-editor__header">
       <span class="tags-editor__title">Tags</span>
       <button
