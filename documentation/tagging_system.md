@@ -1,157 +1,92 @@
-# Tagging System — Frontend Implementation
+# Tagging System — Frontmatter-Only Tags
 
-**Version**: 0.7.15  
-**Last Updated**: 2026-04-20
+**Version**: 0.11.0  
+**Last Updated**: 2026-04-29
 
 ## Overview
 
-The frontend tagging system provides tag display, navigation, and a tag panel for the hnotes application. Tags are extracted from markdown content by the backend using `#tag` syntax and served via the Tag API.
+The tagging system provides tag extraction, indexing, and querying for the hnotes application. Tags are extracted **exclusively** from the `tags:` field in YAML frontmatter. Inline `#tag` syntax in note content is treated as plain text — not parsed, not indexed, not rendered as tag badges.
 
-## Component Architecture
+The backend extracts tags from frontmatter, maintains an in-memory tag index, and serves tag queries via the API. The frontend displays tags in a panel and provides tag-based note filtering.
 
+## Extraction Rules (v0.11.0+)
+
+Tags are extracted from the `tags:` field in YAML frontmatter only:
+
+```markdown
+---
+tags: [design, ideas, rust]
+---
+Note content with #hashtag is plain text, not a tag.
 ```
-App.svelte
-├── FileTree.svelte
-├── TagsPanel.svelte      (NEW - sidebar tag browser)
-└── NoteEditor.svelte
-    └── NoteViewer.svelte
-        └── tag badge rendering in markdown
-        └── tag click handler (event delegation)
-```
-
-### New Files
-
-| File | Purpose |
-|------|----------|
-| `src/stores/tags.svelte.ts` | Tag state management (Svelte 5 runes) |
-| `src/components/TagsPanel.svelte` | Sidebar tag panel UI |
-| `src/stores/tags.test.ts` | Tag store unit tests (18 tests) |
-
-### Modified Files
-
-| File | Changes |
-|------|----------|
-| `src/types/index.ts` | Added `TagCount` and `TagNote` interfaces |
-| `src/api/client.ts` | Added `getTags()` and `getTagNotes()` API functions |
-| `src/utils/markdown.ts` | Added `#tag` tokenizer extension + DOMPurify config |
-| `src/components/NoteViewer.svelte` | Tag click handler + tag badge CSS |
-| `src/stores/fileTree.svelte.ts` | `refreshTags()` calls after CRUD operations |
-| `src/stores/noteEditor.svelte.ts` | `refreshTags()` call after save |
-| `src/stores/trash.svelte.ts` | `refreshTags()` call after restore |
-| `src/App.svelte` | Integrated TagsPanel in sidebar |
-| `src/utils/markdown.test.ts` | Added tag rendering tests (12 tests) |
-
-## Store API — `tags.svelte.ts`
-
-### State
-
-| Function | Returns | Description |
-|----------|---------|-------------|
-| `getTagsList()` | `TagCount[]` | All tags with note counts |
-| `getSelectedTag()` | `string \| null` | Currently selected tag |
-| `getTagNotesList()` | `TagNote[]` | Notes for the selected tag |
-| `isTagsLoading()` | `boolean` | Loading state |
-| `getTagsError()` | `string \| null` | Error message |
-
-### Actions
-
-| Function | Description |
-|----------|------------|
-| `fetchTags()` | Load all tags from backend API |
-| `selectTag(tag)` | Select a tag and load its notes |
-| `clearTagSelection()` | Deselect tag and clear notes |
-| `refreshTags()` | Background refresh (no error state update) |
-| `resetStore()` | Reset for test isolation |
-
-## Tag Rendering Rules
-
-Tags in markdown content are rendered as clickable badges using a custom Marked inline extension.
 
 ### What IS a tag
-- `#` followed by `[a-zA-Z0-9_-]+` characters
-- NOT preceded by a word character (lookbehind `(?<!\w)`)
-- `#tag` at start of line IS a tag (only `# ` with space is a heading)
-- Trailing punctuation is stripped: `#tag.` → tag is `tag`
+- Any string in the `tags:` frontmatter array (e.g., `tags: [rust, web, systems]`)
+- Multi-line format is also supported:
+  ```yaml
+  tags:
+    - rust
+    - web
+    - systems
+  ```
 
-### What is NOT a tag
-- `# Heading` — space after `#` means heading
-- `## heading` — heading marker
-- `#mytag` inside heading text (e.g., `# Title #mytag`) — excluded via `walkTokens` hook to match backend extraction rules
-- `C#` — hash inside a word
-- Tags inside fenced code blocks (Marked processes code blocks first)
-- Tags inside inline code
-- Tags in YAML frontmatter (frontmatter is stripped before rendering to match backend exclusion)
+### What is NOT a tag (since v0.11.0)
+- `#tag` in note body content — treated as plain text
+- Tags without frontmatter — notes without a `tags:` field have zero tags
+- Empty tag strings are filtered out
 
-### Frontend/Backend Alignment
+### Migration Note
 
-The frontend tag rendering must match the backend extraction rules exactly to avoid broken UX where a user clicks a visible tag badge but the current note doesn't appear in results.
+Previous versions (pre-0.11.0) extracted tags from inline `#tag` syntax in note body content. This behavior has been removed. Since no real user data exists, this is a clean replacement with no migration needed.
 
-| Context | Backend | Frontend |
-|---------|---------|----------|
-| Body text `#tag` | Extracted | Rendered as badge |
-| Heading marker `# ` | Not a tag | Not a tag (heading) |
-| Tag in heading text `# Title #tag` | Entire heading line skipped | Tag token removed via `walkTokens` |
-| Code block `\`\`\` #tag \`\`\`` | Excluded | Not tokenized (Marked handles) |
-| Inline code `` `#tag` `` | Excluded | Not tokenized (Marked handles) |
-| Frontmatter `---` block | Excluded | Frontmatter stripped before parsing |
+## Backend Architecture
 
-### Rendered HTML
+### Frontmatter Parser (`src/frontmatter/mod.rs`)
 
-```html
-<a class="tag-badge" href="/notes?tag=tagname" data-tag="tagname">#tagname</a>
+The `Frontmatter` struct now includes a `tags: Option<Vec<String>>` field:
+
+```rust
+pub struct Frontmatter {
+    pub banner: Option<String>,
+    pub tags: Option<Vec<String>>,
+}
 ```
 
-DOMPurify allows `data-tag` attribute and `tag-badge` class through.
+The parser uses `serde_yaml` to deserialize the `tags:` field, supporting both inline array and multi-line YAML formats.
 
+### Tag Extractor (`src/tags/extractor.rs`)
 
-## Navigation Flow
+The extractor reads frontmatter via `parse_frontmatter()` and returns tags from the `tags` field:
 
-1. **From TagsPanel**: Click tag → `selectTag(tag)` → shows notes list → click note → `setSelectedPath(path)`
-2. **From NoteViewer**: Click tag badge in rendered markdown → `selectTag(tag)` → TagsPanel shows tag selected with notes
-3. **From both**: Click × button → `clearTagSelection()`
+```rust
+pub fn extract_tags(content: &str) -> HashSet<String>
+```
 
-## Auto-Refresh
+### Tag Index (`src/tags/index.rs`)
 
-`refreshTags()` is called after:
-- Creating a note (`fileTree.svelte.ts`)
-- Creating a folder (`fileTree.svelte.ts`)
-- Deleting a note/folder (`fileTree.svelte.ts`)
-- Moving/renaming a note/folder (`fileTree.svelte.ts`)
-- Saving a note (`noteEditor.svelte.ts`)
-- Restoring from trash (`trash.svelte.ts`)
+The in-memory `TagIndex` maps tag names to note paths. It is:
+- Built on startup by scanning all `.md` files (skipping dot-prefixed entries)
+- Updated incrementally on note create, update, delete, and move operations
+- Not persisted to disk (rebuilt on each restart)
 
-`refreshTags()` is a background refresh that does not update the error state, avoiding unnecessary UI disruption.
+### Tag API (`src/api/tags.rs`)
 
-## TagsPanel Component
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/tags` | All tags with note counts, sorted by count descending |
+| GET | `/api/v1/tags/{tag}` | Notes containing the specified tag |
 
-- Displays all tags as clickable badges with note counts
-- Selected tag is highlighted with primary color
-- Shows notes for selected tag in a list below
-- Each note is clickable and navigates to that note
-- × button clears the selection
-- Empty state when no tags exist
-- Loading state while fetching
-- Uses CSS custom properties for theming: `--color-primary`, `--color-surface`, `--color-border`, etc.
+## Frontend (Future Work)
+
+The frontend tag system is being updated to support frontmatter-only tags:
+- Remove TipTap `tagExtension` that rendered inline `#tag` as badges
+- Remove `[data-tag]` click handler and `.tag-badge` CSS from NoteViewer
+- Add tags editor via toolbar button, `/tags` slash command, and Attributes modal
+- Make tags panel collapsible (collapsed by default)
 
 ## Test Coverage
 
-- **tags.test.ts**: 19 tests covering initial state, fetchTags, selectTag (including race condition handling), clearTagSelection, refreshTags, resetStore
-- **markdown.test.ts**: 20 tag rendering tests covering basic tags, multiple tags, headings exclusion, heading text tag exclusion (P1-001), code blocks, C# exclusion, hyphens/underscores, numbers, punctuation, wikilink coexistence, frontmatter exclusion (P2-002), and frontmatter-only-stripping-at-start
-- **Total new tests**: 38 (19 tags store + 20 markdown tag tests, up from 30)
-- **Total test count**: 630 (up from 590)
-
-## Changelog
-
-### v0.7.15 (2026-04-20)
-
-**P1-001**: Fixed tag tokens inside heading text being rendered as clickable badges when backend excludes them. Added `walkTokens` hook to Marked to filter out tag tokens from heading content. This ensures clicking a tag badge always includes the current note in results.
-
-**P2-001**: Fixed race condition in `selectTag()` where rapid clicks could cause stale API responses to overwrite current tag notes. Added version counter pattern to discard out-of-order responses.
-
-**P2-002**: Fixed YAML frontmatter tags being rendered as badges when backend excludes them. Frontmatter is now stripped before Marked parsing in `renderMarkdown()`.
-
-**P2-004**: Added `aria-pressed` attribute to tag toggle buttons in TagsPanel for screen reader accessibility.
-
-**P2-005**: Added `role="group"` and `aria-label="Filter notes by tag"` to tag list container in TagsPanel for accessibility.
-
-**P3-001**: Removed duplicate `allows data-wikilink attribute through DOMPurify` test in markdown.test.ts.
+- **`frontmatter/mod.rs`**: 13 tests (banner extraction + tags extraction, array/multiline/missing/empty)
+- **`tags/extractor.rs`**: 12 tests (frontmatter-only extraction, inline #tag ignored, trimming, empty filtering)
+- **`tags/index.rs`**: 22 tests (build, update, remove, prefix removal, inline #tag not indexed)
+- **`api/tags.rs`**: Integration tests for tag listing and tag-to-notes lookup

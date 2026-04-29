@@ -1,7 +1,8 @@
 /// Frontmatter parsing module for extracting structured metadata from note content.
 ///
 /// Notes can contain YAML frontmatter delimited by `---` at the top of the file.
-/// This module parses the frontmatter and extracts specific fields like `banner`.
+/// This module parses the frontmatter and extracts specific fields like `banner`
+/// and `tags`.
 use serde::Deserialize;
 
 /// Parsed frontmatter fields from a note's YAML header.
@@ -9,14 +10,40 @@ use serde::Deserialize;
 pub struct Frontmatter {
     /// The `banner` field value, if present. A relative path to an image file.
     pub banner: Option<String>,
+    /// The `tags` field value, if present. A list of tag strings from the frontmatter.
+    pub tags: Option<Vec<String>>,
 }
 
 /// Intermediate struct for deserializing the full frontmatter YAML.
-/// We only care about the `banner` field for now, but this can be extended.
+/// We only care about the `banner` and `tags` fields for now, but this can be extended.
 #[derive(Debug, Deserialize, Default)]
 struct FrontmatterYaml {
     #[serde(default)]
     banner: Option<String>,
+    #[serde(default)]
+    tags: Option<FrontmatterTags>,
+}
+
+/// Wrapper to handle `tags` in both array format (`tags: [a, b, c]`) and
+/// newline-delimited format (`tags:\n  - a\n  - b`).
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum FrontmatterTags {
+    Array(Vec<String>),
+}
+
+impl Default for FrontmatterTags {
+    fn default() -> Self {
+        FrontmatterTags::Array(Vec::new())
+    }
+}
+
+impl From<FrontmatterTags> for Vec<String> {
+    fn from(tags: FrontmatterTags) -> Vec<String> {
+        match tags {
+            FrontmatterTags::Array(v) => v,
+        }
+    }
 }
 
 /// Parses YAML frontmatter from note content and extracts the `banner` field.
@@ -63,6 +90,7 @@ pub fn parse_frontmatter(content: &str) -> Frontmatter {
     match serde_yaml::from_str::<FrontmatterYaml>(&yaml_str) {
         Ok(parsed) => Frontmatter {
             banner: parsed.banner,
+            tags: parsed.tags.map(|t| t.into()),
         },
         Err(e) => {
             tracing::debug!("Failed to parse frontmatter YAML: {}", e);
@@ -144,5 +172,54 @@ mod tests {
         let content = "---\nbanner:\n---\nContent";
         let fm = parse_frontmatter(content);
         assert!(fm.banner.is_none());
+    }
+
+    #[test]
+    fn parse_frontmatter_with_tags_array() {
+        let content = "---\ntags: [design, ideas, rust]\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert_eq!(
+            fm.tags,
+            Some(vec![
+                "design".to_string(),
+                "ideas".to_string(),
+                "rust".to_string()
+            ])
+        );
+    }
+
+    #[test]
+    fn parse_frontmatter_with_tags_multiline() {
+        let content = "---\ntags:\n  - design\n  - ideas\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert_eq!(
+            fm.tags,
+            Some(vec!["design".to_string(), "ideas".to_string()])
+        );
+    }
+
+    #[test]
+    fn parse_frontmatter_with_banner_and_tags() {
+        let content = "---\nbanner: images/header.jpg\ntags: [rust, programming]\n---\nContent";
+        let fm = parse_frontmatter(content);
+        assert_eq!(fm.banner, Some("images/header.jpg".to_string()));
+        assert_eq!(
+            fm.tags,
+            Some(vec!["rust".to_string(), "programming".to_string()])
+        );
+    }
+
+    #[test]
+    fn parse_frontmatter_tags_empty_array() {
+        let content = "---\ntags: []\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert_eq!(fm.tags, Some(vec![]));
+    }
+
+    #[test]
+    fn parse_frontmatter_tags_missing() {
+        let content = "---\ntitle: My Note\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert!(fm.tags.is_none());
     }
 }

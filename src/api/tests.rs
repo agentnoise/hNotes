@@ -598,7 +598,7 @@ async fn test_get_notes_for_tag() {
     let (_app, tmp, storage, _tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("tagged.md").unwrap();
     storage
-        .write_note("tagged.md", "# Hello\n\nThis has a #rust tag.", None)
+        .write_note("tagged.md", "---\ntags: [rust]\n---\n\nThis is a note about Rust.", None)
         .unwrap();
 
     // Build tag index

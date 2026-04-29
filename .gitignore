@@ -4,6 +4,7 @@ goals/
 data/
 critique/
 context/
+goals/
 
 .dockerignore
 Cargo.lock
