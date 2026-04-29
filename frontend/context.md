@@ -133,6 +133,57 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
 - **Watch mode**: `npm run test:watch` (=`vitest`)
 
+## Store & Module Import Map
+
+**Never guess import paths.** Verify the exact module path before writing an import. The most common mistakes are listed in the project rules (AGENTS.md). Below is a comprehensive reference.
+
+### Stores (`@stores/*`)
+
+| Module | Key Exports |
+|--------|------------|
+| `@stores/selectedNote.svelte` | `getSelectedPath`, `setSelectedPath`, `isSelected`, `clearSelection` |
+| `@stores/fileTree.svelte` | `getTree`, `loadTree`, `refreshTree`, `createNewNote`, `createNewFolder`, `deleteNode`, `moveNode`, `findNodeByPath`, `pathExists`, `isExpanded`, `toggleExpanded` |
+| `@stores/noteEditor.svelte` | `getEditorContent`, `getBodyContent`, `getEditingPath`, `getModified`, `isEditing`, `getSaveStatus`, `hasUnsavedChanges`, `switchNote`, `startEditing`, `stopEditing`, `setEditorContent`, `flushAutoSave`, `saveNote`, `forceOverwrite`, `reloadNote`, `getCurrentBanner` |
+| `@stores/noteViewer.svelte` | `getCurrentPath`, `getContent`, `getModified`, `getBanner`, `isLoading`, `getError` |
+| `@stores/theme.svelte.ts` | `getCurrentMode`, `getCurrentThemeId`, `getCustomThemes`, `isLoadingThemes`, `loadThemes`, `selectTheme`, `saveCustomTheme`, `updateCustomTheme`, `deleteCustomTheme`, `initTheme`, `toggleMode`, `setMode` |
+| `@stores/toast.svelte.ts` | `showToast`, `dismissToast`, `handleUndo` |
+| `@stores/router.svelte` | `navigateToPath`, `navigateToRoot`, `getCurrentPath`, `getCurrentView`, `saveScrollPosition`, `getScrollPosition`, `saveCursorPosition`, `getCursorPosition`, `onPopstate`, `initRouter`, `pathToUrl`, `urlToPath` |
+| `@stores/tags.svelte.ts` | `getTagsList`, `getSelectedTag`, `getTagNotesList`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
+| `@stores/trash.svelte.ts` | `getItems`, `fetchTrash`, `restoreItem`, `emptyAllTrash` |
+| `@stores/backlinks.svelte.ts` | `getBacklinks`, `scanBacklinks`, `clearBacklinks` |
+| `@stores/slashMenu.svelte.ts` | `openMenu`, `updateItems`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `getIsOpen` |
+| `@stores/wikilinkMenu.svelte.ts` | `openMenu`, `updateItems`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `getIsOpen` |
+| `@stores/multiSelect.svelte.ts` | `getLastClickedPath`, `isMultiSelected`, `addToSelection`, `removeFromSelection`, `toggleInSelection`, `clearMultiSelection`, `getMultiSelectedPaths`, `getMultiSelectionCount`, `flattenTree`, `selectRange` |
+| `@stores/settings.svelte.ts` | `getRegistry`, `getActiveSection`, `requestOpenSettings`, `registerSection`, `setActiveSection` |
+| `@stores/workspaceStore.svelte.ts` | `getWorkspaces`, `getActiveWorkspaceId`, `getActiveWorkspace`, `initWorkspaces`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
+| `@stores/createItemModal.svelte.ts` | `getIsOpen`, `getType`, `getParentPath`, `openCreateItemModal`, `closeCreateItemModal`, `confirmCreateItem` |
+| `@stores/wikilinkCreate.svelte.ts` | `getIsOpen`, `getTargetName`, `openWikilinkCreate`, `resolveWikilinkClick`, `handleConfirmCreate`, `handleCancelCreate` |
+| `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory |
+
+### API Client (`@api/*`)
+
+| Module | Key Exports |
+|--------|------------|
+| `@api/client.ts` | `request<T>`, `healthCheck`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `ApiRequestError` |
+| `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
+
+### Utilities (`@utils/*`)
+
+| Module | Key Exports |
+|--------|------------|
+| `@utils/frontmatter.ts` | `findFrontmatterBounds`, `parseFrontmatter`, `extractBannerPath`, `setBannerPath`, `stripFrontmatter`, `prependFrontmatter` |
+| `@utils/markdown.ts` | `renderMarkdown`, `getMarkedInstance` |
+| `@utils/format.ts` | `formatFileSize`, `formatRelativeTime`, `formatRelativeTimeISO` |
+| `@utils/assetUrls.ts` | `getAssetUrl` |
+| `@utils/storage.ts` | `safeSetItem`, `safeGetItem` |
+| `@utils/filePicker.ts` | `openFilePicker` |
+| `@utils/wikilinkResolver.ts` | `resolveWikilink`, `getAllNoteNames`, `filterNoteNames`, `extractWikilinks`, `noteNameFromPath`, `getNoteNameFromPath` |
+| `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type |
+| `@utils/wikilinkMark.ts` | wikilink mark spec |
+| `@utils/slashCommandExtension.ts` | `SlashCommand` extension |
+| `@utils/slashCommandItems.ts` | `slashCommandItems` |
+| `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent` |
+
 ## Dev Server
 
 - **Port**: 5173
@@ -141,4 +192,4 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-04-27. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-04-28. If you find this file stale, flag it to the user — do not silently work around it.*

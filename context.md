@@ -51,7 +51,7 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 |------|----------|
 | `/backend/context.md` | Modifying Rust backend (routes, storage, config, errors) |
 | `/frontend/context.md` | Modifying Svelte/TS frontend (components, stores, API client, tests) |
-| `/context/conventions.md` | Writing or editing any code (naming, formatting, imports) |
+| `/context/conventions.md` | Writing or editing any code (naming, imports, CSS, architecture) |
 | `/context/workflows.md` | Building, testing, linting, deploying, or running locally |
 
 ## Do Not Read These Files Unless Modifying Them
@@ -77,4 +77,4 @@ Config files are summarized in the context files above. Do not re-read them for 
 - `/.gitignore` — git exclusions
 
 ---
-*Last updated: 2026-04-27.*
+*Last updated: 2026-04-28.*

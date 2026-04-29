@@ -151,5 +151,33 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 | `target/debug/hnotes-backend` | Debug binary |
 | `target/debug/deps/` | Incremental compilation cache |
 
+## Architecture Boundaries
+
+### API Layer vs Storage Layer
+
+- **API handlers** (`src/api/*.rs`) handle HTTP concerns: extracting path/query params, status codes, response formatting. They delegate business logic to the storage layer.
+- **Storage layer** (`src/storage/*.rs`) owns path resolution, validation, and filesystem operations. API handlers should not construct paths or resolve roots directly — use `StorageEngine::resolve_root()` or the `resolve_effective_root` / `validate_root_path` helpers in `api/helpers.rs`.
+- **Path validation** always goes through `validate_path()` or `sanitize_path()` in `storage/path_util.rs`. Never accept user-provided paths without validation.
+- **URL encoding** uses `percent_encoding::utf8_percent_encode` from the `percent-encoding` crate. Never hand-roll URL encoding.
+
+### Shared Helpers
+
+Before creating a new helper function, check these files for existing utilities:
+- `src/api/helpers.rs` — `blocking()`, `resolve_effective_root()`, `validate_root_path()`, `join_root()`
+- `src/storage/helpers.rs` — `atomic_write_json()`, `rename_with_fallback()`, `rename_exclusive()`, `copy_dir_recursive()`, `is_write_conflict()`, `cleanup_empty_parents()`
+- `src/storage/path_util.rs` — `PathUtil::sanitize_path()`, `PathUtil` methods
+
+### Atomic Operations
+
+- Always prefer atomic primitives: `create_new(true)`, `atomic_write_json()`, `rename_exclusive()`.
+- Never use check-then-act patterns for filesystem operations without atomic guarantees. The TOCTOU window is real.
+- When persisting data, write to a temp file then rename to the target (the `atomic_write_json` pattern).
+
+### Error Handling
+
+- Use `AppError::user(err, message)` for 4xx errors — the message is safe for clients.
+- Use `AppError::new(err)` for 5xx errors — never leak internal details.
+- The `blocking()` free function in `api/state.rs` replaces `spawn_blocking+map_error` boilerplate. Use it for all blocking operations.
+
 ---
-*Last updated: 2026-04-25. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-04-28. If you find this file stale, flag it to the user — do not silently work around it.*

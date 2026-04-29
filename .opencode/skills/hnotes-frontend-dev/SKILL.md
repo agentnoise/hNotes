@@ -98,6 +98,29 @@ Svelte 5 `$effect` blocks may fire before `App.svelte`'s `$effect` calls `loadNo
 7. Append a changelog entry to `documentation/` referencing critique item IDs.
 8. Hand off to `hnotes-frontend-review` for the next round.
 
+## Verification Cadence (MANDATORY)
+
+After **every logical batch of edits** (e.g., extracting a store, refactoring a component's style block, updating imports), run:
+
+```bash
+cd frontend && npx svelte-check --threshold error
+cd frontend && npx vitest run
+```
+
+Do NOT accumulate multiple batches of changes before verifying. Catch errors early when the context of what you just changed is fresh in mind.
+
+A "logical batch" is a cohesive group of edits: for example, extracting a shared store, refactoring one component's styles, or updating all references to a renamed function. Each batch should be verifiable on its own.
+
+## Pre-Edit Checklist
+
+Before editing any file:
+
+1. **Verify import paths**: Never guess. Read the actual module source or grep for the export. See the Store & Module Import Map in `frontend/context.md` for the canonical reference.
+2. **Grep before removing**: Before removing an import, variable, function, or CSS class, grep all of `frontend/src/` for remaining references.
+3. **Re-read after multi-edits**: When the same file has been edited multiple times in one session (especially with overlapping edit ranges), re-read the entire file to confirm no duplicate lines, duplicated import blocks, or merge artifacts were introduced.
+4. **Dark theme parity**: When adding CSS custom properties to `:root`, always add matching overrides to `[data-theme="dark"]`. The theme test (`theme.test.ts`) enforces this — it will fail if you forget.
+5. **Shared CSS first**: When adding styles that are shared across components (modal buttons, dropdown items, overlays), add them to `theme.css` as global classes rather than duplicating in each component.
+
 ## Iteration Cap
 
 The review loop is hard-capped at 5 rounds. If `frontend_critique.md` shows `round: 5` and `status: changes_requested`, stop. Write `critique/escalation.md` describing what is unresolved and surface to the user. Do not silently begin a 6th round.

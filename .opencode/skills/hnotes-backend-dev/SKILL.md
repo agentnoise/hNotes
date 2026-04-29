@@ -95,6 +95,28 @@ Any backend change to `write_note`, `open_note`, or the `X-Modified-Time` header
 7. Append a changelog entry to the relevant file in `documentation/` describing which critique items were addressed and how. Reference critique items by their identifier from the critique file.
 8. Hand off to hnotes-backend-review for the next round.
 
+## Verification Cadence (MANDATORY)
+
+After **every logical batch of edits** (e.g., extracting a helper, refactoring a module, adding a new test), run:
+
+```bash
+cargo test --all
+cargo clippy -- -D warnings
+```
+
+Do NOT accumulate multiple batches of changes before verifying. Catch errors early when the context of what you just changed is fresh in mind.
+
+A "logical batch" is a cohesive group of edits: for example, extracting a helper from one module into another, or adding a new API endpoint with its handler, storage function, and test.
+
+## Pre-Edit Checklist
+
+Before editing any Rust source file:
+
+1. **Check existing helpers first**: Before creating a new utility function, check `api/helpers.rs`, `storage/helpers.rs`, and `storage/path_util.rs` for an existing one. Common patterns like `blocking()`, `resolve_effective_root()`, `atomic_write_json()`, `rename_exclusive()` already exist.
+2. **Respect layer boundaries**: API handlers should not construct file paths or resolve roots directly. Use `StorageEngine::resolve_root()` or the helpers in `api/helpers.rs`. If you find yourself calling `fs::canonicalize` or constructing `PathBuf` in an API handler, move it to the storage layer.
+3. **Use atomic operations**: When writing persistent data, use `atomic_write_json()` (write to temp, then rename). Never use check-then-act patterns for filesystem operations without atomic guarantees.
+4. **Sanitize error messages**: Use `AppError::user(err, message)` for 4xx (safe client-facing message) and `AppError::new(err)` for 5xx (generic message, no internal leak). Never expose filesystem paths or internal details to the client.
+
 ## Iteration Cap
 
 The review loop is hard-capped at 5 rounds. If `critique/backend_critique.md` shows `round: 5` and still has `status: changes_requested`, stop. Do not begin a 6th round of fixes. Instead:
