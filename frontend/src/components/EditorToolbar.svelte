@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Editor } from '@tiptap/core';
   import { openTagsEditor, getIsOpen as getTagsEditorOpen } from '@stores/tagsEditor.svelte';
+  import { openAttributesModal, getIsOpen as getAttributesModalOpen } from '@stores/attributesModal.svelte';
 
   interface Props {
     editor: Editor;
@@ -20,6 +21,9 @@
 
   /** Whether the tags editor is open */
   let tagsEditorOpen = $derived(getTagsEditorOpen());
+
+  /** Whether the attributes modal is open */
+  let attributesModalOpen = $derived(getAttributesModalOpen());
 
   /** Open the link dialog, pre-filling with current link if any */
   function openLinkDialog(): void {
@@ -243,6 +247,22 @@
       aria-label="Edit note tags"
     >
       🏷️ Tags
+    </button>
+  </div>
+
+  <span class="toolbar-divider" role="separator" aria-hidden="true"></span>
+
+  <!-- Attributes group -->
+  <div role="group" aria-label="Attributes">
+    <button
+      class="toolbar-btn"
+      onclick={openAttributesModal}
+      class:active={attributesModalOpen}
+      aria-pressed={attributesModalOpen}
+      title="Edit frontmatter attributes"
+      aria-label="Edit note attributes"
+    >
+      📋 Attributes
     </button>
   </div>
 

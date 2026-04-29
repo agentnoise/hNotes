@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.7.54
+**Current Version**: v0.10.5
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -27,7 +27,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | Directory | Purpose |
 |-----------|---------|
 | `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal |
 | `src/api/` | Backend API client functions (`client.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser |
@@ -75,8 +75,9 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Routing**: Custom History API-based router since `svelte-routing` v2.13.0 is incompatible with Svelte 5. URL pattern `/notes/:path*`.
 - **{@html}**: Used in `NoteViewer.svelte` for rendered markdown; sanitized via DOMPurify.
 - **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop.
-- **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions (e.g., removing a banner).
+- **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions. `AttributesModal.svelte` does NOT wrap `Modal.svelte` — it renders its own overlay/dialog directly with `{#if isOpen}` to ensure store reactivity works correctly (avoids prop-indirection reactivity issues with Svelte 5 `$derived` values passed through component props).
 - **Banner**: `NoteBanner.svelte` conditionally renders a banner image above the editor (no render when banner is null — no default gradient). Clicking a displayed banner opens the `BannerImagePicker` modal to change or remove it. `EditorToolbar.svelte` shows an "Add banner" button (only visible when no banner is set) that opens the same picker. Uses `@utils/frontmatter.ts` `setBannerPath` for frontmatter manipulation.
+- **Attributes**: `AttributesModal.svelte` edits frontmatter key-value pairs. Self-contained component that reads open/close state directly from `@stores/attributesModal.svelte` store via `$derived(getIsOpen())`. Renders overlay+dialog inline with `{#if isOpen}` (no `Modal.svelte` wrapper). Handles own focus trapping, Escape key, and overlay click dismissal. Filters out `banner` key (managed by BannerImagePicker). Displays `tags` as comma-separated text (no brackets). "Add Attribute" button appends an empty editable entry row. Entries have stable unique IDs for `{#each}` keying. Duplicate key names prevented. `canSave` derived from validation (no empty keys, no duplicates).
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
 - **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.
@@ -128,6 +129,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `src/api/batch.test.ts` | Batch API client tests |
 | `src/stores/multiSelect.test.ts` | Multi-select store tests |
 | `src/stores/settings.test.ts` | Settings store tests |
+| `src/stores/attributesModal.test.ts` | Attributes modal store tests (6 tests) |
 | `src/styles/theme.test.ts` | CSS custom properties theme tests |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
@@ -158,7 +160,9 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `@stores/workspaceStore.svelte.ts` | `getWorkspaces`, `getActiveWorkspaceId`, `getActiveWorkspace`, `initWorkspaces`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
 | `@stores/createItemModal.svelte.ts` | `getIsOpen`, `getType`, `getParentPath`, `openCreateItemModal`, `closeCreateItemModal`, `confirmCreateItem` |
 | `@stores/wikilinkCreate.svelte.ts` | `getIsOpen`, `getTargetName`, `openWikilinkCreate`, `resolveWikilinkClick`, `handleConfirmCreate`, `handleCancelCreate` |
+| `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory |
+| `@stores/attributesModal.svelte.ts` | `getIsOpen`, `openAttributesModal`, `closeAttributesModal`, `resetStore` |
 
 ### API Client (`@api/*`)
 
@@ -171,7 +175,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Module | Key Exports |
 |--------|------------|
-| `@utils/frontmatter.ts` | `findFrontmatterBounds`, `parseFrontmatter`, `extractBannerPath`, `setBannerPath`, `stripFrontmatter`, `prependFrontmatter` |
+| `@utils/frontmatter.ts` | `findFrontmatterBounds`, `parseFrontmatter`, `extractBannerPath`, `setBannerPath`, `stripFrontmatter`, `prependFrontmatter`, `setFrontmatterKey`, `removeFrontmatterKey`, `setTagsInFrontmatter`, `extractTags` |
 | `@utils/markdown.ts` | `renderMarkdown`, `getMarkedInstance` |
 | `@utils/format.ts` | `formatFileSize`, `formatRelativeTime`, `formatRelativeTimeISO` |
 | `@utils/assetUrls.ts` | `getAssetUrl` |
@@ -181,7 +185,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type |
 | `@utils/wikilinkMark.ts` | wikilink mark spec |
 | `@utils/slashCommandExtension.ts` | `SlashCommand` extension |
-| `@utils/slashCommandItems.ts` | `slashCommandItems` |
+| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS`, `filterSlashCommands` |
 | `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent` |
 
 ## Dev Server
@@ -192,4 +196,4 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-04-28. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-04-29. If you find this file stale, flag it to the user — do not silently work around it.*

@@ -8,6 +8,7 @@
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import BannerImagePicker from '@components/BannerImagePicker.svelte';
   import NoteBanner from '@components/NoteBanner.svelte';
+  import AttributesModal from '@components/AttributesModal.svelte';
   import { setBannerPath } from '@utils/frontmatter';
   import {
     getEditingPath,
@@ -477,6 +478,7 @@
     confirmLabel="Remove"
     destructive={true}
   />
+  <AttributesModal />
 </div>
 
 <style>

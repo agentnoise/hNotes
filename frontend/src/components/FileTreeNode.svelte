@@ -36,6 +36,7 @@
     closeCreateItemModal,
     confirmCreateItem,
   } from '@stores/createItemModal.svelte';
+  import { openAttributesModal } from '@stores/attributesModal.svelte';
 
   interface Props {
     node: FileNode;
@@ -218,6 +219,12 @@
     showAddMenu = false;
   }
 
+  /** Open the attributes modal for this note */
+  function handleAttributes(): void {
+    openAttributesModal();
+    contextMenu = null;
+  }
+
   /** Handle confirm delete from modal */
   function handleConfirmDelete(): void {
     confirmDeleteOpen = false;
@@ -360,6 +367,9 @@
       style="left: {contextMenu.x}px; top: {contextMenu.y}px"
     >
       <button class="context-menu-item" onclick={startRename}>✏️ Rename</button>
+      {#if !isFolder}
+        <button class="context-menu-item" onclick={handleAttributes}>📋 Attributes</button>
+      {/if}
       <button class="context-menu-item delete" onclick={handleDelete}>🗑️ Delete</button>
     </div>
   </div>

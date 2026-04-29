@@ -8,6 +8,7 @@
 
 import type { Editor, Range } from '@tiptap/core';
 import { openTagsEditor } from '@stores/tagsEditor.svelte';
+import { openAttributesModal } from '@stores/attributesModal.svelte';
 
 /** A single slash command item */
 export interface SlashCommandItem {
@@ -171,6 +172,17 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
       // Delete the /tags trigger text and open the tags editor
       editor.chain().focus().deleteRange(range).run();
       openTagsEditor();
+    },
+  },
+  {
+    label: 'Attributes',
+    description: 'Edit frontmatter attributes',
+    icon: '📋',
+    id: 'attributes',
+    action: ({ editor, range }) => {
+      // Delete the /attributes trigger text and open the attributes modal
+      editor.chain().focus().deleteRange(range).run();
+      openAttributesModal();
     },
   },
 ];
