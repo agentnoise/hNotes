@@ -36,7 +36,7 @@ export type ContentChangeCallback = (markdown: string) => void;
  *
  * Includes: StarterKit, CodeBlockLowlight, Strike, Underline, Link,
  * Placeholder, Markdown, TaskList, TaskItem, Table suite,
- * and SlashCommandExtension.
+ * SlashCommandExtension, WikilinkExtension, and WikilinkMark.
  */
 export function getHnotesExtensions() {
   return [

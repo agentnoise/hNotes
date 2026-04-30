@@ -84,6 +84,9 @@ const NOOP_RENDERER: SlashCommandRenderer = {
  */
 export const SlashCommandExtension = Extension.create({
   name: 'slashCommand',
+  /** Higher than StarterKit (100) so the Suggestion plugin's handleKeyDown
+   *  runs BEFORE Gapcursor/Keymap consume ArrowUp/ArrowDown. */
+  priority: 200,
 
   addOptions() {
     return {

@@ -35,7 +35,6 @@
   import { setWikilinkRenderer, resetWikilinkRenderer, setWikilinkItemsCallback, resetWikilinkItemsCallback } from '@utils/wikilinkExtension';
   import type { WikilinkItem } from '@utils/wikilinkExtension';
   import {
-    getIsOpen as getSlashMenuOpen,
     openMenu,
     updateItems,
     updateCommand,
@@ -45,7 +44,6 @@
     executeSelected,
   } from '@stores/slashMenu.svelte';
   import {
-    getIsOpen as getWikilinkMenuOpen,
     openMenu as openWikilinkMenu,
     updateItems as updateWikilinkItems,
     updateCommand as updateWikilinkCommand,
@@ -184,55 +182,6 @@
     if ((event.ctrlKey || event.metaKey) && event.key === 's') {
       event.preventDefault();
       flushAutoSave();
-    }
-  }
-
-  /** Document-level capture-phase keydown handler for the slash command menu.
-   *  Intercepts Arrow/Enter/Escape BEFORE they reach ProseMirror's keymap,
-   *  which would otherwise consume ArrowUp/ArrowDown for cursor movement
-   *  before the Suggestion plugin's handleKeyDown can process them. */
-  function handleSlashMenuKeydown(event: KeyboardEvent): void {
-    if (!getSlashMenuOpen()) return;
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      event.stopPropagation();
-      selectUp();
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      event.stopPropagation();
-      selectDown();
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      event.stopPropagation();
-      executeSelected();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu();
-    }
-  }
-
-  /** Document-level capture-phase keydown handler for the wikilink menu.
-   *  Same rationale as handleSlashMenuKeydown — intercepts keyboard events
-   *  before ProseMirror's keymap consumes them. */
-  function handleWikilinkMenuKeydown(event: KeyboardEvent): void {
-    if (!getWikilinkMenuOpen()) return;
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      event.stopPropagation();
-      wikilinkSelectUp();
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      event.stopPropagation();
-      wikilinkSelectDown();
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      event.stopPropagation();
-      wikilinkExecuteSelected();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeWikilinkMenu();
     }
   }
 
@@ -429,15 +378,11 @@
     });
 
     document.addEventListener('keydown', handleKeydown);
-    document.addEventListener('keydown', handleSlashMenuKeydown, { capture: true });
-    document.addEventListener('keydown', handleWikilinkMenuKeydown, { capture: true });
     return () => {
       resetSlashCommandRenderer();
       resetWikilinkRenderer();
       resetWikilinkItemsCallback();
       document.removeEventListener('keydown', handleKeydown);
-      document.removeEventListener('keydown', handleSlashMenuKeydown, { capture: true } as EventListenerOptions);
-      document.removeEventListener('keydown', handleWikilinkMenuKeydown, { capture: true } as EventListenerOptions);
       if (scrollListener) {
         scrollListener();
         scrollListener = null;

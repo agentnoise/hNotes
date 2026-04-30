@@ -148,6 +148,7 @@
     min-width: 240px;
     overflow-y: auto;
     padding: 4px;
+    outline: none;
   }
 
   .slash-menu__items,

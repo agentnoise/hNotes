@@ -186,5 +186,26 @@ describe('slashCommandExtension', () => {
 
       editor.destroy();
     });
+
+    it('has priority 200 so Suggestion plugin runs before StarterKit keymap', () => {
+      // TipTap's ExtensionManager sorts extensions by priority (higher first).
+      // With priority 200 > StarterKit's default 100, the Suggestion
+      // plugin's handleKeyDown runs BEFORE Gapcursor/Keymap consume
+      // ArrowUp/ArrowDown, allowing menu navigation.
+      const editor = new Editor({
+        extensions: [StarterKit, SlashCommandExtension, Markdown],
+        content: '<p>Hello</p>',
+      });
+
+      const ext = editor.extensionManager.extensions.find(
+        (e: any) => e.name === 'slashCommand',
+      );
+      expect(ext).toBeDefined();
+      // Priority is stored on the extension config, not options
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((ext as any).config.priority).toBe(200);
+
+      editor.destroy();
+    });
   });
 });

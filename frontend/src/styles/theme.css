@@ -122,6 +122,7 @@
   --color-table-border: #d1d5db;
   --color-table-header-bg: #f3f4f6;
   --color-table-row-alt: #f9fafb;
+  --color-table-row-bg: transparent;
 
   /* Banner */
   --color-banner-overlay: rgba(0, 0, 0, 0.35);
@@ -242,10 +243,11 @@
   /* Code highlighting */
   --color-code-background: #1a1b26;
 
-  /* Tables — explicit visible borders and distinct backgrounds for dark mode */
+  /* Tables — distinct backgrounds and visible borders so cells stand out from editor */
   --color-table-border: #6b7280;
   --color-table-header-bg: #2a2a3c;
-  --color-table-row-alt: #252536;
+  --color-table-row-alt: #2a2a3c;
+  --color-table-row-bg: #252536;
 
   /* Banner */
   --color-banner-overlay: rgba(0, 0, 0, 0.55);
@@ -425,36 +427,37 @@
 
 /* --- Prose tables (NoteEditor, NoteViewer) --- */
 
-.prose :global(table),
-.note-editor__content :global(table) {
+.prose table,
+.note-editor__content table {
   width: auto;
   max-width: 100%;
   border-collapse: collapse;
   table-layout: auto;
 }
 
-.prose :global(colgroup col),
-.note-editor__content :global(colgroup col) {
+.prose colgroup col,
+.note-editor__content colgroup col {
   min-width: 4em;
 }
 
-.prose :global(th),
-.prose :global(td),
-.note-editor__content :global(th),
-.note-editor__content :global(td) {
+.prose th,
+.prose td,
+.note-editor__content th,
+.note-editor__content td {
   padding: 0.2em 0.5em;
   border: 1px solid var(--color-table-border, #d1d5db);
   text-align: left;
   white-space: normal;
+  background: var(--color-table-row-bg, transparent);
 }
 
-.prose :global(th),
-.note-editor__content :global(th) {
+.prose th,
+.note-editor__content th {
   background: var(--color-table-header-bg, #f3f4f6);
   font-weight: 600;
 }
 
-.prose :global(tr:nth-child(even)),
-.note-editor__content :global(tr:nth-child(even)) {
+.prose tr:nth-child(even) td,
+.note-editor__content tr:nth-child(even) td {
   background: var(--color-table-row-alt, #f9fafb);
 }

@@ -40,22 +40,20 @@ describe('slashMenu store', () => {
     resetStore();
   });
 
-  describe('initial state', () => {
-    it('starts closed', () => {
-      expect(getIsOpen()).toBe(false);
-    });
+  it('starts closed', () => {
+    expect(getIsOpen()).toBe(false);
+  });
 
-    it('starts with empty items', () => {
-      expect(getItems()).toEqual([]);
-    });
+  it('starts with empty items', () => {
+    expect(getItems()).toEqual([]);
+  });
 
-    it('starts with selectedIndex 0', () => {
-      expect(getSelectedIndex()).toBe(0);
-    });
+  it('starts with selectedIndex 0', () => {
+    expect(getSelectedIndex()).toBe(0);
+  });
 
-    it('starts with no decoration node', () => {
-      expect(getDecorationNode()).toBeNull();
-    });
+  it('starts with no decoration node', () => {
+    expect(getDecorationNode()).toBeNull();
   });
 
   describe('openMenu', () => {

@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.10.9
+**Current Version**: v0.10.13
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -162,6 +162,27 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `@stores/wikilinkCreate.svelte.ts` | `getIsOpen`, `getTargetName`, `openWikilinkCreate`, `resolveWikilinkClick`, `handleConfirmCreate`, `handleCancelCreate` |
 | `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
+
+### Slash/Wikilink Menu Keyboard Navigation — FIXED (v0.10.12)
+
+Arrow keys and Enter now navigate the slash/wikilink menus.
+
+**Root cause:** ProseMirror's `someProp('handleKeyDown')` iterates plugins in array order, returning on the first non-null result. TipTap's `ExtensionManager` reverses the extensions array, sorts by priority (higher first), and collects plugins. `StarterKit` (default priority 100) gets its plugins (keymap, gapcursor) added before our Suggestion plugins (also default 100, but after reversal). Gapcursor's ArrowUp/ArrowDown handler consumes the event first.
+
+**Fix (v0.10.12):** Set `priority: 200` on both `SlashCommandExtension` and `WikilinkExtension`. Higher priority causes them to sort before StarterKit in the reversed+sorted array, so their Suggestion plugins appear first in the final plugin list.
+
+**Previous attempts:**
+1. Moving extension order in `editorConfig.ts` (v0.10.11) — doesn't work because TipTap reverses the array regardless
+2. Capture-phase document listeners (v0.10.9–v0.10.10) — bypassed ProseMirror but Svelte reactivity wasn't syncing menu state
+3. Lazy renderer (v0.10.9) — fixed null renderer but was never the actual issue
+
+**Current architecture (v0.10.12):**
+- `SlashCommandExtension` and `WikilinkExtension` have `priority: 200`
+- Their Suggestion plugins fire first in ProseMirror's `someProp('handleKeyDown')` chain
+- When suggestion is `active`, plugin handles ArrowUp/ArrowDown/Enter/Escape
+- When inactive, returns `false`, event falls through to StarterKit as normal
+- Array order in `editorConfig.ts` is cosmetic (reverted to original order)
+
 | `@stores/attributesModal.svelte.ts` | `getIsOpen`, `openAttributesModal`, `closeAttributesModal`, `resetStore` |
 
 ### API Client (`@api/*`)

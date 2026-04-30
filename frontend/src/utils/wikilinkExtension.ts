@@ -181,6 +181,9 @@ export function isPrecedingCharOpenBracket(
  */
 export const WikilinkExtension = Extension.create({
   name: 'wikilinkSuggestion',
+  /** Higher than StarterKit (100) so the Suggestion plugin's handleKeyDown
+   *  runs BEFORE Gapcursor/Keymap consume ArrowUp/ArrowDown. */
+  priority: 200,
 
   addOptions() {
     return {
