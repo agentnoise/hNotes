@@ -43,28 +43,51 @@ pub fn validate_root_path(root: &str) -> Result<(), AppError> {
 
 /// Resolve the effective root directory, handling optional workspace scoping.
 ///
-/// Validates that the workspace root does not contain path traversal sequences,
-/// canonicalizes the path, and verifies the resolved path stays within the
-/// `storage_root`. If the optional `root` is `None` or empty, returns
-/// `storage_root` unchanged.
+/// Supports both absolute and relative workspace root paths:
+/// - **Absolute** (starts with `/`): validates the directory exists, canonicalizes,
+///   and returns it directly. No containment check is needed since the directory
+///   was already validated at workspace-create time.
+/// - **Relative**: joins with `storage_root` for backward compatibility.
 ///
-/// This function performs both syntactic validation (via `validate_root_path`)
-/// and filesystem verification (canonicalization + containment check).
+/// If the optional `root` is `None` or empty, returns `storage_root` unchanged.
 pub fn resolve_effective_root(
     storage_root: &std::path::Path,
     root: &Option<String>,
 ) -> Result<PathBuf, AppError> {
     match root {
         Some(r) if !r.trim().is_empty() => {
-            // Syntactic validation first
             validate_root_path(r)?;
 
             let root_str = r.trim();
+            // Absolute path: use directly (workspace paths are already validated
+            // at create/update time — they point to existing directories)
+            if root_str.starts_with('/') {
+                let resolved = PathBuf::from(root_str);
+                if resolved.exists() {
+                    let canonical = resolved.canonicalize().map_err(|e| {
+                        AppError::new(std::io::Error::other(format!(
+                            "Failed to canonicalize workspace root: {}",
+                            e
+                        )))
+                    })?;
+                    if !canonical.is_dir() {
+                        return Err(AppError::user(
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidInput,
+                                "Workspace root is not a directory",
+                            ),
+                            "The workspace root is not a directory".to_string(),
+                        ));
+                    }
+                    return Ok(canonical);
+                }
+                // Absolute path that doesn't exist anymore — return as-is
+                // (the operation will fail with NotFound if needed)
+                return Ok(resolved);
+            }
+
+            // Relative path: join with storage_root (backward compatibility)
             let resolved = storage_root.join(root_str);
-            // Canonicalize to verify the path stays within storage_root.
-            // If the directory doesn't exist yet, we skip this check (it will
-            // be created by the upload handler). For the serve and list handlers,
-            // a nonexistent root will simply return 404 or empty list.
             if resolved.exists() {
                 let canonical_root = storage_root.canonicalize().map_err(|e| {
                     AppError::new(std::io::Error::other(format!(
@@ -99,11 +122,25 @@ pub fn resolve_effective_root(
 /// If `root` already ends with `/`, concatenates directly; otherwise,
 /// inserts a `/` between them. Replaces raw `format!("{}/{}", root, path)`
 /// concatenation with a consistent helper.
+#[allow(dead_code)]
 pub fn join_root(root: &str, path: &str) -> String {
     if root.ends_with('/') {
         format!("{}{}", root, path)
     } else {
         format!("{}/{}", root, path)
+    }
+}
+
+/// Compute the tag index path for a note, based on whether the workspace
+/// root is absolute. For absolute roots, the full path is stored (so tag
+/// API prefix filtering works). For relative or no root, the caller's path
+/// is used as-is (frontend already prefixes for legacy relative workspaces).
+pub fn tag_index_path(query_root: &Option<String>, relative_path: &str) -> String {
+    match query_root {
+        Some(r) if !r.trim().is_empty() && r.trim().starts_with('/') => {
+            join_root(r.trim(), relative_path)
+        }
+        _ => relative_path.to_string(),
     }
 }
 

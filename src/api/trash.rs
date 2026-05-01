@@ -40,39 +40,36 @@ pub async fn restore_trash(
     Json(body): Json<RestoreRequest>,
 ) -> Result<Json<RestoreResponse>, AppError> {
     let storage = state.storage.clone();
-    let restored_path =
+    let (restored_path, restore_base) =
         blocking(move || storage.restore_from_trash(&body.trash_id, body.target_path.as_deref()))
             .await??;
 
-    // Convert absolute filesystem path to relative path from root_dir
-    let path_str = state.storage.relative_path(&restored_path);
+    // Convert absolute filesystem path to relative path from restore_base
+    // (workspace root for absolute workspaces, data_dir for legacy entries).
+    let path_str = state.storage.relative_path_from(&restored_path, &restore_base);
 
     // Re-index tags for the restored item
     if Path::new(&path_str).extension().and_then(|s| s.to_str()) == Some("md") {
         // Single .md file: read content and update the tag index
-        let path_str_clone = path_str.clone();
-        let storage = state.storage.clone();
-        let content = blocking(move || {
-            let full_path = storage.root_dir.join(&path_str_clone);
-            std::fs::read_to_string(&full_path)
-        })
-        .await?
-        .ok();
+        let full_path = restore_base.join(&path_str);
+        let content = blocking(move || std::fs::read_to_string(&full_path))
+            .await?
+            .ok();
         let mut index = state.tag_index.write().await;
         if let Some(content) = content {
             index.update_note(&path_str, &content);
         }
     } else {
         // Check if the restored item is a directory
-        let full_restored_path = state.storage.root_dir.join(&path_str);
+        let full_restored_path = restore_base.join(&path_str);
         let is_dir = blocking(move || full_restored_path.is_dir()).await?;
 
         if is_dir {
             // Directory: recursively collect all .md files and re-index each
-            let root_dir = state.storage.root_dir.clone();
-            let dir_path = state.storage.root_dir.join(&path_str);
+            let dir_path = restore_base.join(&path_str);
+            let base_for_contents = restore_base.clone();
             let child_contents =
-                blocking(move || collect_md_contents(&dir_path, &root_dir)).await??;
+                blocking(move || collect_md_contents(&dir_path, &base_for_contents)).await??;
             let mut index = state.tag_index.write().await;
             for (rel_path, content) in child_contents {
                 index.update_note(&rel_path, &content);

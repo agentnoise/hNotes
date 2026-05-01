@@ -6,7 +6,7 @@
 
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{join_root, validate_root_path};
+use super::helpers::{resolve_effective_root, tag_index_path};
 use super::notes::validate_path;
 use super::state::AppState;
 use crate::tags::collect_md_contents;
@@ -73,14 +73,12 @@ pub struct BatchFailure {
 /// `DELETE /api/v1/notes/*path`. Returns 200 with succeeded/failed arrays.
 /// Returns 400 if `paths` is empty or exceeds 100 items.
 ///
-/// Respects the `?root=` query parameter for workspace scoping:
-/// when provided, each path is prefixed with the root before processing.
+/// Supports workspace scoping via `?root=` query parameter.
 pub async fn batch_trash(
     State(state): State<AppState>,
     Query(query): Query<BatchQuery>,
     Json(body): Json<BatchTrashRequest>,
 ) -> Result<Json<BatchTrashResponse>, AppError> {
-    // Validate paths array
     if body.paths.is_empty() {
         return Err(AppError::user(
             std::io::Error::new(
@@ -100,48 +98,32 @@ pub async fn batch_trash(
         ));
     }
 
-    // Validate each path in the batch array
     for path in &body.paths {
         validate_path(path)?;
     }
 
-    // Validate and determine workspace root prefix (if any)
-    let root_prefix = match &query.root {
-        Some(r) if !r.trim().is_empty() => {
-            validate_root_path(r)?;
-            let trimmed = r.trim().to_string();
-            Some(trimmed)
-        }
-        _ => None,
-    };
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let mut succeeded: Vec<String> = Vec::new();
     let mut failed: Vec<BatchFailure> = Vec::new();
 
-    // Process each path individually (best effort)
     for path in body.paths {
-        // Apply workspace root prefix
-        let full_path = match &root_prefix {
-            Some(root) => join_root(root, &path),
-            None => path.clone(),
-        };
-
         let storage = state.storage.clone();
         let tag_index = state.tag_index.clone();
-        let path_for_tags = full_path.clone();
+        let path_for_tags = tag_index_path(&query.root, &path);
+        let root_clone = root_dir.clone();
 
-        let result = blocking(move || storage.move_to_trash(&full_path)).await?;
+        let result = blocking(move || storage.move_to_trash_at(&root_clone, &path)).await?;
 
         match result {
             Ok(entry) => {
-                // Update tag index
                 let mut index = tag_index.write().await;
                 if entry.is_dir {
                     index.remove_prefix(&path_for_tags);
                 } else {
                     index.remove_path(&path_for_tags);
                 }
-                succeeded.push(path);
+                succeeded.push(path_for_tags);
             }
             Err(e) => {
                 let message = match e.kind() {
@@ -151,7 +133,7 @@ pub async fn batch_trash(
                     _ => "Internal error".to_string(),
                 };
                 failed.push(BatchFailure {
-                    path,
+                    path: path_for_tags,
                     error: message,
                 });
             }
@@ -169,13 +151,12 @@ pub async fn batch_trash(
 /// descendant). Returns 200 with succeeded/failed arrays. Returns 400 if
 /// `paths` is empty, exceeds 100 items, or `destination` is invalid.
 ///
-/// Respects the `?root=` query parameter for workspace scoping.
+/// Supports workspace scoping via `?root=` query parameter.
 pub async fn batch_move(
     State(state): State<AppState>,
     Query(query): Query<BatchQuery>,
     Json(body): Json<BatchMoveRequest>,
 ) -> Result<Json<BatchMoveResponse>, AppError> {
-    // Validate paths array
     if body.paths.is_empty() {
         return Err(AppError::user(
             std::io::Error::new(
@@ -194,7 +175,6 @@ pub async fn batch_move(
             format!("paths array exceeds limit of {}", BATCH_PATH_LIMIT),
         ));
     }
-    // Validate destination is non-empty
     if body.destination.trim().is_empty() {
         return Err(AppError::user(
             std::io::Error::new(
@@ -205,38 +185,21 @@ pub async fn batch_move(
         ));
     }
 
-    // Validate each path in the batch array
     for path in &body.paths {
         validate_path(path)?;
     }
 
-    // Validate and determine workspace root prefix (if any)
-    let root_prefix = match &query.root {
-        Some(r) if !r.trim().is_empty() => {
-            validate_root_path(r)?;
-            let trimmed = r.trim().to_string();
-            Some(trimmed)
-        }
-        _ => None,
-    };
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let destination = body.destination;
     let paths = body.paths;
 
-    // Apply workspace root to destination
-    let full_destination = match &root_prefix {
-        Some(root) => join_root(root, &destination),
-        None => destination,
-    };
-
-    // Validate that the destination exists and is a directory
-    let storage = state.storage.clone();
-    let dest_for_validation = full_destination.clone();
+    // Validate destination exists under the resolved root
+    let dest_for_validation = destination.clone();
+    let root_for_validation = root_dir.clone();
     blocking(move || {
-        use crate::storage::PathUtil;
-        let root_dir = &storage.root_dir;
-        let safe_path = PathUtil::sanitize_path(root_dir, &dest_for_validation)?;
-
+        let safe_path =
+            crate::storage::PathUtil::sanitize_path(&root_for_validation, &dest_for_validation)?;
         if !safe_path.exists() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -256,15 +219,10 @@ pub async fn batch_move(
     let mut succeeded: Vec<String> = Vec::new();
     let mut failed: Vec<BatchFailure> = Vec::new();
 
-    // Pre-compute move mappings and filter circular moves
-    let mut move_jobs: Vec<(String, String, String)> = Vec::new(); // (original_path, full_src, full_dst)
+    // Filter circular moves and build job list
+    let mut move_jobs: Vec<(String, String, String)> = Vec::new(); // (original_path, src_rel, dst_rel)
     for path in paths {
-        let full_path = match &root_prefix {
-            Some(root) => join_root(root, &path),
-            None => path.clone(),
-        };
-
-        if is_circular_move(&full_path, &full_destination) {
+        if is_circular_move(&path, &destination) {
             failed.push(BatchFailure {
                 path,
                 error: "Circular move: cannot move a folder into itself or a descendant"
@@ -273,34 +231,35 @@ pub async fn batch_move(
             continue;
         }
 
-        let filename = std::path::Path::new(&full_path)
+        let filename = std::path::Path::new(&path)
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or(&full_path);
-        let new_path = if full_destination.ends_with('/') {
-            format!("{}{}", full_destination, filename)
+            .unwrap_or(&path);
+        let new_path = if destination.ends_with('/') {
+            format!("{}{}", destination, filename)
         } else {
-            format!("{}/{}", full_destination, filename)
+            format!("{}/{}", destination, filename)
         };
 
-        move_jobs.push((path, full_path, new_path));
+        move_jobs.push((path.clone(), path, new_path));
     }
 
-    // Execute all moves in a single blocking call
+    // Execute all moves in a single blocking call using the resolved root
     let storage = state.storage.clone();
     let jobs_clone = move_jobs.clone();
+    let root_clone = root_dir.clone();
     let move_results: Vec<(String, Result<std::path::PathBuf, std::io::Error>)> =
         blocking(move || {
             let mut results = Vec::new();
-            for (original_path, full_src, full_dst) in jobs_clone {
-                let result = storage.move_or_rename(&full_src, &full_dst);
+            for (original_path, _, full_dst) in jobs_clone {
+                let result = storage.move_or_rename_at(&root_clone, &original_path, &full_dst);
                 results.push((original_path, result));
             }
             results
         })
         .await?;
 
-    // Update tag index for all successful moves
+    // Collect tag index updates
     let mut tag_updates_needed: Vec<(String, std::path::PathBuf, bool)> = Vec::new();
     for (original_path, result) in move_results {
         match result {
@@ -327,20 +286,21 @@ pub async fn batch_move(
         }
     }
 
-    // Collect tag index data in a single blocking call (before acquiring async lock)
+    // Collect tag data before acquiring write lock
     let storage = state.storage.clone();
     let tag_updates_clone = tag_updates_needed.clone();
+    let root_for_tags = root_dir.clone();
     #[allow(clippy::type_complexity)]
     let tag_data: Vec<(String, Option<Vec<(String, String)>>)> = blocking(move || {
         let mut data = Vec::new();
         for (_original_path, new_abs_path, is_dir) in &tag_updates_clone {
-            let relative_path = storage.relative_path(new_abs_path);
+            let relative_path = storage.relative_path_from(new_abs_path, &root_for_tags);
             if *is_dir {
-                let root_dir = storage.root_dir.clone();
-                let children = collect_md_contents(new_abs_path, &root_dir).unwrap_or_default();
+                let children =
+                    collect_md_contents(new_abs_path, &root_for_tags).unwrap_or_default();
                 data.push((relative_path, Some(children)));
             } else {
-                let full_note_path = storage.root_dir.join(&relative_path);
+                let full_note_path = root_for_tags.join(&relative_path);
                 if let Ok(content) = std::fs::read_to_string(&full_note_path) {
                     data.push((relative_path.clone(), Some(vec![(relative_path, content)])));
                 } else {
@@ -352,17 +312,15 @@ pub async fn batch_move(
     })
     .await?;
 
-    // Apply tag index updates under write lock
     let mut index = state.tag_index.write().await;
-    for (i, (original_path, _, is_dir)) in tag_updates_needed.iter().enumerate() {
-        // Find old full path for removal
+    for (i, (original_path, _, _is_dir)) in tag_updates_needed.iter().enumerate() {
         let old_full_path = move_jobs
             .iter()
             .find(|(p, _, _)| p == original_path)
             .map(|(_, src, _)| src.clone())
             .unwrap_or_default();
 
-        if *is_dir {
+        if *_is_dir {
             index.remove_prefix(&old_full_path);
         } else {
             index.remove_path(&old_full_path);

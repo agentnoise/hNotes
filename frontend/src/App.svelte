@@ -9,7 +9,8 @@
   import { switchNote } from '@stores/noteEditor.svelte';
   import { untrack, onMount } from 'svelte';
   import { initTheme } from '@stores/theme.svelte';
-  import { initWorkspaces } from '@stores/workspaceStore.svelte';
+  import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
+  import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import {
     initRouter,
     destroyRouter,
@@ -142,7 +143,9 @@
     </div>
   </aside>
   <main class="content">
-    {#if currentView === 'trash'}
+    {#if getWorkspaces().length === 0}
+      <EmptyWorkspaceCTA />
+    {:else if currentView === 'trash'}
       <TrashView />
     {:else if getSelectedPath()}
       <NoteEditor />

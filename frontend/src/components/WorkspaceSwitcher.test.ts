@@ -524,4 +524,73 @@ describe('WorkspaceSwitcher integration', () => {
       expect(isWorkspaceCreateRequested()).toBe(false);
     });
   });
+
+  describe('zero-workspace state', () => {
+    beforeEach(() => {
+      resetWorkspaceStore();
+      resetSettingsStore();
+    });
+
+    it('hasNoWorkspaces is true when workspace list is empty (getWorkspaces().length === 0)', async () => {
+      const { ApiRequestError } = await import('@api/client');
+      mockFetchWorkspaces.mockResolvedValueOnce([]);
+      mockFetchActiveWorkspace.mockRejectedValueOnce(new ApiRequestError(404, null));
+      localStorageMock.getItem.mockReturnValue(null);
+      await initWorkspaces();
+
+      // Component logic: hasNoWorkspaces = workspaces.length === 0
+      const workspacesList = getWorkspaces();
+      const hasNoWorkspaces = workspacesList.length === 0;
+      expect(hasNoWorkspaces).toBe(true);
+      expect(workspacesList).toHaveLength(0);
+    });
+
+    it('hasNoWorkspaces is false when at least one workspace exists', async () => {
+      const workspaces = [{
+        id: 'ws-1',
+        name: 'Personal',
+        root_path: '/Documents',
+        settings: {} as Record<string, string>,
+        created_at: 1713945600,
+      }];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      const hasNoWorkspaces = getWorkspaces().length === 0;
+      expect(hasNoWorkspaces).toBe(false);
+    });
+
+    it('activeWorkspace is null in zero-workspace state', async () => {
+      const { ApiRequestError } = await import('@api/client');
+      mockFetchWorkspaces.mockResolvedValueOnce([]);
+      mockFetchActiveWorkspace.mockRejectedValueOnce(new ApiRequestError(404, null));
+      localStorageMock.getItem.mockReturnValue(null);
+      await initWorkspaces();
+
+      expect(getActiveWorkspace()).toBeNull();
+      expect(getActiveWorkspaceId()).toBeNull();
+    });
+
+    it('activeName falls back to "No workspace" when activeWorkspace is null', async () => {
+      const { ApiRequestError } = await import('@api/client');
+      mockFetchWorkspaces.mockResolvedValueOnce([]);
+      mockFetchActiveWorkspace.mockRejectedValueOnce(new ApiRequestError(404, null));
+      localStorageMock.getItem.mockReturnValue(null);
+      await initWorkspaces();
+
+      const active = getActiveWorkspace();
+      const displayName = active?.name.trim() || 'No workspace';
+      expect(displayName).toBe('No workspace');
+    });
+
+    it('zero-workspace button click calls requestOpenSettings with createMode', () => {
+      // Simulates what the component button does: onclick={handleCreateWorkspace}
+      requestOpenSettings('workspaces', true);
+      const req = getOpenSettingsRequest();
+      expect(req).not.toBeNull();
+      expect(req!.sectionId).toBe('workspaces');
+      expect(req!.createMode).toBe(true);
+    });
+  });
 });

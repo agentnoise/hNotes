@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.10.13
+**Current Version**: v0.10.20
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,7 +26,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA |
 | `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal |
 | `src/api/` | Backend API client functions (`client.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
@@ -50,7 +50,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Auto-save**: `noteEditor.svelte.ts` implements debounced auto-save (1s) with OCC via `expected_modified` timestamp. Save status tracked via `SaveStatus` type (`'idle' | 'unsaved' | 'saving' | 'saved' | 'conflict'`). `flushAutoSave()` for immediate save on note switch.
 - **Wikilinks**: `@utils/wikilinkExtension.ts` provides TipTap `[[` autocomplete. `@utils/wikilinkResolver.ts` resolves targets to file paths. `wikilinkMenu.svelte.ts` manages menu state. `WikilinkMenu.svelte` renders floating autocomplete.
 - **Backlinks**: `backlinks.svelte.ts` scans notes for incoming `[[wikilink]]` references. `BacklinksPanel.svelte` displays backlinks.
-- **Tags**: `tags.svelte.ts` manages tag state (list, selected tag, tag notes). `TagsPanel.svelte` displays tag badges with counts. `markdown.ts` renders `#tag` as clickable badges.
+- **Tags**: `tags.svelte.ts` manages tag state (list, selected tag, tag notes) with `?root=` workspace scoping. Tags are frontmatter-only (extracted from YAML `tags:` field, not inline `#tag`). `TagsPanel.svelte` displays tag badges with counts. Tag panel is collapsible and collapsed by default.
 - **Trash**: `trash.svelte.ts` manages trash list, restore, empty operations. `TrashView.svelte` displays trash items with undo toast.
 - **Toast**: `toast.svelte.ts` manages ephemeral toast notifications (auto-dismiss, undo callback support). `Toast.svelte` renders toast stack.
 - **Theme**: `theme.svelte.ts` manages light/dark mode toggle, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` renders sun/moon toggle.
@@ -66,6 +66,31 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **All types imported from** `@app-types/index`.
 - **Markdown rendering**: `@utils/markdown.ts` renders markdown to sanitized HTML using `marked` + `highlight.js` + `dompurify` (used by `NoteViewer.svelte`).
 - **TipTap editor**: `@utils/editorConfig.ts` creates configured TipTap editor with extensions (StarterKit, CodeBlockLowlight, Link, Strike, Underline, Placeholder, tiptap-markdown). Uses `lowlight` for syntax highlighting. `svelte-tiptap` provides the `EditorContent` Svelte wrapper.
+
+## Workspace Architecture (v0.10.19)
+
+Workspaces scope all note operations to an arbitrary filesystem directory via `?root=` query parameters. The old path-prefixing model (`joinWorkspacePath`) has been fully removed.
+
+### Key Patterns
+
+- **All note API calls send `?root=<absolute_path>`** — `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote` append `?root=${encodeURIComponent(root)}` when a workspace root is available. Paths in request bodies and URL segments are always relative (e.g., `notes/my-note.md`).
+- **No `joinWorkspacePath()`** — removed entirely. Workspace roots are absolute paths (e.g., `/home/user/MyNotes`), never stripped or modified before sending.
+- **File tree and tags also use `?root=`** — `getFileTree`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets` all support `?root=` the same way.
+- **`pickDirectory()`** in `@api/client` calls `POST /api/v1/system/pick-directory` which opens the OS native folder picker (via `rfd` on the backend). Returns the selected absolute path or `null` if cancelled.
+- **Zero-workspace state** — server starts with no workspaces (no auto-provisioning). The frontend gracefully handles this:
+  - `EmptyWorkspaceCTA.svelte` renders a full-page "Welcome to hnotes — create a workspace" prompt with a "Choose Folder..." button when `getWorkspaces().length === 0`
+  - `WorkspaceSwitcher.svelte` shows "No workspace — create one" label when the list is empty, clicking it opens Settings → Workspaces
+  - `workspaceStore.applyWorkspaceChange(null)` clears all scope roots but does NOT attempt tree/tag loads
+- **`WorkspaceSection.svelte`** — create/edit forms have a "Choose Folder..." button that calls `pickDirectory()`. After selection, the root path field becomes `readonly` with the selected absolute path. The old `nameToRootPath()` auto-derivation has been removed. Validation enforces absolute paths (must start with `/`).
+- **Workspace root paths are never stripped** — `applyWorkspaceChange()` passes `workspace.root_path` verbatim (the old `replace(/^\/+/, '')` was removed in 2C). Leading `/` is preserved for `?root=` encoding.
+
+### Component Overview
+
+| Component | Purpose |
+|-----------|---------|
+| `EmptyWorkspaceCTA.svelte` | Full-page CTA shown when zero workspaces exist. "Choose Folder..." → `pickDirectory()` → inline name input → `createWorkspace(name, path)`. Handles cancel, loading, and error states. |
+| `WorkspaceSwitcher.svelte` | Dropdown in FileTree header. Zero-workspace: shows "No workspace — create one" (click opens Settings → Workspaces). Normal: shows active workspace name with dropdown. |
+| `WorkspaceSection.svelte` | Settings modal section. Create/edit/delete workspaces with directory picker for root paths. |
 
 ## Component Conventions
 
@@ -125,6 +150,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `src/components/SettingsModal.test.ts` | Settings modal integration tests |
 | `src/components/AppearanceSection.test.ts` | Appearance section integration tests |
 | `src/components/WorkspaceSection.test.ts` | Workspace section integration tests |
+| `src/components/WorkspaceSwitcher.test.ts` | Workspace switcher component tests |
+| `src/components/EmptyWorkspaceCTA.test.ts` | Empty workspace CTA component tests |
 | `src/api/themes.test.ts` | Theme API client tests |
 | `src/api/batch.test.ts` | Batch API client tests |
 | `src/stores/multiSelect.test.ts` | Multi-select store tests |
@@ -163,25 +190,15 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
 
-### Slash/Wikilink Menu Keyboard Navigation — FIXED (v0.10.12)
+### Slash/Wikilink Menu Keyboard Navigation
 
-Arrow keys and Enter now navigate the slash/wikilink menus.
+Arrow keys navigate the slash/wikilink menus. **v0.10.13 regression fix:** The `FloatingMenu.svelte` wrapper component introduced in commit `5fceff9` broke ProseMirror's Suggestion plugin `handleKeyDown` callback. Reverting `SlashMenu.svelte` and `WikilinkMenu.svelte` to self-contained components (each owning its own positioning, scrollIntoView, and click-outside logic) restored the keyboard nav. `FloatingMenu.svelte` and `floatingMenu.svelte.ts` are retained but unused by menus.
 
-**Root cause:** ProseMirror's `someProp('handleKeyDown')` iterates plugins in array order, returning on the first non-null result. TipTap's `ExtensionManager` reverses the extensions array, sorts by priority (higher first), and collects plugins. `StarterKit` (default priority 100) gets its plugins (keymap, gapcursor) added before our Suggestion plugins (also default 100, but after reversal). Gapcursor's ArrowUp/ArrowDown handler consumes the event first.
+Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExtension` ensures their Suggestion plugins sort before StarterKit in ProseMirror's plugin chain, so `handleKeyDown` fires first when suggestions are active.
 
-**Fix (v0.10.12):** Set `priority: 200` on both `SlashCommandExtension` and `WikilinkExtension`. Higher priority causes them to sort before StarterKit in the reversed+sorted array, so their Suggestion plugins appear first in the final plugin list.
+### Table Styling
 
-**Previous attempts:**
-1. Moving extension order in `editorConfig.ts` (v0.10.11) — doesn't work because TipTap reverses the array regardless
-2. Capture-phase document listeners (v0.10.9–v0.10.10) — bypassed ProseMirror but Svelte reactivity wasn't syncing menu state
-3. Lazy renderer (v0.10.9) — fixed null renderer but was never the actual issue
-
-**Current architecture (v0.10.12):**
-- `SlashCommandExtension` and `WikilinkExtension` have `priority: 200`
-- Their Suggestion plugins fire first in ProseMirror's `someProp('handleKeyDown')` chain
-- When suggestion is `active`, plugin handles ArrowUp/ArrowDown/Enter/Escape
-- When inactive, returns `false`, event falls through to StarterKit as normal
-- Array order in `editorConfig.ts` is cosmetic (reverted to original order)
+Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class was incorrectly used in the plain CSS file (it's Svelte-component-only syntax) — browsers silently dropped those rules, causing invisible tables. Fixed in v0.10.13 by removing `:global()` wrappers.
 
 | `@stores/attributesModal.svelte.ts` | `getIsOpen`, `openAttributesModal`, `closeAttributesModal`, `resetStore` |
 
@@ -189,7 +206,7 @@ Arrow keys and Enter now navigate the slash/wikilink menus.
 
 | Module | Key Exports |
 |--------|------------|
-| `@api/client.ts` | `request<T>`, `healthCheck`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `ApiRequestError` |
+| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `ApiRequestError` |
 | `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
 
 ### Utilities (`@utils/*`)
@@ -217,4 +234,4 @@ Arrow keys and Enter now navigate the slash/wikilink menus.
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-04-29. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-05-01. If you find this file stale, flag it to the user — do not silently work around it.*

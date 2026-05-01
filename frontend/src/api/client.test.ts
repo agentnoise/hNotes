@@ -10,9 +10,9 @@ import {
   listTrash,
   restoreFromTrash,
   emptyTrash,
-  joinWorkspacePath,
   uploadAsset,
   listAssets,
+  pickDirectory,
   ApiRequestError,
 } from './client';
 
@@ -52,6 +52,33 @@ describe('healthCheck', () => {
   it('throws ApiRequestError on server error', async () => {
     mockFetchResponse(500, { error: 'Internal Server Error' });
     await expect(healthCheck()).rejects.toThrow(ApiRequestError);
+  });
+});
+
+// ============================================================
+// System — Directory Picker
+// ============================================================
+
+describe('pickDirectory', () => {
+  it('returns the path string on success', async () => {
+    mockFetchResponse(200, { path: '/home/user/MyNotes' });
+    const result = await pickDirectory();
+    expect(result).toBe('/home/user/MyNotes');
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      expect.stringContaining('/system/pick-directory'),
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('returns null when path is null (user cancelled)', async () => {
+    mockFetchResponse(200, { path: null });
+    const result = await pickDirectory();
+    expect(result).toBeNull();
+  });
+
+  it('throws ApiRequestError on 500 server error', async () => {
+    mockFetchResponse(500, { error: 'Internal Server Error' });
+    await expect(pickDirectory()).rejects.toThrow(ApiRequestError);
   });
 });
 
@@ -275,44 +302,6 @@ describe('ApiRequestError', () => {
 });
 
 // ============================================================
-// Workspace-aware path joining
-// ============================================================
-
-describe('joinWorkspacePath', () => {
-  it('strips leading slashes from workspaceRoot and joins with path', () => {
-    expect(joinWorkspacePath('/Documents', 'notes/hello.md')).toBe('Documents/notes/hello.md');
-  });
-
-  it('strips multiple leading slashes from workspaceRoot', () => {
-    expect(joinWorkspacePath('//Documents', 'notes/hello.md')).toBe('Documents/notes/hello.md');
-  });
-
-  it('returns relative path unchanged when workspaceRoot is empty', () => {
-    expect(joinWorkspacePath('', 'notes/hello.md')).toBe('notes/hello.md');
-  });
-
-  it('returns relative path unchanged when workspaceRoot is "/"', () => {
-    expect(joinWorkspacePath('/', 'notes/hello.md')).toBe('notes/hello.md');
-  });
-
-  it('joins workspaceRoot without leading slash', () => {
-    expect(joinWorkspacePath('workspace-a', 'notes/hello.md')).toBe('workspace-a/notes/hello.md');
-  });
-
-  it('strips trailing slashes from workspaceRoot (P2-039)', () => {
-    expect(joinWorkspacePath('workspace-a/', 'notes/hello.md')).toBe('workspace-a/notes/hello.md');
-  });
-
-  it('strips both leading and trailing slashes from workspaceRoot', () => {
-    expect(joinWorkspacePath('/workspace-a/', 'notes/hello.md')).toBe('workspace-a/notes/hello.md');
-  });
-
-  it('strips multiple trailing slashes from workspaceRoot', () => {
-    expect(joinWorkspacePath('workspace-a///', 'notes/hello.md')).toBe('workspace-a/notes/hello.md');
-  });
-});
-
-// ============================================================
 // Workspace-scoped file tree
 // ============================================================
 
@@ -345,79 +334,119 @@ describe('getFileTree with rootPath', () => {
 });
 
 // ============================================================
-// Workspace-scoped note CRUD
+// Workspace-scoped note CRUD (via ?root= query param)
 // ============================================================
 
-describe('getNote with workspaceRoot', () => {
-  it('sends GET /notes/workspace-a/notes/hello.md when workspaceRoot is provided', async () => {
+describe('getNote with root', () => {
+  it('sends GET /notes/notes/hello.md?root=workspace-a when root is provided', async () => {
     mockFetchResponse(200, 'content', { 'X-Modified-Time': '1712851200' });
     const result = await getNote('notes/hello.md', 'workspace-a');
     expect(result.content).toBe('content');
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('/notes/workspace-a/notes/hello.md'),
-      expect.anything(),
-    );
-  });
-
-  it('sends GET /notes/notes/hello.md when workspaceRoot is undefined', async () => {
-    mockFetchResponse(200, 'content', { 'X-Modified-Time': '1712851200' });
-    await getNote('notes/hello.md');
-    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
       expect.stringContaining('/notes/notes/hello.md'),
       expect.anything(),
     );
-  });
-});
-
-describe('createNote with workspaceRoot', () => {
-  it('prepends workspaceRoot to the path in request body', async () => {
-    mockFetchResponse(201, { path: 'workspace-a/notes/hello.md' });
-    const result = await createNote({ path: 'notes/hello.md', content: 'Hello' }, 'workspace-a');
-    expect(result.path).toBe('workspace-a/notes/hello.md');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('root=workspace-a');
   });
 
-  it('sends path unchanged when workspaceRoot is undefined', async () => {
-    mockFetchResponse(201, { path: 'notes/hello.md' });
-    const result = await createNote({ path: 'notes/hello.md', content: 'Hello' });
-    expect(result.path).toBe('notes/hello.md');
-  });
-});
-
-describe('updateNote with workspaceRoot', () => {
-  it('prepends workspaceRoot to the path in URL', async () => {
-    mockFetchResponse(200, { path: 'workspace-a/notes/hello.md', modified: 1712851300 });
-    const result = await updateNote('notes/hello.md', { content: 'Updated' }, 'workspace-a');
-    expect(result.modified).toBe(1712851300);
+  it('sends GET /notes/notes/hello.md without ?root= when root is undefined', async () => {
+    mockFetchResponse(200, 'content', { 'X-Modified-Time': '1712851200' });
+    await getNote('notes/hello.md');
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('/notes/workspace-a/notes/hello.md'),
+      expect.not.stringContaining('root='),
       expect.anything(),
     );
   });
+
+  it('URL-encodes the root parameter value', async () => {
+    mockFetchResponse(200, 'content');
+    await getNote('notes/hello.md', '/home/user/My Documents');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('root=%2Fhome%2Fuser%2FMy%20Documents');
+  });
 });
 
-describe('deleteNote with workspaceRoot', () => {
-  it('prepends workspaceRoot to the path in URL', async () => {
+describe('createNote with root', () => {
+  it('sends POST /notes?root=workspace-a when root is provided', async () => {
+    mockFetchResponse(201, { path: 'notes/hello.md' });
+    const result = await createNote({ path: 'notes/hello.md', content: 'Hello' }, 'workspace-a');
+    expect(result.path).toBe('notes/hello.md');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('/notes');
+    expect(url).toContain('root=workspace-a');
+    // The body should contain the relative path (unchanged)
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.path).toBe('notes/hello.md');
+  });
+
+  it('sends POST /notes without ?root= when root is undefined', async () => {
+    mockFetchResponse(201, { path: 'notes/hello.md' });
+    await createNote({ path: 'notes/hello.md', content: 'Hello' });
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).not.toContain('root=');
+  });
+});
+
+describe('updateNote with root', () => {
+  it('sends PUT /notes/notes/hello.md?root=workspace-a when root is provided', async () => {
+    mockFetchResponse(200, { path: 'workspace-a/notes/hello.md', modified: 1712851300 });
+    await updateNote('notes/hello.md', { content: 'Updated' }, 'workspace-a');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('/notes/notes/hello.md');
+    expect(url).toContain('root=workspace-a');
+  });
+
+  it('sends PUT /notes/notes/hello.md without ?root= when root is undefined', async () => {
+    mockFetchResponse(200, { path: 'notes/hello.md', modified: 1712851300 });
+    await updateNote('notes/hello.md', { content: 'Updated' });
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).not.toContain('root=');
+  });
+});
+
+describe('deleteNote with root', () => {
+  it('sends DELETE /notes/notes/hello.md?root=workspace-a when root is provided', async () => {
     const trashEntry = {
       id: 'abc-123',
-      original_path: 'workspace-a/notes/hello.md',
+      original_path: 'notes/hello.md',
       is_dir: false,
       deleted_at: '2026-04-11T17:00:00+00:00',
     };
     mockFetchResponse(200, trashEntry);
-    const result = await deleteNote('notes/hello.md', 'workspace-a');
-    expect(result).toEqual(trashEntry);
-    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('/notes/workspace-a/notes/hello.md'),
-      expect.anything(),
-    );
+    await deleteNote('notes/hello.md', 'workspace-a');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('/notes/notes/hello.md');
+    expect(url).toContain('root=workspace-a');
+  });
+
+  it('sends DELETE /notes/notes/hello.md without ?root= when root is undefined', async () => {
+    mockFetchResponse(200, { id: 'abc-123', original_path: 'notes/hello.md', is_dir: false, deleted_at: '2026-04-11T17:00:00+00:00' });
+    await deleteNote('notes/hello.md');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).not.toContain('root=');
   });
 });
 
-describe('moveNote with workspaceRoot', () => {
-  it('prepends workspaceRoot to both old_path and new_path', async () => {
-    mockFetchResponse(200, { path: 'workspace-a/notes/new.md' });
+describe('moveNote with root', () => {
+  it('sends PUT /notes/move?root=workspace-a when root is provided', async () => {
+    mockFetchResponse(200, { path: 'notes/new.md' });
     const result = await moveNote({ old_path: 'notes/old.md', new_path: 'notes/new.md' }, 'workspace-a');
-    expect(result.path).toBe('workspace-a/notes/new.md');
+    expect(result.path).toBe('notes/new.md');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('/notes/move');
+    expect(url).toContain('root=workspace-a');
+    // Verify body paths are relative (unchanged)
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.old_path).toBe('notes/old.md');
+    expect(body.new_path).toBe('notes/new.md');
+  });
+
+  it('sends PUT /notes/move without ?root= when root is undefined', async () => {
+    mockFetchResponse(200, { path: 'notes/new.md' });
+    await moveNote({ old_path: 'notes/old.md', new_path: 'notes/new.md' });
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).not.toContain('root=');
   });
 });
 

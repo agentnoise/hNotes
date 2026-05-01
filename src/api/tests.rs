@@ -3,7 +3,7 @@ use crate::tags::TagIndex;
 use crate::themes::ThemeManager;
 use crate::workspaces::WorkspaceManager;
 use crate::workspaces::{
-    Workspace, WorkspacesConfig, DEFAULT_WORKSPACE_NAME, DEFAULT_WORKSPACE_ROOT_PATH,
+    Workspace, WorkspacesConfig,
 };
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -1129,6 +1129,13 @@ async fn test_theme_persistence_across_restart() {
 
 // ─── Workspace API Tests ──────────────────────────────────────────────────
 
+/// Helper: creates a subdirectory inside the temp dir and returns its absolute path.
+fn workspace_root(tmp: &tempfile::TempDir, name: &str) -> String {
+    let path = tmp.path().join(name);
+    std::fs::create_dir_all(&path).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
 #[tokio::test]
 async fn test_list_workspaces_empty() {
     let (app, _tmp) = test_app();
@@ -1145,9 +1152,10 @@ async fn test_list_workspaces_empty() {
 #[tokio::test]
 async fn test_create_workspace() {
     let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "Documents");
     let body = serde_json::json!({
         "name": "My Workspace",
-        "root_path": "/Documents"
+        "root_path": root
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1159,13 +1167,11 @@ async fn test_create_workspace() {
     assert_eq!(resp.status(), StatusCode::CREATED);
     let created: serde_json::Value = body_json(resp.into_body()).await;
     assert_eq!(created["name"], "My Workspace");
-    assert_eq!(created["root_path"], "/Documents");
+    assert_eq!(created["root_path"], root);
     assert!(created["id"].as_str().unwrap().len() > 0);
     assert!(created["created_at"].as_u64().unwrap() > 0);
-    // Default settings should be empty object
     assert_eq!(created["settings"].as_object().unwrap().len(), 0);
 
-    // Verify it appears in the list
     let req = Request::builder()
         .uri("/api/v1/workspaces")
         .body(Body::empty())
@@ -1180,9 +1186,10 @@ async fn test_create_workspace() {
 #[tokio::test]
 async fn test_create_workspace_with_settings() {
     let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "Notes");
     let body = serde_json::json!({
         "name": "Themed Workspace",
-        "root_path": "/Notes",
+        "root_path": root,
         "settings": {"theme": "dark-mode"}
     });
     let req = Request::builder()
@@ -1200,9 +1207,10 @@ async fn test_create_workspace_with_settings() {
 #[tokio::test]
 async fn test_create_workspace_empty_name() {
     let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "Docs");
     let body = serde_json::json!({
         "name": "  ",
-        "root_path": "/Documents"
+        "root_path": root
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1249,11 +1257,46 @@ async fn test_create_workspace_root_path_traversal() {
 }
 
 #[tokio::test]
-async fn test_update_workspace_root_path_traversal() {
+async fn test_create_workspace_relative_path_rejected() {
     let (app, _tmp) = test_app();
     let body = serde_json::json!({
+        "name": "Relative",
+        "root_path": "some/folder"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_create_workspace_nonexistent_path_rejected() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({
+        "name": "Ghost",
+        "root_path": "/nonexistent/directory/12345"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_update_workspace_root_path_traversal() {
+    let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "safe");
+    let body = serde_json::json!({
         "name": "Normal",
-        "root_path": "/safe"
+        "root_path": root
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1279,9 +1322,10 @@ async fn test_update_workspace_root_path_traversal() {
 #[tokio::test]
 async fn test_create_workspace_duplicate_name() {
     let (app, _tmp) = test_app();
+    let root_a = workspace_root(&_tmp, "a");
     let body = serde_json::json!({
         "name": "Duplicate",
-        "root_path": "/a"
+        "root_path": root_a
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1305,9 +1349,11 @@ async fn test_create_workspace_duplicate_name() {
 #[tokio::test]
 async fn test_update_workspace() {
     let (app, _tmp) = test_app();
+    let root_orig = workspace_root(&_tmp, "original");
+    let root_updated = workspace_root(&_tmp, "updated");
     let body = serde_json::json!({
         "name": "Original",
-        "root_path": "/original"
+        "root_path": root_orig
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1319,7 +1365,7 @@ async fn test_update_workspace() {
     let created: serde_json::Value = body_json(resp.into_body()).await;
     let id = created["id"].as_str().unwrap();
 
-    let update = serde_json::json!({"name": "Updated", "root_path": "/updated"});
+    let update = serde_json::json!({"name": "Updated", "root_path": root_updated});
     let req = Request::builder()
         .method(Method::PUT)
         .uri(format!("/api/v1/workspaces/{}", id))
@@ -1330,16 +1376,17 @@ async fn test_update_workspace() {
     assert_eq!(resp.status(), StatusCode::OK);
     let updated: serde_json::Value = body_json(resp.into_body()).await;
     assert_eq!(updated["name"], "Updated");
-    assert_eq!(updated["root_path"], "/updated");
+    assert_eq!(updated["root_path"], root_updated);
     assert_eq!(updated["id"], id);
 }
 
 #[tokio::test]
 async fn test_update_workspace_partial() {
     let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "original");
     let body = serde_json::json!({
         "name": "Partial",
-        "root_path": "/original",
+        "root_path": root,
         "settings": {"theme": "light"}
     });
     let req = Request::builder()
@@ -1363,7 +1410,7 @@ async fn test_update_workspace_partial() {
     assert_eq!(resp.status(), StatusCode::OK);
     let updated: serde_json::Value = body_json(resp.into_body()).await;
     assert_eq!(updated["name"], "Partial Updated");
-    assert_eq!(updated["root_path"], "/original");
+    assert_eq!(updated["root_path"], root);
     assert_eq!(updated["settings"]["theme"], "light");
 }
 
@@ -1384,8 +1431,10 @@ async fn test_update_workspace_not_found() {
 #[tokio::test]
 async fn test_update_workspace_duplicate_name() {
     let (app, _tmp) = test_app();
+    let root_a = workspace_root(&_tmp, "a");
+    let root_b = workspace_root(&_tmp, "b");
 
-    let body = serde_json::json!({"name": "Alpha", "root_path": "/a"});
+    let body = serde_json::json!({"name": "Alpha", "root_path": root_a});
     let req = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/workspaces")
@@ -1395,7 +1444,7 @@ async fn test_update_workspace_duplicate_name() {
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::CREATED);
 
-    let body = serde_json::json!({"name": "Beta", "root_path": "/b"});
+    let body = serde_json::json!({"name": "Beta", "root_path": root_b});
     let req = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/workspaces")
@@ -1420,9 +1469,10 @@ async fn test_update_workspace_duplicate_name() {
 #[tokio::test]
 async fn test_delete_workspace() {
     let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "delete");
     let body = serde_json::json!({
         "name": "ToDelete",
-        "root_path": "/delete"
+        "root_path": root
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1442,7 +1492,6 @@ async fn test_delete_workspace() {
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-    // Verify workspace is gone from the list
     let req = Request::builder()
         .uri("/api/v1/workspaces")
         .body(Body::empty())
@@ -1467,16 +1516,16 @@ async fn test_delete_workspace_not_found() {
 #[tokio::test]
 async fn test_delete_workspace_does_not_delete_files() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
-    // Create a file on disk
     storage.create_note("keep-me.md").unwrap();
     storage
         .write_note("keep-me.md", "This should survive", None)
         .unwrap();
 
     let app = fresh_router(storage.clone(), tag_index, theme_manager, workspace_manager);
+    let root = workspace_root(&tmp, "fileroot");
     let body = serde_json::json!({
         "name": "FileTest",
-        "root_path": "/"
+        "root_path": root
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1496,7 +1545,6 @@ async fn test_delete_workspace_does_not_delete_files() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-    // File should still exist on disk
     let file_content = fs::read_to_string(tmp.path().join("keep-me.md")).unwrap();
     assert_eq!(file_content, "This should survive");
     let _ = tmp;
@@ -1516,11 +1564,10 @@ async fn test_get_active_workspace_not_set() {
 #[tokio::test]
 async fn test_set_and_get_active_workspace() {
     let (app, _tmp) = test_app();
-
-    // Create a workspace first
+    let root = workspace_root(&_tmp, "active");
     let body = serde_json::json!({
         "name": "Active Test",
-        "root_path": "/active"
+        "root_path": root
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1532,7 +1579,6 @@ async fn test_set_and_get_active_workspace() {
     let created: serde_json::Value = body_json(resp.into_body()).await;
     let id = created["id"].as_str().unwrap().to_string();
 
-    // Set it as active
     let body = serde_json::json!({"workspace_id": &id});
     let req = Request::builder()
         .method(Method::PUT)
@@ -1543,7 +1589,6 @@ async fn test_set_and_get_active_workspace() {
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-    // Get active workspace
     let req = Request::builder()
         .uri("/api/v1/workspaces/active")
         .body(Body::empty())
@@ -1585,11 +1630,10 @@ async fn test_set_active_workspace_nonexistent_id() {
 #[tokio::test]
 async fn test_delete_active_workspace_clears_preference() {
     let (app, _tmp) = test_app();
-
-    // Create workspace and set as active
+    let root = workspace_root(&_tmp, "delete-active");
     let body = serde_json::json!({
         "name": "WillBeDeleted",
-        "root_path": "/delete-active"
+        "root_path": root
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1610,7 +1654,6 @@ async fn test_delete_active_workspace_clears_preference() {
         .unwrap();
     let _resp = app.clone().oneshot(req).await.unwrap();
 
-    // Delete the workspace — active preference should be auto-cleared
     let req = Request::builder()
         .method(Method::DELETE)
         .uri(format!("/api/v1/workspaces/{}", id))
@@ -1619,7 +1662,6 @@ async fn test_delete_active_workspace_clears_preference() {
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-    // Active preference should now be cleared — GET /workspaces/active returns 404
     let req = Request::builder()
         .uri("/api/v1/workspaces/active")
         .body(Body::empty())
@@ -1631,11 +1673,12 @@ async fn test_delete_active_workspace_clears_preference() {
 #[tokio::test]
 async fn test_delete_non_active_workspace_preserves_preference() {
     let (app, _tmp) = test_app();
+    let root_active = workspace_root(&_tmp, "active");
+    let root_other = workspace_root(&_tmp, "other");
 
-    // Create two workspaces
     let body = serde_json::json!({
         "name": "Active",
-        "root_path": "/active"
+        "root_path": root_active
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1649,7 +1692,7 @@ async fn test_delete_non_active_workspace_preserves_preference() {
 
     let body = serde_json::json!({
         "name": "Other",
-        "root_path": "/other"
+        "root_path": root_other
     });
     let req = Request::builder()
         .method(Method::POST)
@@ -1661,7 +1704,6 @@ async fn test_delete_non_active_workspace_preserves_preference() {
     let other_created: serde_json::Value = body_json(resp.into_body()).await;
     let other_id = other_created["id"].as_str().unwrap().to_string();
 
-    // Set the first workspace as active
     let body = serde_json::json!({"workspace_id": &active_id});
     let req = Request::builder()
         .method(Method::PUT)
@@ -1671,7 +1713,6 @@ async fn test_delete_non_active_workspace_preserves_preference() {
         .unwrap();
     let _resp = app.clone().oneshot(req).await.unwrap();
 
-    // Delete the OTHER workspace — active preference should remain unchanged
     let req = Request::builder()
         .method(Method::DELETE)
         .uri(format!("/api/v1/workspaces/{}", other_id))
@@ -1679,7 +1720,6 @@ async fn test_delete_non_active_workspace_preserves_preference() {
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
-
     // Active preference should still point to the first workspace
     // (verified via the WorkspaceManager directly since we need a new app)
 }
@@ -1704,10 +1744,10 @@ async fn test_workspace_persistence_across_restart() {
     );
     let app = crate::api::router(state);
 
-    // Create workspace
+    let root = workspace_root(&tmp, "persist");
     let body = serde_json::json!({
         "name": "Persisted",
-        "root_path": "/persist",
+        "root_path": root,
         "settings": {"theme": "dark"}
     });
     let req = Request::builder()
@@ -1721,7 +1761,6 @@ async fn test_workspace_persistence_across_restart() {
     let created: serde_json::Value = body_json(resp.into_body()).await;
     let id = created["id"].as_str().unwrap().to_string();
 
-    // Set as active
     let body = serde_json::json!({"workspace_id": &id});
     let req = Request::builder()
         .method(Method::PUT)
@@ -1731,13 +1770,12 @@ async fn test_workspace_persistence_across_restart() {
         .unwrap();
     let _resp = app.oneshot(req).await.unwrap();
 
-    // Simulate restart: create new WorkspaceManager from same directory
     let restarted = WorkspaceManager::new(tmp.path().to_path_buf()).await;
     let config = restarted.config().await;
     assert_eq!(config.workspaces.len(), 1);
     assert_eq!(config.workspaces[0].name, "Persisted");
     assert_eq!(config.workspaces[0].id, id);
-    assert_eq!(config.workspaces[0].root_path, "/persist");
+    assert_eq!(config.workspaces[0].root_path, root);
     assert_eq!(
         config.workspaces[0].settings.get("theme"),
         Some(&"dark".to_string())
@@ -1747,45 +1785,79 @@ async fn test_workspace_persistence_across_restart() {
     assert_eq!(active_id, Some(id));
 }
 
-// ─── Workspace Auto-Provisioning Tests ─────────────────────────────────────
+#[tokio::test]
+async fn test_create_workspace_overlapping_nested_rejected() {
+    let (app, _tmp) = test_app();
+    // Create first workspace
+    let root1 = workspace_root(&_tmp, "ws1");
+    let body = serde_json::json!({
+        "name": "Workspace One",
+        "root_path": root1
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Try to create a workspace whose root is inside the first workspace
+    let nested = std::path::Path::new(&root1).join("subfolder");
+    std::fs::create_dir_all(&nested).unwrap();
+    let body = serde_json::json!({
+        "name": "Nested",
+        "root_path": nested.to_string_lossy()
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Try to create a workspace whose root CONTAINS the first workspace
+    let body = serde_json::json!({
+        "name": "Container",
+        "root_path": _tmp.path().to_string_lossy()
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// ─── Workspace Auto-Provisioning Tests (no auto-provisioning) ──────────────
 
 #[tokio::test]
-async fn test_workspace_auto_provision_on_fresh_start() {
-    // When no config file exists, WorkspaceManager::new() should auto-create
-    // a default workspace with name "hnotes" and root_path "Documents".
+async fn test_workspace_fresh_start_has_zero_workspaces() {
+    // When no config file exists, WorkspaceManager::new() starts with an
+    // empty config — no default workspace is auto-created.
     let tmp = tempfile::tempdir().unwrap();
     let manager = WorkspaceManager::new(tmp.path().to_path_buf()).await;
     let config = manager.config().await;
 
-    // Should have exactly one workspace
-    assert_eq!(config.workspaces.len(), 1);
-    assert_eq!(config.workspaces[0].name, DEFAULT_WORKSPACE_NAME);
-    assert_eq!(config.workspaces[0].root_path, DEFAULT_WORKSPACE_ROOT_PATH);
-    assert!(config.workspaces[0].id.len() > 0);
-    assert!(config.workspaces[0].created_at > 0);
-    assert!(config.workspaces[0].settings.is_empty());
+    assert!(config.workspaces.is_empty(), "Fresh start should have zero workspaces");
+    assert!(config.active_workspace_id.is_none(), "No active workspace should be set");
 
-    // The default workspace should be set as active
-    assert_eq!(
-        config.active_workspace_id,
-        Some(config.workspaces[0].id.clone())
-    );
-
-    // The config file should exist on disk
+    // No config file is written until a workspace is explicitly created
     let config_path = tmp.path().join(".workspaces.json");
-    assert!(config_path.exists());
-    let content = std::fs::read_to_string(&config_path).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
-    assert_eq!(parsed["workspaces"].as_array().unwrap().len(), 1);
+    assert!(!config_path.exists(), "Config file should not exist until a workspace is created");
 }
 
 #[tokio::test]
-async fn test_workspace_no_auto_provision_when_workspaces_exist() {
-    // When workspaces already exist, WorkspaceManager::new() should NOT
-    // auto-provision a default workspace.
+async fn test_workspace_loads_existing_config() {
+    // When workspaces already exist on disk, WorkspaceManager::new() loads
+    // them correctly — no default workspace is injected.
     let tmp = tempfile::tempdir().unwrap();
 
-    // Pre-create a config with an existing workspace
     let existing_workspace = Workspace {
         id: "existing-id".to_string(),
         name: "Existing".to_string(),
@@ -1798,7 +1870,6 @@ async fn test_workspace_no_auto_provision_when_workspaces_exist() {
         active_workspace_id: Some("existing-id".to_string()),
     };
 
-    // Write it to disk so load_config picks it up
     let config_path = tmp.path().join(".workspaces.json");
     let json = serde_json::to_string_pretty(&existing_config).unwrap();
     std::fs::write(&config_path, json).unwrap();
@@ -1806,16 +1877,14 @@ async fn test_workspace_no_auto_provision_when_workspaces_exist() {
     let manager = WorkspaceManager::new(tmp.path().to_path_buf()).await;
     let config = manager.config().await;
 
-    // Should still have exactly one workspace — the existing one, no default added
     assert_eq!(config.workspaces.len(), 1);
     assert_eq!(config.workspaces[0].name, "Existing");
     assert_eq!(config.workspaces[0].root_path, "/existing");
 }
 
 #[tokio::test]
-async fn test_workspace_auto_provision_api_returns_default() {
-    // When a fresh server starts (using WorkspaceManager::new), the API should
-    // return the default workspace instead of an empty array.
+async fn test_workspace_fresh_start_api_returns_empty_list() {
+    // When a fresh server starts, GET /workspaces returns an empty array.
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
@@ -1824,7 +1893,6 @@ async fn test_workspace_auto_provision_api_returns_default() {
         Default::default(),
         Default::default(),
     );
-    // Use WorkspaceManager::new() to trigger auto-provisioning
     let workspace_manager = WorkspaceManager::new(tmp.path().to_path_buf()).await;
     let state = crate::api::state::AppState::new(
         storage.clone(),
@@ -1834,7 +1902,6 @@ async fn test_workspace_auto_provision_api_returns_default() {
     );
     let app = crate::api::router(state);
 
-    // GET /workspaces should return exactly one default workspace
     let req = Request::builder()
         .uri("/api/v1/workspaces")
         .body(Body::empty())
@@ -1842,21 +1909,15 @@ async fn test_workspace_auto_provision_api_returns_default() {
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0]["name"], DEFAULT_WORKSPACE_NAME);
-    assert_eq!(list[0]["root_path"], DEFAULT_WORKSPACE_ROOT_PATH);
+    assert!(list.is_empty(), "Fresh start should return empty workspace list");
 
-    let default_id = list[0]["id"].as_str().unwrap().to_string();
-
-    // GET /workspaces/active should return the default workspace's ID
+    // GET /workspaces/active should return 404
     let req = Request::builder()
         .uri("/api/v1/workspaces/active")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    let active: serde_json::Value = body_json(resp.into_body()).await;
-    assert_eq!(active["workspace_id"], default_id);
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
 // ─── Folder Overview Notes ───────────────────────────────────────────

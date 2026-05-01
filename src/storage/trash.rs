@@ -89,7 +89,17 @@ impl StorageEngine {
     /// Uses metadata_lock to serialize load-modify-save sequences and
     /// TOCTOU hardening to verify the path still exists immediately before rename.
     pub fn move_to_trash(&self, user_path: &str) -> io::Result<TrashEntry> {
-        let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
+        self.move_to_trash_at(&self.root_dir, user_path)
+    }
+
+    /// Move to trash relative to a specified root directory (for workspace scoping).
+    /// The trash directory (`.trash`) is always under the global `data_dir`.
+    pub fn move_to_trash_at(
+        &self,
+        root: &std::path::Path,
+        user_path: &str,
+    ) -> io::Result<TrashEntry> {
+        let safe_path = PathUtil::sanitize_path(root, user_path)?;
         if !safe_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -136,13 +146,15 @@ impl StorageEngine {
         let trash_id = uuid::Uuid::new_v4().to_string();
         let trash_dest = self.trash_dir().join(&trash_id);
 
-        // Compute the relative path from root for metadata
+        // Compute the relative path from the effective root (workspace root,
+        // or data_dir when no workspace is scoped). Using root instead of
+        // self.root_dir supports absolute workspace roots outside data_dir.
         let relative_path = safe_path
-            .strip_prefix(&self.root_dir.canonicalize()?)
+            .strip_prefix(&root.canonicalize()?)
             .map_err(|_| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,
-                    "Failed to compute relative path from root directory",
+                    "Failed to compute relative path from workspace root directory",
                 )
             })?
             .to_string_lossy()
@@ -153,12 +165,23 @@ impl StorageEngine {
         // Move the file/folder into .trash/<uuid> (with EXDEV fallback)
         rename_with_fallback(&safe_path, &trash_dest)?;
 
+        // Determine whether we need to store the workspace root.
+        // For absolute roots (outside data_dir), we track it so restore can
+        // return the file to the correct location. For the data_dir itself,
+        // we omit the field (None) for backward compatibility.
+        let workspace_root = if root == self.root_dir {
+            None
+        } else {
+            Some(root.to_string_lossy().into_owned())
+        };
+
         // Record metadata
         let entry = TrashEntry {
             id: trash_id,
             original_path: relative_path,
             is_dir,
             deleted_at: Utc::now().to_rfc3339(),
+            workspace_root,
         };
 
         let mut metadata = self.load_trash_metadata()?;
@@ -187,12 +210,13 @@ impl StorageEngine {
     /// If `target_path` is `None`, the item is restored to its original path
     /// (recorded in the trash metadata).
     ///
-    /// Returns the path where the item was restored.
+    /// Returns a tuple of (absolute restore path, effective restore base).
+    /// The effective base is the workspace root or data_dir used to resolve the path.
     pub fn restore_from_trash(
         &self,
         trash_id: &str,
         target_path: Option<&str>,
-    ) -> io::Result<PathBuf> {
+    ) -> io::Result<(PathBuf, PathBuf)> {
         // Acquire metadata lock for the load-modify-save sequence
         let _lock = self.metadata_lock.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -219,13 +243,21 @@ impl StorageEngine {
             ));
         }
 
+        // Determine the restore base: use workspace_root if stored (absolute workspace),
+        // otherwise fall back to data_dir (backward compatibility).
+        let restore_base = if let Some(ref ws_root) = entry.workspace_root {
+            std::path::PathBuf::from(ws_root)
+        } else {
+            self.root_dir.clone()
+        };
+
         // Determine restore target: user-specified or original path
         let restore_rel_path = target_path
             .map(|p| p.to_owned())
             .unwrap_or(entry.original_path.clone());
 
-        // Sanitize the restore target
-        let restore_path = PathUtil::sanitize_path(&self.root_dir, &restore_rel_path)?;
+        // Sanitize the restore target against the correct root
+        let restore_path = PathUtil::sanitize_path(&restore_base, &restore_rel_path)?;
 
         // Prevent restoring items inside the .trash directory
         let canonical_trash = self.canonical_trash_dir()?;
@@ -263,7 +295,7 @@ impl StorageEngine {
 
         tracing::info!(trash_id = %trash_id, restore_path = %restore_rel_path, "Restored from trash");
 
-        Ok(restore_path)
+        Ok((restore_path, restore_base))
     }
 
     /// Permanently deletes all items in the trash directory and clears the metadata.

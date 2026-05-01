@@ -548,7 +548,7 @@ describe('workspaceStore', () => {
 
       await setActiveWorkspace('ws-work');
 
-      expect(loadTree).toHaveBeenCalledWith('Work');
+      expect(loadTree).toHaveBeenCalledWith('/Work');
     });
 
     it('setActiveWorkspace clears note selection', async () => {
@@ -599,10 +599,10 @@ describe('workspaceStore', () => {
 
       await setActiveWorkspace('ws-1');
 
-      expect(setCurrentRootPath).toHaveBeenCalledWith('Documents');
-      expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('Documents');
-      expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('Documents');
-      expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('Documents');
+      expect(setCurrentRootPath).toHaveBeenCalledWith('/Documents');
+      expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('/Documents');
+      expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('/Documents');
+      expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('/Documents');
     });
 
     it('initWorkspaces calls loadTree with workspace root after determining active workspace', async () => {
@@ -620,12 +620,12 @@ describe('workspaceStore', () => {
 
       await initWorkspaces();
 
-      expect(loadTree).toHaveBeenCalledWith('Documents');
+      expect(loadTree).toHaveBeenCalledWith('/Documents');
       expect(clearSelection).toHaveBeenCalled();
-      expect(setCurrentRootPath).toHaveBeenCalledWith('Documents');
+      expect(setCurrentRootPath).toHaveBeenCalledWith('/Documents');
     });
 
-    it('initWorkspaces with no workspaces sets root path to empty and loads global tree', async () => {
+    it('initWorkspaces with no workspaces sets root path to empty and does not load tree', async () => {
       const { ApiRequestError } = await import('@api/client');
       mockFetchWorkspaces.mockResolvedValueOnce([]);
       mockFetchActiveWorkspace.mockRejectedValueOnce(new ApiRequestError(404, null));
@@ -636,10 +636,11 @@ describe('workspaceStore', () => {
       expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('');
       expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('');
       expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('');
-      expect(loadTree).toHaveBeenCalledWith(undefined);
+      // Zero-workspace state: tree and tags should NOT be loaded
+      expect(loadTree).not.toHaveBeenCalled();
     });
 
-    it('setActiveWorkspace strips leading slashes from root_path', async () => {
+    it('setActiveWorkspace preserves absolute root_path including leading slash', async () => {
       const workspaces: Workspace[] = [
         {
           id: 'ws-1',
@@ -659,7 +660,82 @@ describe('workspaceStore', () => {
 
       await setActiveWorkspace('ws-1');
 
-      expect(setCurrentRootPath).toHaveBeenCalledWith('Documents/Notes');
+      expect(setCurrentRootPath).toHaveBeenCalledWith('/Documents/Notes');
+    });
+    // Phase 2C: Zero-workspace state — initWorkspaces with empty list
+
+    it('zero-workspace init: activeWorkspaceId is null and no tree loaded', async () => {
+      mockFetchWorkspaces.mockResolvedValueOnce([]);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: null });
+
+      await initWorkspaces();
+
+      expect(getActiveWorkspaceId()).toBeNull();
+      expect(getActiveWorkspace()).toBeNull();
+      // Tree and tags should NOT be loaded
+      expect(loadTree).not.toHaveBeenCalled();
+    });
+
+    // Phase 2C: Raw absolute root_path preserved (no slash-stripping)
+
+    it('applyWorkspaceChange passes raw root_path with leading slash to all stores', async () => {
+      const workspaces: Workspace[] = [
+        {
+          id: 'ws-1',
+          name: 'My Notes',
+          root_path: '/home/user/MyNotes',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ];
+      mockFetchWorkspaces.mockResolvedValueOnce(workspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+
+      await initWorkspaces();
+
+      // All downstream stores should receive the raw absolute path
+      expect(setCurrentRootPath).toHaveBeenCalledWith('/home/user/MyNotes');
+      expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('/home/user/MyNotes');
+      expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('/home/user/MyNotes');
+      expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('/home/user/MyNotes');
+      expect(loadTree).toHaveBeenCalledWith('/home/user/MyNotes');
+    });
+
+    // Phase 2C: applyWorkspaceChange(null) does not load tree
+
+    it('applyWorkspaceChange with null workspace skips tree and tag loads', async () => {
+      // First, init with one workspace to get a real applyWorkspaceChange call
+      mockFetchWorkspaces.mockResolvedValueOnce([
+        {
+          id: 'ws-1',
+          name: 'Temp',
+          root_path: '/tmp',
+          settings: {} as Record<string, string>,
+          created_at: 1713945600,
+        },
+      ]);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+
+      // Clear mocks to isolate the deleteWorkspace → applyWorkspaceChange(null) path
+      vi.clearAllMocks();
+
+      // Set up: delete the last workspace
+      mockApiDeleteWorkspace.mockResolvedValueOnce(undefined);
+      mockFetchWorkspaces.mockResolvedValueOnce([]);
+
+      await deleteWorkspace('ws-1');
+
+      // applyWorkspaceChange(null) should:
+      // 1. Set all roots to empty string
+      expect(setCurrentRootPath).toHaveBeenCalledWith('');
+      expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('');
+      expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('');
+      expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('');
+      // 2. Clear selection
+      expect(clearSelection).toHaveBeenCalled();
+      // 3. NOT load tree or tags
+      expect(loadTree).not.toHaveBeenCalled();
     });
   });
 
@@ -706,7 +782,7 @@ describe('workspaceStore', () => {
       expect(result).toEqual(newWorkspace);
       expect(getActiveWorkspaceId()).toBe('ws-2');
       // Should have reloaded the tree for the new workspace
-      expect(loadTree).toHaveBeenCalledWith('Work');
+      expect(loadTree).toHaveBeenCalledWith('/Work');
     });
 
     it('calls API with settings when provided', async () => {
@@ -856,8 +932,8 @@ describe('workspaceStore', () => {
       });
       expect(result).toEqual(updatedWorkspace);
       // Should reload tree since ws-1 is active and its root_path changed
-      expect(loadTree).toHaveBeenCalledWith('Personal');
-      expect(setCurrentRootPath).toHaveBeenCalledWith('Personal');
+      expect(loadTree).toHaveBeenCalledWith('/Personal');
+      expect(setCurrentRootPath).toHaveBeenCalledWith('/Personal');
     });
 
     it('refreshes list but does not reload tree when updating inactive workspace', async () => {
@@ -964,7 +1040,7 @@ describe('workspaceStore', () => {
       // Should fall back to ws-2 as the new active workspace
       expect(getActiveWorkspaceId()).toBe('ws-2');
       // Should reload tree for the new active workspace
-      expect(loadTree).toHaveBeenCalledWith('Work');
+      expect(loadTree).toHaveBeenCalledWith('/Work');
     });
 
     it('sets active to null when deleting the last workspace', async () => {

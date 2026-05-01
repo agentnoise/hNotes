@@ -1,6 +1,6 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::validate_root_path;
+use super::helpers::{resolve_effective_root, validate_root_path};
 use super::state::AppState;
 use crate::storage::FileNode;
 use axum::extract::{Query, State};
@@ -10,23 +10,18 @@ use serde::Deserialize;
 /// Query parameters for GET /api/v1/files
 #[derive(Debug, Deserialize, Default)]
 pub struct FilesQuery {
-    /// Optional workspace root path to scope the tree to a subdirectory (e.g., "Documents").
-    /// When provided, only the tree under this subdirectory is returned, and paths are
-    /// relative to this root rather than the full data directory.
+    /// Optional workspace root path to scope the tree.
+    /// Supports both absolute paths (full filesystem path) and relative paths
+    /// (subdirectory of data root, for backward compatibility).
     pub root: Option<String>,
 }
 
 /// GET /api/v1/files - Returns the file/folder tree.
-/// Supports an optional `root` query parameter to scope the tree to a workspace subdirectory.
-///
-/// Examples:
-///   GET /api/v1/files              — returns the full tree from data root
-///   GET /api/v1/files?root=Documents  — returns the tree scoped to the "Documents" subdirectory
+/// Supports an optional `root` query parameter to scope the tree to a workspace.
 pub async fn get_file_tree(
     State(state): State<AppState>,
     Query(query): Query<FilesQuery>,
 ) -> Result<Json<Vec<FileNode>>, AppError> {
-    // Validate root parameter for early rejection if present
     if let Some(ref root) = query.root {
         let root_trimmed = root.trim();
         if !root_trimmed.is_empty() {
@@ -34,20 +29,9 @@ pub async fn get_file_tree(
         }
     }
 
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let storage = state.storage.clone();
-    let tree = match query.root {
-        None => blocking(move || storage.get_file_tree()).await??,
-        Some(root) => {
-            let root = root.trim();
-            if root.is_empty() {
-                let storage = state.storage.clone();
-                blocking(move || storage.get_file_tree()).await??
-            } else {
-                let root_owned = root.to_string();
-                blocking(move || storage.get_file_tree_scoped(&root_owned)).await??
-            }
-        }
-    };
+    let tree = blocking(move || storage.get_file_tree_at(&root_dir)).await??;
 
     Ok(Json(tree))
 }

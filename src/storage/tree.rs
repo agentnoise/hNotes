@@ -18,9 +18,22 @@ fn system_time_to_epoch(time: SystemTime) -> Option<u64> {
 impl StorageEngine {
     /// Recursively builds the file tree from the root directory.
     /// Returns paths relative to root_dir instead of absolute filesystem paths.
+    #[allow(dead_code)]
     pub fn get_file_tree(&self) -> io::Result<Vec<FileNode>> {
         let canonical_root = self.root_dir.canonicalize()?;
         self.build_tree(&self.root_dir, &canonical_root)
+    }
+
+    /// Builds the file tree from an already-resolved root path (for workspace scoping).
+    /// The tree root is the given path, and all returned FileNode paths are relative
+    /// to it. The path should already be validated and canonicalized by the caller.
+    /// If the root does not exist, returns an empty tree.
+    pub fn get_file_tree_at(&self, root: &std::path::Path) -> io::Result<Vec<FileNode>> {
+        if !root.exists() {
+            return Ok(Vec::new());
+        }
+        let canonical_root = root.canonicalize()?;
+        self.build_tree(root, &canonical_root)
     }
 
     /// Recursively builds the file tree scoped to a subdirectory of the data root.
@@ -31,6 +44,7 @@ impl StorageEngine {
     /// If `root` is empty or "/", returns the full tree from the data root.
     /// If the subdirectory does not exist, it is auto-created (empty workspace scenario).
     /// Returns an error only for path traversal attempts.
+    #[allow(dead_code)]
     pub fn get_file_tree_scoped(&self, root: &str) -> io::Result<Vec<FileNode>> {
         let scoped_path = self.root_dir.join(root);
         let canonical_root = self.root_dir.canonicalize()?;

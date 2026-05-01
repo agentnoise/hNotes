@@ -81,6 +81,7 @@ impl TagIndex {
     ///
     /// Uses `collect_md_contents` to walk the directory, then indexes tags
     /// from each file's content.
+    #[allow(dead_code)]
     pub fn build_from_dir(&mut self, data_dir: &Path) -> io::Result<()> {
         self.index.clear();
         let contents = collect_md_contents(data_dir, data_dir)?;
@@ -91,6 +92,44 @@ impl TagIndex {
                     .entry(tag)
                     .or_default()
                     .insert(relative_path.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// Builds the tag index from multiple workspace root directories.
+    ///
+    /// Each workspace root is scanned independently. For absolute roots,
+    /// paths are stored as `root + "/" + relative_path` so that tag API
+    /// handlers can filter by root prefix correctly.
+    pub fn build_from_workspace_roots(
+        &mut self,
+        workspace_roots: &[(bool, &Path)],
+    ) -> io::Result<()> {
+        self.index.clear();
+        for (is_absolute, root) in workspace_roots {
+            if !root.exists() {
+                continue;
+            }
+            let contents = collect_md_contents(root, root)?;
+            for (relative_path, content) in contents {
+                let indexed_path = if *is_absolute {
+                    let root_str = root.to_string_lossy();
+                    if root_str.ends_with('/') {
+                        format!("{}{}", root_str, relative_path)
+                    } else {
+                        format!("{}/{}", root_str, relative_path)
+                    }
+                } else {
+                    relative_path
+                };
+                let tags = extract_tags(&content);
+                for tag in tags {
+                    self.index
+                        .entry(tag)
+                        .or_default()
+                        .insert(indexed_path.clone());
+                }
             }
         }
         Ok(())
@@ -246,8 +285,16 @@ mod tests {
     #[test]
     fn test_build_from_dir_with_tags() {
         let dir = create_test_dir();
-        write_file(dir.path(), "note1.md", &note_with_tags("[rust, programming]", "Content"));
-        write_file(dir.path(), "note2.md", &note_with_tags("[rust, notes]", "Content"));
+        write_file(
+            dir.path(),
+            "note1.md",
+            &note_with_tags("[rust, programming]", "Content"),
+        );
+        write_file(
+            dir.path(),
+            "note2.md",
+            &note_with_tags("[rust, notes]", "Content"),
+        );
 
         let mut index = TagIndex::new();
         index.build_from_dir(dir.path()).unwrap();
@@ -262,8 +309,16 @@ mod tests {
     #[test]
     fn test_build_skips_hidden_dirs() {
         let dir = create_test_dir();
-        write_file(dir.path(), "visible.md", &note_with_tags("[visible]", "Content"));
-        write_file(dir.path(), ".trash/deleted.md", &note_with_tags("[hidden]", "Content"));
+        write_file(
+            dir.path(),
+            "visible.md",
+            &note_with_tags("[visible]", "Content"),
+        );
+        write_file(
+            dir.path(),
+            ".trash/deleted.md",
+            &note_with_tags("[hidden]", "Content"),
+        );
 
         let mut index = TagIndex::new();
         index.build_from_dir(dir.path()).unwrap();
@@ -276,7 +331,10 @@ mod tests {
     #[test]
     fn test_update_note_adds_tags() {
         let mut index = TagIndex::new();
-        index.update_note("notes/rust.md", &note_with_tags("[rust, programming]", "Content"));
+        index.update_note(
+            "notes/rust.md",
+            &note_with_tags("[rust, programming]", "Content"),
+        );
 
         let tags = index.all_tags();
         assert_eq!(tags.len(), 2);
@@ -326,7 +384,10 @@ mod tests {
     fn test_notes_for_tag() {
         let mut index = TagIndex::new();
         index.update_note("notes/rust_basics.md", &note_with_tags("[rust]", "Content"));
-        index.update_note("notes/rust_advanced.md", &note_with_tags("[rust]", "Content"));
+        index.update_note(
+            "notes/rust_advanced.md",
+            &note_with_tags("[rust]", "Content"),
+        );
 
         let notes = index.notes_for_tag("rust");
         assert_eq!(notes.len(), 2);
@@ -367,7 +428,11 @@ mod tests {
     fn test_build_ignores_non_md_files() {
         let dir = create_test_dir();
         write_file(dir.path(), "note.md", &note_with_tags("[tag1]", "Content"));
-        write_file(dir.path(), "data.json", &note_with_tags("[tag2]", "Content")); // Should be ignored
+        write_file(
+            dir.path(),
+            "data.json",
+            &note_with_tags("[tag2]", "Content"),
+        ); // Should be ignored
 
         let mut index = TagIndex::new();
         index.build_from_dir(dir.path()).unwrap();
@@ -395,9 +460,18 @@ mod tests {
     #[test]
     fn test_remove_prefix_removes_child_paths() {
         let mut index = TagIndex::new();
-        index.update_note("my-folder/note1.md", &note_with_tags("[rust, shared]", "Content"));
-        index.update_note("my-folder/sub/note2.md", &note_with_tags("[rust, extra]", "Content"));
-        index.update_note("other-folder/note3.md", &note_with_tags("[shared]", "Content"));
+        index.update_note(
+            "my-folder/note1.md",
+            &note_with_tags("[rust, shared]", "Content"),
+        );
+        index.update_note(
+            "my-folder/sub/note2.md",
+            &note_with_tags("[rust, extra]", "Content"),
+        );
+        index.update_note(
+            "other-folder/note3.md",
+            &note_with_tags("[shared]", "Content"),
+        );
 
         // Remove all paths under my-folder/
         index.remove_prefix("my-folder");
@@ -441,7 +515,10 @@ mod tests {
     #[test]
     fn test_remove_prefix_partial_name_does_not_match() {
         let mut index = TagIndex::new();
-        index.update_note("my-folder-extra/note.md", &note_with_tags("[tag1]", "Content"));
+        index.update_note(
+            "my-folder-extra/note.md",
+            &note_with_tags("[tag1]", "Content"),
+        );
 
         // Removing prefix "my-folder" should NOT remove "my-folder-extra/"
         // because "my-folder-extra" starts with "my-folder/" is false,
@@ -456,9 +533,17 @@ mod tests {
     #[test]
     fn test_collect_md_contents_reads_directory() {
         let dir = create_test_dir();
-        write_file(dir.path(), "note1.md", &note_with_tags("[tag1, shared]", "Content"));
+        write_file(
+            dir.path(),
+            "note1.md",
+            &note_with_tags("[tag1, shared]", "Content"),
+        );
         write_file(dir.path(), "note2.md", &note_with_tags("[tag2]", "Content"));
-        write_file(dir.path(), "subdir/note3.md", &note_with_tags("[shared, tag3]", "Content"));
+        write_file(
+            dir.path(),
+            "subdir/note3.md",
+            &note_with_tags("[shared, tag3]", "Content"),
+        );
         // Non-md file should be skipped
         write_file(dir.path(), "readme.txt", "not a markdown file");
 
@@ -481,8 +566,16 @@ mod tests {
     #[test]
     fn test_collect_md_contents_skips_hidden_dirs() {
         let dir = create_test_dir();
-        write_file(dir.path(), "visible.md", &note_with_tags("[visible]", "Content"));
-        write_file(dir.path(), ".trash/hidden.md", &note_with_tags("[hidden]", "Content"));
+        write_file(
+            dir.path(),
+            "visible.md",
+            &note_with_tags("[visible]", "Content"),
+        );
+        write_file(
+            dir.path(),
+            ".trash/hidden.md",
+            &note_with_tags("[hidden]", "Content"),
+        );
 
         let contents = collect_md_contents(dir.path(), dir.path()).unwrap();
         assert_eq!(contents.len(), 1);
@@ -500,7 +593,10 @@ mod tests {
     fn test_inline_hash_tags_not_indexed() {
         // Verify that inline #tag syntax is NOT extracted by the frontmatter-only extractor
         let mut index = TagIndex::new();
-        index.update_note("note.md", "This note has #rust and #programming in the body but no frontmatter");
+        index.update_note(
+            "note.md",
+            "This note has #rust and #programming in the body but no frontmatter",
+        );
 
         assert!(index.is_empty(), "Inline #tag syntax should not be indexed");
     }
@@ -510,6 +606,9 @@ mod tests {
         let mut index = TagIndex::new();
         index.update_note("note.md", "---\ntitle: No Tags Here\n---\nJust content");
 
-        assert!(index.is_empty(), "Note without tags field should contribute no tags");
+        assert!(
+            index.is_empty(),
+            "Note without tags field should contribute no tags"
+        );
     }
 }

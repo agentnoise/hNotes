@@ -3,10 +3,12 @@
 ## Phase 1: MVP (Shipped)
 
 ### 1. Logging System
+
 - Structured logging (tracing) with configurable level and format (pretty/json).
 - Health check endpoint for container orchestration.
 
 ### 2. Note CRUD Operations
+
 - Create, read, update, delete notes and folders via REST API.
 - Notes stored as `.md` files on disk; folders as directories.
 - Atomic writes (write-to-tmp + rename) to prevent data loss.
@@ -15,38 +17,50 @@
 - Recursive folder deletion (folder + all contents moved to trash).
 
 ### 3. Trashcan (Soft Delete / Recovery)
+
 - Deleting a note or folder moves it to a `.trash` directory with metadata tracking.
 - Restore from trash to original or custom path.
 - Empty trash permanently.
 
 ### 4. Configurable Settings
+
 - YAML + environment variable configuration (port, data directory, log level/format).
 - Runtime settings via `config.yaml` and `HNOTES_*` env vars.
 
 ### 5. Document Tree Management
+
 - `GET /api/v1/files` returns hierarchical `FileNode[]` tree with name, path, is_dir, modified, size, children.
 - Optional `root` query parameter scopes tree to a workspace subdirectory.
 
 ### 6. API Endpoints for the Frontend
-- All CRUD, trash, move, health, and file tree endpoints.
-- CORS enabled for local development.
+
+- All CRUD, trash, move, health, file tree, tags, themes, workspaces, assets, batch, system endpoints.
+- CORS enabled for local development (config-driven via `cors_origins`).
 - Streaming note retrieval with `X-Modified-Time` header.
+- `POST /api/v1/system/pick-directory` — OS native folder picker via rfd.
 
 ---
 
 ## Phase 2: Middle (In Progress)
 
 ### 7. Workspaces
+
 - Backend CRUD for workspaces (name, root_path, settings, id).
-- Auto-provision a default workspace (named "hnotes", root path "Documents") on first startup when no workspaces exist.
+- **No auto-provisioning** — server starts with zero workspaces; user creates their own.
+- `root_path` must be absolute (starts with `/`), validated to exist as directory at creation time.
+- Workspace nesting blocked: reject if new root is inside or contains an existing workspace root.
 - Active workspace persistence (server-side + localStorage).
+- `POST /api/v1/system/pick-directory` — OS native folder picker endpoint for selecting workspace roots.
 - Frontend workspace switcher dropdown in file tree header.
 - Workspaces section in the Settings modal for full workspace management (list, create, edit, delete).
 - Quick-create workspace option from the WorkspaceSwitcher dropdown (opens Settings → Workspaces).
-- File tree and note APIs scoped to active workspace root path.
+- File tree and note APIs scoped to active workspace root path via `?root=` query parameter (absolute paths, not prefix-joined).
 - Workspace-aware save operations (captured workspace root, not current root).
+- Multi-root tag index: tags indexed across all independent workspace roots.
+- **In progress:** Frontend workspace revamp (remove `joinWorkspacePath`, OS directory picker UI, zero-workspace CTA).
 
 ### 8. Theme System
+
 - CSS custom properties foundation (all hardcoded colors replaced).
 - Light/dark mode toggle with system preference detection.
 - Settings modal framework for extensible configuration.
@@ -54,6 +68,7 @@
 - Custom theme editor with color pickers and live preview.
 
 ### 9. Tagging System (Frontmatter-Only)
+
 - Tags are extracted exclusively from the `tags:` field in YAML frontmatter (e.g., `tags: [design, ideas]`). Inline `#tag` syntax in note content is treated as plain text — not parsed, not indexed, not rendered as tag badges.
 - Backend `extractor.rs` parses `tags:` from YAML frontmatter into a `Vec<String>`. The in-memory tag index rebuilds incrementally on create/update/delete/move.
 - Tag panel showing all tags with note counts; click a tag to filter notes. The tag panel is collapsible and collapsed by default — users click the panel header to expand it, revealing the tag list.
@@ -61,12 +76,14 @@
 - The TipTap `tagExtension` that rendered inline `#tag` syntax as `[data-tag]` styled badges is removed. The `NoteViewer.svelte` `[data-tag]` event handler and `.tag-badge` CSS are removed.
 
 ### 10. In-App Modals
+
 - Reusable Modal, ConfirmModal, PromptModal, AlertModal components.
 - Replace all `window.confirm`, `window.prompt`, `window.alert` calls.
 - CreateItemModal for new note/folder creation with custom naming.
 - Focus trap, Escape-to-close, ARIA attributes, theme support.
 
 ### 11. Folder Overviews ✅
+
 - When a folder is created, a hidden overview note is automatically generated alongside it.
 - The overview note is named with a dot prefix matching the folder name (e.g., folder `projects` → `.projects.md`).
 - Clicking a folder in the file tree opens its overview note in the editor, providing a landing page for that folder's contents.
@@ -76,25 +93,28 @@
 - Folders with overviews display a visual indicator (📂 icon, blue tint) in the file tree.
 
 ### 12. Note Banner Images ✅
-   - Each note can have a banner image displayed at the top of the note view, below the toolbar.
-   - Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
-   - When no banner image is set, no default gradient or placeholder is shown. Instead, an "Add banner" button appears in the editor toolbar, allowing users to add a banner without editing frontmatter.
-   - When a banner image is set, clicking the banner opens a picker modal to change or remove it (no toolbar buttons for change/remove — the toolbar stays clean).
-   - Users can set a banner image via the "Add banner" toolbar button (when no banner is set), or by clicking the banner header area when one exists, which opens a picker modal with live image preview, upload support, and a "Remove banner" action.
-   - Banner images are set via the note's YAML frontmatter (`banner` field) — the UI modifies frontmatter automatically.
-   - Banner images are served by the backend assets endpoint and referenced by relative path in frontmatter.
-   - OS file picker integration (v0.8.0): users can upload images directly from their computer via the "Upload image" button in the banner picker. Selected files are copied to `.assets/images/` in the workspace via `POST /api/v1/assets/upload`, and the returned path is set as the banner.
+
+- Each note can have a banner image displayed at the top of the note view, below the toolbar.
+- Banner images provide visual identity and context for notes, similar to Obsidian and Siyuan Notes.
+- When no banner image is set, no default gradient or placeholder is shown. Instead, an "Add banner" button appears in the editor toolbar, allowing users to add a banner without editing frontmatter.
+- When a banner image is set, clicking the banner opens a picker modal to change or remove it (no toolbar buttons for change/remove — the toolbar stays clean).
+- Users can set a banner image via the "Add banner" toolbar button (when no banner is set), or by clicking the banner header area when one exists, which opens a picker modal with live image preview, upload support, and a "Remove banner" action.
+- Banner images are set via the note's YAML frontmatter (`banner` field) — the UI modifies frontmatter automatically.
+- Banner images are served by the backend assets endpoint and referenced by relative path in frontmatter.
+- OS file picker integration (v0.8.0): users can upload images directly from their computer via the "Upload image" button in the banner picker. Selected files are copied to `.assets/images/` in the workspace via `POST /api/v1/assets/upload`, and the returned path is set as the banner.
 
 ### 18. OS File Picker Integration ✅
-  - Users can invoke the native OS file picker (open/save dialog) from the web UI to select files for import, export, and asset operations.
-  - Required for: banner image selection (picking an image file to copy into the workspace), import of markdown/ZIP archives, export of notes to local files.
-  - The picker must support multi-file selection where applicable (bulk import, multi-file export).
-  - Selected files are read client-side (FileReader/Blob APIs) and sent to the backend via appropriate API endpoints.
-  - For banner images: the picker filters for image MIME types (image/jpeg, image/png, image/gif, image/webp, image/svg+xml). ✅ Implemented in v0.8.0.
-  - Backend must provide endpoints for uploading assets (`POST /api/v1/assets/upload`, `GET /api/v1/assets/list`) — ✅ Implemented in v0.8.0.
-  - **Remaining**: Import/export flows (Goal 14 dependency) — the file picker utility is reusable but the import/export UI has not been built yet.
+
+- Users can invoke the native OS file picker (open/save dialog) from the web UI to select files for import, export, and asset operations.
+- Required for: banner image selection (picking an image file to copy into the workspace), import of markdown/ZIP archives, export of notes to local files.
+- The picker must support multi-file selection where applicable (bulk import, multi-file export).
+- Selected files are read client-side (FileReader/Blob APIs) and sent to the backend via appropriate API endpoints.
+- For banner images: the picker filters for image MIME types (image/jpeg, image/png, image/gif, image/webp, image/svg+xml). ✅ Implemented in v0.8.0.
+- Backend must provide endpoints for uploading assets (`POST /api/v1/assets/upload`, `GET /api/v1/assets/list`) — ✅ Implemented in v0.8.0.
+- **Remaining**: Import/export flows (Goal 14 dependency) — the file picker utility is reusable but the import/export UI has not been built yet.
 
 ### 17. Multi-Select File Tree ✅
+
 - Users can select multiple items in the file tree using standard desktop conventions: Ctrl+Click (Cmd+Click on Mac) to toggle individual items, Shift+Click to select a contiguous range (replaces current selection).
 - Selected items are visually highlighted with a distinct selection style (using `--color-surface-multi-selected` CSS custom property from the theme system).
 - A floating action bar appears at the bottom of the file tree when items are selected, offering bulk operations: move to trash, move to folder.
@@ -104,6 +124,7 @@
 - Single-click (without modifier) replaces the multi-selection with a single selection, reverting to normal behavior.
 
 ### 19. Attributes Modal
+
 - A modal that allows users to inspect and edit YAML frontmatter key-value pairs for the selected note.
 - Displays all frontmatter keys (e.g., `banner`, `tags`, custom keys) with their current values in an editable form.
 - Users can add new frontmatter keys, edit existing values, and remove keys.
@@ -113,6 +134,7 @@
 - Tags can be viewed and edited within the Attributes modal (Goal 9 integration).
 
 ### 20. Dot File/Folder Hiding
+
 - Files and folders whose names start with a dot (e.g., `.trash`, `.assets`, `.icons.json`, `.obsidian`) are always hidden from the file tree.
 - There is no toggle to show dot entries — they are always filtered out at the backend `build_tree()` level.
 - Overview notes (`.foldername.md`) are still found and opened when the user clicks a folder, using path construction (`.<dirname>.md`) rather than appearing in the tree listing.
@@ -124,12 +146,14 @@
 ## Phase 3: Full (Planned)
 
 ### 13. Full-Text Search
+
 - Tantivy-based search index.
 - `GET /api/v1/search?q=` with relevance ranking and content snippets.
 - Debounced search input (300ms) in the UI.
 - Search results show note name, path, and highlighted match terms.
 
 ### 14. Import / Export
+
 - Import markdown files and folder hierarchies into the workspace.
 - Folder import: users can right-click a folder in the file tree and select "Import" to open a directory picker (`webkitdirectory`), or drag-and-drop files/folders from the OS onto a file tree node.
 - Imported files are placed under the target folder; name collisions are auto-resolved by appending `-2`, `-3`, etc. (e.g., `note.md` → `note-2.md`).
@@ -140,6 +164,7 @@
 - Progress indication for bulk import/export.
 
 ### 15. Drag-and-Drop Enhancements
+
 - Visual feedback during drag (drop target highlight, drag preview).
 - Folder-as-drop-target with auto-expand on hover.
 - Cross-folder moves via drag (internal file tree items).
@@ -147,6 +172,7 @@
 - Drop targets highlight with a visual indicator; invalid drop targets (e.g., dropping a parent onto its own child) show a rejection state.
 
 ### 16. Custom Icons for Notes and Folders
+
 - Users can click a note or folder's default icon in the file tree to open an emoji picker and select a custom icon.
 - The selected emoji replaces the default icon (📄 for notes, 📁 for folders) in the file tree.
 - Icons are persisted via the backend and survive page reloads and workspace switches.
@@ -159,8 +185,8 @@
 
 ## Status Summary
 
-| Phase | Status |
-|-------|--------|
-| Phase 1 (MVP) | ✅ Shipped |
-| Phase 2 (Middle) | 🔄 In Progress — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker (partial — upload only, import/export pending), dot file hiding ✅, tag overhaul (frontmatter-only) ✅, banner behavior change (§12 no default gradient) ✅. **Next up**: attributes modal (§19), folder import + drag-and-drop (§14/15) |
-| Phase 3 (Full) | 📋 Planned — search, full import/export, drag-and-drop enhancements, custom icons |
+| Phase            | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Phase 2 (Middle) | 🔄 In Progress — workspaces ✅ (backend arbitrary-path support + `?root=` + multi-root tag index shipped; frontend revamp in progress), themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker (upload shipped, import/export pending), dot file hiding ✅, tag overhaul (frontmatter-only) ✅, banner behavior change (§12 no default gradient) ✅, attributes modal (§19) ✅. **Next up**: frontend workspace revamp (§7 frontend) |
+| Phase 3 (Full)   | 📋 Planned — search (§13), full import/export (§14), drag-and-drop enhancements (§15), custom icons (§16)                                                                                                                                                                                                                                                                                                                                                                  |

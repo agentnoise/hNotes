@@ -74,21 +74,26 @@ export function isInitialized(): boolean {
  * the note selection, and triggers a tree reload.
  */
 function applyWorkspaceChange(workspace: Workspace | null): void {
-  const rootPath = workspace ? workspace.root_path.replace(/^\/+/, '') : '';
+  const rootPath = workspace ? workspace.root_path : '';
   setCurrentRootPath(rootPath);
   setViewerWorkspaceRoot(rootPath);
   setEditorWorkspaceRoot(rootPath);
   setTagsWorkspaceRoot(rootPath);
   // Clear the currently selected note (prevents stale loads during switch)
   clearSelection();
-  // Trigger tree reload scoped to the new workspace root
-  loadTree(rootPath || undefined).catch((err: unknown) => {
-    console.warn('[workspaceStore] Failed to reload tree after workspace change:', err);
-  });
-  // Refresh tags for the new workspace scope
-  refreshTags().catch((err: unknown) => {
-    console.warn('[workspaceStore] Failed to refresh tags after workspace change:', err);
-  });
+
+  // Only load tree and refresh tags when there's an actual workspace.
+  // Zero-workspace state should not trigger any tree/tag loads.
+  if (workspace) {
+    // Trigger tree reload scoped to the new workspace root
+    loadTree(rootPath || undefined).catch((err: unknown) => {
+      console.warn('[workspaceStore] Failed to reload tree after workspace change:', err);
+    });
+    // Refresh tags for the new workspace scope
+    refreshTags().catch((err: unknown) => {
+      console.warn('[workspaceStore] Failed to refresh tags after workspace change:', err);
+    });
+  }
 }
 
 /**

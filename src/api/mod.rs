@@ -12,6 +12,7 @@ pub mod files;
 pub mod helpers;
 pub mod notes;
 pub mod state;
+pub mod system;
 pub mod tags;
 #[cfg(test)]
 mod tests;
@@ -71,6 +72,7 @@ pub fn router(state: AppState) -> Router {
         .route("/assets/*path", get(assets::get_asset))
         .route("/assets/upload", post(assets::upload_asset))
         .route("/assets/list", get(assets::list_assets))
+        .route("/system/pick-directory", post(system::pick_directory))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_SIZE as usize))

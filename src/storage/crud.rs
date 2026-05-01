@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::helpers::{overview_note_name, rename_exclusive, rename_with_fallback};
@@ -9,8 +9,14 @@ use super::types::WRITE_CONFLICT_PREFIX;
 use super::StorageEngine;
 
 impl StorageEngine {
+    #[allow(dead_code)]
     pub fn create_note(&self, user_path: &str) -> io::Result<PathBuf> {
-        let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
+        self.create_note_at(&self.root_dir, user_path)
+    }
+
+    /// Create a note relative to a specified root directory (for workspace scoping).
+    pub fn create_note_at(&self, root: &Path, user_path: &str) -> io::Result<PathBuf> {
+        let safe_path = PathUtil::sanitize_path(root, user_path)?;
         let mut final_path = safe_path;
         if final_path.extension().and_then(|s| s.to_str()) != Some("md") {
             final_path.set_extension("md");
@@ -35,8 +41,14 @@ impl StorageEngine {
         Ok(final_path)
     }
 
+    #[allow(dead_code)]
     pub fn create_folder(&self, user_path: &str) -> io::Result<PathBuf> {
-        let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
+        self.create_folder_at(&self.root_dir, user_path)
+    }
+
+    /// Create a folder relative to a specified root directory (for workspace scoping).
+    pub fn create_folder_at(&self, root: &Path, user_path: &str) -> io::Result<PathBuf> {
+        let safe_path = PathUtil::sanitize_path(root, user_path)?;
         if safe_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -45,23 +57,16 @@ impl StorageEngine {
         }
         fs::create_dir_all(&safe_path)?;
 
-        // Auto-create the overview note inside the new folder.
-        // The overview note follows the pattern <folder_path>/.<folder_name>.md
-        // e.g., "projects" → "projects/.projects.md"
-        // Idempotent-safe: if the file already exists, do not overwrite it.
         if let Some(dir_name) = safe_path.file_name().and_then(|n| n.to_str()) {
             let overview_name = overview_note_name(dir_name);
             let overview_path = safe_path.join(&overview_name);
             if !overview_path.exists() {
-                // Create an empty overview note
                 if let Err(e) = fs::File::create(&overview_path) {
                     tracing::warn!(
                         path = %overview_path.display(),
                         error = %e,
                         "Failed to create overview note for folder"
                     );
-                    // Non-fatal: the folder was created successfully,
-                    // the overview note is optional.
                 }
             }
         }
@@ -102,30 +107,36 @@ impl StorageEngine {
     /// For directories, the destination path is used as-is.
     ///
     /// Uses `rename_exclusive` to avoid TOCTOU races on the destination check.
+    #[allow(dead_code)]
     pub fn move_or_rename(&self, old_user_path: &str, new_user_path: &str) -> io::Result<PathBuf> {
-        let old_safe_path = PathUtil::sanitize_path(&self.root_dir, old_user_path)?;
-        let mut new_safe_path = PathUtil::sanitize_path(&self.root_dir, new_user_path)?;
+        self.move_or_rename_at(&self.root_dir, old_user_path, new_user_path)
+    }
+
+    /// Move or rename relative to a specified root directory (for workspace scoping).
+    pub fn move_or_rename_at(
+        &self,
+        root: &Path,
+        old_user_path: &str,
+        new_user_path: &str,
+    ) -> io::Result<PathBuf> {
+        let old_safe_path = PathUtil::sanitize_path(root, old_user_path)?;
+        let mut new_safe_path = PathUtil::sanitize_path(root, new_user_path)?;
         if !old_safe_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 "Source path not found",
             ));
         }
-        // P2-009: Enforce .md extension for files (non-directories) at destination
         if !old_safe_path.is_dir()
             && new_safe_path.extension().and_then(|s| s.to_str()) != Some("md")
         {
             new_safe_path.set_extension("md");
         }
-        // P2-010: Use rename_exclusive to avoid TOCTOU race on destination exists check
         if let Some(parent) = new_safe_path.parent() {
             fs::create_dir_all(parent)?;
         }
         rename_exclusive(&old_safe_path, &new_safe_path)?;
 
-        // Rename the overview note inside a renamed directory.
-        // If a folder "projects" has ".projects.md" inside it, and it's renamed
-        // to "work-projects", the overview note should become ".work-projects.md".
         if new_safe_path.is_dir() {
             let old_dir_name = old_safe_path
                 .file_name()
@@ -143,7 +154,6 @@ impl StorageEngine {
                 let old_overview_path = new_safe_path.join(&old_overview_name);
                 let new_overview_path = new_safe_path.join(&new_overview_name);
 
-                // Only rename if the old overview note exists and the new name doesn't
                 if old_overview_path.exists() && !new_overview_path.exists() {
                     if let Err(e) = fs::rename(&old_overview_path, &new_overview_path) {
                         tracing::warn!(
@@ -152,9 +162,6 @@ impl StorageEngine {
                             error = %e,
                             "Failed to rename overview note during folder rename"
                         );
-                        // Non-fatal: the folder rename succeeded, but the overview
-                        // note keeps its old name. The file tree will show
-                        // overview_path: null for this folder.
                     }
                 }
             }
@@ -173,24 +180,31 @@ impl StorageEngine {
     /// returned. Use `is_write_conflict()` to detect this error at the API layer.
     ///
     /// Pass `None` to skip the concurrency check (unconditional write).
+    #[allow(dead_code)]
     pub fn write_note(
         &self,
         user_path: &str,
         content: &str,
         expected_modified: Option<SystemTime>,
     ) -> io::Result<PathBuf> {
-        let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
+        self.write_note_at(&self.root_dir, user_path, content, expected_modified)
+    }
 
-        // Ensure .md extension
+    /// Write note content relative to a specified root directory (for workspace scoping).
+    pub fn write_note_at(
+        &self,
+        root: &Path,
+        user_path: &str,
+        content: &str,
+        expected_modified: Option<SystemTime>,
+    ) -> io::Result<PathBuf> {
+        let safe_path = PathUtil::sanitize_path(root, user_path)?;
+
         let mut final_path = safe_path;
         if final_path.extension().and_then(|s| s.to_str()) != Some("md") {
             final_path.set_extension("md");
         }
 
-        // Optimistic concurrency check
-        // Compare at second-level precision since the client sends epoch seconds
-        // and SystemTime has nanosecond resolution. Truncating both avoids false
-        // conflicts from sub-second differences (OCC precision fix).
         if let Some(expected) = expected_modified {
             if final_path.exists() {
                 let current_modified = fs::metadata(&final_path)?.modified()?;
@@ -209,7 +223,6 @@ impl StorageEngine {
                     )));
                 }
             } else {
-                // File was deleted since the read — also a conflict
                 return Err(io::Error::other(format!(
                     "{} file deleted since last read: {}",
                     WRITE_CONFLICT_PREFIX, user_path
@@ -217,12 +230,10 @@ impl StorageEngine {
             }
         }
 
-        // Create a temporary file in the same directory as the target file
-        let parent_dir = final_path.parent().unwrap_or(&self.root_dir);
+        let parent_dir = final_path.parent().unwrap_or(root);
         let temp_file_name = format!(".tmp_{}.md", uuid::Uuid::new_v4());
         let temp_path = parent_dir.join(temp_file_name);
 
-        // Write content to temp file
         {
             let mut file = fs::OpenOptions::new()
                 .write(true)
@@ -232,7 +243,6 @@ impl StorageEngine {
             file.sync_all()?;
         }
 
-        // Atomic swap: replace target file with temporary file
         rename_with_fallback(&temp_path, &final_path)?;
 
         Ok(final_path)

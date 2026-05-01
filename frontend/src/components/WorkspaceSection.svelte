@@ -4,11 +4,11 @@
    *
    * Features:
    * - List all workspaces with name, root path, and active indicator
-   * - Create a new workspace (name + root path form)
+   * - Create a new workspace (name + root path form with OS directory picker)
    * - Edit workspace name and root path
    * - Delete workspace with confirmation (does not delete notes on disk)
    * - Set active workspace by clicking in the list
-   * - Uses existing ConfirmModal, PromptModal patterns from the app
+   * - Uses existing ConfirmModal patterns from the app
    */
   import {
     getWorkspaces,
@@ -20,6 +20,7 @@
   } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { isWorkspaceCreateRequested, consumeWorkspaceCreateRequest } from '@stores/settings.svelte';
+  import { pickDirectory } from '@api/client';
   import ConfirmModal from './ConfirmModal.svelte';
   import type { Workspace } from '@app-types/index';
 
@@ -47,18 +48,7 @@
     }
   });
 
-  /** Generate a root path from a workspace name (lowercase, spaces→hyphens) */
-  function nameToRootPath(name: string): string {
-    return name
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '-')
-      .replace(/[^a-z0-9\-]/g, '')
-      .replace(/-+/g, '-')
-      .replace(/^-+|-+$/g, '');
-  }
-
-  /** Open the create form with auto-generated root path */
+  /** Open the create form */
   function openCreateForm(): void {
     creatingNew = true;
     editingWorkspace = null;
@@ -75,7 +65,7 @@
     editingWorkspace = workspace;
     creatingNew = false;
     formName = workspace.name;
-    formRootPath = workspace.root_path.replace(/^\/+/, '');
+    formRootPath = workspace.root_path;
     formError = null;
     requestAnimationFrame(() => {
       document.getElementById('workspace-name-input')?.focus();
@@ -91,13 +81,16 @@
     formError = null;
   }
 
-  /** Auto-populate root path from name when creating */
-  function handleNameInput(): void {
-    if (creatingNew && formRootPath === nameToRootPath(formName.slice(0, -1) || '')) {
-      // Only auto-populate if the root path hasn't been manually edited
-      formRootPath = nameToRootPath(formName);
-    } else if (creatingNew && !formRootPath) {
-      formRootPath = nameToRootPath(formName);
+  /** Open the OS directory picker and populate the root path field */
+  async function handlePickDirectory(): Promise<void> {
+    try {
+      const path = await pickDirectory();
+      if (path) {
+        formRootPath = path;
+        formError = null;
+      }
+    } catch (err) {
+      formError = err instanceof Error ? err.message : 'Failed to open directory picker';
     }
   }
 
@@ -116,6 +109,10 @@
     }
     if (!trimmedRootPath) {
       formError = 'Root path is required';
+      return;
+    }
+    if (!trimmedRootPath.startsWith('/')) {
+      formError = 'Root path must be an absolute path (e.g., /home/user/MyNotes)';
       return;
     }
 
@@ -202,7 +199,7 @@
               <span class="active-badge">Active</span>
             {/if}
           </span>
-          <span class="workspace-path">/{workspace.root_path.replace(/^\/+/, '')}</span>
+          <span class="workspace-path">{workspace.root_path}</span>
         </div>
         <div class="workspace-actions" role="group" aria-label="Workspace actions">
           <button
@@ -240,7 +237,6 @@
           type="text"
           class="form-input"
           bind:value={formName}
-          oninput={handleNameInput}
           placeholder="My Workspace"
           maxlength="100"
         />
@@ -248,14 +244,22 @@
 
       <div class="form-group">
         <label for="workspace-root-input" class="form-label">Root Path</label>
-        <input
-          id="workspace-root-input"
-          type="text"
-          class="form-input"
-          bind:value={formRootPath}
-          placeholder="my-workspace"
-        />
-        <span class="form-hint">The folder path where this workspace's notes are stored.</span>
+        <div class="root-path-row">
+          <input
+            id="workspace-root-input"
+            type="text"
+            class="form-input"
+            bind:value={formRootPath}
+            placeholder="/home/user/MyNotes"
+            readonly={!!formRootPath}
+          />
+          <button
+            class="choose-folder-btn"
+            onclick={handlePickDirectory}
+            type="button"
+          >Choose Folder...</button>
+        </div>
+        <span class="form-hint">Use the "Choose Folder" button to pick the notes directory. Must be an absolute path.</span>
       </div>
 
       {#if formError}
@@ -518,5 +522,32 @@
   .save-btn:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+  }
+
+  .root-path-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .root-path-row .form-input {
+    flex: 1;
+  }
+
+  .choose-folder-btn {
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary, #ffffff);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease;
+  }
+
+  .choose-folder-btn:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
   }
 </style>

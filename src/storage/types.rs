@@ -44,6 +44,11 @@ pub struct TrashEntry {
     pub is_dir: bool,
     /// ISO 8601 timestamp of when the item was trashed.
     pub deleted_at: String,
+    /// The absolute workspace root from which this item was deleted.
+    /// When present, restore uses this root instead of the data_dir.
+    /// Defaults to None for backward compatibility with entries from older versions.
+    #[serde(default)]
+    pub workspace_root: Option<String>,
 }
 
 // Theme and Workspace types have been moved to their own modules:

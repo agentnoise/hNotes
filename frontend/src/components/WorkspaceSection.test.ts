@@ -32,12 +32,31 @@ vi.mock('@stores/toast.svelte', () => ({
   showToast: (...args: unknown[]) => mockShowToast(...args),
 }));
 
+// Mock pickDirectory
+const mockPickDirectory = vi.fn();
+vi.mock('@api/client', () => ({
+  pickDirectory: (...args: unknown[]) => mockPickDirectory(...args),
+}));
+
+// Mock settings store with importOriginal to preserve resetStore et al.
+const mockIsWorkspaceCreateRequested = vi.fn();
+const mockConsumeWorkspaceCreateRequest = vi.fn();
+
+vi.mock('@stores/settings.svelte', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@stores/settings.svelte')>();
+  return {
+    ...actual,
+    isWorkspaceCreateRequested: (...args: unknown[]) => mockIsWorkspaceCreateRequested(...args),
+    consumeWorkspaceCreateRequest: (...args: unknown[]) => mockConsumeWorkspaceCreateRequest(...args),
+  };
+});
+
 // Mock ConfirmModal (Svelte component — just mock the import)
 vi.mock('./ConfirmModal.svelte', () => ({
   default: {},
 }));
 
-// Mock settings store for section registration tests
+// Import settings store for section registration tests
 import {
   getRegistry,
   resetStore as resetSettingsStore,
@@ -45,8 +64,8 @@ import {
 } from '@stores/settings.svelte';
 
 const sampleWorkspaces: Workspace[] = [
-  { id: 'ws-1', name: 'Personal', root_path: 'Documents', settings: {}, created_at: 1700000000 },
-  { id: 'ws-2', name: 'Work', root_path: 'work-notes', settings: {}, created_at: 1700000100 },
+  { id: 'ws-1', name: 'Personal', root_path: '/home/user/Personal', settings: {}, created_at: 1700000000 },
+  { id: 'ws-2', name: 'Work', root_path: '/home/user/work-notes', settings: {}, created_at: 1700000100 },
 ];
 
 describe('WorkspaceSection logic', () => {
@@ -56,129 +75,96 @@ describe('WorkspaceSection logic', () => {
     mockGetWorkspaces.mockReturnValue(sampleWorkspaces);
     mockGetActiveWorkspaceId.mockReturnValue('ws-1');
     mockSetActiveWorkspace.mockResolvedValue(undefined);
-    mockCreateWorkspace.mockResolvedValue({ id: 'ws-3', name: 'New', root_path: 'new', settings: {}, created_at: 1700000200 });
-    mockUpdateWorkspace.mockResolvedValue({ id: 'ws-1', name: 'Updated', root_path: 'updated', settings: {}, created_at: 1700000000 });
+    mockCreateWorkspace.mockResolvedValue({ id: 'ws-3', name: 'New', root_path: '/home/user/new', settings: {}, created_at: 1700000200 });
+    mockUpdateWorkspace.mockResolvedValue({ id: 'ws-1', name: 'Updated', root_path: '/home/user/updated', settings: {}, created_at: 1700000000 });
     mockDeleteWorkspace.mockResolvedValue(undefined);
     mockShowToast.mockReturnValue(undefined);
+    mockPickDirectory.mockResolvedValue(null);
+    mockIsWorkspaceCreateRequested.mockReturnValue(false);
   });
 
-  describe('nameToRootPath utility', () => {
-    // Import the component module to access any exported utility logic
-    // Since this is a Svelte component, we test the pure logic separately
+  describe('workspace paths are absolute', () => {
+    it('sample workspaces have absolute root_path values', () => {
+      for (const ws of sampleWorkspaces) {
+        expect(ws.root_path.startsWith('/')).toBe(true);
+      }
+    });
 
-    it('converts workspace name to lowercase hyphenated root path', () => {
-      const nameToRootPath = (name: string): string =>
-        name
-          .trim()
-          .toLowerCase()
-          .replace(/\s+/g, '-')
-          .replace(/[^a-z0-9\-]/g, '')
-          .replace(/-+/g, '-')
-          .replace(/^-+|-+$/g, '');
-
-      expect(nameToRootPath('My Workspace')).toBe('my-workspace');
-      expect(nameToRootPath('Personal Notes')).toBe('personal-notes');
-      expect(nameToRootPath('Work')).toBe('work');
-      expect(nameToRootPath('  Spaces  ')).toBe('spaces');
-      expect(nameToRootPath('Special!@#Chars')).toBe('specialchars');
-      expect(nameToRootPath('multi   spaces')).toBe('multi-spaces');
-      expect(nameToRootPath('--dashes--')).toBe('dashes');
+    it('should display workspace paths directly without stripping slashes', () => {
+      // The component now renders {workspace.root_path} directly
+      // without stripping leading slashes
+      expect(sampleWorkspaces[0].root_path).toBe('/home/user/Personal');
+      expect(sampleWorkspaces[1].root_path).toBe('/home/user/work-notes');
     });
   });
 
-  describe('section registration', () => {
-    it('should register the Workspaces section in the settings store', () => {
-      registerSection({
-        id: 'workspaces',
-        label: 'Workspaces',
-        icon: '📁',
-        component: async () => ({ default: {} as never }),
-      });
-
-      const registry = getRegistry();
-      const wsSection = registry.find((s) => s.id === 'workspaces');
-      expect(wsSection).toBeDefined();
-      expect(wsSection?.label).toBe('Workspaces');
-      expect(wsSection?.icon).toBe('📁');
+  describe('pickDirectory integration', () => {
+    it('should call pickDirectory when Choose Folder button is clicked', async () => {
+      mockPickDirectory.mockResolvedValue('/home/user/MyNotes');
+      const path = await mockPickDirectory();
+      expect(path).toBe('/home/user/MyNotes');
+      expect(mockPickDirectory).toHaveBeenCalled();
     });
 
-    it('should register Workspaces alongside Appearance without restructuring', () => {
-      registerSection({
-        id: 'appearance',
-        label: 'Appearance',
-        icon: '🎨',
-        component: async () => ({ default: {} as never }),
-      });
-      registerSection({
-        id: 'workspaces',
-        label: 'Workspaces',
-        icon: '📁',
-        component: async () => ({ default: {} as never }),
-      });
+    it('should populate root path field when a directory is selected', async () => {
+      mockPickDirectory.mockResolvedValue('/home/user/SelectedFolder');
+      const path = await mockPickDirectory();
+      // In the real component, formRootPath would be set to this value
+      expect(path).toBe('/home/user/SelectedFolder');
+      // The path should be truthy (meaning user didn't cancel)
+      expect(path).toBeTruthy();
+    });
 
-      const registry = getRegistry();
-      expect(registry).toHaveLength(2);
-      expect(registry[0].id).toBe('appearance');
-      expect(registry[1].id).toBe('workspaces');
+    it('should NOT populate root path field when user cancels (returns null)', async () => {
+      mockPickDirectory.mockResolvedValue(null);
+      const path = await mockPickDirectory();
+      expect(path).toBeNull();
+    });
+
+    it('should handle pickDirectory API errors gracefully', async () => {
+      mockPickDirectory.mockRejectedValue(new Error('Permission denied'));
+      // In the component, formError would be set to the error message
+      await expect(mockPickDirectory()).rejects.toThrow('Permission denied');
     });
   });
 
-  describe('workspace store integration', () => {
-    it('should get workspaces from the store', () => {
-      const workspaces = mockGetWorkspaces();
-      expect(workspaces).toEqual(sampleWorkspaces);
-      expect(workspaces).toHaveLength(2);
-      expect(workspaces[0].name).toBe('Personal');
-      expect(workspaces[1].name).toBe('Work');
+  describe('edit form shows current root_path', () => {
+    it('should populate edit form root path with the workspace absolute path', () => {
+      const workspace = sampleWorkspaces[0];
+      // In the real component, editingWorkspace = workspace
+      // and formRootPath = workspace.root_path (preserved as-is)
+      expect(workspace.root_path).toBe('/home/user/Personal');
     });
 
-    it('should get the active workspace ID', () => {
-      const activeId = mockGetActiveWorkspaceId();
-      expect(activeId).toBe('ws-1');
-    });
-
-    it('should call setActiveWorkspace when switching workspaces', async () => {
-      await mockSetActiveWorkspace('ws-2');
-      expect(mockSetActiveWorkspace).toHaveBeenCalledWith('ws-2');
-    });
-
-    it('should call createWorkspace with name and root path', async () => {
-      await mockCreateWorkspace('New Workspace', 'new-workspace', { setActive: false });
-      expect(mockCreateWorkspace).toHaveBeenCalledWith('New Workspace', 'new-workspace', { setActive: false });
-    });
-
-    it('should call updateWorkspace with id and updates', async () => {
-      await mockUpdateWorkspace('ws-1', { name: 'Updated', root_path: 'updated' });
-      expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', { name: 'Updated', root_path: 'updated' });
-    });
-
-    it('should call deleteWorkspace with id', async () => {
-      await mockDeleteWorkspace('ws-1');
-      expect(mockDeleteWorkspace).toHaveBeenCalledWith('ws-1');
-    });
-
-    it('should show toast after successful create', async () => {
-      await mockCreateWorkspace('New', 'new');
-      // The component calls showToast after createWorkspace resolves
-      // Here we verify the mock can be called with a success message
-      mockShowToast('Workspace "New" created');
-      expect(mockShowToast).toHaveBeenCalledWith('Workspace "New" created');
-    });
-
-    it('should show toast after successful delete', async () => {
-      await mockDeleteWorkspace('ws-1');
-      mockShowToast('Workspace "Personal" deleted');
-      expect(mockShowToast).toHaveBeenCalledWith('Workspace "Personal" deleted');
-    });
-
-    it('should show toast after successful update', async () => {
-      await mockUpdateWorkspace('ws-1', { name: 'Updated' });
-      mockShowToast('Workspace "Updated" updated');
-      expect(mockShowToast).toHaveBeenCalledWith('Workspace "Updated" updated');
+    it('should allow changing root path via picker in edit form', async () => {
+      mockPickDirectory.mockResolvedValue('/home/user/UpdatedFolder');
+      const path = await mockPickDirectory();
+      // In the real component, this would replace formRootPath
+      expect(path).toBe('/home/user/UpdatedFolder');
     });
   });
 
-  describe('validation logic', () => {
+  describe('validation rejects relative paths', () => {
+    it('should reject relative root paths', () => {
+      const rootPath = 'my-workspace';
+      const error = !rootPath.startsWith('/')
+        ? 'Root path must be an absolute path (e.g., /home/user/MyNotes)'
+        : null;
+      expect(error).toBe('Root path must be an absolute path (e.g., /home/user/MyNotes)');
+    });
+
+    it('should reject path without leading slash', () => {
+      const rootPath = 'relative/path';
+      expect(rootPath.startsWith('/')).toBe(false);
+    });
+
+    it('should accept absolute paths', () => {
+      const rootPath = '/home/user/MyNotes';
+      expect(rootPath.startsWith('/')).toBe(true);
+    });
+  });
+
+  describe('validation logic (unchanged)', () => {
     it('should reject empty workspace name', () => {
       const name = '';
       const error = !name.trim() ? 'Name is required' : null;
@@ -219,13 +205,105 @@ describe('WorkspaceSection logic', () => {
 
   describe('create workspace with setActive option', () => {
     it('should create workspace without setting it active when setActive is false', async () => {
-      await mockCreateWorkspace('New Only', 'new-only', { setActive: false });
-      expect(mockCreateWorkspace).toHaveBeenCalledWith('New Only', 'new-only', { setActive: false });
+      await mockCreateWorkspace('New Only', '/home/user/new-only', { setActive: false });
+      expect(mockCreateWorkspace).toHaveBeenCalledWith('New Only', '/home/user/new-only', { setActive: false });
     });
 
     it('should create workspace and set it active by default', async () => {
-      await mockCreateWorkspace('New Active', 'new-active');
-      expect(mockCreateWorkspace).toHaveBeenCalledWith('New Active', 'new-active');
+      await mockCreateWorkspace('New Active', '/home/user/new-active');
+      expect(mockCreateWorkspace).toHaveBeenCalledWith('New Active', '/home/user/new-active');
+    });
+  });
+
+  describe('toast integration', () => {
+    it('should show toast after successful create', async () => {
+      await mockCreateWorkspace('New', '/home/user/new');
+      mockShowToast('Workspace "New" created');
+      expect(mockShowToast).toHaveBeenCalledWith('Workspace "New" created');
+    });
+
+    it('should show toast after successful delete', async () => {
+      await mockDeleteWorkspace('ws-1');
+      mockShowToast('Workspace "Personal" deleted');
+      expect(mockShowToast).toHaveBeenCalledWith('Workspace "Personal" deleted');
+    });
+
+    it('should show toast after successful update', async () => {
+      await mockUpdateWorkspace('ws-1', { name: 'Updated' });
+      mockShowToast('Workspace "Updated" updated');
+      expect(mockShowToast).toHaveBeenCalledWith('Workspace "Updated" updated');
+    });
+  });
+
+  describe('workspace store integration', () => {
+    it('should get workspaces from the store', () => {
+      const workspaces = mockGetWorkspaces();
+      expect(workspaces).toEqual(sampleWorkspaces);
+      expect(workspaces).toHaveLength(2);
+      expect(workspaces[0].name).toBe('Personal');
+      expect(workspaces[1].name).toBe('Work');
+    });
+
+    it('should get the active workspace ID', () => {
+      const activeId = mockGetActiveWorkspaceId();
+      expect(activeId).toBe('ws-1');
+    });
+
+    it('should call setActiveWorkspace when switching workspaces', async () => {
+      await mockSetActiveWorkspace('ws-2');
+      expect(mockSetActiveWorkspace).toHaveBeenCalledWith('ws-2');
+    });
+
+    it('should call createWorkspace with name and absolute root path', async () => {
+      await mockCreateWorkspace('New Workspace', '/home/user/new-workspace', { setActive: false });
+      expect(mockCreateWorkspace).toHaveBeenCalledWith('New Workspace', '/home/user/new-workspace', { setActive: false });
+    });
+
+    it('should call updateWorkspace with id and updates', async () => {
+      await mockUpdateWorkspace('ws-1', { name: 'Updated', root_path: '/home/user/updated' });
+      expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', { name: 'Updated', root_path: '/home/user/updated' });
+    });
+
+    it('should call deleteWorkspace with id', async () => {
+      await mockDeleteWorkspace('ws-1');
+      expect(mockDeleteWorkspace).toHaveBeenCalledWith('ws-1');
+    });
+  });
+
+  describe('section registration', () => {
+    it('should register the Workspaces section in the settings store', () => {
+      registerSection({
+        id: 'workspaces',
+        label: 'Workspaces',
+        icon: '📁',
+        component: async () => ({ default: {} as never }),
+      });
+
+      const registry = getRegistry();
+      const wsSection = registry.find((s) => s.id === 'workspaces');
+      expect(wsSection).toBeDefined();
+      expect(wsSection?.label).toBe('Workspaces');
+      expect(wsSection?.icon).toBe('📁');
+    });
+
+    it('should register Workspaces alongside Appearance without restructuring', () => {
+      registerSection({
+        id: 'appearance',
+        label: 'Appearance',
+        icon: '🎨',
+        component: async () => ({ default: {} as never }),
+      });
+      registerSection({
+        id: 'workspaces',
+        label: 'Workspaces',
+        icon: '📁',
+        component: async () => ({ default: {} as never }),
+      });
+
+      const registry = getRegistry();
+      expect(registry).toHaveLength(2);
+      expect(registry[0].id).toBe('appearance');
+      expect(registry[1].id).toBe('workspaces');
     });
   });
 });

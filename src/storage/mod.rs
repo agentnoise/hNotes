@@ -54,6 +54,7 @@ impl StorageEngine {
     /// Returns the original path if stripping the prefix fails.
     /// Handles the case where root_dir is relative but abs_path is absolute
     /// (or vice versa) by canonicalizing both paths before comparison.
+    #[allow(dead_code)]
     pub fn relative_path(&self, abs_path: &std::path::Path) -> String {
         self.relative_path_from(abs_path, &self.root_dir)
     }

@@ -18,7 +18,10 @@
   const activeWorkspace = $derived(getActiveWorkspace());
 
   /** Display name for the active workspace */
-  const activeName = $derived(activeWorkspace?.name ?? 'No workspace');
+  const activeName = $derived(activeWorkspace?.name.trim() || 'No workspace');
+
+  /** Whether the workspace list is empty (zero-workspace state) */
+  const hasNoWorkspaces = $derived(workspaces.length === 0);
 
   /** Total focusable items in the dropdown: workspace entries + 2 action items */
   const totalFocusable = $derived(workspaces.length + 2);
@@ -130,78 +133,90 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="workspace-switcher" onkeydown={handleListKeydown}>
+{#if hasNoWorkspaces}
+  <!-- Zero-workspace state: muted label that opens settings to create one -->
   <button
-    class="workspace-switcher-btn"
-    onclick={toggleDropdown}
-    title="Switch workspace"
-    aria-label="Switch workspace"
-    aria-expanded={dropdownOpen}
-    aria-haspopup="listbox"
+    class="workspace-switcher-btn workspace-switcher-btn--empty"
+    onclick={handleCreateWorkspace}
+    title="No workspace — create one"
+    aria-label="No workspace — create one"
   >
-    <span class="workspace-name">{activeName}</span>
-    <span class="workspace-arrow" aria-hidden="true">▾</span>
+    <span class="workspace-name workspace-name--empty">No workspace — create one</span>
   </button>
-  {#if dropdownOpen}
-    <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-    <div class="click-overlay" onclick={closeDropdown}></div>
-    <ul class="workspace-dropdown" role="listbox" aria-label="Workspace list">
-      {#each workspaces as ws, index (ws.id)}
+{:else}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="workspace-switcher" onkeydown={handleListKeydown}>
+    <button
+      class="workspace-switcher-btn"
+      onclick={toggleDropdown}
+      title="Switch workspace"
+      aria-label="Switch workspace"
+      aria-expanded={dropdownOpen}
+      aria-haspopup="listbox"
+    >
+      <span class="workspace-name">{activeName}</span>
+      <span class="workspace-arrow" aria-hidden="true">▾</span>
+    </button>
+    {#if dropdownOpen}
+      <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
+      <div class="click-overlay" onclick={closeDropdown}></div>
+      <ul class="workspace-dropdown" role="listbox" aria-label="Workspace list">
+        {#each workspaces as ws, index (ws.id)}
+          <li>
+            <button
+              id="workspace-option-{index}"
+              class="workspace-option"
+              class:workspace-option--active={ws.id === activeWorkspaceId}
+              class:workspace-option--focused={index === focusedIndex}
+              role="option"
+              aria-selected={ws.id === activeWorkspaceId}
+              tabindex="-1"
+              onclick={() => handleSelect(ws.id)}
+              onkeydown={(e) => handleItemKeydown(e, ws.id)}
+              onfocus={() => (focusedIndex = index)}
+            >
+              <span class="workspace-option-name">{ws.name}</span>
+              {#if ws.id === activeWorkspaceId}
+                <span class="workspace-option-check" aria-hidden="true">✓</span>
+              {/if}
+            </button>
+          </li>
+        {/each}
+        <li class="workspace-dropdown-divider" role="separator"></li>
         <li>
           <button
-            id="workspace-option-{index}"
-            class="workspace-option"
-            class:workspace-option--active={ws.id === activeWorkspaceId}
-            class:workspace-option--focused={index === focusedIndex}
+            id="workspace-option-{CREATE_ACTION_INDEX}"
+            class="workspace-action"
+            class:workspace-option--focused={focusedIndex === CREATE_ACTION_INDEX}
             role="option"
-            aria-selected={ws.id === activeWorkspaceId}
             tabindex="-1"
-            onclick={() => handleSelect(ws.id)}
-            onkeydown={(e) => handleItemKeydown(e, ws.id)}
-            onfocus={() => (focusedIndex = index)}
+            onclick={handleCreateWorkspace}
+            onkeydown={(e) => handleActionKeydown(e, 'create')}
+            onfocus={() => (focusedIndex = CREATE_ACTION_INDEX)}
           >
-            <span class="workspace-option-name">{ws.name}</span>
-            {#if ws.id === activeWorkspaceId}
-              <span class="workspace-option-check" aria-hidden="true">✓</span>
-            {/if}
+            <span class="workspace-action-icon" aria-hidden="true">➕</span>
+            <span>Create workspace</span>
           </button>
         </li>
-      {/each}
-      <li class="workspace-dropdown-divider" role="separator"></li>
-      <li>
-        <button
-          id="workspace-option-{CREATE_ACTION_INDEX}"
-          class="workspace-action"
-          class:workspace-option--focused={focusedIndex === CREATE_ACTION_INDEX}
-          role="option"
-          tabindex="-1"
-          onclick={handleCreateWorkspace}
-          onkeydown={(e) => handleActionKeydown(e, 'create')}
-          onfocus={() => (focusedIndex = CREATE_ACTION_INDEX)}
-        >
-          <span class="workspace-action-icon" aria-hidden="true">➕</span>
-          <span>Create workspace</span>
-        </button>
-      </li>
-      <li>
-        <button
-          id="workspace-option-{MANAGE_ACTION_INDEX}"
-          class="workspace-action"
-          class:workspace-option--focused={focusedIndex === MANAGE_ACTION_INDEX}
-          role="option"
-          tabindex="-1"
-          onclick={handleManageWorkspaces}
-          onkeydown={(e) => handleActionKeydown(e, 'manage')}
-          onfocus={() => (focusedIndex = MANAGE_ACTION_INDEX)}
-        >
-          <span class="workspace-action-icon" aria-hidden="true">⚙️</span>
-          <span>Manage workspaces</span>
-        </button>
-      </li>
-    </ul>
-  {/if}
-</div>
+        <li>
+          <button
+            id="workspace-option-{MANAGE_ACTION_INDEX}"
+            class="workspace-action"
+            class:workspace-option--focused={focusedIndex === MANAGE_ACTION_INDEX}
+            role="option"
+            tabindex="-1"
+            onclick={handleManageWorkspaces}
+            onkeydown={(e) => handleActionKeydown(e, 'manage')}
+            onfocus={() => (focusedIndex = MANAGE_ACTION_INDEX)}
+          >
+            <span class="workspace-action-icon" aria-hidden="true">⚙️</span>
+            <span>Manage workspaces</span>
+          </button>
+        </li>
+      </ul>
+    {/if}
+  </div>
+{/if}
 
 <style>
   .workspace-switcher {
@@ -235,11 +250,27 @@
     outline-offset: 2px;
   }
 
+  /* Zero-workspace muted label style */
+  .workspace-switcher-btn--empty {
+    color: var(--color-text-tertiary, #9ca3af);
+    font-weight: 500;
+    text-transform: none;
+  }
+
+  .workspace-switcher-btn--empty:hover {
+    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
+  }
+
   .workspace-name {
-    max-width: 120px;
+    max-width: 160px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .workspace-name--empty {
+    max-width: none;
   }
 
   .workspace-arrow {

@@ -47,8 +47,8 @@ pub struct ActiveWorkspaceResponse {
     pub workspace_id: Option<String>,
 }
 
-/// Validates that workspace name and root_path are non-empty and root_path
-/// does not contain path traversal sequences.
+/// Validates that workspace name is non-empty and root_path is an absolute,
+/// existing directory that does not contain path traversal sequences.
 fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Result<(), AppError> {
     if let Some(n) = name {
         if n.trim().is_empty() {
@@ -62,7 +62,8 @@ fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Res
         }
     }
     if let Some(p) = root_path {
-        if p.trim().is_empty() {
+        let trimmed = p.trim();
+        if trimmed.is_empty() {
             return Err(AppError::user(
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
@@ -71,8 +72,37 @@ fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Res
                 "Workspace root_path cannot be empty".to_string(),
             ));
         }
+        // Require an absolute path (starts with / on Unix, or drive letter on Windows)
+        if !trimmed.starts_with('/') {
+            #[cfg(windows)]
+            {
+                // On Windows, also accept drive-letter paths like C:\
+                if !(trimmed.len() >= 2
+                    && trimmed.as_bytes()[1] == b':'
+                    && (trimmed.as_bytes()[2] == b'\\' || trimmed.as_bytes()[2] == b'/'))
+                {
+                    return Err(AppError::user(
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "Workspace root_path must be an absolute path",
+                        ),
+                        "Workspace root_path must be an absolute path".to_string(),
+                    ));
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                return Err(AppError::user(
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "Workspace root_path must be an absolute path starting with /",
+                    ),
+                    "Workspace root_path must be an absolute path starting with /".to_string(),
+                ));
+            }
+        }
         // Defense-in-depth: reject path traversal sequences in root_path
-        if p.split(&['/', '\\']).any(|segment| segment == "..") {
+        if trimmed.split(&['/', '\\']).any(|segment| segment == "..") {
             return Err(AppError::user(
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
@@ -81,7 +111,98 @@ fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Res
                 "Workspace root_path cannot contain '..' path segments".to_string(),
             ));
         }
+        // Verify the directory exists and is actually a directory
+        let canonical = std::fs::canonicalize(trimmed).map_err(|e| {
+            AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("Workspace root_path does not exist or is not accessible: {}", e),
+                ),
+                "The selected directory does not exist or is not accessible. Please choose an existing folder.".to_string(),
+            )
+        })?;
+        if !canonical.is_dir() {
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Workspace root_path must be a directory, not a file",
+                ),
+                "The selected path is a file, not a directory. Please choose a folder.".to_string(),
+            ));
+        }
     }
+    Ok(())
+}
+
+/// Checks that a new root_path does not nest inside or contain any existing
+/// workspace root. Returns an AppError with a descriptive message if overlap
+/// is detected. The root_path should already be validated as an absolute,
+/// existing directory.
+fn check_workspace_overlap(
+    root_path: &str,
+    existing_workspaces: &[Workspace],
+    exclude_id: Option<&str>,
+) -> Result<(), AppError> {
+    let canonical_new = std::fs::canonicalize(root_path).map_err(|e| {
+        AppError::new(std::io::Error::other(format!(
+            "Failed to canonicalize workspace root: {}",
+            e
+        )))
+    })?;
+
+    for existing in existing_workspaces {
+        // Skip the workspace being updated (if we're updating)
+        if let Some(excluded) = exclude_id {
+            if existing.id == excluded {
+                continue;
+            }
+        }
+
+        let canonical_existing = match std::fs::canonicalize(&existing.root_path) {
+            Ok(p) => p,
+            Err(_) => continue, // Skip workspaces whose root no longer exists
+        };
+
+        // Same directory is not nesting — skip (let duplicate-name check handle it)
+        if canonical_new == canonical_existing {
+            continue;
+        }
+
+        // Check if new root is inside an existing workspace
+        if canonical_new.starts_with(&canonical_existing) {
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "This path is already inside workspace '{}'",
+                        existing.name
+                    ),
+                ),
+                format!(
+                    "This path is already inside workspace '{}'. Choose a different folder.",
+                    existing.name
+                ),
+            ));
+        }
+
+        // Check if existing workspace is inside the new root
+        if canonical_existing.starts_with(&canonical_new) {
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "Workspace '{}' is already inside this path",
+                        existing.name
+                    ),
+                ),
+                format!(
+                    "Workspace '{}' is already inside this path. Choose a different folder.",
+                    existing.name
+                ),
+            ));
+        }
+    }
+
     Ok(())
 }
 
@@ -139,6 +260,12 @@ pub async fn create_workspace(
 ) -> Result<(StatusCode, Json<WorkspaceResponse>), AppError> {
     validate_workspace_fields(Some(&body.name), Some(&body.root_path))?;
 
+    // Check that the new root doesn't overlap with any existing workspace
+    {
+        let config = state.workspace_manager.config().await;
+        check_workspace_overlap(&body.root_path, &config.workspaces, None)?;
+    }
+
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -178,6 +305,12 @@ pub async fn update_workspace(
     Json(body): Json<UpdateWorkspaceRequest>,
 ) -> Result<(StatusCode, Json<WorkspaceResponse>), AppError> {
     validate_workspace_fields(body.name.as_deref(), body.root_path.as_deref())?;
+
+    // If root_path is being changed, check for overlap with other workspaces
+    if let Some(ref new_root) = body.root_path {
+        let config = state.workspace_manager.config().await;
+        check_workspace_overlap(new_root, &config.workspaces, Some(&id))?;
+    }
 
     let id_clone = id.clone();
     let found = state

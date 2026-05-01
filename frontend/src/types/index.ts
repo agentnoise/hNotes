@@ -202,3 +202,9 @@ export interface AssetEntry {
 export interface AssetListResponse {
   assets: AssetEntry[];
 }
+
+/** Response from POST /api/v1/system/pick-directory */
+export interface PickDirectoryResponse {
+  /** Absolute path to the selected directory, or null if the user cancelled */
+  path: string | null;
+}

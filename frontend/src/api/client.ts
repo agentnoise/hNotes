@@ -20,6 +20,7 @@ import type {
   BatchMoveResponse,
   AssetUploadResponse,
   AssetListResponse,
+  PickDirectoryResponse,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -147,6 +148,19 @@ export async function healthCheck(): Promise<string> {
 }
 
 // ============================================================
+// System
+// ============================================================
+
+/** Open an OS-native directory picker dialog and return the selected path.
+ *  Returns the absolute path to the chosen directory, or null if the user cancels. */
+export async function pickDirectory(): Promise<string | null> {
+  const response = await request<PickDirectoryResponse>('/system/pick-directory', {
+    method: 'POST',
+  });
+  return response.path;
+}
+
+// ============================================================
 // File Tree
 // ============================================================
 
@@ -160,59 +174,49 @@ export async function getFileTree(rootPath?: string): Promise<FileNode[]> {
 // Notes CRUD
 // ============================================================
 
-/** Join a workspace root path with a relative note path.
- *  Strips leading and trailing slashes from workspaceRoot to produce clean relative paths. */
-export function joinWorkspacePath(workspaceRoot: string, relativePath: string): string {
-  const root = workspaceRoot.replace(/^\/+|\/+$/g, '');   // strip leading and trailing slashes
-  if (!root) return relativePath;
-  return `${root}/${relativePath}`;
-}
-
 /** Read a note's content with modification time and banner path for optimistic concurrency.
  *  Returns content, modified timestamp, and banner path (from X-Banner header).
- *  If workspaceRoot is provided, the path is prefixed with the workspace root. */
+ *  If root is provided, sends ?root= query parameter to scope the request. */
 export async function getNote(
   path: string,
-  workspaceRoot?: string,
+  root?: string,
 ): Promise<{ content: string; modified: number | null; banner: string | null }> {
-  const fullPath = workspaceRoot ? joinWorkspacePath(workspaceRoot, path) : path;
-  return requestStream(`/notes/${fullPath.split('/').map(encodeURIComponent).join('/')}`);
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return requestStream(`/notes/${path.split('/').map(encodeURIComponent).join('/')}${query}`);
 }
 
 /** Create a new note or folder.
- *  If workspaceRoot is provided, the path in the request body is prefixed with it. */
+ *  If root is provided, sends ?root= query parameter. The data.path stays relative. */
 export async function createNote(
   data: CreateNoteRequest,
-  workspaceRoot?: string,
+  root?: string,
 ): Promise<CreateNoteResponse> {
-  const fullData = workspaceRoot
-    ? { ...data, path: joinWorkspacePath(workspaceRoot, data.path) }
-    : data;
-  return request<CreateNoteResponse>('/notes', {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<CreateNoteResponse>(`/notes${query}`, {
     method: 'POST',
-    body: JSON.stringify(fullData),
+    body: JSON.stringify(data),
   });
 }
 
 /** Update a note's content (supports optimistic concurrency via expected_modified).
- *  If workspaceRoot is provided, the path is prefixed with it. */
+ *  If root is provided, sends ?root= query parameter. */
 export async function updateNote(
   path: string,
   data: UpdateNoteRequest,
-  workspaceRoot?: string,
+  root?: string,
 ): Promise<UpdateNoteResponse> {
-  const fullPath = workspaceRoot ? joinWorkspacePath(workspaceRoot, path) : path;
-  return request<UpdateNoteResponse>(`/notes/${fullPath.split('/').map(encodeURIComponent).join('/')}`, {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<UpdateNoteResponse>(`/notes/${path.split('/').map(encodeURIComponent).join('/')}${query}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   });
 }
 
 /** Delete a note or folder (moves to trash).
- *  If workspaceRoot is provided, the path is prefixed with it. */
-export async function deleteNote(path: string, workspaceRoot?: string): Promise<TrashEntry> {
-  const fullPath = workspaceRoot ? joinWorkspacePath(workspaceRoot, path) : path;
-  return request<TrashEntry>(`/notes/${fullPath.split('/').map(encodeURIComponent).join('/')}`, {
+ *  If root is provided, sends ?root= query parameter. */
+export async function deleteNote(path: string, root?: string): Promise<TrashEntry> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<TrashEntry>(`/notes/${path.split('/').map(encodeURIComponent).join('/')}${query}`, {
     method: 'DELETE',
   });
 }
@@ -222,17 +226,12 @@ export async function deleteNote(path: string, workspaceRoot?: string): Promise<
 // ============================================================
 
 /** Move or rename a note or folder.
- *  If workspaceRoot is provided, both old_path and new_path are prefixed with it. */
-export async function moveNote(data: MoveRequest, workspaceRoot?: string): Promise<MoveResponse> {
-  const fullData = workspaceRoot
-    ? {
-        old_path: joinWorkspacePath(workspaceRoot, data.old_path),
-        new_path: joinWorkspacePath(workspaceRoot, data.new_path),
-      }
-    : data;
-  return request<MoveResponse>('/notes/move', {
+ *  If root is provided, sends ?root= query parameter. old_path and new_path stay relative. */
+export async function moveNote(data: MoveRequest, root?: string): Promise<MoveResponse> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<MoveResponse>(`/notes/move${query}`, {
     method: 'PUT',
-    body: JSON.stringify(fullData),
+    body: JSON.stringify(data),
   });
 }
 

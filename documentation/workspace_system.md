@@ -1,5 +1,5 @@
 **Consolidated from**: workspace_api.md, workspace_switcher.md, workspace_settings_section.md, workspace_integration.md
-**Last updated**: 2026-04-27
+**Last updated**: 2026-04-30
 
 # Workspace System
 
@@ -7,13 +7,9 @@
 
 The workspace system allows users to manage multiple named workspaces in the hnotes application, each with its own display name, root path, and optional settings. Workspaces scope all file operations (file tree, note CRUD) to a root directory, so switching workspaces changes the entire note context. The active workspace preference is persisted to both the backend and localStorage for cross-device and cross-session consistency.
 
-The system comprises:
+Workspace root paths are **absolute** (e.g., `/home/user/MyNotes`). The backend validates them to exist as directories on creation and blocks nested/overlapping workspace roots. There is **no auto-provisioning** — the server starts with zero workspaces and the user creates their own.
 
-- **Backend API** — REST endpoints for workspace CRUD and active-workspace preference, backed by a JSON file (`data/.workspaces.json`). Auto-provisions a default workspace on first run.
-- **Frontend API client & store** — Typed API methods and a Svelte store managing workspace state, persistence, and cross-store coordination.
-- **Workspace Switcher** — A dropdown component in the FileTree header for selecting the active workspace.
-- **Workspace Settings Section** — A settings panel for creating, editing, and deleting workspaces.
-- **Integration layer** — Path scoping, store wiring, and race-condition safety so that all note/file operations follow the active workspace.
+Note: The frontend currently uses path-prefixing (`joinWorkspacePath`) to scope notes. This is being replaced with direct `?root=<absolute_path>` query parameters in the `frontend-workspace-revamp` goal. Until that ships, the integration sections below describe the current path-prefixing model.
 
 ---
 
@@ -32,13 +28,14 @@ All workspace data is persisted in a single JSON file (`data/.workspaces.json`) 
 Returns all workspaces as a JSON array.
 
 **Response** `200 OK`:
+
 ```json
 [
   {
     "id": "a1b2c3d4-...",
     "name": "Personal",
     "root_path": "/Documents",
-    "settings": {"theme": "dark"},
+    "settings": { "theme": "dark" },
     "created_at": 1713945600
   }
 ]
@@ -53,29 +50,32 @@ Returns an empty array `[]` when no workspaces exist.
 Creates a new workspace with the given name, root path, and optional settings.
 
 **Request Body**:
+
 ```json
 {
   "name": "Personal",
   "root_path": "/Documents",
-  "settings": {"theme": "dark"}
+  "settings": { "theme": "dark" }
 }
 ```
 
 The `settings` field is optional and defaults to an empty object.
 
 **Response** `201 Created`:
+
 ```json
 {
   "id": "a1b2c3d4-...",
   "name": "Personal",
   "root_path": "/Documents",
-  "settings": {"theme": "dark"},
+  "settings": { "theme": "dark" },
   "created_at": 1713945600
 }
 ```
 
 **Error Responses**:
-- `400 Bad Request` — `name` or `root_path` is empty or whitespace-only, or `root_path` contains `..` path segments.
+
+- `400 Bad Request` — `name` or `root_path` is empty or whitespace-only, `root_path` is not absolute (must start with `/`), `root_path` does not exist or is not a directory, or `root_path` is inside or contains an existing workspace root.
 - `409 Conflict` — A workspace with the same name (case-insensitive) already exists.
 
 #### Update Workspace
@@ -85,28 +85,31 @@ The `settings` field is optional and defaults to an empty object.
 Partially updates an existing workspace. Any of `name`, `root_path`, or `settings` may be provided.
 
 **Request Body**:
+
 ```json
 {
   "name": "Renamed Workspace",
-  "settings": {"theme": "light", "font": "serif"}
+  "settings": { "theme": "light", "font": "serif" }
 }
 ```
 
 All fields are optional; only provided fields are updated.
 
 **Response** `200 OK`:
+
 ```json
 {
   "id": "a1b2c3d4-...",
   "name": "Renamed Workspace",
   "root_path": "/Documents",
-  "settings": {"theme": "light", "font": "serif"},
+  "settings": { "theme": "light", "font": "serif" },
   "created_at": 1713945600
 }
 ```
 
 **Error Responses**:
-- `400 Bad Request` — `name` or `root_path` is provided but empty, or `root_path` contains `..` path segments.
+
+- `400 Bad Request` — `name` or `root_path` is provided but empty, `root_path` is not absolute, `root_path` does not exist or is not a directory, or updated `root_path` overlaps with an existing workspace root.
 - `404 Not Found` — Workspace with the given `id` does not exist.
 - `409 Conflict` — Updated name conflicts with an existing workspace name (case-insensitive).
 
@@ -119,6 +122,7 @@ Deletes a workspace by ID. **Does not delete files on disk.** If the deleted wor
 **Response** `204 No Content` — Workspace deleted successfully.
 
 **Error Responses**:
+
 - `404 Not Found` — Workspace with the given `id` does not exist.
 
 #### Get Active Workspace
@@ -128,6 +132,7 @@ Deletes a workspace by ID. **Does not delete files on disk.** If the deleted wor
 Returns the currently active workspace preference.
 
 **Response** `200 OK`:
+
 ```json
 {
   "workspace_id": "a1b2c3d4-..."
@@ -135,6 +140,7 @@ Returns the currently active workspace preference.
 ```
 
 **Error Responses**:
+
 - `404 Not Found` — No active workspace preference has been set.
 
 #### Set Active Workspace
@@ -144,6 +150,7 @@ Returns the currently active workspace preference.
 Sets the active workspace preference. The workspace must exist.
 
 **Request Body**:
+
 ```json
 {
   "workspace_id": "a1b2c3d4-..."
@@ -153,6 +160,7 @@ Sets the active workspace preference. The workspace must exist.
 **Response** `204 No Content` — Active workspace set successfully.
 
 **Error Responses**:
+
 - `400 Bad Request` — `workspace_id` is empty, whitespace-only, or does not correspond to an existing workspace.
 
 ### Persistence
@@ -166,7 +174,7 @@ Workspaces and the active preference are stored in `data/.workspaces.json`:
       "id": "a1b2c3d4-...",
       "name": "Personal",
       "root_path": "/Documents",
-      "settings": {"theme": "dark"},
+      "settings": { "theme": "dark" },
       "created_at": 1713945600
     }
   ],
@@ -176,30 +184,17 @@ Workspaces and the active preference are stored in `data/.workspaces.json`:
 
 Data persists across server restarts. If the file does not exist on startup, an empty configuration is used.
 
-### Auto-Provisioning
+### Auto-Provisioning (Removed in v0.11.0)
 
-When the backend starts and finds no workspaces in the configuration (either because `.workspaces.json` does not exist, or because it contains an empty `workspaces` array), the server automatically creates a default workspace:
-
-- **Name**: `"hnotes"` (via the `DEFAULT_WORKSPACE_NAME` constant)
-- **Root path**: `"Documents"` (via the `DEFAULT_WORKSPACE_ROOT_PATH` constant)
-- **Settings**: Empty (`{}`)
-- **Active**: The default workspace is automatically set as the active workspace
-
-This ensures that:
-- `GET /api/v1/workspaces` returns an array containing the default workspace instead of `[]`
-- `GET /api/v1/workspaces/active` returns the default workspace's ID instead of 404
-- The `.workspaces.json` file is written to disk with the default workspace
-
-Auto-provisioning only occurs when the workspace list is empty. If one or more workspaces already exist, no additional workspace is created, and existing data is preserved.
-
-The server logs an informational message when auto-provisioning occurs: `"No workspaces found; created default workspace 'hnotes'"`
+Auto-provisioning of a default workspace was removed. The server starts with zero workspaces. The user creates workspaces explicitly through the Settings → Workspaces UI or the WorkspaceSwitcher. The frontend `EmptyWorkspaceCTA` component guides new users to create their first workspace. Previously, a default workspace named `"hnotes"` with root path `"Documents"` was auto-created on first startup.
 
 ### Backend Notes
 
 - Workspace names are unique (case-insensitive comparison).
 - Deleting a workspace does **not** delete any files on disk.
 - Deleting a workspace **automatically clears** the active workspace preference if the deleted workspace was active. This avoids dangling references.
-- `root_path` values containing `..` path segments are rejected (400 Bad Request) as a defense against path traversal.
+- `root_path` must be an absolute path (starts with `/`) and must exist as a directory. Invalid paths (relative, nonexistent, nested in or containing another workspace root) are rejected with 400 Bad Request.
+- Validation uses `std::fs::canonicalize()` to resolve symlinks and verify directory existence.
 - The `created_at` field is a Unix epoch timestamp (seconds) set at creation time.
 - The `id` field is a UUID v4 generated at creation time.
 - The `settings` field is a free-form `HashMap<String, String>` for workspace-specific preferences like theme selection.
@@ -222,13 +217,13 @@ interface Workspace {
 }
 ```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | string | Unique workspace identifier (UUID) |
-| `name` | string | Human-readable workspace name (displayed in switcher) |
-| `root_path` | string | Root directory path for the workspace's notes |
-| `settings` | Record<string, string> | Workspace-specific settings (reserved for future use) |
-| `created_at` | number | Unix timestamp of workspace creation |
+| Field        | Type                   | Description                                           |
+| ------------ | ---------------------- | ----------------------------------------------------- |
+| `id`         | string                 | Unique workspace identifier (UUID)                    |
+| `name`       | string                 | Human-readable workspace name (displayed in switcher) |
+| `root_path`  | string                 | Root directory path for the workspace's notes         |
+| `settings`   | Record<string, string> | Workspace-specific settings (reserved for future use) |
+| `created_at` | number                 | Unix timestamp of workspace creation                  |
 
 #### ActiveWorkspace
 
@@ -238,8 +233,8 @@ interface ActiveWorkspace {
 }
 ```
 
-| Field | Type | Description |
-|-------|------|-------------|
+| Field          | Type           | Description                                          |
+| -------------- | -------------- | ---------------------------------------------------- |
 | `workspace_id` | string \| null | ID of the active workspace, or `null` if none is set |
 
 ### Frontend API Client
@@ -248,11 +243,11 @@ interface ActiveWorkspace {
 
 #### Read-only Methods (Switcher era)
 
-| Function | Method | Endpoint | Description |
-|----------|--------|----------|-------------|
-| `getWorkspaces()` | GET | `/api/v1/workspaces` | Fetch all workspaces; returns `Workspace[]` |
-| `getActiveWorkspace()` | GET | `/api/v1/workspaces/active` | Get active workspace preference; returns `ActiveWorkspace` |
-| `setActiveWorkspace(id)` | PUT | `/api/v1/workspaces/active` | Set active workspace; body: `{workspace_id: string}` |
+| Function                 | Method | Endpoint                    | Description                                                |
+| ------------------------ | ------ | --------------------------- | ---------------------------------------------------------- |
+| `getWorkspaces()`        | GET    | `/api/v1/workspaces`        | Fetch all workspaces; returns `Workspace[]`                |
+| `getActiveWorkspace()`   | GET    | `/api/v1/workspaces/active` | Get active workspace preference; returns `ActiveWorkspace` |
+| `setActiveWorkspace(id)` | PUT    | `/api/v1/workspaces/active` | Set active workspace; body: `{workspace_id: string}`       |
 
 All functions use the shared `request<T>()` wrapper from `@api/client` with automatic 10 s timeout and `ApiRequestError` for non-200 responses.
 
@@ -291,21 +286,21 @@ Resolves successfully on 204 No Content. Throws `ApiRequestError` on 404 (worksp
 
 #### Reactive State
 
-| Getter | Type | Description |
-|--------|------|-------------|
-| `getWorkspaces()` | `Workspace[]` | List of all workspaces from backend |
-| `getActiveWorkspaceId()` | `string \| null` | Currently active workspace ID |
-| `getActiveWorkspace()` | `Workspace \| null` | Full workspace object for the active ID |
-| `isLoading()` | `boolean` | Whether workspace data is being loaded |
-| `isInitialized()` | `boolean` | Whether `initWorkspaces()` has been called |
+| Getter                   | Type                | Description                                |
+| ------------------------ | ------------------- | ------------------------------------------ |
+| `getWorkspaces()`        | `Workspace[]`       | List of all workspaces from backend        |
+| `getActiveWorkspaceId()` | `string \| null`    | Currently active workspace ID              |
+| `getActiveWorkspace()`   | `Workspace \| null` | Full workspace object for the active ID    |
+| `isLoading()`            | `boolean`           | Whether workspace data is being loaded     |
+| `isInitialized()`        | `boolean`           | Whether `initWorkspaces()` has been called |
 
 #### Read-only Actions (Switcher era)
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `initWorkspaces()` | `() => Promise<void>` | Load workspaces and determine active workspace on app mount |
+| Function                 | Signature                       | Description                                                                                           |
+| ------------------------ | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `initWorkspaces()`       | `() => Promise<void>`           | Load workspaces and determine active workspace on app mount                                           |
 | `setActiveWorkspace(id)` | `(id: string) => Promise<void>` | Change the active workspace (validates ID against workspace list; warns and returns if ID is unknown) |
-| `resetStore()` | `() => void` | Reset all state (for test isolation) |
+| `resetStore()`           | `() => void`                    | Reset all state (for test isolation)                                                                  |
 
 #### CRUD Actions (Goal 16e)
 
@@ -338,10 +333,10 @@ After setting the active workspace, the store always persists to both localStora
 
 #### Persistence
 
-| Storage | Key | Read On | Write On |
-|---------|-----|---------|----------|
-| localStorage | `hnotes:active_workspace` | Backend 404 fallback | Every active workspace change |
-| Backend | `PUT /workspaces/active` | `initWorkspaces()` reads from `GET /workspaces/active` | Every active workspace change |
+| Storage      | Key                       | Read On                                                | Write On                      |
+| ------------ | ------------------------- | ------------------------------------------------------ | ----------------------------- |
+| localStorage | `hnotes:active_workspace` | Backend 404 fallback                                   | Every active workspace change |
+| Backend      | `PUT /workspaces/active`  | `initWorkspaces()` reads from `GET /workspaces/active` | Every active workspace change |
 
 localStorage writes use `safeSetItem()` to silently handle errors (Safari private mode, quota exceeded).
 
@@ -384,30 +379,30 @@ None — the component reads directly from the workspace store.
 
 #### Keyboard Accessibility
 
-| Key | Context | Action |
-|-----|---------|--------|
-| `ArrowDown` | Dropdown open | Move focus to next workspace (wraps to first) |
-| `ArrowUp` | Dropdown open | Move focus to previous workspace (wraps to last) |
-| `Home` | Dropdown open | Move focus to first workspace |
-| `End` | Dropdown open | Move focus to last workspace |
-| `Escape` | Dropdown open | Close dropdown |
-| `Enter` | Workspace item focused | Select workspace |
-| `Space` | Workspace item focused | Select workspace |
+| Key         | Context                | Action                                           |
+| ----------- | ---------------------- | ------------------------------------------------ |
+| `ArrowDown` | Dropdown open          | Move focus to next workspace (wraps to first)    |
+| `ArrowUp`   | Dropdown open          | Move focus to previous workspace (wraps to last) |
+| `Home`      | Dropdown open          | Move focus to first workspace                    |
+| `End`       | Dropdown open          | Move focus to last workspace                     |
+| `Escape`    | Dropdown open          | Close dropdown                                   |
+| `Enter`     | Workspace item focused | Select workspace                                 |
+| `Space`     | Workspace item focused | Select workspace                                 |
 
 When the dropdown opens, the active workspace item receives focus automatically. If no workspace is active, the first item receives focus.
 
 #### ARIA Attributes
 
-| Attribute | Element | Description |
-|-----------|---------|-------------|
-| `aria-label="Switch workspace"` | Trigger button | Screen reader label |
-| `aria-expanded` | Trigger button | Reflects dropdown open/closed state |
-| `aria-haspopup="listbox"` | Trigger button | Indicates popup behavior |
-| `role="listbox"` | Dropdown `<ul>` | Lists workspace options |
-| `role="option"` | Each workspace `<button>` | Individual workspace option |
-| `aria-selected` | Active workspace item | Marks the currently selected workspace |
-| `id="workspace-option-{index}"` | Each workspace `<button>` | Unique ID for DOM focus management |
-| `tabindex="-1"` | Each workspace `<button>` | Allows programmatic focus via `focusOption()` |
+| Attribute                       | Element                   | Description                                   |
+| ------------------------------- | ------------------------- | --------------------------------------------- |
+| `aria-label="Switch workspace"` | Trigger button            | Screen reader label                           |
+| `aria-expanded`                 | Trigger button            | Reflects dropdown open/closed state           |
+| `aria-haspopup="listbox"`       | Trigger button            | Indicates popup behavior                      |
+| `role="listbox"`                | Dropdown `<ul>`           | Lists workspace options                       |
+| `role="option"`                 | Each workspace `<button>` | Individual workspace option                   |
+| `aria-selected`                 | Active workspace item     | Marks the currently selected workspace        |
+| `id="workspace-option-{index}"` | Each workspace `<button>` | Unique ID for DOM focus management            |
+| `tabindex="-1"`                 | Each workspace `<button>` | Allows programmatic focus via `focusOption()` |
 
 When the dropdown opens, DOM focus moves to the active workspace item (or first item if none is active). Arrow keys move focus between option buttons; the trigger button's `onkeydown` bubbles from the focused option.
 
@@ -464,21 +459,25 @@ The `WorkspaceSwitcher` is imported from `@components/WorkspaceSwitcher.svelte`.
 No props — reads from and writes to the workspace store directly.
 
 **Store Dependencies:**
+
 - `@stores/workspaceStore.svelte` — `getWorkspaces`, `getActiveWorkspaceId`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace`
 - `@stores/toast.svelte` — `showToast` for success/error notifications
 
 **Components Used:**
+
 - `ConfirmModal.svelte` — for delete confirmation (destructive action)
 
 #### Features
 
 ##### Workspace List
+
 - Displays all workspaces with name, root path, and "Active" badge
 - Clicking a workspace sets it as active (triggers tree reload + note clear)
 - Keyboard accessible: Enter/Space to activate, Tab to navigate
 - Edit (✏️) and Delete (🗑️) buttons per workspace
 
 ##### Create Workspace
+
 - "+ Create Workspace" button at the bottom of the list
 - Opens inline form with Name and Root Path fields
 - Root path auto-populates from name (lowercase, spaces→hyphens, special chars stripped)
@@ -487,17 +486,20 @@ No props — reads from and writes to the workspace store directly.
 - Creates workspace without setting it as active (per goal spec)
 
 ##### Edit Workspace
+
 - Clicking Edit on a workspace pre-fills the form with current name and root path
 - Saves via `updateWorkspace()` store action
 - If the updated workspace is active, triggers a tree reload
 
 ##### Delete Workspace
+
 - Clicking Delete opens a ConfirmModal: "Are you sure you want to delete workspace '{name}'? This will not delete notes on disk."
 - On confirm, calls `deleteWorkspace()` from the store
 - If the deleted workspace was active, the store auto-falls back to the first remaining workspace
 - Success/error shown via toast notification
 
 ##### Theme Support
+
 - All colors use CSS custom properties (`var(--color-*)` consistent with AppearanceSection)
 
 #### Section Registration
@@ -506,16 +508,17 @@ Registered in `FileTree.svelte` during mount:
 
 ```typescript
 registerSection({
-  id: 'workspaces',
-  label: 'Workspaces',
-  icon: '📁',
-  component: () => import('@components/WorkspaceSection.svelte'),
+  id: "workspaces",
+  label: "Workspaces",
+  icon: "📁",
+  component: () => import("@components/WorkspaceSection.svelte"),
 });
 ```
 
 #### Auto-Population Logic
 
 The `nameToRootPath()` function converts a workspace name to a default root path:
+
 - Trim whitespace
 - Lowercase
 - Replace spaces with hyphens
@@ -524,6 +527,7 @@ The `nameToRootPath()` function converts a workspace name to a default root path
 - Strip leading/trailing hyphens
 
 Examples:
+
 - `"My Workspace"` → `"my-workspace"`
 - `"Personal Notes"` → `"personal-notes"`
 - `"Special!@#Chars"` → `"specialchars"`
@@ -545,23 +549,23 @@ Each workspace has a `root_path` (e.g., `/Documents`). Frontend path scoping wor
 
 Strips leading **and trailing** slashes from `workspaceRoot` and joins with `relativePath` using `/`:
 
-| workspaceRoot | relativePath | Result |
-|---------------|--------------|--------|
-| `"/Documents"` | `"notes/hello.md"` | `"Documents/notes/hello.md"` |
+| workspaceRoot   | relativePath       | Result                         |
+| --------------- | ------------------ | ------------------------------ |
+| `"/Documents"`  | `"notes/hello.md"` | `"Documents/notes/hello.md"`   |
 | `"workspace-a"` | `"notes/hello.md"` | `"workspace-a/notes/hello.md"` |
-| `""` | `"notes/hello.md"` | `"notes/hello.md"` |
-| `"/"` | `"notes/hello.md"` | `"notes/hello.md"` |
+| `""`            | `"notes/hello.md"` | `"notes/hello.md"`             |
+| `"/"`           | `"notes/hello.md"` | `"notes/hello.md"`             |
 
 ### Modified API Functions
 
-| Function | New Signature | Behavior |
-|----------|---------------|----------|
-| `getFileTree(rootPath?)` | `rootPath?: string` | Sends `GET /files?root={rootPath}` when provided, `GET /files` otherwise |
-| `getNote(path, workspaceRoot?)` | `workspaceRoot?: string` | Prefixes path with workspace root |
-| `createNote(data, workspaceRoot?)` | `workspaceRoot?: string` | Prefixes `data.path` with workspace root |
-| `updateNote(path, data, workspaceRoot?)` | `workspaceRoot?: string` | Prefixes path with workspace root |
-| `deleteNote(path, workspaceRoot?)` | `workspaceRoot?: string` | Prefixes path with workspace root |
-| `moveNote(data, workspaceRoot?)` | `workspaceRoot?: string` | Prefixes both `old_path` and `new_path` |
+| Function                                 | New Signature            | Behavior                                                                 |
+| ---------------------------------------- | ------------------------ | ------------------------------------------------------------------------ |
+| `getFileTree(rootPath?)`                 | `rootPath?: string`      | Sends `GET /files?root={rootPath}` when provided, `GET /files` otherwise |
+| `getNote(path, workspaceRoot?)`          | `workspaceRoot?: string` | Prefixes path with workspace root                                        |
+| `createNote(data, workspaceRoot?)`       | `workspaceRoot?: string` | Prefixes `data.path` with workspace root                                 |
+| `updateNote(path, data, workspaceRoot?)` | `workspaceRoot?: string` | Prefixes path with workspace root                                        |
+| `deleteNote(path, workspaceRoot?)`       | `workspaceRoot?: string` | Prefixes path with workspace root                                        |
+| `moveNote(data, workspaceRoot?)`         | `workspaceRoot?: string` | Prefixes both `old_path` and `new_path`                                  |
 
 All functions default `workspaceRoot` to `undefined`, preserving backward compatibility.
 
@@ -613,15 +617,15 @@ No changes — `clearSelection()` is called by `applyWorkspaceChange()` in the w
 
 ## Design Decisions
 
-1. **Backend file persistence (`data/.workspaces.json`)**: All workspace data (list + active preference) is stored in a single JSON file for simplicity. If the file doesn't exist at startup, auto-provisioning creates a default workspace.
+1. **Backend file persistence (`data/.workspaces.json`)**: All workspace data (list + active preference) is stored in a single JSON file for simplicity. If the file doesn't exist at startup, an empty configuration is used (zero workspaces).
 
-2. **Auto-provisioning**: A default workspace named `"hnotes"` with root path `"Documents"` is created on first run so the app is immediately usable. This only triggers when the workspace list is empty.
+2. **No auto-provisioning**: Removed in v0.11.0. Server starts with zero workspaces. The frontend guides users to create their first workspace. This avoids creating files the user didn't ask for and gives full control over workspace location.
 
 3. **Active workspace dual persistence**: The active workspace is persisted to both the backend API and localStorage. On init, the backend preference takes priority; localStorage serves as a fallback for the 404 case. This provides cross-device consistency (via backend) and cross-session consistency (via localStorage).
 
 4. **Double-init guard**: `initWorkspaces()` uses an `initialized` flag that is only set after a successful fetch, allowing retries on transient failures while preventing duplicate calls during React strict mode or HMR.
 
-5. **Path traversal defense**: `root_path` values containing `..` are rejected at the API level (400 Bad Request) to prevent path traversal attacks.
+5. **Absolute path requirement**: `root_path` must be an absolute path (starts with `/`) and must exist as a directory. Validated via `std::fs::canonicalize()`. Nested/overlapping workspace roots are blocked at creation and update time with descriptive error messages.
 
 6. **Delete clears active reference**: Deleting the active workspace automatically clears the `active_workspace_id` preference on the backend (preventing a dangling reference). On the frontend store, `deleteWorkspace` falls back to the first remaining workspace.
 
@@ -645,11 +649,11 @@ No changes — `clearSelection()` is called by `applyWorkspaceChange()` in the w
 
 ### Workspace Switcher Era (Goals 16b/16d/17)
 
-| Test File | Tests | Coverage |
-|-----------|-------|----------|
-| `src/api/workspace.test.ts` | 10 | All 3 API functions: success, empty responses, error handling |
-| `src/stores/workspaceStore.test.ts` | 22 | Initial state, initWorkspaces priority chain (backend → localStorage → first), localStorage validation (stale ID), initWorkspaces failure retry, double-init guard, setActiveWorkspace persistence, setActiveWorkspace ID validation, resetStore |
-| `src/components/WorkspaceSwitcher.test.ts` | 22 | Rendering, dropdown toggle, workspace selection, keyboard navigation (ArrowUp/Down/Home/End/Escape/Enter/Space via `getKeyboardAction`), option ID derivation, active workspace highlighting, click-outside close |
+| Test File                                  | Tests | Coverage                                                                                                                                                                                                                                         |
+| ------------------------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/api/workspace.test.ts`                | 10    | All 3 API functions: success, empty responses, error handling                                                                                                                                                                                    |
+| `src/stores/workspaceStore.test.ts`        | 22    | Initial state, initWorkspaces priority chain (backend → localStorage → first), localStorage validation (stale ID), initWorkspaces failure retry, double-init guard, setActiveWorkspace persistence, setActiveWorkspace ID validation, resetStore |
+| `src/components/WorkspaceSwitcher.test.ts` | 22    | Rendering, dropdown toggle, workspace selection, keyboard navigation (ArrowUp/Down/Home/End/Escape/Enter/Space via `getKeyboardAction`), option ID derivation, active workspace highlighting, click-outside close                                |
 
 **Subtotal: 54 workspace-related tests** (switcher era)
 
@@ -692,12 +696,12 @@ P2-040 added 9 additional tests: `saveNote`/`forceOverwrite`/`reloadNote` worksp
 
 ### v0.7.44 — Goal 17: Render WorkspaceSwitcher in FileTree Header
 
-| Change | Description |
-|--------|-------------|
-| Import | Added `WorkspaceSwitcher` import from `@components/WorkspaceSwitcher.svelte` in `FileTree.svelte` |
-| Rendering | Replaced static `<span class="tree-title">Notes</span>` with `<WorkspaceSwitcher />` in the tree header. The switcher displays the active workspace name and provides a dropdown to switch workspaces. |
-| CSS cleanup | Removed unused `.tree-title` CSS rule from `FileTree.svelte` |
-| Layout | WorkspaceSwitcher appears on the left of the header, action buttons (ThemeToggle, Settings, Refresh, New) on the right — matching the existing `justify-content: space-between` flex layout |
+| Change      | Description                                                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Import      | Added `WorkspaceSwitcher` import from `@components/WorkspaceSwitcher.svelte` in `FileTree.svelte`                                                                                                      |
+| Rendering   | Replaced static `<span class="tree-title">Notes</span>` with `<WorkspaceSwitcher />` in the tree header. The switcher displays the active workspace name and provides a dropdown to switch workspaces. |
+| CSS cleanup | Removed unused `.tree-title` CSS rule from `FileTree.svelte`                                                                                                                                           |
+| Layout      | WorkspaceSwitcher appears on the left of the header, action buttons (ThemeToggle, Settings, Refresh, New) on the right — matching the existing `justify-content: space-between` flex layout            |
 
 ### v0.7.43 — Goal 16c: Workspace race condition fix, trailing slash fix, test coverage
 
@@ -726,14 +730,14 @@ P2-040 added 9 additional tests: `saveNote`/`forceOverwrite`/`reloadNote` worksp
 
 ### v0.7.41 — Round 24 Critique Fixes (historical)
 
-| Critique ID | Fix |
-|-------------|-----|
-| P1-031 | Added ArrowUp/ArrowDown/Home/End keyboard navigation to WorkspaceSwitcher dropdown, following the WAI-ARIA listbox pattern. DOM focus moves between option buttons on arrow key press. Added `focusedIndex` state and `focusOption()` method. Auto-focus active item when dropdown opens. Each option has `id="workspace-option-{index}"` and `tabindex="-1"` for programmatic focus management. |
-| P1-032 | Added validation of localStorage workspace ID against fetched list in `initWorkspaces()`. If stored ID doesn't match any workspace (e.g., deleted on another device), falls through to first-workspace fallback instead of using the stale ID. |
-| P2-033 | Replaced tautological test assertions (boolean literals, string equality checks) in `WorkspaceSwitcher.test.ts` with an extractable `getKeyboardAction()` pure function and substantive tests for all keyboard actions (ArrowUp/Down/Home/End/Escape/Enter/Space). |
-| P2-034 | Updated documentation to accurately reflect that Workspace type validation is covered by API client and store tests, not by `index.test.ts`. |
-| P2-035 | Added validation guard to `setActiveWorkspace()` that rejects unknown workspace IDs (console warning + early return). Prevents setting `activeWorkspaceId` to a value not in the workspace list. |
-| P2-037 | Moved `initialized = true` to after successful workspace fetch in `initWorkspaces()`. If fetch fails, `initialized` remains `false` and `initWorkspaces()` can be retried. Added try/catch around the entire init flow with appropriate logging. |
+| Critique ID | Fix                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P1-031      | Added ArrowUp/ArrowDown/Home/End keyboard navigation to WorkspaceSwitcher dropdown, following the WAI-ARIA listbox pattern. DOM focus moves between option buttons on arrow key press. Added `focusedIndex` state and `focusOption()` method. Auto-focus active item when dropdown opens. Each option has `id="workspace-option-{index}"` and `tabindex="-1"` for programmatic focus management. |
+| P1-032      | Added validation of localStorage workspace ID against fetched list in `initWorkspaces()`. If stored ID doesn't match any workspace (e.g., deleted on another device), falls through to first-workspace fallback instead of using the stale ID.                                                                                                                                                   |
+| P2-033      | Replaced tautological test assertions (boolean literals, string equality checks) in `WorkspaceSwitcher.test.ts` with an extractable `getKeyboardAction()` pure function and substantive tests for all keyboard actions (ArrowUp/Down/Home/End/Escape/Enter/Space).                                                                                                                               |
+| P2-034      | Updated documentation to accurately reflect that Workspace type validation is covered by API client and store tests, not by `index.test.ts`.                                                                                                                                                                                                                                                     |
+| P2-035      | Added validation guard to `setActiveWorkspace()` that rejects unknown workspace IDs (console warning + early return). Prevents setting `activeWorkspaceId` to a value not in the workspace list.                                                                                                                                                                                                 |
+| P2-037      | Moved `initialized = true` to after successful workspace fetch in `initWorkspaces()`. If fetch fails, `initialized` remains `false` and `initWorkspaces()` can be retried. Added try/catch around the entire init flow with appropriate logging.                                                                                                                                                 |
 
 ### v0.7.4 — Round 1 critique fix (Goal 16d) (historical)
 

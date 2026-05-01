@@ -113,10 +113,30 @@ async fn main() {
     // Create shared StorageEngine state
     let storage = Arc::new(StorageEngine::new(settings.data_dir.clone()));
 
-    // Build tag index from data directory on startup
-    info!("Building tag index from data directory...");
+    // Initialize workspace manager first (tag index needs workspace roots)
+    info!("Initializing workspace manager...");
+    let workspace_manager = WorkspaceManager::new(settings.data_dir.clone()).await;
+    let workspace_count = workspace_manager.config().await.workspaces.len();
+    info!(
+        "Workspace manager initialized. {} workspaces loaded.",
+        workspace_count
+    );
+
+    // Build tag index from all workspace roots
+    info!("Building tag index from workspace roots...");
     let mut tag_index = TagIndex::new();
-    if let Err(e) = tag_index.build_from_dir(data_path) {
+    let config = workspace_manager.config().await;
+    let mut roots: Vec<(bool, std::path::PathBuf)> = Vec::new();
+    for ws in &config.workspaces {
+        roots.push((ws.root_path.starts_with('/'), std::path::PathBuf::from(&ws.root_path)));
+    }
+    // Always include data_dir for backward compatibility with unscoped notes
+    roots.push((false, data_path.to_path_buf()));
+    let roots_refs: Vec<(bool, &std::path::Path)> = roots
+        .iter()
+        .map(|(is_abs, p)| (*is_abs, p.as_path()))
+        .collect();
+    if let Err(e) = tag_index.build_from_workspace_roots(&roots_refs) {
         warn!(
             "Failed to build initial tag index: {}. Continuing with empty index.",
             e

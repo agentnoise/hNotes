@@ -1,6 +1,6 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, validate_root_path};
+use super::helpers::{resolve_effective_root, tag_index_path, validate_root_path};
 use super::state::AppState;
 use crate::frontmatter;
 use crate::storage::TrashEntry;
@@ -233,41 +233,45 @@ pub async fn get_note(
 }
 
 /// POST /api/v1/notes - Create a new note or folder.
+///
+/// Supports workspace scoping via `?root=` query parameter.
 pub async fn create_note(
     State(state): State<AppState>,
+    Query(query): Query<NoteQuery>,
     Json(body): Json<CreateNoteRequest>,
 ) -> Result<(StatusCode, Json<CreateNoteResponse>), AppError> {
-    // P2-007: Validate the path before proceeding
+    // Validate the path before proceeding
     validate_path(&body.path)?;
 
-    // Validate content does not contain null bytes (M1: consistent with update_note)
     if let Some(ref content) = body.content {
         validate_content(content)?;
     }
+
+    // Resolve the effective root for workspace scoping
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let path_for_response = body.path.clone();
     let is_folder = body.is_folder;
     let content = body.content.unwrap_or_default();
     let path = body.path;
-    let path_for_tag = path.clone();
+    let path_for_tag = tag_index_path(&query.root, &path);
     let content_for_tag = content.clone();
     let tag_index = state.tag_index.clone();
 
     if is_folder {
         let storage = state.storage.clone();
-        blocking(move || storage.create_folder(&path)).await??;
+        let root_clone = root_dir.clone();
+        blocking(move || storage.create_folder_at(&root_clone, &path)).await??;
     } else {
-        // P1-002: Non-atomic create+write can leave orphaned empty files.
-        // If write_note fails after create_note, we attempt cleanup by
-        // moving the orphaned file to trash. This is a best-effort cleanup;
-        // if trash move also fails, the empty file remains (non-catastrophic).
-        // A future improvement would add initial_content to StorageEngine::create_note
-        // for true atomic create-with-content.
         let storage = state.storage.clone();
+        let root_clone = root_dir.clone();
+        let root_clone2 = root_dir.clone();
+        let content_clone = content.clone();
         blocking(move || -> std::io::Result<()> {
-            storage.create_note(&path)?;
-            if !content.is_empty() {
-                if let Err(e) = storage.write_note(&path, &content, None) {
+            storage.create_note_at(&root_clone, &path)?;
+            if !content_clone.is_empty() {
+                if let Err(e) = storage.write_note_at(&root_clone2, &path, &content_clone, None)
+                {
                     let _ = storage.move_to_trash(&path);
                     return Err(e);
                 }
@@ -276,7 +280,6 @@ pub async fn create_note(
         })
         .await??;
 
-        // Update tag index with tags from the new note content
         if !content_for_tag.is_empty() {
             let mut index = tag_index.write().await;
             index.update_note(&path_for_tag, &content_for_tag);
@@ -292,16 +295,18 @@ pub async fn create_note(
 }
 
 /// PUT /api/v1/notes/*path - Update a note's content.
+///
+/// Supports workspace scoping via `?root=` query parameter.
 pub async fn update_note(
     State(state): State<AppState>,
     Path(path): Path<String>,
+    Query(query): Query<NoteQuery>,
     Json(body): Json<UpdateNoteRequest>,
 ) -> Result<Json<UpdateNoteResponse>, AppError> {
-    // Validate the path before processing
     validate_path(&path)?;
-
-    // Validate content does not contain null bytes
     validate_content(&body.content)?;
+
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let path_for_response = path.clone();
     let expected_modified = body
@@ -310,11 +315,13 @@ pub async fn update_note(
     let content = body.content;
     let content_for_tags = content.clone();
     let tag_index = state.tag_index.clone();
-    let path_for_tags = path.clone();
+    let path_for_tags = tag_index_path(&query.root, &path);
 
     let storage = state.storage.clone();
+    let root_clone = root_dir.clone();
     let modified = blocking(move || {
-        let final_path = storage.write_note(&path, &content, expected_modified)?;
+        let final_path =
+            storage.write_note_at(&root_clone, &path, &content, expected_modified)?;
         let meta = std::fs::metadata(&final_path)?;
         let mtime = meta.modified()?;
         let epoch_secs = mtime
@@ -325,7 +332,6 @@ pub async fn update_note(
     })
     .await??;
 
-    // Update tag index after successful write
     let mut index = tag_index.write().await;
     index.update_note(&path_for_tags, &content_for_tags);
 
@@ -336,23 +342,26 @@ pub async fn update_note(
 }
 
 /// DELETE /api/v1/notes/*path - Move a note to trash.
+///
+/// Supports workspace scoping via `?root=` query parameter.
 pub async fn delete_note(
     State(state): State<AppState>,
     Path(path): Path<String>,
+    Query(query): Query<NoteQuery>,
 ) -> Result<Json<TrashEntry>, AppError> {
-    // Validate the path before processing
     validate_path(&path)?;
+
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let storage = state.storage.clone();
     let tag_index = state.tag_index.clone();
-    let path_for_tags = path.clone();
+    let path_for_tags = tag_index_path(&query.root, &path);
 
-    let entry = blocking(move || storage.move_to_trash(&path)).await??;
+    let root_clone = root_dir.clone();
+    let entry = blocking(move || storage.move_to_trash_at(&root_clone, &path)).await??;
 
-    // Remove note/directory from tag index after successful move to trash
     let mut index = tag_index.write().await;
     if entry.is_dir {
-        // Directory: remove all child .md file paths from the index
         index.remove_prefix(&path_for_tags);
     } else {
         index.remove_path(&path_for_tags);
@@ -362,47 +371,50 @@ pub async fn delete_note(
 }
 
 /// PUT /api/v1/notes/move - Move or rename a note or folder.
+///
+/// Supports workspace scoping via `?root=` query parameter.
 pub async fn move_note(
     State(state): State<AppState>,
+    Query(query): Query<NoteQuery>,
     Json(body): Json<MoveRequest>,
 ) -> Result<(StatusCode, Json<MoveResponse>), AppError> {
-    // Validate both paths
     validate_path(&body.old_path)?;
     validate_path(&body.new_path)?;
 
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
     let old_path = body.old_path;
-    let old_path_for_tags = old_path.clone();
+    let old_path_for_tags = tag_index_path(&query.root, &old_path);
     let new_path = body.new_path;
     let tag_index = state.tag_index.clone();
     let storage = state.storage.clone();
+    let query_root = query.root.clone();
 
-    let new_abs_path = blocking(move || storage.move_or_rename(&old_path, &new_path)).await??;
+    let root_clone = root_dir.clone();
+    let new_abs_path =
+        blocking(move || storage.move_or_rename_at(&root_clone, &old_path, &new_path)).await??;
 
-    // Convert absolute path to relative path for response and tag index
-    let relative_path = state.storage.relative_path(&new_abs_path);
+    let relative_path = state.storage.relative_path_from(&new_abs_path, &root_dir);
 
-    // Update tag index: handle both single files and directories
-    // Read file/directory contents BEFORE acquiring the write lock to avoid blocking I/O under lock
     let new_abs_path_clone = new_abs_path.clone();
     let is_dir = blocking(move || new_abs_path_clone.is_dir()).await?;
 
     if is_dir {
-        // Directory move: collect all .md files at new location, remove old prefix, add new entries
-        let root_dir = state.storage.root_dir.clone();
+        let workspace_root = root_dir.clone();
         let child_contents =
-            blocking(move || collect_md_contents(&new_abs_path, &root_dir)).await??;
+            blocking(move || collect_md_contents(&new_abs_path, &workspace_root)).await??;
 
         let mut index = tag_index.write().await;
         index.remove_prefix(&old_path_for_tags);
         for (rel_path, content) in child_contents {
-            index.update_note(&rel_path, &content);
+            let indexed_path = tag_index_path(&query_root, &rel_path);
+            index.update_note(&indexed_path, &content);
         }
     } else {
-        // Single file move: read content and update index
         let relative_path_clone = relative_path.clone();
-        let storage_for_read = state.storage.clone();
+        let workspace_root = root_dir.clone();
         let content = blocking(move || {
-            let full_path = storage_for_read.root_dir.join(&relative_path_clone);
+            let full_path = workspace_root.join(&relative_path_clone);
             std::fs::read_to_string(&full_path)
         })
         .await?
@@ -411,7 +423,8 @@ pub async fn move_note(
         let mut index = tag_index.write().await;
         index.remove_path(&old_path_for_tags);
         if let Some(content) = content {
-            index.update_note(&relative_path, &content);
+            let indexed_path = tag_index_path(&query_root, &relative_path);
+            index.update_note(&indexed_path, &content);
         }
     }
 

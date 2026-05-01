@@ -1314,20 +1314,47 @@ fn test_dot_files_hidden_from_file_tree() {
     assert!(
         !all_names.iter().any(|n| n.starts_with('.')),
         "No dot-prefixed entries should appear in file tree, but found: {:?}",
-        all_names.iter().filter(|n| n.starts_with('.')).collect::<Vec<_>>()
+        all_names
+            .iter()
+            .filter(|n| n.starts_with('.'))
+            .collect::<Vec<_>>()
     );
 
     // Visible entries should appear
-    assert!(all_names.contains(&"visible.md".to_string()), "visible.md should appear");
-    assert!(all_names.contains(&"notes".to_string()), "notes folder should appear");
-    assert!(all_names.contains(&"readme.md".to_string()), "readme.md should appear");
+    assert!(
+        all_names.contains(&"visible.md".to_string()),
+        "visible.md should appear"
+    );
+    assert!(
+        all_names.contains(&"notes".to_string()),
+        "notes folder should appear"
+    );
+    assert!(
+        all_names.contains(&"readme.md".to_string()),
+        "readme.md should appear"
+    );
 
     // Hidden entries should NOT appear
-    assert!(!all_names.contains(&".hidden.md".to_string()), ".hidden.md should not appear");
-    assert!(!all_names.contains(&".icons.json".to_string()), ".icons.json should not appear");
-    assert!(!all_names.contains(&".assets".to_string()), ".assets should not appear");
-    assert!(!all_names.contains(&".obsidian".to_string()), ".obsidian should not appear");
-    assert!(!all_names.contains(&".trash".to_string()), ".trash should not appear");
+    assert!(
+        !all_names.contains(&".hidden.md".to_string()),
+        ".hidden.md should not appear"
+    );
+    assert!(
+        !all_names.contains(&".icons.json".to_string()),
+        ".icons.json should not appear"
+    );
+    assert!(
+        !all_names.contains(&".assets".to_string()),
+        ".assets should not appear"
+    );
+    assert!(
+        !all_names.contains(&".obsidian".to_string()),
+        ".obsidian should not appear"
+    );
+    assert!(
+        !all_names.contains(&".trash".to_string()),
+        ".trash should not appear"
+    );
 }
 
 #[test]
@@ -1343,7 +1370,13 @@ fn test_dot_files_in_subdirectories_hidden() {
 
     // Create a dot directory inside a visible directory
     fs::create_dir_all(root.join("projects").join(".hidden-subdir")).unwrap();
-    fs::write(root.join("projects").join(".hidden-subdir").join("nested.md"), "nested content").unwrap();
+    fs::write(
+        root.join("projects")
+            .join(".hidden-subdir")
+            .join("nested.md"),
+        "nested content",
+    )
+    .unwrap();
 
     let tree = engine.get_file_tree().unwrap();
 
@@ -1358,10 +1391,22 @@ fn test_dot_files_in_subdirectories_hidden() {
     let mut all_names = Vec::new();
     collect_names(&tree, &mut all_names);
 
-    assert!(all_names.contains(&"todo.md".to_string()), "todo.md should appear");
-    assert!(!all_names.contains(&".secret.md".to_string()), ".secret.md should not appear");
-    assert!(!all_names.contains(&".hidden-subdir".to_string()), ".hidden-subdir should not appear");
-    assert!(!all_names.contains(&"nested.md".to_string()), "nested.md inside .hidden-subdir should not appear");
+    assert!(
+        all_names.contains(&"todo.md".to_string()),
+        "todo.md should appear"
+    );
+    assert!(
+        !all_names.contains(&".secret.md".to_string()),
+        ".secret.md should not appear"
+    );
+    assert!(
+        !all_names.contains(&".hidden-subdir".to_string()),
+        ".hidden-subdir should not appear"
+    );
+    assert!(
+        !all_names.contains(&"nested.md".to_string()),
+        "nested.md inside .hidden-subdir should not appear"
+    );
 }
 
 #[test]
@@ -1453,11 +1498,23 @@ fn test_scoped_tree_hides_dot_files() {
 
     // Create workspace structure
     fs::create_dir_all(root.join("Documents").join("notes")).unwrap();
-    fs::write(root.join("Documents").join("notes").join("readme.md"), "Readme").unwrap();
-    fs::write(root.join("Documents").join("notes").join(".secret.md"), "Secret").unwrap();
+    fs::write(
+        root.join("Documents").join("notes").join("readme.md"),
+        "Readme",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Documents").join("notes").join(".secret.md"),
+        "Secret",
+    )
+    .unwrap();
     fs::create_dir_all(root.join("Documents").join(".hidden-dir")).unwrap();
     fs::create_dir_all(root.join("Documents").join(".assets")).unwrap();
-    fs::write(root.join("Documents").join(".assets").join("logo.png"), "PNG").unwrap();
+    fs::write(
+        root.join("Documents").join(".assets").join("logo.png"),
+        "PNG",
+    )
+    .unwrap();
 
     let engine = StorageEngine::new(root.to_path_buf());
     let tree = engine.get_file_tree_scoped("Documents").unwrap();
@@ -1473,9 +1530,24 @@ fn test_scoped_tree_hides_dot_files() {
     let mut all_names = Vec::new();
     collect_names(&tree, &mut all_names);
 
-    assert!(all_names.contains(&"notes".to_string()), "notes folder should appear");
-    assert!(all_names.contains(&"readme.md".to_string()), "readme.md should appear");
-    assert!(!all_names.contains(&".secret.md".to_string()), ".secret.md should not appear");
-    assert!(!all_names.contains(&".hidden-dir".to_string()), ".hidden-dir should not appear");
-    assert!(!all_names.contains(&".assets".to_string()), ".assets should not appear");
+    assert!(
+        all_names.contains(&"notes".to_string()),
+        "notes folder should appear"
+    );
+    assert!(
+        all_names.contains(&"readme.md".to_string()),
+        "readme.md should appear"
+    );
+    assert!(
+        !all_names.contains(&".secret.md".to_string()),
+        ".secret.md should not appear"
+    );
+    assert!(
+        !all_names.contains(&".hidden-dir".to_string()),
+        ".hidden-dir should not appear"
+    );
+    assert!(
+        !all_names.contains(&".assets".to_string()),
+        ".assets should not appear"
+    );
 }

@@ -14,9 +14,9 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 
 ### Health Check
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/health` | Server health check |
+| Method | Path             | Description         |
+| ------ | ---------------- | ------------------- |
+| GET    | `/api/v1/health` | Server health check |
 
 **Response**: `200 OK` — plain text `"OK"`
 
@@ -24,15 +24,17 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 
 ### File Tree
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/files` | Get the full folder/file tree |
-| GET | `/api/v1/files?root={path}` | Get the folder/file tree scoped to a workspace subdirectory |
+| Method | Path                        | Description                                         |
+| ------ | --------------------------- | --------------------------------------------------- |
+| GET    | `/api/v1/files`             | Get the full folder/file tree                       |
+| GET    | `/api/v1/files?root={path}` | Get the folder/file tree scoped to a workspace root |
 
 **Query Parameters**:
-- `root` (optional): A relative path within the data directory to scope the tree to. When provided, paths in the response are relative to this root rather than the full data directory. Used primarily for workspace-scoped file trees. If the specified directory does not exist, it is auto-created and an empty tree is returned. Example: `?root=Documents`.
+
+- `root` (optional): A path (relative or absolute) to scope the tree to. For workspaces with absolute `root_path`, pass the absolute path (e.g., `?root=/home/user/MyNotes`). For relative paths (backward compat), scopes within the `data_dir`. If the specified directory does not exist and is relative, it is auto-created and an empty tree is returned. Absolute paths that don't exist return 400.
 
 **Response**: `200 OK`
+
 ```json
 [
   {
@@ -59,6 +61,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 ```
 
 **Scoped Tree Example** (`GET /api/v1/files?root=Documents`):
+
 ```json
 [
   {
@@ -94,6 +97,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 ```
 
 **Field Descriptions**:
+
 - `modified` (number | null): Last modification time as Unix epoch seconds. `null` if unavailable.
 - `created` (number | null): Creation (birth) time as Unix epoch seconds. `null` if unavailable (not all platforms support birth time).
 - `size` (number | null): File size in bytes. `null` for directories (directories don't have meaningful size).
@@ -102,6 +106,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 **Dot File/Directory Hiding** (v0.10.0): The file tree API never returns entries whose names start with a dot (`.`). This includes `.trash`, `.assets`, `.icons.json`, `.obsidian`, overview notes (e.g., `.projects.md`), and any other dot-prefixed files or directories at any depth. Dot-prefixed files are still accessible via the note API (`GET /api/v1/notes/.hidden.md`) — they are simply hidden from the tree listing. This filter applies to both unscoped and scoped (`?root=`) tree queries.
 
 **Errors**:
+
 - `400 Bad Request` — The specified `root` is outside the data directory (path traversal) or is an absolute path
 - `500 Internal Server Error`
 
@@ -109,13 +114,19 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 
 ### Read Note (Streaming)
 
-| Method | Path | Description |
-|--------|------|------------|
-| GET | `/api/v1/notes/*path` | Stream a note's markdown content directly |
+| Method | Path                              | Description                               |
+| ------ | --------------------------------- | ----------------------------------------- |
+| GET    | `/api/v1/notes/*path`             | Stream a note's markdown content directly |
+| GET    | `/api/v1/notes/*path?root={path}` | Stream a note scoped to a workspace root  |
 
-**Path Parameters**: `path` — relative path from data root (e.g., `folder/note.md`)
+**Path Parameters**: `path` — relative path from the effective root (workspace root or data_dir)
+
+**Query Parameters**:
+
+- `root` (optional): Absolute or relative path to resolve the note against. When `root` is absolute, the note path is resolved directly against it (e.g., `GET /notes/my-note.md?root=/home/user/MyNotes`). Without `root`, resolved against the `data_dir`.
 
 **Response**: `200 OK`
+
 - **Content-Type**: `text/markdown; charset=utf-8`
 - **X-Modified-Time**: Unix epoch seconds (e.g., `1712851200`) — last modification time for optimistic concurrency
 - **Last-Modified**: HTTP-date per RFC 7232 (e.g., `Thu, 11 Apr 2024 12:00:00 GMT`) — standard HTTP modification time
@@ -123,6 +134,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 - **Body**: Raw markdown content streamed directly from the filesystem
 
 Example response headers:
+
 ```
 Content-Type: text/markdown; charset=utf-8
 X-Modified-Time: 1712851200
@@ -131,12 +143,15 @@ Content-Length: 15
 ```
 
 Example response body:
+
 ```markdown
 # My Note
+
 Hello world
 ```
 
 **Key benefits of streaming**:
+
 - Minimal memory overhead — file content is streamed directly without buffering the entire file
 - `X-Modified-Time` header provides modification time for optimistic concurrency control in subsequent PUT requests
 - `Last-Modified` header provides RFC 7232-compliant modification time for HTTP caching
@@ -144,6 +159,7 @@ Hello world
 - Raw markdown response eliminates JSON serialization overhead
 
 **Errors**:
+
 - `404 Not Found` — Note does not exist
 - `403 Forbidden` — Permission denied
 - `500 Internal Server Error`
@@ -152,11 +168,17 @@ Hello world
 
 ### Create Note or Folder
 
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/v1/notes` | Create a new note or folder |
+| Method | Path                        | Description                              |
+| ------ | --------------------------- | ---------------------------------------- |
+| POST   | `/api/v1/notes`             | Create a new note or folder              |
+| POST   | `/api/v1/notes?root={path}` | Create a note scoped to a workspace root |
+
+**Query Parameters**:
+
+- `root` (optional): Absolute or relative path to resolve the created note against. Required for workspace-scoped creates.
 
 **Request Body**:
+
 ```json
 {
   "path": "folder/new-note.md",
@@ -165,18 +187,20 @@ Hello world
 }
 ```
 
-- `path` (required): Relative path from data root
+- `path` (required): Relative path from the effective root
 - `content` (optional): Initial content for notes (ignored for folders). Must not contain null bytes (`\0`).
 - `is_folder` (optional, default `false`): Create a folder instead of a note
 
 **Folder Overview Notes**: When creating a folder with `is_folder: true`, the server automatically creates an empty overview note inside the folder. The overview note follows the naming convention `.<foldername>.md` (e.g., creating folder `projects` also creates `projects/.projects.md`). This overview note can be read and edited like any other note. If the overview note file already exists, it is not overwritten.
 
 **Response**: `201 Created`
+
 ```json
 {
   "path": "folder/new-note.md"
 }
 ```
+
 - `400 Bad Request` — Invalid path, content contains null bytes, or parent directory does not exist
 - `409 Conflict` — Path already exists
 - `500 Internal Server Error`
@@ -185,13 +209,19 @@ Hello world
 
 ### Update Note
 
-| Method | Path | Description |
-|--------|------|-------------|
-| PUT | `/api/v1/notes/*path` | Update a note's content |
+| Method | Path                              | Description                              |
+| ------ | --------------------------------- | ---------------------------------------- |
+| PUT    | `/api/v1/notes/*path`             | Update a note's content                  |
+| PUT    | `/api/v1/notes/*path?root={path}` | Update a note scoped to a workspace root |
 
-**Path Parameters**: `path` — relative path from data root
+**Path Parameters**: `path` — relative path from the effective root (workspace root or data_dir)
+
+**Query Parameters**:
+
+- `root` (optional): Absolute or relative path to resolve the note against.
 
 **Request Body**:
+
 ```json
 {
   "content": "Updated content",
@@ -203,6 +233,7 @@ Hello world
 - `expected_modified` (optional): Unix epoch seconds for optimistic concurrency. If provided, the write will fail if the file was modified after this timestamp.
 
 **Response**: `200 OK`
+
 ```json
 {
   "path": "folder/note.md",
@@ -214,6 +245,7 @@ Hello world
 - `modified`: The modification time as Unix epoch seconds after the write. Use this value as `expected_modified` in subsequent PUT requests for optimistic concurrency control.
 
 **Errors**:
+
 - `400 Bad Request` — Content contains null bytes
 - `404 Not Found` — Note does not exist
 - `409 Conflict` — Write conflict (file modified since last read)
@@ -223,13 +255,19 @@ Hello world
 
 ### Delete Note (Move to Trash)
 
-| Method | Path | Description |
-|--------|------|-------------|
-| DELETE | `/api/v1/notes/*path` | Move a note or folder to trash |
+| Method | Path                              | Description                                     |
+| ------ | --------------------------------- | ----------------------------------------------- |
+| DELETE | `/api/v1/notes/*path`             | Move a note or folder to trash                  |
+| DELETE | `/api/v1/notes/*path?root={path}` | Move a note scoped to a workspace root to trash |
 
-**Path Parameters**: `path` — relative path from data root
+**Path Parameters**: `path` — relative path from the effective root
+
+**Query Parameters**:
+
+- `root` (optional): Absolute or relative path to resolve the note against.
 
 **Response**: `200 OK`
+
 ```json
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
@@ -240,20 +278,26 @@ Hello world
 ```
 
 **Errors**:
+
 - `403 Forbidden` — Attempted to delete inside trash directory
 - `404 Not Found` — Path does not exist
 - `500 Internal Server Error`
-
 
 ---
 
 ### Move or Rename Note/Folder
 
-| Method | Path | Description |
-|--------|------|-------------|
-| PUT | `/api/v1/notes/move` | Move or rename a note or folder |
+| Method | Path                             | Description                     |
+| ------ | -------------------------------- | ------------------------------- |
+| PUT    | `/api/v1/notes/move`             | Move or rename a note or folder |
+| PUT    | `/api/v1/notes/move?root={path}` | Move scoped to a workspace root |
+
+**Query Parameters**:
+
+- `root` (optional): Absolute or relative path to resolve both paths against.
 
 **Request Body**:
+
 ```json
 {
   "old_path": "folder/old-name.md",
@@ -261,8 +305,8 @@ Hello world
 }
 ```
 
-- `old_path` (required): Current relative path from data root
-- `new_path` (required): New relative path from data root
+- `old_path` (required): Current relative path from the effective root
+- `new_path` (required): New relative path from the effective root
 
 Both paths are validated: they must be non-empty and must not contain null bytes.
 Path traversal attempts (e.g., `../`) are blocked by the storage layer's path sanitization.
@@ -271,6 +315,7 @@ path if not already present, matching the behavior of create and update operatio
 Directories are moved as-is without extension modification.
 
 **Response**: `200 OK`
+
 ```json
 {
   "path": "folder/new-name.md"
@@ -278,6 +323,7 @@ Directories are moved as-is without extension modification.
 ```
 
 **Errors**:
+
 - `400 Bad Request` — Empty or invalid path
 - `403 Forbidden` — Path traversal attempt
 - `404 Not Found` — Source path does not exist
@@ -288,11 +334,12 @@ Directories are moved as-is without extension modification.
 
 ### List Trash
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/trash` | List all items in the trash |
+| Method | Path            | Description                 |
+| ------ | --------------- | --------------------------- |
+| GET    | `/api/v1/trash` | List all items in the trash |
 
 **Response**: `200 OK`
+
 ```json
 [
   {
@@ -310,11 +357,12 @@ Directories are moved as-is without extension modification.
 
 ### Restore from Trash
 
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/v1/trash/restore` | Restore an item from trash |
+| Method | Path                    | Description                |
+| ------ | ----------------------- | -------------------------- |
+| POST   | `/api/v1/trash/restore` | Restore an item from trash |
 
 **Request Body**:
+
 ```json
 {
   "trash_id": "550e8400-e29b-41d4-a716-446655440000",
@@ -326,6 +374,7 @@ Directories are moved as-is without extension modification.
 - `target_path` (optional): Custom restore path. If omitted, restores to original path.
 
 **Response**: `200 OK`
+
 ```json
 {
   "path": "folder/note-restored.md"
@@ -333,6 +382,7 @@ Directories are moved as-is without extension modification.
 ```
 
 **Errors**:
+
 - `404 Not Found` — Invalid trash ID or trashed item missing on disk
 - `409 Conflict` — Destination path already exists
 - `500 Internal Server Error`
@@ -341,8 +391,8 @@ Directories are moved as-is without extension modification.
 
 ### Empty Trash
 
-| Method | Path | Description |
-|--------|------|-------------|
+| Method | Path                  | Description                           |
+| ------ | --------------------- | ------------------------------------- |
 | DELETE | `/api/v1/trash/empty` | Permanently delete all trash contents |
 
 **Response**: `204 No Content`
@@ -351,18 +401,51 @@ Directories are moved as-is without extension modification.
 
 ---
 
+### System
+
+| Method | Path                            | Description                         |
+| ------ | ------------------------------- | ----------------------------------- |
+| POST   | `/api/v1/system/pick-directory` | Open native OS folder picker dialog |
+
+Opens the platform-native folder selection dialog (via `rfd` crate). Returns the user-selected directory path or `null` if cancelled.
+
+**Response**: `200 OK`
+
+```json
+{
+  "path": "/home/user/MyNotes"
+}
+```
+
+or
+
+```json
+{
+  "path": null
+}
+```
+
+- `path` (string | null): Absolute path to the selected directory, or `null` if the user cancelled.
+
+**Errors**:
+
+- `500 Internal Server Error` — Dialog failed to open (e.g., no display available)
+
+---
+
 ### Tags
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/tags` | List all unique tags with note counts |
-| GET | `/api/v1/tags/{tag}` | Get all notes containing a specific tag |
+| Method | Path                 | Description                             |
+| ------ | -------------------- | --------------------------------------- |
+| GET    | `/api/v1/tags`       | List all unique tags with note counts   |
+| GET    | `/api/v1/tags/{tag}` | Get all notes containing a specific tag |
 
 #### GET /api/v1/tags
 
 Returns all unique tags sorted by note count descending (then alphabetically for ties).
 
 **Response**: `200 OK`
+
 ```json
 [
   { "tag": "rust", "count": 5 },
@@ -372,6 +455,7 @@ Returns all unique tags sorted by note count descending (then alphabetically for
 ```
 
 **Fields**:
+
 - `tag` (string): Tag name without `#` prefix
 - `count` (number): Number of notes containing this tag
 
@@ -380,25 +464,28 @@ Returns all unique tags sorted by note count descending (then alphabetically for
 Returns all notes containing a specific tag.
 
 **Response**: `200 OK`
+
 ```json
-[
-  { "path": "notes/rust_basics.md", "title": "rust basics" }
-]
+[{ "path": "notes/rust_basics.md", "title": "rust basics" }]
 ```
 
 **Fields**:
+
 - `path` (string): Relative path to the note file
 - `title` (string): Human-readable title derived from filename
 
 **Error Responses**:
+
 - `400 Bad Request` — Tag name is empty or whitespace-only
 
 **Tag Extraction Rules**:
-- Tags are `#` followed by one or more word characters (`[a-zA-Z0-9_-]+`)
-- Tags inside fenced code blocks (```` ``` ````) and inline code (backticks) are excluded
-- Heading markers (`# `, `## `, etc.) are NOT treated as tags
-- Tags in YAML frontmatter (between `---` delimiters) are excluded
-- Hash inside a word like `C#` does not count as a tag
+
+- Tags are extracted exclusively from the `tags:` field in YAML frontmatter (e.g., `tags: [design, ideas]`).
+- Inline `#tag` syntax in note content is treated as plain text — not parsed, not indexed, not rendered as tag badges.
+- Tags are stored in the in-memory tag index on create/update/delete/move.
+- The tag index is rebuilt from all workspace roots + data directory on server startup.
+- Tag names are case-sensitive. Leading `#` is not stored or expected.
+- Empty tag names are ignored.
 
 ---
 
@@ -406,20 +493,21 @@ Returns all notes containing a specific tag.
 
 All legacy `/api/...` routes redirect to `/api/v1/...` with **307 Temporary Redirect**, which preserves the HTTP method and request body. Clients should update their base URL to `/api/v1/` to avoid redirects.
 
-| Legacy Path | Redirects To |
-|-------------|--------------|
-| `/api/health` | `/api/v1/health` |
-| `/api/files` | `/api/v1/files` |
-| `/api/notes` | `/api/v1/notes` |
-| `/api/notes/move` | `/api/v1/notes/move` |
-| `/api/notes/*path` | `/api/v1/notes/*path` |
-| `/api/trash` | `/api/v1/trash` |
+| Legacy Path          | Redirects To            |
+| -------------------- | ----------------------- |
+| `/api/health`        | `/api/v1/health`        |
+| `/api/files`         | `/api/v1/files`         |
+| `/api/notes`         | `/api/v1/notes`         |
+| `/api/notes/move`    | `/api/v1/notes/move`    |
+| `/api/notes/*path`   | `/api/v1/notes/*path`   |
+| `/api/trash`         | `/api/v1/trash`         |
 | `/api/trash/restore` | `/api/v1/trash/restore` |
-| `/api/trash/empty` | `/api/v1/trash/empty` |
+| `/api/trash/empty`   | `/api/v1/trash/empty`   |
 
 ## Error Response Format
 
 All errors return JSON:
+
 ```json
 {
   "error": "Description of the error"
@@ -428,17 +516,17 @@ All errors return JSON:
 
 ## Status Code Summary
 
-| Code | Meaning |
-|------|---------|
-| 200 | Success |
-| 201 | Created |
-| 204 | No Content (success with no body) |
-| 307 | Temporary Redirect (legacy route redirect) |
-| 400 | Bad Request (invalid input, null bytes in content) |
-| 403 | Forbidden (path traversal or trash guard) |
-| 404 | Not Found |
-| 409 | Conflict (already exists or write conflict) |
-| 500 | Internal Server Error |
+| Code | Meaning                                            |
+| ---- | -------------------------------------------------- |
+| 200  | Success                                            |
+| 201  | Created                                            |
+| 204  | No Content (success with no body)                  |
+| 307  | Temporary Redirect (legacy route redirect)         |
+| 400  | Bad Request (invalid input, null bytes in content) |
+| 403  | Forbidden (path traversal or trash guard)          |
+| 404  | Not Found                                          |
+| 409  | Conflict (already exists or write conflict)        |
+| 500  | Internal Server Error                              |
 
 ## Changelog
 
@@ -461,10 +549,12 @@ All errors return JSON:
 Addresses all items from `critique/backend_critique.md` (Round 1, status: changes_requested).
 
 **P1 Blockers Fixed:**
+
 - **P1-001**: Added comprehensive API handler tests (22 tests in `src/api/tests.rs`) covering all 9 endpoints, validation, path traversal, and error cases. Total test count: 59 (22 API + 37 storage/logging).
 - **P1-002**: Non-atomic create+write now attempts cleanup on write failure. If `write_note` fails after `create_note`, the orphaned empty file is moved to trash (best-effort). Future improvement: add `initial_content` to `StorageEngine::create_note` for true atomicity.
 
 **P2 Items Fixed:**
+
 - **P2-001**: Removed unused imports (`StorageEngine` from files.rs/trash.rs, `NoteContent` from notes.rs, `Router` from main.rs). Added `#[allow(unused_imports)]` to storage/mod.rs re-exports (library API). Added `#[allow(dead_code)]` to `normalize_separators` and reserved methods (`read_note`, `move_or_rename`).
 - **P2-002**: `get_note` modified time fallback changed from `unwrap_or(0)` (which made notes un-editable via OCC) to current time fallback, preventing 409 deadlock.
 - **P2-003**: Error messages sanitized for non-500 responses. NotFound → "Resource not found", PermissionDenied → "Access denied", AlreadyExists → "Resource already exists", InvalidInput → "Invalid request". Write conflict messages preserved (contain useful relative path context). 500 errors log full detail and return generic message.
