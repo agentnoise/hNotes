@@ -3444,3 +3444,466 @@ async fn test_pick_directory_endpoint_returns_valid_json() {
     // We just verify the response is well-formed.
     assert!(body.path.is_none());
 }
+
+// ─── Import Tests ─────────────────────────────────────────────────────
+
+/// Build a multipart/form-data body for the import endpoint.
+/// `target_path` is the text field value, and `files` is a list of
+/// (filename, content) pairs where filename is the relative path.
+fn make_import_body(boundary: &str, target_path: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut body = Vec::new();
+
+    // target_path text field
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        format!(
+            "Content-Disposition: form-data; name=\"target_path\"\r\n\r\n{}\r\n",
+            target_path
+        )
+        .as_bytes(),
+    );
+
+    // File parts
+    for (filename, data) in files {
+        body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+        body.extend_from_slice(
+            format!(
+                "Content-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\n",
+                filename
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
+        body.extend_from_slice(data);
+        body.extend_from_slice(b"\r\n");
+    }
+
+    body.extend_from_slice(format!("--{}--\r\n", boundary).as_bytes());
+    body
+}
+
+#[tokio::test]
+async fn test_import_single_file_to_empty_folder() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("projects").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    let boundary = "import_boundary_1";
+    let body = make_import_body(boundary, "projects", &[("readme.md", b"# Hello World")]);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    let imported = result["imported"].as_array().unwrap();
+    assert_eq!(imported.len(), 1);
+    assert_eq!(imported[0]["original"], "readme.md");
+    assert_eq!(imported[0]["actual"], "projects/readme.md");
+
+    let failed = result["failed"].as_array().unwrap();
+    assert!(failed.is_empty());
+
+    // Verify file exists on disk
+    assert!(tmp.path().join("projects").join("readme.md").exists());
+}
+
+#[tokio::test]
+async fn test_import_multiple_files_preserving_directory_structure() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("imports").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    let boundary = "import_boundary_2";
+    let body = make_import_body(
+        boundary,
+        "imports",
+        &[
+            ("notes/idea.md", b"# Idea"),
+            ("notes/subdir/deep.md", b"# Deep"),
+            ("top.md", b"# Top"),
+        ],
+    );
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    let imported = result["imported"].as_array().unwrap();
+    assert_eq!(imported.len(), 3);
+
+    // Check all three files exist on disk
+    assert!(tmp.path().join("imports").join("notes").join("idea.md").exists());
+    assert!(tmp
+        .path()
+        .join("imports")
+        .join("notes")
+        .join("subdir")
+        .join("deep.md")
+        .exists());
+    assert!(tmp.path().join("imports").join("top.md").exists());
+
+    let failed = result["failed"].as_array().unwrap();
+    assert!(failed.is_empty());
+}
+
+#[tokio::test]
+async fn test_import_name_collision_auto_suffix() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("dest").unwrap();
+    // Pre-create a file that will cause a collision
+    storage.create_note("dest/note.md").unwrap();
+    storage.write_note("dest/note.md", "existing", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    let boundary = "import_boundary_3";
+    let body = make_import_body(boundary, "dest", &[("note.md", b"new content")]);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    let imported = result["imported"].as_array().unwrap();
+    assert_eq!(imported.len(), 1);
+    assert_eq!(imported[0]["original"], "note.md");
+    assert_eq!(imported[0]["actual"], "dest/note-2.md");
+
+    // Verify both files exist
+    assert!(tmp.path().join("dest").join("note.md").exists());
+    assert!(tmp.path().join("dest").join("note-2.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join("dest").join("note-2.md")).unwrap(),
+        "new content"
+    );
+}
+
+#[tokio::test]
+async fn test_import_target_not_found_returns_404() {
+    let (app, _tmp) = test_app();
+
+    let boundary = "import_boundary_4";
+    let body = make_import_body(
+        boundary,
+        "nonexistent_folder",
+        &[("file.md", b"content")],
+    );
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_import_path_traversal_rejected() {
+    // Case: traversal in file name — should fail gracefully
+
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("safe").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    let boundary = "import_boundary_5a";
+    let body = make_import_body(
+        boundary,
+        "safe",
+        &[(
+            "../escape.md",
+            b"should not succeed",
+        )],
+    );
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    // Should be in the "failed" list with an error
+    let imported = result["imported"].as_array().unwrap();
+    assert!(imported.is_empty(), "Path traversal should not succeed");
+    let failed = result["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["original"], "../escape.md");
+    assert!(failed[0]["error"].as_str().unwrap().contains("traversal"));
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_import_dot_prefix_files() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("dest").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    let boundary = "import_boundary_6";
+    let body = make_import_body(
+        boundary,
+        "dest",
+        &[
+            (".hidden.md", b"# Hidden Content"),
+            ("visible.md", b"# Visible Content"),
+        ],
+    );
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    let imported = result["imported"].as_array().unwrap();
+    assert_eq!(imported.len(), 2);
+
+    // Both files should be on disk
+    assert!(tmp.path().join("dest").join(".hidden.md").exists());
+    assert!(tmp.path().join("dest").join("visible.md").exists());
+
+    // The .hidden.md should NOT appear in the file tree but visible.md should
+    let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let theme_manager2 = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager2 =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app2.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: serde_json::Value = body_json(resp.into_body()).await;
+
+    // Navigate to find the "dest" folder children
+    fn find_node<'a>(nodes: &'a [serde_json::Value], name: &str) -> Option<&'a serde_json::Value> {
+        nodes.iter().find(|n| n["name"].as_str() == Some(name))
+    }
+
+    fn collect_names(nodes: &[serde_json::Value]) -> Vec<String> {
+        let mut names = Vec::new();
+        for node in nodes {
+            if let Some(name) = node["name"].as_str() {
+                names.push(name.to_string());
+            }
+        }
+        names
+    }
+
+    let dest = find_node(tree.as_array().unwrap(), "dest").expect("dest folder should exist");
+    let children = dest["children"].as_array().unwrap();
+    let child_names = collect_names(children);
+
+    assert!(
+        child_names.contains(&"visible.md".to_string()),
+        "visible.md should be in tree, got: {:?}",
+        child_names
+    );
+    assert!(
+        !child_names.contains(&".hidden.md".to_string()),
+        ".hidden.md should be hidden from tree, got: {:?}",
+        child_names
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_import_empty_target_path_returns_400() {
+    let (app, _tmp) = test_app();
+
+    let boundary = "import_boundary_7";
+    // target_path is whitespace
+    let mut body = Vec::new();
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"target_path\"\r\n\r\n   \r\n",
+    );
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"file\"; filename=\"test.md\"\r\n",
+    );
+    body.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
+    body.extend_from_slice(b"data");
+    body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_import_no_files_returns_400() {
+    let (app, _tmp) = test_app();
+
+    let boundary = "import_boundary_8";
+    let body = make_import_body(boundary, "somewhere", &[]);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_import_partial_failure_mixed() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("dest").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    let boundary = "import_boundary_9";
+    let body = make_import_body(
+        boundary,
+        "dest",
+        &[
+            ("good.md", b"# Good"),
+            ("../bad.md", b"# Path traversal"),
+            ("also_good.md", b"# Also Good"),
+        ],
+    );
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    let imported = result["imported"].as_array().unwrap();
+    assert_eq!(imported.len(), 2);
+    let imported_originals: Vec<&str> = imported
+        .iter()
+        .map(|e| e["original"].as_str().unwrap())
+        .collect();
+    assert!(imported_originals.contains(&"good.md"));
+    assert!(imported_originals.contains(&"also_good.md"));
+
+    let failed = result["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["original"], "../bad.md");
+
+    // Verify good files on disk
+    assert!(tmp.path().join("dest").join("good.md").exists());
+    assert!(tmp.path().join("dest").join("also_good.md").exists());
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_import_with_workspace_root() {
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("Documents").unwrap();
+    storage.create_folder("Documents/inbox").unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+
+    let boundary = "import_boundary_10";
+    let body = make_import_body(
+        boundary,
+        "inbox",
+        &[("draft.md", b"# Draft note")],
+    );
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import?root=Documents")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    let imported = result["imported"].as_array().unwrap();
+    assert_eq!(imported.len(), 1);
+    // actual path should be relative to root_dir (not include workspace prefix)
+    assert_eq!(imported[0]["actual"], "inbox/draft.md");
+
+    // File should exist under workspace directory
+    assert!(tmp.path().join("Documents").join("inbox").join("draft.md").exists());
+    let _ = tmp;
+}
