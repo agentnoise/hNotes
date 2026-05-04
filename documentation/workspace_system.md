@@ -1,15 +1,15 @@
 **Consolidated from**: workspace_api.md, workspace_switcher.md, workspace_settings_section.md, workspace_integration.md
-**Last updated**: 2026-04-30
+**Last updated**: 2026-05-01
 
 # Workspace System
 
 ## Overview
 
-The workspace system allows users to manage multiple named workspaces in the hnotes application, each with its own display name, root path, and optional settings. Workspaces scope all file operations (file tree, note CRUD) to a root directory, so switching workspaces changes the entire note context. The active workspace preference is persisted to both the backend and localStorage for cross-device and cross-session consistency.
+The workspace system allows users to manage multiple named workspaces in the hnotes application, each with its own display name, root path, and optional settings. Workspaces scope all file operations (file tree, note CRUD) to a root directory via the `?root=<absolute_path>` query parameter. The active workspace preference is persisted to both the backend and localStorage for cross-device and cross-session consistency.
 
 Workspace root paths are **absolute** (e.g., `/home/user/MyNotes`). The backend validates them to exist as directories on creation and blocks nested/overlapping workspace roots. There is **no auto-provisioning** — the server starts with zero workspaces and the user creates their own.
 
-Note: The frontend currently uses path-prefixing (`joinWorkspacePath`) to scope notes. This is being replaced with direct `?root=<absolute_path>` query parameters in the `frontend-workspace-revamp` goal. Until that ships, the integration sections below describe the current path-prefixing model.
+The `joinWorkspacePath` path-prefixing model has been fully replaced with `?root=` query parameters (shipped in v0.10.21 / v0.11.4). All note CRUD, file tree, tags, batch, and assets endpoints accept `?root=` for workspace scoping. Workspace root paths are never stripped — absolute paths are passed verbatim.
 
 ---
 
@@ -515,103 +515,50 @@ registerSection({
 });
 ```
 
-#### Auto-Population Logic
+#### Auto-Population Logic (Removed)
 
-The `nameToRootPath()` function converts a workspace name to a default root path:
-
-- Trim whitespace
-- Lowercase
-- Replace spaces with hyphens
-- Remove non-alphanumeric characters (except hyphens)
-- Collapse consecutive hyphens
-- Strip leading/trailing hyphens
-
-Examples:
-
-- `"My Workspace"` → `"my-workspace"`
-- `"Personal Notes"` → `"personal-notes"`
-- `"Special!@#Chars"` → `"specialchars"`
-
-The auto-population only activates when creating a new workspace, and only when the root path field matches the previous auto-generated value (i.e., the user hasn't manually edited it).
+The `nameToRootPath()` auto-derivation function was removed in v0.10.18. Root paths must now be absolute, selected via the "Choose Folder" button (OS native directory picker). The auto-population is no longer appropriate since relative paths are not accepted.
 
 ---
 
 ## Integration Guide
 
-### Path Scoping
+### Path Scoping (v0.10.21+)
 
-Each workspace has a `root_path` (e.g., `/Documents`). Frontend path scoping works by stripping leading slashes from the root path and prepending it as a path prefix to all note API calls. For example:
+Workspaces scope all note operations via the `?root=<absolute_path>` query parameter. The old `joinWorkspacePath` path-prefixing model has been fully removed.
 
-- If `root_path = "/Documents"` and the user opens `notes/hello.md`, the API call becomes `GET /api/v1/notes/Documents/notes/hello.md`.
-- If no workspace is active (root path is empty), paths are sent unchanged — `GET /api/v1/notes/notes/hello.md`.
-
-### `joinWorkspacePath(workspaceRoot, relativePath)`
-
-Strips leading **and trailing** slashes from `workspaceRoot` and joins with `relativePath` using `/`:
-
-| workspaceRoot   | relativePath       | Result                         |
-| --------------- | ------------------ | ------------------------------ |
-| `"/Documents"`  | `"notes/hello.md"` | `"Documents/notes/hello.md"`   |
-| `"workspace-a"` | `"notes/hello.md"` | `"workspace-a/notes/hello.md"` |
-| `""`            | `"notes/hello.md"` | `"notes/hello.md"`             |
-| `"/"`           | `"notes/hello.md"` | `"notes/hello.md"`             |
+- Each workspace has an absolute `root_path` (e.g., `/home/user/MyNotes`).
+- All note API calls append `?root=${encodeURIComponent(root)}` when a workspace is active.
+- Paths in request bodies and URL segments are always relative (e.g., `GET /notes/my-note.md?root=/home/user/MyNotes`).
+- Workspace root paths are **never stripped** — the leading `/` is preserved.
+- See the `Workspace Architecture` section in `frontend/context.md` for the full current pattern.
 
 ### Modified API Functions
 
-| Function                                 | New Signature            | Behavior                                                                 |
-| ---------------------------------------- | ------------------------ | ------------------------------------------------------------------------ |
-| `getFileTree(rootPath?)`                 | `rootPath?: string`      | Sends `GET /files?root={rootPath}` when provided, `GET /files` otherwise |
-| `getNote(path, workspaceRoot?)`          | `workspaceRoot?: string` | Prefixes path with workspace root                                        |
-| `createNote(data, workspaceRoot?)`       | `workspaceRoot?: string` | Prefixes `data.path` with workspace root                                 |
-| `updateNote(path, data, workspaceRoot?)` | `workspaceRoot?: string` | Prefixes path with workspace root                                        |
-| `deleteNote(path, workspaceRoot?)`       | `workspaceRoot?: string` | Prefixes path with workspace root                                        |
-| `moveNote(data, workspaceRoot?)`         | `workspaceRoot?: string` | Prefixes both `old_path` and `new_path`                                  |
+| Function                        | Current Behavior                                       |
+| ------------------------------- | ------------------------------------------------------ |
+| `getFileTree(rootPath?)`        | Sends `GET /files?root={rootPath}` when provided       |
+| `getNote(path, root?)`          | Appends `?root=` query param, path stays relative      |
+| `createNote(data, root?)`       | Appends `?root=` query param, body path stays relative |
+| `updateNote(path, data, root?)` | Appends `?root=` query param                           |
+| `deleteNote(path, root?)`       | Appends `?root=` query param                           |
+| `moveNote(data, root?)`         | Appends `?root=` query param                           |
+| `batchTrash(paths, root?)`      | Appends `?root=` query param                           |
+| `batchMove(paths, dest, root?)` | Appends `?root=` query param                           |
 
-All functions default `workspaceRoot` to `undefined`, preserving backward compatibility.
+All functions use `encodeURIComponent(root)` for the root value and default to no workspace scoping when `root` is undefined.
 
-### Store Integration Changes
+### Store Integration (Current)
 
-#### `fileTree.svelte.ts`
+Workspace scoping flows through `workspaceStore.applyWorkspaceChange(workspace)` which:
 
-- **`currentRootPath`**: New `$state<string>('')` tracking the active workspace's stripped root path.
-- **`getCurrentRootPath()`**: Returns current root path.
-- **`setCurrentRootPath(rootPath)`**: Sets the current root path.
-- **`loadTree(rootPath?)`**: New function that fetches the tree from `GET /files?root={rootPath}`. `refreshTree()` now calls `loadTree(currentRootPath || undefined)`.
-- All CRUD operations (`createNewNote`, `createNewFolder`, `deleteNode`, `moveNode`) now pass `currentRootPath || undefined` as the `workspaceRoot` parameter.
+1. Sets `currentRootPath` in `fileTree` store (absolute path, not stripped)
+2. Sets `workspaceRoot` in `noteViewer` and `noteEditor` stores
+3. Sets `workspaceRoot` in `tags` store
+4. Clears the note selection
+5. Loads the file tree scoped to the workspace root (unless zero-workspace state)
 
-#### `noteViewer.svelte.ts`
-
-- **`workspaceRoot`**: New `$state<string>('')` tracking the workspace root for note loading.
-- **`getWorkspaceRoot()`** / **`setWorkspaceRoot(root)`**: Get/set the workspace root.
-- **`loadNote(path)`**: Now passes `workspaceRoot || undefined` to `getNote()`.
-- **`resetStore()`**: Also resets `workspaceRoot`.
-
-#### `noteEditor.svelte.ts`
-
-- **`workspaceRoot`**: New `$state<string>('')` tracking the workspace root for save operations.
-- **`getWorkspaceRoot()`** / **`setWorkspaceRoot(root)`**: Get/set the workspace root.
-- **`editingWorkspaceRoot`**: `$state<string>('')` — the workspace root captured at `startEditing()` time. When a workspace switch occurs while a note is being edited, `workspaceRoot` is immediately updated to the new root, but `switchNote()` and `stopEditing()` use `editingWorkspaceRoot` (saved into a local `savedWorkspaceRoot` before clearing state) so that `flushSavedNote` targets the workspace where the note was originally loaded, not the newly-switched workspace (P1-038 race condition fix).
-- `flushSavedNote(path, content, modifiedTime, savedWorkspaceRoot)` takes a `savedWorkspaceRoot` parameter (captured from `editingWorkspaceRoot` before state is cleared) rather than reading the reactive `workspaceRoot`. This prevents saving to the wrong workspace when a workspace switch has already changed `workspaceRoot`.
-- `saveNote`, `forceOverwrite`, `reloadNote` all pass `workspaceRoot || undefined` to `updateNote()` / `getNote()` (these are called while the user is actively editing, so the current `workspaceRoot` is correct).
-- **`startEditing(path, content, modifiedTime)`**: Captures the current `workspaceRoot` into `editingWorkspaceRoot` at load time, so that subsequent `switchNote`/`stopEditing` flush operations target the correct workspace even after a workspace switch.
-- **`resetStore()`**: Also resets `workspaceRoot` and `editingWorkspaceRoot`.
-
-#### `selectedNote.svelte.ts`
-
-No changes — `clearSelection()` is called by `applyWorkspaceChange()` in the workspace store.
-
-### App.svelte Changes
-
-- Added `import { initWorkspaces } from '@stores/workspaceStore.svelte'`.
-- `onMount` now calls `await initWorkspaces()` after `await initTheme()`, before `initRouter()`.
-- Note: The `onMount` callback is no longer `async` — it uses `.then()` chaining to avoid Svelte type errors with `async onMount`.
-
-### UI Behavior
-
-1. **On app load**: `initWorkspaces()` fetches the workspace list, determines the active workspace, and calls `applyWorkspaceChange()` which loads the tree for that workspace's root.
-2. **On workspace switch**: `setActiveWorkspace()` updates state, persists to backend/localStorage, and calls `applyWorkspaceChange()` which reloads the tree and clears the note selection.
-3. **On note CRUD**: All note operations (create, read, update, delete, move) automatically scope paths to the active workspace root.
-4. **No workspace selected**: If no workspace is active, root path is empty string, which converts to `undefined` — all APIs work as before with global scope.
+The `editingWorkspaceRoot` mechanism in `noteEditor` captures the workspace root at `startEditing()` time to prevent saving to the wrong workspace during a switch.
 
 ---
 
@@ -633,11 +580,11 @@ No changes — `clearSelection()` is called by `applyWorkspaceChange()` in the w
 
 8. **`editingWorkspaceRoot` race condition fix (P1-038)**: The note editor captures `workspaceRoot` at `startEditing()` time into `editingWorkspaceRoot`. `switchNote()` and `stopEditing()` read this into a local `savedWorkspaceRoot` before clearing state, and pass it to `flushSavedNote()`. This prevents saving to the wrong workspace when a workspace switch changes the reactive `workspaceRoot` before the old note's unsaved changes can be flushed.
 
-9. **Trailing slash handling (P2-039)**: `joinWorkspacePath` strips both leading and trailing slashes from `workspaceRoot`, preventing malformed paths like `workspace-a/notes/hello.md` when the root has a trailing slash.
+9. **`?root=` query parameter scoping**: Replaced the old path-prefixing model (`joinWorkspacePath`) in v0.10.21. Workspace root paths are absolute (e.g., `/home/user/MyNotes`) and sent as `?root=` query params. Paths in URLs and request bodies stay relative. This supports arbitrary filesystem locations outside the data_dir.
 
 10. **Workspace switcher keyboard accessibility**: The dropdown follows the WAI-ARIA listbox pattern with ArrowUp/Down/Home/End navigation, auto-focus on the active item, and proper ARIA attributes (`role="listbox"`, `role="option"`, `aria-selected`, `aria-haspopup`).
 
-11. **Workspace settings auto-population**: The `nameToRootPath()` function auto-derives a root path from the workspace name, but only when the root path field still matches the previous auto-generated value (i.e., the user hasn't manually edited it).
+11. **Workspace settings directory picker**: The "Choose Folder..." button calls `pickDirectory()` → `POST /api/v1/system/pick-directory` to open the OS native folder dialog. Replaces the old `nameToRootPath()` auto-derivation which was removed in v0.10.18.
 
 12. **AppError safe messages (P1-001)**: `AppError` preserves safe user-facing messages for 4xx responses via `AppError::user()`. 5xx errors always use generic messages.
 
@@ -665,11 +612,11 @@ No changes — `clearSelection()` is called by `applyWorkspaceChange()` in the w
 
 New tests cover:
 
-- **API client**: `joinWorkspacePath` path joining logic, `getFileTree` with/without root, all CRUD operations with `workspaceRoot` parameter
+- **API client**: `?root=` query parameter in all CRUD operations, path encoding
 - **File tree store**: `getCurrentRootPath`, `setCurrentRootPath`, `loadTree` with/without root, CRUD operations pass root
 - **Note viewer store**: `getWorkspaceRoot`, `setWorkspaceRoot`, `loadNote` passes root to `getNote`
 - **Note editor store**: `getWorkspaceRoot`, `setWorkspaceRoot`, `resetStore` clears root
-- **Workspace store**: `setActiveWorkspace` triggers `loadTree`, clears selection, sets root path in tree/viewer/editor stores; `initWorkspaces` with various scenarios calls `applyWorkspaceChange`
+- **Workspace store**: `setActiveWorkspace` triggers `loadTree`, clears selection, sets root path in tree/viewer/editor stores; `initWorkspaces` with various scenarios calls `applyWorkspaceChange`; zero-workspace state tests
 
 P2-040 added 9 additional tests: `saveNote`/`forceOverwrite`/`reloadNote` workspace root passthrough (7 tests) and P1-038 regression tests for `switchNote` and `stopEditing` using captured workspace root (2 tests).
 
