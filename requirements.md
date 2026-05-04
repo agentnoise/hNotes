@@ -147,8 +147,11 @@
 
 ### 13. Full-Text Search
 
-- Tantivy-based search index.
-- `GET /api/v1/search?q=` with relevance ranking and content snippets.
+- Tantivy-based search index, in-memory and rebuilt on server startup.
+- Workspace-scoped: `GET /api/v1/search?q=<query>&root=<workspace>` returns results only from the active workspace.
+- Response includes `path`, `title`, `snippet` (with `<mark>` highlighted match terms via Tantivy's `SnippetGenerator`), and `score` (relevance ranking). Top 50 results.
+- Empty `q` returns 400 Bad Request. No matches returns 200 with empty results.
+- Index is incrementally updated on note create, update, delete, and move (same hook points as tag index).
 - Debounced search input (300ms) in the UI.
 - Search results show note name, path, and highlighted match terms.
 
