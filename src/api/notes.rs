@@ -272,7 +272,7 @@ pub async fn create_note(
             if !content_clone.is_empty() {
                 if let Err(e) = storage.write_note_at(&root_clone2, &path, &content_clone, None)
                 {
-                    let _ = storage.move_to_trash(&path);
+                    let _ = storage.move_to_trash_at(&root_clone2, &path);
                     return Err(e);
                 }
             }

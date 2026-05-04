@@ -1,3 +1,4 @@
+use crate::api::system::PickDirectoryResponse;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
 use crate::themes::ThemeManager;
@@ -3391,4 +3392,55 @@ async fn test_file_tree_overview_path_still_set() {
             child_names
         );
     }
+}
+
+// ─── System: Pick Directory ─────────────────────────────────────────
+
+#[test]
+fn test_pick_directory_response_deserialization() {
+    use crate::api::system::PickDirectoryResponse;
+
+    // Test null response (dialog cancelled)
+    let json = r#"{"path": null}"#;
+    let resp: PickDirectoryResponse = serde_json::from_str(json).unwrap();
+    assert!(resp.path.is_none());
+
+    // Test populated response (dialog confirmed)
+    let json = r#"{"path": "/some/absolute/path"}"#;
+    let resp: PickDirectoryResponse = serde_json::from_str(json).unwrap();
+    assert_eq!(resp.path.unwrap(), "/some/absolute/path");
+}
+
+#[test]
+fn test_pick_directory_response_serialization() {
+    use crate::api::system::PickDirectoryResponse;
+
+    let resp = PickDirectoryResponse { path: None };
+    let json = serde_json::to_string(&resp).unwrap();
+    assert_eq!(json, r#"{"path":null}"#);
+
+    let resp = PickDirectoryResponse {
+        path: Some("/home/user/Notes".to_string()),
+    };
+    let json = serde_json::to_string(&resp).unwrap();
+    assert_eq!(json, r#"{"path":"/home/user/Notes"}"#);
+}
+
+#[tokio::test]
+async fn test_pick_directory_endpoint_returns_valid_json() {
+    // The rfd dialog requires a display server, so it will return None
+    // in headless CI/tests. This test verifies the handler returns a
+    // well-formed 200 response with a valid PickDirectoryResponse body.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/system/pick-directory")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: PickDirectoryResponse = body_json(resp.into_body()).await;
+    // In headless environments, rfd returns None (no display).
+    // We just verify the response is well-formed.
+    assert!(body.path.is_none());
 }

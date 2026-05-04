@@ -1,5 +1,6 @@
 use super::blocking;
 use super::error::AppError;
+use super::helpers::tag_index_path;
 use super::state::AppState;
 use crate::storage::TrashEntry;
 use crate::tags::collect_md_contents;
@@ -48,6 +49,16 @@ pub async fn restore_trash(
     // (workspace root for absolute workspaces, data_dir for legacy entries).
     let path_str = state.storage.relative_path_from(&restored_path, &restore_base);
 
+    // Build the query_root for tag_index_path: for absolute workspace roots
+    // (where restore_base != data_dir), pass the absolute root so the tag index
+    // uses full paths matching other CRUD handlers. For data_dir restores,
+    // pass None so relative paths are used (backward compatibility).
+    let index_root: Option<String> = if restore_base != state.storage.root_dir {
+        Some(restore_base.to_string_lossy().into_owned())
+    } else {
+        None
+    };
+
     // Re-index tags for the restored item
     if Path::new(&path_str).extension().and_then(|s| s.to_str()) == Some("md") {
         // Single .md file: read content and update the tag index
@@ -57,7 +68,8 @@ pub async fn restore_trash(
             .ok();
         let mut index = state.tag_index.write().await;
         if let Some(content) = content {
-            index.update_note(&path_str, &content);
+            let indexed_path = tag_index_path(&index_root, &path_str);
+            index.update_note(&indexed_path, &content);
         }
     } else {
         // Check if the restored item is a directory
@@ -72,7 +84,8 @@ pub async fn restore_trash(
                 blocking(move || collect_md_contents(&dir_path, &base_for_contents)).await??;
             let mut index = state.tag_index.write().await;
             for (rel_path, content) in child_contents {
-                index.update_note(&rel_path, &content);
+                let indexed_path = tag_index_path(&index_root, &rel_path);
+                index.update_note(&indexed_path, &content);
             }
         }
         // If neither .md file nor directory, nothing to index

@@ -88,6 +88,7 @@ impl StorageEngine {
     ///
     /// Uses metadata_lock to serialize load-modify-save sequences and
     /// TOCTOU hardening to verify the path still exists immediately before rename.
+    #[allow(dead_code)]
     pub fn move_to_trash(&self, user_path: &str) -> io::Result<TrashEntry> {
         self.move_to_trash_at(&self.root_dir, user_path)
     }
@@ -169,7 +170,11 @@ impl StorageEngine {
         // For absolute roots (outside data_dir), we track it so restore can
         // return the file to the correct location. For the data_dir itself,
         // we omit the field (None) for backward compatibility.
-        let workspace_root = if root == self.root_dir {
+        // Canonicalize self.root_dir for comparison since root was already
+        // canonicalized by resolve_effective_root.
+        let workspace_root = if self.root_dir.canonicalize().ok().as_ref()
+            == Some(&root.canonicalize().unwrap_or_default())
+        {
             None
         } else {
             Some(root.to_string_lossy().into_owned())
