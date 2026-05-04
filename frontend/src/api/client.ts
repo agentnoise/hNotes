@@ -266,18 +266,18 @@ export async function emptyTrash(): Promise<void> {
 // ============================================================
 
 /** Get all tags with note counts. Optionally scoped to a workspace root. */
-export async function getTags(workspaceRoot?: string): Promise<TagCount[]> {
-  const path = workspaceRoot
-    ? `/tags?root=${encodeURIComponent(workspaceRoot)}`
+export async function getTags(root?: string): Promise<TagCount[]> {
+  const path = root
+    ? `/tags?root=${encodeURIComponent(root)}`
     : '/tags';
   return request<TagCount[]>(path);
 }
 
 /** Get notes for a specific tag. Optionally scoped to a workspace root. */
-export async function getTagNotes(tag: string, workspaceRoot?: string): Promise<TagNote[]> {
+export async function getTagNotes(tag: string, root?: string): Promise<TagNote[]> {
   let path = `/tags/${encodeURIComponent(tag)}`;
-  if (workspaceRoot) {
-    path += `?root=${encodeURIComponent(workspaceRoot)}`;
+  if (root) {
+    path += `?root=${encodeURIComponent(root)}`;
   }
   return request<TagNote[]>(path);
 }
@@ -326,10 +326,10 @@ export { ApiRequestError };
  *  If a file with the same name already exists, a numeric suffix is appended. */
 export async function uploadAsset(
   file: File,
-  workspaceRoot?: string,
+  root?: string,
 ): Promise<AssetUploadResponse> {
-  const path = workspaceRoot
-    ? `/assets/upload?root=${encodeURIComponent(workspaceRoot)}`
+  const path = root
+    ? `/assets/upload?root=${encodeURIComponent(root)}`
     : '/assets/upload';
 
   const formData = new FormData();
@@ -354,10 +354,10 @@ export async function uploadAsset(
  *  Returns entries with relative paths, filenames, and sizes.
  *  Only files with supported image extensions are included. */
 export async function listAssets(
-  workspaceRoot?: string,
+  root?: string,
 ): Promise<AssetListResponse> {
-  const path = workspaceRoot
-    ? `/assets/list?root=${encodeURIComponent(workspaceRoot)}`
+  const path = root
+    ? `/assets/list?root=${encodeURIComponent(root)}`
     : '/assets/list';
   return request<AssetListResponse>(path);
 }

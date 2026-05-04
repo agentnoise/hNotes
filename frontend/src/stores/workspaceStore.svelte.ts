@@ -163,7 +163,7 @@ export async function initWorkspaces(): Promise<void> {
       // Apply workspace scoping to file tree and note stores
       applyWorkspaceChange(getActiveWorkspace());
     } else {
-      // No workspaces configured — use global scope
+      // No workspaces configured — clear scoping and show CTA
       applyWorkspaceChange(null);
     }
   } catch (err) {

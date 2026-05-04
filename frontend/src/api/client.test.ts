@@ -482,7 +482,7 @@ describe('uploadAsset', () => {
     expect(url).toContain('root=my-workspace');
   });
 
-  it('uses /assets/upload without query when workspaceRoot is undefined', async () => {
+  it('uses /assets/upload without query when root is undefined', async () => {
     const response = { path: '.assets/images/img.gif' };
     mockFetchResponse(200, response);
 
@@ -562,7 +562,7 @@ describe('listAssets', () => {
     expect(url).toContain('root=my-workspace');
   });
 
-  it('uses /assets/list without query when workspaceRoot is undefined', async () => {
+  it('uses /assets/list without query when root is undefined', async () => {
     mockFetchResponse(200, { assets: [] });
     await listAssets();
 
