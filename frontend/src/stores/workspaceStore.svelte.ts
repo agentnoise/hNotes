@@ -82,8 +82,6 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
   // Clear the currently selected note (prevents stale loads during switch)
   clearSelection();
 
-  // Only load tree and refresh tags when there's an actual workspace.
-  // Zero-workspace state should not trigger any tree/tag loads.
   if (workspace) {
     // Trigger tree reload scoped to the new workspace root
     loadTree(rootPath || undefined).catch((err: unknown) => {
@@ -92,6 +90,12 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
     // Refresh tags for the new workspace scope
     refreshTags().catch((err: unknown) => {
       console.warn('[workspaceStore] Failed to refresh tags after workspace change:', err);
+    });
+  } else {
+    // No workspace — clear the tree. The backend returns empty for unscoped
+    // requests, but we skip the network round-trip and clear locally.
+    loadTree().catch((err: unknown) => {
+      console.warn('[workspaceStore] Failed to clear tree after workspace change:', err);
     });
   }
 }

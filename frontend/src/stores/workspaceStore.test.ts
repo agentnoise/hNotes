@@ -70,7 +70,7 @@ import { setWorkspaceRoot as setViewerWorkspaceRoot } from '@stores/noteViewer.s
 import { setWorkspaceRoot as setEditorWorkspaceRoot } from '@stores/noteEditor.svelte';
 // Tags store: setWorkspaceRoot and refreshTags are mocked above via vi.mock;
 // imported for type-safe reference in assertions below.
-import { setWorkspaceRoot as setTagsWorkspaceRoot } from '@stores/tags.svelte';
+import { setWorkspaceRoot as setTagsWorkspaceRoot, refreshTags } from '@stores/tags.svelte';
 // refreshTags is mocked via vi.mock; the explicit import above provides
 // the type-safe reference for assertions. The mock module is defined earlier.
 
@@ -625,7 +625,7 @@ describe('workspaceStore', () => {
       expect(setCurrentRootPath).toHaveBeenCalledWith('/Documents');
     });
 
-    it('initWorkspaces with no workspaces sets root path to empty and does not load tree', async () => {
+    it('initWorkspaces with no workspaces sets root path to empty and loads empty tree', async () => {
       const { ApiRequestError } = await import('@api/client');
       mockFetchWorkspaces.mockResolvedValueOnce([]);
       mockFetchActiveWorkspace.mockRejectedValueOnce(new ApiRequestError(404, null));
@@ -636,8 +636,8 @@ describe('workspaceStore', () => {
       expect(setViewerWorkspaceRoot).toHaveBeenCalledWith('');
       expect(setEditorWorkspaceRoot).toHaveBeenCalledWith('');
       expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('');
-      // Zero-workspace state: tree and tags should NOT be loaded
-      expect(loadTree).not.toHaveBeenCalled();
+      // Zero-workspace state: loadTree called with no args to clear tree
+      expect(loadTree).toHaveBeenCalledWith();
     });
 
     it('setActiveWorkspace preserves absolute root_path including leading slash', async () => {
@@ -664,7 +664,7 @@ describe('workspaceStore', () => {
     });
     // Phase 2C: Zero-workspace state — initWorkspaces with empty list
 
-    it('zero-workspace init: activeWorkspaceId is null and no tree loaded', async () => {
+    it('zero-workspace init: activeWorkspaceId is null and loadTree called to clear tree', async () => {
       mockFetchWorkspaces.mockResolvedValueOnce([]);
       mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: null });
 
@@ -672,8 +672,8 @@ describe('workspaceStore', () => {
 
       expect(getActiveWorkspaceId()).toBeNull();
       expect(getActiveWorkspace()).toBeNull();
-      // Tree and tags should NOT be loaded
-      expect(loadTree).not.toHaveBeenCalled();
+      // Tree should be cleared via loadTree() with no args
+      expect(loadTree).toHaveBeenCalledWith();
     });
 
     // Phase 2C: Raw absolute root_path preserved (no slash-stripping)
@@ -703,7 +703,7 @@ describe('workspaceStore', () => {
 
     // Phase 2C: applyWorkspaceChange(null) does not load tree
 
-    it('applyWorkspaceChange with null workspace skips tree and tag loads', async () => {
+    it('applyWorkspaceChange with null workspace clears tree without loading tags', async () => {
       // First, init with one workspace to get a real applyWorkspaceChange call
       mockFetchWorkspaces.mockResolvedValueOnce([
         {
@@ -734,8 +734,9 @@ describe('workspaceStore', () => {
       expect(setTagsWorkspaceRoot).toHaveBeenCalledWith('');
       // 2. Clear selection
       expect(clearSelection).toHaveBeenCalled();
-      // 3. NOT load tree or tags
-      expect(loadTree).not.toHaveBeenCalled();
+      // 3. Call loadTree() to clear the tree (but NOT refreshTags)
+      expect(loadTree).toHaveBeenCalledWith();
+      expect(refreshTags).not.toHaveBeenCalled();
     });
   });
 

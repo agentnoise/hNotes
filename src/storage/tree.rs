@@ -16,14 +16,6 @@ fn system_time_to_epoch(time: SystemTime) -> Option<u64> {
 }
 
 impl StorageEngine {
-    /// Recursively builds the file tree from the root directory.
-    /// Returns paths relative to root_dir instead of absolute filesystem paths.
-    #[allow(dead_code)]
-    pub fn get_file_tree(&self) -> io::Result<Vec<FileNode>> {
-        let canonical_root = self.root_dir.canonicalize()?;
-        self.build_tree(&self.root_dir, &canonical_root)
-    }
-
     /// Builds the file tree from an already-resolved root path (for workspace scoping).
     /// The tree root is the given path, and all returned FileNode paths are relative
     /// to it. The path should already be validated and canonicalized by the caller.
@@ -36,67 +28,13 @@ impl StorageEngine {
         self.build_tree(root, &canonical_root)
     }
 
-    /// Recursively builds the file tree scoped to a subdirectory of the data root.
-    /// The `root` parameter is a relative path (e.g., "Documents") that specifies
-    /// which subdirectory to use as the tree root. Paths in the returned FileNodes
-    /// are relative to this subdirectory, not the data root.
-    ///
-    /// If `root` is empty or "/", returns the full tree from the data root.
-    /// If the subdirectory does not exist, it is auto-created (empty workspace scenario).
-    /// Returns an error only for path traversal attempts.
+    /// Recursively builds the file tree scoped to the data root (no workspace).
+    /// Returns paths relative to root_dir instead of absolute filesystem paths.
+    /// Used when no workspace is active.
     #[allow(dead_code)]
-    pub fn get_file_tree_scoped(&self, root: &str) -> io::Result<Vec<FileNode>> {
-        let scoped_path = self.root_dir.join(root);
+    pub fn get_file_tree(&self) -> io::Result<Vec<FileNode>> {
         let canonical_root = self.root_dir.canonicalize()?;
-
-        // Validate components against path traversal before any filesystem operations
-        let sanitized = Path::new(root);
-        for component in sanitized.components() {
-            match component {
-                std::path::Component::ParentDir => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("Path '{}' contains path traversal (..)", root),
-                    ));
-                }
-                std::path::Component::RootDir => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("Path '{}' must be a relative path", root),
-                    ));
-                }
-                _ => {}
-            }
-        }
-
-        // If scoped_path already exists, validate containment before creating anything
-        if scoped_path.exists() {
-            let canonical_scoped = scoped_path.canonicalize()?;
-            if !canonical_scoped.starts_with(&canonical_root) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("Path '{}' is outside the data root", root),
-                ));
-            }
-            return self.build_tree(&scoped_path, &canonical_scoped);
-        }
-
-        // Auto-create the workspace root directory only after validation passes.
-        // This handles the empty workspace scenario: a newly created workspace
-        // has no directory yet, and the first file tree request should return
-        // an empty list, not a 404 error.
-        fs::create_dir_all(&scoped_path)?;
-
-        let canonical_scoped = scoped_path.canonicalize()?;
-        if !canonical_scoped.starts_with(&canonical_root) {
-            let _ = fs::remove_dir(&scoped_path);
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("Path '{}' is outside the data root", root),
-            ));
-        }
-
-        self.build_tree(&scoped_path, &canonical_scoped)
+        self.build_tree(&self.root_dir, &canonical_root)
     }
 
     fn build_tree(&self, current_dir: &Path, canonical_base: &Path) -> io::Result<Vec<FileNode>> {

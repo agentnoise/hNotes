@@ -76,16 +76,4 @@ impl StorageEngine {
             .to_string_lossy()
             .into_owned()
     }
-
-    /// Resolves and validates a workspace root parameter.
-    ///
-    /// If `root` is `None` or empty, returns the canonicalized `root_dir`.
-    /// Otherwise, validates that `root` contains no path traversal components
-    /// and that the resolved path stays within `root_dir`.
-    #[allow(dead_code)]
-    pub fn resolve_root(&self, root: Option<&str>) -> std::io::Result<std::path::PathBuf> {
-        let root_opt: Option<String> = root.map(|s| s.to_string());
-        crate::api::helpers::resolve_effective_root(&self.root_dir, &root_opt)
-            .map_err(|e| std::io::Error::new(e.error.kind(), e.error))
-    }
 }

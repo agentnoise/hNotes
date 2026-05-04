@@ -1,6 +1,6 @@
 <script lang="ts">
   import { pickDirectory, ApiRequestError } from '@api/client';
-  import { createWorkspace } from '@stores/workspaceStore.svelte';
+  import { createWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
 
   interface Props {
     class?: string;
@@ -28,11 +28,16 @@
   }
 
   async function handleChooseFolder(): Promise<void> {
+    // Guard: only allow if workspaces are still empty.
+    // Prevents the dialog from opening during init races where the
+    // CTA briefly mounts before initWorkspaces() completes.
+    if (getWorkspaces().length > 0) return;
     phase = 'picking';
     try {
       const path = await pickDirectory();
-      if (!path) {
-        // User cancelled
+      // Re-check after the async picker returns: workspaces may have
+      // been created between the pick and now (init race).
+      if (!path || getWorkspaces().length > 0) {
         phase = 'idle';
         return;
       }
@@ -41,6 +46,8 @@
       showNameInput = true;
       phase = 'naming';
     } catch (err) {
+      // Silently ignore if workspaces now exist (init race resolved)
+      if (getWorkspaces().length > 0) { phase = 'idle'; return; }
       errorMessage = err instanceof ApiRequestError ? (err.body?.error ?? err.message) : 'Failed to open directory picker';
       phase = 'error';
     }

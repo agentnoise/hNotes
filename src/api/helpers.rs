@@ -41,15 +41,16 @@ pub fn validate_root_path(root: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Resolve the effective root directory, handling optional workspace scoping.
+/// Resolve the effective root directory for workspace-scoped operations.
 ///
-/// Supports both absolute and relative workspace root paths:
-/// - **Absolute** (starts with `/`): validates the directory exists, canonicalizes,
-///   and returns it directly. No containment check is needed since the directory
-///   was already validated at workspace-create time.
-/// - **Relative**: joins with `storage_root` for backward compatibility.
+/// All workspace root paths must be **absolute** (starting with `/`).
+/// Relative roots are no longer supported — workspaces are always scoped
+/// to an arbitrary absolute filesystem directory selected by the user via
+/// the OS native folder picker.
 ///
 /// If the optional `root` is `None` or empty, returns `storage_root` unchanged.
+/// This handles the case where no workspace is active (e.g., first launch
+/// before any workspace is created, or operations outside workspace scope).
 pub fn resolve_effective_root(
     storage_root: &std::path::Path,
     root: &Option<String>,
@@ -59,58 +60,37 @@ pub fn resolve_effective_root(
             validate_root_path(r)?;
 
             let root_str = r.trim();
-            // Absolute path: use directly (workspace paths are already validated
-            // at create/update time — they point to existing directories)
-            if root_str.starts_with('/') {
-                let resolved = PathBuf::from(root_str);
-                if resolved.exists() {
-                    let canonical = resolved.canonicalize().map_err(|e| {
-                        AppError::new(std::io::Error::other(format!(
-                            "Failed to canonicalize workspace root: {}",
-                            e
-                        )))
-                    })?;
-                    if !canonical.is_dir() {
-                        return Err(AppError::user(
-                            std::io::Error::new(
-                                std::io::ErrorKind::InvalidInput,
-                                "Workspace root is not a directory",
-                            ),
-                            "The workspace root is not a directory".to_string(),
-                        ));
-                    }
-                    return Ok(canonical);
-                }
-                // Absolute path that doesn't exist anymore — return as-is
-                // (the operation will fail with NotFound if needed)
-                return Ok(resolved);
+            if !root_str.starts_with('/') {
+                return Err(AppError::user(
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "Workspace root path must be an absolute path starting with /",
+                    ),
+                    "Workspace root path must be an absolute path starting with /".to_string(),
+                ));
             }
 
-            // Relative path: join with storage_root (backward compatibility)
-            let resolved = storage_root.join(root_str);
+            let resolved = PathBuf::from(root_str);
             if resolved.exists() {
-                let canonical_root = storage_root.canonicalize().map_err(|e| {
-                    AppError::new(std::io::Error::other(format!(
-                        "Failed to canonicalize storage root: {}",
-                        e
-                    )))
-                })?;
-                let canonical_resolved = resolved.canonicalize().map_err(|e| {
+                let canonical = resolved.canonicalize().map_err(|e| {
                     AppError::new(std::io::Error::other(format!(
                         "Failed to canonicalize workspace root: {}",
                         e
                     )))
                 })?;
-                if !canonical_resolved.starts_with(&canonical_root) {
+                if !canonical.is_dir() {
                     return Err(AppError::user(
                         std::io::Error::new(
-                            std::io::ErrorKind::PermissionDenied,
-                            "Workspace root path is outside the allowed data directory",
+                            std::io::ErrorKind::InvalidInput,
+                            "Workspace root is not a directory",
                         ),
-                        "Workspace root path is outside the allowed data directory".to_string(),
+                        "The workspace root is not a directory".to_string(),
                     ));
                 }
+                return Ok(canonical);
             }
+            // Absolute path that doesn't exist anymore — return as-is
+            // (the operation will fail with NotFound if needed)
             Ok(resolved)
         }
         _ => Ok(storage_root.to_path_buf()),
@@ -133,8 +113,8 @@ pub fn join_root(root: &str, path: &str) -> String {
 
 /// Compute the tag index path for a note, based on whether the workspace
 /// root is absolute. For absolute roots, the full path is stored (so tag
-/// API prefix filtering works). For relative or no root, the caller's path
-/// is used as-is (frontend already prefixes for legacy relative workspaces).
+/// API prefix filtering works across independent workspace roots).
+/// For no root (unscoped), the relative path is used as-is.
 pub fn tag_index_path(query_root: &Option<String>, relative_path: &str) -> String {
     match query_root {
         Some(r) if !r.trim().is_empty() && r.trim().starts_with('/') => {
@@ -150,8 +130,8 @@ mod tests {
 
     #[test]
     fn test_validate_root_path_valid() {
-        assert!(validate_root_path("Documents").is_ok());
-        assert!(validate_root_path("Documents/Notes").is_ok());
+        assert!(validate_root_path("/home/user").is_ok());
+        assert!(validate_root_path("/home/user/Notes").is_ok());
         assert!(validate_root_path("").is_ok());
         assert!(validate_root_path("  ").is_ok());
     }
@@ -160,23 +140,23 @@ mod tests {
     fn test_validate_root_path_traversal() {
         assert!(validate_root_path("..").is_err());
         assert!(validate_root_path("../etc").is_err());
-        assert!(validate_root_path("foo/../bar").is_err());
+        assert!(validate_root_path("/foo/../bar").is_err());
         assert!(validate_root_path("foo\\..\\bar").is_err());
     }
 
     #[test]
     fn test_validate_root_path_empty_segments() {
-        assert!(validate_root_path("foo//bar").is_err());
+        assert!(validate_root_path("/foo//bar").is_err());
         assert!(validate_root_path("foo\\\\bar").is_err());
     }
 
     #[test]
     fn test_join_root() {
-        assert_eq!(join_root("Documents", "notes"), "Documents/notes");
-        assert_eq!(join_root("Documents/", "notes"), "Documents/notes");
+        assert_eq!(join_root("/Documents", "notes"), "/Documents/notes");
+        assert_eq!(join_root("/Documents/", "notes"), "/Documents/notes");
         assert_eq!(join_root("", "notes"), "/notes");
-        assert_eq!(join_root("a/b", "c/d"), "a/b/c/d");
-        assert_eq!(join_root("a/b/", "c/d"), "a/b/c/d");
+        assert_eq!(join_root("/a/b", "c/d"), "/a/b/c/d");
+        assert_eq!(join_root("/a/b/", "c/d"), "/a/b/c/d");
     }
 
     #[test]
@@ -208,12 +188,20 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_effective_root_valid() {
+    fn test_resolve_effective_root_relative_rejected() {
+        let storage_root = std::path::Path::new("/data");
+        let result = resolve_effective_root(storage_root, &Some("Documents".to_string()));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_resolve_effective_root_valid_absolute() {
         let tmp = tempfile::tempdir().unwrap();
         let storage_root = tmp.path();
-        // Create the workspace directory so canonicalization works
-        std::fs::create_dir_all(storage_root.join("Documents")).unwrap();
-        let result = resolve_effective_root(storage_root, &Some("Documents".to_string())).unwrap();
+        let ws_root = tmp.path().join("Documents");
+        std::fs::create_dir_all(&ws_root).unwrap();
+        let abs_path = ws_root.to_string_lossy().to_string();
+        let result = resolve_effective_root(storage_root, &Some(abs_path)).unwrap();
         assert!(result.starts_with(storage_root));
     }
 }

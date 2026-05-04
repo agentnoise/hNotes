@@ -248,8 +248,9 @@ impl StorageEngine {
             ));
         }
 
-        // Determine the restore base: use workspace_root if stored (absolute workspace),
-        // otherwise fall back to data_dir (backward compatibility).
+        // Determine the restore base: use workspace_root if stored
+        // (absolute workspace), otherwise fall back to data_dir
+        // (legacy entries without workspace_root or unscoped deletes).
         let restore_base = if let Some(ref ws_root) = entry.workspace_root {
             std::path::PathBuf::from(ws_root)
         } else {

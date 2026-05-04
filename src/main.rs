@@ -130,8 +130,6 @@ async fn main() {
     for ws in &config.workspaces {
         roots.push((ws.root_path.starts_with('/'), std::path::PathBuf::from(&ws.root_path)));
     }
-    // Always include data_dir for backward compatibility with unscoped notes
-    roots.push((false, data_path.to_path_buf()));
     let roots_refs: Vec<(bool, &std::path::Path)> = roots
         .iter()
         .map(|(is_abs, p)| (*is_abs, p.as_path()))

@@ -95,6 +95,15 @@ async fn body_json<T: serde::de::DeserializeOwned>(body: Body) -> T {
     serde_json::from_str(&text).unwrap()
 }
 
+/// Helper to build a scoped files URI for a given temp directory.
+/// Returns `/api/v1/files?root={canonicalized_tmp_path}` so tests can
+/// query the file tree with a workspace root (required since the
+/// unscoped endpoint now returns an empty tree).
+fn scoped_files_uri(tmp: &tempfile::TempDir) -> String {
+    let root = tmp.path().canonicalize().unwrap();
+    format!("/api/v1/files?root={}", root.display())
+}
+
 // ─── Health Check ────────────────────────────────────────────────────
 
 #[tokio::test]
@@ -126,6 +135,27 @@ async fn test_get_files_empty() {
 }
 
 #[tokio::test]
+async fn test_get_files_without_root_returns_empty_even_when_data_exists() {
+    // When no workspace root is provided, the file tree endpoint must return
+    // an empty tree — the data_dir should never be exposed to users.
+    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    storage.create_note("test.md").unwrap();
+    storage.write_note("test.md", "# Hello", None).unwrap();
+
+    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    // No ?root= parameter — should always return empty
+    let req = Request::builder()
+        .uri("/api/v1/files")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(tree.is_empty(), "Unscoped file tree should be empty even when data_dir has files");
+    let _ = tmp;
+}
+
+#[tokio::test]
 async fn test_get_files_with_notes() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("test.md").unwrap();
@@ -133,7 +163,7 @@ async fn test_get_files_with_notes() {
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -165,8 +195,10 @@ async fn test_get_files_scoped_to_workspace_root() {
     storage.write_note("top-level.md", "Outside", None).unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let ws_root = tmp.path().join("Documents").canonicalize().unwrap();
+    let root_uri = format!("/api/v1/files?root={}", ws_root.display());
     let req = Request::builder()
-        .uri("/api/v1/files?root=Documents")
+        .uri(&root_uri)
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -205,32 +237,29 @@ async fn test_get_files_scoped_to_workspace_root() {
 }
 
 #[tokio::test]
-async fn test_get_files_scoped_nonexistent_root_returns_empty_tree() {
+async fn test_get_files_scoped_nonexistent_root_returns_empty() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
-    // A nonexistent workspace root should be auto-created and return an empty tree
+    // A nonexistent absolute root returns an empty tree (200)
     let req = Request::builder()
-        .uri("/api/v1/files?root=nonexistent")
+        .uri("/api/v1/files?root=/nonexistent/absolute/path")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
-    assert!(
-        tree.is_empty(),
-        "Nonexistent root should auto-create and return empty tree"
-    );
+    assert!(tree.is_empty());
     let _ = tmp;
 }
 
 #[tokio::test]
-async fn test_get_files_scoped_empty_root_returns_full_tree() {
+async fn test_get_files_scoped_empty_root_returns_empty_tree() {
     let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("top.md").unwrap();
     storage.write_note("top.md", "Top", None).unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
-    // Empty root parameter should behave like no root
+    // Empty root parameter should return an empty tree (no workspace = no data)
     let req = Request::builder()
         .uri("/api/v1/files?root=")
         .body(Body::empty())
@@ -238,13 +267,9 @@ async fn test_get_files_scoped_empty_root_returns_full_tree() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
-    // Should include the top-level note (unscoped behavior)
-    let top = tree
-        .iter()
-        .find(|n| n.get("name").and_then(|v| v.as_str()) == Some("top.md"));
     assert!(
-        top.is_some(),
-        "Empty root should return full tree with top.md"
+        tree.is_empty(),
+        "Empty root should return empty tree (no workspace scoping)"
     );
     let _ = tmp;
 }
@@ -1932,7 +1957,7 @@ async fn test_create_folder_creates_overview_note() {
 
     // GET /api/v1/files should show the folder with overview_path
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -2002,7 +2027,7 @@ async fn test_folder_without_overview_has_null_overview_path() {
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -2092,7 +2117,7 @@ async fn test_move_folder_renames_overview_note() {
     let app4 = fresh_router(storage4, tag_index4, theme_manager4, workspace_manager4);
 
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app4.oneshot(req).await.unwrap();
@@ -2133,7 +2158,7 @@ async fn test_delete_folder_removes_overview_note() {
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
 
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app2.oneshot(req).await.unwrap();
@@ -2185,7 +2210,7 @@ async fn test_batch_trash_all_succeed() {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app2.oneshot(req).await.unwrap();
@@ -2299,12 +2324,13 @@ async fn test_batch_trash_with_workspace_root() {
     storage.write_note("outside.md", "Outside", None).unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let ws_root = tmp.path().join("Documents").canonicalize().unwrap();
     let body = serde_json::json!({
         "paths": ["doc1.md", "doc2.md"]
     });
     let req = Request::builder()
         .method(Method::POST)
-        .uri("/api/v1/batch/trash?root=Documents")
+        .uri(&format!("/api/v1/batch/trash?root={}", ws_root.display()))
         .header("content-type", "application/json")
         .body(Body::from(serde_json::to_string(&body).unwrap()))
         .unwrap();
@@ -2314,7 +2340,7 @@ async fn test_batch_trash_with_workspace_root() {
     assert_eq!(result["succeeded"].as_array().unwrap().len(), 2);
     assert_eq!(result["failed"].as_array().unwrap().len(), 0);
 
-    // Verify outside.md still exists in the file tree
+    // Verify outside.md still exists in the file tree (scoped to data root)
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
@@ -2326,7 +2352,7 @@ async fn test_batch_trash_with_workspace_root() {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app2.oneshot(req).await.unwrap();
@@ -2375,7 +2401,7 @@ async fn test_batch_trash_folder() {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app2.oneshot(req).await.unwrap();
@@ -2425,7 +2451,7 @@ async fn test_batch_move_all_succeed() {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app2.oneshot(req).await.unwrap();
@@ -2625,13 +2651,14 @@ async fn test_batch_move_with_workspace_root() {
     storage.write_note("outside.md", "Outside", None).unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let ws_root = tmp.path().join("Documents").canonicalize().unwrap();
     let body = serde_json::json!({
         "paths": ["doc1.md", "doc2.md"],
         "destination": "target"
     });
     let req = Request::builder()
         .method(Method::POST)
-        .uri("/api/v1/batch/move?root=Documents")
+        .uri(&format!("/api/v1/batch/move?root={}", ws_root.display()))
         .header("content-type", "application/json")
         .body(Body::from(serde_json::to_string(&body).unwrap()))
         .unwrap();
@@ -2651,8 +2678,9 @@ async fn test_batch_move_with_workspace_root() {
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    // Use scoped URI since unscoped file tree now returns empty
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app2.oneshot(req).await.unwrap();
@@ -2911,9 +2939,10 @@ async fn test_assets_workspace_scoping() {
     fs::write(ws_images.join("banner.jpg"), b"\xff\xd8workspace_image").unwrap();
 
     let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let ws_root = tmp.path().join("MyWorkspace").canonicalize().unwrap();
     let req = Request::builder()
         .method(Method::GET)
-        .uri("/api/v1/assets/images/banner.jpg?root=MyWorkspace")
+        .uri(&format!("/api/v1/assets/images/banner.jpg?root={}", ws_root.display()))
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -3064,9 +3093,10 @@ async fn test_assets_upload_with_workspace_root() {
     let body = make_multipart_body(boundary, "logo.png", "image/png", data);
 
     let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let ws_root = tmp.path().join("MyWorkspace").canonicalize().unwrap();
     let req = Request::builder()
         .method(Method::POST)
-        .uri("/api/v1/assets/upload?root=MyWorkspace")
+        .uri(&format!("/api/v1/assets/upload?root={}", ws_root.display()))
         .header(
             "content-type",
             format!("multipart/form-data; boundary={}", boundary),
@@ -3308,7 +3338,7 @@ async fn test_file_tree_hides_dot_entries() {
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -3368,7 +3398,7 @@ async fn test_file_tree_overview_path_still_set() {
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&_tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -3425,25 +3455,9 @@ fn test_pick_directory_response_serialization() {
     let json = serde_json::to_string(&resp).unwrap();
     assert_eq!(json, r#"{"path":"/home/user/Notes"}"#);
 }
-
-#[tokio::test]
-async fn test_pick_directory_endpoint_returns_valid_json() {
-    // The rfd dialog requires a display server, so it will return None
-    // in headless CI/tests. This test verifies the handler returns a
-    // well-formed 200 response with a valid PickDirectoryResponse body.
-    let (app, _tmp) = test_app();
-    let req = Request::builder()
-        .method(Method::POST)
-        .uri("/api/v1/system/pick-directory")
-        .body(Body::empty())
-        .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    let body: PickDirectoryResponse = body_json(resp.into_body()).await;
-    // In headless environments, rfd returns None (no display).
-    // We just verify the response is well-formed.
-    assert!(body.path.is_none());
-}
+// NOTE: No integration test for the pick-directory endpoint — it opens
+// the OS native folder dialog via rfd, which requires a display server.
+// The serialization/deserialization tests above cover the response format.
 
 // ─── Import Tests ─────────────────────────────────────────────────────
 
@@ -3727,7 +3741,7 @@ async fn test_import_dot_prefix_files() {
     let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
 
     let req = Request::builder()
-        .uri("/api/v1/files")
+        .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
         .unwrap();
     let resp = app2.oneshot(req).await.unwrap();
@@ -3877,6 +3891,7 @@ async fn test_import_with_workspace_root() {
     storage.create_folder("Documents/inbox").unwrap();
 
     let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let ws_root = tmp.path().join("Documents").canonicalize().unwrap();
 
     let boundary = "import_boundary_10";
     let body = make_import_body(
@@ -3887,7 +3902,7 @@ async fn test_import_with_workspace_root() {
 
     let req = Request::builder()
         .method(Method::POST)
-        .uri("/api/v1/notes/import?root=Documents")
+        .uri(&format!("/api/v1/notes/import?root={}", ws_root.display()))
         .header(
             "content-type",
             format!("multipart/form-data; boundary={}", boundary),

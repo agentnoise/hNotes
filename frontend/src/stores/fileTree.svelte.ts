@@ -19,7 +19,7 @@ let expandedPaths = new SvelteSet<string>();
 
 /** Current workspace root path for scoping tree and note operations.
  *  Set by workspace store when active workspace changes.
- *  Empty string means global root (no workspace scoping). */
+ *  Empty string means no workspace active — tree is empty, no data_dir access. */
 let currentRootPath = $state<string>('');
 
 /** Get the current workspace root path */
@@ -78,8 +78,15 @@ export function collapsePath(path: string): void {
 
 /** Load the tree from the backend, optionally scoped to a workspace root.
  *  If rootPath is provided, sends GET /api/v1/files?root={rootPath}.
- *  If omitted, sends GET /api/v1/files (global tree). */
+ *  If omitted or empty, clears the tree — the data_dir should never be exposed
+ *  to users; only workspace-scoped data is shown. */
 export async function loadTree(rootPath?: string): Promise<void> {
+  // No workspace root = no data to show. Clear the tree and skip the request.
+  if (!rootPath || rootPath.trim() === '') {
+    tree = [];
+    loading = false;
+    return;
+  }
   loading = true;
   error = null;
   try {
@@ -93,7 +100,8 @@ export async function loadTree(rootPath?: string): Promise<void> {
 }
 
 /** Refresh the tree using the current workspace root path.
- *  Convenience wrapper for loadTree(currentRootPath). */
+ *  Convenience wrapper for loadTree(currentRootPath).
+ *  If no workspace is active, clears the tree without making a request. */
 export async function refreshTree(): Promise<void> {
   return loadTree(currentRootPath || undefined);
 }

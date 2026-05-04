@@ -1,12 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { FileNode } from '@app-types/index';
 
+/** Test workspace root — matches what beforeEach sets via setCurrentRootPath */
+const TEST_ROOT = '/test-workspace';
+
 // Mock the API client module before importing the store
 vi.mock('@api/client', () => ({
   getFileTree: vi.fn(),
   createNote: vi.fn(),
   deleteNote: vi.fn(),
   moveNote: vi.fn(),
+  getTags: vi.fn(() => Promise.resolve({ tags: [] })),
+  getTagNotes: vi.fn(() => Promise.resolve([])),
 }));
 
 // Mock the selectedNote store
@@ -16,6 +21,12 @@ vi.mock('@stores/selectedNote.svelte', () => ({
   isSelected: vi.fn(() => false),
   clearSelection: vi.fn(),
   resetStore: vi.fn(),
+}));
+
+// Mock the tags store (fileTree calls refreshTags after create/delete/move)
+vi.mock('@stores/tags.svelte', () => ({
+  setWorkspaceRoot: vi.fn(),
+  refreshTags: vi.fn(() => Promise.resolve()),
 }));
 
 import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
@@ -99,6 +110,9 @@ const mockFileTree: FileNode[] = [
 
 beforeEach(() => {
   resetStore();
+  // Set a workspace root so CRUD operations' internal refreshTree() calls work.
+  // Tests that specifically test empty-root behavior can clear it manually.
+  setCurrentRootPath('/test-workspace');
   vi.clearAllMocks();
   vi.mocked(getFileTree).mockResolvedValue([...mockFileTree]);
   vi.mocked(createNote).mockResolvedValue({ path: 'new-note.md' });
@@ -131,13 +145,23 @@ describe('fileTree store', () => {
   });
 
   describe('refreshTree', () => {
-    it('loads the file tree from the API', async () => {
+    it('loads the file tree from the API when a workspace root is set', async () => {
+      setCurrentRootPath('/home/user/notes');
       await refreshTree();
       expect(getFileTree).toHaveBeenCalled();
       expect(getTree()).toEqual(mockFileTree);
     });
 
+    it('clears the tree when no workspace root is set', async () => {
+      // Clear the workspace root to simulate zero-workspace state
+      setCurrentRootPath('');
+      await refreshTree();
+      expect(getFileTree).not.toHaveBeenCalled();
+      expect(getTree()).toEqual([]);
+    });
+
     it('sets loading state during refresh', async () => {
+      setCurrentRootPath('/home/user/notes');
       let loadingDuringRefresh = false;
       vi.mocked(getFileTree).mockImplementation(async () => {
         loadingDuringRefresh = isLoading();
@@ -150,6 +174,7 @@ describe('fileTree store', () => {
     });
 
     it('handles API errors', async () => {
+      setCurrentRootPath('/home/user/notes');
       vi.mocked(getFileTree).mockRejectedValue(new Error('Network error'));
 
       await refreshTree();
@@ -157,6 +182,7 @@ describe('fileTree store', () => {
     });
 
     it('clears error on successful refresh', async () => {
+      setCurrentRootPath('/home/user/notes');
       vi.mocked(getFileTree).mockRejectedValueOnce(new Error('Network error'));
       await refreshTree();
 
@@ -216,7 +242,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'my-note.md',
         content: '',
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('my-note.md');
     });
 
@@ -225,7 +251,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'notes/new-note.md',
         content: '',
-      }, undefined);
+      }, TEST_ROOT);
     });
 
     it('uses Untitled as default name, appending number if exists', async () => {
@@ -238,7 +264,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'Untitled - 2.md',
         content: '',
-      }, undefined);
+      }, TEST_ROOT);
     });
 
     it('strips .md extension from name if caller already includes it (prevents .md.md)', async () => {
@@ -246,7 +272,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'my-note.md',
         content: '',
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('my-note.md');
     });
 
@@ -256,7 +282,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'Untitled.md',
         content: '',
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('Untitled.md');
     });
 
@@ -294,7 +320,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'my-folder',
         is_folder: true,
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('my-folder');
     });
 
@@ -303,7 +329,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'notes/sub-folder',
         is_folder: true,
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('notes/sub-folder');
     });
     it('uses New Folder as default name, appending number if exists', async () => {
@@ -316,7 +342,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'New Folder - 2',
         is_folder: true,
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('New Folder - 2');
     });
 
@@ -369,7 +395,7 @@ describe('fileTree store', () => {
   describe('deleteNode', () => {
     it('deletes a note and returns trash ID', async () => {
       const result = await deleteNode('notes/hello.md');
-      expect(deleteNote).toHaveBeenCalledWith('notes/hello.md', undefined);
+      expect(deleteNote).toHaveBeenCalledWith('notes/hello.md', TEST_ROOT);
       expect(result).toBe('trash-id-1');
     });
 
@@ -409,7 +435,7 @@ describe('fileTree store', () => {
       expect(moveNote).toHaveBeenCalledWith({
         old_path: 'notes/hello.md',
         new_path: 'notes/goodbye.md',
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe(true);
     });
 
@@ -528,7 +554,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'Untitled - 2.md',
         content: '',
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('Untitled - 2.md');
     });
 
@@ -541,7 +567,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'New Folder - 2',
         is_folder: true,
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('New Folder - 2');
     });
 
@@ -554,7 +580,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'my-note.md',
         content: '',
-      }, undefined);
+      }, TEST_ROOT);
     });
 
     it('createNewFolder in subfolder checks only subfolder paths', async () => {
@@ -567,7 +593,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'notes/New Folder',
         is_folder: true,
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('notes/New Folder');
     });
 
@@ -593,7 +619,7 @@ describe('fileTree store', () => {
       expect(createNote).toHaveBeenCalledWith({
         path: 'Untitled - 3.md',
         content: '',
-      }, undefined);
+      }, TEST_ROOT);
       expect(result).toBe('Untitled - 3.md');
     });
   });
@@ -603,7 +629,8 @@ describe('fileTree store', () => {
   // ============================================================
 
   describe('workspace root path', () => {
-    it('starts with empty root path', () => {
+    it('starts with empty root path after resetStore', () => {
+      resetStore();
       expect(getCurrentRootPath()).toBe('');
     });
 
@@ -618,10 +645,12 @@ describe('fileTree store', () => {
       expect(getFileTree).toHaveBeenCalledWith('workspace-a');
     });
 
-    it('refreshTree uses undefined when root path is empty', async () => {
+    it('refreshTree clears tree without API call when root path is empty', async () => {
       setCurrentRootPath('');
       await refreshTree();
-      expect(getFileTree).toHaveBeenCalledWith(undefined);
+      // Empty root = no workspace, so no API call and tree is empty
+      expect(getFileTree).not.toHaveBeenCalled();
+      expect(getTree()).toEqual([]);
     });
 
     it('loadTree sends rootPath to getFileTree', async () => {
@@ -629,9 +658,15 @@ describe('fileTree store', () => {
       expect(getFileTree).toHaveBeenCalledWith('workspace-a');
     });
 
-    it('loadTree without argument sends undefined to getFileTree', async () => {
+    it('loadTree without argument clears tree without calling getFileTree', async () => {
+      // No workspace root = no data to show. loadTree should clear the tree
+      // locally without making a network request.
+      setCurrentRootPath('workspace-a');
+      await loadTree('workspace-a');
+      expect(getTree().length).toBeGreaterThan(0);
       await loadTree();
-      expect(getFileTree).toHaveBeenCalledWith(undefined);
+      expect(getFileTree).not.toHaveBeenCalledWith(undefined);
+      expect(getTree()).toEqual([]);
     });
 
     it('loadTree stores the returned tree nodes', async () => {
@@ -729,7 +764,7 @@ describe('fileTree store', () => {
       const result = await ensureOverviewNote(projectsDir);
       expect(createNote).toHaveBeenCalledWith(
         { path: 'projects/.projects.md', content: '' },
-        undefined,
+        TEST_ROOT,
       );
       expect(result).toBe('projects/.projects.md');
       expect(setSelectedPath).toHaveBeenCalledWith('projects/.projects.md');
@@ -757,7 +792,7 @@ describe('fileTree store', () => {
       const result = await ensureOverviewNote(newFolder);
       expect(createNote).toHaveBeenCalledWith(
         { path: 'New Folder/.New Folder.md', content: '' },
-        undefined,
+        TEST_ROOT,
       );
       expect(result).toBe('New Folder/.New Folder.md');
     });
@@ -826,7 +861,7 @@ describe('fileTree store', () => {
       const result = await ensureOverviewNote(newFolder);
       expect(createNote).toHaveBeenCalledWith(
         { path: 'New Folder/.New Folder.md', content: '' },
-        undefined,
+        TEST_ROOT,
       );
       expect(result).toBe('New Folder/.New Folder.md');
     });
