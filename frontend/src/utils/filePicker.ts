@@ -111,12 +111,11 @@ export async function readFilesFromDataTransfer(dataTransfer: DataTransfer): Pro
   }
 
   const allFiles: File[] = [];
-  const promises = entries.map((entry, i) => {
-    if (!entry) {
-      const file = dataTransfer.files[i];
-      if (file) allFiles.push(file);
-      return Promise.resolve();
-    }
+  const promises = entries.map((entry) => {
+    // Skip null entries — there is no safe way to correlate
+    // dataTransfer.items[i] with dataTransfer.files[i] since
+    // non-file items (text, HTML) may occupy different indices.
+    if (!entry) return Promise.resolve();
     return traverseEntry(entry, '', allFiles as FileWithPath[]);
   });
 
@@ -158,16 +157,6 @@ async function traverseEntry(
  *  Filters to .md and .markdown extensions. */
 export function filterMarkdownFiles(files: File[]): File[] {
   return files.filter((f) => {
-    const name = f.name.toLowerCase();
-    return name.endsWith('.md') || name.endsWith('.markdown');
-  });
-}
-
-/** Extract markdown files from a DataTransfer's FileList.
- *  Filters to .md and .markdown extensions, matching the import store's filtering. */
-export function extractMarkdownFiles(dataTransfer: DataTransfer): File[] {
-  if (!dataTransfer.files || dataTransfer.files.length === 0) return [];
-  return Array.from(dataTransfer.files).filter((f) => {
     const name = f.name.toLowerCase();
     return name.endsWith('.md') || name.endsWith('.markdown');
   });

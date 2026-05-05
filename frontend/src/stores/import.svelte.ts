@@ -17,6 +17,7 @@ import type { ImportEntry, ImportFailure } from '@app-types/index';
 import { refreshTree } from '@stores/fileTree.svelte';
 import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
 import { showToast } from '@stores/toast.svelte';
+import { filterMarkdownFiles } from '@utils/filePicker';
 
 let isImporting = $state(false);
 let progress = $state({ current: 0, total: 0 });
@@ -63,12 +64,10 @@ export async function startImport(
   root?: string,
 ): Promise<void> {
   if (files.length === 0) return;
+  if (isImporting) return; // Prevent concurrent import operations
 
   // Filter to markdown files only (directory picks may include non-.md files)
-  const mdFiles = files.filter((f) => {
-    const name = f.name.toLowerCase();
-    return name.endsWith('.md') || name.endsWith('.markdown');
-  });
+  const mdFiles = filterMarkdownFiles(files);
 
   if (mdFiles.length === 0) {
     showToast('No markdown files found in selection');

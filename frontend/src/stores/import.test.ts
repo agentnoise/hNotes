@@ -222,6 +222,24 @@ describe('import store', () => {
 
       expect(getIsImporting()).toBe(false);
     });
+
+    it('rejects concurrent import when already importing', async () => {
+      let resolveFirst!: (value: ImportResponse) => void;
+      mockImportNotes.mockImplementation(
+        () => new Promise<ImportResponse>((resolve) => { resolveFirst = resolve; }),
+      );
+
+      const firstPromise = startImport([new File(['c'], 'a.md')], 'notes');
+      expect(getIsImporting()).toBe(true);
+
+      // Second call should be a no-op
+      const callCountBefore = mockImportNotes.mock.calls.length;
+      await startImport([new File(['d'], 'b.md')], 'notes');
+      expect(mockImportNotes.mock.calls.length).toBe(callCountBefore);
+
+      resolveFirst({ imported: [], failed: [] });
+      await firstPromise;
+    });
   });
 
   describe('startImport file filtering', () => {

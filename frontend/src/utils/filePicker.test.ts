@@ -7,7 +7,7 @@
  * contract: options and the basic DOM structure it creates.
  */
 import { describe, it, expect } from 'vitest';
-import { openFilePicker, isExternalFileDrag, extractMarkdownFiles, filterMarkdownFiles, readFilesFromDataTransfer } from '@utils/filePicker';
+import { openFilePicker, isExternalFileDrag, filterMarkdownFiles, readFilesFromDataTransfer } from '@utils/filePicker';
 
 describe('filePicker', () => {
   describe('openFilePicker', () => {
@@ -202,62 +202,6 @@ describe('filePicker', () => {
     it('returns false when neither Files nor text/plain', () => {
       const dt = makeMockDataTransfer([]);
       expect(isExternalFileDrag(dt)).toBe(false);
-    });
-  });
-
-  describe('extractMarkdownFiles', () => {
-    function makeMockDataTransferWithFiles(files: File[]): DataTransfer {
-      const fileList = {
-        length: files.length,
-        item: (i: number) => files[i],
-        [Symbol.iterator]: () => files[Symbol.iterator](),
-      } as unknown as FileList;
-      return { files: fileList } as unknown as DataTransfer;
-    }
-
-    it('filters to .md files only', () => {
-      const md = new File(['c'], 'note.md');
-      const png = new File(['i'], 'image.png');
-      const dt = makeMockDataTransferWithFiles([md, png]);
-
-      const result = extractMarkdownFiles(dt);
-
-      expect(result).toEqual([md]);
-    });
-
-    it('filters to .markdown files too', () => {
-      const md = new File(['c'], 'note.markdown');
-      const dt = makeMockDataTransferWithFiles([md]);
-
-      const result = extractMarkdownFiles(dt);
-
-      expect(result).toEqual([md]);
-    });
-
-    it('returns empty for no markdown files', () => {
-      const png = new File(['i'], 'image.png');
-      const dt = makeMockDataTransferWithFiles([png]);
-
-      const result = extractMarkdownFiles(dt);
-
-      expect(result).toEqual([]);
-    });
-
-    it('returns empty for empty file list', () => {
-      const dt = makeMockDataTransferWithFiles([]);
-
-      const result = extractMarkdownFiles(dt);
-
-      expect(result).toEqual([]);
-    });
-
-    it('is case-insensitive for extension matching', () => {
-      const md = new File(['c'], 'NOTE.MD');
-      const dt = makeMockDataTransferWithFiles([md]);
-
-      const result = extractMarkdownFiles(dt);
-
-      expect(result).toEqual([md]);
     });
   });
 

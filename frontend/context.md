@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.10.28
+**Current Version**: v0.10.29
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -27,7 +27,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | Directory | Purpose |
 |-----------|---------|
 | `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import |
 | `src/api/` | Backend API client functions (`client.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser |
@@ -106,6 +106,8 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
 - **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.
+- **Import**: `ImportModal.svelte` displays progress and results for import operations. `import.svelte.ts` store manages state (progress, imported/failed lists, error). `startImport(files, targetPath, root?)` sends files to the backend import endpoint. `filePicker.ts` provides `openFilePicker` (file/directory picker via `<input>`), `isExternalFileDrag` (detect external vs internal drag), `readFilesFromDataTransfer` (recursive directory traversal via `webkitGetAsEntry`), and `filterMarkdownFiles` (.md filter). FileTree "+" menu and folder context menus offer "Import Files" / "Import Folder". External drag-and-drop from the OS onto the tree or a folder node triggers import with `.` (root) or `node.path` as target.
+- **Drag-and-drop import**: External file drops use `webkitGetAsEntry()` API to recursively read directories. The `DataTransfer.files` list alone does NOT enumerate folder contents — only the folder entry itself. `FileWithPath` interface annotates files with `_relativePath` to preserve directory structure. Internal drags use `text/plain` data to distinguish from external drags (`Files` type without `text/plain`). External drops show green indicator (`.drag-over-external` CSS class) and a "Drop files to import" overlay.
 
 ## Test Setup
 
@@ -157,6 +159,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/stores/multiSelect.test.ts` | Multi-select store tests |
 | `src/stores/settings.test.ts` | Settings store tests |
 | `src/stores/attributesModal.test.ts` | Attributes modal store tests (6 tests) |
+| `src/stores/import.test.ts` | Import store tests (26 tests) |
 | `src/styles/theme.test.ts` | CSS custom properties theme tests |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
@@ -189,6 +192,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/wikilinkCreate.svelte.ts` | `getIsOpen`, `getTargetName`, `openWikilinkCreate`, `resolveWikilinkClick`, `handleConfirmCreate`, `handleCancelCreate` |
 | `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
+| `@stores/import.svelte.ts` | `startImport`, `dismissResults`, `resetStore`, `getIsImporting`, `getImportProgress`, `getImported`, `getFailed`, `getImportError`, `getShowResults` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 
@@ -206,7 +210,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 
 | Module | Key Exports |
 |--------|------------|
-| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `ApiRequestError` |
+| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `ApiRequestError` |
 | `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
 
 ### Utilities (`@utils/*`)
@@ -218,7 +222,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | `@utils/format.ts` | `formatFileSize`, `formatRelativeTime`, `formatRelativeTimeISO` |
 | `@utils/assetUrls.ts` | `getAssetUrl` |
 | `@utils/storage.ts` | `safeSetItem`, `safeGetItem` |
-| `@utils/filePicker.ts` | `openFilePicker` |
+| `@utils/filePicker.ts` | `openFilePicker`, `isExternalFileDrag`, `readFilesFromDataTransfer`, `filterMarkdownFiles`, `FileWithPath` |
 | `@utils/wikilinkResolver.ts` | `resolveWikilink`, `getAllNoteNames`, `filterNoteNames`, `extractWikilinks`, `noteNameFromPath`, `getNoteNameFromPath` |
 | `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type |
 | `@utils/wikilinkMark.ts` | wikilink mark spec |
@@ -234,4 +238,4 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-05-01. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-05-05. If you find this file stale, flag it to the user — do not silently work around it.*

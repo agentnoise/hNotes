@@ -4,6 +4,8 @@
    *
    * Displays import progress while files are being uploaded,
    * then shows a summary with expandable failure details.
+   * Supports keyboard accessibility: Escape to dismiss,
+   * focus trap on Tab, auto-focus on open.
    */
   import {
     getIsImporting,
@@ -16,6 +18,8 @@
   } from '@stores/import.svelte';
 
   let showFailed = $state(false);
+  let dialogEl: HTMLDivElement | null = $state(null);
+  let previouslyFocusedEl: HTMLElement | null = null;
 
   let isImporting = $derived(getIsImporting());
   let progress = $derived(getImportProgress());
@@ -30,17 +34,78 @@
   function handleDismiss(): void {
     showFailed = false;
     dismissResults();
+    // Restore focus to previously focused element
+    if (previouslyFocusedEl) {
+      previouslyFocusedEl.focus();
+      previouslyFocusedEl = null;
+    }
   }
 
   function toggleFailed(): void {
     showFailed = !showFailed;
   }
+
+  function getFocusableElements(): HTMLElement[] {
+    if (!dialogEl) return [];
+    const selector = [
+      'a[href]',
+      'button:not([disabled])',
+      'input:not([disabled])',
+      'select:not([disabled])',
+      'textarea:not([disabled])',
+      '[tabindex]:not([tabindex="-1"])',
+    ].join(', ');
+    return Array.from(dialogEl.querySelectorAll(selector));
+  }
+
+  function handleKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      handleDismiss();
+      return;
+    }
+
+    if (event.key === 'Tab') {
+      const focusableEls = getFocusableElements();
+      if (focusableEls.length === 0) return;
+
+      const firstEl = focusableEls[0];
+      const lastEl = focusableEls[focusableEls.length - 1];
+
+      if (event.shiftKey) {
+        if (document.activeElement === firstEl) {
+          event.preventDefault();
+          lastEl.focus();
+        }
+      } else {
+        if (document.activeElement === lastEl) {
+          event.preventDefault();
+          firstEl.focus();
+        }
+      }
+    }
+  }
+
+  // When results appear, save focus and auto-focus the dialog
+  $effect(() => {
+    if (showResults) {
+      previouslyFocusedEl = document.activeElement as HTMLElement;
+      requestAnimationFrame(() => {
+        const focusableEls = getFocusableElements();
+        if (focusableEls.length > 0) {
+          focusableEls[0].focus();
+        } else if (dialogEl) {
+          dialogEl.focus();
+        }
+      });
+    }
+  });
 </script>
 
 {#if showResults}
   <div class="click-overlay" onclick={handleDismiss} role="presentation"></div>
-  <div class="import-modal-overlay" role="dialog" aria-label="Import results">
-    <div class="import-modal">
+  <div class="import-modal-overlay" role="dialog" aria-modal="true" aria-label="Import results">
+    <div class="import-modal" bind:this={dialogEl} tabindex="-1" onkeydown={handleKeydown}>
       {#if isImporting}
         <div class="import-progress">
           <div class="import-spinner"></div>

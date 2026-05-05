@@ -162,12 +162,15 @@
     e.dataTransfer.dropEffect = 'copy';
   }
 
-  function handleTreeDragLeave(_e: DragEvent): void {
-    dragCounter--;
-    if (dragCounter <= 0) {
-      dragCounter = 0;
-      showDropOverlay = false;
+  function handleTreeDragLeave(e: DragEvent): void {
+    // Use relatedTarget to detect if the pointer actually left the tree.
+    // If relatedTarget is still inside the .file-tree container, don't decrement.
+    const related = e.relatedTarget as HTMLElement | null;
+    if (related && related.closest && related.closest('.file-tree')) {
+      return;
     }
+    dragCounter = 0;
+    showDropOverlay = false;
   }
 
   async function handleTreeDrop(e: DragEvent): Promise<void> {
