@@ -4,12 +4,14 @@
   import NoteEditor from '@components/NoteEditor.svelte';
   import TrashView from '@components/TrashView.svelte';
   import Toast from '@components/Toast.svelte';
+  import SearchPanel from '@components/SearchPanel.svelte';
   import { getSelectedPath, setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
   import { switchNote } from '@stores/noteEditor.svelte';
   import { untrack, onMount } from 'svelte';
   import { initTheme } from '@stores/theme.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
+  import { openSearch, closeSearch, getIsOpen as isSearchOpen } from '@stores/search.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import {
     initRouter,
@@ -103,6 +105,20 @@
       replacePath(initialPath);
     }
 
+    // Register global keyboard shortcut: Ctrl+K / Cmd+K to open search
+    function handleGlobalKeydown(event: KeyboardEvent): void {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
+        event.preventDefault();
+        if (isSearchOpen()) {
+          // Already open — close it
+          closeSearch();
+        } else {
+          openSearch();
+        }
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeydown);
+
     // Register popstate callback for browser back/forward navigation.
     // navigateToPath() will skip pushState because the URL already changed.
     onPopstate((path) => {
@@ -119,6 +135,7 @@
 
     return () => {
       destroyRouter();
+      window.removeEventListener('keydown', handleGlobalKeydown);
     };
   });
 
@@ -157,6 +174,7 @@
     {/if}
   </main>
   <Toast />
+  <SearchPanel />
 </div>
 
 <style>

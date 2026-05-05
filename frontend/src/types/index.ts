@@ -208,3 +208,20 @@ export interface PickDirectoryResponse {
   /** Absolute path to the selected directory, or null if the user cancelled */
   path: string | null;
 }
+
+/** Search result from GET /api/v1/search */
+export interface SearchResult {
+  /** Relative path to the note */
+  path: string;
+  /** Human-readable title derived from filename */
+  title: string;
+  /** Snippet with &lt;mark&gt; highlighted match terms */
+  snippet: string;
+  /** Tantivy relevance score */
+  score: number;
+}
+
+/** Response from GET /api/v1/search */
+export interface SearchResponse {
+  results: SearchResult[];
+}

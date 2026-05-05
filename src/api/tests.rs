@@ -1,4 +1,3 @@
-use crate::api::system::PickDirectoryResponse;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
@@ -4188,4 +4187,83 @@ async fn test_search_snippet_highlighting() {
     assert!(snippet.contains("<mark>"), "Snippet should contain highlight tags: {}", snippet);
 
     let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_search_returns_relative_paths_with_workspace_root() {
+    // When a workspace has an absolute root, the search index stores full paths,
+    // but the API must return relative paths so the frontend can construct URLs.
+    let tmp = tempfile::tempdir().unwrap();
+    let ws_root = tmp.path().join("my_notes");
+    fs::create_dir_all(&ws_root).unwrap();
+
+    let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
+    let theme_manager = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager = WorkspaceManager::from_config(
+        tmp.path().to_path_buf(),
+        WorkspacesConfig {
+            workspaces: vec![Workspace {
+                id: "ws-1".to_string(),
+                name: "My Notes".to_string(),
+                root_path: ws_root.to_string_lossy().into_owned(),
+                settings: HashMap::new(),
+                created_at: 0,
+            }],
+            active_workspace_id: Some("ws-1".to_string()),
+        },
+    );
+
+    let app = fresh_router(
+        storage.clone(),
+        tag_index,
+        search_index.clone(),
+        theme_manager,
+        workspace_manager,
+    );
+
+    // Create a note inside the workspace root
+    let create_body = serde_json::json!({
+        "path": "diary/rent.md",
+        "content": "Rent and utilities are due this month"
+    });
+    let ws_root_str = ws_root.to_string_lossy().into_owned();
+    let root_encoded = percent_encoding::utf8_percent_encode(
+        &ws_root_str,
+        percent_encoding::NON_ALPHANUMERIC,
+    );
+    let create_uri = format!("/api/v1/notes?root={}", root_encoded);
+    let create = Request::builder()
+        .uri(&create_uri)
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(create_body.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(create).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Search with the workspace root
+    let search_uri = format!("/api/v1/search?q=Rent&root={}", root_encoded);
+    let search = Request::builder()
+        .uri(&search_uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = body_string(resp.into_body()).await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let results = json["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+
+    let result_path = results[0]["path"].as_str().unwrap();
+    // The path must be relative, NOT an absolute path
+    assert!(!result_path.starts_with('/'), "Search result path should be relative, got absolute: {}", result_path);
+    assert_eq!(result_path, "diary/rent.md");
 }

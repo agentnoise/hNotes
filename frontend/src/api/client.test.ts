@@ -13,6 +13,7 @@ import {
   uploadAsset,
   listAssets,
   pickDirectory,
+  searchNotes,
   ApiRequestError,
 } from './client';
 
@@ -575,5 +576,77 @@ describe('listAssets', () => {
   it('throws ApiRequestError on server error', async () => {
     mockFetchResponse(500, { error: 'Internal Server Error' });
     await expect(listAssets()).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('searchNotes', () => {
+  it('returns search results on success', async () => {
+    const results = [
+      { title: 'Note 1', path: 'notes/note1.md', snippet: 'This is <mark>test</mark> content' },
+      { title: 'Note 2', path: 'notes/note2.md', snippet: 'Another <mark>test</mark> result' },
+    ];
+    mockFetchResponse(200, { results });
+
+    const response = await searchNotes('test');
+    expect(response.results).toHaveLength(2);
+    expect(response.results[0].title).toBe('Note 1');
+    expect(response.results[1].path).toBe('notes/note2.md');
+  });
+
+  it('sends query parameter "q" with the search term', async () => {
+    mockFetchResponse(200, { results: [] });
+    await searchNotes('my query');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('/api/v1/search');
+    expect(url).toContain('q=my+query');
+  });
+
+  it('includes workspace root in query parameter when provided', async () => {
+    mockFetchResponse(200, { results: [] });
+    await searchNotes('test', '/home/user/notes');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('/api/v1/search');
+    expect(url).toContain('root=');
+    // Root path is URL-encoded (slashes become %2F)
+    expect(url).toContain('%2Fhome%2Fuser%2Fnotes');
+  });
+
+  it('does not include root when root is undefined', async () => {
+    mockFetchResponse(200, { results: [] });
+    await searchNotes('test');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('/api/v1/search');
+    expect(url).not.toContain('root=');
+  });
+
+  it('returns empty results when no matches found', async () => {
+    mockFetchResponse(200, { results: [] });
+    const response = await searchNotes('nonexistent');
+    expect(response.results).toEqual([]);
+  });
+
+  it('throws ApiRequestError on 400 Bad Request', async () => {
+    mockFetchResponse(400, { error: 'Query parameter "q" is required' });
+    await expect(searchNotes('')).rejects.toThrow(ApiRequestError);
+  });
+
+  it('throws ApiRequestError on 500 server error', async () => {
+    mockFetchResponse(500, { error: 'Internal Server Error' });
+    await expect(searchNotes('test')).rejects.toThrow(ApiRequestError);
+  });
+
+  it('uses cache: no-store to prevent stale data', async () => {
+    mockFetchResponse(200, { results: [] });
+    await searchNotes('test');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const options = fetchCall[1] as RequestInit | undefined;
+    expect(options?.cache).toBe('no-store');
   });
 });
