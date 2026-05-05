@@ -225,3 +225,27 @@ export interface SearchResult {
 export interface SearchResponse {
   results: SearchResult[];
 }
+
+/** A single successfully imported file entry */
+export interface ImportEntry {
+  /** The original relative path as provided in the upload */
+  original: string;
+  /** The actual relative path after collision resolution */
+  actual: string;
+}
+
+/** A single failed import entry */
+export interface ImportFailure {
+  /** The original relative path as provided in the upload */
+  original: string;
+  /** A user-facing error message */
+  error: string;
+}
+
+/** Response from POST /api/v1/notes/import */
+export interface ImportResponse {
+  /** Files that were successfully imported */
+  imported: ImportEntry[];
+  /** Files that failed to import, with error messages */
+  failed: ImportFailure[];
+}

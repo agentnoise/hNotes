@@ -24,6 +24,9 @@
   } from '@stores/multiSelect.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { restoreItem } from '@stores/trash.svelte';
+  import { startImport } from '@stores/import.svelte';
+  import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
+  import { openFilePicker } from '@utils/filePicker';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -225,6 +228,22 @@
     contextMenu = null;
   }
 
+  async function handleImportFilesHere(): Promise<void> {
+    contextMenu = null;
+    const files = await openFilePicker({ accept: '.md,.markdown', multiple: true });
+    if (files.length === 0) return;
+    const root = getActiveWorkspace()?.root_path;
+    await startImport(files, node.path, root);
+  }
+
+  async function handleImportFolderHere(): Promise<void> {
+    contextMenu = null;
+    const files = await openFilePicker({ directory: true, accept: '.md,.markdown' });
+    if (files.length === 0) return;
+    const root = getActiveWorkspace()?.root_path;
+    await startImport(files, node.path, root);
+  }
+
   /** Handle confirm delete from modal */
   function handleConfirmDelete(): void {
     confirmDeleteOpen = false;
@@ -370,6 +389,12 @@
       {#if !isFolder}
         <button class="context-menu-item" onclick={handleAttributes}>📋 Attributes</button>
       {/if}
+      {#if isFolder}
+        <div class="context-menu-separator"></div>
+        <button class="context-menu-item" onclick={handleImportFilesHere}>📥 Import Files Here</button>
+        <button class="context-menu-item" onclick={handleImportFolderHere}>📂 Import Folder Here</button>
+        <div class="context-menu-separator"></div>
+      {/if}
       <button class="context-menu-item delete" onclick={handleDelete}>🗑️ Delete</button>
     </div>
   </div>
@@ -457,6 +482,9 @@
               <div class="add-menu">
                 <button class="add-menu-item" onclick={handleAddNote}>📄 New Note</button>
                 <button class="add-menu-item" onclick={handleAddFolder}>📁 New Folder</button>
+                <div class="add-menu-separator"></div>
+                <button class="add-menu-item" onclick={handleImportFilesHere}>📥 Import Files</button>
+                <button class="add-menu-item" onclick={handleImportFolderHere}>📂 Import Folder</button>
               </div>
             {/if}
           </span>
@@ -683,6 +711,12 @@
     background: var(--color-danger-ghost-subtle, rgba(239, 68, 68, 0.1));
   }
 
+  .context-menu-separator {
+    height: 1px;
+    background: var(--color-border-primary, #e5e7eb);
+    margin: 4px 0;
+  }
+
   /* Add menu (dropdown from + button on folders) */
   .add-menu {
     position: absolute;
@@ -711,5 +745,11 @@
 
   .add-menu-item:hover {
     background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .add-menu-separator {
+    height: 1px;
+    background: var(--color-border-primary, #e5e7eb);
+    margin: 4px 0;
   }
 </style>

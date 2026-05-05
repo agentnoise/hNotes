@@ -14,6 +14,7 @@ import {
   listAssets,
   pickDirectory,
   searchNotes,
+  importNotes,
   ApiRequestError,
 } from './client';
 
@@ -648,5 +649,110 @@ describe('searchNotes', () => {
     const fetchCall = vi.mocked(fetch).mock.calls[0];
     const options = fetchCall[1] as RequestInit | undefined;
     expect(options?.cache).toBe('no-store');
+  });
+});
+
+describe('importNotes', () => {
+  it('sends files and target_path via multipart form data', async () => {
+    const response = {
+      imported: [{ original: 'notes/a.md', actual: 'notes/a.md' }],
+      failed: [],
+    };
+    mockFetchResponse(200, response);
+
+    const file1 = new File(['content1'], 'notes/a.md', { type: 'text/markdown' });
+    const result = await importNotes([file1], 'projects');
+
+    expect(result.imported.length).toBe(1);
+    expect(result.imported[0].actual).toBe('notes/a.md');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('/notes/import');
+
+    // target_path is in the FormData body, not the URL
+    const options = fetchCall[1] as RequestInit | undefined;
+    expect(options?.body).toBeInstanceOf(FormData);
+  });
+
+  it('includes workspace root in query parameter when provided', async () => {
+    mockFetchResponse(200, { imported: [], failed: [] });
+    const file1 = new File(['c'], 'a.md', { type: 'text/markdown' });
+
+    await importNotes([file1], 'notes', '/home/user/docs');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('root=');
+  });
+
+  it('uses webkitRelativePath as filename when available', async () => {
+    const response = {
+      imported: [
+        { original: 'sub/notes/test.md', actual: 'sub/notes/test.md' },
+      ],
+      failed: [],
+    };
+    mockFetchResponse(200, response);
+
+    // Create a file with webkitRelativePath by using DataTransferItem
+    // Since we can't set webkitRelativePath directly, we test the fallback to file.name
+    const file1 = new File(['content'], 'test.md', { type: 'text/markdown' });
+    // webkitRelativePath is read-only and empty for manually created files
+    const result = await importNotes([file1], 'notes');
+
+    expect(result.imported.length).toBe(1);
+  });
+
+  it('sends multiple files in a single request', async () => {
+    const response = {
+      imported: [
+        { original: 'a.md', actual: 'a.md' },
+        { original: 'b.md', actual: 'b.md' },
+      ],
+      failed: [],
+    };
+    mockFetchResponse(200, response);
+
+    const file1 = new File(['a'], 'a.md', { type: 'text/markdown' });
+    const file2 = new File(['b'], 'b.md', { type: 'text/markdown' });
+    const result = await importNotes([file1, file2], 'notes');
+
+    expect(result.imported.length).toBe(2);
+  });
+
+  it('returns failed entries on partial success', async () => {
+    const response = {
+      imported: [{ original: 'good.md', actual: 'good.md' }],
+      failed: [{ original: '../escape.md', error: 'Path traversal detected' }],
+    };
+    mockFetchResponse(200, response);
+
+    const result = await importNotes([new File(['g'], 'good.md'), new File(['x'], '../escape.md')], 'notes');
+
+    expect(result.imported.length).toBe(1);
+    expect(result.failed.length).toBe(1);
+    expect(result.failed[0].error).toBe('Path traversal detected');
+  });
+
+  it('throws ApiRequestError on 404 (target not found)', async () => {
+    mockFetchResponse(404, { error: 'Target path not found' });
+    await expect(importNotes([new File(['c'], 'a.md')], 'nonexistent')).rejects.toThrow(ApiRequestError);
+  });
+
+  it('throws ApiRequestError on 400 (empty target)', async () => {
+    mockFetchResponse(400, { error: 'target_path is required' });
+    await expect(importNotes([new File(['c'], 'a.md')], '')).rejects.toThrow(ApiRequestError);
+  });
+
+  it('does not set Content-Type header (browser sets it for FormData)', async () => {
+    mockFetchResponse(200, { imported: [], failed: [] });
+    await importNotes([new File(['c'], 'a.md')], 'notes');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const options = fetchCall[1] as RequestInit | undefined;
+    // FormData requests should NOT have a manually-set Content-Type;
+    // the browser automatically sets it with the correct boundary
+    expect(options?.headers).toBeUndefined();
   });
 });

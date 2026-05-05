@@ -127,5 +127,55 @@ describe('filePicker', () => {
       // Verify cleanup happened — input should be removed from DOM
       expect(fileInput.parentElement).toBeNull();
     });
+
+    it('creates an input with webkitdirectory attribute when directory option is true', async () => {
+      const pickerPromise = openFilePicker({ directory: true });
+
+      const fileInput = document.body.querySelector(
+        'input[type="file"]:last-child'
+      ) as HTMLInputElement;
+
+      expect(fileInput).not.toBeNull();
+      expect(fileInput.hasAttribute('webkitdirectory')).toBe(true);
+
+      // Resolve the promise to clean up
+      Object.defineProperty(fileInput, 'files', { value: [], configurable: true });
+      fileInput.dispatchEvent(new Event('change'));
+
+      await pickerPromise;
+    });
+
+    it('does not set webkitdirectory by default', async () => {
+      const pickerPromise = openFilePicker();
+
+      const fileInput = document.body.querySelector(
+        'input[type="file"]:last-child'
+      ) as HTMLInputElement;
+
+      expect(fileInput).not.toBeNull();
+      expect(fileInput.hasAttribute('webkitdirectory')).toBe(false);
+
+      // Resolve
+      Object.defineProperty(fileInput, 'files', { value: [], configurable: true });
+      fileInput.dispatchEvent(new Event('change'));
+
+      await pickerPromise;
+    });
+
+    it('combines directory with accept filter', async () => {
+      const pickerPromise = openFilePicker({ directory: true, accept: '.md' });
+
+      const fileInput = document.body.querySelector(
+        'input[type="file"]:last-child'
+      ) as HTMLInputElement;
+
+      expect(fileInput.hasAttribute('webkitdirectory')).toBe(true);
+      expect(fileInput.accept).toBe('.md');
+
+      Object.defineProperty(fileInput, 'files', { value: [], configurable: true });
+      fileInput.dispatchEvent(new Event('change'));
+
+      await pickerPromise;
+    });
   });
 });

@@ -14,6 +14,9 @@ import type {
   AssetUploadResponse,
   AssetEntry,
   AssetListResponse,
+  ImportEntry,
+  ImportFailure,
+  ImportResponse,
 } from '@app-types/index';
 
 describe('TypeScript interfaces compile correctly', () => {
@@ -168,5 +171,35 @@ describe('TypeScript interfaces compile correctly', () => {
     };
     expect(res.assets.length).toBe(2);
     expect(res.assets[0].name).toBe('banner.jpg');
+  });
+
+  it('ImportEntry interface is valid', () => {
+    const entry: ImportEntry = { original: 'notes/test.md', actual: 'notes/test.md' };
+    expect(entry.original).toBe('notes/test.md');
+    expect(entry.actual).toBe('notes/test.md');
+  });
+
+  it('ImportEntry with collision-resolved path', () => {
+    const entry: ImportEntry = { original: 'notes/test.md', actual: 'notes/test-2.md' };
+    expect(entry.actual).toContain('-2');
+  });
+
+  it('ImportFailure interface is valid', () => {
+    const failure: ImportFailure = { original: '../escape.md', error: 'Path traversal detected' };
+    expect(failure.error).toBe('Path traversal detected');
+  });
+
+  it('ImportResponse interface is valid', () => {
+    const res: ImportResponse = {
+      imported: [
+        { original: 'notes/a.md', actual: 'notes/a.md' },
+        { original: 'notes/b.md', actual: 'notes/b-2.md' },
+      ],
+      failed: [
+        { original: '../escape.md', error: 'Path traversal detected' },
+      ],
+    };
+    expect(res.imported.length).toBe(2);
+    expect(res.failed.length).toBe(1);
   });
 });

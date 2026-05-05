@@ -157,22 +157,55 @@
 
 ### 18. Import / Export
 
-- Import markdown files and folder hierarchies into the workspace.
-- Folder import: users can right-click a folder in the file tree and select "Import" to open a directory picker (`webkitdirectory`), or drag-and-drop files/folders from the OS onto a file tree node.
-- Imported files are placed under the target folder; name collisions are auto-resolved by appending `-2`, `-3`, etc. (e.g., `note.md` → `note-2.md`).
-- Backend `POST /api/v1/notes/import` endpoint accepts multipart file uploads with a target path parameter, handles directory structure preservation, and auto-suffixes colliding names.
-- Import from Siyuan Notes, Obsidian markdown vaults, Notion HTML exports, and generic markdown/ZIP (Phase 3 Full scope).
-- Export single notes to PDF or standalone HTML.
-- Export workspace as ZIP of `.md` files.
-- Progress indication for bulk import/export.
+#### Import — Generic Markdown
+
+- Import markdown files and folder hierarchies into the workspace via three entry points: (1) "+" menu in file tree header and folder context menus ("Import Files", "Import Folder"), (2) drag-and-drop external files/folders from the OS onto a file tree node, (3) right-click context menu "Import" on a folder.
+- File import: opens the OS file picker with `.md` filter and multi-file selection enabled. Selected files are uploaded to the target folder via `POST /api/v1/notes/import`.
+- Folder import: opens the OS file picker with `webkitdirectory` attribute to select a directory. All `.md` files within the directory (recursively) are uploaded, preserving directory structure.
+- Frontend `importNotes(files, targetPath, root?)` function in `api/client.ts` builds `FormData` with `target_path` + file parts, sends multipart POST to the import endpoint.
+- Import results are shown to the user (N imported, M failed with reasons).
+- The backend `POST /api/v1/notes/import` endpoint (shipped v0.11.6) handles multipart file uploads, directory structure preservation, and auto-suffix collision resolution (`note.md` → `note-2.md`).
+- `filePicker.ts` is extended with `webkitdirectory` and `accept: '.md'` options for import flows.
+
+#### Import — ZIP Archives
+
+- Users can import a ZIP file containing markdown files and directories.
+- ZIP extraction is performed client-side (no backend ZIP dependency). The frontend extracts `.md` files from the ZIP, preserves relative directory structure, and uploads them via the existing multipart import endpoint.
+- Accepted ZIP files: generic markdown ZIP, SiYuan Notes export ZIP.
+- A `zipExtractor.ts` utility decompresses ZIP archives using a lightweight JS library (fflate or JSZip).
+
+#### Import — Siyuan Notes Converter
+
+- SiYuan Notes export ZIP import: users export their SiYuan workspace using SiYuan's built-in "Export Data" feature (which produces a ZIP of `.md` files + `assets/`), then import the ZIP into hnotes.
+- A `siyuanConverter.ts` utility post-processes SiYuan-exported markdown files before import:
+  - Extracts inline `#tag` syntax into YAML frontmatter `tags` array (hnotes convention: tags in frontmatter only).
+  - Converts SiYuan block references `((block-id "anchor text"))` to hnotes wikilinks `[[anchor text]]`. Block IDs that cannot be resolved remain as plain text.
+  - Rewrites SiYuan asset paths (`assets/filename-hash.ext`) to hnotes asset paths (`.assets/images/filename.ext`). Assets referenced in imported notes are uploaded to `.assets/images/` in the workspace.
+  - Preserves SiYuan document titles as the note filename (or first-level heading if no title).
+  - SiYuan custom attributes (`custom-*` properties) are mapped to frontmatter keys (stripping the `custom-` prefix).
+- The converter runs client-side during import, transforming each `.md` file's content before uploading via the multipart import endpoint.
+
+#### Export
+
+- Export workspace (or a folder) as a ZIP of `.md` files.
+- Backend `GET /api/v1/notes/export?root=<workspace>&format=zip` streams a ZIP file containing all `.md` files in the workspace, preserving directory structure. Uses `Content-Disposition: attachment` for browser download.
+- Frontend "Export as ZIP" option in the file tree header menu.
+- No PDF or standalone HTML export in this phase (deferred to a later phase).
+
+#### Progress and Feedback
+
+- Progress indication for bulk import: shows "Importing 3/12 files..." in a toast or inline progress bar.
+- Import completion toast shows summary: "12 files imported, 2 failed" with expandable failure details.
+- Export shows a loading state during ZIP generation and download.
 
 ### 19. Drag-and-Drop Enhancements
 
 - Visual feedback during drag (drop target highlight, drag preview).
-- Folder-as-drop-target with auto-expand on hover.
+- Folder-as-drop-target with auto-expand on hover (500ms delay).
 - Cross-folder moves via drag (internal file tree items).
-- External file drop: drag files/folders from the OS file manager onto the file tree to import them (delegates to §18 import endpoint).
-- Drop targets highlight with a visual indicator; invalid drop targets (e.g., dropping a parent onto its own child) show a rejection state.
+- External file drop: drag files/folders from the OS file manager onto the file tree to import them. This delegates to the `importNotes()` function from §18 — the drop handler detects `DataTransfer.files` and calls the import flow. The implementation of external file drop is part of the §18 import/export goal.
+- Drop targets highlight with a blue visual indicator (line above/below for reordering, blue background for insert-into-folder); invalid drop targets (e.g., dropping a parent onto its own child) show a red rejection state.
+- "Drop files to import" overlay appears when external files are dragged over the file tree.
 
 ### 20. Custom Icons for Notes and Folders
 
@@ -206,4 +239,4 @@
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                               |
 | Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅ |
-| Phase 3 (Full)   | 🔄 In Progress — search backend ✅ (v0.12.0, shipped), search frontend 📋, drag-and-drop enhancements 📋, custom icons 📋, import/export 📋, AI integration 📋                                           |
+| Phase 3 (Full)   | 🔄 In Progress — search ✅, import/export 📋 (detailed spec), drag-and-drop 📋 (baseline in import/export), custom icons 📋, AI 📋                                                                       |

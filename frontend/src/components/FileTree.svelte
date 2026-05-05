@@ -27,6 +27,10 @@
     getOpenSettingsRequest,
     consumeOpenSettingsRequest,
   } from '@stores/settings.svelte';
+  import { startImport } from '@stores/import.svelte';
+  import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
+  import ImportModal from '@components/ImportModal.svelte';
+  import { openFilePicker } from '@utils/filePicker';
 
   let showNewMenu = $state(false);
   let settingsModalOpen = $state(false);
@@ -124,6 +128,22 @@
   function closeNewMenu(): void {
     showNewMenu = false;
   }
+
+  async function handleImportFiles(): Promise<void> {
+    showNewMenu = false;
+    const files = await openFilePicker({ accept: '.md,.markdown', multiple: true });
+    if (files.length === 0) return;
+    const root = getActiveWorkspace()?.root_path;
+    await startImport(files, '', root);
+  }
+
+  async function handleImportFolder(): Promise<void> {
+    showNewMenu = false;
+    const files = await openFilePicker({ directory: true, accept: '.md,.markdown' });
+    if (files.length === 0) return;
+    const root = getActiveWorkspace()?.root_path;
+    await startImport(files, '', root);
+  }
 </script>
 
 <div class="file-tree" role="tree" aria-label="File explorer">
@@ -147,6 +167,9 @@
           <div class="new-menu">
             <button class="menu-item" onclick={handleNewNote}>📄 New Note</button>
             <button class="menu-item" onclick={handleNewFolder}>📁 New Folder</button>
+            <div class="menu-separator"></div>
+            <button class="menu-item" onclick={handleImportFiles}>📥 Import Files</button>
+            <button class="menu-item" onclick={handleImportFolder}>📂 Import Folder</button>
           </div>
         {/if}
       </div>
@@ -179,6 +202,7 @@
 />
 
 <SettingsModal isOpen={settingsModalOpen} onClose={closeSettings} />
+<ImportModal />
 
 <style>
   .file-tree {
@@ -252,6 +276,12 @@
 
   .menu-item:hover {
     background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .menu-separator {
+    height: 1px;
+    background: var(--color-border-primary, #e5e7eb);
+    margin: 4px 0;
   }
 
   .tree-content {

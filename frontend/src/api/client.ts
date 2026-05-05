@@ -22,6 +22,7 @@ import type {
   AssetListResponse,
   PickDirectoryResponse,
   SearchResponse,
+  ImportResponse,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -380,4 +381,44 @@ export async function searchNotes(
     params.set('root', root);
   }
   return request<SearchResponse>(`/search?${params.toString()}`);
+}
+
+// ============================================================
+// Import
+// ============================================================
+
+/** Import files into the workspace under a target folder.
+ *  Sends multipart/form-data with target_path + file parts.
+ *  Each file's `webkitRelativePath` (if available) is sent as the filename
+ *  to preserve directory structure. Otherwise the file's name is used.
+ *  Returns a list of imported and failed entries. */
+export async function importNotes(
+  files: File[],
+  targetPath: string,
+  root?: string,
+): Promise<ImportResponse> {
+  const path = root
+    ? `/notes/import?root=${encodeURIComponent(root)}`
+    : '/notes/import';
+
+  const formData = new FormData();
+  formData.append('target_path', targetPath);
+
+  for (const file of files) {
+    const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+    formData.append('files', file, relativePath);
+  }
+
+  const url = `${API_BASE}${path}`;
+  const response = await fetchWithTimeout(url, {
+    method: 'POST',
+    body: formData,
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    return handleErrorResponse(response);
+  }
+
+  return response.json() as Promise<ImportResponse>;
 }

@@ -15,6 +15,11 @@ export interface FilePickerOptions {
   accept?: string;
   /** Whether multiple files can be selected. Default: false. */
   multiple?: boolean;
+  /** Whether to allow directory selection (sets webkitdirectory attribute).
+   *  When true, the picker opens a directory chooser instead of a file chooser.
+   *  All files within the selected directory are returned with their
+   *  `webkitRelativePath` set to preserve directory structure. */
+  directory?: boolean;
 }
 
 /** Open the native OS file picker and return the selected files.
@@ -31,6 +36,9 @@ export function openFilePicker(options: FilePickerOptions = {}): Promise<File[]>
     }
     if (options.multiple) {
       input.multiple = true;
+    }
+    if (options.directory) {
+      input.setAttribute('webkitdirectory', '');
     }
 
     let settled = false;
