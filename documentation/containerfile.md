@@ -1,6 +1,7 @@
 # Containerfile Documentation
 
 > **DEPRIORITIZED**: Container deployment work is deprioritized. The backend will be developed and tested locally (`cargo run` on port 9080) first. Container deployment will be addressed later once the backend is fully stable and all features are complete. This document is retained for reference when container work is re-prioritized.
+
 ## Overview
 
 The `Containerfile` in the project root provides a multi-stage build for rootless Podman (or Docker) deployment of the hnotes-backend.
@@ -40,11 +41,11 @@ The port defaults to `9080` but can be overridden via the `HNOTES_PORT` environm
 
 ### Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `HNOTES_PORT` | `9080` | Listening port (non-privileged) |
-| `HNOTES_DATA_DIR` | `/home/hnotes/data` | Data directory path |
-| `RUST_LOG` | `hnotes_backend=info` | Log level (see logging.md for format options) |
+| Variable          | Default               | Description                                   |
+| ----------------- | --------------------- | --------------------------------------------- |
+| `HNOTES_PORT`     | `9080`                | Listening port (non-privileged)               |
+| `HNOTES_DATA_DIR` | `/home/hnotes/data`   | Data directory path                           |
+| `RUST_LOG`        | `hnotes_backend=info` | Log level (see logging.md for format options) |
 
 ### Ports
 
@@ -58,13 +59,13 @@ The port defaults to `9080` but can be overridden via the `HNOTES_PORT` environm
 
 ### OCI Labels
 
-| Label | Value |
-|-------|-------|
-| `org.opencontainers.image.title` | `hnotes-backend` |
+| Label                                  | Value                            |
+| -------------------------------------- | -------------------------------- |
+| `org.opencontainers.image.title`       | `hnotes-backend`                 |
 | `org.opencontainers.image.description` | `WYSIWYG markdown notes backend` |
-| `org.opencontainers.image.version` | Build ARG `${VERSION}` |
-| `org.opencontainers.image.vendor` | `hnotes` |
-| `org.opencontainers.image.licenses` | `MIT` |
+| `org.opencontainers.image.version`     | Build ARG `${VERSION}`           |
+| `org.opencontainers.image.vendor`      | `hnotes`                         |
+| `org.opencontainers.image.licenses`    | `MIT`                            |
 
 ## Build & Deploy
 
@@ -81,7 +82,7 @@ podman run -d \
   --name hnotes-backend \
   --restart=unless-stopped \
   -p 9080:9080 \
-  -v /path/to/data:/home/hnotes/data:Z 
+  -v /path/to/data:/home/hnotes/data:Z
   hnotes-backend:latest
 ```
 
@@ -119,6 +120,6 @@ podman run -d --name hnotes-backend --restart=unless-stopped -p 9080:9080 -v /pa
 
 ## Cross-Platform
 
-The Containerfile uses `docker.io/library/rust:1.82.0-bookworm` as the builder base, which is Linux-only. Windows deployment should use a native binary build rather than containerization.
+The Containerfile uses `docker.io/library/rust:1.85.0-bookworm` as the builder base, which is Linux-only. Windows deployment should use a native binary build rather than containerization.
 
 The `--health-check` flag uses `std::net::TcpStream` which is cross-platform and works on both Windows and Linux.

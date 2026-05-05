@@ -7,16 +7,15 @@ description: Use when writing or modifying TypeScript frontend code for the hnot
 
 Write TypeScript frontend code for the hnotes notes application. Two entry points: implementing a new feature from a goal file, and addressing feedback in `critique/frontend_critique.md`. Both end with tested code ready for the next review round.
 
-- Before any dev work, read /context.md. Then read the context file for your area 
-/frontend/context.md and /context/workflows.md when relevant to the task.
+- Before any dev work, read /context.md. Then read the context file for your area
+  /frontend/context.md and /context/workflows.md when relevant to the task.
 
-Do NOT read config files (vite.config.ts, vitest.config.ts, tsconfig.json, 
-eslint config, Cargo.toml, package.json) unless your task is to modify them. 
+Do NOT read config files (vite.config.ts, vitest.config.ts, tsconfig.json,
+eslint config, Cargo.toml, package.json) unless your task is to modify them.
 Their relevant contents are in the context files.
 
-If a context file appears stale or contradicts what you find in the code, 
+If a context file appears stale or contradicts what you find in the code,
 stop and tell the user before proceeding.
-
 
 ## Project Stack
 
@@ -24,16 +23,19 @@ stop and tell the user before proceeding.
 - Dependencies: keep to a minimum; justify every new package
 - Runtime: container-oriented, rootless Podman compatible
 - Portability: must build and run on both Windows and Linux
+
 ## GitHub Workflow
 
 All feature work is done on branches. One branch per **full goal** (not per sub-goal). All sub-goals of the same parent goal share one branch.
 
 ### Branch Naming
+
 - Format: `goal-<N>-<short-kebab-name>` (e.g., `goal-11-theme-system`).
 - Create the branch from `master` before starting any work on the goal.
 - Sub-goals (e.g., 11e) do **not** get their own branches.
 
 ### Procedure
+
 1. Before starting a new goal, create and check out the branch:
    ```bash
    git checkout -b goal-<N>-<short-kebab-name>
@@ -48,6 +50,7 @@ All feature work is done on branches. One branch per **full goal** (not per sub-
 4. **Do NOT merge to `master`.** Hand off to the user for final review and merge approval.
 
 ### Container Notes
+
 - Git is pre-installed and the repo is cloned with an HTTPS remote.
 - SSH authentication is **not** configured in this container. Use HTTPS for `git push` (requires a personal access token or GitHub CLI login).
 - If pushing fails with authentication errors, ask the user to provide credentials or merge the branch manually.
@@ -87,6 +90,7 @@ Svelte 5 `$effect` blocks may fire before `App.svelte`'s `$effect` calls `loadNo
 11. Copy documentation files to the app's data directory for stress testing: `cp documentation/*.md data/Documents/` and `cp critique/*.md data/Documents/Critiques_and_Reviews/`. This ensures the app's note system can be tested with real markdown content.
 12. Hand off to `hnotes-frontend-review` for code review.
 13. Reset file permissions: `chown -R 1000:1000 /a0/usr/projects/project_1/ && chmod -R u+rwX,go+rX /a0/usr/projects/project_1/`
+
 ## Entry Point B: Addressing Critique
 
 1. Read `critique/frontend_critique.md`. Confirm `status: changes_requested`. If `status: approved`, hand off to `hnotes-frontend-build`.
@@ -125,6 +129,25 @@ Before editing any file:
 
 The review loop is hard-capped at 5 rounds. If `frontend_critique.md` shows `round: 5` and `status: changes_requested`, stop. Write `critique/escalation.md` describing what is unresolved and surface to the user. Do not silently begin a 6th round.
 
+## Documentation Sync (MANDATORY)
+
+After implementation is complete, tests pass, and the version is bumped — **before handing off to review** — update all relevant documentation:
+
+### Always update:
+
+1. **`frontend/context.md`**: Update the version number, add new stores/components/API functions to the relevant tables, update test counts if significantly changed. If you added a new store or component, add it to the appropriate section.
+2. **`documentation/api.md`**: If you added new API client functions in `src/api/`, add them to the API documentation with endpoint, parameters, and response shape.
+3. **Dedicated doc** (if applicable): Write or update a dedicated documentation file in `documentation/` for the feature. Include component API, props/events, store actions, and user-facing behavior.
+
+### When goal is fully shipped (critique approved):
+
+4. **`requirements.md`**: Update the relevant section — add ✅ marker, update status text. Update the Status Summary table at the bottom.
+5. **Goal file**: Update `goals/<goal_id>.md` — change `status: shipped`, mark all tasks `[x]`, add a "Shipped Notes" section with version and commit hash. Then move the file to `goals/archived/`.
+
+### Verification:
+
+After updating docs, re-read each modified file to confirm no stale references or formatting errors. This is the **last step before handoff** — do not skip it.
+
 ## Non-Negotiables
 
 - Never declare implementation complete without passing unit tests.
@@ -132,5 +155,6 @@ The review loop is hard-capped at 5 rounds. If `frontend_critique.md` shows `rou
 - Never add a package without verifying it works as documented.
 - Never add or change code without bumping the version number.
 - Never skip documentation for a new feature.
+- Never skip the Documentation Sync step before handoff.
 - Never write your own critique. Reviewers are separate roles.
 - Never change how `X-Modified-Time` or `expected_modified` work without verifying the frontend's OCC auto-save loop still functions.

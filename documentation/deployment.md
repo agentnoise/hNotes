@@ -23,6 +23,7 @@ podman build --no-cache --pull -t hnotes-backend:latest .
 ```
 
 Notes:
+
 - `--no-cache` discards all intermediate layers for a clean build
 - `--pull` ensures the base image is re-fetched rather than using a stale local copy
 - Tag explicitly. Do not rely on dangling images
@@ -37,7 +38,7 @@ podman tag hnotes-backend:latest hnotes-backend:rollback || true
 
 ### Containerfile Details
 
-- **Stage 1** (`rust:1.82.0-bookworm`): Builds the release binary with dependency caching
+- **Stage 1** (`rust:1.85.0-bookworm`): Builds the release binary with dependency caching
 - **Stage 2** (`debian:bookworm-slim`): Minimal runtime with only `ca-certificates`
 - **Non-root user**: Runs as `hnotes` user with fixed UID/GID 1000
 - **Health check**: Built-in `--health-check` CLI flag (no curl dependency)

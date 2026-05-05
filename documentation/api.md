@@ -438,6 +438,7 @@ or
 | Method | Path                 | Description                             |
 | ------ | -------------------- | --------------------------------------- |
 | GET    | `/api/v1/tags`       | List all unique tags with note counts   |
+| GET    | `/api/v1/tags?root=` | Workspace-scoped tag listing            |
 | GET    | `/api/v1/tags/{tag}` | Get all notes containing a specific tag |
 
 #### GET /api/v1/tags
@@ -487,6 +488,129 @@ Returns all notes containing a specific tag.
 - Tag names are case-sensitive. Leading `#` is not stored or expected.
 - Empty tag names are ignored.
 
+### Search
+
+| Method | Path                             | Description                       |
+| ------ | -------------------------------- | --------------------------------- |
+| GET    | `/api/v1/search?q=<query>`       | Full-text search across all notes |
+| GET    | `/api/v1/search?q=<query>&root=` | Workspace-scoped full-text search |
+
+**Query Parameters**:
+
+- `q` (required): Search query string. Empty query returns 400 Bad Request.
+- `root` (optional): Workspace root path for scoping results.
+
+**Response** (200 OK):
+
+```json
+{
+  "results": [
+    {
+      "path": "projects/search.md",
+      "title": "search",
+      "snippet": "...full-text <mark>search</mark> index for all notes...",
+      "score": 3.54
+    }
+  ]
+}
+```
+
+- Results are ranked by Tantivy relevance score, limited to top 50.
+- Snippets contain `<mark>` tags for highlighted match terms (max ~200 chars).
+- Empty `q` returns 400 Bad Request. No matches returns 200 with `"results": []`.
+
+See `documentation/search_api.md` for full details.
+
+### Import
+
+| Method | Path                   | Description                         |
+| ------ | ---------------------- | ----------------------------------- |
+| POST   | `/api/v1/notes/import` | Import files/folders into workspace |
+
+**Request**: `multipart/form-data` with `files[]` (multiple files) and `target_path` (target folder).
+
+**Response** (200 OK):
+
+```json
+{
+  "imported": [
+    { "original": "notes.md", "actual": "notes.md", "type": "file" }
+  ],
+  "failed": [{ "name": "bad.file", "error": "Invalid file type" }]
+}
+```
+
+- Name collisions are auto-resolved by appending `-2`, `-3`, etc.
+- `target_path` must be an existing directory (returns 404 if not found).
+- Path traversal in filenames is rejected with 400.
+
+See `documentation/import_api.md` for full details.
+
+### Batch Operations
+
+| Method | Path                  | Description                     |
+| ------ | --------------------- | ------------------------------- |
+| POST   | `/api/v1/batch/trash` | Move multiple items to trash    |
+| POST   | `/api/v1/batch/move`  | Move multiple items to a folder |
+
+**Batch Trash Request**: `{"paths": ["note1.md", "folder/note2.md"], "root": "<optional>"}`
+
+**Batch Move Request**: `{"paths": ["note1.md", "folder/note2.md"], "destination": "target/", "root": "<optional>"}`
+
+**Response** (200 OK):
+
+```json
+{
+  "succeeded": [{ "original_path": "note1.md", "actual_path": "note1.md" }],
+  "failed": [{ "path": "nonexistent.md", "error": "Not found" }]
+}
+```
+
+Best-effort: all items are processed, succeeded and failed reported separately.
+
+See `documentation/batch_operations_api.md` for full details.
+
+### Assets
+
+| Method | Path                    | Description                 |
+| ------ | ----------------------- | --------------------------- |
+| GET    | `/api/v1/assets/*path`  | Serve an image asset        |
+| POST   | `/api/v1/assets/upload` | Upload an image asset       |
+| GET    | `/api/v1/assets/list`   | List available image assets |
+
+**Upload**: `multipart/form-data` with `file` field. Returns `{"path": ".assets/images/filename.png"}`.
+
+**List**: Returns `{"assets": [{"name": "image.png", "path": ".assets/images/image.png", "size": 12345}]}`.
+
+Assets are stored in `.assets/images/` under the workspace root. Valid image types: jpeg, png, gif, webp, svg.
+
+### Themes
+
+| Method | Path                    | Description               |
+| ------ | ----------------------- | ------------------------- |
+| GET    | `/api/v1/themes`        | List all custom themes    |
+| POST   | `/api/v1/themes`        | Create a new custom theme |
+| GET    | `/api/v1/themes/active` | Get the active theme      |
+| PUT    | `/api/v1/themes/active` | Set the active theme      |
+| GET    | `/api/v1/themes/:id`    | Get a specific theme      |
+| PUT    | `/api/v1/themes/:id`    | Update a theme            |
+| DELETE | `/api/v1/themes/:id`    | Delete a theme            |
+
+See `documentation/theme_system.md` for full details.
+
+### Workspaces
+
+| Method | Path                        | Description              |
+| ------ | --------------------------- | ------------------------ |
+| GET    | `/api/v1/workspaces`        | List all workspaces      |
+| POST   | `/api/v1/workspaces`        | Create a new workspace   |
+| GET    | `/api/v1/workspaces/active` | Get the active workspace |
+| PUT    | `/api/v1/workspaces/active` | Set the active workspace |
+| PUT    | `/api/v1/workspaces/:id`    | Update a workspace       |
+| DELETE | `/api/v1/workspaces/:id`    | Delete a workspace       |
+
+See `documentation/workspace_system.md` for full details.
+
 ---
 
 ## Legacy Routes (Backward Compatibility)
@@ -503,6 +627,8 @@ All legacy `/api/...` routes redirect to `/api/v1/...` with **307 Temporary Redi
 | `/api/trash`         | `/api/v1/trash`         |
 | `/api/trash/restore` | `/api/v1/trash/restore` |
 | `/api/trash/empty`   | `/api/v1/trash/empty`   |
+| `/api/search`        | `/api/v1/search`        |
+| `/api/tags`          | `/api/v1/tags`          |
 
 ## Error Response Format
 

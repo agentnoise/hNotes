@@ -41,7 +41,7 @@
 
 ---
 
-## Phase 2: Middle (In Progress)
+## Phase 2: Middle (Complete)
 
 ### 7. Workspaces
 
@@ -72,7 +72,7 @@
 - Tags are extracted exclusively from the `tags:` field in YAML frontmatter (e.g., `tags: [design, ideas]`). Inline `#tag` syntax in note content is treated as plain text — not parsed, not indexed, not rendered as tag badges.
 - Backend `extractor.rs` parses `tags:` from YAML frontmatter into a `Vec<String>`. The in-memory tag index rebuilds incrementally on create/update/delete/move.
 - Tag panel showing all tags with note counts; click a tag to filter notes. The tag panel is collapsible and collapsed by default — users click the panel header to expand it, revealing the tag list.
-- Tags editor accessible via: (1) toolbar button in the editor, (2) `/tags` slash command in the editor, (3) the Attributes modal (Goal 19).
+- Tags editor accessible via: (1) toolbar button in the editor, (2) `/tags` slash command in the editor, (3) the Attributes modal (§15).
 - The TipTap `tagExtension` that rendered inline `#tag` syntax as `[data-tag]` styled badges is removed. The `NoteViewer.svelte` `[data-tag]` event handler and `.tag-badge` CSS are removed.
 
 ### 10. In-App Modals
@@ -103,7 +103,7 @@
 - Banner images are served by the backend assets endpoint and referenced by relative path in frontmatter.
 - OS file picker integration (v0.8.0): users can upload images directly from their computer via the "Upload image" button in the banner picker. Selected files are copied to `.assets/images/` in the workspace via `POST /api/v1/assets/upload`, and the returned path is set as the banner.
 
-### 18. OS File Picker Integration ✅
+### 13. OS File Picker Integration ✅
 
 - Users can invoke the native OS file picker (open/save dialog) from the web UI to select files for import, export, and asset operations.
 - Required for: banner image selection (picking an image file to copy into the workspace), import of markdown/ZIP archives, export of notes to local files.
@@ -111,9 +111,9 @@
 - Selected files are read client-side (FileReader/Blob APIs) and sent to the backend via appropriate API endpoints.
 - For banner images: the picker filters for image MIME types (image/jpeg, image/png, image/gif, image/webp, image/svg+xml). ✅ Implemented in v0.8.0.
 - Backend must provide endpoints for uploading assets (`POST /api/v1/assets/upload`, `GET /api/v1/assets/list`) — ✅ Implemented in v0.8.0.
-- **Remaining**: Import/export flows (Goal 14 dependency) — the file picker utility is reusable but the import/export UI has not been built yet.
+- Import/export flows reuse the file picker utility (§13).
 
-### 17. Multi-Select File Tree ✅
+### 14. Multi-Select File Tree ✅
 
 - Users can select multiple items in the file tree using standard desktop conventions: Ctrl+Click (Cmd+Click on Mac) to toggle individual items, Shift+Click to select a contiguous range (replaces current selection).
 - Selected items are visually highlighted with a distinct selection style (using `--color-surface-multi-selected` CSS custom property from the theme system).
@@ -123,7 +123,7 @@
 - Clicking on empty space in the file tree or pressing Escape clears the multi-selection.
 - Single-click (without modifier) replaces the multi-selection with a single selection, reverting to normal behavior.
 
-### 19. Attributes Modal
+### 15. Attributes Modal ✅
 
 - A modal that allows users to inspect and edit YAML frontmatter key-value pairs for the selected note.
 - Displays all frontmatter keys (e.g., `banner`, `tags`, custom keys) with their current values in an editable form.
@@ -133,7 +133,7 @@
 - Accessible via: (1) "Attributes" context menu item on a file tree node, (2) `/attributes` slash command, (3) toolbar button.
 - Tags can be viewed and edited within the Attributes modal (Goal 9 integration).
 
-### 20. Dot File/Folder Hiding
+### 16. Dot File/Folder Hiding ✅
 
 - Files and folders whose names start with a dot (e.g., `.trash`, `.assets`, `.icons.json`, `.obsidian`) are always hidden from the file tree.
 - There is no toggle to show dot entries — they are always filtered out at the backend `build_tree()` level.
@@ -143,9 +143,9 @@
 
 ---
 
-## Phase 3: Full (Planned)
+## Phase 3: Full (In Progress)
 
-### 13. Full-Text Search
+### 17. Full-Text Search (Backend ✅)
 
 - Tantivy-based search index, in-memory and rebuilt on server startup.
 - Workspace-scoped: `GET /api/v1/search?q=<query>&root=<workspace>` returns results only from the active workspace.
@@ -155,7 +155,7 @@
 - Debounced search input (300ms) in the UI.
 - Search results show note name, path, and highlighted match terms.
 
-### 14. Import / Export
+### 18. Import / Export
 
 - Import markdown files and folder hierarchies into the workspace.
 - Folder import: users can right-click a folder in the file tree and select "Import" to open a directory picker (`webkitdirectory`), or drag-and-drop files/folders from the OS onto a file tree node.
@@ -166,15 +166,15 @@
 - Export workspace as ZIP of `.md` files.
 - Progress indication for bulk import/export.
 
-### 15. Drag-and-Drop Enhancements
+### 19. Drag-and-Drop Enhancements
 
 - Visual feedback during drag (drop target highlight, drag preview).
 - Folder-as-drop-target with auto-expand on hover.
 - Cross-folder moves via drag (internal file tree items).
-- External file drop: drag files/folders from the OS file manager onto the file tree to import them (delegates to Goal 14 import endpoint).
+- External file drop: drag files/folders from the OS file manager onto the file tree to import them (delegates to §18 import endpoint).
 - Drop targets highlight with a visual indicator; invalid drop targets (e.g., dropping a parent onto its own child) show a rejection state.
 
-### 16. Custom Icons for Notes and Folders
+### 20. Custom Icons for Notes and Folders
 
 - Users can click a note or folder's default icon in the file tree to open an emoji picker and select a custom icon.
 - The selected emoji replaces the default icon (📄 for notes, 📁 for folders) in the file tree.
@@ -184,12 +184,26 @@
 - Imported emoji sets appear as tabs or groups in the emoji picker for organized browsing.
 - Notes and folders without a custom icon continue to display the default icons.
 
+### 21. AI Integration
+
+- Multi-provider AI integration supporting Ollama first, with an extensible provider trait for future OpenAI, Anthropic, and Gemini support.
+- No provider is configured by default — the user must explicitly configure one via Settings → AI section. Provider configuration is persisted server-side in `data/.ai-config.json` (atomic write), not in localStorage.
+- **AI Chat**: A chat panel in the sidebar for multi-turn conversations with an AI assistant. Conversations are workspace-scoped — switching workspaces switches the conversation list. Chat history is stored server-side as JSON files in `data/.ai/conversations/<workspace-id>/<conversation-id>.json`.
+- **Context injection**: Users manually add note context by @-mentioning a note name (e.g., `@meeting-notes`) or clicking "Use current note as context". The backend reads the referenced note content and injects it into the LLM prompt. No auto-search or full-workspace context injection.
+- **Slash commands (5 AI commands)**: In the editor, `/ask`, `/write`, `/summarize`, `/improve`, and `/translate` trigger AI completions that replace the selected text or insert at the cursor. Slash command completions are non-streaming (returned as complete text for clean selection replacement).
+- **Tool calling**: The AI can create notes, update notes, and search the workspace in chat via function/tool calls (`create_note`, `update_note`, `search_workspace`). Changes are confirmed by the user before being applied — the frontend shows a "AI wants to create note `path.md`. Apply?" confirmation step.
+- **Streaming**: Chat responses stream token-by-token via SSE (Server-Sent Events). The `POST /api/v1/ai/chat` endpoint streams `ChatChunk` objects with `role`, `content`, `done`, and optional `tool_calls`.
+- **Models endpoint**: `GET /api/v1/ai/models` lists available models from the configured provider (e.g., Ollama's `GET /api/tags`). This populates a model selector in both the Settings AI section and the chat panel header.
+- **Token tracking**: Each assistant message stores `prompt_tokens` and `completion_tokens` from the provider response. Not displayed in the UI until paid providers are added.
+- **AI configuration**: The Settings modal includes an AI section where the user selects a provider, enters the endpoint URL, selects a model (fetched from the provider), and adjusts options (temperature, context window). Clicking "Test connection" validates the endpoint and model availability.
+- **Error handling**: Provider unreachable → "AI provider not available. Check your configuration in Settings." Model not found → "Model not found. It may need to be pulled first." Timeout → "AI request timed out. Try again or use a smaller model."
+
 ---
 
 ## Status Summary
 
-| Phase            | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Phase 2 (Middle) | 🔄 In Progress — workspaces ✅ (fully shipped: arbitrary absolute paths, `?root=` scoping, multi-root tag index, OS directory picker, zero-workspace CTA), themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker (upload shipped, import/export pending), dot file hiding ✅, tag overhaul (frontmatter-only) ✅, attributes modal ✅. **Remaining Phase 2**: folder import. **Next up**: folder import (backend + frontend) |
-| Phase 3 (Full)   | 📋 Planned — search (§13), full import/export (§14), drag-and-drop enhancements (§15), custom icons (§16)                                                                                                                                                                                                                                                                                                                                                           |
+| Phase            | Status                                                                                                                                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                               |
+| Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅ |
+| Phase 3 (Full)   | 🔄 In Progress — search backend ✅ (v0.12.0, shipped), search frontend 📋, drag-and-drop enhancements 📋, custom icons 📋, import/export 📋, AI integration 📋                                           |

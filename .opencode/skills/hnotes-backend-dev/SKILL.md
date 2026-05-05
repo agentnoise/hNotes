@@ -7,32 +7,34 @@ description: Use when writing or modifying Rust backend code for the hnotes note
 
 Write Rust backend code for the hnotes notes application. This skill has two entry points: implementing a brand-new feature, and addressing reviewer feedback from `critique/backend_critique.md`. Both end the same way: tested code that is ready for the next review round.
 
-Before any dev work, read /context.md. Then read the context file for your area 
+Before any dev work, read /context.md. Then read the context file for your area
 /backend/context.md and /context/workflows.md when relevant to the task.
 
-Do NOT read config files (vite.config.ts, vitest.config.ts, tsconfig.json, 
-eslint config, Cargo.toml, package.json) unless your task is to modify them. 
+Do NOT read config files (vite.config.ts, vitest.config.ts, tsconfig.json,
+eslint config, Cargo.toml, package.json) unless your task is to modify them.
 Their relevant contents are in the context files.
 
-If a context file appears stale or contradicts what you find in the code, 
+If a context file appears stale or contradicts what you find in the code,
 stop and tell the user before proceeding.
-
 
 ## Project Stack
 
 - Language: Rust
 - Dependencies: keep to a minimum; justify every new crate
 - Runtime: container-oriented, rootless Podman compatible
+
 ## GitHub Workflow
 
 All feature work is done on branches. One branch per **full goal** (not per sub-goal). All sub-goals of the same parent goal share one branch.
 
 ### Branch Naming
+
 - Format: `goal-<N>-<short-kebab-name>` (e.g., `goal-11-theme-system`).
 - Create the branch from `master` before starting any work on the goal.
 - Sub-goals (e.g., 11d) do **not** get their own branches.
 
 ### Procedure
+
 1. Before starting a new goal, create and check out the branch:
    ```bash
    git checkout -b goal-<N>-<short-kebab-name>
@@ -47,6 +49,7 @@ All feature work is done on branches. One branch per **full goal** (not per sub-
 4. **Do NOT merge to `master`.** Hand off to the user for final review and merge approval.
 
 ### Container Notes
+
 - Git is pre-installed and the repo is cloned with an HTTPS remote.
 - SSH authentication is **not** configured in this container. Use HTTPS for `git push` (requires a personal access token or GitHub CLI login).
 - If pushing fails with authentication errors, ask the user to provide credentials or merge the branch manually.
@@ -84,6 +87,7 @@ Any backend change to `write_note`, `open_note`, or the `X-Modified-Time` header
 9. Copy documentation files to the app's data directory for stress testing: `cp documentation/*.md data/Documents/` and `cp critique/*.md data/Documents/Critiques_and_Reviews/`. This ensures the app's note system can be tested with real markdown content.
 10. Hand off to hnotes-backend-review.
 11. Reset file permissions: `chown -R 1000:1000 /a0/usr/projects/project_1/ && chmod -R u+rwX,go+rX /a0/usr/projects/project_1/`
+
 ## Entry Point B: Addressing Critique
 
 1. Read `critique/backend_critique.md`. Confirm `status: changes_requested`. If `status: approved`, exit this skill and hand off to hnotes-backend-build instead.
@@ -124,10 +128,30 @@ The review loop is hard-capped at 5 rounds. If `critique/backend_critique.md` sh
 1. Write a summary in `critique/escalation.md` describing what critique items remain unresolved, what was attempted, and why convergence failed.
 2. Surface the situation to the user explicitly. Do not silently keep iterating.
 
+## Documentation Sync (MANDATORY)
+
+After implementation is complete, tests pass, and the version is bumped — **before handing off to review** — update all relevant documentation:
+
+### Always update:
+
+1. **`backend/context.md`**: Add any new API routes to the API Surface table, add new modules to the Module Layout table, update version if stale. If you added a new module or changed `AppState`, update those sections.
+2. **`documentation/api.md`**: Add new endpoints with method, path, description, request/response shape, and status codes. If the endpoint is fully documented in a dedicated file (e.g., `documentation/search_api.md`), add a summary entry with a cross-reference link instead.
+3. **Dedicated doc** (if applicable): Write or update a dedicated documentation file in `documentation/` for the feature (e.g., `documentation/search_api.md`). Include request/response shape, status codes, error cases, and usage notes.
+
+### When goal is fully shipped (critique approved):
+
+4. **`requirements.md`**: Update the relevant section — add ✅ marker, update status text. Update the Status Summary table at the bottom.
+5. **Goal file**: Update `goals/<goal_id>.md` — change `status: shipped`, mark all tasks `[x]`, add a "Shipped Notes" section with version and commit hash. Then move the file to `goals/archived/`.
+
+### Verification:
+
+After updating docs, re-read each modified file to confirm no stale references or formatting errors. This is the **last step before handoff** — do not skip it.
+
 ## Non-Negotiables
 
 - Never declare implementation complete without passing unit tests.
 - Never add a dependency without verifying it works as documented.
 - Never add or change code without bumping the version number.
 - Never skip documentation for a new endpoint or for a critique fix.
+- Never skip the Documentation Sync step before handoff.
 - Never write your own critique. The reviewer is a separate role.
