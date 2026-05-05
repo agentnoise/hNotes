@@ -1,4 +1,5 @@
 use crate::api::system::PickDirectoryResponse;
+use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
 use crate::themes::ThemeManager;
@@ -20,6 +21,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -28,7 +30,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
     let workspace_manager =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, theme_manager, workspace_manager);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager);
     let app = crate::api::router(state);
     (app, tmp)
 }
@@ -40,12 +42,14 @@ fn test_app_with_state() -> (
     tempfile::TempDir,
     Arc<StorageEngine>,
     Arc<RwLock<TagIndex>>,
+    Arc<RwLock<SearchIndex>>,
     ThemeManager,
     WorkspaceManager,
 ) {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -56,6 +60,7 @@ fn test_app_with_state() -> (
     let state = crate::api::state::AppState::new(
         storage.clone(),
         tag_index.clone(),
+        search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
     );
@@ -65,6 +70,7 @@ fn test_app_with_state() -> (
         tmp,
         storage,
         tag_index,
+        search_index,
         theme_manager,
         workspace_manager,
     )
@@ -75,11 +81,12 @@ fn test_app_with_state() -> (
 fn fresh_router(
     storage: Arc<StorageEngine>,
     tag_index: Arc<RwLock<TagIndex>>,
+    search_index: Arc<RwLock<SearchIndex>>,
     theme_manager: ThemeManager,
     workspace_manager: WorkspaceManager,
 ) -> axum::Router {
     let state =
-        crate::api::state::AppState::new(storage, tag_index, theme_manager, workspace_manager);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager);
     crate::api::router(state)
 }
 
@@ -138,11 +145,11 @@ async fn test_get_files_empty() {
 async fn test_get_files_without_root_returns_empty_even_when_data_exists() {
     // When no workspace root is provided, the file tree endpoint must return
     // an empty tree — the data_dir should never be exposed to users.
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("test.md").unwrap();
     storage.write_note("test.md", "# Hello", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     // No ?root= parameter — should always return empty
     let req = Request::builder()
         .uri("/api/v1/files")
@@ -157,11 +164,11 @@ async fn test_get_files_without_root_returns_empty_even_when_data_exists() {
 
 #[tokio::test]
 async fn test_get_files_with_notes() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("test.md").unwrap();
     storage.write_note("test.md", "# Hello", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
@@ -177,7 +184,7 @@ async fn test_get_files_with_notes() {
 
 #[tokio::test]
 async fn test_get_files_scoped_to_workspace_root() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
 
     // Create a "Documents" directory (simulating default workspace root)
     storage.create_folder("Documents").unwrap();
@@ -194,7 +201,7 @@ async fn test_get_files_scoped_to_workspace_root() {
     storage.create_note("top-level.md").unwrap();
     storage.write_note("top-level.md", "Outside", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let ws_root = tmp.path().join("Documents").canonicalize().unwrap();
     let root_uri = format!("/api/v1/files?root={}", ws_root.display());
     let req = Request::builder()
@@ -238,8 +245,8 @@ async fn test_get_files_scoped_to_workspace_root() {
 
 #[tokio::test]
 async fn test_get_files_scoped_nonexistent_root_returns_empty() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     // A nonexistent absolute root returns an empty tree (200)
     let req = Request::builder()
         .uri("/api/v1/files?root=/nonexistent/absolute/path")
@@ -254,11 +261,11 @@ async fn test_get_files_scoped_nonexistent_root_returns_empty() {
 
 #[tokio::test]
 async fn test_get_files_scoped_empty_root_returns_empty_tree() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("top.md").unwrap();
     storage.write_note("top.md", "Top", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     // Empty root parameter should return an empty tree (no workspace = no data)
     let req = Request::builder()
         .uri("/api/v1/files?root=")
@@ -297,8 +304,8 @@ async fn test_create_note() {
 
 #[tokio::test]
 async fn test_create_note_with_content() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
-    let app = fresh_router(storage.clone(), tag_index, theme_manager, workspace_manager);
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+    let app = fresh_router(storage.clone(), tag_index, search_index.clone(), theme_manager, workspace_manager);
     let create_body = serde_json::json!({
         "path": "content-note.md",
         "content": "Some initial content"
@@ -336,11 +343,11 @@ async fn test_create_folder() {
 
 #[tokio::test]
 async fn test_create_duplicate_note() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("dup.md").unwrap();
     storage.write_note("dup.md", "First", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let create_body = serde_json::json!({
         "path": "dup.md",
         "content": "Second"
@@ -360,13 +367,13 @@ async fn test_create_duplicate_note() {
 
 #[tokio::test]
 async fn test_read_note_streaming() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("read-test.md").unwrap();
     storage
         .write_note("read-test.md", "# Test Content", None)
         .unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .uri("/api/v1/notes/read-test.md")
         .body(Body::empty())
@@ -426,13 +433,13 @@ async fn test_path_traversal_blocked_get_streaming() {
 
 #[tokio::test]
 async fn test_update_note() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("update-test.md").unwrap();
     storage
         .write_note("update-test.md", "Original", None)
         .unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let update_body = serde_json::json!({
         "content": "Updated content"
     });
@@ -451,13 +458,14 @@ async fn test_update_note() {
 
 #[tokio::test]
 async fn test_update_note_conflict() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("conflict.md").unwrap();
     storage.write_note("conflict.md", "v1", None).unwrap();
 
     let app = fresh_router(
         storage.clone(),
         tag_index.clone(),
+        search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
     );
@@ -479,7 +487,7 @@ async fn test_update_note_conflict() {
     std::thread::sleep(std::time::Duration::from_millis(1200));
     storage.write_note("conflict.md", "v2", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let update_body = serde_json::json!({
         "content": "v3",
         "expected_modified": modified
@@ -499,11 +507,11 @@ async fn test_update_note_conflict() {
 
 #[tokio::test]
 async fn test_delete_note() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("delete-me.md").unwrap();
     storage.write_note("delete-me.md", "bye", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::DELETE)
         .uri("/api/v1/notes/delete-me.md")
@@ -522,11 +530,11 @@ async fn test_delete_note() {
 
 #[tokio::test]
 async fn test_move_note() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("move-src.md").unwrap();
     storage.write_note("move-src.md", "moved", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
         "old_path": "move-src.md",
         "new_path": "move-dst.md"
@@ -561,7 +569,7 @@ async fn test_list_trash_empty() {
 
 #[tokio::test]
 async fn test_restore_trash() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("restore-me.md").unwrap();
     storage
         .write_note("restore-me.md", "restore", None)
@@ -571,7 +579,7 @@ async fn test_restore_trash() {
     let entry = storage.move_to_trash("restore-me.md").unwrap();
     let trash_id = entry.id.clone();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({"trash_id": trash_id});
     let req = Request::builder()
         .method(Method::POST)
@@ -588,12 +596,12 @@ async fn test_restore_trash() {
 
 #[tokio::test]
 async fn test_empty_trash() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("trash-item.md").unwrap();
     storage.write_note("trash-item.md", "trash", None).unwrap();
     storage.move_to_trash("trash-item.md").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::DELETE)
         .uri("/api/v1/trash/empty")
@@ -621,7 +629,7 @@ async fn test_list_tags_empty() {
 
 #[tokio::test]
 async fn test_get_notes_for_tag() {
-    let (_app, tmp, storage, _tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, _tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("tagged.md").unwrap();
     storage
         .write_note("tagged.md", "---\ntags: [rust]\n---\n\nThis is a note about Rust.", None)
@@ -632,7 +640,7 @@ async fn test_get_notes_for_tag() {
     index.build_from_dir(tmp.path()).unwrap();
     let tag_index = Arc::new(RwLock::new(index));
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .uri("/api/v1/tags/rust")
         .body(Body::empty())
@@ -647,7 +655,7 @@ async fn test_get_notes_for_tag() {
 
 #[tokio::test]
 async fn test_get_notes_for_tag_with_root() {
-    let (_app, tmp, storage, _tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, _tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
 
     // Create notes inside and outside the "docs" workspace
     storage.create_folder("docs").unwrap();
@@ -665,7 +673,7 @@ async fn test_get_notes_for_tag_with_root() {
     index.build_from_dir(tmp.path()).unwrap();
     let tag_index = Arc::new(RwLock::new(index));
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     // Without root: returns all tagged notes
     let req = Request::builder()
@@ -694,7 +702,7 @@ async fn test_get_notes_for_tag_with_root() {
 
 #[tokio::test]
 async fn test_list_tags_with_root() {
-    let (_app, tmp, storage, _tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, _tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
 
     // Create notes inside and outside the "docs" workspace
     storage.create_folder("docs").unwrap();
@@ -712,7 +720,7 @@ async fn test_list_tags_with_root() {
     index.build_from_dir(tmp.path()).unwrap();
     let tag_index = Arc::new(RwLock::new(index));
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     // Without root: returns all tags
     let req = Request::builder()
@@ -1101,6 +1109,7 @@ async fn test_theme_persistence_across_restart() {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -1111,6 +1120,7 @@ async fn test_theme_persistence_across_restart() {
     let state = crate::api::state::AppState::new(
         storage.clone(),
         tag_index.clone(),
+        search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
     );
@@ -1541,13 +1551,13 @@ async fn test_delete_workspace_not_found() {
 
 #[tokio::test]
 async fn test_delete_workspace_does_not_delete_files() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("keep-me.md").unwrap();
     storage
         .write_note("keep-me.md", "This should survive", None)
         .unwrap();
 
-    let app = fresh_router(storage.clone(), tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage.clone(), tag_index, search_index.clone(), theme_manager, workspace_manager);
     let root = workspace_root(&tmp, "fileroot");
     let body = serde_json::json!({
         "name": "FileTest",
@@ -1755,6 +1765,7 @@ async fn test_workspace_persistence_across_restart() {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -1765,6 +1776,7 @@ async fn test_workspace_persistence_across_restart() {
     let state = crate::api::state::AppState::new(
         storage.clone(),
         tag_index.clone(),
+        search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
     );
@@ -1914,6 +1926,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -1923,6 +1936,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
     let state = crate::api::state::AppState::new(
         storage.clone(),
         tag_index.clone(),
+        search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
     );
@@ -1950,10 +1964,10 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
 
 #[tokio::test]
 async fn test_create_folder_creates_overview_note() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("projects").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     // GET /api/v1/files should show the folder with overview_path
     let req = Request::builder()
@@ -1975,6 +1989,7 @@ async fn test_create_folder_creates_overview_note() {
     let app2 = fresh_router(
         Arc::new(StorageEngine::new(tmp.path().to_path_buf())),
         Arc::new(RwLock::new(TagIndex::new())),
+        Arc::new(RwLock::new(SearchIndex::new())),
         ThemeManager::from_config(
             tmp.path().to_path_buf(),
             Default::default(),
@@ -2000,13 +2015,13 @@ async fn test_create_folder_creates_overview_note() {
 
 #[tokio::test]
 async fn test_get_overview_note_returns_content() {
-    let (_app, _tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, _tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("projects").unwrap();
     storage
         .write_note("projects/.projects.md", "# Projects Overview", None)
         .unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     let req = Request::builder()
         .uri("/api/v1/notes/projects/.projects.md")
@@ -2020,12 +2035,12 @@ async fn test_get_overview_note_returns_content() {
 
 #[tokio::test]
 async fn test_folder_without_overview_has_null_overview_path() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("old-folder").unwrap();
     // Delete the overview note (simulating a pre-existing folder scenario)
     std::fs::remove_file(tmp.path().join("old-folder").join(".old-folder.md")).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
@@ -2043,13 +2058,13 @@ async fn test_folder_without_overview_has_null_overview_path() {
 
 #[tokio::test]
 async fn test_move_folder_renames_overview_note() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("projects").unwrap();
     storage
         .write_note("projects/.projects.md", "My projects", None)
         .unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     // Rename the folder
     let move_body = serde_json::json!({
@@ -2068,6 +2083,7 @@ async fn test_move_folder_renames_overview_note() {
     // Verify the overview note was renamed using a fresh router
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2075,7 +2091,7 @@ async fn test_move_folder_renames_overview_note() {
     );
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let app2 = fresh_router(storage2, tag_index2, search_index2, theme_manager2, workspace_manager2);
 
     // The old note path should no longer exist
     let req = Request::builder()
@@ -2088,6 +2104,7 @@ async fn test_move_folder_renames_overview_note() {
     // The new overview note path should work — need a fresh app for a second request
     let storage3 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index3 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index3 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager3 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2095,7 +2112,7 @@ async fn test_move_folder_renames_overview_note() {
     );
     let workspace_manager3 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app3 = fresh_router(storage3, tag_index3, theme_manager3, workspace_manager3);
+    let app3 = fresh_router(storage3, tag_index3, search_index3, theme_manager3, workspace_manager3);
 
     let req = Request::builder()
         .uri("/api/v1/notes/work-projects/.work-projects.md")
@@ -2107,6 +2124,7 @@ async fn test_move_folder_renames_overview_note() {
     // File tree should show updated overview_path
     let storage4 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index4 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index4 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager4 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2114,7 +2132,7 @@ async fn test_move_folder_renames_overview_note() {
     );
     let workspace_manager4 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app4 = fresh_router(storage4, tag_index4, theme_manager4, workspace_manager4);
+    let app4 = fresh_router(storage4, tag_index4, search_index4, theme_manager4, workspace_manager4);
 
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
@@ -2128,13 +2146,13 @@ async fn test_move_folder_renames_overview_note() {
 
 #[tokio::test]
 async fn test_delete_folder_removes_overview_note() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("temp").unwrap();
     storage
         .write_note("temp/.temp.md", "Temp overview", None)
         .unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     // Delete the folder
     let req = Request::builder()
@@ -2148,6 +2166,7 @@ async fn test_delete_folder_removes_overview_note() {
     // Both the folder and its overview should be gone from the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2155,7 +2174,7 @@ async fn test_delete_folder_removes_overview_note() {
     );
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let app2 = fresh_router(storage2, tag_index2, search_index2, theme_manager2, workspace_manager2);
 
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
@@ -2174,7 +2193,7 @@ async fn test_delete_folder_removes_overview_note() {
 
 #[tokio::test]
 async fn test_batch_trash_all_succeed() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("a.md").unwrap();
     storage.write_note("a.md", "Content A", None).unwrap();
     storage.create_note("b.md").unwrap();
@@ -2182,7 +2201,7 @@ async fn test_batch_trash_all_succeed() {
     storage.create_note("c.md").unwrap();
     storage.write_note("c.md", "Content C", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
         "paths": ["a.md", "b.md", "c.md"]
     });
@@ -2201,6 +2220,7 @@ async fn test_batch_trash_all_succeed() {
     // Verify files no longer appear in the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2208,7 +2228,7 @@ async fn test_batch_trash_all_succeed() {
     );
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let app2 = fresh_router(storage2, tag_index2, search_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
@@ -2223,6 +2243,7 @@ async fn test_batch_trash_all_succeed() {
     // Verify files appear in trash
     let storage3 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index3 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index3 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager3 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2230,7 +2251,7 @@ async fn test_batch_trash_all_succeed() {
     );
     let workspace_manager3 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app3 = fresh_router(storage3, tag_index3, theme_manager3, workspace_manager3);
+    let app3 = fresh_router(storage3, tag_index3, search_index3, theme_manager3, workspace_manager3);
     let req = Request::builder()
         .uri("/api/v1/trash")
         .body(Body::empty())
@@ -2243,11 +2264,11 @@ async fn test_batch_trash_all_succeed() {
 
 #[tokio::test]
 async fn test_batch_trash_partial_failure() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("exists.md").unwrap();
     storage.write_note("exists.md", "Content", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
         "paths": ["exists.md", "missing.md"]
     });
@@ -2309,7 +2330,7 @@ async fn test_batch_trash_exceeds_limit_returns_400() {
 
 #[tokio::test]
 async fn test_batch_trash_with_workspace_root() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("Documents").unwrap();
     storage.create_note("Documents/doc1.md").unwrap();
     storage
@@ -2323,7 +2344,7 @@ async fn test_batch_trash_with_workspace_root() {
     storage.create_note("outside.md").unwrap();
     storage.write_note("outside.md", "Outside", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let ws_root = tmp.path().join("Documents").canonicalize().unwrap();
     let body = serde_json::json!({
         "paths": ["doc1.md", "doc2.md"]
@@ -2343,6 +2364,7 @@ async fn test_batch_trash_with_workspace_root() {
     // Verify outside.md still exists in the file tree (scoped to data root)
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2350,7 +2372,7 @@ async fn test_batch_trash_with_workspace_root() {
     );
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let app2 = fresh_router(storage2, tag_index2, search_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
@@ -2367,14 +2389,14 @@ async fn test_batch_trash_with_workspace_root() {
 
 #[tokio::test]
 async fn test_batch_trash_folder() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("my-folder").unwrap();
     storage.create_note("my-folder/note.md").unwrap();
     storage
         .write_note("my-folder/note.md", "Inside folder", None)
         .unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
         "paths": ["my-folder"]
     });
@@ -2392,6 +2414,7 @@ async fn test_batch_trash_folder() {
     // Verify folder is gone from the tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2399,7 +2422,7 @@ async fn test_batch_trash_folder() {
     );
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let app2 = fresh_router(storage2, tag_index2, search_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
@@ -2415,14 +2438,14 @@ async fn test_batch_trash_folder() {
 
 #[tokio::test]
 async fn test_batch_move_all_succeed() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("target").unwrap();
     storage.create_note("a.md").unwrap();
     storage.write_note("a.md", "Content A", None).unwrap();
     storage.create_note("b.md").unwrap();
     storage.write_note("b.md", "Content B", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
         "paths": ["a.md", "b.md"],
         "destination": "target"
@@ -2442,6 +2465,7 @@ async fn test_batch_move_all_succeed() {
     // Verify files appear under the target folder in the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2449,7 +2473,7 @@ async fn test_batch_move_all_succeed() {
     );
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let app2 = fresh_router(storage2, tag_index2, search_index2, theme_manager2, workspace_manager2);
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
         .body(Body::empty())
@@ -2477,12 +2501,12 @@ async fn test_batch_move_all_succeed() {
 
 #[tokio::test]
 async fn test_batch_move_partial_failure() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("target").unwrap();
     storage.create_note("exists.md").unwrap();
     storage.write_note("exists.md", "Content", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
         "paths": ["exists.md", "missing.md"],
         "destination": "target"
@@ -2504,11 +2528,11 @@ async fn test_batch_move_partial_failure() {
 
 #[tokio::test]
 async fn test_batch_move_nonexistent_destination_returns_400() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("note.md").unwrap();
     storage.write_note("note.md", "Content", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
         "paths": ["note.md"],
         "destination": "nonexistent-folder"
@@ -2526,7 +2550,7 @@ async fn test_batch_move_nonexistent_destination_returns_400() {
 
 #[tokio::test]
 async fn test_batch_move_destination_is_file_returns_400() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_note("not-a-folder.md").unwrap();
     storage
         .write_note("not-a-folder.md", "Content", None)
@@ -2534,7 +2558,7 @@ async fn test_batch_move_destination_is_file_returns_400() {
     storage.create_note("source.md").unwrap();
     storage.write_note("source.md", "Source", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let body = serde_json::json!({
         "paths": ["source.md"],
         "destination": "not-a-folder.md"
@@ -2552,11 +2576,11 @@ async fn test_batch_move_destination_is_file_returns_400() {
 
 #[tokio::test]
 async fn test_batch_move_circular_move_prevented() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("parent").unwrap();
     storage.create_folder("parent/child").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     // Try to move "parent" into "parent/child" — circular
     let body = serde_json::json!({
         "paths": ["parent"],
@@ -2635,7 +2659,7 @@ async fn test_batch_move_empty_destination_returns_400() {
 
 #[tokio::test]
 async fn test_batch_move_with_workspace_root() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("Documents").unwrap();
     storage.create_folder("Documents/target").unwrap();
     storage.create_note("Documents/doc1.md").unwrap();
@@ -2650,7 +2674,7 @@ async fn test_batch_move_with_workspace_root() {
     storage.create_note("outside.md").unwrap();
     storage.write_note("outside.md", "Outside", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let ws_root = tmp.path().join("Documents").canonicalize().unwrap();
     let body = serde_json::json!({
         "paths": ["doc1.md", "doc2.md"],
@@ -2670,6 +2694,7 @@ async fn test_batch_move_with_workspace_root() {
     // Verify outside.md still exists at the top level
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2677,7 +2702,7 @@ async fn test_batch_move_with_workspace_root() {
     );
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let app2 = fresh_router(storage2, tag_index2, search_index2, theme_manager2, workspace_manager2);
     // Use scoped URI since unscoped file tree now returns empty
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
@@ -2695,11 +2720,11 @@ async fn test_batch_move_with_workspace_root() {
 
 #[tokio::test]
 async fn test_batch_move_folder_into_its_own_subfolder_prevented() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     storage.create_folder("mydir").unwrap();
     storage.create_folder("mydir/sub").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     // Try to move "mydir" into "mydir/sub" — circular
     let body = serde_json::json!({
         "paths": ["mydir"],
@@ -2729,7 +2754,7 @@ async fn test_batch_move_folder_into_its_own_subfolder_prevented() {
 
 #[tokio::test]
 async fn test_get_note_with_banner() {
-    let (app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     // Create a note with banner frontmatter
     let content = "---\nbanner: images/header.jpg\n---\n# My Note\nSome content";
     let req = Request::builder()
@@ -2748,7 +2773,7 @@ async fn test_get_note_with_banner() {
     assert_eq!(resp.status(), StatusCode::CREATED);
 
     // Now create a fresh router and read the note back
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/notes/bannernote.md")
@@ -2768,7 +2793,7 @@ async fn test_get_note_with_banner() {
 
 #[tokio::test]
 async fn test_get_note_without_banner() {
-    let (app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     // Create a note without banner frontmatter
     let req = Request::builder()
         .method(Method::POST)
@@ -2785,7 +2810,7 @@ async fn test_get_note_without_banner() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::CREATED);
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/notes/plainnote.md")
@@ -2804,7 +2829,7 @@ async fn test_get_note_without_banner() {
 
 #[tokio::test]
 async fn test_get_note_with_frontmatter_no_banner() {
-    let (app, tmp, storage, tag_index, theme_manager, workspace_manager) = test_app_with_state();
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
     // Create a note with frontmatter but no banner field
     let content = "---\ntitle: Test\nauthor: Me\n---\nSome content";
     let req = Request::builder()
@@ -2822,7 +2847,7 @@ async fn test_get_note_with_frontmatter_no_banner() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::CREATED);
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/notes/frontmatter-no-banner.md")
@@ -2839,7 +2864,7 @@ async fn test_get_note_with_frontmatter_no_banner() {
 
 #[tokio::test]
 async fn test_assets_serve_jpeg() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
     // Create an image file in the data directory
     let images_dir = tmp.path().join("images");
@@ -2851,7 +2876,7 @@ async fn test_assets_serve_jpeg() {
     )
     .unwrap();
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/assets/images/header.jpg")
@@ -2872,12 +2897,12 @@ async fn test_assets_serve_jpeg() {
 
 #[tokio::test]
 async fn test_assets_serve_png() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
     fs::create_dir_all(tmp.path().join("photos")).unwrap();
     fs::write(tmp.path().join("photos/cover.png"), b"\x89PNG\r\nfake_png").unwrap();
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/assets/photos/cover.png")
@@ -2898,10 +2923,10 @@ async fn test_assets_serve_png() {
 
 #[tokio::test]
 async fn test_assets_404_for_missing_file() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/assets/nonexistent/image.jpg")
@@ -2914,11 +2939,11 @@ async fn test_assets_404_for_missing_file() {
 
 #[tokio::test]
 async fn test_assets_reject_unsupported_type() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
     fs::write(tmp.path().join("document.pdf"), b"fake pdf").unwrap();
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/assets/document.pdf")
@@ -2931,14 +2956,14 @@ async fn test_assets_reject_unsupported_type() {
 
 #[tokio::test]
 async fn test_assets_workspace_scoping() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
     // Create workspace images directory
     let ws_images = tmp.path().join("MyWorkspace").join("images");
     fs::create_dir_all(&ws_images).unwrap();
     fs::write(ws_images.join("banner.jpg"), b"\xff\xd8workspace_image").unwrap();
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let ws_root = tmp.path().join("MyWorkspace").canonicalize().unwrap();
     let req = Request::builder()
         .method(Method::GET)
@@ -2960,14 +2985,14 @@ async fn test_assets_workspace_scoping() {
 
 #[tokio::test]
 async fn test_assets_path_traversal_blocked() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
     // Write a file in a sibling directory
     let secret_dir = tmp.path().parent().unwrap().join("secret_dir_test");
     fs::create_dir_all(&secret_dir).unwrap();
     fs::write(secret_dir.join("secret.jpg"), b"secret_data").unwrap();
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     // Try directory traversal
     let req = Request::builder()
         .method(Method::GET)
@@ -3007,7 +3032,7 @@ fn make_multipart_body(boundary: &str, filename: &str, content_type: &str, data:
 
 #[tokio::test]
 async fn test_assets_upload_jpeg() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
 
     let boundary = "test_boundary_12345";
@@ -3017,6 +3042,7 @@ async fn test_assets_upload_jpeg() {
     let app = fresh_router(
         _storage.clone(),
         _tag_index.clone(),
+        _search_index.clone(),
         _theme_manager.clone(),
         _workspace_manager.clone(),
     );
@@ -3054,6 +3080,7 @@ async fn test_assets_upload_jpeg() {
     let app2 = fresh_router(
         _storage.clone(),
         _tag_index.clone(),
+        _search_index.clone(),
         _theme_manager.clone(),
         _workspace_manager.clone(),
     );
@@ -3081,7 +3108,7 @@ async fn test_assets_upload_jpeg() {
 
 #[tokio::test]
 async fn test_assets_upload_with_workspace_root() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
 
     // Create the workspace root directory
@@ -3092,7 +3119,7 @@ async fn test_assets_upload_with_workspace_root() {
     let data = b"\x89PNG\r\nfake_png_data";
     let body = make_multipart_body(boundary, "logo.png", "image/png", data);
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let ws_root = tmp.path().join("MyWorkspace").canonicalize().unwrap();
     let req = Request::builder()
         .method(Method::POST)
@@ -3128,14 +3155,14 @@ async fn test_assets_upload_with_workspace_root() {
 
 #[tokio::test]
 async fn test_assets_upload_rejects_unsupported_type() {
-    let (_app, _tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, _tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
 
     let boundary = "test_boundary_789";
     let data = b"fake pdf content";
     let body = make_multipart_body(boundary, "document.pdf", "application/pdf", data);
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/assets/upload")
@@ -3155,13 +3182,13 @@ async fn test_assets_upload_rejects_unsupported_type() {
 
 #[tokio::test]
 async fn test_assets_upload_rejects_no_file_field() {
-    let (_app, _tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, _tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
 
     let boundary = "test_boundary_no_file";
     let body = format!("--{}\r\n--\r\n", boundary).into_bytes();
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/assets/upload")
@@ -3181,7 +3208,7 @@ async fn test_assets_upload_rejects_no_file_field() {
 
 #[tokio::test]
 async fn test_assets_upload_name_collision() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
 
     let boundary = "test_boundary_collision";
@@ -3192,6 +3219,7 @@ async fn test_assets_upload_name_collision() {
     let app = fresh_router(
         _storage.clone(),
         _tag_index.clone(),
+        _search_index.clone(),
         _theme_manager.clone(),
         _workspace_manager.clone(),
     );
@@ -3210,7 +3238,7 @@ async fn test_assets_upload_name_collision() {
     let path1 = result1["path"].as_str().unwrap();
 
     // Second upload with same filename — should get a numeric suffix
-    let app2 = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app2 = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req2 = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/assets/upload")
@@ -3243,10 +3271,10 @@ async fn test_assets_upload_name_collision() {
 
 #[tokio::test]
 async fn test_assets_list_empty() {
-    let (_app, _tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, _tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
 
-    let app = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/assets/list")
@@ -3264,7 +3292,7 @@ async fn test_assets_list_empty() {
 
 #[tokio::test]
 async fn test_assets_list_after_upload() {
-    let (_app, tmp, _storage, _tag_index, _theme_manager, _workspace_manager) =
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
 
     // Upload a file first
@@ -3275,6 +3303,7 @@ async fn test_assets_list_after_upload() {
     let app = fresh_router(
         _storage.clone(),
         _tag_index.clone(),
+        _search_index.clone(),
         _theme_manager.clone(),
         _workspace_manager.clone(),
     );
@@ -3291,7 +3320,7 @@ async fn test_assets_list_after_upload() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     // Now list assets
-    let app2 = fresh_router(_storage, _tag_index, _theme_manager, _workspace_manager);
+    let app2 = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req2 = Request::builder()
         .method(Method::GET)
         .uri("/api/v1/assets/list")
@@ -3323,8 +3352,8 @@ async fn test_assets_list_after_upload() {
 
 #[tokio::test]
 async fn test_file_tree_hides_dot_entries() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
 
     // Create visible and hidden entries directly on disk
     let root = tmp.path();
@@ -3335,7 +3364,7 @@ async fn test_file_tree_hides_dot_entries() {
     std::fs::create_dir_all(root.join("notes")).unwrap();
     std::fs::write(root.join("notes").join("readme.md"), "readme").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri(&scoped_files_uri(&tmp))
@@ -3375,13 +3404,14 @@ async fn test_file_tree_hides_dot_entries() {
 
 #[tokio::test]
 async fn test_file_tree_overview_path_still_set() {
-    let (_app, _tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, _tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
 
     // Create a folder (which auto-creates the overview note)
     let app = fresh_router(
         storage.clone(),
         tag_index.clone(),
+        search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
     );
@@ -3395,7 +3425,7 @@ async fn test_file_tree_overview_path_still_set() {
     assert_eq!(resp.status(), StatusCode::CREATED);
 
     // Get the file tree
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
         .uri(&scoped_files_uri(&_tmp))
@@ -3498,11 +3528,11 @@ fn make_import_body(boundary: &str, target_path: &str, files: &[(&str, &[u8])]) 
 
 #[tokio::test]
 async fn test_import_single_file_to_empty_folder() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
     storage.create_folder("projects").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     let boundary = "import_boundary_1";
     let body = make_import_body(boundary, "projects", &[("readme.md", b"# Hello World")]);
@@ -3534,11 +3564,11 @@ async fn test_import_single_file_to_empty_folder() {
 
 #[tokio::test]
 async fn test_import_multiple_files_preserving_directory_structure() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
     storage.create_folder("imports").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     let boundary = "import_boundary_2";
     let body = make_import_body(
@@ -3584,14 +3614,14 @@ async fn test_import_multiple_files_preserving_directory_structure() {
 
 #[tokio::test]
 async fn test_import_name_collision_auto_suffix() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
     storage.create_folder("dest").unwrap();
     // Pre-create a file that will cause a collision
     storage.create_note("dest/note.md").unwrap();
     storage.write_note("dest/note.md", "existing", None).unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     let boundary = "import_boundary_3";
     let body = make_import_body(boundary, "dest", &[("note.md", b"new content")]);
@@ -3651,11 +3681,11 @@ async fn test_import_target_not_found_returns_404() {
 async fn test_import_path_traversal_rejected() {
     // Case: traversal in file name — should fail gracefully
 
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
     storage.create_folder("safe").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     let boundary = "import_boundary_5a";
     let body = make_import_body(
@@ -3692,11 +3722,11 @@ async fn test_import_path_traversal_rejected() {
 
 #[tokio::test]
 async fn test_import_dot_prefix_files() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
     storage.create_folder("dest").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     let boundary = "import_boundary_6";
     let body = make_import_body(
@@ -3731,6 +3761,7 @@ async fn test_import_dot_prefix_files() {
     // The .hidden.md should NOT appear in the file tree but visible.md should
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -3738,7 +3769,7 @@ async fn test_import_dot_prefix_files() {
     );
     let workspace_manager2 =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default());
-    let app2 = fresh_router(storage2, tag_index2, theme_manager2, workspace_manager2);
+    let app2 = fresh_router(storage2, tag_index2, search_index2, theme_manager2, workspace_manager2);
 
     let req = Request::builder()
         .uri(&scoped_files_uri(&tmp))
@@ -3834,11 +3865,11 @@ async fn test_import_no_files_returns_400() {
 
 #[tokio::test]
 async fn test_import_partial_failure_mixed() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
     storage.create_folder("dest").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     let boundary = "import_boundary_9";
     let body = make_import_body(
@@ -3885,12 +3916,12 @@ async fn test_import_partial_failure_mixed() {
 
 #[tokio::test]
 async fn test_import_with_workspace_root() {
-    let (_app, tmp, storage, tag_index, theme_manager, workspace_manager) =
-        test_app_with_state();
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+    test_app_with_state();
     storage.create_folder("Documents").unwrap();
     storage.create_folder("Documents/inbox").unwrap();
 
-    let app = fresh_router(storage, tag_index, theme_manager, workspace_manager);
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
     let ws_root = tmp.path().join("Documents").canonicalize().unwrap();
 
     let boundary = "import_boundary_10";

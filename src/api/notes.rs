@@ -257,6 +257,7 @@ pub async fn create_note(
     let path_for_tag = tag_index_path(&query.root, &path);
     let content_for_tag = content.clone();
     let tag_index = state.tag_index.clone();
+    let search_index = state.search_index.clone();
 
     if is_folder {
         let storage = state.storage.clone();
@@ -283,6 +284,10 @@ pub async fn create_note(
         if !content_for_tag.is_empty() {
             let mut index = tag_index.write().await;
             index.update_note(&path_for_tag, &content_for_tag);
+        }
+        if !content_for_tag.is_empty() {
+            let mut sidx = search_index.write().await;
+            sidx.update_note(&path_for_tag, &content_for_tag);
         }
     }
 
@@ -315,6 +320,7 @@ pub async fn update_note(
     let content = body.content;
     let content_for_tags = content.clone();
     let tag_index = state.tag_index.clone();
+    let search_index = state.search_index.clone();
     let path_for_tags = tag_index_path(&query.root, &path);
 
     let storage = state.storage.clone();
@@ -334,6 +340,12 @@ pub async fn update_note(
 
     let mut index = tag_index.write().await;
     index.update_note(&path_for_tags, &content_for_tags);
+    drop(index);
+
+    {
+        let mut sidx = search_index.write().await;
+        sidx.update_note(&path_for_tags, &content_for_tags);
+    }
 
     Ok(Json(UpdateNoteResponse {
         path: path_for_response,
@@ -355,6 +367,7 @@ pub async fn delete_note(
 
     let storage = state.storage.clone();
     let tag_index = state.tag_index.clone();
+    let search_index = state.search_index.clone();
     let path_for_tags = tag_index_path(&query.root, &path);
 
     let root_clone = root_dir.clone();
@@ -365,6 +378,16 @@ pub async fn delete_note(
         index.remove_prefix(&path_for_tags);
     } else {
         index.remove_path(&path_for_tags);
+    }
+    drop(index);
+
+    {
+        let mut sidx = search_index.write().await;
+        if entry.is_dir {
+            sidx.remove_prefix(&path_for_tags);
+        } else {
+            sidx.remove_path(&path_for_tags);
+        }
     }
 
     Ok(Json(entry))
@@ -387,6 +410,7 @@ pub async fn move_note(
     let old_path_for_tags = tag_index_path(&query.root, &old_path);
     let new_path = body.new_path;
     let tag_index = state.tag_index.clone();
+    let search_index = state.search_index.clone();
     let storage = state.storage.clone();
     let query_root = query.root.clone();
 
@@ -406,9 +430,19 @@ pub async fn move_note(
 
         let mut index = tag_index.write().await;
         index.remove_prefix(&old_path_for_tags);
-        for (rel_path, content) in child_contents {
-            let indexed_path = tag_index_path(&query_root, &rel_path);
-            index.update_note(&indexed_path, &content);
+        for (rel_path, content) in &child_contents {
+            let indexed_path = tag_index_path(&query_root, rel_path);
+            index.update_note(&indexed_path, content);
+        }
+        drop(index);
+
+        {
+            let mut sidx = search_index.write().await;
+            sidx.remove_prefix(&old_path_for_tags);
+            for (rel_path, content) in &child_contents {
+                let indexed_path = tag_index_path(&query_root, rel_path);
+                sidx.update_note(&indexed_path, content);
+            }
         }
     } else {
         let relative_path_clone = relative_path.clone();
@@ -422,9 +456,19 @@ pub async fn move_note(
 
         let mut index = tag_index.write().await;
         index.remove_path(&old_path_for_tags);
-        if let Some(content) = content {
+        if let Some(ref content) = content {
             let indexed_path = tag_index_path(&query_root, &relative_path);
-            index.update_note(&indexed_path, &content);
+            index.update_note(&indexed_path, content);
+        }
+        drop(index);
+
+        {
+            let mut sidx = search_index.write().await;
+            sidx.remove_path(&old_path_for_tags);
+            if let Some(content) = content {
+                let indexed_path = tag_index_path(&query_root, &relative_path);
+                sidx.update_note(&indexed_path, &content);
+            }
         }
     }
 

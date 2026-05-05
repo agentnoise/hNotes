@@ -2,6 +2,7 @@ mod api;
 mod config;
 mod frontmatter;
 mod logging;
+mod search;
 mod storage;
 mod tags;
 mod themes;
@@ -10,6 +11,7 @@ mod workspaces;
 use nix::unistd::{getuid, Uid};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use search::SearchIndex;
 use storage::StorageEngine;
 use tags::TagIndex;
 use themes::ThemeManager;
@@ -148,6 +150,23 @@ async fn main() {
     }
     let tag_index = Arc::new(TokioRwLock::new(tag_index));
 
+    // Build search index from all workspace roots
+    info!("Building search index from workspace roots...");
+    let mut search_index = SearchIndex::new();
+    if let Err(e) = search_index.build_from_workspace_roots(&roots_refs) {
+        warn!(
+            "Failed to build initial search index: {}. Continuing with empty index.",
+            e
+        );
+    } else {
+        let doc_count = search_index.len();
+        info!(
+            "Search index built successfully. {} documents indexed.",
+            doc_count
+        );
+    }
+    let search_index = Arc::new(TokioRwLock::new(search_index));
+
     // Initialize theme manager
     info!("Initializing theme manager...");
     let theme_manager = ThemeManager::new(settings.data_dir.clone()).await;
@@ -167,7 +186,7 @@ async fn main() {
     );
 
     // Create AppState with storage engine, tag index, theme manager, and workspace manager
-    let state = api::AppState::new(storage, tag_index, theme_manager, workspace_manager);
+    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     // CORS layer: config-driven origins.
     // If cors_origins is empty or contains "*", allow all origins (development mode).

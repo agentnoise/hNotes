@@ -12,6 +12,7 @@ pub mod files;
 pub mod helpers;
 pub mod import;
 pub mod notes;
+pub mod search;
 pub mod state;
 pub mod system;
 pub mod tags;
@@ -49,6 +50,7 @@ pub fn router(state: AppState) -> Router {
         .route("/tags/:tag", get(tags::get_notes_for_tag))
         .route("/notes/move", put(notes::move_note))
         .route("/notes/import", post(import::import_notes))
+        .route("/search", get(search::search_notes))
         .route("/notes/*path", get(notes::get_note))
         .route("/notes/*path", put(notes::update_note))
         .route("/notes/*path", delete(notes::delete_note))
