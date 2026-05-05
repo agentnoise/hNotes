@@ -26,7 +26,7 @@
   import { restoreItem } from '@stores/trash.svelte';
   import { startImport } from '@stores/import.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
-  import { openFilePicker } from '@utils/filePicker';
+  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer } from '@utils/filePicker';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -53,6 +53,7 @@
   let showActions = $state(false);
   let contextMenu = $state<{ x: number; y: number } | null>(null);
   let dropTargetPath = $state<string | null>(null);
+  let isExternalDragOver = $state(false);
   let showAddMenu = $state(false);
 
   // Delete confirmation modal state
@@ -238,7 +239,7 @@
 
   async function handleImportFolderHere(): Promise<void> {
     contextMenu = null;
-    const files = await openFilePicker({ directory: true, accept: '.md,.markdown' });
+    const files = await openFilePicker({ directory: true });
     if (files.length === 0) return;
     const root = getActiveWorkspace()?.root_path;
     await startImport(files, node.path, root);
@@ -284,25 +285,45 @@
 
   function handleDragOver(e: DragEvent): void {
     if (!isFolder) return;
-    e.stopPropagation(); // Prevent parent folders from stealing drop target
+    e.stopPropagation();
     e.preventDefault();
-    if (e.dataTransfer) {
+    if (!e.dataTransfer) return;
+
+    const isExt = isExternalFileDrag(e.dataTransfer);
+    if (isExt) {
+      e.dataTransfer.dropEffect = 'copy';
+      isExternalDragOver = true;
+    } else {
       e.dataTransfer.dropEffect = 'move';
+      isExternalDragOver = false;
     }
     dropTargetPath = node.path;
   }
 
   function handleDragLeave(e: DragEvent): void {
-    e.stopPropagation(); // Consistent with other drag handlers
+    e.stopPropagation();
     dropTargetPath = null;
+    isExternalDragOver = false;
   }
 
   async function handleDrop(e: DragEvent): Promise<void> {
-    e.stopPropagation(); // Prevent parent folders from intercepting the drop
+    e.stopPropagation();
     e.preventDefault();
     dropTargetPath = null;
+    isExternalDragOver = false;
     if (!isFolder || !e.dataTransfer) return;
 
+    // External file drop — import files into this folder
+    if (isExternalFileDrag(e.dataTransfer)) {
+      const files = await readFilesFromDataTransfer(e.dataTransfer);
+      if (files.length > 0) {
+        const root = getActiveWorkspace()?.root_path;
+        await startImport(files, node.path, root);
+      }
+      return;
+    }
+
+    // Internal drag-and-drop move
     const sourcePath = e.dataTransfer.getData('text/plain');
     if (!sourcePath || sourcePath === node.path) return;
 
@@ -320,8 +341,6 @@
       : '';
     if (node.path === currentParent) return;
 
-    // Update selection AFTER the async move completes to avoid loading
-    // the note at its new path before the backend has moved it (404).
     const wasSelected = isSelected(sourcePath);
     const success = await moveNode(sourcePath, newPath);
     if (success && wasSelected) {
@@ -404,7 +423,8 @@
     class="tree-node"
     class:selected
     class:multi-selected={multiSelected}
-    class:drag-over={dropTargetPath === node.path}
+    class:drag-over={dropTargetPath === node.path && !isExternalDragOver}
+    class:drag-over-external={dropTargetPath === node.path && isExternalDragOver}
     class:has-overview={hasOverview}
     draggable="true"
   role="treeitem"
@@ -567,6 +587,12 @@
   .drag-over .node-row {
     background-color: var(--color-drag-active, rgba(59, 130, 246, 0.25));
     outline: 2px dashed var(--color-border-focus, #3b82f6);
+    outline-offset: -2px;
+  }
+
+  .drag-over-external .node-row {
+    background-color: var(--color-drag-external, rgba(16, 185, 129, 0.2));
+    outline: 2px dashed var(--color-drag-external-border, #10b981);
     outline-offset: -2px;
   }
 

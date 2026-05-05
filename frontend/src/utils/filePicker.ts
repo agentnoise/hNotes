@@ -47,7 +47,6 @@ export function openFilePicker(options: FilePickerOptions = {}): Promise<File[]>
       if (!settled) {
         settled = true;
         input.remove();
-        window.removeEventListener('focus', onFocus);
       }
     };
 
@@ -57,21 +56,119 @@ export function openFilePicker(options: FilePickerOptions = {}): Promise<File[]>
       resolve(files);
     });
 
-    const onCancel = () => {
-      if (!settled) {
-        cleanup();
-        resolve([]);
-      }
-    };
-
-    input.addEventListener('cancel', onCancel, { once: true });
-
-    const onFocus = () => {
-      setTimeout(onCancel, 50);
-    };
-    window.addEventListener('focus', onFocus, { once: true });
+    input.addEventListener('cancel', () => {
+      cleanup();
+      resolve([]);
+    }, { once: true });
 
     document.body.appendChild(input);
     input.click();
+  });
+}
+
+/** Detect whether a DragEvent represents an external file drag
+ *  (files dragged from the OS) vs an internal application drag.
+ *  External: dataTransfer has 'Files' type but NOT 'text/plain' (our internal drag data).
+ *  Internal: dataTransfer has 'text/plain' (set by our handleDragStart). */
+export function isExternalFileDrag(dataTransfer: DataTransfer): boolean {
+  return dataTransfer.types.includes('Files') && !dataTransfer.types.includes('text/plain');
+}
+
+/** A File with an annotated relative path for import.
+ *  When files are read from dropped directories via webkitGetAsEntry,
+ *  we construct the full relative path (e.g. "myfolder/subdir/notes.md")
+ *  and store it here since File.webkitRelativePath is read-only. */
+export interface FileWithPath extends File {
+  readonly _relativePath: string;
+}
+
+/**
+ * Recursively read all files from a DataTransfer, including files inside
+ * dropped directories. Uses the webkitGetAsEntry() API which returns
+ * FileSystemEntry objects that can be traversed.
+ *
+ * When a folder is dragged from the OS, DataTransfer.files only contains
+ * the folder entry itself (not its contents). webkitGetAsEntry() lets us
+ * recursively enumerate all files within dropped directories.
+ *
+ * Each returned File object is annotated with a `_relativePath` property
+ * preserving its path within the dropped directory structure.
+ */
+export async function readFilesFromDataTransfer(dataTransfer: DataTransfer): Promise<File[]> {
+  const items = dataTransfer.items;
+  if (!items || items.length === 0) return Array.from(dataTransfer.files);
+
+  // Check if webkitGetAsEntry is available (all modern browsers support it)
+  const firstEntry = items[0]?.webkitGetAsEntry?.();
+  if (firstEntry === null || firstEntry === undefined) {
+    return Array.from(dataTransfer.files);
+  }
+
+  const entries: (FileSystemEntry | null)[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const entry = items[i].webkitGetAsEntry?.() ?? null;
+    entries.push(entry);
+  }
+
+  const allFiles: File[] = [];
+  const promises = entries.map((entry, i) => {
+    if (!entry) {
+      const file = dataTransfer.files[i];
+      if (file) allFiles.push(file);
+      return Promise.resolve();
+    }
+    return traverseEntry(entry, '', allFiles as FileWithPath[]);
+  });
+
+  await Promise.all(promises);
+  return allFiles;
+}
+
+async function traverseEntry(
+  entry: FileSystemEntry,
+  path: string,
+  results: FileWithPath[],
+): Promise<void> {
+  if (entry.isFile) {
+    const fileEntry = entry as FileSystemFileEntry;
+    const file = await new Promise<File>((resolve, reject) => {
+      fileEntry.file(resolve, reject);
+    });
+    const relativePath = path ? path + file.name : file.name;
+    const annotated = new File([file], relativePath, { type: file.type, lastModified: file.lastModified }) as FileWithPath;
+    Object.defineProperty(annotated, '_relativePath', { value: relativePath, writable: false });
+    results.push(annotated);
+  } else if (entry.isDirectory) {
+    const dirEntry = entry as FileSystemDirectoryEntry;
+    const reader = dirEntry.createReader();
+    const allEntries: FileSystemEntry[] = [];
+    let batch: FileSystemEntry[];
+    do {
+      batch = await new Promise<FileSystemEntry[]>((resolve, reject) => {
+        reader.readEntries(resolve, reject);
+      });
+      allEntries.push(...batch);
+    } while (batch.length > 0);
+    const dirPath = path + entry.name + '/';
+    await Promise.all(allEntries.map((e) => traverseEntry(e, dirPath, results)));
+  }
+}
+
+/** Extract markdown files from a File[].
+ *  Filters to .md and .markdown extensions. */
+export function filterMarkdownFiles(files: File[]): File[] {
+  return files.filter((f) => {
+    const name = f.name.toLowerCase();
+    return name.endsWith('.md') || name.endsWith('.markdown');
+  });
+}
+
+/** Extract markdown files from a DataTransfer's FileList.
+ *  Filters to .md and .markdown extensions, matching the import store's filtering. */
+export function extractMarkdownFiles(dataTransfer: DataTransfer): File[] {
+  if (!dataTransfer.files || dataTransfer.files.length === 0) return [];
+  return Array.from(dataTransfer.files).filter((f) => {
+    const name = f.name.toLowerCase();
+    return name.endsWith('.md') || name.endsWith('.markdown');
   });
 }

@@ -55,6 +55,7 @@ export function getShowResults(): boolean {
 
 /** Start importing files into a target folder.
  *  Sends all files as a single batch via the import endpoint.
+ *  For directory picks (webkitdirectory), filters to .md files only.
  *  On completion, refreshes the file tree and shows results. */
 export async function startImport(
   files: File[],
@@ -63,8 +64,19 @@ export async function startImport(
 ): Promise<void> {
   if (files.length === 0) return;
 
+  // Filter to markdown files only (directory picks may include non-.md files)
+  const mdFiles = files.filter((f) => {
+    const name = f.name.toLowerCase();
+    return name.endsWith('.md') || name.endsWith('.markdown');
+  });
+
+  if (mdFiles.length === 0) {
+    showToast('No markdown files found in selection');
+    return;
+  }
+
   isImporting = true;
-  progress = { current: 0, total: files.length };
+  progress = { current: 0, total: mdFiles.length };
   imported = [];
   failed = [];
   error = null;
@@ -72,11 +84,11 @@ export async function startImport(
 
   try {
     const effectiveRoot = root ?? getActiveWorkspace()?.root_path ?? undefined;
-    const result = await importNotes(files, targetPath, effectiveRoot);
+    const result = await importNotes(mdFiles, targetPath, effectiveRoot);
 
     imported = result.imported;
     failed = result.failed;
-    progress = { current: files.length, total: files.length };
+    progress = { current: mdFiles.length, total: mdFiles.length };
 
     // Refresh the file tree to show newly imported files
     await refreshTree();

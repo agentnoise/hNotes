@@ -30,10 +30,12 @@
   import { startImport } from '@stores/import.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import ImportModal from '@components/ImportModal.svelte';
-  import { openFilePicker } from '@utils/filePicker';
+  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer } from '@utils/filePicker';
+  import { getIsImporting } from '@stores/import.svelte';
 
   let showNewMenu = $state(false);
   let settingsModalOpen = $state(false);
+  let showDropOverlay = $state(false);
 
   // Register settings sections on mount
   onMount(() => {
@@ -134,19 +136,59 @@
     const files = await openFilePicker({ accept: '.md,.markdown', multiple: true });
     if (files.length === 0) return;
     const root = getActiveWorkspace()?.root_path;
-    await startImport(files, '', root);
+    await startImport(files, '.', root);
   }
 
   async function handleImportFolder(): Promise<void> {
     showNewMenu = false;
-    const files = await openFilePicker({ directory: true, accept: '.md,.markdown' });
+    const files = await openFilePicker({ directory: true });
     if (files.length === 0) return;
     const root = getActiveWorkspace()?.root_path;
-    await startImport(files, '', root);
+    await startImport(files, '.', root);
+  }
+
+  let dragCounter = $state(0);
+
+  function handleTreeDragEnter(e: DragEvent): void {
+    if (!e.dataTransfer || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    dragCounter++;
+    showDropOverlay = true;
+  }
+
+  function handleTreeDragOver(e: DragEvent): void {
+    if (!e.dataTransfer || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  }
+
+  function handleTreeDragLeave(_e: DragEvent): void {
+    dragCounter--;
+    if (dragCounter <= 0) {
+      dragCounter = 0;
+      showDropOverlay = false;
+    }
+  }
+
+  async function handleTreeDrop(e: DragEvent): Promise<void> {
+    e.preventDefault();
+    dragCounter = 0;
+    showDropOverlay = false;
+    if (!e.dataTransfer || !isExternalFileDrag(e.dataTransfer)) return;
+
+    const files = await readFilesFromDataTransfer(e.dataTransfer);
+    if (files.length === 0) return;
+    const root = getActiveWorkspace()?.root_path;
+    await startImport(files, '.', root);
   }
 </script>
 
-<div class="file-tree" role="tree" aria-label="File explorer">
+<div class="file-tree" role="tree" aria-label="File explorer"
+  ondragenter={handleTreeDragEnter}
+  ondragover={handleTreeDragOver}
+  ondragleave={handleTreeDragLeave}
+  ondrop={handleTreeDrop}
+>
   <div class="tree-header">
     <WorkspaceSwitcher />
     <div class="tree-actions">
@@ -177,6 +219,14 @@
   </div>
 
   <div class="tree-content" onclick={handleTreeContentClick}>
+    {#if showDropOverlay && !getIsImporting()}
+      <div class="drop-overlay">
+        <div class="drop-overlay-content">
+          <span class="drop-overlay-icon">📥</span>
+          <span class="drop-overlay-text">Drop files to import</span>
+        </div>
+      </div>
+    {/if}
     {#if isLoading()}
       <div class="tree-status">Loading...</div>
     {:else if getError()}
@@ -289,6 +339,7 @@
     overflow-y: auto;
     overflow-x: hidden;
     padding: 4px 0;
+    position: relative;
   }
 
   .tree-status {
@@ -303,5 +354,41 @@
     font-size: 13px;
     color: var(--color-danger-bright, #ef4444);
     text-align: center;
+  }
+
+  .drop-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background: var(--color-drop-overlay-bg, rgba(16, 185, 129, 0.08));
+    border: 2px dashed var(--color-drop-overlay-border, #10b981);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    animation: drop-overlay-fadein 0.15s ease-out;
+  }
+
+  .drop-overlay-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .drop-overlay-icon {
+    font-size: 32px;
+  }
+
+  .drop-overlay-text {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-drop-overlay-text, #065f46);
+  }
+
+  @keyframes drop-overlay-fadein {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 </style>

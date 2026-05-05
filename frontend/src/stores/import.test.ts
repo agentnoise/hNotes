@@ -224,6 +224,47 @@ describe('import store', () => {
     });
   });
 
+  describe('startImport file filtering', () => {
+    it('filters to .md files only', async () => {
+      mockImportNotes.mockResolvedValue({ imported: [], failed: [] });
+      const mdFile = new File(['content'], 'note.md');
+      const imgFile = new File(['img'], 'image.png');
+      const txtFile = new File(['txt'], 'readme.txt');
+
+      await startImport([mdFile, imgFile, txtFile], 'notes');
+
+      expect(mockImportNotes).toHaveBeenCalledWith([mdFile], 'notes', undefined);
+    });
+
+    it('filters to .markdown files too', async () => {
+      mockImportNotes.mockResolvedValue({ imported: [], failed: [] });
+      const mdFile = new File(['c'], 'note.markdown');
+
+      await startImport([mdFile], 'notes');
+
+      expect(mockImportNotes).toHaveBeenCalledWith([mdFile], 'notes', undefined);
+    });
+
+    it('shows toast when no markdown files found', async () => {
+      const imgFile = new File(['img'], 'image.png');
+
+      await startImport([imgFile], 'notes');
+
+      expect(mockImportNotes).not.toHaveBeenCalled();
+      expect(mockShowToast).toHaveBeenCalledWith('No markdown files found in selection');
+    });
+
+    it('sets progress total to filtered file count', async () => {
+      mockImportNotes.mockResolvedValue({ imported: [], failed: [] });
+      const mdFile = new File(['a'], 'a.md');
+      const imgFile = new File(['b'], 'b.png');
+
+      await startImport([mdFile, imgFile], 'notes');
+
+      expect(getImportProgress().total).toBe(1);
+    });
+  });
+
   describe('dismissResults', () => {
     it('clears results display', async () => {
       mockImportNotes.mockResolvedValue({ imported: [{ original: 'a.md', actual: 'a.md' }], failed: [] });

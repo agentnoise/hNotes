@@ -405,7 +405,8 @@ export async function importNotes(
   formData.append('target_path', targetPath);
 
   for (const file of files) {
-    const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+    const fwp = file as File & { _relativePath?: string; webkitRelativePath?: string };
+    const relativePath = fwp._relativePath || fwp.webkitRelativePath || file.name;
     formData.append('files', file, relativePath);
   }
 
