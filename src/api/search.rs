@@ -43,13 +43,11 @@ pub async fn search_notes(
         _ => None,
     };
 
-    let search_index = state.search_index.clone();
     let root_prefix_owned = root_prefix.clone();
     let limit = 50;
 
     let results = blocking(move || {
-        let index = search_index.blocking_read();
-        index.search(&q, root_prefix_owned.as_deref(), limit)
+        state.search_index.search(&q, root_prefix_owned.as_deref(), limit)
     })
     .await?;
 

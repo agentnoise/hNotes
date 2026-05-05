@@ -133,7 +133,11 @@ pub fn router(state: AppState) -> Router {
             put(|| async { Redirect::temporary("/api/v1/workspaces/active") }),
         )
         .route("/workspaces/*id", put(redirect_workspace_id))
-        .route("/workspaces/*id", delete(redirect_workspace_id));
+        .route("/workspaces/*id", delete(redirect_workspace_id))
+        .route(
+            "/search",
+            get(|| async { Redirect::temporary("/api/v1/search") }),
+        );
 
     Router::new().nest("/api/v1", v1).nest("/api", legacy)
 }

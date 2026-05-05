@@ -20,8 +20,7 @@ use super::error::AppError;
 pub struct AppState {
     pub storage: Arc<StorageEngine>,
     pub tag_index: Arc<RwLock<TagIndex>>,
-    #[allow(dead_code)]
-    pub search_index: Arc<RwLock<SearchIndex>>,
+    pub search_index: Arc<SearchIndex>,
     pub theme_manager: ThemeManager,
     pub workspace_manager: WorkspaceManager,
 }
@@ -31,7 +30,7 @@ impl AppState {
     pub fn new(
         storage: Arc<StorageEngine>,
         tag_index: Arc<RwLock<TagIndex>>,
-        search_index: Arc<RwLock<SearchIndex>>,
+        search_index: Arc<SearchIndex>,
         theme_manager: ThemeManager,
         workspace_manager: WorkspaceManager,
     ) -> Self {

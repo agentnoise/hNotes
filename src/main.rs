@@ -152,7 +152,7 @@ async fn main() {
 
     // Build search index from all workspace roots
     info!("Building search index from workspace roots...");
-    let mut search_index = SearchIndex::new();
+    let search_index = SearchIndex::new();
     if let Err(e) = search_index.build_from_workspace_roots(&roots_refs) {
         warn!(
             "Failed to build initial search index: {}. Continuing with empty index.",
@@ -165,7 +165,7 @@ async fn main() {
             doc_count
         );
     }
-    let search_index = Arc::new(TokioRwLock::new(search_index));
+    let search_index = Arc::new(search_index);
 
     // Initialize theme manager
     info!("Initializing theme manager...");

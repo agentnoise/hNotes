@@ -21,7 +21,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -42,14 +42,14 @@ fn test_app_with_state() -> (
     tempfile::TempDir,
     Arc<StorageEngine>,
     Arc<RwLock<TagIndex>>,
-    Arc<RwLock<SearchIndex>>,
+    Arc<SearchIndex>,
     ThemeManager,
     WorkspaceManager,
 ) {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -81,7 +81,7 @@ fn test_app_with_state() -> (
 fn fresh_router(
     storage: Arc<StorageEngine>,
     tag_index: Arc<RwLock<TagIndex>>,
-    search_index: Arc<RwLock<SearchIndex>>,
+    search_index: Arc<SearchIndex>,
     theme_manager: ThemeManager,
     workspace_manager: WorkspaceManager,
 ) -> axum::Router {
@@ -1109,7 +1109,7 @@ async fn test_theme_persistence_across_restart() {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -1765,7 +1765,7 @@ async fn test_workspace_persistence_across_restart() {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -1926,7 +1926,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
     let theme_manager = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -1989,7 +1989,7 @@ async fn test_create_folder_creates_overview_note() {
     let app2 = fresh_router(
         Arc::new(StorageEngine::new(tmp.path().to_path_buf())),
         Arc::new(RwLock::new(TagIndex::new())),
-        Arc::new(RwLock::new(SearchIndex::new())),
+        Arc::new(SearchIndex::new()),
         ThemeManager::from_config(
             tmp.path().to_path_buf(),
             Default::default(),
@@ -2083,7 +2083,7 @@ async fn test_move_folder_renames_overview_note() {
     // Verify the overview note was renamed using a fresh router
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index2 = Arc::new(SearchIndex::new());
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2104,7 +2104,7 @@ async fn test_move_folder_renames_overview_note() {
     // The new overview note path should work — need a fresh app for a second request
     let storage3 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index3 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index3 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index3 = Arc::new(SearchIndex::new());
     let theme_manager3 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2124,7 +2124,7 @@ async fn test_move_folder_renames_overview_note() {
     // File tree should show updated overview_path
     let storage4 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index4 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index4 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index4 = Arc::new(SearchIndex::new());
     let theme_manager4 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2166,7 +2166,7 @@ async fn test_delete_folder_removes_overview_note() {
     // Both the folder and its overview should be gone from the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index2 = Arc::new(SearchIndex::new());
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2220,7 +2220,7 @@ async fn test_batch_trash_all_succeed() {
     // Verify files no longer appear in the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index2 = Arc::new(SearchIndex::new());
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2243,7 +2243,7 @@ async fn test_batch_trash_all_succeed() {
     // Verify files appear in trash
     let storage3 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index3 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index3 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index3 = Arc::new(SearchIndex::new());
     let theme_manager3 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2364,7 +2364,7 @@ async fn test_batch_trash_with_workspace_root() {
     // Verify outside.md still exists in the file tree (scoped to data root)
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index2 = Arc::new(SearchIndex::new());
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2414,7 +2414,7 @@ async fn test_batch_trash_folder() {
     // Verify folder is gone from the tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index2 = Arc::new(SearchIndex::new());
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2465,7 +2465,7 @@ async fn test_batch_move_all_succeed() {
     // Verify files appear under the target folder in the file tree
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index2 = Arc::new(SearchIndex::new());
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -2694,7 +2694,7 @@ async fn test_batch_move_with_workspace_root() {
     // Verify outside.md still exists at the top level
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index2 = Arc::new(SearchIndex::new());
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -3761,7 +3761,7 @@ async fn test_import_dot_prefix_files() {
     // The .hidden.md should NOT appear in the file tree but visible.md should
     let storage2 = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index2 = Arc::new(RwLock::new(TagIndex::new()));
-    let search_index2 = Arc::new(RwLock::new(SearchIndex::new()));
+    let search_index2 = Arc::new(SearchIndex::new());
     let theme_manager2 = ThemeManager::from_config(
         tmp.path().to_path_buf(),
         Default::default(),
@@ -3951,5 +3951,241 @@ async fn test_import_with_workspace_root() {
 
     // File should exist under workspace directory
     assert!(tmp.path().join("Documents").join("inbox").join("draft.md").exists());
+    let _ = tmp;
+}
+
+// ============================================================
+// Search API Integration Tests
+// ============================================================
+
+#[tokio::test]
+async fn test_search_basic() {
+    let (app, tmp) = test_app();
+
+    // Create a note
+    let create_body = serde_json::json!({
+        "path": "rust.md",
+        "content": "Rust is a systems programming language with memory safety"
+    });
+    let create = Request::builder()
+        .uri("/api/v1/notes")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(create_body.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(create).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Search for "Rust"
+    let search = Request::builder()
+        .uri("/api/v1/search?q=Rust")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = body_string(resp.into_body()).await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let results = json["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+    let result = &results[0];
+    assert_eq!(result["path"].as_str().unwrap(), "rust.md");
+    assert_eq!(result["title"].as_str().unwrap(), "rust");
+    assert!(result["snippet"].as_str().unwrap().contains("<mark>"));
+    assert!(result["score"].as_f64().unwrap() > 0.0);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_search_empty_query() {
+    let (app, tmp) = test_app();
+
+    let search = Request::builder()
+        .uri("/api/v1/search?q=")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_search_no_results() {
+    let (app, tmp) = test_app();
+
+    // Create a note
+    let create_body = serde_json::json!({
+        "path": "rust.md",
+        "content": "Rust programming"
+    });
+    let create = Request::builder()
+        .uri("/api/v1/notes")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(create_body.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(create).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Search for a term that doesn't exist
+    let search = Request::builder()
+        .uri("/api/v1/search?q=quantum+physics")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = body_string(resp.into_body()).await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let results = json["results"].as_array().unwrap();
+    assert!(results.is_empty());
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_search_update_note_reindexes() {
+    let (app, tmp) = test_app();
+
+    // Create a note
+    let create_body = serde_json::json!({
+        "path": "rust.md",
+        "content": "Rust programming language"
+    });
+    let create = Request::builder()
+        .uri("/api/v1/notes")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(create_body.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(create).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Update it with different content
+    let update_body = serde_json::json!({
+        "content": "Python scripting language"
+    });
+    let update = Request::builder()
+        .uri("/api/v1/notes/rust.md")
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(update_body.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(update).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Small delay to ensure Tantivy changes propagate
+    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+
+    // Search for "programming" — old term, should find nothing now
+    let search = Request::builder()
+        .uri("/api/v1/search?q=programming")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp.into_body()).await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let results = json["results"].as_array().unwrap();
+    
+    assert_eq!(results.len(), 0, "Old content should not appear after update");
+
+    // Search for "Python" — should find it
+    let search = Request::builder()
+        .uri("/api/v1/search?q=Python")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp.into_body()).await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let results = json["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "Updated content should be searchable");
+    assert_eq!(results[0]["path"].as_str().unwrap(), "rust.md");
+
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_search_delete_note_removes_from_index() {
+    let (app, tmp) = test_app();
+
+    // Create a note
+    let create_body = serde_json::json!({
+        "path": "rust.md",
+        "content": "Rust programming language"
+    });
+    let create = Request::builder()
+        .uri("/api/v1/notes")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(create_body.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(create).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Delete the note
+    let delete = Request::builder()
+        .uri("/api/v1/notes/rust.md")
+        .method(Method::DELETE)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(delete).await.unwrap();
+    let status = resp.status();
+    assert_eq!(status, StatusCode::OK);
+
+    // Search should find nothing
+    let search = Request::builder()
+        .uri("/api/v1/search?q=programming")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp.into_body()).await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let results = json["results"].as_array().unwrap();
+    assert!(results.is_empty(), "Deleted note should not appear in search");
+
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_search_snippet_highlighting() {
+    let (app, tmp) = test_app();
+
+    // Create a note with specific content
+    let create_body = serde_json::json!({
+        "path": "search_test.md",
+        "content": "This is a comprehensive guide about full text search capabilities in modern applications"
+    });
+    let create = Request::builder()
+        .uri("/api/v1/notes")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(create_body.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(create).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Search for "search"
+    let search = Request::builder()
+        .uri("/api/v1/search?q=search")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_string(resp.into_body()).await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let results = json["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+    let snippet = results[0]["snippet"].as_str().unwrap();
+    assert!(snippet.contains("<mark>"), "Snippet should contain highlight tags: {}", snippet);
+
     let _ = tmp;
 }

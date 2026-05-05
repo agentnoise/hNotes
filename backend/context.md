@@ -192,4 +192,4 @@ Before creating a new helper function, check these files for existing utilities:
 
 ---
 
-_Last updated: 2026-04-28. If you find this file stale, flag it to the user — do not silently work around it._
+_Last updated: 2026-05-04. If you find this file stale, flag it to the user — do not silently work around it._

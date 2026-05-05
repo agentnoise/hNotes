@@ -10,11 +10,9 @@ use tantivy::schema::*;
 use tantivy::snippet::SnippetGenerator;
 use tantivy::{doc, Index, IndexWriter, TantivyDocument};
 
-#[allow(dead_code)]
 pub struct SearchIndex {
     index: Index,
-    writer: IndexWriter,
-    schema: Schema,
+    writer: std::sync::Mutex<IndexWriter>,
     fields: SchemaFields,
 }
 
@@ -27,7 +25,6 @@ struct SchemaFields {
 }
 
 #[derive(Debug, serde::Serialize, Clone)]
-#[allow(dead_code)]
 pub struct SearchResult {
     pub path: String,
     pub title: String,
@@ -35,7 +32,6 @@ pub struct SearchResult {
     pub score: f32,
 }
 
-#[allow(dead_code)]
 impl SearchIndex {
     pub fn new() -> Self {
         let mut schema_builder = Schema::builder();
@@ -61,20 +57,19 @@ impl SearchIndex {
 
         SearchIndex {
             index,
-            writer,
-            schema,
+            writer: std::sync::Mutex::new(writer),
             fields,
         }
     }
 
-    pub fn build_from_workspace_roots(
-        &mut self,
-        workspace_roots: &[(bool, &Path)],
-    ) -> io::Result<()> {
-        self.writer
-            .delete_all_documents()
-            .expect("Failed to clear search index");
-        self.writer.commit().expect("Failed to commit index clear");
+    pub fn build_from_workspace_roots(&self, workspace_roots: &[(bool, &Path)]) -> io::Result<()> {
+        {
+            let mut writer = self.writer.lock().unwrap();
+            writer
+                .delete_all_documents()
+                .expect("Failed to clear search index");
+            writer.commit().expect("Failed to commit index clear");
+        }
 
         for (is_absolute, root) in workspace_roots {
             if !root.exists() {
@@ -95,69 +90,42 @@ impl SearchIndex {
                 self.add_document(&indexed_path, &content, modified);
             }
         }
-        self.writer
-            .commit()
-            .expect("Failed to commit search index build");
-
-        Ok(())
-    }
-
-    #[allow(dead_code)]
-    pub fn build_from_dir(&mut self, data_dir: &Path) -> io::Result<()> {
-        self.writer
-            .delete_all_documents()
-            .expect("Failed to clear search index");
-        self.writer.commit().expect("Failed to commit index clear");
-
-        let contents = collect_md_contents_for_search(data_dir, data_dir)?;
-        for (relative_path, content, modified) in contents {
-            self.add_document(&relative_path, &content, modified);
+        {
+            let mut writer = self.writer.lock().unwrap();
+            writer
+                .commit()
+                .expect("Failed to commit search index build");
         }
-        self.writer
-            .commit()
-            .expect("Failed to commit search index build");
 
         Ok(())
     }
 
-    pub fn update_note(&mut self, relative_path: &str, content: &str) {
+    pub fn update_note(&self, relative_path: &str, content: &str) {
+        let mut writer = self.writer.lock().unwrap();
         let term = tantivy::Term::from_field_text(self.fields.path, relative_path);
-        self.writer.delete_term(term);
+        writer.delete_term(term);
         let modified_epoch = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64;
-        self.add_document(relative_path, content, modified_epoch);
-        self.writer
+        self.add_doc(&mut writer, relative_path, content, modified_epoch);
+        writer
             .commit()
             .expect("Failed to commit search index update");
     }
 
-    #[allow(dead_code)]
-    pub fn update_note_with_modified(&mut self, relative_path: &str, content: &str, modified: i64) {
+    pub fn remove_path(&self, relative_path: &str) {
+        let mut writer = self.writer.lock().unwrap();
         let term = tantivy::Term::from_field_text(self.fields.path, relative_path);
-        self.writer.delete_term(term);
-        self.add_document(relative_path, content, modified);
-        self.writer
-            .commit()
-            .expect("Failed to commit search index update");
-    }
-
-    pub fn remove_path(&mut self, relative_path: &str) {
-        let term = tantivy::Term::from_field_text(self.fields.path, relative_path);
-        self.writer.delete_term(term);
-        self.writer
+        writer.delete_term(term);
+        writer
             .commit()
             .expect("Failed to commit search index removal");
     }
 
-    pub fn remove_prefix(&mut self, dir_prefix: &str) {
+    pub fn remove_prefix(&self, dir_prefix: &str) {
         let prefix_with_slash = format!("{}/", dir_prefix);
-        let reader = self
-            .index
-            .reader()
-            .expect("Failed to get index reader for prefix removal");
-        let searcher = reader.searcher();
+        let searcher = self.index.reader().unwrap().searcher();
 
         let mut paths_to_remove: Vec<String> = Vec::new();
         for segment_reader in searcher.segment_readers() {
@@ -175,31 +143,39 @@ impl SearchIndex {
             }
         }
 
-        for path in &paths_to_remove {
-            let term = tantivy::Term::from_field_text(self.fields.path, path);
-            self.writer.delete_term(term);
-        }
+        {
+            let mut writer = self.writer.lock().unwrap();
+            for path in &paths_to_remove {
+                let term = tantivy::Term::from_field_text(self.fields.path, path);
+                writer.delete_term(term);
+            }
 
-        if !paths_to_remove.is_empty() {
-            self.writer
-                .commit()
-                .expect("Failed to commit prefix removal");
+            if !paths_to_remove.is_empty() {
+                writer.commit().expect("Failed to commit prefix removal");
+            }
         }
     }
 
-    fn add_document(&mut self, path: &str, content: &str, modified: i64) {
+    /// Shared document-add logic. Called with a held writer lock.
+    fn add_document(&self, relative_path: &str, content: &str, modified: i64) {
+        let mut writer = self.writer.lock().unwrap();
+        self.add_doc(&mut writer, relative_path, content, modified);
+    }
+
+    /// Internal helper that takes an already-locked writer.
+    fn add_doc(&self, writer: &mut IndexWriter, relative_path: &str, content: &str, modified: i64) {
         let search_content = content_for_search(content);
-        let title = path_to_title(path);
+        let title = path_to_title(relative_path);
         let tags_str = search_content.tags.join(", ");
 
         let tantivy_doc = doc!(
-            self.fields.path => path,
+            self.fields.path => relative_path,
             self.fields.title => title.as_str(),
             self.fields.content => search_content.body.as_str(),
             self.fields.tags => tags_str.as_str(),
             self.fields.modified => modified,
         );
-        self.writer
+        writer
             .add_document(tantivy_doc)
             .expect("Failed to add document to search index");
     }
@@ -407,14 +383,16 @@ mod tests {
             "---\ntags: [python]\n---\nPython scripting language",
         );
 
-        let mut index = SearchIndex::new();
-        index.build_from_dir(dir.path()).unwrap();
+        let index = SearchIndex::new();
+        index
+            .build_from_workspace_roots(&[(false, dir.path())])
+            .unwrap();
         assert_eq!(index.len(), 2);
     }
 
     #[test]
     fn test_search_index_update_note() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         index.update_note("test.md", "This is a test note about search");
         assert_eq!(index.len(), 1);
 
@@ -425,7 +403,7 @@ mod tests {
 
     #[test]
     fn test_search_index_remove_path() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         index.update_note("test.md", "This is a test note about search");
         assert_eq!(index.len(), 1);
 
@@ -438,7 +416,7 @@ mod tests {
 
     #[test]
     fn test_search_index_update_replaces() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         index.update_note("note.md", "This is about rust programming");
         index.update_note("note.md", "This is about python scripting");
 
@@ -456,7 +434,7 @@ mod tests {
 
     #[test]
     fn test_search_returns_title() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         index.update_note("my_cool_note.md", "Some content here");
 
         let results = index.search("content", None, 10);
@@ -466,7 +444,7 @@ mod tests {
 
     #[test]
     fn test_search_snippet_highlighting() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         index.update_note(
             "test.md",
             "This is a test note about full text search capabilities",
@@ -479,7 +457,7 @@ mod tests {
 
     #[test]
     fn test_search_empty_results() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         index.update_note("test.md", "Some content without the target term");
 
         let results = index.search("quantum", None, 10);
@@ -488,7 +466,7 @@ mod tests {
 
     #[test]
     fn test_search_workspace_scoping() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         index.update_note("/Docs/notes/rust.md", "Rust programming guide");
         index.update_note("/Docs/notes/python.md", "Python scripting guide");
         index.update_note("/Other/notes/rust.md", "Rust advanced topics");
@@ -500,7 +478,7 @@ mod tests {
 
     #[test]
     fn test_search_tags_field() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         index.update_note(
             "note.md",
             "---\ntags: [rust, programming]\n---\nA note about coding",
@@ -512,7 +490,7 @@ mod tests {
 
     #[test]
     fn test_search_limit() {
-        let mut index = SearchIndex::new();
+        let index = SearchIndex::new();
         for i in 0..20 {
             index.update_note(
                 &format!("note{}.md", i),
