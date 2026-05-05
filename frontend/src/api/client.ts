@@ -406,8 +406,12 @@ export async function importNotes(
 
   for (const file of files) {
     const fwp = file as File & { _relativePath?: string; webkitRelativePath?: string };
-    const relativePath = fwp._relativePath || fwp.webkitRelativePath || file.name;
-    formData.append('files', file, relativePath);
+    // new File() constructor resets webkitRelativePath to "" — use _relativePath
+    // (set by readFilesFromDataTransfer) first, then fall back to webkitRelativePath
+    // from directory picks, then file.name. The ?? operator ensures empty-string
+    // webkitRelativePath doesn't silently skip to file.name.
+    const relativePath = (fwp._relativePath ?? fwp.webkitRelativePath) || file.name;
+    formData.append('file', file, relativePath);
   }
 
   const url = `${API_BASE}${path}`;
