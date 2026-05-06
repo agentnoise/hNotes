@@ -175,19 +175,23 @@ export async function addColumn(
   }
 }
 
-/** Update a column (rename, change type, update options). */
+/** Update a column. Currently only rename is supported by the backend API.
+ *  If `type` or `options` are provided, an error is thrown since the backend
+ *  does not support modifying column type or options in-place.
+ *  Use remove + re-add column pattern for type/options changes (Phase 3). */
 export async function updateColumn(
   dbId: string,
   columnId: string,
   updates: { name?: string; type?: string; options?: string[] },
 ): Promise<DatabaseSchema | null> {
+  if (updates.type !== undefined || updates.options !== undefined) {
+    throw new Error('Changing column type or options is not supported yet. Remove and re-add the column instead.');
+  }
   try {
     const updateBody: Record<string, unknown> = {};
     if (updates.name) {
       updateBody.rename_columns = { [columnId]: updates.name };
     }
-    // Note: changing type or options requires removing and re-adding the column
-    // For now, we support rename via rename_columns
 
     const updated = await apiUpdateDatabase(dbId, updateBody, workspaceRoot || undefined);
     currentSchema = updated;

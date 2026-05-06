@@ -19,10 +19,17 @@
   function toggle(): void {
     onSave(!checked);
   }
+
+  function handleKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggle();
+    }
+  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-<span class="db-checkbox-wrapper" onclick={toggle} role="checkbox" aria-checked={checked} tabindex="0">
+<span class="db-checkbox-wrapper" onclick={toggle} onkeydown={handleKeydown} role="checkbox" aria-checked={checked} tabindex="0">
   <span class="db-checkbox" class:db-checkbox--checked={checked}>
     {#if checked}
       <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">

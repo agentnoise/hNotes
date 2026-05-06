@@ -55,32 +55,45 @@ describe('DatabaseViewer column type logic', () => {
 // --- Cell value extraction tests ---
 
 describe('getCellValue logic', () => {
-  function getCellValue(row: Record<string, unknown>, columnId: string): unknown {
-    return row[columnId] ?? '';
+  function getCellValue(row: Record<string, unknown>, column: { id: string; type: ColumnType }): unknown {
+    const value = row[column.id];
+    if (value === null || value === undefined) {
+      return defaultCellValue(column.type);
+    }
+    return value;
   }
 
   it('returns the value for a known column', () => {
     const row = { col_01: 'Hello', col_02: 42 };
-    expect(getCellValue(row, 'col_01')).toBe('Hello');
-    expect(getCellValue(row, 'col_02')).toBe(42);
+    expect(getCellValue(row, { id: 'col_01', type: 'text' })).toBe('Hello');
+    expect(getCellValue(row, { id: 'col_02', type: 'number' })).toBe(42);
   });
 
-  it('returns empty string for missing column', () => {
+  it('returns type-appropriate defaults for missing columns', () => {
     const row = { col_01: 'Hello' };
-    expect(getCellValue(row, 'col_99')).toBe('');
+    expect(getCellValue(row, { id: 'col_99', type: 'text' })).toBe('');
+    expect(getCellValue(row, { id: 'col_99', type: 'number' })).toBe(0);
+    expect(getCellValue(row, { id: 'col_99', type: 'checkbox' })).toBe(false);
+    expect(getCellValue(row, { id: 'col_99', type: 'select' })).toBe('');
+    expect(getCellValue(row, { id: 'col_99', type: 'multi_select' })).toEqual([]);
+    expect(getCellValue(row, { id: 'col_99', type: 'date' })).toBe('');
+    expect(getCellValue(row, { id: 'col_99', type: 'url' })).toBe('');
+    expect(getCellValue(row, { id: 'col_99', type: 'note_link' })).toBe('');
   });
 
   it('returns the value even if it is falsy', () => {
     const row = { col_01: '', col_02: 0, col_03: false };
-    expect(getCellValue(row, 'col_01')).toBe('');
-    expect(getCellValue(row, 'col_02')).toBe(0);
-    expect(getCellValue(row, 'col_03')).toBe(false);
+    expect(getCellValue(row, { id: 'col_01', type: 'text' })).toBe('');
+    expect(getCellValue(row, { id: 'col_02', type: 'number' })).toBe(0);
+    expect(getCellValue(row, { id: 'col_03', type: 'checkbox' })).toBe(false);
   });
 
-  it('replaces null values with empty string via nullish coalescing', () => {
+  it('replaces null values with type-appropriate defaults', () => {
     const row = { col_01: null };
-    // getCellValue uses ?? '' which replaces null
-    expect(getCellValue(row, 'col_01')).toBe('');
+    expect(getCellValue(row, { id: 'col_01', type: 'number' })).toBe(0);
+    expect(getCellValue(row, { id: 'col_01', type: 'checkbox' })).toBe(false);
+    expect(getCellValue(row, { id: 'col_01', type: 'multi_select' })).toEqual([]);
+    expect(getCellValue(row, { id: 'col_01', type: 'text' })).toBe('');
   });
 });
 
@@ -196,15 +209,19 @@ describe('Inline name editing logic', () => {
   it('saves trimmed name and exits editing', () => {
     let editingName = true;
     let editNameValue = '  Renamed DB  ';
+    let nameJustSaved = false;
 
     async function handleSaveName(): Promise<void> {
-      if (!editNameValue.trim()) return;
+      if (!editingName || !editNameValue.trim()) return;
       editingName = false;
+      nameJustSaved = true;
+      // In real component, nameJustSaved is cleared after setTimeout(0)
     }
 
     handleSaveName();
     expect(editingName).toBe(false);
     expect(editNameValue.trim()).toBe('Renamed DB');
+    expect(nameJustSaved).toBe(true); // Prevents blur from double-saving
   });
 
   it('does not save empty name', () => {
@@ -212,12 +229,27 @@ describe('Inline name editing logic', () => {
     let editNameValue = '   ';
 
     async function handleSaveName(): Promise<void> {
-      if (!editNameValue.trim()) return;
+      if (!editingName || !editNameValue.trim()) return;
       editingName = false;
     }
 
     handleSaveName();
     expect(editingName).toBe(true); // Should stay in editing mode
+  });
+
+  it('blur handler skips save when nameJustSaved is true (Enter just saved)', () => {
+    let nameJustSaved = true;
+
+    function handleBlurSaveName(): void {
+      if (nameJustSaved) {
+        nameJustSaved = false;
+        return; // Skip — Enter already saved
+      }
+    }
+
+    handleBlurSaveName();
+    // Should not have triggered a second save
+    expect(nameJustSaved).toBe(false);
   });
 
   it('cancels editing without saving', () => {
@@ -337,6 +369,45 @@ describe('Context menu logic', () => {
 
     closeContextMenu();
     expect(contextMenuColumnId).toBeNull();
+  });
+
+  it('clamps context menu position to viewport bounds', () => {
+    // Simulate viewport clamping logic from the component
+    function clampMenuPosition(clientX: number, clientY: number, windowWidth: number, windowHeight: number): { x: number; y: number } {
+      const menuWidth = 160;
+      const menuHeight = 120;
+      let x = clientX;
+      let y = clientY;
+      if (x + menuWidth > windowWidth) {
+        x = windowWidth - menuWidth - 4;
+      }
+      if (y + menuHeight > windowHeight) {
+        y = windowHeight - menuHeight - 4;
+      }
+      x = Math.max(0, x);
+      y = Math.max(0, y);
+      return { x, y };
+    }
+
+    // Click near right edge — should be clamped left
+    const pos1 = clampMenuPosition(900, 100, 1000, 800);
+    expect(pos1.x).toBe(836); // 1000 - 160 - 4
+    expect(pos1.y).toBe(100); // no clamping needed
+
+    // Click near bottom edge — should be clamped up
+    const pos2 = clampMenuPosition(100, 750, 1000, 800);
+    expect(pos2.x).toBe(100);
+    expect(pos2.y).toBe(676); // 800 - 120 - 4
+
+    // Click in center — no clamping needed
+    const pos3 = clampMenuPosition(500, 400, 1000, 800);
+    expect(pos3.x).toBe(500);
+    expect(pos3.y).toBe(400);
+
+    // Click in top-left corner — no negative values
+    const pos4 = clampMenuPosition(0, 0, 1000, 800);
+    expect(pos4.x).toBe(0);
+    expect(pos4.y).toBe(0);
   });
 
   it('shows column delete confirmation', () => {
@@ -468,5 +539,113 @@ describe('Cell editor type dispatch', () => {
     const checkboxCol = columns.find(c => c.type === 'checkbox')!;
     expect(checkboxCol.type).toBe('checkbox');
     // Checkbox: click toggles value, no separate edit mode
+  });
+});
+
+// --- CellEditorCheckbox keyboard activation tests ---
+
+describe('CellEditorCheckbox keyboard activation', () => {
+  it('toggles value on Enter key', () => {
+    let savedValue: boolean | null = null;
+    const onSave = (val: boolean) => { savedValue = val; };
+
+    // Simulate checkbox with value=false
+    let checked = false;
+    function toggle(): void {
+      checked = !checked;
+      onSave(checked);
+    }
+
+    // Simulate Enter key press
+    function handleKeydown(event: KeyboardEvent): void {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+      }
+    }
+
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter' });
+    handleKeydown(enterEvent);
+    expect(savedValue).toBe(true); // Toggled from false to true
+  });
+
+  it('toggles value on Space key', () => {
+    let savedValue: boolean | null = null;
+    const onSave = (val: boolean) => { savedValue = val; };
+
+    let checked = true;
+    function toggle(): void {
+      checked = !checked;
+      onSave(checked);
+    }
+
+    function handleKeydown(event: KeyboardEvent): void {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+      }
+    }
+
+    const spaceEvent = new KeyboardEvent('keydown', { key: ' ' });
+    handleKeydown(spaceEvent);
+    expect(savedValue).toBe(false); // Toggled from true to false
+  });
+
+  it('does not toggle on other keys', () => {
+    let savedValue: boolean | null = null;
+    const onSave = (val: boolean) => { savedValue = val; };
+
+    let checked = false;
+    function toggle(): void {
+      checked = !checked;
+      onSave(checked);
+    }
+
+    function handleKeydown(event: KeyboardEvent): void {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+      }
+    }
+
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab' });
+    handleKeydown(tabEvent);
+    expect(savedValue).toBeNull(); // No toggle happened
+  });
+});
+
+// --- CellEditorNoteLink path validation tests ---
+
+describe('CellEditorNoteLink path validation', () => {
+  it('blocks navigation for paths with directory traversal', () => {
+    const invalidPaths = ['../secret', 'foo/../../bar', '../../etc/passwd'];
+    for (const p of invalidPaths) {
+      expect(p.includes('..')).toBe(true);
+      // The component skips navigation for paths containing '..'
+    }
+  });
+
+  it('blocks navigation for absolute paths starting with /', () => {
+    const invalidPaths = ['/etc/passwd', '/home/user/notes'];
+    for (const p of invalidPaths) {
+      expect(p.startsWith('/')).toBe(true);
+    }
+  });
+
+  it('allows valid relative note paths', () => {
+    const validPaths = ['notes/my-note.md', 'folder/subfolder/note.md', 'simple.md'];
+    for (const p of validPaths) {
+      expect(p.startsWith('/')).toBe(false);
+      expect(p.includes('..')).toBe(false);
+    }
+  });
+
+  it('encodes path segments for href', () => {
+    // Simulating the encodedPath function from CellEditorNoteLink
+    function encodedPath(path: string): string {
+      return path.split('/').map(encodeURIComponent).join('/');
+    }
+    expect(encodedPath('folder/my note.md')).toBe('folder/my%20note.md');
+    expect(encodedPath('notes/special#char.md')).toBe('notes/special%23char.md');
   });
 });

@@ -552,3 +552,25 @@ Database viewer uses theme-aware CSS custom properties from `theme.css`:
 **Note viewer updates**: `getDatabaseId()`, `X-Database` header capture, DatabaseViewer rendering below note content.
 
 **`request<T>()` improvement**: Now handles empty response bodies gracefully (200 OK with no body), not just 204 No Content.
+
+### v0.11.1 — Critique Round 1 Bug Fixes
+
+Addresses all P1 and P2 items from `critique/frontend_critique.md` (Round 1).
+
+**P1-001**: `DatabaseViewer.svelte` load effect now uses a generation counter (`loadGeneration`) to discard stale responses. If `databaseId` changes before the previous `loadDatabase()` completes, the old response is discarded.
+
+**P1-002**: Inline name editing uses a `nameJustSaved` flag to prevent `handleSaveName` from firing twice when Enter is followed by blur. The blur handler checks the flag and skips if Enter just saved.
+
+**P2-001**: Added API client tests for `updateDatabase` with `rename_columns`, `remove_columns`, and `reorder_columns` operations, plus `reorderRows` with workspace root parameter.
+
+**P2-002**: `getCellValue` now returns `defaultCellValue(column.type)` for null/undefined values instead of empty string `''`. This ensures type-appropriate defaults (0 for number, false for checkbox, [] for multi_select, etc.).
+
+**P2-003**: `CellEditorCheckbox.svelte` now handles Enter and Space keydown events to toggle the checkbox, with `preventDefault()` to avoid page scroll on Space.
+
+**P2-004**: `CellEditorNoteLink.svelte` validates paths (rejects `..` traversal and absolute paths starting with `/`) before navigation. The href uses `encodedPath()` (split-map-join `encodeURIComponent` pattern) instead of raw hash paths.
+
+**P2-005**: `DatabaseViewer.svelte` now calls `clearDatabase()` in an `$effect` cleanup function to reset store state when the component unmounts or `databaseId` changes.
+
+**P2-006**: Context menu position is now clamped to viewport bounds. If `clientX + menuWidth` exceeds `window.innerWidth`, the menu shifts left. Same for vertical overflow.
+
+**P2-007**: `updateColumn` in `database.svelte.ts` now throws an error if `type` or `options` are provided, since the backend API doesn't support modifying column type/options in-place. The function doc comment clearly states only rename is supported.

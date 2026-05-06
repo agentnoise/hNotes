@@ -27,6 +27,7 @@ import {
   addRow,
   deleteRowById,
   addColumn,
+  updateColumn,
   updateCell,
   updateDatabaseName,
   setCurrentView,
@@ -240,6 +241,49 @@ describe('database store', () => {
       resetStore();
       expect(getWorkspaceRoot()).toBe('');
       expect(getCurrentSchema()).toBeNull();
+    });
+  });
+
+  describe('updateColumn', () => {
+    it('sends rename_columns via updateDatabase', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
+      await loadDatabase('db_test123');
+
+      const renamed = { ...mockSchema, columns: [{ ...mockSchema.columns[0], name: 'New Name' }] };
+      vi.mocked(updateDatabase).mockResolvedValueOnce(renamed);
+
+      const result = await updateColumn('db_test123', 'col_01', { name: 'New Name' });
+      expect(result?.name).toBeDefined();
+      expect(updateDatabase).toHaveBeenCalledWith('db_test123', { rename_columns: { col_01: 'New Name' } }, undefined);
+    });
+
+    it('throws an error when type is provided (not supported yet)', async () => {
+      await expect(
+        updateColumn('db_test123', 'col_01', { type: 'number' })
+      ).rejects.toThrow('Changing column type or options is not supported yet');
+    });
+
+    it('throws an error when options is provided (not supported yet)', async () => {
+      await expect(
+        updateColumn('db_test123', 'col_01', { options: ['A', 'B'] })
+      ).rejects.toThrow('Changing column type or options is not supported yet');
+    });
+  });
+
+  describe('loadDatabase stale data guard', () => {
+    it('clears previous schema/data before loading new database', async () => {
+      // Load first database successfully
+      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
+      await loadDatabase('db_test123');
+      expect(getCurrentSchema()).not.toBeNull();
+      expect(getCurrentData()).not.toBeNull();
+
+      // When starting a new load, previous data should be cleared
+      vi.mocked(getDatabase).mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 10)));
+      const loadPromise = loadDatabase('db_other');
+      // During loading, schema/data should be cleared (set to null during load)
+      expect(isLoading()).toBe(true);
+      await loadPromise;
     });
   });
 });

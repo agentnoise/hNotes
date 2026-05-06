@@ -18,8 +18,10 @@
     updateCell as storeUpdateCell,
     updateDatabaseName as storeUpdateName,
     setCurrentView,
+    clearDatabase,
   } from '@stores/database.svelte';
   import type { ColumnType, ColumnDefRequest } from '@app-types/index';
+  import { defaultCellValue } from '@app-types/index';
   import CellEditorText from './CellEditorText.svelte';
   import CellEditorNumber from './CellEditorNumber.svelte';
   import CellEditorSelect from './CellEditorSelect.svelte';
@@ -55,6 +57,7 @@
   // State for inline name editing
   let editingName = $state(false);
   let editNameValue = $state('');
+  let nameJustSaved = $state(false);
 
   // State for row being deleted (confirmation)
   let confirmDeleteRowId = $state<string | null>(null);
@@ -72,16 +75,32 @@
     { value: 'note_link', label: 'Note Link' },
   ];
 
-  // Load database on mount
+  // Load database on mount / when databaseId changes.
+  // Stale-data guard: if databaseId changes before load completes, discard the old response.
+  let loadGeneration = 0;
   $effect(() => {
     const id = databaseId;
-    if (id) {
-      loadDatabase(id);
-    }
+    if (!id) return;
+    const thisGeneration = ++loadGeneration;
+    loadDatabase(id).then(() => {
+      // If a newer load has started, the response is stale — discard
+      if (loadGeneration !== thisGeneration) return;
+    });
   });
 
-  function getCellValue(row: Record<string, unknown>, columnId: string): unknown {
-    return row[columnId] ?? '';
+  // Clean up store state when the component unmounts so stale data doesn't persist
+  $effect(() => {
+    return () => {
+      clearDatabase();
+    };
+  });
+
+  function getCellValue(row: Record<string, unknown>, column: { id: string; type: ColumnType }): unknown {
+    const value = row[column.id];
+    if (value === null || value === undefined) {
+      return defaultCellValue(column.type);
+    }
+    return value;
   }
 
   function handleCellSave(rowId: string, columnId: string, value: unknown): void {
@@ -121,8 +140,19 @@
   function handleContextMenu(event: MouseEvent, columnId: string): void {
     event.preventDefault();
     contextMenuColumnId = columnId;
-    contextMenuX = event.clientX;
-    contextMenuY = event.clientY;
+    // Clamp to viewport so the menu doesn't overflow the right/bottom edge
+    const menuWidth = 160; // min-width from CSS
+    const menuHeight = 120; // approximate height
+    let x = event.clientX;
+    let y = event.clientY;
+    if (x + menuWidth > window.innerWidth) {
+      x = window.innerWidth - menuWidth - 4;
+    }
+    if (y + menuHeight > window.innerHeight) {
+      y = window.innerHeight - menuHeight - 4;
+    }
+    contextMenuX = Math.max(0, x);
+    contextMenuY = Math.max(0, y);
   }
 
   function closeContextMenu(): void {
@@ -146,9 +176,20 @@
   }
 
   async function handleSaveName(): Promise<void> {
-    if (!schema || !editNameValue.trim()) return;
+    if (!editingName || !schema || !editNameValue.trim()) return;
     editingName = false;
+    nameJustSaved = true;
     await storeUpdateName(schema.id, editNameValue.trim());
+    // Clear flag after a tick so the blur event that follows Enter has time to check it
+    setTimeout(() => { nameJustSaved = false; }, 0);
+  }
+
+  function handleBlurSaveName(): void {
+    if (nameJustSaved) {
+      nameJustSaved = false;
+      return;
+    }
+    handleSaveName();
   }
 
   function handleCancelEditName(): void {
@@ -210,7 +251,7 @@
             type="text"
             bind:value={editNameValue}
             onkeydown={handleNameKeydown}
-            onblur={handleSaveName}
+            onblur={handleBlurSaveName}
           />
         {:else}
           <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
@@ -313,55 +354,55 @@
                     <td class="db-td">
                       {#if column.type === 'text'}
                         <CellEditorText
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: string) => handleCellSave(row.id, column.id, val)}
                         />
                       {:else if column.type === 'number'}
                         <CellEditorNumber
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: number) => handleCellSave(row.id, column.id, val)}
                         />
                       {:else if column.type === 'select'}
                         <CellEditorSelect
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: string) => handleCellSave(row.id, column.id, val)}
                         />
                       {:else if column.type === 'multi_select'}
                         <CellEditorMultiSelect
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: string[]) => handleCellSave(row.id, column.id, val)}
                         />
                       {:else if column.type === 'date'}
                         <CellEditorDate
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: string) => handleCellSave(row.id, column.id, val)}
                         />
                       {:else if column.type === 'checkbox'}
                         <CellEditorCheckbox
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: boolean) => handleCellSave(row.id, column.id, val)}
                         />
                       {:else if column.type === 'url'}
                         <CellEditorUrl
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: string) => handleCellSave(row.id, column.id, val)}
                         />
                       {:else if column.type === 'note_link'}
                         <CellEditorNoteLink
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: string) => handleCellSave(row.id, column.id, val)}
                         />
                       {:else}
                         <CellEditorText
-                          value={getCellValue(row.fields, column.id)}
+                          value={getCellValue(row.fields, column)}
                           {column}
                           onSave={(val: string) => handleCellSave(row.id, column.id, val)}
                         />

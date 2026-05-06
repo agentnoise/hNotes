@@ -1041,6 +1041,39 @@ describe('updateDatabase', () => {
     expect(body.add_columns).toBeDefined();
     expect(body.add_columns[0].name).toBe('Col1');
   });
+
+  it('sends rename_columns operation', async () => {
+    const schema = { id: 'db_abc', name: 'DB', columns: [{ id: 'col_01', name: 'New Name', type: 'text' }], default_view: 'table', filters: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, schema);
+    await updateDatabase('db_abc', { rename_columns: { col_01: 'New Name' } });
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.rename_columns).toEqual({ col_01: 'New Name' });
+  });
+
+  it('sends remove_columns operation', async () => {
+    const schema = { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, schema);
+    await updateDatabase('db_abc', { remove_columns: ['col_01', 'col_02'] });
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.remove_columns).toEqual(['col_01', 'col_02']);
+  });
+
+  it('sends reorder_columns operation', async () => {
+    const schema = { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, schema);
+    await updateDatabase('db_abc', { reorder_columns: ['col_02', 'col_01', 'col_03'] });
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.reorder_columns).toEqual(['col_02', 'col_01', 'col_03']);
+  });
+
+  it('sends combined name + add_columns in one request', async () => {
+    const schema = { id: 'db_abc', name: 'Renamed DB', columns: [{ id: 'col_01', name: 'Name', type: 'text' }], default_view: 'table', filters: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, schema);
+    await updateDatabase('db_abc', { name: 'Renamed DB', add_columns: [{ name: 'Col1', type: 'text' }] });
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.name).toBe('Renamed DB');
+    expect(body.add_columns).toBeDefined();
+  });
 });
 
 describe('deleteDatabase', () => {
@@ -1093,5 +1126,21 @@ describe('reorderRows', () => {
     await expect(reorderRows('db_abc123', ['row_1', 'row_2', 'row_3'])).resolves.toBeUndefined();
     const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
     expect(body.row_ids).toEqual(['row_1', 'row_2', 'row_3']);
+  });
+
+  it('sends root query parameter when provided', async () => {
+    mockFetchResponse(200, '');
+    await reorderRows('db_abc123', ['row_1', 'row_2'], '/my/workspace');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('root=');
+    expect(url).toContain('/reorder');
+  });
+
+  it('sends reorder request without root when not provided', async () => {
+    mockFetchResponse(200, '');
+    await reorderRows('db_abc123', ['row_1', 'row_2']);
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('/reorder');
+    expect(url).not.toContain('root=');
   });
 });

@@ -57,8 +57,18 @@
   function handleLinkClick(event: MouseEvent): void {
     event.stopPropagation();
     if (displayValue) {
-      navigateToPath(displayValue);
+      // Validate basic path format — must not contain traversal or start with /
+      const trimmed = displayValue.trim();
+      if (trimmed.startsWith('/') || trimmed.includes('..')) {
+        return; // Invalid path — don't navigate
+      }
+      navigateToPath(trimmed);
     }
+  }
+
+  /** Encode the path for use in an href attribute (split-map-join pattern) */
+  function encodedPath(path: string): string {
+    return path.split('/').map(encodeURIComponent).join('/');
   }
 </script>
 
@@ -75,7 +85,7 @@
 {:else if displayValue}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <span class="db-notelink-wrapper">
-    <a class="db-notelink" href="#notes/{displayValue}" onclick={handleLinkClick}>
+    <a class="db-notelink" href="/notes/{encodedPath(displayValue)}" onclick={handleLinkClick}>
       [[{displayValue}]]
     </a>
     <span class="db-cell-edit-trigger" onclick={startEdit} role="button" tabindex="0">
