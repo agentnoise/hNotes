@@ -3,28 +3,28 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.13.0
+- **Package**: `hnotes-backend` v0.13.1
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
 ## Key Crates
 
-| Crate              | Version     | Role                                |
-| ------------------ | ----------- | ----------------------------------- |
-| axum               | 0.7         | HTTP framework, routing, extractors |
-| tokio              | 1 (full)    | Async runtime                       |
-| tower-http         | 0.5         | TraceLayer, CorsLayer middleware    |
-| serde / serde_json | 1.0 / 1.0   | Serialization                       |
-| serde_yaml         | 0.9         | YAML config parsing                 |
-| tracing            | 0.1         | Structured logging                  |
-| tracing-subscriber | 0.3         | Log output (env-filter, json)       |
-| config             | 0.14        | Layered config (file + env)         |
-| uuid               | 1.0 (v4)    | Trash entry IDs, workspace IDs      |
-| chrono             | 0.4 (serde) | Timestamps (ISO 8601)               |
-| nix                | 0.29 (user) | Rootless UID check                  |
-| rfd                | 0.15        | Native OS file/folder dialog        |
-| tantivy            | 0.22        | Full-text search engine             |
-| zip                | 2           | ZIP archive creation (export)       |
+| Crate              | Version     | Role                                                    |
+| ------------------ | ----------- | ------------------------------------------------------- |
+| axum               | 0.7         | HTTP framework, routing, extractors                     |
+| tokio              | 1 (full)    | Async runtime                                           |
+| tower-http         | 0.5         | TraceLayer, CorsLayer middleware                        |
+| serde / serde_json | 1.0 / 1.0   | Serialization                                           |
+| serde_yaml         | 0.9         | YAML config parsing                                     |
+| tracing            | 0.1         | Structured logging                                      |
+| tracing-subscriber | 0.3         | Log output (env-filter, json)                           |
+| config             | 0.14        | Layered config (file + env)                             |
+| uuid               | 1.0 (v4)    | Trash entry IDs, workspace IDs, database/column/row IDs |
+| chrono             | 0.4 (serde) | Timestamps (ISO 8601)                                   |
+| nix                | 0.29 (user) | Rootless UID check                                      |
+| rfd                | 0.15        | Native OS file/folder dialog                            |
+| tantivy            | 0.22        | Full-text search engine                                 |
+| zip                | 2           | ZIP archive creation (export)                           |
 
 ### Dev Dependencies
 
@@ -37,49 +37,49 @@
 
 ## Module Layout (`src/`)
 
-| Module                  | Purpose                                                                                                                                         |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.rs`               | Entry point, CLI flag handling (`--health-check`), config loading, server startup, tag index build                                              |
-| `config.rs`             | `Settings` struct: loads from `config.yaml` + `HNOTES_*` env vars                                                                               |
-| `databases/mod.rs`      | Core types for in-note databases: `DatabaseSchema`, `DatabaseData`, `DatabaseRow`, `ColumnDef`, `ColumnType`, `SortConfig`, `FilterConfig`      |
-| `databases/storage.rs`  | File I/O for databases: create, read, write, delete, list databases and rows; slug generation; atomic writes                                    |
-| `logging.rs`            | `init()` fn: sets up tracing subscriber (pretty or JSON format)                                                                                 |
-| `frontmatter/mod.rs`    | YAML frontmatter parser: extracts `banner`, `tags`, and `database` fields from note frontmatter                                                 |
-| `api/mod.rs`            | Router construction, route definitions, health handler                                                                                          |
-| `api/helpers.rs`        | `blocking()`, `resolve_effective_root()`, `validate_root_path()`, `join_root()`, `tag_index_path()`                                             |
-| `api/state.rs`          | `AppState` struct: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `Arc<SearchIndex>`, `ThemeManager`, `WorkspaceManager`, shared state    |
-| `api/assets.rs`         | `GET /api/v1/assets/*path` handler for serving image files                                                                                      |
-| `api/batch.rs`          | Batch trash and batch move handlers for `/api/v1/batch/trash` and `/batch/move`                                                                 |
-| `api/error.rs`          | `AppError { error, message }` → `IntoResponse`, maps io errors to HTTP status, preserves safe user messages for 4xx                             |
-| `api/files.rs`          | `GET /api/v1/files` handler                                                                                                                     |
-| `api/databases.rs`      | Database CRUD handlers for `/api/v1/databases/*` — list, create, get, update, delete databases; create, update, delete, reorder rows            |
-| `api/import.rs`         | `POST /api/v1/notes/import` handler — multipart file upload, directory preservation, collision-safe naming                                      |
-| `api/export.rs`         | `GET /api/v1/notes/export` handler — ZIP archive download (workspace/folder/note) and raw markdown download for single notes                    |
-| `api/notes.rs`          | CRUD + move handlers for `/api/v1/notes/*`, tag + search index updates on create/update/delete/move                                             |
-| `api/system.rs`         | `POST /api/v1/system/pick-directory` — opens OS native folder dialog via rfd                                                                    |
-| `api/trash.rs`          | Trash list/restore/empty handlers for `/api/v1/trash/*`                                                                                         |
-| `api/tags.rs`           | `GET /api/v1/tags` and `GET /api/v1/tags/:tag` handlers                                                                                         |
-| `api/themes.rs`         | Re-exports from `themes::handler` (theme CRUD + active theme)                                                                                   |
-| `api/workspaces.rs`     | Re-exports from `workspaces::handler` (workspace CRUD + active workspace)                                                                       |
-| `api/tests.rs`          | Integration tests for all API endpoints including tag, theme, and workspace APIs                                                                |
-| `tags/mod.rs`           | Module declaration, re-exports (`extract_tags`, `TagIndex`, `TagCount`, `NoteInfo`)                                                             |
-| `tags/extractor.rs`     | Tag extraction from YAML frontmatter `tags:` field (frontmatter-only, inline `#tag` NOT recognized)                                             |
-| `tags/index.rs`         | `TagIndex` with build/lookup/update/remove methods, `TagCount` and `NoteInfo` structs                                                           |
-| `search/mod.rs`         | Module declaration, re-exports (`SearchIndex`, `SearchResult`)                                                                                  |
-| `search/index.rs`       | `SearchIndex` with Tantivy: schema, build/update/query methods, `SearchResult` struct                                                           |
-| `search/extractor.rs`   | Content extraction for search: frontmatter stripping, tag extraction for index fields                                                           |
-| `storage/mod.rs`        | `StorageEngine` struct (root_dir, metadata_lock), re-exports                                                                                    |
-| `storage/types.rs`      | `FileNode` (with `overview_path` for folder overview notes), `TrashEntry` structs, constants (`TRASH_DIR_NAME`, etc.)                           |
-| `storage/path_util.rs`  | `PathUtil` struct: path sanitization, traversal prevention                                                                                      |
-| `storage/helpers.rs`    | `rename_with_fallback`, `rename_exclusive`, `copy_dir_recursive`, `is_write_conflict`, `cleanup_empty_parents`                                  |
-| `storage/tree.rs`       | `build_tree` recursive, `get_file_tree` impl                                                                                                    |
-| `storage/crud.rs`       | `create_note`, `create_folder`, `open_note` (retained for tests/future streaming, currently unused by handlers), `move_or_rename`, `write_note` |
-| `storage/trash.rs`      | `move_to_trash`, `restore_from_trash`, `empty_trash`, `reconcile_trash`                                                                         |
-| `storage/tests.rs`      | Unit tests for storage module                                                                                                                   |
-| `themes/mod.rs`         | `ThemeManager`: CRUD for custom themes, active theme persistence (themes.json + active_theme.json)                                              |
-| `themes/handler.rs`     | Theme API handlers (list, create, get, update, delete, active)                                                                                  |
-| `workspaces/mod.rs`     | `WorkspaceManager`: CRUD for workspaces, active preference persistence (.workspaces.json)                                                       |
-| `workspaces/handler.rs` | Workspace API handlers (list, create, update, delete, active)                                                                                   |
+| Module                  | Purpose                                                                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `main.rs`               | Entry point, CLI flag handling (`--health-check`), config loading, server startup, tag index build                                                                                   |
+| `config.rs`             | `Settings` struct: loads from `config.yaml` + `HNOTES_*` env vars                                                                                                                    |
+| `databases/mod.rs`      | Core types for in-note databases: `DatabaseSchema`, `DatabaseData`, `DatabaseRow`, `ColumnDef`, `ColumnType`, `SortConfig`, `FilterConfig`; `generate_id()` uses UUID v4 with prefix |
+| `databases/storage.rs`  | File I/O for databases: create, read, write, delete, list databases and rows; atomic writes; path-traversal validation on all ID parameters                                          |
+| `logging.rs`            | `init()` fn: sets up tracing subscriber (pretty or JSON format)                                                                                                                      |
+| `frontmatter/mod.rs`    | YAML frontmatter parser: extracts `banner`, `tags`, and `database` fields from note frontmatter                                                                                      |
+| `api/mod.rs`            | Router construction, route definitions, health handler                                                                                                                               |
+| `api/helpers.rs`        | `blocking()`, `resolve_effective_root()`, `validate_root_path()`, `join_root()`, `tag_index_path()`                                                                                  |
+| `api/state.rs`          | `AppState` struct: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `Arc<SearchIndex>`, `ThemeManager`, `WorkspaceManager`, shared state                                         |
+| `api/assets.rs`         | `GET /api/v1/assets/*path` handler for serving image files                                                                                                                           |
+| `api/batch.rs`          | Batch trash and batch move handlers for `/api/v1/batch/trash` and `/batch/move`                                                                                                      |
+| `api/error.rs`          | `AppError { error, message }` → `IntoResponse`, maps io errors to HTTP status, preserves safe user messages for 4xx                                                                  |
+| `api/files.rs`          | `GET /api/v1/files` handler                                                                                                                                                          |
+| `api/databases.rs`      | Database CRUD handlers for `/api/v1/databases/*` — list, create, get, update, delete databases; create, update, delete, reorder rows                                                 |
+| `api/import.rs`         | `POST /api/v1/notes/import` handler — multipart file upload, directory preservation, collision-safe naming                                                                           |
+| `api/export.rs`         | `GET /api/v1/notes/export` handler — ZIP archive download (workspace/folder/note) and raw markdown download for single notes                                                         |
+| `api/notes.rs`          | CRUD + move handlers for `/api/v1/notes/*`, tag + search index updates on create/update/delete/move                                                                                  |
+| `api/system.rs`         | `POST /api/v1/system/pick-directory` — opens OS native folder dialog via rfd                                                                                                         |
+| `api/trash.rs`          | Trash list/restore/empty handlers for `/api/v1/trash/*`                                                                                                                              |
+| `api/tags.rs`           | `GET /api/v1/tags` and `GET /api/v1/tags/:tag` handlers                                                                                                                              |
+| `api/themes.rs`         | Re-exports from `themes::handler` (theme CRUD + active theme)                                                                                                                        |
+| `api/workspaces.rs`     | Re-exports from `workspaces::handler` (workspace CRUD + active workspace)                                                                                                            |
+| `api/tests.rs`          | Integration tests for all API endpoints including tag, theme, and workspace APIs                                                                                                     |
+| `tags/mod.rs`           | Module declaration, re-exports (`extract_tags`, `TagIndex`, `TagCount`, `NoteInfo`)                                                                                                  |
+| `tags/extractor.rs`     | Tag extraction from YAML frontmatter `tags:` field (frontmatter-only, inline `#tag` NOT recognized)                                                                                  |
+| `tags/index.rs`         | `TagIndex` with build/lookup/update/remove methods, `TagCount` and `NoteInfo` structs                                                                                                |
+| `search/mod.rs`         | Module declaration, re-exports (`SearchIndex`, `SearchResult`)                                                                                                                       |
+| `search/index.rs`       | `SearchIndex` with Tantivy: schema, build/update/query methods, `SearchResult` struct                                                                                                |
+| `search/extractor.rs`   | Content extraction for search: frontmatter stripping, tag extraction for index fields                                                                                                |
+| `storage/mod.rs`        | `StorageEngine` struct (root_dir, metadata_lock), re-exports                                                                                                                         |
+| `storage/types.rs`      | `FileNode` (with `overview_path` for folder overview notes), `TrashEntry` structs, constants (`TRASH_DIR_NAME`, etc.)                                                                |
+| `storage/path_util.rs`  | `PathUtil` struct: path sanitization, traversal prevention                                                                                                                           |
+| `storage/helpers.rs`    | `rename_with_fallback`, `rename_exclusive`, `copy_dir_recursive`, `is_write_conflict`, `cleanup_empty_parents`                                                                       |
+| `storage/tree.rs`       | `build_tree` recursive, `get_file_tree` impl                                                                                                                                         |
+| `storage/crud.rs`       | `create_note`, `create_folder`, `open_note` (retained for tests/future streaming, currently unused by handlers), `move_or_rename`, `write_note`                                      |
+| `storage/trash.rs`      | `move_to_trash`, `restore_from_trash`, `empty_trash`, `reconcile_trash`                                                                                                              |
+| `storage/tests.rs`      | Unit tests for storage module                                                                                                                                                        |
+| `themes/mod.rs`         | `ThemeManager`: CRUD for custom themes, active theme persistence (themes.json + active_theme.json)                                                                                   |
+| `themes/handler.rs`     | Theme API handlers (list, create, get, update, delete, active)                                                                                                                       |
+| `workspaces/mod.rs`     | `WorkspaceManager`: CRUD for workspaces, active preference persistence (.workspaces.json)                                                                                            |
+| `workspaces/handler.rs` | Workspace API handlers (list, create, update, delete, active)                                                                                                                        |
 
 ## Storage
 

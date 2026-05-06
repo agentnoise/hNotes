@@ -15,7 +15,6 @@ use std::collections::HashMap;
 pub const DATABASES_DIR: &str = ".databases";
 
 /// Prefix for database IDs.
-#[allow(dead_code)]
 pub const DB_ID_PREFIX: &str = "db_";
 
 /// Prefix for column IDs.
@@ -132,33 +131,10 @@ pub struct DatabaseRow {
     pub updated_at: String,
 }
 
-/// Generate a ULID-style ID with a given prefix.
-/// Uses timestamp + random component for uniqueness.
+/// Generate a UUID v4-based ID with a given prefix.
+/// Uses the `uuid` crate for cryptographically strong randomness.
 pub fn generate_id(prefix: &str) -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    // Combine timestamp with random component for uniqueness
-    let random_part: u32 = rand_simple();
-    format!("{}{:013}{:05}", prefix, millis, random_part % 100000)
-}
-
-/// Simple random number generator without external crate dependency.
-/// Uses a basic xorshift approach seeded from system time.
-fn rand_simple() -> u32 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
-    // xorshift32
-    let mut state = seed as u32;
-    state ^= state << 13;
-    state ^= state >> 17;
-    state ^= state << 5;
-    state
+    format!("{}{}", prefix, uuid::Uuid::new_v4().simple())
 }
 
 /// Returns the default value for a cell given its column type.
@@ -310,13 +286,23 @@ mod tests {
     fn test_generate_id_format() {
         let id = generate_id(DB_ID_PREFIX);
         assert!(id.starts_with("db_"));
-        assert!(id.len() > 10);
+        // UUID v4 simple format is 32 hex chars, so prefix + 32 chars
+        assert_eq!(id.len(), 3 + 32);
 
         let col_id = generate_id(COL_ID_PREFIX);
         assert!(col_id.starts_with("col_"));
+        assert_eq!(col_id.len(), 4 + 32);
 
         let row_id = generate_id(ROW_ID_PREFIX);
         assert!(row_id.starts_with("row_"));
+        assert_eq!(row_id.len(), 4 + 32);
+    }
+
+    #[test]
+    fn test_generate_id_uniqueness() {
+        let ids: Vec<String> = (0..100).map(|_| generate_id(DB_ID_PREFIX)).collect();
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), 100, "All generated IDs should be unique");
     }
 
     #[test]

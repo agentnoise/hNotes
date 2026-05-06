@@ -678,6 +678,17 @@ All errors return JSON:
 
 ## Changelog
 
+### v0.13.1 — Critique Round 1 Fixes (Databases)
+
+- **P1-001**: Replaced custom xorshift32 PRNG for database/column/row ID generation with `uuid::Uuid::new_v4()`. IDs now use `prefix + uuid_simple` format (122 bits of entropy) matching the rest of the codebase.
+- **P1-002**: Added path-traversal validation to `delete_database()` storage function (defense-in-depth, matching `read_schema`/`read_data`).
+- **P2-001**: Added null-byte and path-traversal checks to `validate_database_id()` and `validate_row_id()` in API handlers.
+- **P2-002**: Added 5 integration tests for database endpoint path traversal and null-byte injection.
+- **P2-003**: `parse_column_type()` is no longer dead code — used for early validation in `create_database` and `update_database` handlers.
+- **P3-001**: Removed redundant `fs::metadata` check in `ensure_databases_dir()`.
+- **P3-002**: Removed dead-code `generate_slug()` function and its 7 tests.
+- **P3-003**: Removed `#[allow(dead_code)]` from `DB_ID_PREFIX`.
+
 ### v0.13.0 — In-Note Databases (Phase 1: Backend CRUD)
 
 **New**: 9 database CRUD endpoints + `X-Database` response header on notes.

@@ -91,7 +91,6 @@ fn parse_column_type_io(s: &str) -> Result<ColumnType, std::io::Error> {
 
 /// Parse a column type string, returning an AppError for invalid types.
 /// Used for early validation outside blocking closures.
-#[allow(dead_code)]
 fn parse_column_type(s: &str) -> Result<ColumnType, AppError> {
     parse_column_type_io(s).map_err(|e| AppError::user(e, format!(
         "Invalid column type: {}. Valid types: text, number, select, multi_select, date, checkbox, url, note_link",
@@ -163,6 +162,7 @@ pub struct ReorderRowsRequest {
 }
 
 /// Validate a database ID for basic sanity.
+/// Rejects empty/whitespace IDs, path traversal characters, and null bytes.
 fn validate_database_id(id: &str) -> Result<(), AppError> {
     if id.is_empty() || id.trim().is_empty() {
         return Err(AppError::user(
@@ -179,15 +179,43 @@ fn validate_database_id(id: &str) -> Result<(), AppError> {
             "Invalid database ID".to_string(),
         ));
     }
+    if id.contains('\0') {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Database ID cannot contain null bytes",
+            ),
+            "Database ID cannot contain null bytes".to_string(),
+        ));
+    }
     Ok(())
 }
 
 /// Validate a row ID for basic sanity.
+/// Rejects empty/whitespace IDs, path traversal characters, and null bytes.
 fn validate_row_id(id: &str) -> Result<(), AppError> {
     if id.is_empty() || id.trim().is_empty() {
         return Err(AppError::user(
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "Row ID cannot be empty"),
             "Row ID cannot be empty".to_string(),
+        ));
+    }
+    if id.contains("..") || id.contains('/') || id.contains('\\') {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Invalid row ID",
+            ),
+            "Invalid row ID".to_string(),
+        ));
+    }
+    if id.contains('\0') {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Row ID cannot contain null bytes",
+            ),
+            "Row ID cannot contain null bytes".to_string(),
         ));
     }
     Ok(())
@@ -235,6 +263,13 @@ pub async fn create_database(
     Json(body): Json<CreateDatabaseRequest>,
 ) -> Result<(StatusCode, Json<DatabaseSchema>), AppError> {
     validate_database_name(&body.name)?;
+
+    // Early validation of column types before entering the blocking closure
+    if let Some(ref cols) = body.columns {
+        for col in cols {
+            parse_column_type(&col.column_type)?;
+        }
+    }
 
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
@@ -286,6 +321,13 @@ pub async fn update_database(
     Json(body): Json<UpdateDatabaseRequest>,
 ) -> Result<Json<DatabaseSchema>, AppError> {
     validate_database_id(&id)?;
+
+    // Early validation of column types before entering the blocking closure
+    if let Some(ref add_columns) = body.add_columns {
+        for col in add_columns {
+            parse_column_type(&col.column_type)?;
+        }
+    }
 
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
@@ -528,6 +570,12 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_database_id_null_bytes() {
+        assert!(validate_database_id("db_\0test").is_err());
+        assert!(validate_database_id("db_test\0").is_err());
+    }
+
+    #[test]
     fn test_validate_row_id_valid() {
         assert!(validate_row_id("row_01HZ3K4N5P").is_ok());
     }
@@ -535,6 +583,19 @@ mod tests {
     #[test]
     fn test_validate_row_id_empty() {
         assert!(validate_row_id("").is_err());
+    }
+
+    #[test]
+    fn test_validate_row_id_traversal() {
+        assert!(validate_row_id("../etc").is_err());
+        assert!(validate_row_id("foo/bar").is_err());
+        assert!(validate_row_id("foo\\bar").is_err());
+    }
+
+    #[test]
+    fn test_validate_row_id_null_bytes() {
+        assert!(validate_row_id("row_\0test").is_err());
+        assert!(validate_row_id("row_test\0").is_err());
     }
 
     #[test]

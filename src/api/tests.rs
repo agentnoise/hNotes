@@ -5244,3 +5244,102 @@ async fn test_note_no_database_header() {
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(resp.headers().get("X-Database").is_none());
 }
+
+// ─── Database Path Traversal Security Tests ───────────────────────────
+
+#[tokio::test]
+async fn test_db_get_database_path_traversal_blocked() {
+    let (app, _tmp) = test_app();
+    // URL-encoded path traversal attempt
+    let req = Request::builder()
+        .uri("/api/v1/databases/..%2F..%2Fetc%2Fpasswd")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(
+        resp.status() == StatusCode::BAD_REQUEST
+            || resp.status() == StatusCode::NOT_FOUND
+            || resp.status() == StatusCode::FORBIDDEN,
+        "Expected 400/404/403 for path traversal on GET database, got {}",
+        resp.status()
+    );
+}
+
+#[tokio::test]
+async fn test_db_delete_database_path_traversal_blocked() {
+    let (app, _tmp) = test_app();
+    // URL-encoded path traversal attempt
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/databases/..%2F..%2F")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(
+        resp.status() == StatusCode::BAD_REQUEST
+            || resp.status() == StatusCode::NOT_FOUND
+            || resp.status() == StatusCode::FORBIDDEN,
+        "Expected 400/404/403 for path traversal on DELETE database, got {}",
+        resp.status()
+    );
+}
+
+#[tokio::test]
+async fn test_db_null_byte_in_id_blocked() {
+    let (app, _tmp) = test_app();
+    // Null byte injection in database ID — the %00 is URL-encoded null byte.
+    // axum may reject this at the routing level, but if it reaches the handler
+    // we want to confirm it's rejected.
+    let req = Request::builder()
+        .uri("/api/v1/databases/db_test%00")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    // Should be rejected with 400 (or another client error)
+    assert!(
+        resp.status() == StatusCode::BAD_REQUEST
+            || resp.status() == StatusCode::NOT_FOUND
+            || resp.status() == StatusCode::FORBIDDEN,
+        "Expected 400/404/403 for null byte in database ID, got {}",
+        resp.status()
+    );
+}
+
+#[tokio::test]
+async fn test_db_row_path_traversal_blocked() {
+    let (app, _tmp) = test_app();
+    // Path traversal in row_id parameter
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/databases/db_test/rows/..%2F..%2Fetc")
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"fields": {}}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(
+        resp.status() == StatusCode::BAD_REQUEST
+            || resp.status() == StatusCode::NOT_FOUND
+            || resp.status() == StatusCode::FORBIDDEN,
+        "Expected 400/404/403 for path traversal on row update, got {}",
+        resp.status()
+    );
+}
+
+#[tokio::test]
+async fn test_db_row_null_byte_blocked() {
+    let (app, _tmp) = test_app();
+    // Null byte in row_id parameter
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/databases/db_test/rows/row_%00test")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(
+        resp.status() == StatusCode::BAD_REQUEST
+            || resp.status() == StatusCode::NOT_FOUND
+            || resp.status() == StatusCode::FORBIDDEN,
+        "Expected 400/404/403 for null byte in row ID, got {}",
+        resp.status()
+    );
+}

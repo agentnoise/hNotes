@@ -15,9 +15,9 @@ All endpoints support workspace scoping via the `?root=` query parameter.
     <db_id>.data.json      # Database row data
 ```
 
-- Database IDs use the `db_` prefix + timestamp-based unique identifier (e.g., `db_17460000000000_12345`)
-- Column IDs use the `col_` prefix + timestamp-based unique identifier
-- Row IDs use the `row_` prefix + timestamp-based unique identifier
+- Database IDs use the `db_` prefix + UUID v4 (e.g., `db_a1b2c3d4e5f6789012345678abcdef01`)
+- Column IDs use the `col_` prefix + UUID v4
+- Row IDs use the `row_` prefix + UUID v4
 - The `.databases/` directory is hidden from the file tree by the existing dot-file filter
 - All file writes use the atomic write pattern (write-to-temp + rename) to prevent data corruption
 
@@ -27,17 +27,17 @@ All endpoints support workspace scoping via the `?root=` query parameter.
 
 ```json
 {
-  "id": "db_17460000000000_12345",
+  "id": "db_a1b2c3d4e5f6789012345678abcdef01",
   "name": "Project Tracker",
   "columns": [
     {
-      "id": "col_17460000000000_67890",
+      "id": "col_f1e2d3c4b5a6978012345678abcdef02",
       "name": "Task",
       "type": "text",
       "options": []
     },
     {
-      "id": "col_17460000000001_11111",
+      "id": "col_b1a2c3d4e5f6978012345678abcdef03",
       "name": "Status",
       "type": "select",
       "options": ["Todo", "In Progress", "Done"]
@@ -55,13 +55,13 @@ All endpoints support workspace scoping via the `?root=` query parameter.
 
 ```json
 {
-  "database_id": "db_17460000000000_12345",
+  "database_id": "db_a1b2c3d4e5f6789012345678abcdef01",
   "rows": [
     {
-      "id": "row_17460000000002_22222",
+      "id": "row_c1d2e3f4a5b6978012345678abcdef04",
       "fields": {
-        "col_17460000000000_67890": "Design homepage",
-        "col_17460000000001_11111": "In Progress"
+        "col_f1e2d3c4b5a6978012345678abcdef02": "Design homepage",
+        "col_b1a2c3d4e5f6978012345678abcdef03": "In Progress"
       },
       "created_at": "2025-01-15T10:30:00+00:00",
       "updated_at": "2025-01-15T10:30:00+00:00"
@@ -179,7 +179,7 @@ Returns the created `DatabaseSchema`.
 **Errors**:
 
 - `404 Not Found` — Database ID does not exist
-- `400 Bad Request` — Invalid database ID (path traversal, slashes)
+- `400 Bad Request` — Invalid database ID (path traversal, null bytes, slashes)
 
 ### Update Database
 
@@ -385,4 +385,33 @@ All errors return JSON:
 
 **8 column types**: text, number, select, multi_select, date, checkbox, url, note_link
 
-**Data model**: Database IDs (`db_`), Column IDs (`col_`), Row IDs (`row_`) — all prefix + timestamp-based unique identifier
+**Data model**: Database IDs (`db_`), Column IDs (`col_`), Row IDs (`row_`) — all prefix + UUID v4 (e.g., `db_a1b2c3d4e5f6...`)
+
+### v0.13.1 — Critique Round 1 Fixes
+
+Addresses all items from `critique/backend_critique.md` (Round 1, status: changes_requested).
+
+**P1-001**: Replaced custom xorshift32 PRNG for ID generation with `uuid::Uuid::new_v4()`. IDs now use `prefix + uuid_simple` format (e.g., `db_a1b2c3d4e5f6789012345678abcdef01`) — matching the project's existing UUID pattern and providing 122 bits of entropy. Removed `rand_simple()` function. `DB_ID_PREFIX` constant un-`#[allow(dead_code)]`'d since it's now used by the public `generate_id` API.
+
+**P1-002**: Added path-traversal validation (checking for `..`, `/`, `\`) to `delete_database()` in `src/databases/storage.rs`, matching the validation already present in `read_schema()` and `read_data()`.
+
+**P2-001**: Extended input validation:
+
+- `validate_database_id()` now checks for null bytes (`\0`).
+- `validate_row_id()` now checks for path-traversal characters (`..`, `/`, `\`) and null bytes, in addition to emptiness.
+
+**P2-002**: Added 5 integration tests for database endpoint path-traversal and null-byte injection:
+
+- `test_db_get_database_path_traversal_blocked` — `GET /api/v1/databases/..%2F..%2Fetc%2Fpasswd`
+- `test_db_delete_database_path_traversal_blocked` — `DELETE /api/v1/databases/..%2F..%2F`
+- `test_db_null_byte_in_id_blocked` — GET with `%00` in database ID
+- `test_db_row_path_traversal_blocked` — PUT with `..%2F` in row ID
+- `test_db_row_null_byte_blocked` — DELETE with `%00` in row ID
+
+**P2-003**: `parse_column_type()` is no longer dead code. It's now used for early validation in `create_database` and `update_database` handlers before entering the `blocking()` closure, providing clear 400 error messages for invalid column types without spawning a blocking task.
+
+**P3-001**: Removed redundant `fs::metadata` check before `fs::create_dir_all()` in `ensure_databases_dir()`. `create_dir_all` is idempotent (no-op if directory exists), so the check-then-act pattern was an unnecessary TOCTOU risk.
+
+**P3-002**: Removed dead-code `generate_slug()` function and its 7 unit tests from `src/databases/storage.rs`. Database filenames use IDs, not slugs.
+
+**P3-003**: Removed `#[allow(dead_code)]` from `DB_ID_PREFIX` since it's now actively used by `generate_id()`.

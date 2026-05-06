@@ -32,58 +32,11 @@ fn data_path(root: &Path, id: &str) -> PathBuf {
 }
 
 /// Ensure the `.databases/` directory exists, creating it if necessary.
+/// `create_dir_all` is idempotent, so no prior existence check is needed.
 fn ensure_databases_dir(root: &Path) -> io::Result<()> {
     let dir = databases_dir(root);
-    if !dir.exists() {
-        fs::create_dir_all(&dir)?;
-    }
+    fs::create_dir_all(&dir)?;
     Ok(())
-}
-
-/// Generate a URL-safe slug from a database name.
-///
-/// Converts to lowercase, replaces spaces with hyphens, strips
-/// non-alphanumeric characters (except hyphens and underscores),
-/// and removes leading/trailing hyphens.
-#[allow(dead_code)]
-pub fn generate_slug(name: &str) -> String {
-    let slug: String = name
-        .to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '_' {
-                c
-            } else if c == ' ' || c == '-' {
-                '-'
-            } else {
-                '\0' // Mark for removal
-            }
-        })
-        .filter(|c| *c != '\0')
-        .collect();
-
-    // Strip leading/trailing hyphens and collapse consecutive hyphens
-    let slug = slug.trim_matches('-');
-    let mut result = String::with_capacity(slug.len());
-    let mut prev_hyphen = false;
-    for c in slug.chars() {
-        if c == '-' {
-            if !prev_hyphen {
-                result.push(c);
-                prev_hyphen = true;
-            }
-        } else {
-            result.push(c);
-            prev_hyphen = false;
-        }
-    }
-
-    // Fallback if the slug is empty (e.g., name was all special chars)
-    if result.is_empty() {
-        result = "database".to_string();
-    }
-
-    result
 }
 
 /// Create a new database with the given name.
@@ -215,6 +168,14 @@ pub fn write_data_atomic(root: &Path, data: &DatabaseData) -> io::Result<()> {
 
 /// Delete a database (both schema and data files).
 pub fn delete_database(root: &Path, id: &str) -> io::Result<()> {
+    // Validate the ID doesn't contain path traversal characters (defense-in-depth)
+    if id.contains("..") || id.contains('/') || id.contains('\\') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid database ID",
+        ));
+    }
+
     let schema_file = schema_path(root, id);
     let data_file = data_path(root, id);
 
@@ -398,46 +359,6 @@ pub fn reorder_rows(root: &Path, id: &str, row_ids: &[String]) -> io::Result<()>
 mod tests {
     use super::*;
     use tempfile::TempDir;
-
-    #[test]
-    fn test_generate_slug_basic() {
-        assert_eq!(generate_slug("Project Tracker"), "project-tracker");
-    }
-
-    #[test]
-    fn test_generate_slug_special_chars() {
-        assert_eq!(generate_slug("Hello, World! 2025"), "hello-world-2025");
-    }
-
-    #[test]
-    fn test_generate_slug_leading_trailing_hyphens() {
-        assert_eq!(generate_slug("---test---"), "test");
-    }
-
-    #[test]
-    fn test_generate_slug_consecutive_hyphens() {
-        assert_eq!(generate_slug("a --- b"), "a-b");
-    }
-
-    #[test]
-    fn test_generate_slug_empty() {
-        assert_eq!(generate_slug(""), "database");
-    }
-
-    #[test]
-    fn test_generate_slug_special_only() {
-        assert_eq!(generate_slug("!@#$%"), "database");
-    }
-
-    #[test]
-    fn test_generate_slug_underscores() {
-        assert_eq!(generate_slug("my_database"), "my_database");
-    }
-
-    #[test]
-    fn test_generate_slug_mixed_case() {
-        assert_eq!(generate_slug("My Cool Database"), "my-cool-database");
-    }
 
     #[test]
     fn test_create_database_default_column() {
@@ -637,6 +558,27 @@ mod tests {
     fn test_read_data_invalid_id_slash() {
         let tmp = TempDir::new().unwrap();
         let result = read_data(tmp.path(), "foo/bar");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_delete_database_invalid_id_traversal() {
+        let tmp = TempDir::new().unwrap();
+        let result = delete_database(tmp.path(), "../etc/passwd");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_delete_database_invalid_id_slash() {
+        let tmp = TempDir::new().unwrap();
+        let result = delete_database(tmp.path(), "foo/bar");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_delete_database_invalid_id_backslash() {
+        let tmp = TempDir::new().unwrap();
+        let result = delete_database(tmp.path(), "foo\\bar");
         assert!(result.is_err());
     }
 }
