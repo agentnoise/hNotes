@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.12.0
+- **Package**: `hnotes-backend` v0.12.10
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -24,6 +24,7 @@
 | nix                | 0.29 (user) | Rootless UID check                  |
 | rfd                | 0.15        | Native OS file/folder dialog        |
 | tantivy            | 0.22        | Full-text search engine             |
+| zip                | 2           | ZIP archive creation (export)       |
 
 ### Dev Dependencies
 
@@ -50,6 +51,7 @@
 | `api/error.rs`          | `AppError { error, message }` → `IntoResponse`, maps io errors to HTTP status, preserves safe user messages for 4xx                             |
 | `api/files.rs`          | `GET /api/v1/files` handler                                                                                                                     |
 | `api/import.rs`         | `POST /api/v1/notes/import` handler — multipart file upload, directory preservation, collision-safe naming                                      |
+| `api/export.rs`         | `GET /api/v1/notes/export` handler — ZIP archive download (workspace/folder/note) and raw markdown download for single notes                    |
 | `api/notes.rs`          | CRUD + move handlers for `/api/v1/notes/*`, tag + search index updates on create/update/delete/move                                             |
 | `api/system.rs`         | `POST /api/v1/system/pick-directory` — opens OS native folder dialog via rfd                                                                    |
 | `api/trash.rs`          | Trash list/restore/empty handlers for `/api/v1/trash/*`                                                                                         |
@@ -114,6 +116,7 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 | DELETE | `/api/v1/notes/*path`           | `notes::delete_note`               |
 | PUT    | `/api/v1/notes/move`            | `notes::move_note`                 |
 | POST   | `/api/v1/notes/import`          | `import::import_notes`             |
+| GET    | `/api/v1/notes/export`          | `export::export_notes`             |
 | GET    | `/api/v1/trash`                 | `trash::list_trash`                |
 | POST   | `/api/v1/trash/restore`         | `trash::restore_trash`             |
 | DELETE | `/api/v1/trash/empty`           | `trash::empty_trash`               |

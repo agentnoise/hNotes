@@ -161,3 +161,18 @@ export function filterMarkdownFiles(files: File[]): File[] {
     return name.endsWith('.md') || name.endsWith('.markdown');
   });
 }
+
+/** Trigger a browser download for a Blob by creating a temporary anchor element.
+ *  Creates an object URL from the blob, sets it as the href of a temporary `<a>`
+ *  element with the given filename, clicks it to trigger the download, then
+ *  cleans up the element and revokes the URL. */
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

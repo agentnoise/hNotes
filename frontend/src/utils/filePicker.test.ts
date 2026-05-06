@@ -6,8 +6,8 @@
  * file dialog cannot be simulated in jsdom, we test the utility's
  * contract: options and the basic DOM structure it creates.
  */
-import { describe, it, expect } from 'vitest';
-import { openFilePicker, isExternalFileDrag, filterMarkdownFiles, readFilesFromDataTransfer } from '@utils/filePicker';
+import { describe, it, expect, vi } from 'vitest';
+import { openFilePicker, isExternalFileDrag, filterMarkdownFiles, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
 
 describe('filePicker', () => {
   describe('openFilePicker', () => {
@@ -267,6 +267,44 @@ describe('filePicker', () => {
       const result = await readFilesFromDataTransfer(dt);
 
       expect(result).toEqual([md]);
+    });
+  });
+
+  describe('triggerBlobDownload', () => {
+    it('creates an anchor element, triggers click, and revokes URL', () => {
+      const blob = new Blob(['test'], { type: 'application/zip' });
+
+      // Mock URL.createObjectURL and URL.revokeObjectURL (not available in jsdom)
+      const origCreateObjectURL = URL.createObjectURL;
+      const origRevokeObjectURL = URL.revokeObjectURL;
+      URL.createObjectURL = vi.fn(() => 'blob:test-url');
+      URL.revokeObjectURL = vi.fn();
+
+      // Mock createElement to track the anchor
+      let clickedAnchor: HTMLAnchorElement | null = null;
+      const origCreateElement = document.createElement.bind(document);
+      vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+        if (tag === 'a') {
+          const a = origCreateElement(tag);
+          a.click = vi.fn(() => { clickedAnchor = a; });
+          return a;
+        }
+        return origCreateElement(tag);
+      });
+
+      triggerBlobDownload(blob, 'test-export.zip');
+
+      expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
+      expect(clickedAnchor).not.toBeNull();
+      expect(clickedAnchor!.href).toBe('blob:test-url');
+      expect(clickedAnchor!.download).toBe('test-export.zip');
+      expect(clickedAnchor!.click).toHaveBeenCalled();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-url');
+
+      // Restore
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      vi.restoreAllMocks();
     });
   });
 });

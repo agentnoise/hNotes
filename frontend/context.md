@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.10.29
+**Current Version**: v0.10.36
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -30,7 +30,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import |
 | `src/api/` | Backend API client functions (`client.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
-| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser |
+| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser, filePicker, zipExtractor |
 | `src/styles/` | CSS custom properties theme file (`theme.css`) + theme tests |
 | `src/routes/` | URL-based route components (not used — custom router in `@stores/router.svelte.ts`) |
 | `data/` | Test fixture data (currently empty) |
@@ -106,7 +106,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
 - **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.
-- **Import**: `ImportModal.svelte` displays progress and results for import operations. `import.svelte.ts` store manages state (progress, imported/failed lists, error). `startImport(files, targetPath, root?)` sends files to the backend import endpoint. `filePicker.ts` provides `openFilePicker` (file/directory picker via `<input>`), `isExternalFileDrag` (detect external vs internal drag), `readFilesFromDataTransfer` (recursive directory traversal via `webkitGetAsEntry`), and `filterMarkdownFiles` (.md filter). FileTree "+" menu and folder context menus offer "Import Files" / "Import Folder". External drag-and-drop from the OS onto the tree or a folder node triggers import with `.` (root) or `node.path` as target.
+- **Import/Export**: `ImportModal.svelte` displays progress and results for import operations. `import.svelte.ts` store manages state (progress, imported/failed lists, error). `startImport(files, targetPath, root?)` sends files to the backend import endpoint. `filePicker.ts` provides `openFilePicker` (file/directory picker via `<input>`), `isExternalFileDrag` (detect external vs internal drag), `readFilesFromDataTransfer` (recursive directory traversal via `webkitGetAsEntry`), and `filterMarkdownFiles` (.md filter). `zipExtractor.ts` provides `extractMarkdownFiles` (extract .md files from ZIP archives client-side via fflate). FileTree "+" menu and folder context menus offer "Import Files" / "Import Folder" / "Import from ZIP" / "Export as ZIP". Note context menu offers "Export Note" (raw .md download). Folder ➕ menu also offers "Export as ZIP". `exportWorkspace(root?, path?)` exports a workspace or folder as a ZIP blob. `exportNote(path, root?)` exports a single note as raw markdown text.
 - **Drag-and-drop import**: External file drops use `webkitGetAsEntry()` API to recursively read directories. The `DataTransfer.files` list alone does NOT enumerate folder contents — only the folder entry itself. `FileWithPath` interface annotates files with `_relativePath` to preserve directory structure. Internal drags use `text/plain` data to distinguish from external drags (`Files` type without `text/plain`). External drops show green indicator (`.drag-over-external` CSS class) and a "Drop files to import" overlay.
 
 ## Test Setup
@@ -159,7 +159,9 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/stores/multiSelect.test.ts` | Multi-select store tests |
 | `src/stores/settings.test.ts` | Settings store tests |
 | `src/stores/attributesModal.test.ts` | Attributes modal store tests (6 tests) |
-| `src/stores/import.test.ts` | Import store tests (26 tests) |
+| `src/stores/import.test.ts` | Import store tests (28 tests) |
+| `src/utils/filePicker.test.ts` | File picker utility tests (25 tests) |
+| `src/utils/zipExtractor.test.ts` | ZIP extractor tests (17 tests) |
 | `src/styles/theme.test.ts` | CSS custom properties theme tests |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
@@ -210,7 +212,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 
 | Module | Key Exports |
 |--------|------------|
-| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `ApiRequestError` |
+| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `ApiRequestError` |
 | `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
 
 ### Utilities (`@utils/*`)
@@ -222,7 +224,8 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | `@utils/format.ts` | `formatFileSize`, `formatRelativeTime`, `formatRelativeTimeISO` |
 | `@utils/assetUrls.ts` | `getAssetUrl` |
 | `@utils/storage.ts` | `safeSetItem`, `safeGetItem` |
-| `@utils/filePicker.ts` | `openFilePicker`, `isExternalFileDrag`, `readFilesFromDataTransfer`, `filterMarkdownFiles`, `FileWithPath` |
+| `@utils/filePicker.ts` | `openFilePicker`, `isExternalFileDrag`, `readFilesFromDataTransfer`, `filterMarkdownFiles`, `triggerBlobDownload`, `FileWithPath` |
+| `@utils/zipExtractor.ts` | `extractMarkdownFiles`, `extractAllFiles`, `listZipEntries` |
 | `@utils/wikilinkResolver.ts` | `resolveWikilink`, `getAllNoteNames`, `filterNoteNames`, `extractWikilinks`, `noteNameFromPath`, `getNoteNameFromPath` |
 | `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type |
 | `@utils/wikilinkMark.ts` | wikilink mark spec |

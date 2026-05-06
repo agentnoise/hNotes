@@ -15,6 +15,8 @@ import {
   pickDirectory,
   searchNotes,
   importNotes,
+  exportWorkspace,
+  exportNote,
   ApiRequestError,
 } from './client';
 
@@ -754,5 +756,181 @@ describe('importNotes', () => {
     // FormData requests should NOT have a manually-set Content-Type;
     // the browser automatically sets it with the correct boundary
     expect(options?.headers).toBeUndefined();
+  });
+});
+
+describe('exportWorkspace', () => {
+  function mockFetchBlobResponse(status: number, blobData: Blob, headers?: Record<string, string>): void {
+    const headersObj = new Headers(headers ?? {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          blob: () => Promise.resolve(blobData),
+          headers: headersObj,
+        } as Response),
+      ) as unknown as FetchMock,
+    );
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('calls GET /notes/export?format=zip and returns a Blob', async () => {
+    const zipBlob = new Blob(['fake-zip-data'], { type: 'application/zip' });
+    mockFetchBlobResponse(200, zipBlob, {
+      'content-type': 'application/zip',
+      'content-disposition': 'attachment; filename="workspace-export.zip"',
+    });
+
+    const result = await exportWorkspace();
+    expect(result).toBeInstanceOf(Blob);
+    expect(result.size).toBeGreaterThan(0);
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    expect(fetchCall[0]).toContain('/notes/export');
+    expect(fetchCall[0]).toContain('format=zip');
+    expect(fetchCall[1]?.method).toBe('GET');
+  });
+
+  it('includes root parameter when provided', async () => {
+    const zipBlob = new Blob(['fake-zip-data'], { type: 'application/zip' });
+    mockFetchBlobResponse(200, zipBlob);
+
+    await exportWorkspace('/home/user/notes');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('root=');
+    expect(url).toContain('format=zip');
+  });
+
+  it('does not include root parameter when not provided', async () => {
+    const zipBlob = new Blob(['fake-zip-data'], { type: 'application/zip' });
+    mockFetchBlobResponse(200, zipBlob);
+
+    await exportWorkspace();
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('format=zip');
+    expect(url).not.toContain('root=');
+  });
+
+  it('throws ApiRequestError on 400 (invalid format)', async () => {
+    mockFetchResponse(400, { error: 'Only zip export format is supported' });
+    await expect(exportWorkspace()).rejects.toThrow(ApiRequestError);
+  });
+
+  it('throws ApiRequestError on 404 (workspace not found)', async () => {
+    mockFetchResponse(404, { error: 'Workspace root not found' });
+    await expect(exportWorkspace('/nonexistent')).rejects.toThrow(ApiRequestError);
+  });
+
+  it('includes path parameter when provided', async () => {
+    const zipBlob = new Blob(['fake-zip-data'], { type: 'application/zip' });
+    mockFetchBlobResponse(200, zipBlob);
+
+    await exportWorkspace('/home/user/notes', 'project/notes');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('format=zip');
+    expect(url).toContain('path=project%2Fnotes');
+    expect(url).toContain('root=');
+  });
+
+  it('does not include path parameter when not provided', async () => {
+    const zipBlob = new Blob(['fake-zip-data'], { type: 'application/zip' });
+    mockFetchBlobResponse(200, zipBlob);
+
+    await exportWorkspace('/home/user/notes');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).not.toContain('path=');
+  });
+});
+
+describe('exportNote', () => {
+  function mockFetchTextResponse(status: number, text: string, headers?: Record<string, string>): void {
+    const headersObj = new Headers(headers ?? {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          text: () => Promise.resolve(text),
+          headers: headersObj,
+        } as Response),
+      ) as unknown as FetchMock,
+    );
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('calls GET /notes/export?format=md&path=... and returns text content', async () => {
+    const markdown = '# Hello World\n\nContent here.';
+    mockFetchTextResponse(200, markdown, {
+      'content-type': 'text/markdown; charset=utf-8',
+    });
+
+    const result = await exportNote('notes/mynote.md');
+    expect(result).toBe(markdown);
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('format=md');
+    expect(url).toContain('path=');
+  });
+
+  it('includes root parameter when provided', async () => {
+    mockFetchTextResponse(200, '# Note');
+
+    await exportNote('mynote.md', '/home/user/notes');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('root=');
+    expect(url).toContain('path=');
+  });
+
+  it('does not include root parameter when not provided', async () => {
+    mockFetchTextResponse(200, '# Note');
+
+    await exportNote('mynote.md');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    expect(url).toContain('format=md');
+    expect(url).toContain('path=');
+    expect(url).not.toContain('root=');
+  });
+
+  it('URL-encodes the path parameter value', async () => {
+    mockFetchTextResponse(200, '# Note');
+
+    await exportNote('folder/my note.md');
+
+    const fetchCall = vi.mocked(fetch).mock.calls[0];
+    const url = fetchCall[0] as string;
+    // URLSearchParams encodes / as %2F and spaces as +
+    expect(url).toContain('path=folder%2Fmy+note.md');
+  });
+
+  it('throws ApiRequestError on 400 (missing path)', async () => {
+    mockFetchResponse(400, { error: 'The path parameter is required' });
+    await expect(exportNote('')).rejects.toThrow(ApiRequestError);
+  });
+
+  it('throws ApiRequestError on 404 (file not found)', async () => {
+    mockFetchResponse(404, { error: 'File not found' });
+    await expect(exportNote('nonexistent.md')).rejects.toThrow(ApiRequestError);
   });
 });

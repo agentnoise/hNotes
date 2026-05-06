@@ -11,6 +11,7 @@ use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower::util::ServiceExt;
@@ -87,6 +88,11 @@ fn fresh_router(
     let state =
         crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager);
     crate::api::router(state)
+}
+
+/// Helper to collect the response body as bytes.
+async fn body_bytes(body: Body) -> Vec<u8> {
+    body.collect().await.unwrap().to_bytes().to_vec()
 }
 
 /// Helper to collect the response body as a String.
@@ -4266,4 +4272,383 @@ async fn test_search_returns_relative_paths_with_workspace_root() {
     // The path must be relative, NOT an absolute path
     assert!(!result_path.starts_with('/'), "Search result path should be relative, got absolute: {}", result_path);
     assert_eq!(result_path, "diary/rent.md");
+}
+
+// ─── Export ─────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_export_returns_valid_zip() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    // Create some .md files
+    std::fs::write(tmp.path().join("note1.md"), "# Note 1").unwrap();
+    std::fs::create_dir_all(tmp.path().join("subdir")).unwrap();
+    std::fs::write(tmp.path().join("subdir").join("note2.md"), "# Note 2").unwrap();
+
+    let uri = format!("/api/v1/notes/export?format=zip&root={}", root_encoded);
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Verify Content-Type and Content-Disposition
+    let ct = resp.headers().get("content-type").unwrap();
+    assert_eq!(ct, "application/zip");
+    let cd = resp.headers().get("content-disposition").unwrap();
+    assert!(cd.to_str().unwrap().contains("workspace-export.zip"));
+
+    // Verify the response body is a valid ZIP with the expected files
+    let bytes_vec = body_bytes(resp.into_body()).await;
+    let reader = std::io::Cursor::new(&bytes_vec);
+    let archive = zip::ZipArchive::new(reader).unwrap();
+
+    let mut names: Vec<String> = archive.file_names().map(|s| s.to_string()).collect();
+    names.sort();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"note1.md".to_string()));
+    assert!(names.contains(&"subdir/note2.md".to_string()));
+}
+
+#[tokio::test]
+async fn test_export_excludes_dot_files() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    std::fs::write(tmp.path().join("visible.md"), "visible").unwrap();
+    std::fs::write(tmp.path().join(".hidden.md"), "hidden").unwrap();
+    std::fs::create_dir_all(tmp.path().join(".git")).unwrap();
+    std::fs::write(tmp.path().join(".git").join("config"), "gitconfig").unwrap();
+
+    let uri = format!("/api/v1/notes/export?format=zip&root={}", root_encoded);
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let bytes_vec = body_bytes(resp.into_body()).await;
+    let reader = std::io::Cursor::new(&bytes_vec);
+    let archive = zip::ZipArchive::new(reader).unwrap();
+
+    let names: Vec<String> = archive.file_names().map(|s| s.to_string()).collect();
+    assert_eq!(names.len(), 1);
+    assert!(names.contains(&"visible.md".to_string()));
+}
+
+#[tokio::test]
+async fn test_export_empty_workspace() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    let uri = format!("/api/v1/notes/export?format=zip&root={}", root_encoded);
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let bytes_vec = body_bytes(resp.into_body()).await;
+    let reader = std::io::Cursor::new(&bytes_vec);
+    let archive = zip::ZipArchive::new(reader).unwrap();
+    assert_eq!(archive.len(), 0);
+}
+
+#[tokio::test]
+async fn test_export_rejects_invalid_format() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    let uri = format!("/api/v1/notes/export?format=pdf&root={}", root_encoded);
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_export_workspace_scoping() {
+    let (app, tmp) = test_app();
+
+    // Create a workspace subdirectory
+    let ws_dir = tmp.path().join("my-workspace");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    std::fs::write(ws_dir.join("ws-note.md"), "# Workspace note").unwrap();
+
+    // Also create a file in the data root (outside workspace)
+    std::fs::write(tmp.path().join("root-note.md"), "# Root note").unwrap();
+
+    let ws_root = ws_dir.canonicalize().unwrap();
+    let ws_encoded = format!("{}", ws_root.display());
+
+    let uri = format!("/api/v1/notes/export?format=zip&root={}", ws_encoded);
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let bytes_vec = body_bytes(resp.into_body()).await;
+    let reader = std::io::Cursor::new(&bytes_vec);
+    let archive = zip::ZipArchive::new(reader).unwrap();
+
+    let names: Vec<String> = archive.file_names().map(|s| s.to_string()).collect();
+    // Should only contain the workspace file, not the data root file
+    assert_eq!(names.len(), 1);
+    assert!(names.contains(&"ws-note.md".to_string()));
+}
+
+#[tokio::test]
+async fn test_export_folder_as_zip() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    // Create structure: root/a.md, root/project/b.md, root/project/c.md
+    std::fs::write(tmp.path().join("a.md"), "# A").unwrap();
+    std::fs::create_dir_all(tmp.path().join("project")).unwrap();
+    std::fs::write(tmp.path().join("project").join("b.md"), "# B").unwrap();
+    std::fs::write(tmp.path().join("project").join("c.md"), "# C").unwrap();
+
+    // Export just the "project" subfolder
+    let uri = format!(
+        "/api/v1/notes/export?format=zip&root={}&path=project",
+        root_encoded
+    );
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let ct = resp.headers().get("content-type").unwrap();
+    assert_eq!(ct, "application/zip");
+
+    // Filename should be "project-export.zip"
+    let cd = resp
+        .headers()
+        .get("content-disposition")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(cd.contains("project-export.zip"));
+
+    let bytes_vec = body_bytes(resp.into_body()).await;
+    let reader = std::io::Cursor::new(&bytes_vec);
+    let archive = zip::ZipArchive::new(reader).unwrap();
+
+    let names: Vec<String> = archive.file_names().map(|s| s.to_string()).collect();
+    // Should contain only the files from the project subfolder
+    // Entries are relative to the project dir (the scoped root), so no "project/" prefix
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"b.md".to_string()));
+    assert!(names.contains(&"c.md".to_string()));
+    assert!(!names.iter().any(|n| n.contains("a.md")));
+}
+
+#[tokio::test]
+async fn test_export_zip_path_traversal_blocked() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    std::fs::write(tmp.path().join("secret.md"), "secret").unwrap();
+
+    let uri = format!(
+        "/api/v1/notes/export?format=zip&root={}&path=../../etc/passwd",
+        root_encoded
+    );
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    // Path traversal should be blocked — not 200
+    assert_ne!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_export_markdown_path_traversal_blocked() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    std::fs::write(tmp.path().join("secret.md"), "secret").unwrap();
+
+    let uri = format!(
+        "/api/v1/notes/export?format=md&root={}&path=../../../etc/passwd",
+        root_encoded
+    );
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_ne!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_export_single_file_as_zip() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    std::fs::create_dir_all(tmp.path().join("subdir")).unwrap();
+    std::fs::write(tmp.path().join("subdir").join("mynote.md"), "# My Note").unwrap();
+    std::fs::write(tmp.path().join("other.md"), "# Other").unwrap();
+
+    // Export just a single file
+    let uri = format!(
+        "/api/v1/notes/export?format=zip&root={}&path=subdir/mynote.md",
+        root_encoded
+    );
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let bytes_vec = body_bytes(resp.into_body()).await;
+    let reader = std::io::Cursor::new(&bytes_vec);
+    let mut archive = zip::ZipArchive::new(reader).unwrap();
+
+    let names: Vec<String> = archive.file_names().map(|s| s.to_string()).collect();
+    assert_eq!(names.len(), 1);
+    assert!(names[0].contains("mynote.md"));
+
+    // Verify content
+    let mut file = archive.by_index(0).unwrap();
+    let mut content = String::new();
+    file.read_to_string(&mut content).unwrap();
+    assert_eq!(content, "# My Note");
+}
+
+#[tokio::test]
+async fn test_export_markdown_single_note() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    std::fs::write(tmp.path().join("mynote.md"), "# Hello World\n\nContent here.").unwrap();
+
+    let uri = format!(
+        "/api/v1/notes/export?format=md&root={}&path=mynote.md",
+        root_encoded
+    );
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let ct = resp.headers().get("content-type").unwrap();
+    assert!(ct.to_str().unwrap().contains("text/markdown"));
+
+    let cd = resp
+        .headers()
+        .get("content-disposition")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(cd.contains("mynote.md"));
+
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    assert_eq!(&body[..], b"# Hello World\n\nContent here.");
+}
+
+#[tokio::test]
+async fn test_export_markdown_requires_path() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    let uri = format!("/api/v1/notes/export?format=md&root={}", root_encoded);
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_export_markdown_rejects_directory() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    std::fs::create_dir_all(tmp.path().join("myfolder")).unwrap();
+
+    let uri = format!(
+        "/api/v1/notes/export?format=md&root={}&path=myfolder",
+        root_encoded
+    );
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_export_markdown_rejects_non_markdown() {
+    let (app, tmp) = test_app();
+    let root = tmp.path().canonicalize().unwrap();
+    let root_encoded = format!("{}", root.display());
+
+    std::fs::write(tmp.path().join("image.png"), "pngdata").unwrap();
+
+    let uri = format!(
+        "/api/v1/notes/export?format=md&root={}&path=image.png",
+        root_encoded
+    );
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }

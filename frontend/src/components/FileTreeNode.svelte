@@ -26,7 +26,9 @@
   import { restoreItem } from '@stores/trash.svelte';
   import { startImport } from '@stores/import.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
-  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer } from '@utils/filePicker';
+  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
+  import { extractMarkdownFiles } from '@utils/zipExtractor';
+  import { exportWorkspace, exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -217,6 +219,44 @@
     }
   }
 
+  /** Export this folder as a ZIP archive */
+  async function handleExportFolderZip(): Promise<void> {
+    contextMenu = null;
+    showAddMenu = false;
+    const root = getActiveWorkspace()?.root_path;
+    try {
+      const blob = await exportWorkspace(root, node.path);
+      const name = node.name || 'folder';
+      triggerBlobDownload(blob, `${name}-export.zip`);
+      showToast('Export complete');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Export failed');
+    }
+  }
+
+  /** Export this single note as a raw markdown file */
+  async function handleExportNote(): Promise<void> {
+    contextMenu = null;
+    showAddMenu = false;
+    const root = getActiveWorkspace()?.root_path;
+    try {
+      const content = await exportNote(node.path, root);
+      // Use leaf filename for download
+      const filename = node.path.includes('/')
+        ? node.path.substring(node.path.lastIndexOf('/') + 1)
+        : node.path;
+      // Ensure .md extension for raw export
+      const downloadName = filename.endsWith('.md') || filename.endsWith('.markdown')
+        ? filename
+        : `${filename}.md`;
+      const blob = new Blob([content], { type: 'text/markdown; charset=utf-8' });
+      triggerBlobDownload(blob, downloadName);
+      showToast('Export complete');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Export failed');
+    }
+  }
+
   function handleDelete(): void {
     confirmDeleteOpen = true;
     contextMenu = null;
@@ -243,6 +283,25 @@
     if (files.length === 0) return;
     const root = getActiveWorkspace()?.root_path;
     await startImport(files, node.path, root);
+  }
+
+  async function handleImportZipHere(): Promise<void> {
+    contextMenu = null;
+    const zipFiles = await openFilePicker({ accept: '.zip', multiple: false });
+    if (zipFiles.length === 0) return;
+    const zipFile = zipFiles[0];
+    try {
+      const buffer = await zipFile.arrayBuffer();
+      const mdFiles = extractMarkdownFiles(buffer);
+      if (mdFiles.length === 0) {
+        showToast('No markdown files found in ZIP archive');
+        return;
+      }
+      const root = getActiveWorkspace()?.root_path;
+      await startImport(mdFiles, node.path, root);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not read ZIP file');
+    }
   }
 
   /** Handle confirm delete from modal */
@@ -407,11 +466,15 @@
       <button class="context-menu-item" onclick={startRename}>✏️ Rename</button>
       {#if !isFolder}
         <button class="context-menu-item" onclick={handleAttributes}>📋 Attributes</button>
+        <button class="context-menu-item" onclick={handleExportNote}>⬇️ Export Note</button>
       {/if}
       {#if isFolder}
         <div class="context-menu-separator"></div>
         <button class="context-menu-item" onclick={handleImportFilesHere}>📥 Import Files Here</button>
         <button class="context-menu-item" onclick={handleImportFolderHere}>📂 Import Folder Here</button>
+        <button class="context-menu-item" onclick={handleImportZipHere}>📦 Import from ZIP Here</button>
+        <div class="context-menu-separator"></div>
+        <button class="context-menu-item" onclick={handleExportFolderZip}>⬇️ Export as ZIP</button>
         <div class="context-menu-separator"></div>
       {/if}
       <button class="context-menu-item delete" onclick={handleDelete}>🗑️ Delete</button>
@@ -505,6 +568,9 @@
                 <div class="add-menu-separator"></div>
                 <button class="add-menu-item" onclick={handleImportFilesHere}>📥 Import Files</button>
                 <button class="add-menu-item" onclick={handleImportFolderHere}>📂 Import Folder</button>
+                <button class="add-menu-item" onclick={handleImportZipHere}>📦 Import from ZIP</button>
+                <div class="add-menu-separator"></div>
+                <button class="add-menu-item" onclick={handleExportFolderZip}>⬇️ Export as ZIP</button>
               </div>
             {/if}
           </span>

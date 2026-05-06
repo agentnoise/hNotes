@@ -8,6 +8,7 @@ use axum::{
 pub mod assets;
 pub mod batch;
 pub mod error;
+pub mod export;
 pub mod files;
 pub mod helpers;
 pub mod import;
@@ -50,6 +51,7 @@ pub fn router(state: AppState) -> Router {
         .route("/tags/:tag", get(tags::get_notes_for_tag))
         .route("/notes/move", put(notes::move_note))
         .route("/notes/import", post(import::import_notes))
+        .route("/notes/export", get(export::export_notes))
         .route("/search", get(search::search_notes))
         .route("/notes/*path", get(notes::get_note))
         .route("/notes/*path", put(notes::update_note))
@@ -96,6 +98,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/notes/move",
             put(|| async { Redirect::temporary("/api/v1/notes/move") }),
+        )
+        .route(
+            "/notes/import",
+            post(|| async { Redirect::temporary("/api/v1/notes/import") }),
+        )
+        .route(
+            "/notes/export",
+            get(|| async { Redirect::temporary("/api/v1/notes/export") }),
         )
         .route(
             "/notes",

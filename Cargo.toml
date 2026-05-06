@@ -1,6 +1,6 @@
 [package]
 name = "hnotes-backend"
-version = "0.12.7"
+version = "0.12.10"
 edition = "2021"
 
 [dependencies]
@@ -19,6 +19,7 @@ tower-http = { version = "0.5", features = ["trace", "cors"] }
 percent-encoding = "2"
 tantivy = "0.22"
 rfd = "0.15"
+zip = "2"
 
 [dev-dependencies]
 tokio-test = "0.4"

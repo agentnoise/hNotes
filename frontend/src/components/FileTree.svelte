@@ -29,8 +29,11 @@
   } from '@stores/settings.svelte';
   import { startImport } from '@stores/import.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
+  import { showToast } from '@stores/toast.svelte';
   import ImportModal from '@components/ImportModal.svelte';
-  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer } from '@utils/filePicker';
+  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
+  import { extractMarkdownFiles } from '@utils/zipExtractor';
+  import { exportWorkspace } from '@api/client';
   import { getIsImporting } from '@stores/import.svelte';
 
   let showNewMenu = $state(false);
@@ -147,6 +150,41 @@
     await startImport(files, '.', root);
   }
 
+  async function handleImportZip(): Promise<void> {
+    showNewMenu = false;
+    const zipFiles = await openFilePicker({ accept: '.zip', multiple: false });
+    if (zipFiles.length === 0) return;
+    const zipFile = zipFiles[0];
+    try {
+      const buffer = await zipFile.arrayBuffer();
+      const mdFiles = extractMarkdownFiles(buffer);
+      if (mdFiles.length === 0) {
+        showToast('No markdown files found in ZIP archive');
+        return;
+      }
+      const root = getActiveWorkspace()?.root_path;
+      await startImport(mdFiles, '.', root);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not read ZIP file');
+    }
+  }
+
+  async function handleExportZip(path?: string): Promise<void> {
+    showNewMenu = false;
+    const root = getActiveWorkspace()?.root_path;
+    try {
+      const blob = await exportWorkspace(root, path);
+      // Determine download filename
+      const filename = path
+        ? `${path.trim().replace(/\/+$/, '').split('/').pop() || 'export'}-export.zip`
+        : 'workspace-export.zip';
+      triggerBlobDownload(blob, filename);
+      showToast('Export complete');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Export failed');
+    }
+  }
+
   let dragCounter = $state(0);
 
   function handleTreeDragEnter(e: DragEvent): void {
@@ -215,6 +253,9 @@
             <div class="menu-separator"></div>
             <button class="menu-item" onclick={handleImportFiles}>📥 Import Files</button>
             <button class="menu-item" onclick={handleImportFolder}>📂 Import Folder</button>
+            <button class="menu-item" onclick={handleImportZip}>📦 Import from ZIP</button>
+            <div class="menu-separator"></div>
+            <button class="menu-item" onclick={() => handleExportZip()}>📤 Export as ZIP</button>
           </div>
         {/if}
       </div>
