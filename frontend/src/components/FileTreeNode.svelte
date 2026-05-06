@@ -9,6 +9,8 @@
     getLastErrorStatus,
     ensureOverviewNote,
     getTree,
+    getDragSourcePath,
+    setDragSourcePath,
   } from '@stores/fileTree.svelte';
   import { isSelected, setSelectedPath } from '@stores/selectedNote.svelte';
   import {
@@ -56,6 +58,9 @@
   let contextMenu = $state<{ x: number; y: number } | null>(null);
   let dropTargetPath = $state<string | null>(null);
   let isExternalDragOver = $state(false);
+  let dropPosition = $state<'before' | 'after' | 'inside' | null>(null);
+  let isInvalidDrop = $state(false);
+  let autoExpandTimer: ReturnType<typeof setTimeout> | null = null;
   let showAddMenu = $state(false);
 
   // Delete confirmation modal state
@@ -340,40 +345,138 @@
     if (!e.dataTransfer) return;
     e.dataTransfer.setData('text/plain', node.path);
     e.dataTransfer.effectAllowed = 'move';
+
+    // Store source path at global level for dragover comparison
+    // (dataTransfer.getData is restricted during dragover events)
+    setDragSourcePath(node.path);
+
+    // Custom drag preview: show just the node name instead of the whole row
+    const preview = document.createElement('div');
+    preview.textContent = displayName;
+    preview.style.cssText =
+      'position: absolute; top: -9999px; left: -9999px;' +
+      'padding: 2px 8px; border-radius: 4px; font-size: 13px;' +
+      'background: var(--color-surface-primary, #ffffff);' +
+      'border: 1px solid var(--color-border-focus, #3b82f6);' +
+      'color: var(--color-text-primary, #374151);' +
+      'white-space: nowrap;';
+    document.body.appendChild(preview);
+    e.dataTransfer.setDragImage(preview, 0, 0);
+    // Remove the preview element after the drag image is captured
+    requestAnimationFrame(() => preview.remove());
   }
 
   function handleDragOver(e: DragEvent): void {
-    if (!isFolder) return;
     e.stopPropagation();
     e.preventDefault();
     if (!e.dataTransfer) return;
 
-    const isExt = isExternalFileDrag(e.dataTransfer);
-    if (isExt) {
+    // External file drag — use green overlay behavior (existing)
+    if (isExternalFileDrag(e.dataTransfer)) {
       e.dataTransfer.dropEffect = 'copy';
       isExternalDragOver = true;
-    } else {
-      e.dataTransfer.dropEffect = 'move';
-      isExternalDragOver = false;
+      dropTargetPath = node.path;
+      dropPosition = isFolder ? 'inside' : null;
+      isInvalidDrop = false;
+      return;
     }
+
+    // Internal drag — compute drop position
+    const sourcePath = getDragSourcePath();
+    // Check for invalid drop: parent onto descendant or self-drop
+    if (sourcePath && (sourcePath === node.path || node.path.startsWith(sourcePath + '/'))) {
+      isInvalidDrop = true;
+      dropPosition = null;
+      e.dataTransfer.dropEffect = 'none';
+      dropTargetPath = node.path;
+      return;
+    }
+
+    isInvalidDrop = false;
+
+    // Compute drop position from cursor Y relative to the row element
+    const row = (e.currentTarget as HTMLElement).querySelector('.node-row')
+      || (e.currentTarget as HTMLElement);
+    if (row) {
+      const rect = row.getBoundingClientRect();
+      const relativeY = e.clientY - rect.top;
+      const ratio = relativeY / rect.height;
+
+      if (isFolder) {
+        if (ratio < 0.25) {
+          dropPosition = 'before';
+        } else if (ratio > 0.75) {
+          dropPosition = 'after';
+        } else {
+          dropPosition = 'inside';
+        }
+      } else {
+        // Files cannot receive "inside" drops — only before/after
+        if (ratio < 0.5) {
+          dropPosition = 'before';
+        } else {
+          dropPosition = 'after';
+        }
+      }
+
+      // Set drop effect
+      e.dataTransfer.dropEffect = 'move';
+    }
+
     dropTargetPath = node.path;
+
+    // Auto-expand on hover: start a 500ms timer when hovering over a collapsed folder
+    if (isFolder && !expanded) {
+      if (!autoExpandTimer) {
+        autoExpandTimer = setTimeout(() => {
+          toggleExpanded(node.path);
+          autoExpandTimer = null;
+        }, 500);
+      }
+    }
   }
 
   function handleDragLeave(e: DragEvent): void {
     e.stopPropagation();
+    // Cancel auto-expand timer if running
+    if (autoExpandTimer) {
+      clearTimeout(autoExpandTimer);
+      autoExpandTimer = null;
+    }
     dropTargetPath = null;
     isExternalDragOver = false;
+    dropPosition = null;
+    isInvalidDrop = false;
   }
 
   async function handleDrop(e: DragEvent): Promise<void> {
     e.stopPropagation();
     e.preventDefault();
+    // Cancel auto-expand timer
+    if (autoExpandTimer) {
+      clearTimeout(autoExpandTimer);
+      autoExpandTimer = null;
+    }
+
+    // Save current drop state before clearing
+    const currentDropPosition = dropPosition;
+    const currentIsExternal = isExternalDragOver;
+    const currentIsInvalid = isInvalidDrop;
+
+    // Clear all drag state
     dropTargetPath = null;
     isExternalDragOver = false;
-    if (!isFolder || !e.dataTransfer) return;
+    dropPosition = null;
+    isInvalidDrop = false;
 
-    // External file drop — import files into this folder
-    if (isExternalFileDrag(e.dataTransfer)) {
+    if (!e.dataTransfer) return;
+
+    // Invalid drop — reject
+    if (currentIsInvalid) return;
+
+    // External file drop — import files into this folder (or parent for files)
+    if (currentIsExternal) {
+      if (!isFolder) return;
       const files = await readFilesFromDataTransfer(e.dataTransfer);
       if (files.length > 0) {
         const root = getActiveWorkspace()?.root_path;
@@ -389,26 +492,68 @@
     // Prevent dropping a folder into itself or its descendants
     if (node.path.startsWith(sourcePath + '/')) return;
 
-    const name = sourcePath.includes('/')
-      ? sourcePath.substring(sourcePath.lastIndexOf('/') + 1)
-      : sourcePath;
-    const newPath = `${node.path}/${name}`;
+    // Compute target based on drop position
+    let targetPath: string;
+    if (isFolder && currentDropPosition === 'inside') {
+      // Drop inside the folder
+      const name = sourcePath.includes('/')
+        ? sourcePath.substring(sourcePath.lastIndexOf('/') + 1)
+        : sourcePath;
+      targetPath = `${node.path}/${name}`;
+    } else if (currentDropPosition === 'before' || currentDropPosition === 'after') {
+      // Drop as a sibling — move into the same parent as this node
+      const parentPath = node.path.includes('/')
+        ? node.path.substring(0, node.path.lastIndexOf('/'))
+        : '';
+      const name = sourcePath.includes('/')
+        ? sourcePath.substring(sourcePath.lastIndexOf('/') + 1)
+        : sourcePath;
+      targetPath = parentPath ? `${parentPath}/${name}` : name;
+    } else {
+      // Fallback: if drop position wasn't computed, treat as drop-inside for folders
+      if (isFolder) {
+        const name = sourcePath.includes('/')
+          ? sourcePath.substring(sourcePath.lastIndexOf('/') + 1)
+          : sourcePath;
+        targetPath = `${node.path}/${name}`;
+      } else {
+        return; // Can't drop on a file without position
+      }
+    }
 
-    // Skip if the item is already in this folder (no-op move)
-    const currentParent = sourcePath.includes('/')
+    // Skip if the source is already at the target path (no-op move)
+    if (sourcePath === targetPath) return;
+
+    // Skip if already in same parent folder with same name (no-op)
+    const sourceParent = sourcePath.includes('/')
       ? sourcePath.substring(0, sourcePath.lastIndexOf('/'))
       : '';
-    if (node.path === currentParent) return;
+    const targetParent = targetPath.includes('/')
+      ? targetPath.substring(0, targetPath.lastIndexOf('/'))
+      : '';
+    if (sourceParent === targetParent) {
+      // Same parent — the move is a rename, not a structural move.
+      // Let it proceed as the user may want reorder semantics.
+    }
 
     const wasSelected = isSelected(sourcePath);
-    const success = await moveNode(sourcePath, newPath);
+    const success = await moveNode(sourcePath, targetPath);
     if (success && wasSelected) {
-      setSelectedPath(newPath);
+      setSelectedPath(targetPath);
     }
   }
 
   function handleDragEnd(): void {
     dropTargetPath = null;
+    isExternalDragOver = false;
+    dropPosition = null;
+    isInvalidDrop = false;
+    setDragSourcePath(null);
+    // Cancel auto-expand timer
+    if (autoExpandTimer) {
+      clearTimeout(autoExpandTimer);
+      autoExpandTimer = null;
+    }
   }
 
   function handleRenameClick(e: MouseEvent): void {
@@ -486,8 +631,11 @@
     class="tree-node"
     class:selected
     class:multi-selected={multiSelected}
-    class:drag-over={dropTargetPath === node.path && !isExternalDragOver}
     class:drag-over-external={dropTargetPath === node.path && isExternalDragOver}
+    class:drag-before={dropTargetPath === node.path && !isExternalDragOver && !isInvalidDrop && dropPosition === 'before'}
+    class:drag-after={dropTargetPath === node.path && !isExternalDragOver && !isInvalidDrop && dropPosition === 'after'}
+    class:drag-inside={dropTargetPath === node.path && !isExternalDragOver && !isInvalidDrop && dropPosition === 'inside'}
+    class:drag-invalid={dropTargetPath === node.path && isInvalidDrop}
     class:has-overview={hasOverview}
     draggable="true"
   role="treeitem"
@@ -650,15 +798,51 @@
     color: var(--color-interactive, #3b82f6);
   }
 
-  .drag-over .node-row {
-    background-color: var(--color-drag-active, rgba(59, 130, 246, 0.25));
-    outline: 2px dashed var(--color-border-focus, #3b82f6);
-    outline-offset: -2px;
-  }
-
   .drag-over-external .node-row {
     background-color: var(--color-drag-external, rgba(16, 185, 129, 0.2));
     outline: 2px dashed var(--color-drag-external-border, #10b981);
+    outline-offset: -2px;
+  }
+
+  .drag-before .node-row {
+    position: relative;
+  }
+
+  .drag-before .node-row::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background-color: var(--color-drag-indicator, #3b82f6);
+    border-radius: 1px;
+  }
+
+  .drag-after .node-row {
+    position: relative;
+  }
+
+  .drag-after .node-row::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background-color: var(--color-drag-indicator, #3b82f6);
+    border-radius: 1px;
+  }
+
+  .drag-inside .node-row {
+    background-color: var(--color-drag-over, rgba(59, 130, 246, 0.15));
+    outline: 2px solid var(--color-drag-indicator, #3b82f6);
+    outline-offset: -2px;
+  }
+
+  .drag-invalid .node-row {
+    background-color: var(--color-drag-invalid-bg, rgba(239, 68, 68, 0.15));
+    outline: 2px solid var(--color-drag-invalid-border, #dc2626);
     outline-offset: -2px;
   }
 

@@ -17,6 +17,12 @@ let error = $state<string | null>(null);
 let lastErrorStatus = $state<number | null>(null);
 let expandedPaths = new SvelteSet<string>();
 
+/** Currently-dragged file tree path (set during dragstart, cleared on dragend).
+ *  Shared across FileTreeNode instances so dragover handlers can detect
+ *  invalid drop targets (parent→descendant) even though dataTransfer.getData()
+ *  is restricted during dragover events. */
+let dragSourcePath = $state<string | null>(null);
+
 /** Current workspace root path for scoping tree and note operations.
  *  Set by workspace store when active workspace changes.
  *  Empty string means no workspace active — tree is empty, no data_dir access. */
@@ -30,6 +36,16 @@ export function getCurrentRootPath(): string {
 /** Set the current workspace root path (called by workspace store on change) */
 export function setCurrentRootPath(rootPath: string): void {
   currentRootPath = rootPath;
+}
+
+/** Get the currently-dragged path (null if no drag is active) */
+export function getDragSourcePath(): string | null {
+  return dragSourcePath;
+}
+
+/** Set the currently-dragged path (called from FileTreeNode drag handlers) */
+export function setDragSourcePath(path: string | null): void {
+  dragSourcePath = path;
 }
 
 /** Get the current tree data */
@@ -338,4 +354,5 @@ export function resetStore(): void {
   lastErrorStatus = null;
   expandedPaths = new SvelteSet();
   currentRootPath = '';
+  dragSourcePath = null;
 }

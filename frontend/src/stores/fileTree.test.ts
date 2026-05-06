@@ -50,6 +50,8 @@ import {
   findNodeByPath,
   pathExists,
   ensureOverviewNote,
+  getDragSourcePath,
+  setDragSourcePath,
   resetStore,
 } from './fileTree.svelte';
 import { setSelectedPath, isSelected, clearSelection } from '@stores/selectedNote.svelte';
@@ -864,6 +866,40 @@ describe('fileTree store', () => {
         TEST_ROOT,
       );
       expect(result).toBe('New Folder/.New Folder.md');
+    });
+  });
+
+  // ============================================================
+  // Drag source path (shared state for drag-and-drop)
+  // ============================================================
+
+  describe('drag source path', () => {
+    it('starts as null after reset', () => {
+      resetStore();
+      expect(getDragSourcePath()).toBeNull();
+    });
+
+    it('setDragSourcePath stores the path', () => {
+      setDragSourcePath('notes/hello.md');
+      expect(getDragSourcePath()).toBe('notes/hello.md');
+    });
+
+    it('setDragSourcePath(null) clears the path', () => {
+      setDragSourcePath('notes/hello.md');
+      setDragSourcePath(null);
+      expect(getDragSourcePath()).toBeNull();
+    });
+
+    it('setDragSourcePath overwrites previous value', () => {
+      setDragSourcePath('notes/hello.md');
+      setDragSourcePath('readme.md');
+      expect(getDragSourcePath()).toBe('readme.md');
+    });
+
+    it('resetStore clears drag source path', () => {
+      setDragSourcePath('notes/hello.md');
+      resetStore();
+      expect(getDragSourcePath()).toBeNull();
     });
   });
 });

@@ -113,6 +113,9 @@
   --color-drag-active: rgba(59, 130, 246, 0.25);
   --color-drag-external: rgba(16, 185, 129, 0.2);
   --color-drag-external-border: #10b981;
+  --color-drag-indicator: #3b82f6;
+  --color-drag-invalid-bg: rgba(239, 68, 68, 0.15);
+  --color-drag-invalid-border: #dc2626;
   --color-drop-overlay-bg: rgba(16, 185, 129, 0.08);
   --color-drop-overlay-border: #10b981;
   --color-drop-overlay-text: #065f46;
@@ -249,6 +252,9 @@
   --color-drag-active: rgba(129, 140, 248, 0.3);
   --color-drag-external: rgba(52, 211, 153, 0.25);
   --color-drag-external-border: #34d399;
+  --color-drag-indicator: #818cf8;
+  --color-drag-invalid-bg: rgba(248, 113, 113, 0.15);
+  --color-drag-invalid-border: #f87171;
   --color-drop-overlay-bg: rgba(52, 211, 153, 0.1);
   --color-drop-overlay-border: #34d399;
   --color-drop-overlay-text: #6ee7b7;
