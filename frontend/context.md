@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.10.37
+**Current Version**: v0.11.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,8 +26,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database |
 | `src/api/` | Backend API client functions (`client.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser, filePicker, zipExtractor |
@@ -55,7 +55,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Toast**: `toast.svelte.ts` manages ephemeral toast notifications (auto-dismiss, undo callback support). `Toast.svelte` renders toast stack.
 - **Theme**: `theme.svelte.ts` manages light/dark mode toggle, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` renders sun/moon toggle.
 - **Slash Menu**: `slashMenu.svelte.ts` manages slash command menu state (including `updateCommand` for range updates). `SlashMenu.svelte` renders command palette with its own scoped CSS for item layout. `@utils/slashCommandExtension.ts` provides TipTap `/` trigger with lazy renderer resolution (reads `renderer` at call time, not at initialization).
-- **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation.
+- **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation. Database view: `/databases/:id` pattern with `currentDatabaseId` state and `navigateToDatabase()`.
+- **Database**: `database.svelte.ts` manages database schema, data, view state, and CRUD operations (load, addRow, deleteRowById, addColumn, deleteColumn, updateColumn, updateCell, updateDatabaseName). Workspace-scoped via `?root=`. `DatabaseViewer.svelte` renders table view with inline cell editing, column context menus, add column/row. Cell editor components in `src/components/database/CellEditor*.svelte` for each ColumnType.
 - **Cross-store calls**: stores import from other stores (e.g., `fileTree.svelte.ts` calls `setSelectedPath()`, `tags.svelte.ts` calls `refreshFileTree()`).
 - **Testing**: all stores export `resetStore()` to reset state between tests.
 ## API Client
@@ -102,6 +103,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop.
 - **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions. `AttributesModal.svelte` does NOT wrap `Modal.svelte` — it renders its own overlay/dialog directly with `{#if isOpen}` to ensure store reactivity works correctly (avoids prop-indirection reactivity issues with Svelte 5 `$derived` values passed through component props).
 - **Banner**: `NoteBanner.svelte` conditionally renders a banner image above the editor (no render when banner is null — no default gradient). Clicking a displayed banner opens the `BannerImagePicker` modal to change or remove it. `EditorToolbar.svelte` shows an "Add banner" button (only visible when no banner is set) that opens the same picker. Uses `@utils/frontmatter.ts` `setBannerPath` for frontmatter manipulation.
+- **Database Viewer**: `DatabaseViewer.svelte` renders database table view with inline cell editing, column header right-click context menus, add column dropdown, add row button, inline name editing, row deletion with confirmation. Cell editors: `CellEditorText.svelte`, `CellEditorNumber.svelte`, `CellEditorSelect.svelte`, `CellEditorMultiSelect.svelte`, `CellEditorDate.svelte`, `CellEditorCheckbox.svelte`, `CellEditorUrl.svelte`, `CellEditorNoteLink.svelte`. Kanban view tab exists but is disabled ("Coming soon").
 - **Attributes**: `AttributesModal.svelte` edits frontmatter key-value pairs. Self-contained component that reads open/close state directly from `@stores/attributesModal.svelte` store via `$derived(getIsOpen())`. Renders overlay+dialog inline with `{#if isOpen}` (no `Modal.svelte` wrapper). Handles own focus trapping, Escape key, and overlay click dismissal. Filters out `banner` key (managed by BannerImagePicker). Displays `tags` as comma-separated text (no brackets). "Add Attribute" button appends an empty editable entry row. Entries have stable unique IDs for `{#each}` keying. Duplicate key names prevented. `canSave` derived from validation (no empty keys, no duplicates).
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
@@ -160,6 +162,8 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/stores/settings.test.ts` | Settings store tests |
 | `src/stores/attributesModal.test.ts` | Attributes modal store tests (6 tests) |
 | `src/stores/import.test.ts` | Import store tests (28 tests) |
+| `src/stores/database.test.ts` | Database store tests (CRUD, loading, error handling) |
+| `src/components/database/DatabaseViewer.test.ts` | DatabaseViewer component logic tests (38 tests) |
 | `src/utils/filePicker.test.ts` | File picker utility tests (25 tests) |
 | `src/utils/zipExtractor.test.ts` | ZIP extractor tests (17 tests) |
 | `src/styles/theme.test.ts` | CSS custom properties theme tests |
@@ -178,10 +182,10 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/selectedNote.svelte` | `getSelectedPath`, `setSelectedPath`, `isSelected`, `clearSelection` |
 | `@stores/fileTree.svelte` | `getTree`, `loadTree`, `refreshTree`, `createNewNote`, `createNewFolder`, `deleteNode`, `moveNode`, `findNodeByPath`, `pathExists`, `isExpanded`, `toggleExpanded` |
 | `@stores/noteEditor.svelte` | `getEditorContent`, `getBodyContent`, `getEditingPath`, `getModified`, `isEditing`, `getSaveStatus`, `hasUnsavedChanges`, `switchNote`, `startEditing`, `stopEditing`, `setEditorContent`, `flushAutoSave`, `saveNote`, `forceOverwrite`, `reloadNote`, `getCurrentBanner` |
-| `@stores/noteViewer.svelte` | `getCurrentPath`, `getContent`, `getModified`, `getBanner`, `isLoading`, `getError` |
+| `@stores/noteViewer.svelte` | `getCurrentPath`, `getContent`, `getModified`, `getBanner`, `getDatabaseId`, `isLoading`, `getError` |
 | `@stores/theme.svelte.ts` | `getCurrentMode`, `getCurrentThemeId`, `getCustomThemes`, `isLoadingThemes`, `loadThemes`, `selectTheme`, `saveCustomTheme`, `updateCustomTheme`, `deleteCustomTheme`, `initTheme`, `toggleMode`, `setMode` |
 | `@stores/toast.svelte.ts` | `showToast`, `dismissToast`, `handleUndo` |
-| `@stores/router.svelte` | `navigateToPath`, `navigateToRoot`, `getCurrentPath`, `getCurrentView`, `saveScrollPosition`, `getScrollPosition`, `saveCursorPosition`, `getCursorPosition`, `onPopstate`, `initRouter`, `pathToUrl`, `urlToPath` |
+| `@stores/router.svelte` | `navigateToPath`, `navigateToRoot`, `navigateToDatabase`, `getCurrentPath`, `getCurrentView`, `getCurrentDatabaseId`, `parseDatabaseId`, `saveScrollPosition`, `getScrollPosition`, `saveCursorPosition`, `getCursorPosition`, `onPopstate`, `initRouter`, `pathToUrl`, `urlToPath` |
 | `@stores/tags.svelte.ts` | `getTagsList`, `getSelectedTag`, `getTagNotesList`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
 | `@stores/trash.svelte.ts` | `getItems`, `fetchTrash`, `restoreItem`, `emptyAllTrash` |
 | `@stores/backlinks.svelte.ts` | `getBacklinks`, `scanBacklinks`, `clearBacklinks` |
@@ -195,6 +199,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
 | `@stores/import.svelte.ts` | `startImport`, `dismissResults`, `resetStore`, `getIsImporting`, `getImportProgress`, `getImported`, `getFailed`, `getImportError`, `getShowResults` |
+| `@stores/database.svelte.ts` | `getCurrentSchema`, `getCurrentData`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadDatabase`, `createDatabase`, `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `resetStore` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 
@@ -212,7 +217,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 
 | Module | Key Exports |
 |--------|------------|
-| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `ApiRequestError` |
+| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `ApiRequestError` |
 | `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
 
 ### Utilities (`@utils/*`)
@@ -241,4 +246,4 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-05-05. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-05-06. If you find this file stale, flag it to the user — do not silently work around it.*

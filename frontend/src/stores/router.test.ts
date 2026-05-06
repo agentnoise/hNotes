@@ -2,12 +2,14 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   getCurrentPath,
   getCurrentView,
+  getCurrentDatabaseId,
   isRouterInitialized,
   navigateToPath,
   replacePath,
   navigateToRoot,
   navigateToTrash,
   navigateToNotes,
+  navigateToDatabase,
   saveScrollPosition,
   getScrollPosition,
   clearScrollPosition,
@@ -39,9 +41,13 @@ describe('router store', () => {
       expect(getCurrentPath()).toBeNull();
     });
 
-    it('starts with notes view', () => {
-      expect(getCurrentView()).toBe('notes');
-    });
+  it('starts with notes view', () => {
+    expect(getCurrentView()).toBe('notes');
+  });
+
+  it('starts with null database ID', () => {
+    expect(getCurrentDatabaseId()).toBeNull();
+  });
 
     it('starts uninitialized', () => {
       expect(isRouterInitialized()).toBe(false);
@@ -503,6 +509,77 @@ describe('router store', () => {
       // After 150 inserts with max 100, only the last 100 should remain
       expect(getScrollPosition('note-49.md')).toBeUndefined();
       expect(getScrollPosition('note-50.md')).toBe(50);
+    });
+  });
+
+  describe('navigateToDatabase', () => {
+    it('navigates to /databases/:id URL', () => {
+      navigateToDatabase('db_abc123');
+      expect(getCurrentView()).toBe('database');
+      expect(getCurrentDatabaseId()).toBe('db_abc123');
+      expect(getCurrentPath()).toBeNull();
+      expect(window.location.pathname).toBe('/databases/db_abc123');
+    });
+
+    it('sets database view and clears current path', () => {
+      navigateToPath('notes/test.md');
+      expect(getCurrentPath()).toBe('notes/test.md');
+      expect(getCurrentView()).toBe('notes');
+
+      navigateToDatabase('db_xyz');
+      expect(getCurrentView()).toBe('database');
+      expect(getCurrentDatabaseId()).toBe('db_xyz');
+      expect(getCurrentPath()).toBeNull();
+    });
+
+    it('skips pushState if already at the same database', () => {
+      navigateToDatabase('db_same');
+      const initialLength = window.history.length;
+      navigateToDatabase('db_same'); // Should be a no-op
+      expect(getCurrentDatabaseId()).toBe('db_same');
+      // History length should not increase
+      expect(window.history.length).toBe(initialLength);
+    });
+
+    it('URL-encodes database IDs with special characters', () => {
+      navigateToDatabase('db_abc/def');
+      expect(window.location.pathname).toBe('/databases/db_abc%2Fdef');
+    });
+  });
+
+  describe('database route parsing', () => {
+    it('parses /databases/:id URL correctly', () => {
+      window.history.replaceState({}, '', '/databases/db_test123');
+      initRouter();
+      expect(getCurrentView()).toBe('database');
+      expect(getCurrentDatabaseId()).toBe('db_test123');
+      expect(getCurrentPath()).toBeNull();
+      destroyRouter();
+      resetStore();
+    });
+
+    it('popstate updates view when navigating to /databases/:id', () => {
+      initRouter();
+      window.history.pushState({}, '', '/databases/db_xyz');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(getCurrentView()).toBe('database');
+      expect(getCurrentDatabaseId()).toBe('db_xyz');
+      expect(getCurrentPath()).toBeNull();
+      destroyRouter();
+      resetStore();
+    });
+
+    it('popstate updates view when navigating from /databases to /notes', () => {
+      window.history.replaceState({}, '', '/databases/db_1');
+      initRouter();
+      expect(getCurrentView()).toBe('database');
+      window.history.pushState({}, '', '/notes/test.md');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(getCurrentView()).toBe('notes');
+      expect(getCurrentDatabaseId()).toBeNull();
+      expect(getCurrentPath()).toBe('test.md');
+      destroyRouter();
+      resetStore();
     });
   });
 });

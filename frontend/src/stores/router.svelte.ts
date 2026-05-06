@@ -3,6 +3,7 @@
  * Uses Svelte 5 runes for reactive state.
  * URL patterns:
  *   /notes/:path* (e.g., /notes/folder/note.md) — note view
+ *   /databases/:id (e.g., /databases/db_01... ) — database view
  *   /trash — trash management view
  *   / — root/empty state
  *
@@ -12,13 +13,16 @@
  */
 
 /** Current view type */
-export type AppView = 'notes' | 'trash';
+export type AppView = 'notes' | 'trash' | 'database';
 
 /** Current note path derived from the browser URL (null = root/empty state or trash view) */
 let currentPath = $state<string | null>(null);
 
 /** Current view type derived from the browser URL */
 let currentView = $state<AppView>('notes');
+
+/** Current database ID when viewing a database (null otherwise) */
+let currentDatabaseId = $state<string | null>(null);
 
 /** Whether the router has been initialized */
 let initialized = $state(false);
@@ -62,6 +66,8 @@ function parseUrlPath(): string | null {
   if (pathname === '/' || pathname === '') return null;
   // Match /trash pattern — no note path in trash view
   if (pathname === '/trash') return null;
+  // Match /databases/* pattern — no note path, returns null (databaseId stored separately)
+  if (pathname.startsWith('/databases/')) return null;
   // Match /notes/* pattern — captures everything after /notes/
   const match = pathname.match(/^\/notes\/(.+)$/);
   if (match) return urlToPath(match[1]);
@@ -73,7 +79,16 @@ function parseUrlPath(): string | null {
 function parseUrlView(): AppView {
   const pathname = window.location.pathname;
   if (pathname === '/trash') return 'trash';
+  if (pathname.startsWith('/databases/')) return 'database';
   return 'notes';
+}
+
+/** Extract database ID from /databases/:id URL */
+function parseDatabaseId(): string | null {
+  const pathname = window.location.pathname;
+  const match = pathname.match(/^\/databases\/([^/]+)$/);
+  if (match) return decodeURIComponent(match[1]);
+  return null;
 }
 
 /** Get the current route path */
@@ -84,6 +99,11 @@ export function getCurrentPath(): string | null {
 /** Get the current view type */
 export function getCurrentView(): AppView {
   return currentView;
+}
+
+/** Get the current database ID (null when not viewing a database) */
+export function getCurrentDatabaseId(): string | null {
+  return currentDatabaseId;
 }
 
 /** Check if the router has been initialized */
@@ -105,6 +125,7 @@ export function navigateToPath(path: string | null): void {
   window.history.pushState({}, '', url);
   currentPath = path;
   currentView = 'notes';
+  currentDatabaseId = null;
 }
 
 /** Navigate to the trash view */
@@ -116,6 +137,19 @@ export function navigateToTrash(): void {
   window.history.pushState({}, '', '/trash');
   currentPath = null;
   currentView = 'trash';
+  currentDatabaseId = null;
+}
+
+/** Navigate to a database view */
+export function navigateToDatabase(id: string): void {
+  if (currentView === 'database' && currentDatabaseId === id) {
+    // Already at this database view
+    return;
+  }
+  window.history.pushState({}, '', `/databases/${encodeURIComponent(id)}`);
+  currentPath = null;
+  currentView = 'database';
+  currentDatabaseId = id;
 }
 
 /** Replace the current history entry (used for initial load or redirects) */
@@ -124,6 +158,7 @@ export function replacePath(path: string | null): void {
   window.history.replaceState({}, '', url);
   currentPath = path;
   currentView = 'notes';
+  currentDatabaseId = null;
 }
 
 /** Navigate to root (empty state) */
@@ -183,12 +218,15 @@ export function initRouter(): void {
 
   currentPath = parseUrlPath();
   currentView = parseUrlView();
+  currentDatabaseId = parseDatabaseId();
 
   popstateHandler = () => {
     const path = parseUrlPath();
     const view = parseUrlView();
+    const dbId = parseDatabaseId();
     currentPath = path;
     currentView = view;
+    currentDatabaseId = dbId;
     if (popstateCallback) {
       popstateCallback(path);
     }
@@ -211,6 +249,7 @@ export function destroyRouter(): void {
 export function resetStore(): void {
   currentPath = null;
   currentView = 'notes';
+  currentDatabaseId = null;
   initialized = false;
   scrollPositions.clear();
   cursorPositions.clear();

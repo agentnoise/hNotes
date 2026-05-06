@@ -546,7 +546,7 @@ describe('noteEditor store', () => {
       mockedUpdateNote.mockRejectedValueOnce(conflictError);
       await saveNote();
       expect(getSaveStatus()).toBe('conflict');
-      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null });
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null, database: null });
       const result = await reloadNote();
       expect(result).toBe('Server content');
       expect(hasUnsavedChanges()).toBe(false);
@@ -570,7 +570,7 @@ describe('noteEditor store', () => {
     it('updates banner from reloaded content', async () => {
       startEditing('test/note.md', '---\nbanner: images/old.jpg\n---\n# Note', 1000);
       expect(getCurrentBanner()).toBe('images/old.jpg');
-      mockedGetNote.mockResolvedValueOnce({ content: '---\nbanner: images/new.jpg\n---\n# Note', modified: 1002, banner: 'images/new.jpg' });
+      mockedGetNote.mockResolvedValueOnce({ content: '---\nbanner: images/new.jpg\n---\n# Note', modified: 1002, banner: 'images/new.jpg', database: null });
       const result = await reloadNote();
       expect(result).toBe('---\nbanner: images/new.jpg\n---\n# Note');
       // The banner should be parsed from the content, not from the API header
@@ -701,7 +701,7 @@ describe('noteEditor store', () => {
     it('reloadNote passes workspace root to getNote', async () => {
       setWorkspaceRoot('workspace-c');
       startEditing('notes/test.md', 'Hello', 1000);
-      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null });
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null, database: null });
       const result = await reloadNote();
       expect(result).toBe('Server content');
       expect(mockedGetNote).toHaveBeenCalledWith('notes/test.md', 'workspace-c');
@@ -709,7 +709,7 @@ describe('noteEditor store', () => {
 
     it('reloadNote passes undefined when workspace root is empty', async () => {
       startEditing('notes/test.md', 'Hello', 1000);
-      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null });
+      mockedGetNote.mockResolvedValueOnce({ content: 'Server content', modified: 1002, banner: null, database: null });
       await reloadNote();
       expect(mockedGetNote).toHaveBeenCalledWith('notes/test.md', undefined);
     });

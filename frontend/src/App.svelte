@@ -5,6 +5,7 @@
   import TrashView from '@components/TrashView.svelte';
   import Toast from '@components/Toast.svelte';
   import SearchPanel from '@components/SearchPanel.svelte';
+  import DatabaseViewer from '@components/database/DatabaseViewer.svelte';
   import { getSelectedPath, setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
   import { switchNote } from '@stores/noteEditor.svelte';
@@ -21,6 +22,7 @@
     onPopstate,
     getCurrentPath as getRouterPath,
     getCurrentView as getRouterView,
+    getCurrentDatabaseId,
     isRouterInitialized,
     navigateToTrash,
     navigateToNotes,
@@ -34,6 +36,9 @@
 
   // Current view derived from router
   let currentView = $derived(getRouterView());
+
+  // Current database ID derived from router
+  let currentDatabaseId = $derived(getCurrentDatabaseId());
 
   // When selectedPath changes, load the note and update the browser URL.
   // navigateToPath() skips pushState if the URL already matches the target,
@@ -100,6 +105,9 @@
     if (initialView === 'trash') {
       // Deep link to /trash — no note selection needed
       clearSelection();
+    } else if (initialView === 'database') {
+      // Deep link to /databases/:id — no note selection needed
+      clearSelection();
     } else if (initialPath) {
       setSelectedPath(initialPath);
       replacePath(initialPath);
@@ -125,6 +133,9 @@
       // Check if we navigated to/from trash view
       const view = getRouterView();
       if (view === 'trash') {
+        clearSelection();
+      } else if (view === 'database') {
+        // Database view — no note selection needed
         clearSelection();
       } else if (path) {
         setSelectedPath(path);
@@ -164,6 +175,8 @@
       <EmptyWorkspaceCTA />
     {:else if currentView === 'trash'}
       <TrashView />
+    {:else if currentView === 'database' && currentDatabaseId}
+      <DatabaseViewer databaseId={currentDatabaseId} />
     {:else if getSelectedPath()}
       <NoteEditor />
     {:else}

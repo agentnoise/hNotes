@@ -6,6 +6,7 @@
     isLoading,
     getError,
     getCurrentPath,
+    getDatabaseId,
   } from '@stores/noteViewer.svelte';
   import { isEditing, startEditing } from '@stores/noteEditor.svelte';
   import { formatRelativeTime } from '@utils/format';
@@ -14,6 +15,7 @@
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import BacklinksPanel from '@components/BacklinksPanel.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
+  import DatabaseViewer from '@components/database/DatabaseViewer.svelte';
 
   // Import highlight.js dark theme CSS
   import 'highlight.js/styles/atom-one-dark.css';
@@ -25,6 +27,7 @@
   const error = $derived(getError());
   const currentPath = $derived(getCurrentPath());
   const editing = $derived(isEditing());
+  const noteDatabaseId = $derived(getDatabaseId());
 
   // Rendered HTML from markdown content
   const renderedHtml = $derived(content ? renderMarkdown(content) : '');
@@ -116,6 +119,11 @@
       {:else}
         <div class="note-viewer__empty-note">
           <p>This note is empty. Click Edit to add content.</p>
+        </div>
+      {/if}
+      {#if noteDatabaseId}
+        <div class="note-viewer__database">
+          <DatabaseViewer databaseId={noteDatabaseId} />
         </div>
       {/if}
       <BacklinksPanel currentPath={currentPath} />
@@ -274,6 +282,14 @@
     flex: 1;
     color: var(--color-text-tertiary, #9ca3af);
     font-style: italic;
+  }
+
+  /* Database section */
+  .note-viewer__database {
+    border-top: 2px solid var(--color-db-border, #d1d5db);
+    min-height: 200px;
+    max-height: 400px;
+    overflow: auto;
   }
   /* ============================================
    * Prose / Markdown typography styles

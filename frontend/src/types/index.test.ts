@@ -17,7 +17,21 @@ import type {
   ImportEntry,
   ImportFailure,
   ImportResponse,
+  DatabaseSchema,
+  ColumnDef,
+  DatabaseRow,
+  DatabaseData,
+  DatabaseResponse,
+  ListDatabasesResponse,
+  CreateDatabaseRequest,
+  UpdateDatabaseRequest,
+  CreateRowRequest,
+  UpdateRowRequest,
+  ReorderRowsRequest,
+  SortConfig,
+  FilterConfig,
 } from '@app-types/index';
+import { isColumnType, defaultCellValue } from '@app-types/index';
 
 describe('TypeScript interfaces compile correctly', () => {
   it('FileNode interface is valid', () => {
@@ -201,5 +215,156 @@ describe('TypeScript interfaces compile correctly', () => {
     };
     expect(res.imported.length).toBe(2);
     expect(res.failed.length).toBe(1);
+  });
+});
+
+// ============================================================
+// Database types
+// ============================================================
+
+describe('Database types', () => {
+  it('ColumnType union type is valid', () => {
+    const types: string[] = ['text', 'number', 'select', 'multi_select', 'date', 'checkbox', 'url', 'note_link'];
+    types.forEach(t => expect(isColumnType(t)).toBe(true));
+  });
+
+  it('isColumnType rejects invalid types', () => {
+    expect(isColumnType('invalid')).toBe(false);
+    expect(isColumnType('')).toBe(false);
+    expect(isColumnType('TEXT')).toBe(false); // case-sensitive
+  });
+
+  it('defaultCellValue returns correct defaults', () => {
+    expect(defaultCellValue('text')).toBe('');
+    expect(defaultCellValue('number')).toBe(0);
+    expect(defaultCellValue('select')).toBe('');
+    expect(defaultCellValue('multi_select')).toEqual([]);
+    expect(defaultCellValue('date')).toBe('');
+    expect(defaultCellValue('checkbox')).toBe(false);
+    expect(defaultCellValue('url')).toBe('');
+    expect(defaultCellValue('note_link')).toBe('');
+  });
+
+  it('ColumnDef interface is valid', () => {
+    const col: ColumnDef = {
+      id: 'col_01',
+      name: 'Status',
+      type: 'select',
+      options: ['Todo', 'In Progress', 'Done'],
+    };
+    expect(col.type).toBe('select');
+    expect(col.options).toHaveLength(3);
+  });
+
+  it('DatabaseSchema interface is valid', () => {
+    const schema: DatabaseSchema = {
+      id: 'db_abc123',
+      name: 'Project Tracker',
+      columns: [
+        { id: 'col_01', name: 'Task', type: 'text' },
+        { id: 'col_02', name: 'Status', type: 'select', options: ['Todo', 'Done'] },
+      ],
+      default_view: 'table',
+      sort: { column_id: 'col_02', direction: 'asc' },
+      filters: [] as FilterConfig[],
+      created_at: '2025-01-15T10:30:00Z',
+      updated_at: '2025-01-15T10:30:00Z',
+    };
+    expect(schema.id).toBe('db_abc123');
+    expect(schema.columns).toHaveLength(2);
+    expect(schema.sort?.direction).toBe('asc');
+  });
+
+  it('DatabaseSchema with null sort is valid', () => {
+    const schema: DatabaseSchema = {
+      id: 'db_xyz',
+      name: 'Simple DB',
+      columns: [],
+      default_view: 'table',
+      sort: null,
+      filters: [] as FilterConfig[],
+      created_at: '2025-01-15T10:30:00Z',
+      updated_at: '2025-01-15T10:30:00Z',
+    };
+    expect(schema.sort).toBeNull();
+  });
+
+  it('DatabaseRow interface is valid', () => {
+    const row: DatabaseRow = {
+      id: 'row_01',
+      fields: { col_01: 'Hello', col_02: 42, col_03: false },
+      created_at: '2025-01-15T10:30:00Z',
+      updated_at: '2025-01-15T10:30:00Z',
+    };
+    expect(row.fields['col_01']).toBe('Hello');
+  });
+
+  it('DatabaseData interface is valid', () => {
+    const data: DatabaseData = {
+      database_id: 'db_abc123',
+      rows: [
+        { id: 'row_01', fields: {}, created_at: '', updated_at: '' },
+      ],
+    };
+    expect(data.database_id).toBe('db_abc123');
+  });
+
+  it('DatabaseResponse interface is valid', () => {
+    const response: DatabaseResponse = {
+      schema: { id: 'db_1', name: 'DB', columns: [], default_view: 'table', filters: [] as FilterConfig[], created_at: '', updated_at: '' },
+      data: { database_id: 'db_1', rows: [] },
+    };
+    expect(response.schema.id).toBe('db_1');
+  });
+
+  it('ListDatabasesResponse interface is valid', () => {
+    const response: ListDatabasesResponse = {
+      databases: [
+        { id: 'db_1', name: 'DB 1', columns: [], default_view: 'table', filters: [] as FilterConfig[], created_at: '', updated_at: '' },
+      ],
+    };
+    expect(response.databases).toHaveLength(1);
+  });
+
+  it('CreateDatabaseRequest interface is valid', () => {
+    const req: CreateDatabaseRequest = {
+      name: 'New DB',
+      columns: [{ name: 'Name', type: 'text' }],
+    };
+    expect(req.name).toBe('New DB');
+  });
+
+  it('UpdateDatabaseRequest interface is valid', () => {
+    const req: UpdateDatabaseRequest = {
+      name: 'Renamed',
+      add_columns: [{ name: 'New Col', type: 'number' }],
+      remove_columns: ['col_01'],
+    };
+    expect(req.name).toBe('Renamed');
+  });
+
+  it('CreateRowRequest interface is valid', () => {
+    const req: CreateRowRequest = { fields: { col_01: 'Hello' } };
+    expect(req.fields!['col_01']).toBe('Hello');
+  });
+
+  it('UpdateRowRequest interface is valid', () => {
+    const req: UpdateRowRequest = { fields: { col_01: 'Updated' } };
+    expect(req.fields['col_01']).toBe('Updated');
+  });
+
+  it('ReorderRowsRequest interface is valid', () => {
+    const req: ReorderRowsRequest = { row_ids: ['row_1', 'row_2', 'row_3'] };
+    expect(req.row_ids).toHaveLength(3);
+  });
+
+  it('SortConfig interface is valid', () => {
+    const sort: SortConfig = { column_id: 'col_01', direction: 'asc' };
+    expect(sort.direction).toBe('asc');
+  });
+
+  it('FilterConfig interface is valid', () => {
+    const filter: FilterConfig = { column_id: 'col_02', operator: 'equals', value: 'Done' };
+    expect(filter.operator).toBe('equals');
   });
 });

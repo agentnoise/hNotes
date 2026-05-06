@@ -136,6 +136,30 @@
   --color-banner-overlay: rgba(0, 0, 0, 0.35);
   --color-banner-cta-bg: rgba(0, 0, 0, 0.4);
 
+  /* Database */
+  --color-db-header-bg: #f3f4f6;
+  --color-db-header-text: #111827;
+  --color-db-border: #d1d5db;
+  --color-db-cell-hover: rgba(0, 0, 0, 0.04);
+  --color-db-cell-active: #eff6ff;
+  --color-db-select-bg: #e0e7ff;
+  --color-db-select-text: #3730a3;
+  --color-db-select-border: #a5b4fc;
+  --color-db-multiselect-bg: #dbeafe;
+  --color-db-multiselect-text: #1e40af;
+  --color-db-checkbox-bg: #6366f1;
+  --color-db-checkbox-border: #6366f1;
+  --color-db-add-btn-bg: #eff6ff;
+  --color-db-add-btn-text: #3b82f6;
+  --color-db-add-btn-hover: #dbeafe;
+  --color-db-empty-text: #9ca3af;
+  --color-db-kanban-column-bg: #f9fafb;
+  --color-db-kanban-card-bg: #ffffff;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #3b82f6;
+
   /* Search */
   --color-search-panel-bg: #ffffff;
   --color-search-panel-border: #e5e7eb;
@@ -275,6 +299,30 @@
   /* Banner */
   --color-banner-overlay: rgba(0, 0, 0, 0.55);
   --color-banner-cta-bg: rgba(0, 0, 0, 0.6);
+
+  /* Database */
+  --color-db-header-bg: #2a2a3c;
+  --color-db-header-text: #F5E8D8;
+  --color-db-border: #4b5563;
+  --color-db-cell-hover: rgba(255, 255, 255, 0.04);
+  --color-db-cell-active: #1e1b4b;
+  --color-db-select-bg: #312e81;
+  --color-db-select-text: #a5b4fc;
+  --color-db-select-border: #6366f1;
+  --color-db-multiselect-bg: #1e3a5f;
+  --color-db-multiselect-text: #93c5fd;
+  --color-db-checkbox-bg: #818cf8;
+  --color-db-checkbox-border: #818cf8;
+  --color-db-add-btn-bg: #1e3a5f;
+  --color-db-add-btn-text: #818cf8;
+  --color-db-add-btn-hover: #312e81;
+  --color-db-empty-text: #7c8495;
+  --color-db-kanban-column-bg: #252536;
+  --color-db-kanban-card-bg: #2a2a3c;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #818cf8;
 
   /* Search */
   --color-search-panel-bg: #1e1e2e;

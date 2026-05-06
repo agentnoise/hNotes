@@ -415,3 +415,140 @@ Addresses all items from `critique/backend_critique.md` (Round 1, status: change
 **P3-002**: Removed dead-code `generate_slug()` function and its 7 unit tests from `src/databases/storage.rs`. Database filenames use IDs, not slugs.
 
 **P3-003**: Removed `#[allow(dead_code)]` from `DB_ID_PREFIX` since it's now actively used by `generate_id()`.
+
+## Frontend Integration (Phase 2)
+
+### API Client Functions
+
+The frontend API client (`src/api/client.ts`) provides these database functions, all using the `request<T>()` wrapper with `cache: 'no-store'`:
+
+| Function                                | Method | Endpoint                             | Parameters                      | Returns                 |
+| --------------------------------------- | ------ | ------------------------------------ | ------------------------------- | ----------------------- |
+| `listDatabases(root?)`                  | GET    | `/api/v1/databases`                  | `root` (optional)               | `ListDatabasesResponse` |
+| `createDatabase(name, columns?, root?)` | POST   | `/api/v1/databases`                  | name, columns, root             | `DatabaseSchema`        |
+| `getDatabase(id, root?)`                | GET    | `/api/v1/databases/:id`              | id, root                        | `DatabaseResponse`      |
+| `updateDatabase(id, body, root?)`       | PUT    | `/api/v1/databases/:id`              | id, UpdateDatabaseRequest, root | `DatabaseSchema`        |
+| `deleteDatabase(id, root?)`             | DELETE | `/api/v1/databases/:id`              | id, root                        | `void`                  |
+| `createRow(dbId, fields?, root?)`       | POST   | `/api/v1/databases/:id/rows`         | dbId, fields, root              | `DatabaseRow`           |
+| `updateRow(dbId, rowId, fields, root?)` | PUT    | `/api/v1/databases/:id/rows/:row_id` | dbId, rowId, fields, root       | `DatabaseRow`           |
+| `deleteRow(dbId, rowId, root?)`         | DELETE | `/api/v1/databases/:id/rows/:row_id` | dbId, rowId, root               | `void`                  |
+| `reorderRows(dbId, rowIds, root?)`      | POST   | `/api/v1/databases/:id/reorder`      | dbId, rowIds, root              | `void`                  |
+
+All functions accept an optional `root` parameter for workspace scoping.
+
+### Database Store (`src/stores/database.svelte.ts`)
+
+Svelte 5 runes-based store managing database view state.
+
+**State**: `schema`, `data`, `view` (table/kanban), `loading`, `error`, `isDirty`, `workspaceRoot`
+
+**Key exports** (getter functions and action functions):
+
+| Export                                  | Type         | Description                                    |
+| --------------------------------------- | ------------ | ---------------------------------------------- |
+| `getCurrentSchema()`                    | getter       | Returns current `DatabaseSchema \| null`       |
+| `getCurrentData()`                      | getter       | Returns current `DatabaseData \| null`         |
+| `getCurrentView()`                      | getter       | Returns `'table' \| 'kanban'`                  |
+| `isLoading()`                           | getter       | Returns loading state                          |
+| `getError()`                            | getter       | Returns error message or null                  |
+| `getIsDirty()`                          | getter       | Returns whether database has unsaved changes   |
+| `getWorkspaceRoot()`                    | getter       | Returns workspace root path                    |
+| `setWorkspaceRoot(root)`                | action       | Sets workspace root for API calls              |
+| `loadDatabase(id)`                      | async action | Fetches database from API, populates state     |
+| `createDatabase(name)`                  | async action | Creates a new database via API, returns schema |
+| `addRow(dbId)`                          | async action | Adds an empty row                              |
+| `deleteRowById(dbId, rowId)`            | async action | Deletes a row                                  |
+| `reorderRowsByIds(dbId, rowIds)`        | async action | Reorders rows                                  |
+| `addColumn(dbId, colDef)`               | async action | Adds a column                                  |
+| `updateColumn(dbId, colDef)`            | async action | Updates a column definition                    |
+| `deleteColumn(dbId, colId)`             | async action | Deletes a column                               |
+| `updateCell(dbId, rowId, colId, value)` | async action | Updates a cell value                           |
+| `updateDatabaseName(dbId, name)`        | async action | Renames the database                           |
+| `setCurrentView(view)`                  | action       | Sets view mode                                 |
+| `clearDatabase()`                       | action       | Clears all state to defaults                   |
+| `resetStore()`                          | action       | Resets store including workspace root          |
+
+### Router Integration
+
+- `AppView` type includes `'database'` view
+- `currentDatabaseId` state tracks active database
+- `navigateToDatabase(id)` pushes `/databases/:id` to browser history
+- `parseDatabaseId(url)` extracts database ID from URL paths
+- `popstate` handler restores database view from browser history
+
+### Note Viewer Integration
+
+- `noteViewer.svelte.ts` stores `databaseId` state, populated from `X-Database` response header
+- `getDatabaseId()` getter returns the current note's database reference
+- When a note has a `database:` frontmatter field, `NoteViewer.svelte` renders `<DatabaseViewer>` below the note content
+- The `getNote` response now includes `database` header capture
+
+### DatabaseViewer Component (`src/components/database/DatabaseViewer.svelte`)
+
+**Props**: `databaseId: string`
+
+**Features**:
+
+- Loads database on mount via `$effect`
+- Header with inline name editing (click to rename)
+- Table/Kanban view switcher (Kanban tab disabled, "Coming soon")
+- Table view with column headers (sortable via context menu in Phase 3)
+- Inline cell editing with type-specific cell editor components
+- Add column dropdown with column type selection
+- Add row button
+- Row deletion with confirmation
+- Column deletion via right-click context menu with confirmation
+- Loading spinner, error state, empty state
+
+### Cell Editor Components
+
+| Component                      | Column Type    | Behavior                                   |
+| ------------------------------ | -------------- | ------------------------------------------ |
+| `CellEditorText.svelte`        | `text`         | Click-to-edit textarea                     |
+| `CellEditorNumber.svelte`      | `number`       | Click-to-edit number input                 |
+| `CellEditorSelect.svelte`      | `select`       | Click-to-edit dropdown                     |
+| `CellEditorMultiSelect.svelte` | `multi_select` | Click-to-edit multi-select with checkboxes |
+| `CellEditorDate.svelte`        | `date`         | Click-to-edit date input                   |
+| `CellEditorCheckbox.svelte`    | `checkbox`     | Click-to-toggle (no edit mode)             |
+| `CellEditorUrl.svelte`         | `url`          | Click-to-edit URL input                    |
+| `CellEditorNoteLink.svelte`    | `note_link`    | Text path input (autocomplete in Phase 3)  |
+
+### CSS Custom Properties
+
+Database viewer uses theme-aware CSS custom properties from `theme.css`:
+
+**Light theme** (`:root`):
+
+- `--color-db-header-bg`, `--color-db-header-text` — Table header background and text
+- `--color-db-border` — Table borders and dividers
+- `--color-db-cell-hover` — Row hover background
+- `--color-db-select-bg`, `--color-db-select-text` — Select dropdown
+- `--color-db-multiselect-bg`, `--color-db-multiselect-text` — Multi-select tags
+- `--color-db-checkbox-checked` — Checkbox accent
+- `--color-db-add-btn-bg`, `--color-db-add-btn-text`, `--color-db-add-btn-hover` — Add button
+- `--color-db-name-input-bg` — Name input background
+- `--color-db-empty-text` — Empty state text
+
+**Dark theme** (`[data-theme="dark"]`): Override equivalents for all above.
+
+### FileTree Integration
+
+- "+" dropdown menu in FileTree includes "🗃️ New Database" option
+- Uses `PromptModal` for database name input
+- After creation, navigates to the database view via `navigateToDatabase()`
+
+### v0.11.0 — In-Note Databases (Phase 2: Frontend Data Layer + Table View)
+
+**New API client functions**: 9 database endpoint functions in `src/api/client.ts`.
+
+**New store**: `src/stores/database.svelte.ts` — full CRUD operations for databases.
+
+**New components**: `DatabaseViewer.svelte` + 8 cell editors in `src/components/database/`.
+
+**New types** in `src/types/index.ts`: `ColumnType`, `ColumnDef`, `DatabaseSchema`, `DatabaseRow`, `DatabaseData`, `DatabaseResponse`, `ListDatabasesResponse`, `CreateDatabaseRequest`, `UpdateDatabaseRequest`, `CreateRowRequest`, `UpdateRowRequest`, `ReorderRowsRequest`, `SortConfig`, `FilterConfig`, `ColumnDefRequest`, `isColumnType()` type guard, `defaultCellValue()` helper.
+
+**Router updates**: Database view route `/databases/:id`, `navigateToDatabase()`, `currentDatabaseId` state.
+
+**Note viewer updates**: `getDatabaseId()`, `X-Database` header capture, DatabaseViewer rendering below note content.
+
+**`request<T>()` improvement**: Now handles empty response bodies gracefully (200 OK with no body), not just 204 No Content.

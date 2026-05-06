@@ -18,6 +18,15 @@ import {
   exportWorkspace,
   exportNote,
   ApiRequestError,
+  listDatabases,
+  createDatabase,
+  getDatabase,
+  updateDatabase,
+  deleteDatabase,
+  createRow,
+  updateRow,
+  deleteRow,
+  reorderRows,
 } from './client';
 
 type FetchMock = typeof fetch;
@@ -932,5 +941,157 @@ describe('exportNote', () => {
   it('throws ApiRequestError on 404 (file not found)', async () => {
     mockFetchResponse(404, { error: 'File not found' });
     await expect(exportNote('nonexistent.md')).rejects.toThrow(ApiRequestError);
+  });
+});
+
+// ============================================================
+// Database API
+// ============================================================
+
+describe('listDatabases', () => {
+  it('returns list of database schemas on success', async () => {
+    const databases = [
+      { id: 'db_abc123', name: 'Project Tracker', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' },
+    ];
+    mockFetchResponse(200, { databases });
+    const result = await listDatabases();
+    expect(result).toEqual(databases);
+  });
+
+  it('sends root query parameter when provided', async () => {
+    mockFetchResponse(200, { databases: [] });
+    await listDatabases('/home/user/notes');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('/databases');
+    expect(url).toContain('root=');
+  });
+
+  it('throws ApiRequestError on server error', async () => {
+    mockFetchResponse(500, { error: 'Internal Server Error' });
+    await expect(listDatabases()).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('createDatabase', () => {
+  it('returns schema on success', async () => {
+    const schema = { id: 'db_abc123', name: 'My DB', columns: [{ id: 'col_01', name: 'Name', type: 'text' }], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, schema);
+    const result = await createDatabase('My DB');
+    expect(result.name).toBe('My DB');
+    expect(result.id).toBe('db_abc123');
+  });
+
+  it('sends columns when provided', async () => {
+    const schema = { id: 'db_def456', name: 'Tasks', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, schema);
+    const result = await createDatabase('Tasks', [{ name: 'Task', type: 'text' }]);
+    expect(result).toBeDefined();
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.name).toBe('Tasks');
+    expect(body.columns).toBeDefined();
+  });
+
+  it('includes workspace root in query parameter', async () => {
+    const schema = { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, schema);
+    await createDatabase('DB', undefined, '/my/workspace');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('root=');
+  });
+});
+
+describe('getDatabase', () => {
+  it('returns schema and data on success', async () => {
+    const response = {
+      schema: { id: 'db_abc123', name: 'Tracker', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' },
+      data: { database_id: 'db_abc123', rows: [] },
+    };
+    mockFetchResponse(200, response);
+    const result = await getDatabase('db_abc123');
+    expect(result.schema.id).toBe('db_abc123');
+    expect(result.data.database_id).toBe('db_abc123');
+  });
+
+  it('encodes database ID in URL', async () => {
+    mockFetchResponse(200, { schema: { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '', updated_at: '' }, data: { database_id: 'db_abc', rows: [] } });
+    await getDatabase('db_abc');
+    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url).toContain('/databases/db_abc');
+  });
+
+  it('throws ApiRequestError on 404', async () => {
+    mockFetchResponse(404, { error: 'Database not found' });
+    await expect(getDatabase('db_missing')).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('updateDatabase', () => {
+  it('returns updated schema on success', async () => {
+    const schema = { id: 'db_abc123', name: 'Renamed', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T11:00:00Z' };
+    mockFetchResponse(200, schema);
+    const result = await updateDatabase('db_abc123', { name: 'Renamed' });
+    expect(result.name).toBe('Renamed');
+  });
+
+  it('sends update body as JSON', async () => {
+    const schema = { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, schema);
+    await updateDatabase('db_abc', { add_columns: [{ name: 'Col1', type: 'text' }] });
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.add_columns).toBeDefined();
+    expect(body.add_columns[0].name).toBe('Col1');
+  });
+});
+
+describe('deleteDatabase', () => {
+  it('succeeds on 200 with empty body', async () => {
+    mockFetchResponse(200, '');
+    await expect(deleteDatabase('db_abc123')).resolves.toBeUndefined();
+  });
+
+  it('throws ApiRequestError on 404', async () => {
+    mockFetchResponse(404, { error: 'Database not found' });
+    await expect(deleteDatabase('db_missing')).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('createRow', () => {
+  it('returns row on success', async () => {
+    const row = { id: 'row_abc', fields: { col_01: 'Hello' }, created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, row);
+    const result = await createRow('db_abc123', { col_01: 'Hello' });
+    expect(result.id).toBe('row_abc');
+  });
+
+  it('creates row without fields', async () => {
+    const row = { id: 'row_def', fields: {}, created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, row);
+    const result = await createRow('db_abc123');
+    expect(result).toBeDefined();
+  });
+});
+
+describe('updateRow', () => {
+  it('returns updated row on success', async () => {
+    const row = { id: 'row_abc', fields: { col_01: 'Updated' }, created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T11:00:00Z' };
+    mockFetchResponse(200, row);
+    const result = await updateRow('db_abc123', 'row_abc', { col_01: 'Updated' });
+    expect(result.fields.col_01).toBe('Updated');
+  });
+});
+
+describe('deleteRow', () => {
+  it('succeeds on 200 with empty body', async () => {
+    mockFetchResponse(200, '');
+    await expect(deleteRow('db_abc123', 'row_abc')).resolves.toBeUndefined();
+  });
+});
+
+describe('reorderRows', () => {
+  it('succeeds on 200 and sends row_ids in body', async () => {
+    mockFetchResponse(200, '');
+    await expect(reorderRows('db_abc123', ['row_1', 'row_2', 'row_3'])).resolves.toBeUndefined();
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.row_ids).toEqual(['row_1', 'row_2', 'row_3']);
   });
 });

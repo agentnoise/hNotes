@@ -249,3 +249,138 @@ export interface ImportResponse {
   /** Files that failed to import, with error messages */
   failed: ImportFailure[];
 }
+
+// ============================================================
+// Database types (In-Note Databases feature)
+// ============================================================
+
+/** Column type enum matching backend ColumnType */
+export type ColumnType = 'text' | 'number' | 'select' | 'multi_select' | 'date' | 'checkbox' | 'url' | 'note_link';
+
+/** A single column definition in a database schema */
+export interface ColumnDef {
+  id: string;
+  name: string;
+  /** JSON serialized as "type" in backend — matches ColumnType string values */
+  type: ColumnType;
+  /** Options for select and multi_select column types */
+  options?: string[];
+}
+
+/** Sort configuration for a database view */
+export interface SortConfig {
+  column_id: string;
+  direction: 'asc' | 'desc';
+}
+
+/** Filter configuration for a database view */
+export interface FilterConfig {
+  column_id: string;
+  operator: string;
+  value: unknown;
+}
+
+/** Database schema defining columns, views, and metadata */
+export interface DatabaseSchema {
+  id: string;
+  name: string;
+  columns: ColumnDef[];
+  default_view: string;
+  sort?: SortConfig | null;
+  filters: FilterConfig[];
+  created_at: string;
+  updated_at: string;
+}
+
+/** A single row in a database */
+export interface DatabaseRow {
+  id: string;
+  fields: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Database data containing all rows */
+export interface DatabaseData {
+  database_id: string;
+  rows: DatabaseRow[];
+}
+
+/** Response from GET /api/v1/databases/:id — schema and data together */
+export interface DatabaseResponse {
+  schema: DatabaseSchema;
+  data: DatabaseData;
+}
+
+/** Response from GET /api/v1/databases — list of database schemas */
+export interface ListDatabasesResponse {
+  databases: DatabaseSchema[];
+}
+
+/** Request body for POST /api/v1/databases — create a new database */
+export interface CreateDatabaseRequest {
+  name: string;
+  columns?: ColumnDefRequest[];
+}
+
+/** Column definition in a create/update request */
+export interface ColumnDefRequest {
+  name: string;
+  type: string;
+  options?: string[];
+}
+
+/** Request body for PUT /api/v1/databases/:id — update database schema */
+export interface UpdateDatabaseRequest {
+  name?: string;
+  add_columns?: ColumnDefRequest[];
+  rename_columns?: Record<string, string>;
+  remove_columns?: string[];
+  reorder_columns?: string[];
+  default_view?: string;
+  sort?: SortConfig | null;
+  filters?: FilterConfig[];
+}
+
+/** Request body for POST /api/v1/databases/:id/rows — create a row */
+export interface CreateRowRequest {
+  fields?: Record<string, unknown>;
+}
+
+/** Request body for PUT /api/v1/databases/:id/rows/:row_id — update a row */
+export interface UpdateRowRequest {
+  fields: Record<string, unknown>;
+}
+
+/** Request body for POST /api/v1/databases/:id/reorder — reorder rows */
+export interface ReorderRowsRequest {
+  row_ids: string[];
+}
+
+// ============================================================
+// Type guards for ColumnType validation
+// ============================================================
+
+const VALID_COLUMN_TYPES: ColumnType[] = [
+  'text', 'number', 'select', 'multi_select', 'date', 'checkbox', 'url', 'note_link',
+];
+
+/** Type guard: check if a string is a valid ColumnType */
+export function isColumnType(value: string): value is ColumnType {
+  return VALID_COLUMN_TYPES.includes(value as ColumnType);
+}
+
+/** Get the default value for a column type (matches backend default_value_for_type) */
+export function defaultCellValue(columnType: ColumnType): unknown {
+  switch (columnType) {
+    case 'text': return '';
+    case 'number': return 0;
+    case 'select': return '';
+    case 'multi_select': return [];
+    case 'date': return '';
+    case 'checkbox': return false;
+    case 'url': return '';
+    case 'note_link': return '';
+    default: return '';
+  }
+}
