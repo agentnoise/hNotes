@@ -7,6 +7,7 @@ use axum::{
 };
 pub mod assets;
 pub mod batch;
+pub mod databases;
 pub mod error;
 pub mod export;
 pub mod files;
@@ -78,6 +79,15 @@ pub fn router(state: AppState) -> Router {
         .route("/assets/*path", get(assets::get_asset))
         .route("/assets/upload", post(assets::upload_asset))
         .route("/assets/list", get(assets::list_assets))
+        .route("/databases", get(databases::list_databases))
+        .route("/databases", post(databases::create_database))
+        .route("/databases/:id", get(databases::get_database))
+        .route("/databases/:id", put(databases::update_database))
+        .route("/databases/:id", delete(databases::delete_database))
+        .route("/databases/:id/rows", post(databases::create_row))
+        .route("/databases/:id/rows/:row_id", put(databases::update_row))
+        .route("/databases/:id/rows/:row_id", delete(databases::delete_row))
+        .route("/databases/:id/reorder", post(databases::reorder_rows))
         .route("/system/pick-directory", post(system::pick_directory))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.
@@ -147,7 +157,19 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/search",
             get(|| async { Redirect::temporary("/api/v1/search") }),
-        );
+        )
+        .route(
+            "/databases",
+            get(|| async { Redirect::temporary("/api/v1/databases") }),
+        )
+        .route(
+            "/databases",
+            post(|| async { Redirect::temporary("/api/v1/databases") }),
+        )
+        .route("/databases/*path", get(redirect_databases_path))
+        .route("/databases/*path", put(redirect_databases_path))
+        .route("/databases/*path", delete(redirect_databases_path))
+        .route("/databases/*path", post(redirect_databases_path));
 
     Router::new().nest("/api/v1", v1).nest("/api", legacy)
 }
@@ -175,4 +197,17 @@ async fn redirect_notes_path(Path(path): Path<String>) -> Redirect {
 async fn redirect_workspace_id(Path(id): Path<String>) -> Redirect {
     let encoded = percent_encoding::utf8_percent_encode(&id, percent_encoding::NON_ALPHANUMERIC);
     Redirect::temporary(&format!("/api/v1/workspaces/{}", encoded))
+}
+
+/// Redirect handler for legacy /api/databases/*path routes to /api/v1/databases/*path.
+async fn redirect_databases_path(Path(path): Path<String>) -> Redirect {
+    let encoded = path
+        .split('/')
+        .map(|segment| {
+            percent_encoding::utf8_percent_encode(segment, percent_encoding::NON_ALPHANUMERIC)
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("/");
+    Redirect::temporary(&format!("/api/v1/databases/{}", encoded))
 }

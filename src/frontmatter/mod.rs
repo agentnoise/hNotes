@@ -12,10 +12,12 @@ pub struct Frontmatter {
     pub banner: Option<String>,
     /// The `tags` field value, if present. A list of tag strings from the frontmatter.
     pub tags: Option<Vec<String>>,
+    /// The `database` field value, if present. A reference to a database (e.g., ".databases/mydb").
+    pub database: Option<String>,
 }
 
 /// Intermediate struct for deserializing the full frontmatter YAML.
-/// We only care about the `banner` and `tags` fields for now, but this can be extended.
+/// We only care about the `banner`, `tags`, and `database` fields for now, but this can be extended.
 /// The `tags` field uses `serde_yaml::Value` to gracefully handle any YAML type:
 /// arrays, strings, numbers, null — without cascading deserialization failures
 /// that would lose the `banner` field.
@@ -25,6 +27,8 @@ struct FrontmatterYaml {
     banner: Option<String>,
     #[serde(default)]
     tags: Option<serde_yaml::Value>,
+    #[serde(default)]
+    database: Option<String>,
 }
 
 /// Converts a `serde_yaml::Value` (from the `tags` frontmatter field) into a `Vec<String>`.
@@ -111,6 +115,7 @@ pub fn parse_frontmatter(content: &str) -> Frontmatter {
         Ok(parsed) => Frontmatter {
             banner: parsed.banner,
             tags: parsed.tags.and_then(value_to_tags),
+            database: parsed.database,
         },
         Err(e) => {
             tracing::debug!("Failed to parse frontmatter YAML: {}", e);
@@ -265,5 +270,29 @@ mod tests {
         let fm = parse_frontmatter(content);
         assert_eq!(fm.banner, Some("cover.jpg".to_string()));
         assert_eq!(fm.tags, Some(vec!["single-tag".to_string()]));
+    }
+
+    #[test]
+    fn parse_frontmatter_with_database() {
+        let content = "---\ndatabase: .databases/mydb\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert_eq!(fm.database, Some(".databases/mydb".to_string()));
+    }
+
+    #[test]
+    fn parse_frontmatter_with_banner_tags_and_database() {
+        let content =
+            "---\nbanner: cover.jpg\ntags: [test]\ndatabase: .databases/projects\n---\nContent";
+        let fm = parse_frontmatter(content);
+        assert_eq!(fm.banner, Some("cover.jpg".to_string()));
+        assert_eq!(fm.tags, Some(vec!["test".to_string()]));
+        assert_eq!(fm.database, Some(".databases/projects".to_string()));
+    }
+
+    #[test]
+    fn parse_frontmatter_database_missing() {
+        let content = "---\ntitle: My Note\n---\nNote content";
+        let fm = parse_frontmatter(content);
+        assert!(fm.database.is_none());
     }
 }

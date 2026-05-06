@@ -186,9 +186,11 @@ pub async fn get_note(
 
     let (content_bytes, modified, file_size) = result;
 
-    // Parse frontmatter for the banner field (from_utf8_lossy avoids cloning the bytes)
+    // Parse frontmatter for the banner and database fields (from_utf8_lossy avoids cloning the bytes)
     let lossy_str = String::from_utf8_lossy(&content_bytes);
-    let banner = frontmatter::parse_frontmatter(&lossy_str).banner;
+    let fm = frontmatter::parse_frontmatter(&lossy_str);
+    let banner = fm.banner;
+    let database = fm.database;
 
     // Convert modification time to epoch seconds
     let modified_secs = modified
@@ -214,7 +216,7 @@ pub async fn get_note(
         // Expose custom headers to JavaScript (required for cross-origin requests)
         .header(
             "Access-Control-Expose-Headers",
-            HeaderValue::from_static("X-Modified-Time, X-Banner"),
+            HeaderValue::from_static("X-Modified-Time, X-Banner, X-Database"),
         );
 
     // Add X-Banner header if the note has a banner in frontmatter
@@ -222,6 +224,14 @@ pub async fn get_note(
         response_builder = response_builder.header(
             "X-Banner",
             HeaderValue::from_str(banner_path).unwrap_or_else(|_| HeaderValue::from_static("")),
+        );
+    }
+
+    // Add X-Database header if the note has a database reference in frontmatter
+    if let Some(ref database_ref) = database {
+        response_builder = response_builder.header(
+            "X-Database",
+            HeaderValue::from_str(database_ref).unwrap_or_else(|_| HeaderValue::from_static("")),
         );
     }
 

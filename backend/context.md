@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.12.10
+- **Package**: `hnotes-backend` v0.13.0
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -41,8 +41,10 @@
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.rs`               | Entry point, CLI flag handling (`--health-check`), config loading, server startup, tag index build                                              |
 | `config.rs`             | `Settings` struct: loads from `config.yaml` + `HNOTES_*` env vars                                                                               |
+| `databases/mod.rs`      | Core types for in-note databases: `DatabaseSchema`, `DatabaseData`, `DatabaseRow`, `ColumnDef`, `ColumnType`, `SortConfig`, `FilterConfig`      |
+| `databases/storage.rs`  | File I/O for databases: create, read, write, delete, list databases and rows; slug generation; atomic writes                                    |
 | `logging.rs`            | `init()` fn: sets up tracing subscriber (pretty or JSON format)                                                                                 |
-| `frontmatter/mod.rs`    | YAML frontmatter parser: extracts `banner` and `tags` fields from note frontmatter                                                              |
+| `frontmatter/mod.rs`    | YAML frontmatter parser: extracts `banner`, `tags`, and `database` fields from note frontmatter                                                 |
 | `api/mod.rs`            | Router construction, route definitions, health handler                                                                                          |
 | `api/helpers.rs`        | `blocking()`, `resolve_effective_root()`, `validate_root_path()`, `join_root()`, `tag_index_path()`                                             |
 | `api/state.rs`          | `AppState` struct: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `Arc<SearchIndex>`, `ThemeManager`, `WorkspaceManager`, shared state    |
@@ -50,6 +52,7 @@
 | `api/batch.rs`          | Batch trash and batch move handlers for `/api/v1/batch/trash` and `/batch/move`                                                                 |
 | `api/error.rs`          | `AppError { error, message }` → `IntoResponse`, maps io errors to HTTP status, preserves safe user messages for 4xx                             |
 | `api/files.rs`          | `GET /api/v1/files` handler                                                                                                                     |
+| `api/databases.rs`      | Database CRUD handlers for `/api/v1/databases/*` — list, create, get, update, delete databases; create, update, delete, reorder rows            |
 | `api/import.rs`         | `POST /api/v1/notes/import` handler — multipart file upload, directory preservation, collision-safe naming                                      |
 | `api/export.rs`         | `GET /api/v1/notes/export` handler — ZIP archive download (workspace/folder/note) and raw markdown download for single notes                    |
 | `api/notes.rs`          | CRUD + move handlers for `/api/v1/notes/*`, tag + search index updates on create/update/delete/move                                             |
@@ -101,42 +104,51 @@
 
 Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirect with 307.
 
-| Method | Path                            | Handler                            |
-| ------ | ------------------------------- | ---------------------------------- |
-| GET    | `/api/v1/health`                | `health`                           |
-| GET    | `/api/v1/assets/*path`          | `assets::get_asset`                |
-| POST   | `/api/v1/assets/upload`         | `assets::upload_asset`             |
-| GET    | `/api/v1/assets/list`           | `assets::list_assets`              |
-| GET    | `/api/v1/files`                 | `files::get_file_tree`             |
-| GET    | `/api/v1/tags`                  | `tags::list_tags`                  |
-| GET    | `/api/v1/tags/:tag`             | `tags::get_notes_for_tag`          |
-| POST   | `/api/v1/notes`                 | `notes::create_note`               |
-| GET    | `/api/v1/notes/*path`           | `notes::get_note`                  |
-| PUT    | `/api/v1/notes/*path`           | `notes::update_note`               |
-| DELETE | `/api/v1/notes/*path`           | `notes::delete_note`               |
-| PUT    | `/api/v1/notes/move`            | `notes::move_note`                 |
-| POST   | `/api/v1/notes/import`          | `import::import_notes`             |
-| GET    | `/api/v1/notes/export`          | `export::export_notes`             |
-| GET    | `/api/v1/trash`                 | `trash::list_trash`                |
-| POST   | `/api/v1/trash/restore`         | `trash::restore_trash`             |
-| DELETE | `/api/v1/trash/empty`           | `trash::empty_trash`               |
-| POST   | `/api/v1/batch/trash`           | `batch::batch_trash`               |
-| POST   | `/api/v1/batch/move`            | `batch::batch_move`                |
-| GET    | `/api/v1/search`                | `search::search_notes`             |
-| GET    | `/api/v1/themes`                | `themes::list_themes`              |
-| POST   | `/api/v1/themes`                | `themes::create_theme`             |
-| GET    | `/api/v1/themes/active`         | `themes::get_active_theme`         |
-| PUT    | `/api/v1/themes/active`         | `themes::set_active_theme`         |
-| GET    | `/api/v1/themes/:id`            | `themes::get_theme`                |
-| PUT    | `/api/v1/themes/:id`            | `themes::update_theme`             |
-| DELETE | `/api/v1/themes/:id`            | `themes::delete_theme`             |
-| GET    | `/api/v1/workspaces`            | `workspaces::list_workspaces`      |
-| POST   | `/api/v1/workspaces`            | `workspaces::create_workspace`     |
-| GET    | `/api/v1/workspaces/active`     | `workspaces::get_active_workspace` |
-| PUT    | `/api/v1/workspaces/active`     | `workspaces::set_active_workspace` |
-| PUT    | `/api/v1/workspaces/:id`        | `workspaces::update_workspace`     |
-| DELETE | `/api/v1/workspaces/:id`        | `workspaces::delete_workspace`     |
-| POST   | `/api/v1/system/pick-directory` | `system::pick_directory`           |
+| Method | Path                                 | Handler                            |
+| ------ | ------------------------------------ | ---------------------------------- |
+| GET    | `/api/v1/health`                     | `health`                           |
+| GET    | `/api/v1/assets/*path`               | `assets::get_asset`                |
+| POST   | `/api/v1/assets/upload`              | `assets::upload_asset`             |
+| GET    | `/api/v1/assets/list`                | `assets::list_assets`              |
+| GET    | `/api/v1/files`                      | `files::get_file_tree`             |
+| GET    | `/api/v1/tags`                       | `tags::list_tags`                  |
+| GET    | `/api/v1/tags/:tag`                  | `tags::get_notes_for_tag`          |
+| POST   | `/api/v1/notes`                      | `notes::create_note`               |
+| GET    | `/api/v1/notes/*path`                | `notes::get_note`                  |
+| PUT    | `/api/v1/notes/*path`                | `notes::update_note`               |
+| DELETE | `/api/v1/notes/*path`                | `notes::delete_note`               |
+| PUT    | `/api/v1/notes/move`                 | `notes::move_note`                 |
+| POST   | `/api/v1/notes/import`               | `import::import_notes`             |
+| GET    | `/api/v1/notes/export`               | `export::export_notes`             |
+| GET    | `/api/v1/trash`                      | `trash::list_trash`                |
+| POST   | `/api/v1/trash/restore`              | `trash::restore_trash`             |
+| DELETE | `/api/v1/trash/empty`                | `trash::empty_trash`               |
+| POST   | `/api/v1/batch/trash`                | `batch::batch_trash`               |
+| POST   | `/api/v1/batch/move`                 | `batch::batch_move`                |
+| GET    | `/api/v1/databases`                  | `databases::list_databases`        |
+| POST   | `/api/v1/databases`                  | `databases::create_database`       |
+| GET    | `/api/v1/databases/:id`              | `databases::get_database`          |
+| PUT    | `/api/v1/databases/:id`              | `databases::update_database`       |
+| DELETE | `/api/v1/databases/:id`              | `databases::delete_database`       |
+| POST   | `/api/v1/databases/:id/rows`         | `databases::create_row`            |
+| PUT    | `/api/v1/databases/:id/rows/:row_id` | `databases::update_row`            |
+| DELETE | `/api/v1/databases/:id/rows/:row_id` | `databases::delete_row`            |
+| POST   | `/api/v1/databases/:id/reorder`      | `databases::reorder_rows`          |
+| GET    | `/api/v1/search`                     | `search::search_notes`             |
+| GET    | `/api/v1/themes`                     | `themes::list_themes`              |
+| POST   | `/api/v1/themes`                     | `themes::create_theme`             |
+| GET    | `/api/v1/themes/active`              | `themes::get_active_theme`         |
+| PUT    | `/api/v1/themes/active`              | `themes::set_active_theme`         |
+| GET    | `/api/v1/themes/:id`                 | `themes::get_theme`                |
+| PUT    | `/api/v1/themes/:id`                 | `themes::update_theme`             |
+| DELETE | `/api/v1/themes/:id`                 | `themes::delete_theme`             |
+| GET    | `/api/v1/workspaces`                 | `workspaces::list_workspaces`      |
+| POST   | `/api/v1/workspaces`                 | `workspaces::create_workspace`     |
+| GET    | `/api/v1/workspaces/active`          | `workspaces::get_active_workspace` |
+| PUT    | `/api/v1/workspaces/active`          | `workspaces::set_active_workspace` |
+| PUT    | `/api/v1/workspaces/:id`             | `workspaces::update_workspace`     |
+| DELETE | `/api/v1/workspaces/:id`             | `workspaces::delete_workspace`     |
+| POST   | `/api/v1/system/pick-directory`      | `system::pick_directory`           |
 
 **Auth model**: None (not yet implemented).
 
@@ -201,4 +213,4 @@ Before creating a new helper function, check these files for existing utilities:
 
 ---
 
-_Last updated: 2026-05-04. If you find this file stale, flag it to the user — do not silently work around it._
+_Last updated: 2026-05-06. If you find this file stale, flag it to the user — do not silently work around it._

@@ -1,5 +1,6 @@
 mod api;
 mod config;
+mod databases;
 mod frontmatter;
 mod logging;
 mod search;

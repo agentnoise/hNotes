@@ -156,6 +156,8 @@ Hello world
 - `X-Modified-Time` header provides modification time for optimistic concurrency control in subsequent PUT requests
 - `Last-Modified` header provides RFC 7232-compliant modification time for HTTP caching
 - `Content-Length` header enables client-side progress indication
+- `X-Banner` header provides banner image path from frontmatter (omitted if no banner)
+- `X-Database` header provides database reference from frontmatter (omitted if no database field)
 - Raw markdown response eliminates JSON serialization overhead
 
 **Errors**:
@@ -611,24 +613,44 @@ See `documentation/theme_system.md` for full details.
 
 See `documentation/workspace_system.md` for full details.
 
+### Databases
+
+| Method | Path                                 | Description        |
+| ------ | ------------------------------------ | ------------------ |
+| GET    | `/api/v1/databases`                  | List all databases |
+| POST   | `/api/v1/databases`                  | Create a database  |
+| GET    | `/api/v1/databases/:id`              | Get schema + data  |
+| PUT    | `/api/v1/databases/:id`              | Update schema      |
+| DELETE | `/api/v1/databases/:id`              | Delete database    |
+| POST   | `/api/v1/databases/:id/rows`         | Create a row       |
+| PUT    | `/api/v1/databases/:id/rows/:row_id` | Update a row       |
+| DELETE | `/api/v1/databases/:id/rows/:row_id` | Delete a row       |
+| POST   | `/api/v1/databases/:id/reorder`      | Reorder rows       |
+
+All endpoints support `?root=` for workspace scoping. Notes with a `database:` frontmatter field include an `X-Database` response header.
+
+See `documentation/databases_api.md` for full details.
+
 ---
 
 ## Legacy Routes (Backward Compatibility)
 
 All legacy `/api/...` routes redirect to `/api/v1/...` with **307 Temporary Redirect**, which preserves the HTTP method and request body. Clients should update their base URL to `/api/v1/` to avoid redirects.
 
-| Legacy Path          | Redirects To            |
-| -------------------- | ----------------------- |
-| `/api/health`        | `/api/v1/health`        |
-| `/api/files`         | `/api/v1/files`         |
-| `/api/notes`         | `/api/v1/notes`         |
-| `/api/notes/move`    | `/api/v1/notes/move`    |
-| `/api/notes/*path`   | `/api/v1/notes/*path`   |
-| `/api/trash`         | `/api/v1/trash`         |
-| `/api/trash/restore` | `/api/v1/trash/restore` |
-| `/api/trash/empty`   | `/api/v1/trash/empty`   |
-| `/api/search`        | `/api/v1/search`        |
-| `/api/tags`          | `/api/v1/tags`          |
+| Legacy Path            | Redirects To              |
+| ---------------------- | ------------------------- |
+| `/api/health`          | `/api/v1/health`          |
+| `/api/files`           | `/api/v1/files`           |
+| `/api/notes`           | `/api/v1/notes`           |
+| `/api/notes/move`      | `/api/v1/notes/move`      |
+| `/api/notes/*path`     | `/api/v1/notes/*path`     |
+| `/api/trash`           | `/api/v1/trash`           |
+| `/api/trash/restore`   | `/api/v1/trash/restore`   |
+| `/api/trash/empty`     | `/api/v1/trash/empty`     |
+| `/api/search`          | `/api/v1/search`          |
+| `/api/tags`            | `/api/v1/tags`            |
+| `/api/databases`       | `/api/v1/databases`       |
+| `/api/databases/*path` | `/api/v1/databases/*path` |
 
 ## Error Response Format
 
@@ -655,6 +677,29 @@ All errors return JSON:
 | 500  | Internal Server Error                              |
 
 ## Changelog
+
+### v0.13.0 — In-Note Databases (Phase 1: Backend CRUD)
+
+**New**: 9 database CRUD endpoints + `X-Database` response header on notes.
+
+- `GET /api/v1/databases` — List all databases
+- `POST /api/v1/databases` — Create database
+- `GET /api/v1/databases/:id` — Get schema + data
+- `PUT /api/v1/databases/:id` — Update schema
+- `DELETE /api/v1/databases/:id` — Delete database
+- `POST /api/v1/databases/:id/rows` — Create row
+- `PUT /api/v1/databases/:id/rows/:row_id` — Update row
+- `DELETE /api/v1/databases/:id/rows/:row_id` — Delete row
+- `POST /api/v1/databases/:id/reorder` — Reorder rows
+- Note GET responses now include `X-Database` header when `database:` frontmatter is present
+- 8 column types: text, number, select, multi_select, date, checkbox, url, note_link
+- `X-Modified-Time`, `X-Banner`, `X-Database` headers now exposed via `Access-Control-Expose-Headers`
+
+**New modules**: `databases/mod.rs` (core types), `databases/storage.rs` (file I/O with atomic writes)
+
+See `documentation/databases_api.md` for full endpoint documentation.
+
+---
 
 ### v0.6.0 — Frontend Readiness
 
