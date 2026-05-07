@@ -198,6 +198,19 @@
 - Import completion toast shows summary: "12 files imported, 2 failed" with expandable failure details.
 - Export shows a loading state during ZIP generation and download.
 
+### 22. In-Note Databases ✅
+
+- Databases stored as `.hnotesdb` files (JSON: schema + rows) living in the file tree alongside notes — no hidden `.databases/` directory.
+- File tree shows `.hnotesdb` files with a 🗃️ icon; clicking opens the database viewer; files can be renamed, moved, and deleted like notes.
+- Path-based REST API: `POST /api/v1/databases`, `GET/PUT/DELETE /api/v1/databases/*path`, row sub-routes (`/rows`, `/rows/:id`, `/reorder`). All endpoints support `?root=` workspace scoping.
+- Atomic writes (write-to-temp + rename) for all database file mutations.
+- Eight column types: text, number, select, multi-select, date, checkbox, URL, note-link. Inline cell editing for all types.
+- **Table view**: column headers (right-click to sort/delete), add/remove columns with type picker, select-column option editing via gear icon, add/delete rows, drag-reorder rows.
+- **Kanban view**: lanes from any select column's options, drag-and-drop cards between lanes, inline card title editing, add/delete cards per lane, group-column picker when multiple select columns exist.
+- Wikilinks: `[[database-name]]` resolves to the `.hnotesdb` file and navigates to the database viewer (note wins if both `.md` and `.hnotesdb` exist for the same slug).
+- `/database` slash command creates a `.hnotesdb` file in the current note's folder and inserts a `[[name]]` wikilink.
+- File-tree rename preserves `.hnotesdb` extension (backend `move_or_rename_at` patched to preserve source extension).
+
 ### 19. Drag-and-Drop Enhancements
 
 - Visual feedback during drag (drop target highlight, drag preview).
@@ -239,4 +252,4 @@
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                               |
 | Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅ |
-| Phase 3 (Full)   | 🔄 In Progress — search ✅, import/export 📋 (detailed spec), drag-and-drop 📋 (baseline in import/export), custom icons 📋, AI 📋                                                                       |
+| Phase 3 (Full)   | 🔄 In Progress — search ✅, databases ✅, import/export 📋 (detailed spec), drag-and-drop 📋 (baseline in import/export), custom icons 📋, AI 📋                                                         |
