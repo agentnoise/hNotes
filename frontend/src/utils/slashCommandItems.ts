@@ -9,6 +9,9 @@
 import type { Editor, Range } from '@tiptap/core';
 import { openTagsEditor } from '@stores/tagsEditor.svelte';
 import { openAttributesModal } from '@stores/attributesModal.svelte';
+import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
+import { navigateToDatabase } from '@stores/router.svelte';
+import { refreshDatabases } from '@stores/databasesList.svelte';
 
 /** A single slash command item */
 export interface SlashCommandItem {
@@ -183,6 +186,22 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
       // Delete the /attributes trigger text and open the attributes modal
       editor.chain().focus().deleteRange(range).run();
       openAttributesModal();
+    },
+  },
+  {
+    label: 'New Database',
+    description: 'Create a database and insert a link',
+    icon: '🗃️',
+    id: 'database',
+    action: ({ editor, range }) => {
+      // Delete the /database trigger text and open the create database modal
+      editor.chain().focus().deleteRange(range).run();
+      openCreateDatabaseModal((schema) => {
+        // After creation, insert a wikilink to the database at the cursor
+        editor.chain().focus().insertContent(`[[${schema.name}]]`).run();
+        navigateToDatabase(schema.id);
+        refreshDatabases();
+      });
     },
   },
 ];

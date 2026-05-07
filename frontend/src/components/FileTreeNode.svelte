@@ -30,8 +30,10 @@
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
   import { extractMarkdownFiles } from '@utils/zipExtractor';
-  import { exportWorkspace, exportNote } from '@api/client';
+  import { exportWorkspace, exportNote, getNote, updateNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
+  import { setFrontmatterKey } from '@utils/frontmatter';
+  import { refreshDatabases } from '@stores/databasesList.svelte';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
@@ -44,6 +46,7 @@
     confirmCreateItem,
   } from '@stores/createItemModal.svelte';
   import { openAttributesModal } from '@stores/attributesModal.svelte';
+  import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 
   interface Props {
     node: FileNode;
@@ -592,6 +595,29 @@
     showAddMenu = false;
   }
 
+  function handleAddDatabase(): void {
+    const overviewPath = node.overview_path ?? null;
+    openCreateDatabaseModal(async (schema) => {
+      // After creation, refresh the databases list
+      refreshDatabases();
+      // If this folder has an overview note, add a database frontmatter reference
+      if (overviewPath) {
+        try {
+          const root = getActiveWorkspace()?.root_path;
+          const result = await getNote(overviewPath, root);
+          const updatedContent = setFrontmatterKey(result.content, 'database', schema.id);
+          await updateNote(overviewPath, {
+            content: updatedContent,
+            expected_modified: result.modified ?? undefined,
+          }, root);
+        } catch (err) {
+          console.warn('[FileTreeNode] Failed to add database reference to folder overview note:', err);
+        }
+      }
+    });
+    showAddMenu = false;
+  }
+
   function handleCreateItem(name: string): void {
     confirmCreateItem(name);
   }
@@ -713,6 +739,7 @@
               <div class="add-menu">
                 <button class="add-menu-item" onclick={handleAddNote}>📄 New Note</button>
                 <button class="add-menu-item" onclick={handleAddFolder}>📁 New Folder</button>
+                <button class="add-menu-item" onclick={handleAddDatabase}>🗃️ New Database</button>
                 <div class="add-menu-separator"></div>
                 <button class="add-menu-item" onclick={handleImportFilesHere}>📥 Import Files</button>
                 <button class="add-menu-item" onclick={handleImportFolderHere}>📂 Import Folder</button>

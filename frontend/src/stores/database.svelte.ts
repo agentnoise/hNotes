@@ -125,14 +125,14 @@ export async function loadDatabase(id: string): Promise<void> {
   }
 }
 
-/** Create a new database with the given name.
+/** Create a new database with the given name and optional columns.
  *  Returns the created schema and navigates to it. */
-export async function createDatabase(name: string): Promise<DatabaseSchema | null> {
+export async function createDatabase(name: string, columns?: ColumnDefRequest[]): Promise<DatabaseSchema | null> {
   loading = true;
   error = null;
 
   try {
-    const schema = await apiCreateDatabase(name, undefined, workspaceRoot || undefined);
+    const schema = await apiCreateDatabase(name, columns, workspaceRoot || undefined);
     currentSchema = schema;
     currentData = { database_id: schema.id, rows: [] };
     isDirty = false;

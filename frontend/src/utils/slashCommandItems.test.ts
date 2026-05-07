@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 15 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(15);
+    it('contains 16 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(16);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -27,7 +27,7 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('codeBlock');
     });
 
-    it('includes additional commands: Numbered List, Blockquote, Horizontal Rule, Task List, Table, Date, Tags, Attributes', () => {
+    it('includes additional commands: Numbered List, Blockquote, Horizontal Rule, Task List, Table, Date, Tags, Attributes, Database', () => {
       const ids = SLASH_COMMANDS.map((c) => c.id);
       expect(ids).toContain('numberedList');
       expect(ids).toContain('blockquote');
@@ -37,6 +37,7 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('date');
       expect(ids).toContain('tags');
       expect(ids).toContain('attributes');
+      expect(ids).toContain('database');
     });
 
     it('each command has required properties', () => {
