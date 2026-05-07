@@ -14,17 +14,17 @@ import {
   reorderRows as apiReorderRows,
 } from '@api/client';
 import type {
-  DatabaseSchema,
-  DatabaseData,
+  HnotesDatabase,
+  CreateDatabaseResponse,
   DatabaseRow,
   ColumnDefRequest,
 } from '@app-types/index';
 
-/** Current database schema (null if no database is loaded) */
-let currentSchema = $state<DatabaseSchema | null>(null);
+/** Currently loaded database (null if none loaded) */
+let currentDatabase = $state<HnotesDatabase | null>(null);
 
-/** Current database data (null if no database is loaded) */
-let currentData = $state<DatabaseData | null>(null);
+/** File path of the currently loaded database (without .hnotesdb extension) */
+let currentDatabasePath = $state<string | null>(null);
 
 /** Current view mode for the database viewer */
 let currentView = $state<'table' | 'kanban'>('table');
@@ -35,9 +35,6 @@ let loading = $state<boolean>(false);
 /** Error message if database operation failed */
 let error = $state<string | null>(null);
 
-/** Whether there are unsaved changes (not used for auto-save like notes, but for UI feedback) */
-let isDirty = $state<boolean>(false);
-
 /** Current workspace root for scoping database operations */
 let workspaceRoot = $state<string>('');
 
@@ -45,47 +42,34 @@ let workspaceRoot = $state<string>('');
 // Getter functions (never export $state directly)
 // ============================================================
 
-/** Get the current database schema */
-export function getCurrentSchema(): DatabaseSchema | null {
-  return currentSchema;
+export function getCurrentDatabase(): HnotesDatabase | null {
+  return currentDatabase;
 }
 
-/** Get the current database data */
-export function getCurrentData(): DatabaseData | null {
-  return currentData;
+export function getCurrentDatabasePath(): string | null {
+  return currentDatabasePath;
 }
 
-/** Get the current view mode */
 export function getCurrentView(): 'table' | 'kanban' {
   return currentView;
 }
 
-/** Get the loading state */
 export function isLoading(): boolean {
   return loading;
 }
 
-/** Get the error message */
 export function getError(): string | null {
   return error;
 }
 
-/** Get the dirty state */
-export function getIsDirty(): boolean {
-  return isDirty;
-}
-
-/** Get the workspace root */
 export function getWorkspaceRoot(): string {
   return workspaceRoot;
 }
 
-/** Set the workspace root (called by workspace store on change) */
 export function setWorkspaceRoot(root: string): void {
   workspaceRoot = root;
 }
 
-/** Set the current view mode */
 export function setCurrentView(view: 'table' | 'kanban'): void {
   currentView = view;
 }
@@ -94,27 +78,21 @@ export function setCurrentView(view: 'table' | 'kanban'): void {
 // Database CRUD operations
 // ============================================================
 
-/** Load a database by ID. Fetches schema + data from the API. */
-export async function loadDatabase(id: string): Promise<void> {
+/** Load a database by its file path (without .hnotesdb extension). */
+export async function loadDatabase(dbPath: string): Promise<void> {
   loading = true;
   error = null;
-  currentSchema = null;
-  currentData = null;
+  currentDatabase = null;
+  currentDatabasePath = null;
 
   try {
-    const response = await apiGetDatabase(id, workspaceRoot || undefined);
-    // Only update if this is still the current request (no race condition)
-    currentSchema = response.schema;
-    currentData = response.data;
-    isDirty = false;
+    const db = await apiGetDatabase(dbPath, workspaceRoot || undefined);
+    currentDatabase = db;
+    currentDatabasePath = dbPath;
   } catch (err) {
     if (err instanceof Error && 'status' in err) {
       const apiErr = err as Error & { status: number };
-      if (apiErr.status === 404) {
-        error = 'Database not found';
-      } else {
-        error = `Error ${apiErr.status}: ${err.message}`;
-      }
+      error = apiErr.status === 404 ? 'Database not found' : `Error ${apiErr.status}: ${err.message}`;
     } else if (err instanceof Error) {
       error = err.message;
     } else {
@@ -125,24 +103,27 @@ export async function loadDatabase(id: string): Promise<void> {
   }
 }
 
-/** Create a new database with the given name and optional columns.
- *  Returns the created schema and navigates to it. */
-export async function createDatabase(name: string, columns?: ColumnDefRequest[]): Promise<DatabaseSchema | null> {
+/** Create a new database. Returns the response (includes path + database fields). */
+export async function createDatabase(
+  name: string,
+  folderPath?: string,
+  columns?: ColumnDefRequest[],
+): Promise<CreateDatabaseResponse | null> {
   loading = true;
   error = null;
 
   try {
-    const schema = await apiCreateDatabase(name, columns, workspaceRoot || undefined);
-    currentSchema = schema;
-    currentData = { database_id: schema.id, rows: [] };
-    isDirty = false;
-    return schema;
+    const response = await apiCreateDatabase(
+      name,
+      folderPath,
+      columns?.length ? columns : undefined,
+      workspaceRoot || undefined,
+    );
+    currentDatabase = response;
+    currentDatabasePath = response.path;
+    return response;
   } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to create database';
-    }
+    error = err instanceof Error ? err.message : 'Failed to create database';
     return null;
   } finally {
     loading = false;
@@ -151,209 +132,127 @@ export async function createDatabase(name: string, columns?: ColumnDefRequest[])
 
 /** Add a column to the current database schema. */
 export async function addColumn(
-  dbId: string,
+  dbPath: string,
   columnDef: ColumnDefRequest,
-): Promise<DatabaseSchema | null> {
+): Promise<HnotesDatabase | null> {
   try {
-    const updated = await apiUpdateDatabase(dbId, {
-      add_columns: [columnDef],
-    }, workspaceRoot || undefined);
-    currentSchema = updated;
-    // Reload to get updated row data with default values for the new column
-    if (currentData) {
-      await loadDatabase(dbId);
-    }
-    isDirty = false;
+    const updated = await apiUpdateDatabase(dbPath, { add_columns: [columnDef] }, workspaceRoot || undefined);
+    currentDatabase = updated;
     return updated;
   } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to add column';
-    }
-    return null;
-  }
-}
-
-/** Update a column. Currently only rename is supported by the backend API.
- *  If `type` or `options` are provided, an error is thrown since the backend
- *  does not support modifying column type or options in-place.
- *  Use remove + re-add column pattern for type/options changes (Phase 3). */
-export async function updateColumn(
-  dbId: string,
-  columnId: string,
-  updates: { name?: string; type?: string; options?: string[] },
-): Promise<DatabaseSchema | null> {
-  if (updates.type !== undefined || updates.options !== undefined) {
-    throw new Error('Changing column type or options is not supported yet. Remove and re-add the column instead.');
-  }
-  try {
-    const updateBody: Record<string, unknown> = {};
-    if (updates.name) {
-      updateBody.rename_columns = { [columnId]: updates.name };
-    }
-
-    const updated = await apiUpdateDatabase(dbId, updateBody, workspaceRoot || undefined);
-    currentSchema = updated;
-    isDirty = false;
-    return updated;
-  } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to update column';
-    }
+    error = err instanceof Error ? err.message : 'Failed to add column';
     return null;
   }
 }
 
 /** Delete a column from the database schema. */
 export async function deleteColumn(
-  dbId: string,
+  dbPath: string,
   columnId: string,
-): Promise<DatabaseSchema | null> {
+): Promise<HnotesDatabase | null> {
   try {
-    const updated = await apiUpdateDatabase(dbId, {
-      remove_columns: [columnId],
-    }, workspaceRoot || undefined);
-    currentSchema = updated;
-    // Reload data to strip removed column data from rows
-    await loadDatabase(dbId);
-    isDirty = false;
+    const updated = await apiUpdateDatabase(dbPath, { remove_columns: [columnId] }, workspaceRoot || undefined);
+    currentDatabase = updated;
     return updated;
   } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to delete column';
-    }
+    error = err instanceof Error ? err.message : 'Failed to delete column';
     return null;
   }
 }
 
 /** Update a single cell value. */
 export async function updateCell(
-  dbId: string,
+  dbPath: string,
   rowId: string,
   columnId: string,
   value: unknown,
 ): Promise<void> {
   try {
-    const updatedRow = await apiUpdateRow(dbId, rowId, { [columnId]: value }, workspaceRoot || undefined);
-    // Update local data with the returned row
-    if (currentData) {
-      const idx = currentData.rows.findIndex(r => r.id === rowId);
+    const updatedRow = await apiUpdateRow(dbPath, rowId, { [columnId]: value }, workspaceRoot || undefined);
+    if (currentDatabase) {
+      const idx = currentDatabase.rows.findIndex(r => r.id === rowId);
       if (idx !== -1) {
-        currentData.rows[idx] = updatedRow;
+        currentDatabase.rows[idx] = updatedRow;
       }
+      currentDatabase.updated_at = updatedRow.updated_at;
     }
-    if (currentSchema) {
-      currentSchema.updated_at = updatedRow.updated_at;
-    }
-    isDirty = false;
   } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to update cell';
-    }
+    error = err instanceof Error ? err.message : 'Failed to update cell';
   }
 }
 
 /** Add a new row to the database. */
-export async function addRow(dbId: string): Promise<string | null> {
+export async function addRow(dbPath: string): Promise<string | null> {
   try {
-    const row = await apiCreateRow(dbId, undefined, workspaceRoot || undefined);
-    if (currentData) {
-      currentData.rows.push(row);
+    const row = await apiCreateRow(dbPath, undefined, workspaceRoot || undefined);
+    if (currentDatabase) {
+      currentDatabase.rows.push(row);
     }
-    isDirty = false;
     return row.id;
   } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to add row';
-    }
+    error = err instanceof Error ? err.message : 'Failed to add row';
     return null;
   }
 }
 
 /** Delete a row from the database. */
-export async function deleteRowById(dbId: string, rowId: string): Promise<boolean> {
+export async function deleteRowById(dbPath: string, rowId: string): Promise<boolean> {
   try {
-    await apiDeleteRow(dbId, rowId, workspaceRoot || undefined);
-    if (currentData) {
-      currentData.rows = currentData.rows.filter(r => r.id !== rowId);
+    await apiDeleteRow(dbPath, rowId, workspaceRoot || undefined);
+    if (currentDatabase) {
+      currentDatabase.rows = currentDatabase.rows.filter(r => r.id !== rowId);
     }
-    isDirty = false;
     return true;
   } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to delete row';
-    }
+    error = err instanceof Error ? err.message : 'Failed to delete row';
     return false;
   }
 }
 
 /** Reorder rows via drag-and-drop. */
-export async function reorderRowsByIds(dbId: string, rowIds: string[]): Promise<boolean> {
+export async function reorderRowsByIds(dbPath: string, rowIds: string[]): Promise<boolean> {
   try {
-    await apiReorderRows(dbId, rowIds, workspaceRoot || undefined);
-    // Reorder local data to match
-    if (currentData) {
-      const rowMap = new Map(currentData.rows.map(r => [r.id, r]));
-      const reordered = rowIds.map(id => rowMap.get(id)).filter((r): r is DatabaseRow => r !== undefined);
-      currentData.rows = reordered;
+    await apiReorderRows(dbPath, rowIds, workspaceRoot || undefined);
+    if (currentDatabase) {
+      const rowMap = new Map(currentDatabase.rows.map(r => [r.id, r]));
+      currentDatabase.rows = rowIds
+        .map(id => rowMap.get(id))
+        .filter((r): r is DatabaseRow => r !== undefined);
     }
-    isDirty = false;
     return true;
   } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to reorder rows';
-    }
+    error = err instanceof Error ? err.message : 'Failed to reorder rows';
     return false;
   }
 }
 
 /** Update the database name. */
-export async function updateDatabaseName(dbId: string, name: string): Promise<DatabaseSchema | null> {
+export async function updateDatabaseName(dbPath: string, name: string): Promise<HnotesDatabase | null> {
   try {
-    const updated = await apiUpdateDatabase(dbId, { name }, workspaceRoot || undefined);
-    currentSchema = updated;
-    isDirty = false;
+    const updated = await apiUpdateDatabase(dbPath, { name }, workspaceRoot || undefined);
+    currentDatabase = updated;
     return updated;
   } catch (err) {
-    if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to update database name';
-    }
+    error = err instanceof Error ? err.message : 'Failed to update database name';
     return null;
   }
 }
 
 /** Clear the database store state. */
 export function clearDatabase(): void {
-  currentSchema = null;
-  currentData = null;
+  currentDatabase = null;
+  currentDatabasePath = null;
   currentView = 'table';
   loading = false;
   error = null;
-  isDirty = false;
 }
 
 /** Reset store state (for testing) */
 export function resetStore(): void {
-  currentSchema = null;
-  currentData = null;
+  currentDatabase = null;
+  currentDatabasePath = null;
   currentView = 'table';
   loading = false;
   error = null;
-  isDirty = false;
   workspaceRoot = '';
 }

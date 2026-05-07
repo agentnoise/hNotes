@@ -18,7 +18,6 @@ import {
   exportWorkspace,
   exportNote,
   ApiRequestError,
-  listDatabases,
   createDatabase,
   getDatabase,
   updateDatabase,
@@ -948,128 +947,110 @@ describe('exportNote', () => {
 // Database API
 // ============================================================
 
-describe('listDatabases', () => {
-  it('returns list of database schemas on success', async () => {
-    const databases = [
-      { id: 'db_abc123', name: 'Project Tracker', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' },
-    ];
-    mockFetchResponse(200, { databases });
-    const result = await listDatabases();
-    expect(result).toEqual(databases);
-  });
-
-  it('sends root query parameter when provided', async () => {
-    mockFetchResponse(200, { databases: [] });
-    await listDatabases('/home/user/notes');
-    const url = (vi.mocked(fetch).mock.calls[0][0] as string);
-    expect(url).toContain('/databases');
-    expect(url).toContain('root=');
-  });
-
-  it('throws ApiRequestError on server error', async () => {
-    mockFetchResponse(500, { error: 'Internal Server Error' });
-    await expect(listDatabases()).rejects.toThrow(ApiRequestError);
-  });
-});
-
 describe('createDatabase', () => {
-  it('returns schema on success', async () => {
-    const schema = { id: 'db_abc123', name: 'My DB', columns: [{ id: 'col_01', name: 'Name', type: 'text' }], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
-    mockFetchResponse(201, schema);
+  it('returns CreateDatabaseResponse on success', async () => {
+    const response = { path: 'my-db', db_type: 'hnotesdb', version: 1, schema: { name: 'My DB', columns: [{ id: 'col_01', name: 'Name', type: 'text' }], default_view: 'table', filters: [] }, rows: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, response);
     const result = await createDatabase('My DB');
-    expect(result.name).toBe('My DB');
-    expect(result.id).toBe('db_abc123');
+    expect(result.schema.name).toBe('My DB');
+    expect(result.path).toBe('my-db');
   });
 
   it('sends columns when provided', async () => {
-    const schema = { id: 'db_def456', name: 'Tasks', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
-    mockFetchResponse(201, schema);
-    const result = await createDatabase('Tasks', [{ name: 'Task', type: 'text' }]);
+    const response = { path: 'tasks', db_type: 'hnotesdb', version: 1, schema: { name: 'Tasks', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, response);
+    const result = await createDatabase('Tasks', undefined, [{ name: 'Task', type: 'text' }]);
     expect(result).toBeDefined();
     const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
     expect(body.name).toBe('Tasks');
     expect(body.columns).toBeDefined();
   });
 
+  it('passes folder path in request body', async () => {
+    const response = { path: 'projects/tracker', db_type: 'hnotesdb', version: 1, schema: { name: 'Tracker', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, response);
+    await createDatabase('Tracker', 'projects');
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.path).toBe('projects');
+  });
+
   it('includes workspace root in query parameter', async () => {
-    const schema = { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
-    mockFetchResponse(201, schema);
-    await createDatabase('DB', undefined, '/my/workspace');
+    const response = { path: 'db', db_type: 'hnotesdb', version: 1, schema: { name: 'DB', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    mockFetchResponse(201, response);
+    await createDatabase('DB', undefined, undefined, '/my/workspace');
     const url = (vi.mocked(fetch).mock.calls[0][0] as string);
     expect(url).toContain('root=');
   });
 });
 
 describe('getDatabase', () => {
-  it('returns schema and data on success', async () => {
-    const response = {
-      schema: { id: 'db_abc123', name: 'Tracker', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' },
-      data: { database_id: 'db_abc123', rows: [] },
-    };
+  it('returns HnotesDatabase on success', async () => {
+    const response = { db_type: 'hnotesdb', version: 1, schema: { name: 'Tracker', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
     mockFetchResponse(200, response);
-    const result = await getDatabase('db_abc123');
-    expect(result.schema.id).toBe('db_abc123');
-    expect(result.data.database_id).toBe('db_abc123');
+    const result = await getDatabase('project-tracker');
+    expect(result.schema.name).toBe('Tracker');
+    expect(result.db_type).toBe('hnotesdb');
   });
 
-  it('encodes database ID in URL', async () => {
-    mockFetchResponse(200, { schema: { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '', updated_at: '' }, data: { database_id: 'db_abc', rows: [] } });
-    await getDatabase('db_abc');
+  it('encodes path segments separately in URL', async () => {
+    const response = { db_type: 'hnotesdb', version: 1, schema: { name: 'DB', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, response);
+    await getDatabase('projects/tracker');
     const url = (vi.mocked(fetch).mock.calls[0][0] as string);
-    expect(url).toContain('/databases/db_abc');
+    expect(url).toContain('/databases/projects/tracker');
   });
 
   it('throws ApiRequestError on 404', async () => {
     mockFetchResponse(404, { error: 'Database not found' });
-    await expect(getDatabase('db_missing')).rejects.toThrow(ApiRequestError);
+    await expect(getDatabase('missing-db')).rejects.toThrow(ApiRequestError);
   });
 });
 
 describe('updateDatabase', () => {
-  it('returns updated schema on success', async () => {
-    const schema = { id: 'db_abc123', name: 'Renamed', columns: [], default_view: 'table', filters: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T11:00:00Z' };
-    mockFetchResponse(200, schema);
-    const result = await updateDatabase('db_abc123', { name: 'Renamed' });
-    expect(result.name).toBe('Renamed');
+  it('returns updated HnotesDatabase on success', async () => {
+    const db = { db_type: 'hnotesdb', version: 1, schema: { name: 'Renamed', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T11:00:00Z' };
+    mockFetchResponse(200, db);
+    const result = await updateDatabase('my-db', { name: 'Renamed' });
+    expect(result.schema.name).toBe('Renamed');
   });
 
   it('sends update body as JSON', async () => {
-    const schema = { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '', updated_at: '' };
-    mockFetchResponse(200, schema);
-    await updateDatabase('db_abc', { add_columns: [{ name: 'Col1', type: 'text' }] });
+    const db = { db_type: 'hnotesdb', version: 1, schema: { name: 'DB', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, db);
+    await updateDatabase('my-db', { add_columns: [{ name: 'Col1', type: 'text' }] });
     const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
     expect(body.add_columns).toBeDefined();
     expect(body.add_columns[0].name).toBe('Col1');
   });
 
   it('sends rename_columns operation', async () => {
-    const schema = { id: 'db_abc', name: 'DB', columns: [{ id: 'col_01', name: 'New Name', type: 'text' }], default_view: 'table', filters: [], created_at: '', updated_at: '' };
-    mockFetchResponse(200, schema);
-    await updateDatabase('db_abc', { rename_columns: { col_01: 'New Name' } });
+    const db = { db_type: 'hnotesdb', version: 1, schema: { name: 'DB', columns: [{ id: 'col_01', name: 'New Name', type: 'text' }], default_view: 'table', filters: [] }, rows: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, db);
+    await updateDatabase('my-db', { rename_columns: { col_01: 'New Name' } });
     const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
     expect(body.rename_columns).toEqual({ col_01: 'New Name' });
   });
 
   it('sends remove_columns operation', async () => {
-    const schema = { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '', updated_at: '' };
-    mockFetchResponse(200, schema);
-    await updateDatabase('db_abc', { remove_columns: ['col_01', 'col_02'] });
+    const db = { db_type: 'hnotesdb', version: 1, schema: { name: 'DB', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, db);
+    await updateDatabase('my-db', { remove_columns: ['col_01', 'col_02'] });
     const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
     expect(body.remove_columns).toEqual(['col_01', 'col_02']);
   });
 
   it('sends reorder_columns operation', async () => {
-    const schema = { id: 'db_abc', name: 'DB', columns: [], default_view: 'table', filters: [], created_at: '', updated_at: '' };
-    mockFetchResponse(200, schema);
-    await updateDatabase('db_abc', { reorder_columns: ['col_02', 'col_01', 'col_03'] });
+    const db = { db_type: 'hnotesdb', version: 1, schema: { name: 'DB', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, db);
+    await updateDatabase('my-db', { reorder_columns: ['col_02', 'col_01', 'col_03'] });
     const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
     expect(body.reorder_columns).toEqual(['col_02', 'col_01', 'col_03']);
   });
 
   it('sends combined name + add_columns in one request', async () => {
-    const schema = { id: 'db_abc', name: 'Renamed DB', columns: [{ id: 'col_01', name: 'Name', type: 'text' }], default_view: 'table', filters: [], created_at: '', updated_at: '' };
-    mockFetchResponse(200, schema);
-    await updateDatabase('db_abc', { name: 'Renamed DB', add_columns: [{ name: 'Col1', type: 'text' }] });
+    const db = { db_type: 'hnotesdb', version: 1, schema: { name: 'Renamed DB', columns: [{ id: 'col_01', name: 'Name', type: 'text' }], default_view: 'table', filters: [] }, rows: [], created_at: '', updated_at: '' };
+    mockFetchResponse(200, db);
+    await updateDatabase('my-db', { name: 'Renamed DB', add_columns: [{ name: 'Col1', type: 'text' }] });
     const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
     expect(body.name).toBe('Renamed DB');
     expect(body.add_columns).toBeDefined();

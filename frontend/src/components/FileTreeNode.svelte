@@ -30,10 +30,9 @@
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
   import { extractMarkdownFiles } from '@utils/zipExtractor';
-  import { exportWorkspace, exportNote, getNote, updateNote } from '@api/client';
+  import { exportWorkspace, exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
-  import { setFrontmatterKey } from '@utils/frontmatter';
-  import { refreshDatabases } from '@stores/databasesList.svelte';
+  import { navigateToDatabase } from '@stores/router.svelte';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
@@ -70,11 +69,16 @@
   let confirmDeleteOpen = $state(false);
 
   let isFolder = $derived(node.is_dir);
+  let isDatabase = $derived(!!node.is_database);
   let expanded = $derived(isExpanded(node.path));
-  let selected = $derived(!node.is_dir && isSelected(node.path));
+  let selected = $derived(!node.is_dir && !isDatabase && isSelected(node.path));
   let multiSelected = $derived(isMultiSelected(node.path));
   let displayName = $derived(
-    node.is_dir ? node.name : node.name.replace(/\.md$/, ''),
+    node.is_dir
+      ? node.name
+      : isDatabase
+        ? node.name.replace(/\.hnotesdb$/, '')
+        : node.name.replace(/\.md$/, ''),
   );
   let hasOverview = $derived(isFolder && !!node.overview_path);
 
@@ -122,6 +126,10 @@
       toggleExpanded(node.path);
       // Open (or auto-create) the folder's overview note
       ensureOverviewNote(node);
+    } else if (isDatabase) {
+      // Navigate to database viewer — strip .hnotesdb extension for the path
+      const dbPath = node.path.replace(/\.hnotesdb$/, '');
+      navigateToDatabase(dbPath);
     } else {
       setSelectedPath(node.path);
     }
@@ -596,25 +604,10 @@
   }
 
   function handleAddDatabase(): void {
-    const overviewPath = node.overview_path ?? null;
-    openCreateDatabaseModal(async (schema) => {
-      // After creation, refresh the databases list
-      refreshDatabases();
-      // If this folder has an overview note, add a database frontmatter reference
-      if (overviewPath) {
-        try {
-          const root = getActiveWorkspace()?.root_path;
-          const result = await getNote(overviewPath, root);
-          const updatedContent = setFrontmatterKey(result.content, 'database', schema.id);
-          await updateNote(overviewPath, {
-            content: updatedContent,
-            expected_modified: result.modified ?? undefined,
-          }, root);
-        } catch (err) {
-          console.warn('[FileTreeNode] Failed to add database reference to folder overview note:', err);
-        }
-      }
-    });
+    openCreateDatabaseModal((response) => {
+      // Navigate to the newly created database
+      navigateToDatabase(response.path);
+    }, node.path);
     showAddMenu = false;
   }
 
@@ -694,7 +687,7 @@
     {/if}
 
     <!-- Icon -->
-    <span class="icon" class:has-overview={hasOverview}>{isFolder ? (hasOverview ? '📂' : '📁') : '📄'}</span>
+    <span class="icon" class:has-overview={hasOverview}>{isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : '📄'}</span>
 
     <!-- Name or rename input -->
     {#if renaming}

@@ -14,6 +14,8 @@ export interface FileNode {
   /** Path to the folder's overview note (e.g., "projects/.projects.md").
    *  Only present on directory nodes. Null means no overview note exists yet. */
   overview_path?: string | null;
+  /** True if this is a .hnotesdb database file. False for notes and directories. */
+  is_database?: boolean;
 }
 
 /** Trash entry returned when deleting a note/folder or listing trash */
@@ -257,11 +259,11 @@ export interface ImportResponse {
 /** Column type enum matching backend ColumnType */
 export type ColumnType = 'text' | 'number' | 'select' | 'multi_select' | 'date' | 'checkbox' | 'url' | 'note_link';
 
-/** A single column definition in a database schema */
+/** A single column definition */
 export interface ColumnDef {
   id: string;
   name: string;
-  /** JSON serialized as "type" in backend — matches ColumnType string values */
+  /** Matches ColumnType string values */
   type: ColumnType;
   /** Options for select and multi_select column types */
   options?: string[];
@@ -280,16 +282,13 @@ export interface FilterConfig {
   value: unknown;
 }
 
-/** Database schema defining columns, views, and metadata */
+/** Database schema (name, columns, view settings) */
 export interface DatabaseSchema {
-  id: string;
   name: string;
   columns: ColumnDef[];
   default_view: string;
   sort?: SortConfig | null;
   filters: FilterConfig[];
-  created_at: string;
-  updated_at: string;
 }
 
 /** A single row in a database */
@@ -300,26 +299,27 @@ export interface DatabaseRow {
   updated_at: string;
 }
 
-/** Database data containing all rows */
-export interface DatabaseData {
-  database_id: string;
-  rows: DatabaseRow[];
-}
-
-/** Response from GET /api/v1/databases/:id — schema and data together */
-export interface DatabaseResponse {
+/** A .hnotesdb file — schema + rows in one object */
+export interface HnotesDatabase {
+  db_type: string;
+  version: number;
   schema: DatabaseSchema;
-  data: DatabaseData;
+  rows: DatabaseRow[];
+  created_at: string;
+  updated_at: string;
 }
 
-/** Response from GET /api/v1/databases — list of database schemas */
-export interface ListDatabasesResponse {
-  databases: DatabaseSchema[];
+/** Response from POST /api/v1/databases — includes the database plus its file path */
+export interface CreateDatabaseResponse extends HnotesDatabase {
+  /** Relative path without .hnotesdb extension, e.g. "projects/tracker" */
+  path: string;
 }
 
 /** Request body for POST /api/v1/databases — create a new database */
 export interface CreateDatabaseRequest {
   name: string;
+  /** Target folder path relative to workspace root. Defaults to root. */
+  path?: string;
   columns?: ColumnDefRequest[];
 }
 
@@ -330,7 +330,7 @@ export interface ColumnDefRequest {
   options?: string[];
 }
 
-/** Request body for PUT /api/v1/databases/:id — update database schema */
+/** Request body for PUT /api/v1/databases/*path — update schema or rows */
 export interface UpdateDatabaseRequest {
   name?: string;
   add_columns?: ColumnDefRequest[];
@@ -342,19 +342,24 @@ export interface UpdateDatabaseRequest {
   filters?: FilterConfig[];
 }
 
-/** Request body for POST /api/v1/databases/:id/rows — create a row */
+/** Request body for POST /api/v1/databases/*path/rows — create a row */
 export interface CreateRowRequest {
   fields?: Record<string, unknown>;
 }
 
-/** Request body for PUT /api/v1/databases/:id/rows/:row_id — update a row */
+/** Request body for PUT /api/v1/databases/*path/rows/:row_id — update a row */
 export interface UpdateRowRequest {
   fields: Record<string, unknown>;
 }
 
-/** Request body for POST /api/v1/databases/:id/reorder — reorder rows */
+/** Request body for POST /api/v1/databases/*path/reorder — reorder rows */
 export interface ReorderRowsRequest {
   row_ids: string[];
+}
+
+/** Returns true if a file path is a .hnotesdb database file */
+export function isHnotesdb(path: string): boolean {
+  return path.endsWith('.hnotesdb');
 }
 
 // ============================================================

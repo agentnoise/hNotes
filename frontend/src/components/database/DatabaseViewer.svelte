@@ -5,8 +5,7 @@
    * Supports: inline cell editing, column headers, add row/column, row deletion.
    */
   import {
-    getCurrentSchema,
-    getCurrentData,
+    getCurrentDatabase,
     getCurrentView,
     isLoading,
     getError,
@@ -32,14 +31,15 @@
   import CellEditorNoteLink from './CellEditorNoteLink.svelte';
 
   interface Props {
-    databaseId: string;
+    databasePath: string;
   }
 
-  let { databaseId }: Props = $props();
+  let { databasePath }: Props = $props();
 
   // Reactive derived values from store
-  const schema = $derived(getCurrentSchema());
-  const data = $derived(getCurrentData());
+  const db = $derived(getCurrentDatabase());
+  const schema = $derived(db?.schema ?? null);
+  const rows = $derived(db?.rows ?? []);
   const view = $derived(getCurrentView());
   const loading = $derived(isLoading());
   const error = $derived(getError());
@@ -75,14 +75,14 @@
     { value: 'note_link', label: 'Note Link' },
   ];
 
-  // Load database on mount / when databaseId changes.
-  // Stale-data guard: if databaseId changes before load completes, discard the old response.
+  // Load database on mount / when databasePath changes.
+  // Stale-data guard: if databasePath changes before load completes, discard the old response.
   let loadGeneration = 0;
   $effect(() => {
-    const id = databaseId;
-    if (!id) return;
+    const path = databasePath;
+    if (!path) return;
     const thisGeneration = ++loadGeneration;
-    loadDatabase(id).then(() => {
+    loadDatabase(path).then(() => {
       // If a newer load has started, the response is stale — discard
       if (loadGeneration !== thisGeneration) return;
     });
@@ -104,37 +104,33 @@
   }
 
   function handleCellSave(rowId: string, columnId: string, value: unknown): void {
-    if (!schema) return;
-    storeUpdateCell(schema.id, rowId, columnId, value);
+    storeUpdateCell(databasePath, rowId, columnId, value);
   }
 
   async function handleAddRow(): Promise<void> {
-    if (!schema) return;
-    await storeAddRow(schema.id);
+    await storeAddRow(databasePath);
   }
 
   async function handleDeleteRow(rowId: string): Promise<void> {
-    if (!schema) return;
     confirmDeleteRowId = null;
-    await storeDeleteRow(schema.id, rowId);
+    await storeDeleteRow(databasePath, rowId);
   }
 
   async function handleAddColumn(): Promise<void> {
-    if (!schema || !newColumnName.trim()) return;
+    if (!newColumnName.trim()) return;
     const colDef: ColumnDefRequest = {
       name: newColumnName.trim(),
       type: newColumnType,
     };
-    await storeAddColumn(schema.id, colDef);
+    await storeAddColumn(databasePath, colDef);
     showAddColumn = false;
     newColumnName = '';
     newColumnType = 'text';
   }
 
   async function handleDeleteColumn(columnId: string): Promise<void> {
-    if (!schema) return;
     confirmDeleteColumnId = null;
-    await storeDeleteColumn(schema.id, columnId);
+    await storeDeleteColumn(databasePath, columnId);
   }
 
   function handleContextMenu(event: MouseEvent, columnId: string): void {
@@ -176,10 +172,10 @@
   }
 
   async function handleSaveName(): Promise<void> {
-    if (!editingName || !schema || !editNameValue.trim()) return;
+    if (!editingName || !editNameValue.trim()) return;
     editingName = false;
     nameJustSaved = true;
-    await storeUpdateName(schema.id, editNameValue.trim());
+    await storeUpdateName(databasePath, editNameValue.trim());
     // Clear flag after a tick so the blur event that follows Enter has time to check it
     setTimeout(() => { nameJustSaved = false; }, 0);
   }
@@ -241,7 +237,7 @@
       <h3>Error</h3>
       <p>{error}</p>
     </div>
-  {:else if schema && data}
+  {:else if db && schema}
     <!-- Header -->
     <div class="db-header">
       <div class="db-header-left">
@@ -338,7 +334,7 @@
             </tr>
           </thead>
           <tbody>
-            {#if data.rows.length === 0}
+            {#if rows.length === 0}
               <tr>
                 <td
                   class="db-td db-td--empty"
@@ -348,7 +344,7 @@
                 </td>
               </tr>
             {:else}
-              {#each data.rows as row (row.id)}
+              {#each rows as row (row.id)}
                 <tr class="db-row">
                   {#each schema.columns as column}
                     <td class="db-td">

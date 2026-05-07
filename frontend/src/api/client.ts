@@ -23,9 +23,8 @@ import type {
   PickDirectoryResponse,
   SearchResponse,
   ImportResponse,
-  DatabaseSchema,
-  DatabaseResponse,
-  ListDatabasesResponse,
+  HnotesDatabase,
+  CreateDatabaseResponse,
   CreateDatabaseRequest,
   UpdateDatabaseRequest,
   CreateRowRequest,
@@ -127,7 +126,7 @@ async function requestText(
 async function requestStream(
   path: string,
   options: RequestInit = {},
-): Promise<{ content: string; modified: number | null; banner: string | null; database: string | null }> {
+): Promise<{ content: string; modified: number | null; banner: string | null }> {
   const url = `${API_BASE}${path}`;
   // Force no-cache to prevent stale X-Modified-Time from browser HTTP cache
   // (causes false 409 Conflict on OCC-protected saves)
@@ -143,7 +142,6 @@ async function requestStream(
   const content = await response.text();
   const modifiedHeader = response.headers.get('X-Modified-Time');
   const bannerHeader = response.headers.get('X-Banner');
-  const databaseHeader = response.headers.get('X-Database');
   // P2-001: Guard against NaN from non-numeric header values
   const parsed = modifiedHeader ? parseInt(modifiedHeader, 10) : null;
   const modified = parsed !== null && Number.isNaN(parsed) ? null : parsed;
@@ -153,11 +151,7 @@ async function requestStream(
   // Guard: treat empty/whitespace-only banner headers as null (P1-001).
   const banner = bannerHeader && bannerHeader.trim() ? bannerHeader : null;
 
-  // X-Database header contains the database ID when the note has a
-  // database: frontmatter field. Omitted when no database is set.
-  const database = databaseHeader && databaseHeader.trim() ? databaseHeader : null;
-
-  return { content, modified, banner, database };
+  return { content, modified, banner };
 }
 
 // ============================================================
@@ -197,13 +191,12 @@ export async function getFileTree(rootPath?: string): Promise<FileNode[]> {
 // ============================================================
 
 /** Read a note's content with modification time and banner path for optimistic concurrency.
- *  Returns content, modified timestamp, banner path (from X-Banner header),
- *  and database ID (from X-Database header).
+ *  Returns content, modified timestamp, and banner path (from X-Banner header).
  *  If root is provided, sends ?root= query parameter to scope the request. */
 export async function getNote(
   path: string,
   root?: string,
-): Promise<{ content: string; modified: number | null; banner: string | null; database: string | null }> {
+): Promise<{ content: string; modified: number | null; banner: string | null }> {
   const query = root ? `?root=${encodeURIComponent(root)}` : '';
   return requestStream(`/notes/${path.split('/').map(encodeURIComponent).join('/')}${query}`);
 }
@@ -506,83 +499,77 @@ export async function exportNote(path: string, root?: string): Promise<string> {
 // Databases
 // ============================================================
 
-/** List all databases in the workspace. Optionally scoped to a workspace root. */
-export async function listDatabases(root?: string): Promise<DatabaseSchema[]> {
-  const path = root
-    ? `/databases?root=${encodeURIComponent(root)}`
-    : '/databases';
-  const result = await request<ListDatabasesResponse>(path);
-  return result.databases;
+/** Encode a database path for use in URL segments.
+ *  Each path component is individually encoded, preserving the '/' separators. */
+function encodeDbPath(dbPath: string): string {
+  return dbPath.split('/').map(encodeURIComponent).join('/');
 }
 
-/** Create a new database with the given name and optional column definitions.
- *  Returns the created database schema. */
+/** Build the base URL for a database path with optional root scoping. */
+function dbUrl(dbPath: string, root?: string): string {
+  const encoded = encodeDbPath(dbPath);
+  return root
+    ? `/databases/${encoded}?root=${encodeURIComponent(root)}`
+    : `/databases/${encoded}`;
+}
+
+/** Create a new database with the given name.
+ *  Returns the created database plus its file path (without .hnotesdb extension). */
 export async function createDatabase(
   name: string,
+  folderPath?: string,
   columns?: CreateDatabaseRequest['columns'],
   root?: string,
-): Promise<DatabaseSchema> {
-  const path = root
+): Promise<CreateDatabaseResponse> {
+  const url = root
     ? `/databases?root=${encodeURIComponent(root)}`
     : '/databases';
   const body: CreateDatabaseRequest = { name };
-  if (columns) {
-    body.columns = columns;
-  }
-  return request<DatabaseSchema>(path, {
+  if (folderPath) body.path = folderPath;
+  if (columns?.length) body.columns = columns;
+  return request<CreateDatabaseResponse>(url, {
     method: 'POST',
     body: JSON.stringify(body),
   });
 }
 
-/** Get a database's schema and data. Optionally scoped to a workspace root. */
-export async function getDatabase(id: string, root?: string): Promise<DatabaseResponse> {
-  const path = root
-    ? `/databases/${encodeURIComponent(id)}?root=${encodeURIComponent(root)}`
-    : `/databases/${encodeURIComponent(id)}`;
-  return request<DatabaseResponse>(path);
+/** Get a database by its file path. Optionally scoped to a workspace root. */
+export async function getDatabase(dbPath: string, root?: string): Promise<HnotesDatabase> {
+  return request<HnotesDatabase>(dbUrl(dbPath, root));
 }
 
-/** Update a database's schema (add/rename/remove/reorder columns, etc.).
- *  Returns the updated schema. */
+/** Update a database's schema (add/rename/remove/reorder columns, name, etc.).
+ *  Returns the updated database. */
 export async function updateDatabase(
-  id: string,
+  dbPath: string,
   updates: UpdateDatabaseRequest,
   root?: string,
-): Promise<DatabaseSchema> {
-  const path = root
-    ? `/databases/${encodeURIComponent(id)}?root=${encodeURIComponent(root)}`
-    : `/databases/${encodeURIComponent(id)}`;
-  return request<DatabaseSchema>(path, {
+): Promise<HnotesDatabase> {
+  return request<HnotesDatabase>(dbUrl(dbPath, root), {
     method: 'PUT',
     body: JSON.stringify(updates),
   });
 }
 
-/** Delete a database and its data. Optionally scoped to a workspace root. */
-export async function deleteDatabase(id: string, root?: string): Promise<void> {
-  const path = root
-    ? `/databases/${encodeURIComponent(id)}?root=${encodeURIComponent(root)}`
-    : `/databases/${encodeURIComponent(id)}`;
-  return request<void>(path, {
+/** Delete a database file. Optionally scoped to a workspace root. */
+export async function deleteDatabase(dbPath: string, root?: string): Promise<void> {
+  return request<void>(dbUrl(dbPath, root), {
     method: 'DELETE',
   });
 }
 
 /** Create a new row in a database. Optionally scoped to a workspace root. */
 export async function createRow(
-  dbId: string,
+  dbPath: string,
   fields?: Record<string, unknown>,
   root?: string,
 ): Promise<DatabaseRow> {
-  const path = root
-    ? `/databases/${encodeURIComponent(dbId)}/rows?root=${encodeURIComponent(root)}`
-    : `/databases/${encodeURIComponent(dbId)}/rows`;
+  const url = root
+    ? `${dbUrl(dbPath)}/rows?root=${encodeURIComponent(root)}`
+    : `${dbUrl(dbPath)}/rows`;
   const body: CreateRowRequest = {};
-  if (fields) {
-    body.fields = fields;
-  }
-  return request<DatabaseRow>(path, {
+  if (fields) body.fields = fields;
+  return request<DatabaseRow>(url, {
     method: 'POST',
     body: JSON.stringify(body),
   });
@@ -590,47 +577,43 @@ export async function createRow(
 
 /** Update a row's field values. Optionally scoped to a workspace root. */
 export async function updateRow(
-  dbId: string,
+  dbPath: string,
   rowId: string,
   fields: Record<string, unknown>,
   root?: string,
 ): Promise<DatabaseRow> {
-  const path = root
-    ? `/databases/${encodeURIComponent(dbId)}/rows/${encodeURIComponent(rowId)}?root=${encodeURIComponent(root)}`
-    : `/databases/${encodeURIComponent(dbId)}/rows/${encodeURIComponent(rowId)}`;
-  const body: UpdateRowRequest = { fields };
-  return request<DatabaseRow>(path, {
+  const url = root
+    ? `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}?root=${encodeURIComponent(root)}`
+    : `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}`;
+  return request<DatabaseRow>(url, {
     method: 'PUT',
-    body: JSON.stringify(body),
+    body: JSON.stringify({ fields } as UpdateRowRequest),
   });
 }
 
 /** Delete a row from a database. Optionally scoped to a workspace root. */
 export async function deleteRow(
-  dbId: string,
+  dbPath: string,
   rowId: string,
   root?: string,
 ): Promise<void> {
-  const path = root
-    ? `/databases/${encodeURIComponent(dbId)}/rows/${encodeURIComponent(rowId)}?root=${encodeURIComponent(root)}`
-    : `/databases/${encodeURIComponent(dbId)}/rows/${encodeURIComponent(rowId)}`;
-  return request<void>(path, {
-    method: 'DELETE',
-  });
+  const url = root
+    ? `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}?root=${encodeURIComponent(root)}`
+    : `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}`;
+  return request<void>(url, { method: 'DELETE' });
 }
 
 /** Reorder rows in a database. Optionally scoped to a workspace root. */
 export async function reorderRows(
-  dbId: string,
+  dbPath: string,
   rowIds: string[],
   root?: string,
 ): Promise<void> {
-  const path = root
-    ? `/databases/${encodeURIComponent(dbId)}/reorder?root=${encodeURIComponent(root)}`
-    : `/databases/${encodeURIComponent(dbId)}/reorder`;
-  const body: ReorderRowsRequest = { row_ids: rowIds };
-  return request<void>(path, {
+  const url = root
+    ? `${dbUrl(dbPath)}/reorder?root=${encodeURIComponent(root)}`
+    : `${dbUrl(dbPath)}/reorder`;
+  return request<void>(url, {
     method: 'POST',
-    body: JSON.stringify(body),
+    body: JSON.stringify({ row_ids: rowIds } as ReorderRowsRequest),
   });
 }

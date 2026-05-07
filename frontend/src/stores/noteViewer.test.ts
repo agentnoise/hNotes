@@ -11,7 +11,6 @@ import {
   getContent,
   getModified,
   getBanner,
-  getDatabaseId,
   isLoading,
   getError,
   loadNote,
@@ -28,7 +27,6 @@ beforeEach(() => {
     content: '# Hello World\n\nThis is a test note.',
     modified: 1712851200,
     banner: null,
-    database: null,
   });
 });
 
@@ -88,7 +86,7 @@ describe('noteViewer store', () => {
       let loadingDuringLoad = false;
       vi.mocked(getNote).mockImplementation(async () => {
         loadingDuringLoad = isLoading();
-        return { content: 'test', modified: 123, banner: null, database: null };
+        return { content: 'test', modified: 123, banner: null };
       });
 
       await loadNote('notes/test.md');
@@ -109,7 +107,6 @@ describe('noteViewer store', () => {
         content: 'fresh content',
         modified: 999,
         banner: null,
-        database: null,
       });
       await loadNote('notes/fresh.md');
       expect(getError()).toBeNull();
@@ -153,7 +150,6 @@ describe('noteViewer store', () => {
         content: 'no modified header',
         modified: null,
         banner: null,
-        database: null,
       });
 
       await loadNote('notes/no-mtime.md');
@@ -166,7 +162,6 @@ describe('noteViewer store', () => {
         content: '---\nbanner: images/header.jpg\n---\n# Note',
         modified: 1712851200,
         banner: 'images/header.jpg',
-        database: null,
       });
 
       await loadNote('notes/banner-note.md');
@@ -178,35 +173,10 @@ describe('noteViewer store', () => {
         content: '# No banner note',
         modified: 1712851200,
         banner: null,
-        database: null,
       });
 
       await loadNote('notes/no-banner.md');
       expect(getBanner()).toBeNull();
-    });
-
-    it('stores database ID from X-Database header', async () => {
-      vi.mocked(getNote).mockResolvedValue({
-        content: '---\ndatabase: db_abc123\n---\n# Note with DB',
-        modified: 1712851200,
-        banner: null,
-        database: 'db_abc123',
-      });
-
-      await loadNote('notes/with-db.md');
-      expect(getDatabaseId()).toBe('db_abc123');
-    });
-
-    it('stores null database ID when X-Database header is absent', async () => {
-      vi.mocked(getNote).mockResolvedValue({
-        content: '# No DB note',
-        modified: 1712851200,
-        banner: null,
-        database: null,
-      });
-
-      await loadNote('notes/no-db.md');
-      expect(getDatabaseId()).toBeNull();
     });
 
     // Bug 4 fix: loadNote should skip duplicate loads for the same path
@@ -214,7 +184,7 @@ describe('noteViewer store', () => {
       let callCount = 0;
       vi.mocked(getNote).mockImplementation(async () => {
         callCount++;
-        return { content: 'test', modified: 123, banner: null, database: null };
+        return { content: 'test', modified: 123, banner: null };
       });
 
       // Start first load
@@ -276,13 +246,13 @@ describe('noteViewer store', () => {
 
     it('loadNote passes workspace root to getNote', async () => {
       setWorkspaceRoot('workspace-a');
-      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123, banner: null, database: null });
+      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123, banner: null });
       await loadNote('notes/hello.md');
       expect(getNote).toHaveBeenCalledWith('notes/hello.md', 'workspace-a');
     });
 
     it('loadNote passes undefined when workspace root is empty', async () => {
-      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123, banner: null, database: null });
+      vi.mocked(getNote).mockResolvedValueOnce({ content: 'test', modified: 123, banner: null });
       await loadNote('notes/hello.md');
       expect(getNote).toHaveBeenCalledWith('notes/hello.md', undefined);
     });

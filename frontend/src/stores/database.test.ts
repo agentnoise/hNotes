@@ -18,8 +18,7 @@ import {
 } from '@api/client';
 
 import {
-  getCurrentSchema,
-  getCurrentData,
+  getCurrentDatabase,
   getCurrentView,
   isLoading,
   getError,
@@ -27,7 +26,6 @@ import {
   addRow,
   deleteRowById,
   addColumn,
-  updateColumn,
   updateCell,
   updateDatabaseName,
   setCurrentView,
@@ -37,27 +35,26 @@ import {
   setWorkspaceRoot,
 } from './database.svelte';
 
-import type { ColumnDefRequest, DatabaseSchema, FilterConfig, ColumnType } from '@app-types/index';
+import type { HnotesDatabase, ColumnDefRequest, FilterConfig, ColumnType } from '@app-types/index';
 
-const mockSchema: DatabaseSchema = {
-  id: 'db_test123',
-  name: 'Test Database',
-  columns: [
-    { id: 'col_01', name: 'Name', type: 'text' },
-    { id: 'col_02', name: 'Status', type: 'select', options: ['Todo', 'Done'] },
-  ],
-  default_view: 'table',
-  filters: [] as FilterConfig[],
-  created_at: '2025-01-15T10:30:00Z',
-  updated_at: '2025-01-15T10:30:00Z',
-};
-
-const mockData = {
-  database_id: 'db_test123',
+const mockDb: HnotesDatabase = {
+  db_type: 'hnotesdb',
+  version: 1,
+  schema: {
+    name: 'Test Database',
+    columns: [
+      { id: 'col_01', name: 'Name', type: 'text' },
+      { id: 'col_02', name: 'Status', type: 'select', options: ['Todo', 'Done'] },
+    ],
+    default_view: 'table',
+    filters: [] as FilterConfig[],
+  },
   rows: [
     { id: 'row_01', fields: { col_01: 'Task 1', col_02: 'Todo' }, created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' },
     { id: 'row_02', fields: { col_01: 'Task 2', col_02: 'Done' }, created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' },
   ],
+  created_at: '2025-01-15T10:30:00Z',
+  updated_at: '2025-01-15T10:30:00Z',
 };
 
 describe('database store', () => {
@@ -67,12 +64,8 @@ describe('database store', () => {
   });
 
   describe('initial state', () => {
-    it('starts with null schema', () => {
-      expect(getCurrentSchema()).toBeNull();
-    });
-
-    it('starts with null data', () => {
-      expect(getCurrentData()).toBeNull();
+    it('starts with null database', () => {
+      expect(getCurrentDatabase()).toBeNull();
     });
 
     it('starts with table view', () => {
@@ -89,18 +82,17 @@ describe('database store', () => {
   });
 
   describe('loadDatabase', () => {
-    it('loads schema and data from API', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
-      expect(getCurrentSchema()).toEqual(mockSchema);
-      expect(getCurrentData()).toEqual(mockData);
+    it('loads database from API', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('test-db');
+      expect(getCurrentDatabase()).toEqual(mockDb);
       expect(isLoading()).toBe(false);
       expect(getError()).toBeNull();
     });
 
     it('sets loading flag during fetch', async () => {
       vi.mocked(getDatabase).mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 10)));
-      const loadPromise = loadDatabase('db_test123');
+      const loadPromise = loadDatabase('test-db');
       expect(isLoading()).toBe(true);
       await loadPromise;
       expect(isLoading()).toBe(false);
@@ -109,14 +101,14 @@ describe('database store', () => {
     it('handles 404 errors', async () => {
       const error = Object.assign(new Error('Not found'), { status: 404 });
       vi.mocked(getDatabase).mockRejectedValueOnce(error);
-      await loadDatabase('db_missing');
+      await loadDatabase('missing-db');
       expect(getError()).toBe('Database not found');
-      expect(getCurrentSchema()).toBeNull();
+      expect(getCurrentDatabase()).toBeNull();
     });
 
     it('handles generic errors', async () => {
       vi.mocked(getDatabase).mockRejectedValueOnce(new Error('Network error'));
-      await loadDatabase('db_test');
+      await loadDatabase('test-db');
       expect(getError()).toBe('Network error');
     });
   });
@@ -134,89 +126,88 @@ describe('database store', () => {
   });
 
   describe('addRow', () => {
-    it('adds a row via API and updates local data', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
+    it('adds a row via API and updates local rows', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('test-db');
 
       const newRow = { id: 'row_03', fields: {}, created_at: '2025-01-15T11:00:00Z', updated_at: '2025-01-15T11:00:00Z' };
       vi.mocked(createRow).mockResolvedValueOnce(newRow);
 
-      const result = await addRow('db_test123');
+      const result = await addRow('test-db');
       expect(result).toBe('row_03');
-      const data = getCurrentData();
-      expect(data?.rows).toHaveLength(3);
+      expect(getCurrentDatabase()?.rows).toHaveLength(3);
     });
   });
 
   describe('deleteRowById', () => {
-    it('deletes a row via API and updates local data', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
+    it('deletes a row via API and updates local rows', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('test-db');
 
       vi.mocked(deleteRow).mockResolvedValueOnce(undefined);
-      const result = await deleteRowById('db_test123', 'row_01');
+      const result = await deleteRowById('test-db', 'row_01');
       expect(result).toBe(true);
-      const data = getCurrentData();
-      expect(data?.rows).toHaveLength(1);
-      expect(data?.rows[0].id).toBe('row_02');
+      const db = getCurrentDatabase();
+      expect(db?.rows).toHaveLength(1);
+      expect(db?.rows[0].id).toBe('row_02');
     });
   });
 
   describe('addColumn', () => {
     it('adds a column via API', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('test-db');
 
-      const updatedSchema: DatabaseSchema = {
-        ...mockSchema,
-        columns: [...mockSchema.columns, { id: 'col_03', name: 'Priority', type: 'select' as ColumnType, options: [] as string[] }],
+      const updatedDb: HnotesDatabase = {
+        ...mockDb,
+        schema: {
+          ...mockDb.schema,
+          columns: [...mockDb.schema.columns, { id: 'col_03', name: 'Priority', type: 'select' as ColumnType, options: [] as string[] }],
+        },
       };
-      vi.mocked(updateDatabase).mockResolvedValueOnce(updatedSchema);
-      // addColumn calls loadDatabase after
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: updatedSchema, data: mockData });
+      vi.mocked(updateDatabase).mockResolvedValueOnce(updatedDb);
 
       const colDef: ColumnDefRequest = { name: 'Priority', type: 'select', options: [] };
-      const result = await addColumn('db_test123', colDef);
+      const result = await addColumn('test-db', colDef);
       expect(result).toBeDefined();
-      expect(updateDatabase).toHaveBeenCalledWith('db_test123', { add_columns: [colDef] }, undefined);
+      expect(updateDatabase).toHaveBeenCalledWith('test-db', { add_columns: [colDef] }, undefined);
     });
   });
 
   describe('updateCell', () => {
     it('updates a cell value via API', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('test-db');
 
-      const updatedRow = { ...mockData.rows[0], fields: { ...mockData.rows[0].fields, col_01: 'Updated Task' }, updated_at: '2025-01-15T11:00:00Z' };
+      const updatedRow = { ...mockDb.rows[0], fields: { ...mockDb.rows[0].fields, col_01: 'Updated Task' }, updated_at: '2025-01-15T11:00:00Z' };
       vi.mocked(updateRow).mockResolvedValueOnce(updatedRow);
 
-      await updateCell('db_test123', 'row_01', 'col_01', 'Updated Task');
-      expect(updateRow).toHaveBeenCalledWith('db_test123', 'row_01', { col_01: 'Updated Task' }, undefined);
+      await updateCell('test-db', 'row_01', 'col_01', 'Updated Task');
+      expect(updateRow).toHaveBeenCalledWith('test-db', 'row_01', { col_01: 'Updated Task' }, undefined);
     });
   });
 
   describe('updateDatabaseName', () => {
     it('updates database name via API', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('test-db');
 
-      const renamed = { ...mockSchema, name: 'Renamed DB' };
+      const renamed: HnotesDatabase = { ...mockDb, schema: { ...mockDb.schema, name: 'Renamed DB' } };
       vi.mocked(updateDatabase).mockResolvedValueOnce(renamed);
 
-      const result = await updateDatabaseName('db_test123', 'Renamed DB');
-      expect(result?.name).toBe('Renamed DB');
+      const result = await updateDatabaseName('test-db', 'Renamed DB');
+      expect(result?.schema.name).toBe('Renamed DB');
     });
   });
 
   describe('clearDatabase', () => {
     it('resets all state', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
-      expect(getCurrentSchema()).not.toBeNull();
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('test-db');
+      expect(getCurrentDatabase()).not.toBeNull();
 
       clearDatabase();
-      expect(getCurrentSchema()).toBeNull();
-      expect(getCurrentData()).toBeNull();
+      expect(getCurrentDatabase()).toBeNull();
       expect(getCurrentView()).toBe('table');
       expect(getError()).toBeNull();
     });
@@ -240,48 +231,18 @@ describe('database store', () => {
 
       resetStore();
       expect(getWorkspaceRoot()).toBe('');
-      expect(getCurrentSchema()).toBeNull();
-    });
-  });
-
-  describe('updateColumn', () => {
-    it('sends rename_columns via updateDatabase', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
-
-      const renamed = { ...mockSchema, columns: [{ ...mockSchema.columns[0], name: 'New Name' }] };
-      vi.mocked(updateDatabase).mockResolvedValueOnce(renamed);
-
-      const result = await updateColumn('db_test123', 'col_01', { name: 'New Name' });
-      expect(result?.name).toBeDefined();
-      expect(updateDatabase).toHaveBeenCalledWith('db_test123', { rename_columns: { col_01: 'New Name' } }, undefined);
-    });
-
-    it('throws an error when type is provided (not supported yet)', async () => {
-      await expect(
-        updateColumn('db_test123', 'col_01', { type: 'number' })
-      ).rejects.toThrow('Changing column type or options is not supported yet');
-    });
-
-    it('throws an error when options is provided (not supported yet)', async () => {
-      await expect(
-        updateColumn('db_test123', 'col_01', { options: ['A', 'B'] })
-      ).rejects.toThrow('Changing column type or options is not supported yet');
+      expect(getCurrentDatabase()).toBeNull();
     });
   });
 
   describe('loadDatabase stale data guard', () => {
-    it('clears previous schema/data before loading new database', async () => {
-      // Load first database successfully
-      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
-      await loadDatabase('db_test123');
-      expect(getCurrentSchema()).not.toBeNull();
-      expect(getCurrentData()).not.toBeNull();
+    it('clears previous database before loading new one', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('test-db');
+      expect(getCurrentDatabase()).not.toBeNull();
 
-      // When starting a new load, previous data should be cleared
       vi.mocked(getDatabase).mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 10)));
-      const loadPromise = loadDatabase('db_other');
-      // During loading, schema/data should be cleared (set to null during load)
+      const loadPromise = loadDatabase('other-db');
       expect(isLoading()).toBe(true);
       await loadPromise;
     });

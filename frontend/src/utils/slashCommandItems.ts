@@ -11,7 +11,7 @@ import { openTagsEditor } from '@stores/tagsEditor.svelte';
 import { openAttributesModal } from '@stores/attributesModal.svelte';
 import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 import { navigateToDatabase } from '@stores/router.svelte';
-import { refreshDatabases } from '@stores/databasesList.svelte';
+import { getSelectedPath } from '@stores/selectedNote.svelte';
 
 /** A single slash command item */
 export interface SlashCommandItem {
@@ -194,14 +194,17 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: '🗃️',
     id: 'database',
     action: ({ editor, range }) => {
-      // Delete the /database trigger text and open the create database modal
       editor.chain().focus().deleteRange(range).run();
-      openCreateDatabaseModal((schema) => {
-        // After creation, insert a wikilink to the database at the cursor
-        editor.chain().focus().insertContent(`[[${schema.name}]]`).run();
-        navigateToDatabase(schema.id);
-        refreshDatabases();
-      });
+      // Create in the same folder as the current note
+      const notePath = getSelectedPath();
+      const folderPath = notePath?.includes('/')
+        ? notePath.substring(0, notePath.lastIndexOf('/'))
+        : undefined;
+      openCreateDatabaseModal((response) => {
+        // Insert a wikilink (extension-agnostic) and navigate to the viewer
+        editor.chain().focus().insertContent(`[[${response.schema.name}]]`).run();
+        navigateToDatabase(response.path);
+      }, folderPath);
     },
   },
 ];
