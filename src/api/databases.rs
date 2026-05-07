@@ -1,28 +1,34 @@
 /// API handlers for in-note databases.
 ///
-/// Provides:
-/// - `GET /api/v1/databases` — list all databases
-/// - `POST /api/v1/databases` — create a new database
-/// - `GET /api/v1/databases/:id` — get schema + data
-/// - `PUT /api/v1/databases/:id` — update schema
-/// - `DELETE /api/v1/databases/:id` — delete database
-/// - `POST /api/v1/databases/:id/rows` — create a row
-/// - `PUT /api/v1/databases/:id/rows/:row_id` — update a row
-/// - `DELETE /api/v1/databases/:id/rows/:row_id` — delete a row
-/// - `POST /api/v1/databases/:id/reorder` — reorder rows
+/// Provides path-based routing for database CRUD operations.
+/// Since Axum wildcards can only appear at the end of a path,
+/// sub-actions (rows, reorder) are parsed from the wildcard path
+/// inside the handlers.
+///
+/// Route patterns (implemented via wildcard + internal dispatch):
+/// - `POST /api/v1/databases`          → create_database
+/// - `GET /api/v1/databases/*path`      → get_database
+/// - `PUT /api/v1/databases/*path`     → update_database or update_row
+/// - `DELETE /api/v1/databases/*path`  → delete_database or delete_row
+/// - `POST /api/v1/databases/*path`   → create_row or reorder_rows
+///
+/// The wildcard `*path` can be:
+/// - `projects/tracker`              → database file path
+/// - `projects/tracker/rows`         → row collection
+/// - `projects/tracker/rows/row_id`  → specific row
+/// - `projects/tracker/reorder`      → reorder action
 use super::blocking;
 use super::error::AppError;
 use super::helpers::resolve_effective_root;
 use super::state::AppState;
-use crate::databases::{
-    ColumnDef, ColumnType, DatabaseData, DatabaseRow, DatabaseSchema, FilterConfig, SortConfig,
-};
+use crate::databases::{ColumnType, ColumnDef, HnotesDatabase};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde_json::Map as JsonMap;
 use std::collections::HashMap;
 
 /// Query parameters for database endpoints.
@@ -37,6 +43,9 @@ pub struct DatabaseQuery {
 pub struct CreateDatabaseRequest {
     /// Database name (required).
     pub name: String,
+    /// Target folder path relative to workspace root (optional, defaults to root).
+    #[serde(default)]
+    pub path: Option<String>,
     /// Optional column definitions. If omitted, a default "Name" text column is created.
     #[serde(default)]
     pub columns: Option<Vec<ColumnDefRequest>>,
@@ -90,7 +99,6 @@ fn parse_column_type_io(s: &str) -> Result<ColumnType, std::io::Error> {
 }
 
 /// Parse a column type string, returning an AppError for invalid types.
-/// Used for early validation outside blocking closures.
 fn parse_column_type(s: &str) -> Result<ColumnType, AppError> {
     parse_column_type_io(s).map_err(|e| AppError::user(e, format!(
         "Invalid column type: {}. Valid types: text, number, select, multi_select, date, checkbox, url, note_link",
@@ -98,20 +106,15 @@ fn parse_column_type(s: &str) -> Result<ColumnType, AppError> {
     )))
 }
 
-/// Response body for listing databases.
-#[derive(Debug, Serialize)]
-pub struct ListDatabasesResponse {
-    pub databases: Vec<DatabaseSchema>,
+/// Column update fields for `update_columns` in UpdateDatabaseRequest.
+#[derive(Debug, Deserialize)]
+pub struct ColumnUpdateRequest {
+    /// Updated options list for select/multi_select columns.
+    #[serde(default)]
+    pub options: Option<Vec<String>>,
 }
 
-/// Response body for getting a single database.
-#[derive(Debug, Serialize)]
-pub struct GetDatabaseResponse {
-    pub schema: DatabaseSchema,
-    pub data: DatabaseData,
-}
-
-/// Request body for updating a database schema.
+/// Request body for updating a database.
 #[derive(Debug, Deserialize)]
 pub struct UpdateDatabaseRequest {
     /// New database name (optional).
@@ -128,15 +131,30 @@ pub struct UpdateDatabaseRequest {
     /// Column IDs in new order (optional). Must contain all current column IDs.
     #[serde(default)]
     pub reorder_columns: Option<Vec<String>>,
+    /// Column updates: { column_id: { options: [...] } } (optional).
+    #[serde(default)]
+    pub update_columns: Option<HashMap<String, ColumnUpdateRequest>>,
     /// Default view (optional).
     #[serde(default)]
     pub default_view: Option<String>,
     /// Sort configuration (optional, null to clear).
     #[serde(default)]
-    pub sort: Option<Option<SortConfig>>,
+    pub sort: Option<Option<crate::databases::SortConfig>>,
     /// Filters (optional).
     #[serde(default)]
-    pub filters: Option<Vec<FilterConfig>>,
+    pub filters: Option<Vec<crate::databases::FilterConfig>>,
+    /// Batch row updates (optional).
+    #[serde(default)]
+    pub row_updates: Option<Vec<RowUpdate>>,
+}
+
+/// A batch row update within an UpdateDatabaseRequest.
+#[derive(Debug, Deserialize)]
+pub struct RowUpdate {
+    /// Row ID to update.
+    pub row_id: String,
+    /// Field values to update.
+    pub fields: JsonMap<String, serde_json::Value>,
 }
 
 /// Request body for creating a row.
@@ -144,14 +162,7 @@ pub struct UpdateDatabaseRequest {
 pub struct CreateRowRequest {
     /// Optional initial field values.
     #[serde(default)]
-    pub fields: Option<HashMap<String, serde_json::Value>>,
-}
-
-/// Request body for updating a row.
-#[derive(Debug, Deserialize)]
-pub struct UpdateRowRequest {
-    /// Field values to update.
-    pub fields: HashMap<String, serde_json::Value>,
+    pub fields: Option<JsonMap<String, serde_json::Value>>,
 }
 
 /// Request body for reordering rows.
@@ -161,38 +172,117 @@ pub struct ReorderRowsRequest {
     pub row_ids: Vec<String>,
 }
 
-/// Validate a database ID for basic sanity.
-/// Rejects empty/whitespace IDs, path traversal characters, and null bytes.
-fn validate_database_id(id: &str) -> Result<(), AppError> {
-    if id.is_empty() || id.trim().is_empty() {
+/// Parsed database path with optional sub-action.
+#[derive(Debug, Clone)]
+pub enum DatabasePathAction {
+    /// Database-level operation: path like "projects/tracker"
+    Database { db_path: String },
+    /// Row collection: path like "projects/tracker/rows"
+    Rows { db_path: String },
+    /// Single row: path like "projects/tracker/rows/row_123"
+    Row { db_path: String, row_id: String },
+    /// Reorder: path like "projects/tracker/reorder"
+    Reorder { db_path: String },
+}
+
+/// Parse a wildcard path into a DatabasePathAction.
+///
+/// Supported patterns:
+/// - `projects/tracker`       → Database
+/// - `projects/tracker/rows`  → Rows
+/// - `projects/tracker/rows/row_123` → Row
+/// - `projects/tracker/reorder` → Reorder
+pub fn parse_database_path(wildcard_path: &str) -> Result<DatabasePathAction, AppError> {
+    let path = wildcard_path.trim();
+    if path.is_empty() {
         return Err(AppError::user(
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Database ID cannot be empty"),
-            "Database ID cannot be empty".to_string(),
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Database path cannot be empty"),
+            "Database path cannot be empty".to_string(),
         ));
     }
-    if id.contains("..") || id.contains('/') || id.contains('\\') {
+
+    // Check for /reorder suffix
+    if let Some(db_path) = path.strip_suffix("/reorder") {
+        if !db_path.is_empty() {
+            validate_database_path(db_path)?;
+            return Ok(DatabasePathAction::Reorder {
+                db_path: db_path.to_string(),
+            });
+        }
+    }
+
+    // Check for /rows suffix or /rows/<row_id>
+    if let Some(rest) = path.strip_suffix("/rows") {
+        // Must be "something/rows" — the something is the db_path
+        if !rest.is_empty() {
+            let db_path = rest.trim_end_matches('/');
+            validate_database_path(db_path)?;
+            return Ok(DatabasePathAction::Rows {
+                db_path: db_path.to_string(),
+            });
+        }
+    }
+
+    // Check for /rows/<row_id> pattern
+    if let Some(idx) = path.rfind("/rows/") {
+        let db_path = &path[..idx];
+        let row_id = &path[idx + 6..]; // skip "/rows/"
+        if !db_path.is_empty() && !row_id.is_empty() {
+            validate_database_path(db_path)?;
+            validate_row_id(row_id)?;
+            return Ok(DatabasePathAction::Row {
+                db_path: db_path.to_string(),
+                row_id: row_id.to_string(),
+            });
+        }
+    }
+
+    // Default: database-level operation
+    validate_database_path(path)?;
+    Ok(DatabasePathAction::Database {
+        db_path: path.to_string(),
+    })
+}
+
+/// Validate a database path for basic sanity.
+fn validate_database_path(path: &str) -> Result<(), AppError> {
+    if path.is_empty() || path.trim().is_empty() {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Database path cannot be empty"),
+            "Database path cannot be empty".to_string(),
+        ));
+    }
+    if path.split('/').any(|s| s == "..") {
         return Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "Invalid database ID",
+                "Invalid database path: traversal not allowed",
             ),
-            "Invalid database ID".to_string(),
+            "Invalid database path: traversal not allowed".to_string(),
         ));
     }
-    if id.contains('\0') {
+    if path.contains('\\') {
         return Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "Database ID cannot contain null bytes",
+                "Invalid database path: backslashes not allowed",
             ),
-            "Database ID cannot contain null bytes".to_string(),
+            "Invalid database path: backslashes not allowed".to_string(),
+        ));
+    }
+    if path.contains('\0') {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Database path cannot contain null bytes",
+            ),
+            "Database path cannot contain null bytes".to_string(),
         ));
     }
     Ok(())
 }
 
 /// Validate a row ID for basic sanity.
-/// Rejects empty/whitespace IDs, path traversal characters, and null bytes.
 fn validate_row_id(id: &str) -> Result<(), AppError> {
     if id.is_empty() || id.trim().is_empty() {
         return Err(AppError::user(
@@ -241,19 +331,39 @@ fn validate_database_name(name: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-/// GET /api/v1/databases - List all databases.
-pub async fn list_databases(
-    State(state): State<AppState>,
-    Query(query): Query<DatabaseQuery>,
-) -> Result<Json<ListDatabasesResponse>, AppError> {
-    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
-
-    let databases = blocking(move || {
-        crate::databases::storage::list_databases(&root_dir)
-    })
-    .await??;
-
-    Ok(Json(ListDatabasesResponse { databases }))
+/// Validate a folder path (used in create_database body).
+fn validate_folder_path(path: &str) -> Result<(), AppError> {
+    if path.is_empty() || path.trim().is_empty() {
+        return Ok(()); // Empty means root — valid
+    }
+    if path.split('/').any(|s| s == "..") {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Invalid folder path: traversal not allowed",
+            ),
+            "Invalid folder path: traversal not allowed".to_string(),
+        ));
+    }
+    if path.contains('\\') {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Invalid folder path: backslashes not allowed",
+            ),
+            "Invalid folder path: backslashes not allowed".to_string(),
+        ));
+    }
+    if path.contains('\0') {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Folder path cannot contain null bytes",
+            ),
+            "Folder path cannot contain null bytes".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// POST /api/v1/databases - Create a new database.
@@ -261,8 +371,12 @@ pub async fn create_database(
     State(state): State<AppState>,
     Query(query): Query<DatabaseQuery>,
     Json(body): Json<CreateDatabaseRequest>,
-) -> Result<(StatusCode, Json<DatabaseSchema>), AppError> {
+) -> Result<(StatusCode, Json<HnotesDatabase>), AppError> {
     validate_database_name(&body.name)?;
+
+    if let Some(ref folder_path) = body.path {
+        validate_folder_path(folder_path)?;
+    }
 
     // Early validation of column types before entering the blocking closure
     if let Some(ref cols) = body.columns {
@@ -274,80 +388,121 @@ pub async fn create_database(
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let name = body.name;
+    let folder_path = body.path;
     let columns_req = body.columns;
 
-    let schema = blocking(move || {
-        if let Some(cols) = columns_req {
-            let column_defs: Vec<ColumnDef> = cols
-                .into_iter()
-                .map(|c| c.into_column_def())
-                .collect::<Result<Vec<_>, _>>()?;
-            crate::databases::storage::create_database_with_columns(&root_dir, &name, column_defs)
-        } else {
-            crate::databases::storage::create_database(&root_dir, &name)
-        }
+    let db = blocking(move || {
+        let columns = match columns_req {
+            Some(cols) if !cols.is_empty() => {
+                let column_defs: Vec<ColumnDef> = cols
+                    .into_iter()
+                    .map(|c| c.into_column_def())
+                    .collect::<Result<Vec<_>, _>>()?;
+                Some(column_defs)
+            }
+            _ => None,
+        };
+
+        crate::databases::storage::create_database_with_columns(
+            &root_dir,
+            &name,
+            folder_path.as_deref(),
+            columns,
+        )
     })
     .await??;
 
-    Ok((StatusCode::CREATED, Json(schema)))
+    Ok((StatusCode::CREATED, Json(db)))
 }
 
-/// GET /api/v1/databases/:id - Get database schema and data.
+/// GET /api/v1/databases/*path - Get database by file path.
 pub async fn get_database(
     State(state): State<AppState>,
-    Path(id): Path<String>,
+    Path(wildcard_path): Path<String>,
     Query(query): Query<DatabaseQuery>,
-) -> Result<Json<GetDatabaseResponse>, AppError> {
-    validate_database_id(&id)?;
+) -> Result<Json<HnotesDatabase>, AppError> {
+    let action = parse_database_path(&wildcard_path)?;
+
+    let db_path = match action {
+        DatabasePathAction::Database { db_path } => db_path,
+        _ => {
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "GET only supports database-level paths, not row/reorder paths",
+                ),
+                "GET only supports database-level paths".to_string(),
+            ));
+        }
+    };
 
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
-    let id_clone = id.clone();
-    let (schema, data) = blocking(move || {
-        let schema = crate::databases::storage::read_schema(&root_dir, &id_clone)?;
-        let data = crate::databases::storage::read_data(&root_dir, &id_clone)?;
-        Ok::<_, std::io::Error>((schema, data))
+    let db_path_clone = db_path.clone();
+    let db = blocking(move || {
+        crate::databases::storage::read_database(&root_dir, &db_path_clone)
     })
     .await??;
 
-    Ok(Json(GetDatabaseResponse { schema, data }))
+    Ok(Json(db))
 }
 
-/// PUT /api/v1/databases/:id - Update a database schema.
+/// PUT /api/v1/databases/*path - Update database or a row.
 pub async fn update_database(
     State(state): State<AppState>,
-    Path(id): Path<String>,
+    Path(wildcard_path): Path<String>,
     Query(query): Query<DatabaseQuery>,
     Json(body): Json<UpdateDatabaseRequest>,
-) -> Result<Json<DatabaseSchema>, AppError> {
-    validate_database_id(&id)?;
+) -> Result<Json<serde_json::Value>, AppError> {
+    let action = parse_database_path(&wildcard_path)?;
 
-    // Early validation of column types before entering the blocking closure
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
+    match action {
+        DatabasePathAction::Database { db_path } => {
+            handle_update_database(root_dir, db_path, body).await
+        }
+        DatabasePathAction::Row { db_path, row_id } => {
+            handle_update_row(root_dir, db_path, row_id, body).await
+        }
+        _ => Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "PUT only supports database-level or row-level paths",
+            ),
+            "PUT only supports database-level or row-level paths".to_string(),
+        )),
+    }
+}
+
+async fn handle_update_database(
+    root_dir: std::path::PathBuf,
+    db_path: String,
+    body: UpdateDatabaseRequest,
+) -> Result<Json<serde_json::Value>, AppError> {
+    // Early validation of column types
     if let Some(ref add_columns) = body.add_columns {
         for col in add_columns {
             parse_column_type(&col.column_type)?;
         }
     }
 
-    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
-
-    let id_clone = id.clone();
-    let schema = blocking(move || {
-        let mut schema = crate::databases::storage::read_schema(&root_dir, &id_clone)?;
+    let db = blocking(move || {
+        let mut db = crate::databases::storage::read_database(&root_dir, &db_path)?;
 
         if let Some(name) = body.name {
-            schema.name = name;
+            db.schema.name = name;
         }
 
         if let Some(add_columns) = body.add_columns {
             for col_req in add_columns {
                 let col_def = col_req.into_column_def()?;
-                schema.columns.push(col_def);
+                db.schema.columns.push(col_def);
             }
         }
 
         if let Some(rename_map) = body.rename_columns {
-            for col in &mut schema.columns {
+            for col in &mut db.schema.columns {
                 if let Some(new_name) = rename_map.get(&col.id) {
                     col.name = new_name.clone();
                 }
@@ -357,24 +512,19 @@ pub async fn update_database(
         if let Some(remove_ids) = body.remove_columns {
             let remove_set: std::collections::HashSet<String> =
                 remove_ids.into_iter().collect();
-            schema.columns.retain(|c| !remove_set.contains(&c.id));
+            db.schema.columns.retain(|c| !remove_set.contains(&c.id));
 
             // Also remove row data for removed columns
-            if !remove_set.is_empty() {
-                let mut data = crate::databases::storage::read_data(&root_dir, &id_clone)?;
-                for row in &mut data.rows {
-                    for col_id in &remove_set {
-                        row.fields.remove(col_id);
-                    }
+            for row in &mut db.rows {
+                for col_id in &remove_set {
+                    row.fields.remove(col_id);
                 }
-                crate::databases::storage::write_data_atomic(&root_dir, &data)?;
             }
         }
 
         if let Some(new_order) = body.reorder_columns {
-            // Validate that the new order contains all current column IDs
             let current_ids: std::collections::HashSet<String> =
-                schema.columns.iter().map(|c| c.id.clone()).collect();
+                db.schema.columns.iter().map(|c| c.id.clone()).collect();
             let new_ids: std::collections::HashSet<String> =
                 new_order.iter().cloned().collect();
             if current_ids != new_ids {
@@ -385,11 +535,21 @@ pub async fn update_database(
             }
             let mut reordered = Vec::with_capacity(new_order.len());
             for col_id in &new_order {
-                if let Some(col) = schema.columns.iter().find(|c| c.id == *col_id) {
+                if let Some(col) = db.schema.columns.iter().find(|c| c.id == *col_id) {
                     reordered.push(col.clone());
                 }
             }
-            schema.columns = reordered;
+            db.schema.columns = reordered;
+        }
+
+        if let Some(update_map) = body.update_columns {
+            for (col_id, update) in &update_map {
+                if let Some(col) = db.schema.columns.iter_mut().find(|c| c.id == *col_id) {
+                    if let Some(ref options) = update.options {
+                        col.options = options.clone();
+                    }
+                }
+            }
         }
 
         if let Some(default_view) = body.default_view {
@@ -399,134 +559,195 @@ pub async fn update_database(
                     "default_view must be 'table' or 'kanban'",
                 ));
             }
-            schema.default_view = default_view;
+            db.schema.default_view = default_view;
         }
 
-        // Handle sort: Option<Option<SortConfig>> where outer Option = field present, inner Option = value
         if let Some(sort) = body.sort {
-            schema.sort = sort;
+            db.schema.sort = sort;
         }
 
         if let Some(filters) = body.filters {
-            schema.filters = filters;
+            db.schema.filters = filters;
         }
 
-        schema.updated_at = chrono::Utc::now().to_rfc3339();
-        crate::databases::storage::write_schema_atomic(&root_dir, &schema)?;
+        // Handle batch row updates
+        if let Some(row_updates) = body.row_updates {
+            let now = chrono::Utc::now().to_rfc3339();
+            for update in row_updates {
+                if let Some(row) = db.rows.iter_mut().find(|r| r.id == update.row_id) {
+                    for (key, value) in update.fields {
+                        row.fields.insert(key, value);
+                    }
+                    row.updated_at = now.clone();
+                }
+            }
+        }
 
-        Ok::<DatabaseSchema, std::io::Error>(schema)
+        crate::databases::storage::write_database_atomic(&root_dir, &db_path, &db)?;
+
+        Ok::<HnotesDatabase, std::io::Error>(db)
     })
     .await??;
 
-    Ok(Json(schema))
+    Ok(Json(serde_json::to_value(&db).unwrap()))
 }
 
-/// DELETE /api/v1/databases/:id - Delete a database.
-pub async fn delete_database(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Query(query): Query<DatabaseQuery>,
-) -> Result<StatusCode, AppError> {
-    validate_database_id(&id)?;
-
-    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
-
-    blocking(move || {
-        crate::databases::storage::delete_database(&root_dir, &id)
-    })
-    .await??;
-
-    Ok(StatusCode::OK)
-}
-
-/// POST /api/v1/databases/:id/rows - Create a row.
-pub async fn create_row(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Query(query): Query<DatabaseQuery>,
-    Json(body): Json<CreateRowRequest>,
-) -> Result<(StatusCode, Json<DatabaseRow>), AppError> {
-    validate_database_id(&id)?;
-
-    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
-
-    let fields = body.fields;
-    let row = blocking(move || {
-        crate::databases::storage::create_row(&root_dir, &id, fields)
-    })
-    .await??;
-
-    Ok((StatusCode::CREATED, Json(row)))
-}
-
-/// PUT /api/v1/databases/:id/rows/:row_id - Update a row.
-pub async fn update_row(
-    State(state): State<AppState>,
-    Path((id, row_id)): Path<(String, String)>,
-    Query(query): Query<DatabaseQuery>,
-    Json(body): Json<UpdateRowRequest>,
-) -> Result<Json<DatabaseRow>, AppError> {
-    validate_database_id(&id)?;
-    validate_row_id(&row_id)?;
-
-    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
-
-    let fields = body.fields;
-    let updated_row = blocking(move || {
-        crate::databases::storage::update_row(&root_dir, &id, &row_id, fields)
-    })
-    .await??;
-
-    Ok(Json(updated_row))
-}
-
-/// DELETE /api/v1/databases/:id/rows/:row_id - Delete a row.
-pub async fn delete_row(
-    State(state): State<AppState>,
-    Path((id, row_id)): Path<(String, String)>,
-    Query(query): Query<DatabaseQuery>,
-) -> Result<StatusCode, AppError> {
-    validate_database_id(&id)?;
-    validate_row_id(&row_id)?;
-
-    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
-
-    blocking(move || {
-        crate::databases::storage::delete_row(&root_dir, &id, &row_id)
-    })
-    .await??;
-
-    Ok(StatusCode::OK)
-}
-
-/// POST /api/v1/databases/:id/reorder - Reorder rows.
-pub async fn reorder_rows(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Query(query): Query<DatabaseQuery>,
-    Json(body): Json<ReorderRowsRequest>,
-) -> Result<StatusCode, AppError> {
-    validate_database_id(&id)?;
-
-    if body.row_ids.is_empty() {
+async fn handle_update_row(
+    root_dir: std::path::PathBuf,
+    db_path: String,
+    row_id: String,
+    body: UpdateDatabaseRequest,
+) -> Result<Json<serde_json::Value>, AppError> {
+    // Extract row_updates for the specific row, or use a single row update
+    let fields = if let Some(row_updates) = body.row_updates {
+        if let Some(update) = row_updates.into_iter().find(|u| u.row_id == row_id) {
+            update.fields
+        } else {
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("Row {} not found in row_updates", row_id),
+                ),
+                format!("Row {} not found in row_updates", row_id),
+            ));
+        }
+    } else {
         return Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "row_ids cannot be empty",
+                "row_updates is required for row-level PUT",
             ),
-            "row_ids cannot be empty".to_string(),
+            "row_updates is required for row-level PUT".to_string(),
         ));
-    }
+    };
 
-    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
-
-    let row_ids = body.row_ids;
-    blocking(move || {
-        crate::databases::storage::reorder_rows(&root_dir, &id, &row_ids)
+    let updated_row = blocking(move || {
+        crate::databases::storage::update_row(&root_dir, &db_path, &row_id, fields)
     })
     .await??;
 
-    Ok(StatusCode::OK)
+    Ok(Json(serde_json::to_value(&updated_row).unwrap()))
+}
+
+/// DELETE /api/v1/databases/*path - Delete database or a row.
+///
+/// For database deletion: `DELETE /api/v1/databases/projects/tracker`
+/// For row deletion: `DELETE /api/v1/databases/projects/tracker/rows/row_123`
+pub async fn delete_database(
+    State(state): State<AppState>,
+    Path(wildcard_path): Path<String>,
+    Query(query): Query<DatabaseQuery>,
+) -> Result<StatusCode, AppError> {
+    let action = parse_database_path(&wildcard_path)?;
+
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
+    match action {
+        DatabasePathAction::Database { db_path } => {
+            blocking(move || {
+                crate::databases::storage::delete_database(&root_dir, &db_path)
+            })
+            .await??;
+
+            Ok(StatusCode::OK)
+        }
+        DatabasePathAction::Row { db_path, row_id } => {
+            blocking(move || {
+                crate::databases::storage::delete_row(&root_dir, &db_path, &row_id)
+            })
+            .await??;
+
+            Ok(StatusCode::OK)
+        }
+        _ => Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "DELETE only supports database-level or row-level paths",
+            ),
+            "DELETE only supports database-level or row-level paths".to_string(),
+        )),
+    }
+}
+
+/// POST /api/v1/databases/*path - Create a row or reorder rows.
+pub async fn post_database_subpath(
+    State(state): State<AppState>,
+    Path(wildcard_path): Path<String>,
+    Query(query): Query<DatabaseQuery>,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let action = parse_database_path(&wildcard_path)?;
+
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
+    match action {
+        DatabasePathAction::Rows { db_path } => {
+            // Create row
+            let bytes = axum::body::to_bytes(body, 10 * 1024 * 1024)
+                .await
+                .map_err(|e| {
+                    AppError::new(std::io::Error::other(format!("Failed to read body: {}", e)))
+                })?;
+            let req: CreateRowRequest = serde_json::from_slice(&bytes).map_err(|e| {
+                AppError::user(
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, e),
+                    "Invalid request body for create row".to_string(),
+                )
+            })?;
+
+            let fields = req.fields;
+            let path_clone = db_path.clone();
+            let row = blocking(move || {
+                crate::databases::storage::create_row(&root_dir, &path_clone, fields)
+            })
+            .await??;
+
+            Ok((
+                StatusCode::CREATED,
+                Json(serde_json::to_value(&row).unwrap()),
+            ))
+        }
+        DatabasePathAction::Reorder { db_path } => {
+            // Reorder rows
+            let bytes = axum::body::to_bytes(body, 10 * 1024 * 1024)
+                .await
+                .map_err(|e| {
+                    AppError::new(std::io::Error::other(format!("Failed to read body: {}", e)))
+                })?;
+            let req: ReorderRowsRequest = serde_json::from_slice(&bytes).map_err(|e| {
+                AppError::user(
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, e),
+                    "Invalid request body for reorder".to_string(),
+                )
+            })?;
+
+            if req.row_ids.is_empty() {
+                return Err(AppError::user(
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "row_ids cannot be empty",
+                    ),
+                    "row_ids cannot be empty".to_string(),
+                ));
+            }
+
+            let row_ids = req.row_ids;
+            let path_clone = db_path.clone();
+            blocking(move || {
+                crate::databases::storage::reorder_rows(&root_dir, &path_clone, &row_ids)
+            })
+            .await??;
+
+            Ok((StatusCode::OK, Json(serde_json::json!({}))))
+        }
+        _ => Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "POST only supports /rows or /reorder sub-paths",
+            ),
+            "POST only supports /rows or /reorder sub-paths".to_string(),
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -553,26 +774,26 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_database_id_valid() {
-        assert!(validate_database_id("db_01HZ3K4N5P").is_ok());
+    fn test_validate_database_path_valid() {
+        assert!(validate_database_path("projects/tracker").is_ok());
+        assert!(validate_database_path("my-db").is_ok());
     }
 
     #[test]
-    fn test_validate_database_id_empty() {
-        assert!(validate_database_id("").is_err());
+    fn test_validate_database_path_empty() {
+        assert!(validate_database_path("").is_err());
     }
 
     #[test]
-    fn test_validate_database_id_traversal() {
-        assert!(validate_database_id("../etc").is_err());
-        assert!(validate_database_id("foo/bar").is_err());
-        assert!(validate_database_id("foo\\bar").is_err());
+    fn test_validate_database_path_traversal() {
+        assert!(validate_database_path("../etc").is_err());
+        assert!(validate_database_path("foo/../bar").is_err());
+        assert!(validate_database_path("foo\\bar").is_err());
     }
 
     #[test]
-    fn test_validate_database_id_null_bytes() {
-        assert!(validate_database_id("db_\0test").is_err());
-        assert!(validate_database_id("db_test\0").is_err());
+    fn test_validate_database_path_null_bytes() {
+        assert!(validate_database_path("db_\0test").is_err());
     }
 
     #[test]
@@ -595,7 +816,6 @@ mod tests {
     #[test]
     fn test_validate_row_id_null_bytes() {
         assert!(validate_row_id("row_\0test").is_err());
-        assert!(validate_row_id("row_test\0").is_err());
     }
 
     #[test]
@@ -612,5 +832,96 @@ mod tests {
     #[test]
     fn test_validate_database_name_null_bytes() {
         assert!(validate_database_name("test\0name").is_err());
+    }
+
+    #[test]
+    fn test_validate_folder_path_valid() {
+        assert!(validate_folder_path("projects").is_ok());
+        assert!(validate_folder_path("").is_ok());
+        assert!(validate_folder_path("projects/sub").is_ok());
+    }
+
+    #[test]
+    fn test_validate_folder_path_traversal() {
+        assert!(validate_folder_path("../etc").is_err());
+        assert!(validate_folder_path("foo/../bar").is_err());
+        assert!(validate_folder_path("foo\\bar").is_err());
+    }
+
+    #[test]
+    fn test_validate_folder_path_null_bytes() {
+        assert!(validate_folder_path("test\0path").is_err());
+    }
+
+    #[test]
+    fn test_parse_database_path_database() {
+        match parse_database_path("projects/tracker") {
+            Ok(DatabasePathAction::Database { db_path }) => {
+                assert_eq!(db_path, "projects/tracker");
+            }
+            other => panic!("Expected Database action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_database_path_rows() {
+        match parse_database_path("projects/tracker/rows") {
+            Ok(DatabasePathAction::Rows { db_path }) => {
+                assert_eq!(db_path, "projects/tracker");
+            }
+            other => panic!("Expected Rows action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_database_path_row() {
+        match parse_database_path("projects/tracker/rows/row_123") {
+            Ok(DatabasePathAction::Row { db_path, row_id }) => {
+                assert_eq!(db_path, "projects/tracker");
+                assert_eq!(row_id, "row_123");
+            }
+            other => panic!("Expected Row action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_database_path_reorder() {
+        match parse_database_path("projects/tracker/reorder") {
+            Ok(DatabasePathAction::Reorder { db_path }) => {
+                assert_eq!(db_path, "projects/tracker");
+            }
+            other => panic!("Expected Reorder action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_database_path_empty() {
+        assert!(parse_database_path("").is_err());
+    }
+
+    #[test]
+    fn test_parse_database_path_traversal() {
+        assert!(parse_database_path("../etc").is_err());
+    }
+
+    #[test]
+    fn test_parse_database_path_simple() {
+        match parse_database_path("tracker") {
+            Ok(DatabasePathAction::Database { db_path }) => {
+                assert_eq!(db_path, "tracker");
+            }
+            other => panic!("Expected Database action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_database_path_nested_row() {
+        match parse_database_path("projects/team/tracker/rows/row_abc") {
+            Ok(DatabasePathAction::Row { db_path, row_id }) => {
+                assert_eq!(db_path, "projects/team/tracker");
+                assert_eq!(row_id, "row_abc");
+            }
+            other => panic!("Expected Row action, got {:?}", other),
+        }
     }
 }

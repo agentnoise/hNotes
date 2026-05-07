@@ -4653,9 +4653,7 @@ async fn test_export_markdown_rejects_non_markdown() {
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
-// =====================
-// Database API Tests
-// =====================
+// ─── Database API Tests (Path-Based) ──────────────────────────────────
 
 #[tokio::test]
 async fn test_db_create_database() {
@@ -4676,12 +4674,14 @@ async fn test_db_create_database() {
     assert_eq!(resp.status(), StatusCode::CREATED);
 
     let resp_body = body_bytes(resp.into_body()).await;
-    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(schema["name"], "Project Tracker");
-    assert!(schema["id"].as_str().unwrap().starts_with("db_"));
-    assert_eq!(schema["columns"].as_array().unwrap().len(), 1);
-    assert_eq!(schema["columns"][0]["name"], "Name");
-    assert_eq!(schema["columns"][0]["type"], "text");
+    let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(db["db_type"], "hnotesdb");
+    assert_eq!(db["version"], 1);
+    assert_eq!(db["schema"]["name"], "Project Tracker");
+    assert_eq!(db["schema"]["columns"].as_array().unwrap().len(), 1);
+    assert_eq!(db["schema"]["columns"][0]["name"], "Name");
+    assert_eq!(db["schema"]["columns"][0]["type"], "text");
+    assert!(db["rows"].as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -4708,11 +4708,40 @@ async fn test_db_create_database_with_columns() {
     assert_eq!(resp.status(), StatusCode::CREATED);
 
     let resp_body = body_bytes(resp.into_body()).await;
-    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(schema["name"], "Custom DB");
-    assert_eq!(schema["columns"].as_array().unwrap().len(), 3);
-    assert_eq!(schema["columns"][1]["type"], "select");
-    assert_eq!(schema["columns"][1]["options"].as_array().unwrap().len(), 2);
+    let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(db["schema"]["name"], "Custom DB");
+    assert_eq!(db["schema"]["columns"].as_array().unwrap().len(), 3);
+    assert_eq!(db["schema"]["columns"][1]["type"], "select");
+    assert_eq!(db["schema"]["columns"][1]["options"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn test_db_create_database_in_subfolder() {
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    // Create a subfolder first
+    storage.create_folder("projects").unwrap();
+
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    let body = serde_json::json!({
+        "name": "Tracker",
+        "path": "projects"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/databases")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Verify the file was created in the subfolder
+    assert!(tmp.path().join("projects/tracker.hnotesdb").exists());
+    let _ = tmp;
 }
 
 #[tokio::test]
@@ -4735,57 +4764,6 @@ async fn test_db_create_database_empty_name() {
 }
 
 #[tokio::test]
-async fn test_db_list_databases() {
-    let (app, _tmp) = test_app();
-
-    // Create two databases
-    for name in &["Alpha DB", "Beta DB"] {
-        let body = serde_json::json!({ "name": *name });
-        let req = Request::builder()
-            .uri("/api/v1/databases")
-            .method(Method::POST)
-            .header("Content-Type", "application/json")
-            .body(Body::from(serde_json::to_string(&body).unwrap()))
-            .unwrap();
-        let resp = app.clone().oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::CREATED);
-    }
-
-    // List databases
-    let req = Request::builder()
-        .uri("/api/v1/databases")
-        .method(Method::GET)
-        .body(Body::empty())
-        .unwrap();
-
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    let resp_body = body_bytes(resp.into_body()).await;
-    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    let databases = result["databases"].as_array().unwrap();
-    assert_eq!(databases.len(), 2);
-}
-
-#[tokio::test]
-async fn test_db_list_databases_empty() {
-    let (app, _tmp) = test_app();
-
-    let req = Request::builder()
-        .uri("/api/v1/databases")
-        .method(Method::GET)
-        .body(Body::empty())
-        .unwrap();
-
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    let resp_body = body_bytes(resp.into_body()).await;
-    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert!(result["databases"].as_array().unwrap().is_empty());
-}
-
-#[tokio::test]
 async fn test_db_get_database() {
     let (app, _tmp) = test_app();
 
@@ -4799,13 +4777,11 @@ async fn test_db_get_database() {
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
     let resp_body = body_bytes(resp.into_body()).await;
-    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    let db_id = schema["id"].as_str().unwrap();
+    let _db_created: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
 
-    // Get the database
-    let uri = format!("/api/v1/databases/{}", db_id);
+    // Get the database using the slug path
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/test-db")
         .method(Method::GET)
         .body(Body::empty())
         .unwrap();
@@ -4814,11 +4790,10 @@ async fn test_db_get_database() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let resp_body = body_bytes(resp.into_body()).await;
-    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(result["schema"]["id"], db_id);
-    assert_eq!(result["schema"]["name"], "Test DB");
-    assert_eq!(result["data"]["database_id"], db_id);
-    assert!(result["data"]["rows"].as_array().unwrap().is_empty());
+    let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(db["db_type"], "hnotesdb");
+    assert_eq!(db["schema"]["name"], "Test DB");
+    assert!(db["rows"].as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -4826,7 +4801,7 @@ async fn test_db_get_database_not_found() {
     let (app, _tmp) = test_app();
 
     let req = Request::builder()
-        .uri("/api/v1/databases/db_nonexistent")
+        .uri("/api/v1/databases/nonexistent")
         .method(Method::GET)
         .body(Body::empty())
         .unwrap();
@@ -4847,18 +4822,12 @@ async fn test_db_update_database_rename() {
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&body).unwrap()))
         .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
-    let resp_body = body_bytes(resp.into_body()).await;
-    let db_id = serde_json::from_slice::<serde_json::Value>(&resp_body).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let _resp = app.clone().oneshot(req).await.unwrap();
 
-    // Rename it
+    // Rename it via the slug path
     let update_body = serde_json::json!({ "name": "Renamed" });
-    let uri = format!("/api/v1/databases/{}", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/original")
         .method(Method::PUT)
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&update_body).unwrap()))
@@ -4868,8 +4837,8 @@ async fn test_db_update_database_rename() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let resp_body = body_bytes(resp.into_body()).await;
-    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(schema["name"], "Renamed");
+    let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(db["schema"]["name"], "Renamed");
 }
 
 #[tokio::test]
@@ -4884,22 +4853,16 @@ async fn test_db_update_database_add_column() {
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&body).unwrap()))
         .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
-    let resp_body = body_bytes(resp.into_body()).await;
-    let db_id = serde_json::from_slice::<serde_json::Value>(&resp_body).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let _resp = app.clone().oneshot(req).await.unwrap();
 
-    // Add a column
+    // Add a column via the slug path
     let update_body = serde_json::json!({
         "add_columns": [
             {"name": "Status", "type": "select", "options": ["Todo", "Done"]}
         ]
     });
-    let uri = format!("/api/v1/databases/{}", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/test-db")
         .method(Method::PUT)
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&update_body).unwrap()))
@@ -4909,9 +4872,9 @@ async fn test_db_update_database_add_column() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let resp_body = body_bytes(resp.into_body()).await;
-    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(schema["columns"].as_array().unwrap().len(), 2);
-    assert_eq!(schema["columns"][1]["name"], "Status");
+    let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(db["schema"]["columns"].as_array().unwrap().len(), 2);
+    assert_eq!(db["schema"]["columns"][1]["name"], "Status");
 }
 
 #[tokio::test]
@@ -4935,16 +4898,14 @@ async fn test_db_update_database_remove_column() {
     let resp = app.clone().oneshot(req).await.unwrap();
     let resp_body = body_bytes(resp.into_body()).await;
     let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    let db_id = result["id"].as_str().unwrap().to_string();
-    let status_col_id = result["columns"][1]["id"].as_str().unwrap().to_string();
+    let status_col_id = result["schema"]["columns"][1]["id"].as_str().unwrap().to_string();
 
     // Remove the Status column
     let update_body = serde_json::json!({
         "remove_columns": [status_col_id]
     });
-    let uri = format!("/api/v1/databases/{}", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/test-db")
         .method(Method::PUT)
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&update_body).unwrap()))
@@ -4954,9 +4915,9 @@ async fn test_db_update_database_remove_column() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let resp_body = body_bytes(resp.into_body()).await;
-    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(schema["columns"].as_array().unwrap().len(), 1);
-    assert_eq!(schema["columns"][0]["name"], "Name");
+    let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(db["schema"]["columns"].as_array().unwrap().len(), 1);
+    assert_eq!(db["schema"]["columns"][0]["name"], "Name");
 }
 
 #[tokio::test]
@@ -4971,17 +4932,11 @@ async fn test_db_delete_database() {
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&body).unwrap()))
         .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
-    let resp_body = body_bytes(resp.into_body()).await;
-    let db_id = serde_json::from_slice::<serde_json::Value>(&resp_body).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let _resp = app.clone().oneshot(req).await.unwrap();
 
     // Delete the database
-    let uri = format!("/api/v1/databases/{}", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/to-delete")
         .method(Method::DELETE)
         .body(Body::empty())
         .unwrap();
@@ -4991,7 +4946,7 @@ async fn test_db_delete_database() {
 
     // Verify it's gone
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/to-delete")
         .method(Method::GET)
         .body(Body::empty())
         .unwrap();
@@ -5014,16 +4969,14 @@ async fn test_db_crud_rows() {
     let resp = app.clone().oneshot(req).await.unwrap();
     let resp_body = body_bytes(resp.into_body()).await;
     let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    let db_id = result["id"].as_str().unwrap().to_string();
-    let name_col_id = result["columns"][0]["id"].as_str().unwrap().to_string();
+    let name_col_id = result["schema"]["columns"][0]["id"].as_str().unwrap().to_string();
 
-    // Create a row
+    // Create a row (POST to /databases/row-test/rows)
     let row_body = serde_json::json!({
         "fields": { &name_col_id: "First row" }
     });
-    let uri = format!("/api/v1/databases/{}/rows", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/row-test/rows")
         .method(Method::POST)
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&row_body).unwrap()))
@@ -5037,11 +4990,14 @@ async fn test_db_crud_rows() {
     assert!(row_id.starts_with("row_"));
     assert_eq!(row["fields"][&name_col_id], "First row");
 
-    // Update the row
+    // Update the row (PUT to /databases/row-test/rows/<row_id>)
     let update_body = serde_json::json!({
-        "fields": { &name_col_id: "Updated row" }
+        "row_updates": [{
+            "row_id": &row_id,
+            "fields": { &name_col_id: "Updated row" }
+        }]
     });
-    let uri = format!("/api/v1/databases/{}/rows/{}", db_id, row_id);
+    let uri = format!("/api/v1/databases/row-test/rows/{}", row_id);
     let req = Request::builder()
         .uri(&uri)
         .method(Method::PUT)
@@ -5056,9 +5012,8 @@ async fn test_db_crud_rows() {
     assert_eq!(updated_row["fields"][&name_col_id], "Updated row");
 
     // Verify row appears in GET database
-    let uri = format!("/api/v1/databases/{}", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/row-test")
         .method(Method::GET)
         .body(Body::empty())
         .unwrap();
@@ -5066,10 +5021,10 @@ async fn test_db_crud_rows() {
     assert_eq!(resp.status(), StatusCode::OK);
     let resp_body = body_bytes(resp.into_body()).await;
     let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(db["data"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(db["rows"].as_array().unwrap().len(), 1);
 
-    // Delete the row
-    let uri = format!("/api/v1/databases/{}/rows/{}", db_id, row_id);
+    // Delete the row (DELETE to /databases/row-test/rows/<row_id>)
+    let uri = format!("/api/v1/databases/row-test/rows/{}", row_id);
     let req = Request::builder()
         .uri(&uri)
         .method(Method::DELETE)
@@ -5079,16 +5034,15 @@ async fn test_db_crud_rows() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     // Verify row is gone
-    let uri = format!("/api/v1/databases/{}", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/row-test")
         .method(Method::GET)
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     let resp_body = body_bytes(resp.into_body()).await;
     let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert!(db["data"]["rows"].as_array().unwrap().is_empty());
+    assert!(db["rows"].as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -5103,20 +5057,14 @@ async fn test_db_reorder_rows() {
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&body).unwrap()))
         .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
-    let resp_body = body_bytes(resp.into_body()).await;
-    let db_id = serde_json::from_slice::<serde_json::Value>(&resp_body).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let _resp = app.clone().oneshot(req).await.unwrap();
 
     // Create three rows
     let mut row_ids: Vec<String> = Vec::new();
     for _ in 0..3 {
         let row_body = serde_json::json!({ "fields": {} });
-        let uri = format!("/api/v1/databases/{}/rows", db_id);
         let req = Request::builder()
-            .uri(&uri)
+            .uri("/api/v1/databases/reorder-test/rows")
             .method(Method::POST)
             .header("Content-Type", "application/json")
             .body(Body::from(serde_json::to_string(&row_body).unwrap()))
@@ -5128,13 +5076,12 @@ async fn test_db_reorder_rows() {
         row_ids.push(row["id"].as_str().unwrap().to_string());
     }
 
-    // Reorder rows (reverse order)
+    // Reorder rows (reverse order) — POST to /databases/reorder-test/reorder
     let reorder_body = serde_json::json!({
         "row_ids": [&row_ids[2], &row_ids[1], &row_ids[0]]
     });
-    let uri = format!("/api/v1/databases/{}/reorder", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/reorder-test/reorder")
         .method(Method::POST)
         .header("Content-Type", "application/json")
         .body(Body::from(serde_json::to_string(&reorder_body).unwrap()))
@@ -5143,9 +5090,8 @@ async fn test_db_reorder_rows() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     // Verify order via GET database
-    let uri = format!("/api/v1/databases/{}", db_id);
     let req = Request::builder()
-        .uri(&uri)
+        .uri("/api/v1/databases/reorder-test")
         .method(Method::GET)
         .body(Body::empty())
         .unwrap();
@@ -5153,7 +5099,7 @@ async fn test_db_reorder_rows() {
     assert_eq!(resp.status(), StatusCode::OK);
     let resp_body = body_bytes(resp.into_body()).await;
     let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    let rows = db["data"]["rows"].as_array().unwrap();
+    let rows = db["rows"].as_array().unwrap();
     assert_eq!(rows[0]["id"], row_ids[2]);
     assert_eq!(rows[1]["id"], row_ids[1]);
     assert_eq!(rows[2]["id"], row_ids[0]);
@@ -5181,76 +5127,11 @@ async fn test_db_invalid_column_type() {
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
-#[tokio::test]
-async fn test_note_x_database_header() {
-    let (app, _tmp) = test_app();
-
-    // Create a note with database frontmatter
-    let content = "---\ndatabase: .databases/mydb\n---\nNote content";
-    let body = serde_json::json!({
-        "path": "db-note.md",
-        "content": content
-    });
-
-    let req = Request::builder()
-        .uri("/api/v1/notes")
-        .method(Method::POST)
-        .header("Content-Type", "application/json")
-        .body(Body::from(serde_json::to_string(&body).unwrap()))
-        .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    // Fetch the note and check X-Database header
-    let req = Request::builder()
-        .uri("/api/v1/notes/db-note.md")
-        .method(Method::GET)
-        .body(Body::empty())
-        .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(
-        resp.headers().get("X-Database").unwrap().to_str().unwrap(),
-        ".databases/mydb"
-    );
-}
-
-#[tokio::test]
-async fn test_note_no_database_header() {
-    let (app, _tmp) = test_app();
-
-    // Create a note without database frontmatter
-    let body = serde_json::json!({
-        "path": "regular-note.md",
-        "content": "Just a regular note"
-    });
-
-    let req = Request::builder()
-        .uri("/api/v1/notes")
-        .method(Method::POST)
-        .header("Content-Type", "application/json")
-        .body(Body::from(serde_json::to_string(&body).unwrap()))
-        .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    // Fetch the note and verify no X-Database header
-    let req = Request::builder()
-        .uri("/api/v1/notes/regular-note.md")
-        .method(Method::GET)
-        .body(Body::empty())
-        .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    assert!(resp.headers().get("X-Database").is_none());
-}
-
 // ─── Database Path Traversal Security Tests ───────────────────────────
 
 #[tokio::test]
 async fn test_db_get_database_path_traversal_blocked() {
     let (app, _tmp) = test_app();
-    // URL-encoded path traversal attempt
     let req = Request::builder()
         .uri("/api/v1/databases/..%2F..%2Fetc%2Fpasswd")
         .body(Body::empty())
@@ -5268,7 +5149,6 @@ async fn test_db_get_database_path_traversal_blocked() {
 #[tokio::test]
 async fn test_db_delete_database_path_traversal_blocked() {
     let (app, _tmp) = test_app();
-    // URL-encoded path traversal attempt
     let req = Request::builder()
         .method(Method::DELETE)
         .uri("/api/v1/databases/..%2F..%2F")
@@ -5285,22 +5165,18 @@ async fn test_db_delete_database_path_traversal_blocked() {
 }
 
 #[tokio::test]
-async fn test_db_null_byte_in_id_blocked() {
+async fn test_db_null_byte_in_path_blocked() {
     let (app, _tmp) = test_app();
-    // Null byte injection in database ID — the %00 is URL-encoded null byte.
-    // axum may reject this at the routing level, but if it reaches the handler
-    // we want to confirm it's rejected.
     let req = Request::builder()
         .uri("/api/v1/databases/db_test%00")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    // Should be rejected with 400 (or another client error)
     assert!(
         resp.status() == StatusCode::BAD_REQUEST
             || resp.status() == StatusCode::NOT_FOUND
             || resp.status() == StatusCode::FORBIDDEN,
-        "Expected 400/404/403 for null byte in database ID, got {}",
+        "Expected 400/404/403 for null byte in database path, got {}",
         resp.status()
     );
 }
@@ -5308,12 +5184,12 @@ async fn test_db_null_byte_in_id_blocked() {
 #[tokio::test]
 async fn test_db_row_path_traversal_blocked() {
     let (app, _tmp) = test_app();
-    // Path traversal in row_id parameter
+    // Path traversal in row_id parsed from wildcard path
     let req = Request::builder()
         .method(Method::PUT)
         .uri("/api/v1/databases/db_test/rows/..%2F..%2Fetc")
         .header("content-type", "application/json")
-        .body(Body::from(r#"{"fields": {}}"#))
+        .body(Body::from(r#"{"row_updates": [{"row_id": "../../etc", "fields": {}}]}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     assert!(
@@ -5328,7 +5204,7 @@ async fn test_db_row_path_traversal_blocked() {
 #[tokio::test]
 async fn test_db_row_null_byte_blocked() {
     let (app, _tmp) = test_app();
-    // Null byte in row_id parameter
+    // Null byte in row_id parsed from wildcard path
     let req = Request::builder()
         .method(Method::DELETE)
         .uri("/api/v1/databases/db_test/rows/row_%00test")

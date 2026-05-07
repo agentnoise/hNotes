@@ -90,10 +90,13 @@ impl StorageEngine {
                     created,
                     size: None, // Directories don't have a meaningful size
                     overview_path,
+                    is_database: false,
                 });
             } else {
-                if path.extension().and_then(|s| s.to_str()) == Some("md") {
+                let ext = path.extension().and_then(|s| s.to_str());
+                if ext == Some("md") || ext == Some("hnotesdb") {
                     let relative_path = self.relative_path_from(&path, canonical_base);
+                    let is_database = ext == Some("hnotesdb");
 
                     // Read file metadata for modified/created times and size
                     let (modified, created, size) = fs::metadata(&path)
@@ -114,6 +117,7 @@ impl StorageEngine {
                         created,
                         size,
                         overview_path: None, // Files never have overview_path
+                        is_database,
                     });
                 }
             }

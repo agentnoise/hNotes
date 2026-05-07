@@ -157,7 +157,6 @@ Hello world
 - `Last-Modified` header provides RFC 7232-compliant modification time for HTTP caching
 - `Content-Length` header enables client-side progress indication
 - `X-Banner` header provides banner image path from frontmatter (omitted if no banner)
-- `X-Database` header provides database reference from frontmatter (omitted if no database field)
 - Raw markdown response eliminates JSON serialization overhead
 
 **Errors**:
@@ -615,19 +614,15 @@ See `documentation/workspace_system.md` for full details.
 
 ### Databases
 
-| Method | Path                                 | Description        |
-| ------ | ------------------------------------ | ------------------ |
-| GET    | `/api/v1/databases`                  | List all databases |
-| POST   | `/api/v1/databases`                  | Create a database  |
-| GET    | `/api/v1/databases/:id`              | Get schema + data  |
-| PUT    | `/api/v1/databases/:id`              | Update schema      |
-| DELETE | `/api/v1/databases/:id`              | Delete database    |
-| POST   | `/api/v1/databases/:id/rows`         | Create a row       |
-| PUT    | `/api/v1/databases/:id/rows/:row_id` | Update a row       |
-| DELETE | `/api/v1/databases/:id/rows/:row_id` | Delete a row       |
-| POST   | `/api/v1/databases/:id/reorder`      | Reorder rows       |
+| Method | Path                      | Description                                |
+| ------ | ------------------------- | ------------------------------------------ |
+| GET    | `/api/v1/databases/*path` | Get database by file tree path             |
+| POST   | `/api/v1/databases`       | Create a database                          |
+| PUT    | `/api/v1/databases/*path` | Update database schema / reorder columns   |
+| DELETE | `/api/v1/databases/*path` | Delete database                            |
+| POST   | `/api/v1/databases/*path` | Row actions (create/update/delete/reorder) |
 
-All endpoints support `?root=` for workspace scoping. Notes with a `database:` frontmatter field include an `X-Database` response header.
+All endpoints support `?root=` for workspace scoping. The `*path` parameter is the database's location in the file tree (e.g., `Projects/my-db`). Sub-actions for rows are dispatched via path suffixes parsed internally (`/rows`, `/rows/:row_id`, `/reorder`). Databases are stored as `.hnotesdb` JSON files in the Documents directory and appear in the file tree with `is_database: true`.
 
 See `documentation/databases_api.md` for full details.
 
@@ -678,6 +673,40 @@ All errors return JSON:
 
 ## Changelog
 
+### v0.14.0 — In-Note Databases Rewrite (Path-Based Architecture)
+
+**BREAKING CHANGE**: Database API completely rewritten. Old UUID-based endpoints replaced with path-based routing. `database:` frontmatter field and `X-Database` response header removed.
+
+**Old endpoints (removed)**:
+
+- `GET /api/v1/databases` — List all databases
+- `GET /api/v1/databases/:id` — Get by UUID
+- `PUT /api/v1/databases/:id` — Update by UUID
+- `DELETE /api/v1/databases/:id` — Delete by UUID
+- `POST /api/v1/databases/:id/rows` — Create row
+- `PUT /api/v1/databases/:id/rows/:row_id` — Update row
+- `DELETE /api/v1/databases/:id/rows/:row_id` — Delete row
+- `POST /api/v1/databases/:id/reorder` — Reorder rows
+
+**New endpoints**:
+
+- `GET /api/v1/databases/*path` — Get database by file tree path
+- `POST /api/v1/databases` — Create database (body includes `name`, `parent_folder`, `columns`)
+- `PUT /api/v1/databases/*path` — Update database schema / reorder columns
+- `DELETE /api/v1/databases/*path` — Delete database
+- `POST /api/v1/databases/*path` — Row sub-actions dispatched via path suffix (`/rows`, `/rows/:row_id`, `/reorder`)
+
+**Key architecture changes**:
+
+- Databases are now `.hnotesdb` JSON files stored in the Documents directory alongside notes
+- Database identity is the file path (not a UUID) — appears in file tree with `is_database: true`
+- Auto-generated slug filenames from display names with collision detection (`my-db`, `my-db-2`)
+- Sub-actions (row CRUD, reorder) dispatched by parsing path suffixes inside `post_database_subpath`
+- `database:` frontmatter field and `X-Database` response header on notes removed
+- `FileNode` now includes `is_database: bool` field (defaults `false`)
+- Row data uses `serde_json::Map<String, Value>` for flexible cell values
+- All writes use atomic write pattern (temp file + rename)
+
 ### v0.13.1 — Critique Round 1 Fixes (Databases)
 
 - **P1-001**: Replaced custom xorshift32 PRNG for database/column/row ID generation with `uuid::Uuid::new_v4()`. IDs now use `prefix + uuid_simple` format (122 bits of entropy) matching the rest of the codebase.
@@ -691,7 +720,7 @@ All errors return JSON:
 
 ### v0.13.0 — In-Note Databases (Phase 1: Backend CRUD)
 
-**New**: 9 database CRUD endpoints + `X-Database` response header on notes.
+**New**: 8 database CRUD endpoints (UUID-based, superseded by v0.14.0 path-based architecture).
 
 - `GET /api/v1/databases` — List all databases
 - `POST /api/v1/databases` — Create database
@@ -702,9 +731,9 @@ All errors return JSON:
 - `PUT /api/v1/databases/:id/rows/:row_id` — Update row
 - `DELETE /api/v1/databases/:id/rows/:row_id` — Delete row
 - `POST /api/v1/databases/:id/reorder` — Reorder rows
-- Note GET responses now include `X-Database` header when `database:` frontmatter is present
+- ~~Note GET responses now include `X-Database` header when `database:` frontmatter is present~~ (removed in v0.14.0)
 - 8 column types: text, number, select, multi_select, date, checkbox, url, note_link
-- `X-Modified-Time`, `X-Banner`, `X-Database` headers now exposed via `Access-Control-Expose-Headers`
+- ~~`X-Modified-Time`, `X-Banner`, `X-Database` headers now exposed via `Access-Control-Expose-Headers`~~ (`X-Database` removed in v0.14.0)
 
 **New modules**: `databases/mod.rs` (core types), `databases/storage.rs` (file I/O with atomic writes)
 
