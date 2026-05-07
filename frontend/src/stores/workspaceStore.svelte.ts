@@ -26,6 +26,7 @@ import { clearSelection } from './selectedNote.svelte';
 import { setWorkspaceRoot as setViewerWorkspaceRoot } from './noteViewer.svelte';
 import { setWorkspaceRoot as setEditorWorkspaceRoot } from './noteEditor.svelte';
 import { setWorkspaceRoot as setTagsWorkspaceRoot, refreshTags } from './tags.svelte';
+import { setWorkspaceRoot as setDatabaseWorkspaceRoot } from './database.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
@@ -79,6 +80,7 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
   setViewerWorkspaceRoot(rootPath);
   setEditorWorkspaceRoot(rootPath);
   setTagsWorkspaceRoot(rootPath);
+  setDatabaseWorkspaceRoot(rootPath);
   // Clear the currently selected note (prevents stale loads during switch)
   clearSelection();
 
