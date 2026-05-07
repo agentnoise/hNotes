@@ -202,7 +202,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
         : undefined;
       openCreateDatabaseModal((response) => {
         // Insert a wikilink (extension-agnostic) and navigate to the viewer
-        editor.chain().focus().insertContent(`[[${response.schema.name}]]`).run();
+        editor.chain().focus().insertContent(`[[${response.path}]]`).run();
         navigateToDatabase(response.path);
       }, folderPath);
     },

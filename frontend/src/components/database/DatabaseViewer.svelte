@@ -634,7 +634,7 @@
   .db-table {
     width: 100%;
     border-collapse: collapse;
-    table-layout: auto;
+    table-layout: fixed;
   }
 
   .db-th {
@@ -649,6 +649,8 @@
     border-right: 1px solid var(--color-db-border, #d1d5db);
     text-align: left;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     user-select: none;
   }
 
@@ -685,6 +687,7 @@
     border-right: 1px solid var(--color-db-border, #d1d5db);
     min-height: 28px;
     vertical-align: top;
+    overflow: hidden;
   }
 
   .db-td:last-child {
