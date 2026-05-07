@@ -20,7 +20,8 @@
     setCurrentView,
     clearDatabase,
   } from '@stores/database.svelte';
-  import type { ColumnType, ColumnDef, ColumnDefRequest } from '@app-types/index';
+  import { isInitialized as isWorkspaceInitialized } from '@stores/workspaceStore.svelte';
+  import type { ColumnType, ColumnDef, ColumnDefRequest, DatabaseRow } from '@app-types/index';
   import { defaultCellValue } from '@app-types/index';
   import CellEditorText from './CellEditorText.svelte';
   import CellEditorNumber from './CellEditorNumber.svelte';
@@ -44,22 +45,152 @@
   const view = $derived(getCurrentView());
   const loading = $derived(isLoading());
   const error = $derived(getError());
+  const workspaceInitialized = $derived(isWorkspaceInitialized());
 
-  // State for column add dropdown
+  // State for add-column panel (position: fixed, rendered outside table)
   let showAddColumn = $state(false);
+  let addColumnX = $state(0);
+  let addColumnY = $state(0);
   let newColumnName = $state('');
   let newColumnType = $state<ColumnType>('text');
   let newColumnOptions = $state('');
 
-  // State for context menu
+  // State for context menu (column right-click: sort + delete)
   let contextMenuColumnId = $state<string | null>(null);
   let contextMenuX = $state(0);
   let contextMenuY = $state(0);
-  // Whether the context menu is showing the options editor instead of the main menu
-  let editingOptionsInMenu = $state(false);
-  let editOptionsValue = $state('');
 
-  // State for inline name editing
+  // State for options editor panel (position: fixed, rendered outside table)
+  let optionsEditorColumnId = $state<string | null>(null);
+  let optionsEditorX = $state(0);
+  let optionsEditorY = $state(0);
+  let optionsEditorValue = $state('');
+
+  // ---- Kanban state ----
+  // Which select column to group by (null = auto: first select column)
+  let kanbanGroupColumnId = $state<string | null>(null);
+  // HTML5 drag-and-drop tracking
+  let draggedRowId = $state<string | null>(null);
+  let dragOverLane = $state<string | null>(null);
+  // Inline title editing on cards
+  let editingCardId = $state<string | null>(null);
+  let editingCardTitle = $state('');
+  let cardTitleInputEl = $state<HTMLInputElement | null>(null);
+
+  $effect(() => {
+    if (editingCardId && cardTitleInputEl) {
+      cardTitleInputEl.focus();
+      cardTitleInputEl.select();
+    }
+  });
+
+  // Derived: all select-type columns available for grouping
+  const selectColumns = $derived(schema?.columns.filter(c => c.type === 'select') ?? []);
+
+  // Derived: the first editable "title" column for kanban cards (non-grouping text/number/url/note_link)
+  const kanbanTitleColumn = $derived(
+    schema?.columns.find(c =>
+      c.id !== kanbanGroupColumn?.id &&
+      (c.type === 'text' || c.type === 'number' || c.type === 'url' || c.type === 'note_link')
+    ) ?? null
+  );
+
+  // Derived: active grouping column (explicit pick or first select column)
+  const kanbanGroupColumn = $derived(
+    kanbanGroupColumnId
+      ? (schema?.columns.find(c => c.id === kanbanGroupColumnId) ?? null)
+      : (schema?.columns.find(c => c.type === 'select') ?? null)
+  );
+
+  // Derived: lane keys = options + '' sentinel for "no value"
+  const kanbanLaneKeys = $derived([...(kanbanGroupColumn?.options ?? []), '']);
+
+  // Derived: rows bucketed by lane value
+  const kanbanGrouped = $derived.by(() => {
+    const col = kanbanGroupColumn;
+    const buckets: Record<string, DatabaseRow[]> = {};
+    for (const key of kanbanLaneKeys) buckets[key] = [];
+    for (const row of rows) {
+      const val = col ? ((row.fields[col.id] as string) || '') : '';
+      const bucket = val in buckets ? val : '';
+      buckets[bucket].push(row);
+    }
+    return buckets;
+  });
+
+  // Returns a display title for a kanban card (first non-grouping text/number/url field)
+  function getCardTitle(row: DatabaseRow): string {
+    if (!schema) return 'Untitled';
+    const titleCol = schema.columns.find(c =>
+      c.id !== kanbanGroupColumn?.id &&
+      (c.type === 'text' || c.type === 'number' || c.type === 'url' || c.type === 'note_link')
+    );
+    if (titleCol) {
+      const v = row.fields[titleCol.id];
+      if (v !== null && v !== undefined && v !== '') return String(v);
+    }
+    return 'Untitled';
+  }
+
+  // Returns up to 3 secondary field values for a card (non-title, non-grouping)
+  function getCardFields(row: DatabaseRow): { name: string; value: string; type: string }[] {
+    if (!schema) return [];
+    const titleCol = schema.columns.find(c =>
+      c.id !== kanbanGroupColumn?.id &&
+      (c.type === 'text' || c.type === 'number' || c.type === 'url' || c.type === 'note_link')
+    );
+    return schema.columns
+      .filter(c => c.id !== kanbanGroupColumn?.id && c.id !== titleCol?.id)
+      .slice(0, 3)
+      .map(c => {
+        const v = row.fields[c.id];
+        let display = '';
+        if (v === null || v === undefined || v === '') display = '';
+        else if (Array.isArray(v)) display = v.join(', ');
+        else if (typeof v === 'boolean') display = v ? '✓' : '';
+        else display = String(v);
+        return { name: c.name, value: display, type: c.type };
+      })
+      .filter(f => f.value !== '');
+  }
+
+  async function handleKanbanDrop(lane: string): Promise<void> {
+    if (!draggedRowId || !kanbanGroupColumn) return;
+    await storeUpdateCell(databasePath, draggedRowId, kanbanGroupColumn.id, lane);
+    draggedRowId = null;
+    dragOverLane = null;
+  }
+
+  async function handleKanbanAddCard(lane: string): Promise<void> {
+    if (!kanbanGroupColumn) return;
+    const rowId = await storeAddRow(databasePath);
+    if (rowId && lane !== '') {
+      await storeUpdateCell(databasePath, rowId, kanbanGroupColumn.id, lane);
+    }
+  }
+
+  async function handleKanbanDeleteCard(rowId: string): Promise<void> {
+    await storeDeleteRow(databasePath, rowId);
+  }
+
+  function startEditCardTitle(row: DatabaseRow): void {
+    if (!kanbanTitleColumn) return;
+    editingCardId = row.id;
+    const v = row.fields[kanbanTitleColumn.id];
+    editingCardTitle = typeof v === 'string' ? v : v !== null && v !== undefined ? String(v) : '';
+  }
+
+  function commitCardTitle(): void {
+    if (!editingCardId || !kanbanTitleColumn) return;
+    handleCellSave(editingCardId, kanbanTitleColumn.id, editingCardTitle);
+    editingCardId = null;
+  }
+
+  function cancelCardTitle(): void {
+    editingCardId = null;
+  }
+
+  // ---- Inline name editing ----
   let editingName = $state(false);
   let editNameValue = $state('');
   let nameJustSaved = $state(false);
@@ -88,24 +219,35 @@
     { value: 'note_link', label: 'Note Link' },
   ];
 
-  // Load database on mount / when databasePath changes.
-  // Stale-data guard: if databasePath changes before load completes, discard the old response.
+  // Load database on mount / when databasePath or workspace initialization changes.
+  // Waits for workspace store to be initialized so workspaceRoot is correctly set.
   let loadGeneration = 0;
   $effect(() => {
     const path = databasePath;
     if (!path) return;
+    if (!workspaceInitialized) return;
     const thisGeneration = ++loadGeneration;
     loadDatabase(path).then(() => {
-      // If a newer load has started, the response is stale — discard
       if (loadGeneration !== thisGeneration) return;
     });
   });
 
-  // Clean up store state when the component unmounts so stale data doesn't persist
+  // Clean up store state when the component unmounts
   $effect(() => {
     return () => {
       clearDatabase();
     };
+  });
+
+  // Close all floating panels on outside click
+  $effect(() => {
+    function handleClickOutside(): void {
+      showAddColumn = false;
+      contextMenuColumnId = null;
+      optionsEditorColumnId = null;
+    }
+    document.addEventListener('click', handleClickOutside);
+    return () => document.removeEventListener('click', handleClickOutside);
   });
 
   function getCellValue(row: Record<string, unknown>, column: { id: string; type: ColumnType }): unknown {
@@ -148,44 +290,24 @@
   async function handleDeleteColumn(columnId: string): Promise<void> {
     confirmDeleteColumnId = null;
     await storeDeleteColumn(databasePath, columnId);
+    contextMenuColumnId = null;
   }
 
   function handleContextMenu(event: MouseEvent, columnId: string): void {
     event.preventDefault();
     contextMenuColumnId = columnId;
-    editingOptionsInMenu = false;
-    // Clamp to viewport so the menu doesn't overflow the right/bottom edge
     const menuWidth = 200;
-    const menuHeight = 160;
+    const menuHeight = 120;
     let x = event.clientX;
     let y = event.clientY;
-    if (x + menuWidth > window.innerWidth) {
-      x = window.innerWidth - menuWidth - 4;
-    }
-    if (y + menuHeight > window.innerHeight) {
-      y = window.innerHeight - menuHeight - 4;
-    }
+    if (x + menuWidth > window.innerWidth) x = window.innerWidth - menuWidth - 4;
+    if (y + menuHeight > window.innerHeight) y = window.innerHeight - menuHeight - 4;
     contextMenuX = Math.max(0, x);
     contextMenuY = Math.max(0, y);
   }
 
   function closeContextMenu(): void {
     contextMenuColumnId = null;
-    editingOptionsInMenu = false;
-  }
-
-  function handleOpenEditOptions(): void {
-    const col = columnById(contextMenuColumnId ?? '');
-    if (!col) return;
-    editOptionsValue = (col.options ?? []).join(', ');
-    editingOptionsInMenu = true;
-  }
-
-  async function handleSaveOptions(): Promise<void> {
-    if (!contextMenuColumnId) return;
-    const options = editOptionsValue.split(',').map(o => o.trim()).filter(Boolean);
-    await storeUpdateColumnOptions(databasePath, contextMenuColumnId, options);
-    closeContextMenu();
   }
 
   function handleSortAsc(): void {
@@ -194,6 +316,33 @@
 
   function handleSortDesc(): void {
     closeContextMenu();
+  }
+
+  // Open the fixed-position options editor for a select/multi_select column
+  function handleOptionsIconClick(event: MouseEvent, columnId: string): void {
+    event.stopPropagation();
+    const btn = event.currentTarget as HTMLButtonElement;
+    const rect = btn.getBoundingClientRect();
+    const panelWidth = 240;
+    let x = rect.left;
+    let y = rect.bottom + 4;
+    if (x + panelWidth > window.innerWidth) x = window.innerWidth - panelWidth - 4;
+    optionsEditorColumnId = columnId;
+    optionsEditorX = Math.max(0, x);
+    optionsEditorY = y;
+    const col = columnById(columnId);
+    optionsEditorValue = (col?.options ?? []).join(', ');
+  }
+
+  function closeOptionsEditor(): void {
+    optionsEditorColumnId = null;
+  }
+
+  async function handleSaveOptions(): Promise<void> {
+    if (!optionsEditorColumnId) return;
+    const options = optionsEditorValue.split(',').map(o => o.trim()).filter(Boolean);
+    await storeUpdateColumnOptions(databasePath, optionsEditorColumnId, options);
+    closeOptionsEditor();
   }
 
   function handleStartEditName(): void {
@@ -207,7 +356,6 @@
     editingName = false;
     nameJustSaved = true;
     await storeUpdateName(databasePath, editNameValue.trim());
-    // Clear flag after a tick so the blur event that follows Enter has time to check it
     setTimeout(() => { nameJustSaved = false; }, 0);
   }
 
@@ -235,26 +383,25 @@
 
   function handleAddColumnClick(event: MouseEvent): void {
     event.stopPropagation();
+    const btn = event.currentTarget as HTMLButtonElement;
+    const rect = btn.getBoundingClientRect();
+    const panelWidth = 240;
+    let x = rect.right - panelWidth;
+    let y = rect.bottom + 4;
+    if (x < 0) x = 0;
+    if (y + 200 > window.innerHeight) y = rect.top - 200 - 4;
+    addColumnX = x;
+    addColumnY = Math.max(0, y);
     showAddColumn = !showAddColumn;
   }
 
-  function handleAddColumnDropdownClick(event: MouseEvent): void {
+  function handleFloatingPanelClick(event: MouseEvent): void {
     event.stopPropagation();
   }
 
   function handleContextMenuClick(event: MouseEvent): void {
     event.stopPropagation();
   }
-
-  // Close add column dropdown and context menu on outside click
-  $effect(() => {
-    function handleClickOutside(): void {
-      showAddColumn = false;
-      contextMenuColumnId = null;
-    }
-    document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
-  });
 </script>
 
 <div class="database-viewer">
@@ -300,8 +447,6 @@
             class="db-view-tab"
             class:db-view-tab--active={view === 'kanban'}
             onclick={() => setCurrentView('kanban')}
-            disabled
-            title="Coming soon"
           >
             Kanban
           </button>
@@ -324,51 +469,27 @@
                   class="db-th"
                   oncontextmenu={(e) => handleContextMenu(e, column.id)}
                 >
-                  {column.name}
-                  <span class="db-th-type">{column.type === 'multi_select' ? 'multi-select' : column.type}</span>
+                  <span class="db-th-content">
+                    <span class="db-th-name">{column.name}</span>
+                    <span class="db-th-type">{column.type === 'multi_select' ? 'multi-select' : column.type}</span>
+                  </span>
+                  {#if isSelectType(column.type)}
+                    <button
+                      class="db-th-options-btn"
+                      onclick={(e) => handleOptionsIconClick(e, column.id)}
+                      title="Edit options"
+                    >⚙</button>
+                  {/if}
                 </th>
               {/each}
               <th class="db-th db-th--actions">
-                <div class="db-add-column-wrapper">
-                  <button
-                    class="db-btn db-btn--small"
-                    onclick={handleAddColumnClick}
-                    title="Add column"
-                  >
-                    +
-                  </button>
-                  {#if showAddColumn}
-                    <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-                    <div class="db-add-column-dropdown" onclick={handleAddColumnDropdownClick}>
-                      <div class="db-add-column-form">
-                        <input
-                          class="modal-input db-add-column-name"
-                          type="text"
-                          placeholder="Column name"
-                          bind:value={newColumnName}
-                          onkeydown={(e) => e.key === 'Enter' && handleAddColumn()}
-                        />
-                        <select class="modal-input db-add-column-type" bind:value={newColumnType}>
-                          {#each COLUMN_TYPES as ct}
-                            <option value={ct.value}>{ct.label}</option>
-                          {/each}
-                        </select>
-                        {#if isSelectType(newColumnType)}
-                          <input
-                            class="modal-input db-add-column-options"
-                            type="text"
-                            placeholder="Options: Todo, Done, ..."
-                            bind:value={newColumnOptions}
-                            onkeydown={(e) => e.key === 'Enter' && handleAddColumn()}
-                          />
-                        {/if}
-                        <button class="btn-confirm db-add-column-confirm" onclick={handleAddColumn}>
-                          Add
-                        </button>
-                      </div>
-                    </div>
-                  {/if}
-                </div>
+                <button
+                  class="db-btn db-btn--small"
+                  onclick={handleAddColumnClick}
+                  title="Add column"
+                >
+                  +
+                </button>
               </th>
               <th class="db-th db-th--row-actions"></th>
             </tr>
@@ -480,15 +601,181 @@
         </table>
       </div>
     {:else}
-      <div class="db-kanban-placeholder">
-        <p>Kanban view coming soon!</p>
-        <button class="btn-confirm" onclick={() => setCurrentView('table')}>
-          Switch to Table View
-        </button>
-      </div>
+      <!-- Kanban View -->
+      {#if kanbanGroupColumn}
+        <!-- Toolbar: group column picker (shown only when >1 select column exists) -->
+        {#if selectColumns.length > 1}
+          <div class="db-kanban-toolbar">
+            <label class="db-kanban-toolbar-label" for="kanban-group-select">Group by:</label>
+            <select
+              id="kanban-group-select"
+              class="db-kanban-group-select"
+              bind:value={kanbanGroupColumnId}
+            >
+              {#each selectColumns as col}
+                <option value={col.id}>{col.name}</option>
+              {/each}
+            </select>
+          </div>
+        {/if}
+
+        <div class="db-kanban">
+          {#each kanbanLaneKeys as lane}
+            {@const laneLabel = lane === '' ? 'No value' : lane}
+            {@const laneRows = kanbanGrouped[lane] ?? []}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="db-kanban-lane"
+              class:db-kanban-lane--drag-over={dragOverLane === lane}
+              ondragover={(e) => { e.preventDefault(); dragOverLane = lane; }}
+              ondragleave={() => { if (dragOverLane === lane) dragOverLane = null; }}
+              ondrop={() => handleKanbanDrop(lane)}
+            >
+              <div class="db-kanban-lane-header">
+                <span class="db-kanban-lane-name">{laneLabel}</span>
+                <span class="db-kanban-lane-count">{laneRows.length}</span>
+              </div>
+
+              <div class="db-kanban-cards">
+                {#each laneRows as row (row.id)}
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <div
+                    class="db-kanban-card"
+                    class:db-kanban-card--dragging={draggedRowId === row.id}
+                    draggable="true"
+                    ondragstart={() => { draggedRowId = row.id; }}
+                    ondragend={() => { draggedRowId = null; dragOverLane = null; }}
+                  >
+                    <div class="db-kanban-card-top">
+                      {#if editingCardId === row.id && kanbanTitleColumn}
+                        <input
+                          class="db-kanban-card-title-input"
+                          type="text"
+                          bind:value={editingCardTitle}
+                          bind:this={cardTitleInputEl}
+                          onblur={commitCardTitle}
+                          onkeydown={(e) => {
+                            if (e.key === 'Enter') { e.preventDefault(); commitCardTitle(); }
+                            else if (e.key === 'Escape') { e.preventDefault(); cancelCardTitle(); }
+                          }}
+                        />
+                      {:else}
+                        <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+                        <span
+                          class="db-kanban-card-title"
+                          class:db-kanban-card-title--editable={!!kanbanTitleColumn}
+                          onclick={(e) => { e.stopPropagation(); startEditCardTitle(row); }}
+                        >{getCardTitle(row)}</span>
+                      {/if}
+                      <button
+                        class="db-kanban-card-delete"
+                        onclick={() => handleKanbanDeleteCard(row.id)}
+                        title="Delete"
+                      >×</button>
+                    </div>
+                    {#each getCardFields(row) as field}
+                      <div class="db-kanban-card-field">
+                        <span class="db-kanban-card-field-name">{field.name}:</span>
+                        {#if field.type === 'checkbox'}
+                          <span class="db-kanban-card-field-value">{field.value}</span>
+                        {:else if field.type === 'select' || field.type === 'multi_select'}
+                          <span class="db-select-pill db-kanban-card-pill">{field.value}</span>
+                        {:else}
+                          <span class="db-kanban-card-field-value">{field.value}</span>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {/each}
+              </div>
+
+              <button
+                class="db-kanban-add-card"
+                onclick={() => handleKanbanAddCard(lane)}
+              >
+                + Add card
+              </button>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="db-kanban-no-select">
+          <p>Kanban view requires a <strong>Select</strong> column to group by.</p>
+          <p>Add a select column in the Table view to use Kanban.</p>
+          <button class="btn-confirm" onclick={() => setCurrentView('table')}>
+            Switch to Table View
+          </button>
+        </div>
+      {/if}
     {/if}
 
-    <!-- Context menu for column headers -->
+    <!-- Add column panel (position: fixed, outside table to avoid overflow clipping) -->
+    {#if showAddColumn}
+      <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
+      <div
+        class="db-floating-panel db-add-column-panel"
+        style="left: {addColumnX}px; top: {addColumnY}px;"
+        onclick={handleFloatingPanelClick}
+      >
+        <div class="db-add-column-form">
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            class="modal-input db-add-column-name"
+            type="text"
+            placeholder="Column name"
+            bind:value={newColumnName}
+            autofocus
+            onkeydown={(e) => e.key === 'Enter' && handleAddColumn()}
+          />
+          <select class="modal-input db-add-column-type" bind:value={newColumnType}>
+            {#each COLUMN_TYPES as ct}
+              <option value={ct.value}>{ct.label}</option>
+            {/each}
+          </select>
+          {#if isSelectType(newColumnType)}
+            <input
+              class="modal-input db-add-column-options"
+              type="text"
+              placeholder="Options: Todo, Done, ..."
+              bind:value={newColumnOptions}
+              onkeydown={(e) => e.key === 'Enter' && handleAddColumn()}
+            />
+          {/if}
+          <button class="btn-confirm db-add-column-confirm" onclick={handleAddColumn}>
+            Add
+          </button>
+        </div>
+      </div>
+      <div class="click-overlay" onclick={() => { showAddColumn = false; }}></div>
+    {/if}
+
+    <!-- Options editor panel (position: fixed, outside table) -->
+    {#if optionsEditorColumnId}
+      <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
+      <div
+        class="db-floating-panel db-options-panel"
+        style="left: {optionsEditorX}px; top: {optionsEditorY}px;"
+        onclick={handleFloatingPanelClick}
+      >
+        <label class="db-options-label">Options (comma-separated)</label>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          class="modal-input db-options-input"
+          type="text"
+          bind:value={optionsEditorValue}
+          placeholder="Todo, In Progress, Done"
+          autofocus
+          onkeydown={(e) => { if (e.key === 'Enter') handleSaveOptions(); else if (e.key === 'Escape') closeOptionsEditor(); }}
+        />
+        <div class="db-options-actions">
+          <button class="btn-confirm db-options-save" onclick={handleSaveOptions}>Save</button>
+          <button class="db-btn db-btn--small" onclick={closeOptionsEditor}>Cancel</button>
+        </div>
+      </div>
+      <div class="click-overlay" onclick={closeOptionsEditor}></div>
+    {/if}
+
+    <!-- Context menu for column headers (sort + delete only) -->
     {#if contextMenuColumnId}
       <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
       <div
@@ -496,41 +783,18 @@
         style="left: {contextMenuX}px; top: {contextMenuY}px;"
         onclick={handleContextMenuClick}
       >
-        {#if editingOptionsInMenu}
-          <div class="db-options-editor">
-            <label class="db-options-label">Options (comma-separated)</label>
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              class="modal-input db-options-input"
-              type="text"
-              bind:value={editOptionsValue}
-              placeholder="Todo, In Progress, Done"
-              autofocus
-              onkeydown={(e) => { if (e.key === 'Enter') handleSaveOptions(); else if (e.key === 'Escape') closeContextMenu(); }}
-            />
-            <div class="db-options-actions">
-              <button class="btn-confirm db-options-save" onclick={handleSaveOptions}>Save</button>
-              <button class="db-btn db-btn--small" onclick={closeContextMenu}>Cancel</button>
-            </div>
-          </div>
+        <button class="dropdown-item" onclick={handleSortAsc}>Sort Ascending</button>
+        <button class="dropdown-item" onclick={handleSortDesc}>Sort Descending</button>
+        <div class="menu-separator"></div>
+        {#if confirmDeleteColumnId === contextMenuColumnId}
+          <button class="dropdown-item dropdown-item--danger" onclick={() => handleDeleteColumn(contextMenuColumnId ?? '')}>
+            Confirm Delete
+          </button>
+          <button class="dropdown-item" onclick={() => confirmDeleteColumnId = null}>Cancel</button>
         {:else}
-          <button class="dropdown-item" onclick={handleSortAsc}>Sort Ascending</button>
-          <button class="dropdown-item" onclick={handleSortDesc}>Sort Descending</button>
-          {#if isSelectType(columnById(contextMenuColumnId)?.type ?? 'text')}
-            <div class="menu-separator"></div>
-            <button class="dropdown-item" onclick={handleOpenEditOptions}>Edit Options…</button>
-          {/if}
-          <div class="menu-separator"></div>
-          {#if confirmDeleteColumnId === contextMenuColumnId}
-            <button class="dropdown-item dropdown-item--danger" onclick={() => handleDeleteColumn(contextMenuColumnId ?? '')}>
-              Confirm Delete
-            </button>
-            <button class="dropdown-item" onclick={() => confirmDeleteColumnId = null}>Cancel</button>
-          {:else}
-            <button class="dropdown-item dropdown-item--danger" onclick={() => confirmDeleteColumnId = contextMenuColumnId}>
-              Delete Column
-            </button>
-          {/if}
+          <button class="dropdown-item dropdown-item--danger" onclick={() => confirmDeleteColumnId = contextMenuColumnId}>
+            Delete Column
+          </button>
         {/if}
       </div>
       <div class="click-overlay" onclick={closeContextMenu}></div>
@@ -629,12 +893,7 @@
     background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
   }
 
-  .db-view-tab:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .db-view-tab + .db-view-tab {
+.db-view-tab + .db-view-tab {
     border-left: 1px solid var(--color-db-border, #d1d5db);
   }
 
@@ -695,7 +954,7 @@
   }
 
   .db-th {
-    padding: 6px 12px;
+    padding: 6px 8px;
     font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
@@ -706,13 +965,27 @@
     border-right: 1px solid var(--color-db-border, #d1d5db);
     text-align: left;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     user-select: none;
+    /* No overflow:hidden here — prevents floating panel from being clipped */
   }
 
   .db-th:last-child {
     border-right: none;
+  }
+
+  /* Inner content row: name + type badge, with truncation */
+  .db-th-content {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    max-width: calc(100% - 20px);
+    overflow: hidden;
+  }
+
+  .db-th-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .db-th-type {
@@ -721,12 +994,37 @@
     text-transform: none;
     letter-spacing: 0;
     color: var(--color-text-tertiary, #9ca3af);
-    margin-left: 4px;
+    flex-shrink: 0;
+  }
+
+  /* Gear icon for select/multi_select column headers */
+  .db-th-options-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 2px;
+    border: none;
+    background: transparent;
+    font-size: 12px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    vertical-align: middle;
+    line-height: 1;
+    color: var(--color-text-secondary, #6b7280);
+  }
+
+  .db-th:hover .db-th-options-btn {
+    opacity: 1;
+  }
+
+  .db-th-options-btn:hover {
+    color: var(--color-interactive, #3b82f6);
   }
 
   .db-th--actions {
-    width: 30px;
-    min-width: 30px;
+    width: 36px;
+    min-width: 36px;
     padding: 4px 6px;
     text-align: center;
   }
@@ -771,21 +1069,19 @@
     background: var(--color-db-cell-hover, rgba(0, 0, 0, 0.04));
   }
 
-  /* Add column dropdown */
-  .db-add-column-wrapper {
-    position: relative;
-  }
-
-  .db-add-column-dropdown {
-    position: absolute;
-    right: 0;
-    top: 100%;
+  /* Shared floating panel base (position: fixed, outside table) */
+  .db-floating-panel {
+    position: fixed;
+    z-index: 1001;
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #dddddd);
     border-radius: 6px;
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 8px;
-    z-index: 1000;
+  }
+
+  /* Add column panel */
+  .db-add-column-panel {
     min-width: 220px;
   }
 
@@ -795,14 +1091,8 @@
     gap: 6px;
   }
 
-  .db-add-column-name {
-    font-size: 13px;
-  }
-
-  .db-add-column-type {
-    font-size: 13px;
-  }
-
+  .db-add-column-name,
+  .db-add-column-type,
   .db-add-column-options {
     font-size: 13px;
   }
@@ -812,13 +1102,12 @@
     padding: 4px 12px;
   }
 
-  /* Options editor inside context menu */
-  .db-options-editor {
-    padding: 8px;
+  /* Options editor panel */
+  .db-options-panel {
+    min-width: 240px;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    min-width: 220px;
   }
 
   .db-options-label {
@@ -933,14 +1222,241 @@
     color: var(--color-db-empty-text, #9ca3af);
   }
 
-  /* Kanban placeholder */
-  .db-kanban-placeholder {
+  /* Kanban toolbar */
+  .db-kanban-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--color-db-border, #d1d5db);
+    background: var(--color-surface-secondary, #f9fafb);
+    flex-shrink: 0;
+  }
+
+  .db-kanban-toolbar-label {
+    font-size: 12px;
+    color: var(--color-text-secondary, #6b7280);
+  }
+
+  .db-kanban-group-select {
+    font-size: 12px;
+    padding: 2px 6px;
+    border: 1px solid var(--color-db-border, #d1d5db);
+    border-radius: 4px;
+    background: var(--color-surface-primary, #ffffff);
+    color: var(--color-text-primary, #374151);
+  }
+
+  /* Kanban board */
+  .db-kanban {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    gap: 12px;
+    padding: 16px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    align-items: flex-start;
+  }
+
+  /* Lane */
+  .db-kanban-lane {
+    display: flex;
+    flex-direction: column;
+    min-width: 240px;
+    max-width: 280px;
+    width: 260px;
+    flex-shrink: 0;
+    background: var(--color-db-header-bg, #f3f4f6);
+    border: 1px solid var(--color-db-border, #d1d5db);
+    border-radius: 8px;
+    padding: 10px;
+    gap: 8px;
+    max-height: 100%;
+    overflow: hidden;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .db-kanban-lane--drag-over {
+    border-color: var(--color-interactive, #3b82f6);
+    background: var(--color-db-lane-drag, #eff6ff);
+  }
+
+  .db-kanban-lane-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .db-kanban-lane-name {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--color-db-header-text, #111827);
+  }
+
+  .db-kanban-lane-count {
+    font-size: 11px;
+    color: var(--color-text-tertiary, #9ca3af);
+    background: var(--color-surface-primary, #ffffff);
+    border: 1px solid var(--color-db-border, #d1d5db);
+    border-radius: 10px;
+    padding: 1px 7px;
+    font-weight: 600;
+  }
+
+  /* Cards scroll area */
+  .db-kanban-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 40px;
+  }
+
+  /* Card */
+  .db-kanban-card {
+    background: var(--color-surface-primary, #ffffff);
+    border: 1px solid var(--color-db-border, #d1d5db);
+    border-radius: 6px;
+    padding: 8px 10px;
+    cursor: grab;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: box-shadow 0.15s ease, opacity 0.15s ease;
+    user-select: none;
+  }
+
+  .db-kanban-card:hover {
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+    border-color: var(--color-interactive, #3b82f6);
+  }
+
+  .db-kanban-card--dragging {
+    opacity: 0.4;
+    cursor: grabbing;
+  }
+
+  .db-kanban-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .db-kanban-card-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-primary, #374151);
+    word-break: break-word;
+    flex: 1;
+  }
+
+  .db-kanban-card-title--editable {
+    cursor: text;
+  }
+
+  .db-kanban-card-title--editable:hover {
+    text-decoration: underline dotted var(--color-text-tertiary, #9ca3af);
+  }
+
+  .db-kanban-card-title-input {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-primary, #374151);
+    border: 1px solid var(--color-border-focus, #3b82f6);
+    border-radius: 3px;
+    padding: 1px 4px;
+    outline: none;
+    background: var(--color-surface-primary, #ffffff);
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .db-kanban-card-delete {
+    border: none;
+    background: transparent;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--color-text-tertiary, #9ca3af);
+    cursor: pointer;
+    opacity: 0;
+    padding: 0 2px;
+    flex-shrink: 0;
+    transition: opacity 0.12s ease, color 0.12s ease;
+  }
+
+  .db-kanban-card:hover .db-kanban-card-delete {
+    opacity: 1;
+  }
+
+  .db-kanban-card-delete:hover {
+    color: var(--color-danger-bright, #ef4444);
+  }
+
+  .db-kanban-card-field {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    flex-wrap: wrap;
+  }
+
+  .db-kanban-card-field-name {
+    color: var(--color-text-tertiary, #9ca3af);
+    white-space: nowrap;
+  }
+
+  .db-kanban-card-field-value {
+    color: var(--color-text-secondary, #6b7280);
+    word-break: break-word;
+  }
+
+  .db-kanban-card-pill {
+    font-size: 11px;
+    padding: 1px 6px;
+  }
+
+  /* Add card button */
+  .db-kanban-add-card {
+    display: block;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px dashed var(--color-db-border, #d1d5db);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-tertiary, #9ca3af);
+    font-size: 12px;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+  }
+
+  .db-kanban-add-card:hover {
+    border-color: var(--color-interactive, #3b82f6);
+    color: var(--color-interactive, #3b82f6);
+    background: var(--color-db-lane-drag, #eff6ff);
+  }
+
+  /* No select column placeholder */
+  .db-kanban-no-select {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     height: 100%;
-    gap: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
+    gap: 8px;
+    color: var(--color-text-secondary, #6b7280);
+    text-align: center;
+  }
+
+  .db-kanban-no-select p {
+    margin: 0;
   }
 </style>

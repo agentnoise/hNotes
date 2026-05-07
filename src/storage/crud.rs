@@ -127,10 +127,17 @@ impl StorageEngine {
                 "Source path not found",
             ));
         }
-        if !old_safe_path.is_dir()
-            && new_safe_path.extension().and_then(|s| s.to_str()) != Some("md")
-        {
-            new_safe_path.set_extension("md");
+        if !old_safe_path.is_dir() {
+            let new_ext = new_safe_path.extension().and_then(|s| s.to_str());
+            if new_ext != Some("md") && new_ext != Some("hnotesdb") {
+                // Neither .md nor .hnotesdb — preserve the source extension so that
+                // renaming a .hnotesdb database file keeps its extension instead of
+                // being forced to .md.
+                match old_safe_path.extension() {
+                    Some(ext) => { new_safe_path.set_extension(ext); }
+                    None => { new_safe_path.set_extension("md"); }
+                }
+            }
         }
         if let Some(parent) = new_safe_path.parent() {
             fs::create_dir_all(parent)?;

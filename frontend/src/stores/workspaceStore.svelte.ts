@@ -41,7 +41,7 @@ let activeWorkspaceId = $state<string | null>(null);
 let loading = $state<boolean>(false);
 
 /** Whether initWorkspaces() has been called (prevents double-init) */
-let initialized = false;
+let initialized = $state(false);
 
 /** Get the list of all workspaces */
 export function getWorkspaces(): Workspace[] {

@@ -162,16 +162,18 @@
     const parentPath = node.path.includes('/')
       ? node.path.substring(0, node.path.lastIndexOf('/'))
       : '';
+    // Preserve the original file extension (.md or .hnotesdb)
+    const fileExt = isDatabase ? '.hnotesdb' : '.md';
     const baseName = isFolder
       ? trimmed
-      : trimmed.endsWith('.md') ? trimmed.substring(0, trimmed.length - 3) : trimmed;
+      : trimmed.endsWith(fileExt) ? trimmed.substring(0, trimmed.length - fileExt.length) : trimmed;
 
     // Helper to build a full path from a name
     function buildPath(name: string): string {
       if (isFolder) {
         return parentPath ? `${parentPath}/${name}` : name;
       }
-      return parentPath ? `${parentPath}/${name}.md` : `${name}.md`;
+      return parentPath ? `${parentPath}/${name}${fileExt}` : `${name}${fileExt}`;
     }
 
     // Resolve duplicate names by checking the tree first (same pattern as createNewNote/createNewFolder).
@@ -209,7 +211,12 @@
         success = await moveNode(node.path, newPath);
       }
       if (success) {
-        setSelectedPath(newPath);
+        if (isDatabase) {
+          // Navigate to the database at its new path (without .hnotesdb extension)
+          navigateToDatabase(newPath.replace(/\.hnotesdb$/, ''));
+        } else {
+          setSelectedPath(newPath);
+        }
       }
     } else {
       let success = await moveNode(node.path, newPath);
