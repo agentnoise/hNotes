@@ -157,6 +157,10 @@ pub struct UpdateDatabaseRequest {
     /// Batch row updates (optional).
     #[serde(default)]
     pub row_updates: Option<Vec<RowUpdate>>,
+    /// Direct field values for a single-row PUT (PUT /databases/path/rows/row_id).
+    /// Takes precedence over row_updates when both are present.
+    #[serde(default)]
+    pub fields: Option<JsonMap<String, serde_json::Value>>,
 }
 
 /// A batch row update within an UpdateDatabaseRequest.
@@ -609,8 +613,10 @@ async fn handle_update_row(
     row_id: String,
     body: UpdateDatabaseRequest,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    // Extract row_updates for the specific row, or use a single row update
-    let fields = if let Some(row_updates) = body.row_updates {
+    // Accept either {"fields": {...}} (direct) or {"row_updates": [{...}]} (batch)
+    let fields = if let Some(direct_fields) = body.fields {
+        direct_fields
+    } else if let Some(row_updates) = body.row_updates {
         if let Some(update) = row_updates.into_iter().find(|u| u.row_id == row_id) {
             update.fields
         } else {
@@ -626,9 +632,9 @@ async fn handle_update_row(
         return Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "row_updates is required for row-level PUT",
+                "Row update requires either 'fields' or 'row_updates' in the request body",
             ),
-            "row_updates is required for row-level PUT".to_string(),
+            "Row update requires either 'fields' or 'row_updates' in the request body".to_string(),
         ));
     };
 

@@ -226,6 +226,26 @@ export async function reorderRowsByIds(dbPath: string, rowIds: string[]): Promis
   }
 }
 
+/** Update a select/multi_select column's option list. */
+export async function updateColumnOptions(
+  dbPath: string,
+  columnId: string,
+  options: string[],
+): Promise<HnotesDatabase | null> {
+  try {
+    const updated = await apiUpdateDatabase(
+      dbPath,
+      { update_columns: { [columnId]: { options } } },
+      workspaceRoot || undefined,
+    );
+    currentDatabase = updated;
+    return updated;
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Failed to update column options';
+    return null;
+  }
+}
+
 /** Update the database name. */
 export async function updateDatabaseName(dbPath: string, name: string): Promise<HnotesDatabase | null> {
   try {

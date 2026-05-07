@@ -15,11 +15,12 @@
     addColumn as storeAddColumn,
     deleteColumn as storeDeleteColumn,
     updateCell as storeUpdateCell,
+    updateColumnOptions as storeUpdateColumnOptions,
     updateDatabaseName as storeUpdateName,
     setCurrentView,
     clearDatabase,
   } from '@stores/database.svelte';
-  import type { ColumnType, ColumnDefRequest } from '@app-types/index';
+  import type { ColumnType, ColumnDef, ColumnDefRequest } from '@app-types/index';
   import { defaultCellValue } from '@app-types/index';
   import CellEditorText from './CellEditorText.svelte';
   import CellEditorNumber from './CellEditorNumber.svelte';
@@ -48,11 +49,15 @@
   let showAddColumn = $state(false);
   let newColumnName = $state('');
   let newColumnType = $state<ColumnType>('text');
+  let newColumnOptions = $state('');
 
   // State for context menu
   let contextMenuColumnId = $state<string | null>(null);
   let contextMenuX = $state(0);
   let contextMenuY = $state(0);
+  // Whether the context menu is showing the options editor instead of the main menu
+  let editingOptionsInMenu = $state(false);
+  let editOptionsValue = $state('');
 
   // State for inline name editing
   let editingName = $state(false);
@@ -63,6 +68,14 @@
   let confirmDeleteRowId = $state<string | null>(null);
   // State for column being deleted (confirmation)
   let confirmDeleteColumnId = $state<string | null>(null);
+
+  function isSelectType(type: ColumnType): boolean {
+    return type === 'select' || type === 'multi_select';
+  }
+
+  function columnById(columnId: string): ColumnDef | undefined {
+    return schema?.columns.find(c => c.id === columnId);
+  }
 
   const COLUMN_TYPES: { value: ColumnType; label: string }[] = [
     { value: 'text', label: 'Text' },
@@ -122,10 +135,14 @@
       name: newColumnName.trim(),
       type: newColumnType,
     };
+    if (isSelectType(newColumnType) && newColumnOptions.trim()) {
+      colDef.options = newColumnOptions.split(',').map(o => o.trim()).filter(Boolean);
+    }
     await storeAddColumn(databasePath, colDef);
     showAddColumn = false;
     newColumnName = '';
     newColumnType = 'text';
+    newColumnOptions = '';
   }
 
   async function handleDeleteColumn(columnId: string): Promise<void> {
@@ -136,9 +153,10 @@
   function handleContextMenu(event: MouseEvent, columnId: string): void {
     event.preventDefault();
     contextMenuColumnId = columnId;
+    editingOptionsInMenu = false;
     // Clamp to viewport so the menu doesn't overflow the right/bottom edge
-    const menuWidth = 160; // min-width from CSS
-    const menuHeight = 120; // approximate height
+    const menuWidth = 200;
+    const menuHeight = 160;
     let x = event.clientX;
     let y = event.clientY;
     if (x + menuWidth > window.innerWidth) {
@@ -153,15 +171,28 @@
 
   function closeContextMenu(): void {
     contextMenuColumnId = null;
+    editingOptionsInMenu = false;
+  }
+
+  function handleOpenEditOptions(): void {
+    const col = columnById(contextMenuColumnId ?? '');
+    if (!col) return;
+    editOptionsValue = (col.options ?? []).join(', ');
+    editingOptionsInMenu = true;
+  }
+
+  async function handleSaveOptions(): Promise<void> {
+    if (!contextMenuColumnId) return;
+    const options = editOptionsValue.split(',').map(o => o.trim()).filter(Boolean);
+    await storeUpdateColumnOptions(databasePath, contextMenuColumnId, options);
+    closeContextMenu();
   }
 
   function handleSortAsc(): void {
-    // Sort will be implemented in Phase 3
     closeContextMenu();
   }
 
   function handleSortDesc(): void {
-    // Sort will be implemented in Phase 3
     closeContextMenu();
   }
 
@@ -322,6 +353,15 @@
                             <option value={ct.value}>{ct.label}</option>
                           {/each}
                         </select>
+                        {#if isSelectType(newColumnType)}
+                          <input
+                            class="modal-input db-add-column-options"
+                            type="text"
+                            placeholder="Options: Todo, Done, ..."
+                            bind:value={newColumnOptions}
+                            onkeydown={(e) => e.key === 'Enter' && handleAddColumn()}
+                          />
+                        {/if}
                         <button class="btn-confirm db-add-column-confirm" onclick={handleAddColumn}>
                           Add
                         </button>
@@ -456,24 +496,41 @@
         style="left: {contextMenuX}px; top: {contextMenuY}px;"
         onclick={handleContextMenuClick}
       >
-        <button class="dropdown-item" onclick={handleSortAsc}>
-          Sort Ascending
-        </button>
-        <button class="dropdown-item" onclick={handleSortDesc}>
-          Sort Descending
-        </button>
-        <div class="menu-separator"></div>
-        {#if confirmDeleteColumnId === contextMenuColumnId}
-          <button class="dropdown-item dropdown-item--danger" onclick={() => handleDeleteColumn(contextMenuColumnId ?? '')}>
-            Confirm Delete Column
-          </button>
-          <button class="dropdown-item" onclick={() => confirmDeleteColumnId = null}>
-            Cancel
-          </button>
+        {#if editingOptionsInMenu}
+          <div class="db-options-editor">
+            <label class="db-options-label">Options (comma-separated)</label>
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="modal-input db-options-input"
+              type="text"
+              bind:value={editOptionsValue}
+              placeholder="Todo, In Progress, Done"
+              autofocus
+              onkeydown={(e) => { if (e.key === 'Enter') handleSaveOptions(); else if (e.key === 'Escape') closeContextMenu(); }}
+            />
+            <div class="db-options-actions">
+              <button class="btn-confirm db-options-save" onclick={handleSaveOptions}>Save</button>
+              <button class="db-btn db-btn--small" onclick={closeContextMenu}>Cancel</button>
+            </div>
+          </div>
         {:else}
-          <button class="dropdown-item dropdown-item--danger" onclick={() => confirmDeleteColumnId = contextMenuColumnId}>
-            Delete Column
-          </button>
+          <button class="dropdown-item" onclick={handleSortAsc}>Sort Ascending</button>
+          <button class="dropdown-item" onclick={handleSortDesc}>Sort Descending</button>
+          {#if isSelectType(columnById(contextMenuColumnId)?.type ?? 'text')}
+            <div class="menu-separator"></div>
+            <button class="dropdown-item" onclick={handleOpenEditOptions}>Edit Options…</button>
+          {/if}
+          <div class="menu-separator"></div>
+          {#if confirmDeleteColumnId === contextMenuColumnId}
+            <button class="dropdown-item dropdown-item--danger" onclick={() => handleDeleteColumn(contextMenuColumnId ?? '')}>
+              Confirm Delete
+            </button>
+            <button class="dropdown-item" onclick={() => confirmDeleteColumnId = null}>Cancel</button>
+          {:else}
+            <button class="dropdown-item dropdown-item--danger" onclick={() => confirmDeleteColumnId = contextMenuColumnId}>
+              Delete Column
+            </button>
+          {/if}
         {/if}
       </div>
       <div class="click-overlay" onclick={closeContextMenu}></div>
@@ -746,9 +803,47 @@
     font-size: 13px;
   }
 
+  .db-add-column-options {
+    font-size: 13px;
+  }
+
   .db-add-column-confirm {
     font-size: 13px;
     padding: 4px 12px;
+  }
+
+  /* Options editor inside context menu */
+  .db-options-editor {
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 220px;
+  }
+
+  .db-options-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-tertiary, #9ca3af);
+  }
+
+  .db-options-input {
+    font-size: 13px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .db-options-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+
+  .db-options-save {
+    font-size: 13px;
+    padding: 3px 10px;
   }
 
   /* Context menu */

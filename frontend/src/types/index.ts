@@ -337,6 +337,7 @@ export interface UpdateDatabaseRequest {
   rename_columns?: Record<string, string>;
   remove_columns?: string[];
   reorder_columns?: string[];
+  update_columns?: Record<string, { options?: string[] }>;
   default_view?: string;
   sort?: SortConfig | null;
   filters?: FilterConfig[];
