@@ -330,6 +330,11 @@ export interface ColumnDefRequest {
   options?: string[];
 }
 
+/** Update fields for an existing column (used in update_columns) */
+export interface ColumnUpdateRequest {
+  options?: string[];
+}
+
 /** Request body for PUT /api/v1/databases/:id — update database schema */
 export interface UpdateDatabaseRequest {
   name?: string;
@@ -337,6 +342,7 @@ export interface UpdateDatabaseRequest {
   rename_columns?: Record<string, string>;
   remove_columns?: string[];
   reorder_columns?: string[];
+  update_columns?: Record<string, ColumnUpdateRequest>;
   default_view?: string;
   sort?: SortConfig | null;
   filters?: FilterConfig[];

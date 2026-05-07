@@ -4960,6 +4960,122 @@ async fn test_db_update_database_remove_column() {
 }
 
 #[tokio::test]
+async fn test_db_update_database_column_options() {
+    let (app, _tmp) = test_app();
+
+    // Create a database with a select column
+    let body = serde_json::json!({
+        "name": "Options Test",
+        "columns": [
+            {"name": "Name", "type": "text"},
+            {"name": "Status", "type": "select", "options": ["Todo", "Done"]}
+        ]
+    });
+    let req = Request::builder()
+        .uri("/api/v1/databases")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let db_id = result["id"].as_str().unwrap().to_string();
+    let status_col_id = result["columns"][1]["id"].as_str().unwrap().to_string();
+
+    // Update Status column options to include "In Progress"
+    let status_col_id_clone = status_col_id.clone();
+    let update_body = serde_json::json!({
+        "update_columns": {
+            status_col_id: { "options": ["Todo", "In Progress", "Done"] }
+        }
+    });
+    let uri = format!("/api/v1/databases/{}", db_id);
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp_body = body_bytes(resp.into_body()).await;
+    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+
+    // Find the Status column and verify options were updated
+    let status_col = schema["columns"].as_array().unwrap().iter()
+        .find(|c| c["id"] == status_col_id_clone)
+        .unwrap();
+    let options = status_col["options"].as_array().unwrap();
+    assert_eq!(options.len(), 3);
+    assert_eq!(options[0], "Todo");
+    assert_eq!(options[1], "In Progress");
+    assert_eq!(options[2], "Done");
+
+    // Verify other column was not affected
+    let name_col = schema["columns"].as_array().unwrap().iter()
+        .find(|c| c["name"] == "Name")
+        .unwrap();
+    assert_eq!(name_col["name"], "Name");
+    // Text columns don't have options field (skip_serializing_if = "Vec::is_empty")
+    let name_options = name_col.get("options").and_then(|o| o.as_array());
+    assert!(name_options.is_none() || name_options.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_db_update_database_column_options_empty() {
+    let (app, _tmp) = test_app();
+
+    // Create a database with a select column that has options
+    let body = serde_json::json!({
+        "name": "Clear Options Test",
+        "columns": [
+            {"name": "Status", "type": "select", "options": ["A", "B"]}
+        ]
+    });
+    let req = Request::builder()
+        .uri("/api/v1/databases")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let db_id = result["id"].as_str().unwrap().to_string();
+    let col_id = result["columns"][0]["id"].as_str().unwrap().to_string();
+
+    // Clear options (set to empty array)
+    let update_body = serde_json::json!({
+        "update_columns": {
+            col_id: { "options": [] }
+        }
+    });
+    let uri = format!("/api/v1/databases/{}", db_id);
+    let req = Request::builder()
+        .uri(&uri)
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp_body = body_bytes(resp.into_body()).await;
+    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let col = &schema["columns"][0];
+    // Options should be empty (or absent since skip_serializing_if = "Vec::is_empty")
+    let options = col.get("options").and_then(|o| o.as_array());
+    match options {
+        Some(arr) => assert_eq!(arr.len(), 0),
+        None => { /* options field omitted when empty, which is also correct */ }
+    }
+}
+
+#[tokio::test]
 async fn test_db_delete_database() {
     let (app, _tmp) = test_app();
 

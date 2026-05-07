@@ -33,7 +33,8 @@
   import { createDatabase as storeCreateDatabase } from '@stores/database.svelte';
   import { navigateToDatabase } from '@stores/router.svelte';
   import ImportModal from '@components/ImportModal.svelte';
-  import PromptModal from '@components/PromptModal.svelte';
+  import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
+  import type { ColumnDefRequest } from '@app-types/index';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
   import { extractMarkdownFiles } from '@utils/zipExtractor';
   import { exportWorkspace } from '@api/client';
@@ -122,10 +123,10 @@
   }
 
   /** Create a new database and navigate to it */
-  async function handleCreateDatabase(name: string): Promise<void> {
+  async function handleCreateDatabase(name: string, columns: ColumnDefRequest[]): Promise<void> {
     showNewDatabasePrompt = false;
     if (!name.trim()) return;
-    const schema = await storeCreateDatabase(name.trim());
+    const schema = await storeCreateDatabase(name.trim(), columns.length > 0 ? columns : undefined);
     if (schema) {
       navigateToDatabase(schema.id);
     } else {
@@ -325,15 +326,10 @@
 <SettingsModal isOpen={settingsModalOpen} onClose={closeSettings} />
 <ImportModal />
 
-<PromptModal
+<CreateDatabaseModal
   isOpen={showNewDatabasePrompt}
-  title="New Database"
-  message="Enter a name for the new database."
-  defaultValue="Untitled Database"
+  onClose={handleCancelDatabase}
   onSubmit={handleCreateDatabase}
-  onCancel={handleCancelDatabase}
-  submitLabel="Create"
-  cancelLabel="Cancel"
 />
 
 <style>

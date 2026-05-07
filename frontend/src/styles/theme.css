@@ -154,8 +154,12 @@
   --color-db-add-btn-hover: #dbeafe;
   --color-db-empty-text: #9ca3af;
   --color-db-kanban-column-bg: #f9fafb;
+  --color-db-kanban-column-border: #e5e7eb;
   --color-db-kanban-card-bg: #ffffff;
   --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --color-db-kanban-card-border: #e5e7eb;
+  --color-db-kanban-drop-target: rgba(59, 130, 246, 0.15);
+  --color-db-kanban-drag-lift: 0.5;
   --color-db-name-input-bg: transparent;
   --color-db-name-input-border: transparent;
   --color-db-name-input-focus-border: #3b82f6;
@@ -318,8 +322,12 @@
   --color-db-add-btn-hover: #312e81;
   --color-db-empty-text: #7c8495;
   --color-db-kanban-column-bg: #252536;
+  --color-db-kanban-column-border: #4b5563;
   --color-db-kanban-card-bg: #2a2a3c;
   --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --color-db-kanban-card-border: #4b5563;
+  --color-db-kanban-drop-target: rgba(129, 140, 248, 0.2);
+  --color-db-kanban-drag-lift: 0.5;
   --color-db-name-input-bg: transparent;
   --color-db-name-input-border: transparent;
   --color-db-name-input-focus-border: #818cf8;

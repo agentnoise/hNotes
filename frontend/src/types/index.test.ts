@@ -25,6 +25,7 @@ import type {
   ListDatabasesResponse,
   CreateDatabaseRequest,
   UpdateDatabaseRequest,
+  ColumnUpdateRequest,
   CreateRowRequest,
   UpdateRowRequest,
   ReorderRowsRequest,
@@ -335,12 +336,15 @@ describe('Database types', () => {
   });
 
   it('UpdateDatabaseRequest interface is valid', () => {
+    const colUpdate: ColumnUpdateRequest = { options: ['A', 'B', 'C'] };
     const req: UpdateDatabaseRequest = {
       name: 'Renamed',
       add_columns: [{ name: 'New Col', type: 'number' }],
       remove_columns: ['col_01'],
+      update_columns: { col_02: colUpdate },
     };
     expect(req.name).toBe('Renamed');
+    expect(req.update_columns!['col_02'].options).toEqual(['A', 'B', 'C']);
   });
 
   it('CreateRowRequest interface is valid', () => {

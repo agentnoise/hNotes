@@ -257,16 +257,48 @@ describe('database store', () => {
       expect(updateDatabase).toHaveBeenCalledWith('db_test123', { rename_columns: { col_01: 'New Name' } }, undefined);
     });
 
-    it('throws an error when type is provided (not supported yet)', async () => {
+    it('throws an error when type is provided (not supported)', async () => {
       await expect(
         updateColumn('db_test123', 'col_01', { type: 'number' })
-      ).rejects.toThrow('Changing column type or options is not supported yet');
+      ).rejects.toThrow('Changing column type is not supported');
     });
 
-    it('throws an error when options is provided (not supported yet)', async () => {
-      await expect(
-        updateColumn('db_test123', 'col_01', { options: ['A', 'B'] })
-      ).rejects.toThrow('Changing column type or options is not supported yet');
+    it('sends update_columns via updateDatabase when options is provided', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
+      await loadDatabase('db_test123');
+
+      const updatedCols = mockSchema.columns.map(c =>
+        c.id === 'col_02' ? { ...c, options: ['Todo', 'In Progress', 'Done'] } : c
+      );
+      const updated = { ...mockSchema, columns: updatedCols };
+      vi.mocked(updateDatabase).mockResolvedValueOnce(updated);
+
+      const result = await updateColumn('db_test123', 'col_02', { options: ['Todo', 'In Progress', 'Done'] });
+      expect(result).toBeDefined();
+      expect(updateDatabase).toHaveBeenCalledWith(
+        'db_test123',
+        { update_columns: { col_02: { options: ['Todo', 'In Progress', 'Done'] } } },
+        undefined,
+      );
+    });
+
+    it('sends both rename_columns and update_columns when both are provided', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce({ schema: mockSchema, data: mockData });
+      await loadDatabase('db_test123');
+
+      const updatedCols = mockSchema.columns.map(c =>
+        c.id === 'col_02' ? { ...c, name: 'New Status', options: ['A', 'B'] } : c
+      );
+      const updated = { ...mockSchema, columns: updatedCols };
+      vi.mocked(updateDatabase).mockResolvedValueOnce(updated);
+
+      const result = await updateColumn('db_test123', 'col_02', { name: 'New Status', options: ['A', 'B'] });
+      expect(result).toBeDefined();
+      expect(updateDatabase).toHaveBeenCalledWith(
+        'db_test123',
+        { rename_columns: { col_02: 'New Status' }, update_columns: { col_02: { options: ['A', 'B'] } } },
+        undefined,
+      );
     });
   });
 

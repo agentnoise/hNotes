@@ -125,14 +125,14 @@ export async function loadDatabase(id: string): Promise<void> {
   }
 }
 
-/** Create a new database with the given name.
+/** Create a new database with the given name and optional columns.
  *  Returns the created schema and navigates to it. */
-export async function createDatabase(name: string): Promise<DatabaseSchema | null> {
+export async function createDatabase(name: string, columns?: ColumnDefRequest[]): Promise<DatabaseSchema | null> {
   loading = true;
   error = null;
 
   try {
-    const schema = await apiCreateDatabase(name, undefined, workspaceRoot || undefined);
+    const schema = await apiCreateDatabase(name, columns, workspaceRoot || undefined);
     currentSchema = schema;
     currentData = { database_id: schema.id, rows: [] };
     isDirty = false;
@@ -175,22 +175,24 @@ export async function addColumn(
   }
 }
 
-/** Update a column. Currently only rename is supported by the backend API.
- *  If `type` or `options` are provided, an error is thrown since the backend
- *  does not support modifying column type or options in-place.
- *  Use remove + re-add column pattern for type/options changes (Phase 3). */
+/** Update a column. Supports renaming and updating options.
+ *  Column type changes are not supported (use remove + re-add pattern).
+ *  Options updates use the `update_columns` API field. */
 export async function updateColumn(
   dbId: string,
   columnId: string,
   updates: { name?: string; type?: string; options?: string[] },
 ): Promise<DatabaseSchema | null> {
-  if (updates.type !== undefined || updates.options !== undefined) {
-    throw new Error('Changing column type or options is not supported yet. Remove and re-add the column instead.');
+  if (updates.type !== undefined) {
+    throw new Error('Changing column type is not supported. Remove and re-add the column instead.');
   }
   try {
     const updateBody: Record<string, unknown> = {};
     if (updates.name) {
       updateBody.rename_columns = { [columnId]: updates.name };
+    }
+    if (updates.options !== undefined) {
+      updateBody.update_columns = { [columnId]: { options: updates.options } };
     }
 
     const updated = await apiUpdateDatabase(dbId, updateBody, workspaceRoot || undefined);

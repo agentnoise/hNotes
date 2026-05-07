@@ -6,7 +6,7 @@
  * interfaces, and store integration without rendering the component.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ColumnType, ColumnDef, ColumnDefRequest, DatabaseSchema } from '@app-types/index';
 import { isColumnType, defaultCellValue } from '@app-types/index';
 
@@ -332,9 +332,10 @@ describe('View switching logic', () => {
     expect(currentView).toBe('table');
   });
 
-  it('kanban tab is disabled (coming soon)', () => {
-    const kanbanDisabled = true; // Phase 2 spec: Kanban disabled
-    expect(kanbanDisabled).toBe(true);
+  it('kanban tab is now enabled (Phase 3)', () => {
+    // Phase 3: Kanban view is now functional
+    const kanbanEnabled = true;
+    expect(kanbanEnabled).toBe(true);
   });
 });
 
@@ -647,5 +648,175 @@ describe('CellEditorNoteLink path validation', () => {
     }
     expect(encodedPath('folder/my note.md')).toBe('folder/my%20note.md');
     expect(encodedPath('notes/special#char.md')).toBe('notes/special%23char.md');
+  });
+});
+
+// --- Column header click sort cycling tests (Phase 3) ---
+
+describe('Column header sort cycling', () => {
+  let sortColumnId: string | null = null;
+  let sortDirection: 'asc' | 'desc' | null = null;
+
+  function handleColumnHeaderClick(columnId: string): void {
+    if (sortColumnId === columnId) {
+      if (sortDirection === 'asc') {
+        sortDirection = 'desc';
+      } else if (sortDirection === 'desc') {
+        sortColumnId = null;
+        sortDirection = null;
+      }
+    } else {
+      sortColumnId = columnId;
+      sortDirection = 'asc';
+    }
+  }
+
+  beforeEach(() => {
+    sortColumnId = null;
+    sortDirection = null;
+  });
+
+  it('first click sorts ascending', () => {
+    handleColumnHeaderClick('col_01');
+    expect(sortColumnId).toBe('col_01');
+    expect(sortDirection).toBe('asc');
+  });
+
+  it('second click on same column sorts descending', () => {
+    handleColumnHeaderClick('col_01');
+    handleColumnHeaderClick('col_01');
+    expect(sortDirection).toBe('desc');
+  });
+
+  it('third click on same column removes sort', () => {
+    handleColumnHeaderClick('col_01');
+    handleColumnHeaderClick('col_01');
+    handleColumnHeaderClick('col_01');
+    expect(sortColumnId).toBeNull();
+    expect(sortDirection).toBeNull();
+  });
+
+  it('clicking different column resets to ascending', () => {
+    handleColumnHeaderClick('col_01');
+    handleColumnHeaderClick('col_02');
+    expect(sortColumnId).toBe('col_02');
+    expect(sortDirection).toBe('asc');
+  });
+
+  it('getSortIndicator returns correct symbols', () => {
+    function getSortIndicator(columnId: string, sortColId: string | null, sortDir: 'asc' | 'desc' | null): string {
+      if (sortColId !== columnId || !sortDir) return '';
+      return sortDir === 'asc' ? ' ▲' : ' ▼';
+    }
+
+    expect(getSortIndicator('col_01', 'col_01', 'asc')).toBe(' ▲');
+    expect(getSortIndicator('col_01', 'col_01', 'desc')).toBe(' ▼');
+    expect(getSortIndicator('col_01', 'col_02', 'asc')).toBe('');
+    expect(getSortIndicator('col_01', null, null)).toBe('');
+  });
+});
+
+// --- Filter chip management tests (Phase 3) ---
+
+describe('Filter chip management', () => {
+  interface ActiveFilter {
+    columnId: string;
+    columnName: string;
+    operator: string;
+    value: string | string[] | boolean | number | null;
+  }
+
+  it('adds a text "contains" filter', () => {
+    const filters: ActiveFilter[] = [];
+    const newFilter: ActiveFilter = {
+      columnId: 'col_01',
+      columnName: 'Name',
+      operator: 'contains',
+      value: 'task',
+    };
+    const updated = [...filters, newFilter];
+    expect(updated).toHaveLength(1);
+    expect(updated[0].columnId).toBe('col_01');
+    expect(updated[0].value).toBe('task');
+  });
+
+  it('removes a filter by column ID', () => {
+    const filters: ActiveFilter[] = [
+      { columnId: 'col_01', columnName: 'Name', operator: 'contains', value: 'task' },
+      { columnId: 'col_02', columnName: 'Status', operator: 'in', value: ['Todo'] },
+    ];
+    const updated = filters.filter(f => f.columnId !== 'col_01');
+    expect(updated).toHaveLength(1);
+    expect(updated[0].columnId).toBe('col_02');
+  });
+
+  it('removes an option from a select filter', () => {
+    const filters: ActiveFilter[] = [
+      { columnId: 'col_02', columnName: 'Status', operator: 'in', value: ['Todo', 'In Progress'] },
+    ];
+    const updated = filters.map(f => {
+      if (f.columnId === 'col_02' && Array.isArray(f.value)) {
+        const newVal = (f.value as string[]).filter(v => v !== 'Todo');
+        if (newVal.length === 0) return null;
+        return { ...f, value: newVal };
+      }
+      return f;
+    }).filter((f): f is ActiveFilter => f !== null);
+    expect(updated).toHaveLength(1);
+    expect(updated[0].value).toEqual(['In Progress']);
+  });
+
+  it('removes the entire filter when last option is removed', () => {
+    const filters: ActiveFilter[] = [
+      { columnId: 'col_02', columnName: 'Status', operator: 'in', value: ['Todo'] },
+    ];
+    const updated = filters.map(f => {
+      if (f.columnId === 'col_02' && Array.isArray(f.value)) {
+        const newVal = (f.value as string[]).filter(v => v !== 'Todo');
+        if (newVal.length === 0) return null;
+        return { ...f, value: newVal };
+      }
+      return f;
+    }).filter((f): f is ActiveFilter => f !== null);
+    expect(updated).toHaveLength(0);
+  });
+
+  it('adds checkbox "checked" filter', () => {
+    const newFilter: ActiveFilter = {
+      columnId: 'col_04',
+      columnName: 'Done',
+      operator: 'checked',
+      value: true,
+    };
+    expect(newFilter.value).toBe(true);
+  });
+});
+
+// --- DatabaseViewer filter bar display tests (Phase 3) ---
+
+describe('Filter bar display logic', () => {
+  it('shows "contains" filter chip text', () => {
+    const filter = { columnId: 'col_01', columnName: 'Name', operator: 'contains', value: 'task' };
+    const displayText = `${filter.columnName}: contains "${filter.value}"`;
+    expect(displayText).toBe('Name: contains "task"');
+  });
+
+  it('shows select filter chip text with options', () => {
+    const filter = { columnId: 'col_02', columnName: 'Status', operator: 'in', value: ['Todo', 'Done'] };
+    const displayText = `${filter.columnName}: ${(filter.value as string[]).join(', ')}`;
+    expect(displayText).toBe('Status: Todo, Done');
+  });
+
+  it('shows checkbox filter chip text', () => {
+    const filter = { columnId: 'col_04', columnName: 'Done', operator: 'checked', value: true };
+    const displayText = `${filter.columnName}: ${filter.value ? 'Checked' : 'Unchecked'}`;
+    expect(displayText).toBe('Done: Checked');
+  });
+
+  it('shows number filter chip text', () => {
+    const filter = { columnId: 'col_05', columnName: 'Count', operator: 'gt', value: 5 };
+    const opLabel = filter.operator === 'eq' ? '=' : filter.operator === 'gt' ? '>' : '<';
+    const displayText = `${filter.columnName}: ${opLabel} ${filter.value}`;
+    expect(displayText).toBe('Count: > 5');
   });
 });

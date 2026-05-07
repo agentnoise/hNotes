@@ -111,6 +111,15 @@ pub struct GetDatabaseResponse {
     pub data: DatabaseData,
 }
 
+/// Column update fields for `update_columns` in UpdateDatabaseRequest.
+/// Only `options` is currently supported; other fields may be added later.
+#[derive(Debug, Deserialize)]
+pub struct ColumnUpdateRequest {
+    /// Updated options list for select/multi_select columns.
+    #[serde(default)]
+    pub options: Option<Vec<String>>,
+}
+
 /// Request body for updating a database schema.
 #[derive(Debug, Deserialize)]
 pub struct UpdateDatabaseRequest {
@@ -128,6 +137,10 @@ pub struct UpdateDatabaseRequest {
     /// Column IDs in new order (optional). Must contain all current column IDs.
     #[serde(default)]
     pub reorder_columns: Option<Vec<String>>,
+    /// Column updates: { column_id: { options: [...] } } (optional).
+    /// Currently supports updating the options list for select/multi_select columns.
+    #[serde(default)]
+    pub update_columns: Option<HashMap<String, ColumnUpdateRequest>>,
     /// Default view (optional).
     #[serde(default)]
     pub default_view: Option<String>,
@@ -390,6 +403,17 @@ pub async fn update_database(
                 }
             }
             schema.columns = reordered;
+        }
+
+        if let Some(update_map) = body.update_columns {
+            for (col_id, update) in &update_map {
+                if let Some(col) = schema.columns.iter_mut().find(|c| c.id == *col_id) {
+                    if let Some(ref options) = update.options {
+                        col.options = options.clone();
+                    }
+                }
+                // Future: support updating column type, etc. here
+            }
         }
 
         if let Some(default_view) = body.default_view {

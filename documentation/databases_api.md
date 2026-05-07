@@ -197,6 +197,7 @@ Returns the created `DatabaseSchema`.
   "rename_columns": { "col_id": "New Name" },
   "remove_columns": ["col_id_to_remove"],
   "reorder_columns": ["col_id1", "col_id2", "col_id3"],
+  "update_columns": { "col_id": { "options": ["A", "B", "C"] } },
   "default_view": "kanban",
   "sort": { "column_id": "col_id", "direction": "asc" },
   "filters": [{ "column_id": "col_id", "operator": "equals", "value": "Done" }]
@@ -207,6 +208,7 @@ Returns the created `DatabaseSchema`.
 - `rename_columns`: Map of column ID → new name.
 - `remove_columns`: Array of column IDs to remove. Also removes corresponding cell data from all rows.
 - `reorder_columns`: Array of all column IDs in the new order. Must contain exactly the current set of column IDs.
+- `update_columns`: Map of column ID → column updates. Currently supports `{ "options": [...] }` to update the options list for select/multi_select columns. Preserves existing row data (unlike remove + re-add).
 - `default_view`: Must be "table" or "kanban".
 - `sort`: Set to a `SortConfig` object, or `null` to clear.
 - `filters`: Replace the full filters array.
@@ -444,29 +446,29 @@ Svelte 5 runes-based store managing database view state.
 
 **Key exports** (getter functions and action functions):
 
-| Export                                  | Type         | Description                                    |
-| --------------------------------------- | ------------ | ---------------------------------------------- |
-| `getCurrentSchema()`                    | getter       | Returns current `DatabaseSchema \| null`       |
-| `getCurrentData()`                      | getter       | Returns current `DatabaseData \| null`         |
-| `getCurrentView()`                      | getter       | Returns `'table' \| 'kanban'`                  |
-| `isLoading()`                           | getter       | Returns loading state                          |
-| `getError()`                            | getter       | Returns error message or null                  |
-| `getIsDirty()`                          | getter       | Returns whether database has unsaved changes   |
-| `getWorkspaceRoot()`                    | getter       | Returns workspace root path                    |
-| `setWorkspaceRoot(root)`                | action       | Sets workspace root for API calls              |
-| `loadDatabase(id)`                      | async action | Fetches database from API, populates state     |
-| `createDatabase(name)`                  | async action | Creates a new database via API, returns schema |
-| `addRow(dbId)`                          | async action | Adds an empty row                              |
-| `deleteRowById(dbId, rowId)`            | async action | Deletes a row                                  |
-| `reorderRowsByIds(dbId, rowIds)`        | async action | Reorders rows                                  |
-| `addColumn(dbId, colDef)`               | async action | Adds a column                                  |
-| `updateColumn(dbId, colDef)`            | async action | Updates a column definition                    |
-| `deleteColumn(dbId, colId)`             | async action | Deletes a column                               |
-| `updateCell(dbId, rowId, colId, value)` | async action | Updates a cell value                           |
-| `updateDatabaseName(dbId, name)`        | async action | Renames the database                           |
-| `setCurrentView(view)`                  | action       | Sets view mode                                 |
-| `clearDatabase()`                       | action       | Clears all state to defaults                   |
-| `resetStore()`                          | action       | Resets store including workspace root          |
+| Export                                  | Type         | Description                                                    |
+| --------------------------------------- | ------------ | -------------------------------------------------------------- |
+| `getCurrentSchema()`                    | getter       | Returns current `DatabaseSchema \| null`                       |
+| `getCurrentData()`                      | getter       | Returns current `DatabaseData \| null`                         |
+| `getCurrentView()`                      | getter       | Returns `'table' \| 'kanban'`                                  |
+| `isLoading()`                           | getter       | Returns loading state                                          |
+| `getError()`                            | getter       | Returns error message or null                                  |
+| `getIsDirty()`                          | getter       | Returns whether database has unsaved changes                   |
+| `getWorkspaceRoot()`                    | getter       | Returns workspace root path                                    |
+| `setWorkspaceRoot(root)`                | action       | Sets workspace root for API calls                              |
+| `loadDatabase(id)`                      | async action | Fetches database from API, populates state                     |
+| `createDatabase(name, columns?)`        | async action | Creates a new database via API, returns schema                 |
+| `addRow(dbId)`                          | async action | Adds an empty row                                              |
+| `deleteRowById(dbId, rowId)`            | async action | Deletes a row                                                  |
+| `reorderRowsByIds(dbId, rowIds)`        | async action | Reorders rows                                                  |
+| `addColumn(dbId, colDef)`               | async action | Adds a column                                                  |
+| `updateColumn(dbId, colDef)`            | async action | Updates a column (rename, options). Type changes not supported |
+| `deleteColumn(dbId, colId)`             | async action | Deletes a column                                               |
+| `updateCell(dbId, rowId, colId, value)` | async action | Updates a cell value                                           |
+| `updateDatabaseName(dbId, name)`        | async action | Renames the database                                           |
+| `setCurrentView(view)`                  | action       | Sets view mode                                                 |
+| `clearDatabase()`                       | action       | Clears all state to defaults                                   |
+| `resetStore()`                          | action       | Resets store including workspace root                          |
 
 ### Router Integration
 
@@ -491,13 +493,18 @@ Svelte 5 runes-based store managing database view state.
 
 - Loads database on mount via `$effect`
 - Header with inline name editing (click to rename)
-- Table/Kanban view switcher (Kanban tab disabled, "Coming soon")
-- Table view with column headers (sortable via context menu in Phase 3)
+- Table/Kanban view switcher (both functional)
+- Table view with column headers (click to sort, right-click for filter/sort/delete)
 - Inline cell editing with type-specific cell editor components
 - Add column dropdown with column type selection
 - Add row button
 - Row deletion with confirmation
 - Column deletion via right-click context menu with confirmation
+- Column management modal (add/rename/reorder/delete columns)
+- Sorting (column header click cycles asc/desc/no sort)
+- Filtering (type-specific filters via context menu, removable filter chips)
+- Kanban view grouping rows by Select/Multi-select column values
+- Drag-and-drop kanban cards between columns
 - Loading spinner, error state, empty state
 
 ### Cell Editor Components
@@ -534,7 +541,7 @@ Database viewer uses theme-aware CSS custom properties from `theme.css`:
 ### FileTree Integration
 
 - "+" dropdown menu in FileTree includes "🗃️ New Database" option
-- Uses `PromptModal` for database name input
+- Uses `CreateDatabaseModal` for database name + optional column definitions
 - After creation, navigates to the database view via `navigateToDatabase()`
 
 ### v0.11.0 — In-Note Databases (Phase 2: Frontend Data Layer + Table View)
@@ -574,3 +581,47 @@ Addresses all P1 and P2 items from `critique/frontend_critique.md` (Round 1).
 **P2-006**: Context menu position is now clamped to viewport bounds. If `clientX + menuWidth` exceeds `window.innerWidth`, the menu shifts left. Same for vertical overflow.
 
 **P2-007**: `updateColumn` in `database.svelte.ts` now throws an error if `type` or `options` are provided, since the backend API doesn't support modifying column type/options in-place. The function doc comment clearly states only rename is supported.
+
+### v0.12.0 — In-Note Databases (Phase 3: Kanban View + Polish)
+
+**Kanban View**: New `KanbanView.svelte` component groups database rows by a Select or Multi-select column's values. Each group renders as a vertical column with header (group name + card count) and draggable cards. Column picker dropdown in the kanban header allows changing the grouping column. "Uncategorized" column for rows without a matching select value. Empty state messages for no data and no select columns.
+
+**Kanban Cards**: New `KanbanCard.svelte` component displays compact row data — title (first text column), select/multi-select values as colored pills, checkbox indicators, formatted dates. Click-to-expand opens an inline editor showing all columns with type-appropriate cell editors (reuses existing `CellEditor*.svelte` components).
+
+**Drag-and-Drop**: HTML5 drag events on kanban cards. `draggable="true"` on card elements. `dragstart` stores row ID and source column value in `dataTransfer`. `dragover` on kanban columns adds blue highlight (CSS `--color-db-kanban-drop-target`). `drop` updates the grouping column value via `updateCell()`. Visual feedback: 0.5 opacity while dragging, target column border highlight.
+
+**Column Editor Modal**: New `ColumnEditor.svelte` modal for full column management. Add columns with name + type picker. Edit options (add/remove values) for select/multi_select columns. Rename columns inline. Delete columns with confirmation. Reorder columns via up/down arrow buttons. Triggered by "⚙️ Columns" button in DatabaseViewer header and "Edit column..." in column header context menu.
+
+**Create Database Modal**: New `CreateDatabaseModal.svelte` replaces the simple `PromptModal` for database creation. Provides name input + optional column definitions (name + type pairs, default one "Name" text column). Add/remove columns before creation. Creates via `createDatabase(name, columns)` and navigates to the new database.
+
+**Sorting**: Column header click cycles through ascending (▲) → descending (▼) → no sort. Only one column sorted at a time. Client-side sort of the rows array before rendering — no backend roundtrip. Sort state is local component state (not persisted to schema in Phase 3).
+
+**Filtering**: Column-type-specific filter options via context menu (right-click on column header). Text/URL/Note Link: "Contains..." text input. Select/Multi-select: checkbox options. Checkbox: "Show Checked" / "Show Unchecked" / "Show All". Number: "Equal to" / "Greater than" / "Less than" with number input. Active filters displayed as removable chips above the table. Multiple filters stack with AND logic. Filter state is local component state.
+
+**Theme Support** (new CSS custom properties in `theme.css`):
+
+| Property                          | Light                       | Dark                        | Purpose                      |
+| --------------------------------- | --------------------------- | --------------------------- | ---------------------------- |
+| `--color-db-kanban-column-bg`     | `#f9fafb`                   | `#252536`                   | Kanban column background     |
+| `--color-db-kanban-column-border` | `#e5e7eb`                   | `#4b5563`                   | Kanban column border         |
+| `--color-db-kanban-card-bg`       | `#ffffff`                   | `#2a2a3c`                   | Card background              |
+| `--color-db-kanban-card-shadow`   | `0 1px 3px rgba(0,0,0,0.1)` | `0 1px 3px rgba(0,0,0,0.3)` | Card box shadow              |
+| `--color-db-kanban-card-border`   | `#e5e7eb`                   | `#4b5563`                   | Card border                  |
+| `--color-db-kanban-drop-target`   | `rgba(59,130,246,0.15)`     | `rgba(129,140,248,0.2)`     | Drop target column highlight |
+| `--color-db-kanban-drag-lift`     | `0.5`                       | `0.5`                       | Dragged card opacity         |
+
+**Store Update**: `createDatabase(name, columns?)` now accepts an optional `columns` parameter for pre-defining columns during creation.
+
+**FileTree Update**: Database creation now uses `CreateDatabaseModal.svelte` instead of `PromptModal.svelte`, allowing column definitions at creation time.
+
+### v0.12.1 / v0.13.2 — Critique Round 2 Fixes (Frontend + Backend)
+
+Addresses P1 and P2 items from `critique/frontend_critique.md` (Round 2).
+
+**P1-001 — ColumnEditor options editor now persists changes**: The `saveEditingOptions()` function in `ColumnEditor.svelte` previously closed the options editor without saving changes. It now calls `onUpdateColumnOptions(columnId, options)` which sends `update_columns: { [columnId]: { options: [...] } }` via the `updateDatabase` API. The backend `UpdateDatabaseRequest` now supports an `update_columns` field (`HashMap<String, ColumnUpdateRequest>`) that updates column options in-place without removing and re-adding the column, preserving existing row data. The `ColumnEditor` component received a new `onUpdateColumnOptions` prop, wired through `DatabaseViewer.svelte` to the `updateColumn` store function. `ColumnUpdateRequest` type added to `@app-types/index`.
+
+**P2-001 — Kanban dragLeave flicker fix**: `handleColumnDragLeave` in `KanbanView.svelte` now checks `event.relatedTarget` against `event.currentTarget.contains()` before clearing the drag highlight. When the cursor moves from the column `<div>` to a child element (card, header), `dragLeave` fires but the highlight is preserved since the related target is still inside the column. The highlight is only cleared when the cursor actually leaves the column bounds.
+
+**P2-002 — KanbanCard keyboard activation**: The compact card in `KanbanCard.svelte` now has an `onkeydown` handler on the `role="button"` element. Enter and Space keys call `e.preventDefault()` and `toggleExpand()`, making the card keyboard-accessible (WCAG 2.1 SC 4.1.2).
+
+**Backend changes**: `UpdateDatabaseRequest` struct in `src/api/databases.rs` now has an `update_columns: Option<HashMap<String, ColumnUpdateRequest>>` field. `ColumnUpdateRequest` has an `options: Option<Vec<String>>` field. The `update_database` handler processes `update_columns` by updating matching columns' options in-place.
