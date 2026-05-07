@@ -3,7 +3,7 @@
  * Uses Svelte 5 runes for reactive state.
  * URL patterns:
  *   /notes/:path* (e.g., /notes/folder/note.md) — note view
- *   /databases/:id (e.g., /databases/db_01... ) — database view
+ *   /databases/:path* (e.g., /databases/projects/tracker) — database view
  *   /trash — trash management view
  *   / — root/empty state
  *
@@ -21,8 +21,9 @@ let currentPath = $state<string | null>(null);
 /** Current view type derived from the browser URL */
 let currentView = $state<AppView>('notes');
 
-/** Current database ID when viewing a database (null otherwise) */
-let currentDatabaseId = $state<string | null>(null);
+/** Current database path when viewing a database (null otherwise).
+ *  This is the file path without the .hnotesdb extension, e.g. "projects/tracker". */
+let currentDatabasePath = $state<string | null>(null);
 
 /** Whether the router has been initialized */
 let initialized = $state(false);
@@ -83,12 +84,14 @@ function parseUrlView(): AppView {
   return 'notes';
 }
 
-/** Extract database ID from /databases/:id URL */
-function parseDatabaseId(): string | null {
+/** Extract database path from /databases/:path* URL.
+ *  The path can be multi-segment (e.g. /databases/projects/tracker).
+ *  Returns the decoded path without .hnotesdb extension, or null if not on a database URL. */
+function parseDatabasePath(): string | null {
   const pathname = window.location.pathname;
-  const match = pathname.match(/^\/databases\/([^/]+)$/);
-  if (match) return decodeURIComponent(match[1]);
-  return null;
+  const match = pathname.match(/^\/databases\/(.+)$/);
+  if (!match) return null;
+  return match[1].split('/').map(decodeURIComponent).join('/');
 }
 
 /** Get the current route path */
@@ -101,9 +104,10 @@ export function getCurrentView(): AppView {
   return currentView;
 }
 
-/** Get the current database ID (null when not viewing a database) */
-export function getCurrentDatabaseId(): string | null {
-  return currentDatabaseId;
+/** Get the current database path (null when not viewing a database).
+ *  The path is without the .hnotesdb extension, e.g. "projects/tracker". */
+export function getCurrentDatabasePath(): string | null {
+  return currentDatabasePath;
 }
 
 /** Check if the router has been initialized */
@@ -125,7 +129,7 @@ export function navigateToPath(path: string | null): void {
   window.history.pushState({}, '', url);
   currentPath = path;
   currentView = 'notes';
-  currentDatabaseId = null;
+  currentDatabasePath = null;
 }
 
 /** Navigate to the trash view */
@@ -137,19 +141,21 @@ export function navigateToTrash(): void {
   window.history.pushState({}, '', '/trash');
   currentPath = null;
   currentView = 'trash';
-  currentDatabaseId = null;
+  currentDatabasePath = null;
 }
 
-/** Navigate to a database view */
-export function navigateToDatabase(id: string): void {
-  if (currentView === 'database' && currentDatabaseId === id) {
+/** Navigate to a database view.
+ *  dbPath is the file path without .hnotesdb extension, e.g. "projects/tracker". */
+export function navigateToDatabase(dbPath: string): void {
+  if (currentView === 'database' && currentDatabasePath === dbPath) {
     // Already at this database view
     return;
   }
-  window.history.pushState({}, '', `/databases/${encodeURIComponent(id)}`);
+  const urlPath = dbPath.split('/').map(encodeURIComponent).join('/');
+  window.history.pushState({}, '', `/databases/${urlPath}`);
   currentPath = null;
   currentView = 'database';
-  currentDatabaseId = id;
+  currentDatabasePath = dbPath;
 }
 
 /** Replace the current history entry (used for initial load or redirects) */
@@ -158,7 +164,7 @@ export function replacePath(path: string | null): void {
   window.history.replaceState({}, '', url);
   currentPath = path;
   currentView = 'notes';
-  currentDatabaseId = null;
+  currentDatabasePath = null;
 }
 
 /** Navigate to root (empty state) */
@@ -218,15 +224,15 @@ export function initRouter(): void {
 
   currentPath = parseUrlPath();
   currentView = parseUrlView();
-  currentDatabaseId = parseDatabaseId();
+  currentDatabasePath = parseDatabasePath();
 
   popstateHandler = () => {
     const path = parseUrlPath();
     const view = parseUrlView();
-    const dbId = parseDatabaseId();
+    const dbPath = parseDatabasePath();
     currentPath = path;
     currentView = view;
-    currentDatabaseId = dbId;
+    currentDatabasePath = dbPath;
     if (popstateCallback) {
       popstateCallback(path);
     }
@@ -249,7 +255,7 @@ export function destroyRouter(): void {
 export function resetStore(): void {
   currentPath = null;
   currentView = 'notes';
-  currentDatabaseId = null;
+  currentDatabasePath = null;
   initialized = false;
   scrollPositions.clear();
   cursorPositions.clear();

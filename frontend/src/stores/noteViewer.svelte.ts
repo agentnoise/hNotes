@@ -21,10 +21,6 @@ let modified = $state<number | null>(null);
  *  Null when the note has no banner frontmatter field. */
 let banner = $state<string | null>(null);
 
-/** Database ID from X-Database header (when note has database frontmatter).
- *  Null when the note has no database frontmatter field. */
-let databaseId = $state<string | null>(null);
-
 /** Whether a note load is in progress */
 let loading = $state<boolean>(false);
 
@@ -52,11 +48,6 @@ export function getModified(): number | null {
 /** Get the current banner path (from X-Banner header) */
 export function getBanner(): string | null {
   return banner;
-}
-
-/** Get the current database ID (from X-Database header) */
-export function getDatabaseId(): string | null {
-  return databaseId;
 }
 
 /** Get the loading state */
@@ -91,7 +82,6 @@ export async function loadNote(path: string): Promise<void> {
   content = '';
   modified = null;
   banner = null;
-  databaseId = null;
 
   try {
     const result = await getNote(path, workspaceRoot || undefined);
@@ -100,7 +90,6 @@ export async function loadNote(path: string): Promise<void> {
       content = result.content;
       modified = result.modified;
       banner = result.banner;
-      databaseId = result.database;
     }
   } catch (err) {
     // Only set error if this is still the current request
@@ -132,7 +121,6 @@ export function clearViewer(): void {
   content = '';
   modified = null;
   banner = null;
-  databaseId = null;
   loading = false;
   error = null;
 }
@@ -143,7 +131,6 @@ export function resetStore(): void {
   content = '';
   modified = null;
   banner = null;
-  databaseId = null;
   loading = false;
   error = null;
   workspaceRoot = '';

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   getCurrentPath,
   getCurrentView,
-  getCurrentDatabaseId,
+  getCurrentDatabasePath,
   isRouterInitialized,
   navigateToPath,
   replacePath,
@@ -46,7 +46,7 @@ describe('router store', () => {
   });
 
   it('starts with null database ID', () => {
-    expect(getCurrentDatabaseId()).toBeNull();
+    expect(getCurrentDatabasePath()).toBeNull();
   });
 
     it('starts uninitialized', () => {
@@ -513,12 +513,12 @@ describe('router store', () => {
   });
 
   describe('navigateToDatabase', () => {
-    it('navigates to /databases/:id URL', () => {
-      navigateToDatabase('db_abc123');
+    it('navigates to /databases/:path URL', () => {
+      navigateToDatabase('my-tracker');
       expect(getCurrentView()).toBe('database');
-      expect(getCurrentDatabaseId()).toBe('db_abc123');
+      expect(getCurrentDatabasePath()).toBe('my-tracker');
       expect(getCurrentPath()).toBeNull();
-      expect(window.location.pathname).toBe('/databases/db_abc123');
+      expect(window.location.pathname).toBe('/databases/my-tracker');
     });
 
     it('sets database view and clears current path', () => {
@@ -526,57 +526,72 @@ describe('router store', () => {
       expect(getCurrentPath()).toBe('notes/test.md');
       expect(getCurrentView()).toBe('notes');
 
-      navigateToDatabase('db_xyz');
+      navigateToDatabase('project-xyz');
       expect(getCurrentView()).toBe('database');
-      expect(getCurrentDatabaseId()).toBe('db_xyz');
+      expect(getCurrentDatabasePath()).toBe('project-xyz');
       expect(getCurrentPath()).toBeNull();
     });
 
     it('skips pushState if already at the same database', () => {
-      navigateToDatabase('db_same');
+      navigateToDatabase('same-tracker');
       const initialLength = window.history.length;
-      navigateToDatabase('db_same'); // Should be a no-op
-      expect(getCurrentDatabaseId()).toBe('db_same');
+      navigateToDatabase('same-tracker'); // Should be a no-op
+      expect(getCurrentDatabasePath()).toBe('same-tracker');
       // History length should not increase
       expect(window.history.length).toBe(initialLength);
     });
 
-    it('URL-encodes database IDs with special characters', () => {
-      navigateToDatabase('db_abc/def');
-      expect(window.location.pathname).toBe('/databases/db_abc%2Fdef');
+    it('encodes special characters per path segment (but not slashes)', () => {
+      navigateToDatabase('my tracker');
+      expect(window.location.pathname).toBe('/databases/my%20tracker');
+    });
+
+    it('handles multi-segment database paths without encoding slashes', () => {
+      navigateToDatabase('projects/tracker');
+      expect(window.location.pathname).toBe('/databases/projects/tracker');
     });
   });
 
   describe('database route parsing', () => {
-    it('parses /databases/:id URL correctly', () => {
-      window.history.replaceState({}, '', '/databases/db_test123');
+    it('parses /databases/:path URL correctly', () => {
+      window.history.replaceState({}, '', '/databases/my-tracker');
       initRouter();
       expect(getCurrentView()).toBe('database');
-      expect(getCurrentDatabaseId()).toBe('db_test123');
+      expect(getCurrentDatabasePath()).toBe('my-tracker');
       expect(getCurrentPath()).toBeNull();
       destroyRouter();
       resetStore();
     });
 
-    it('popstate updates view when navigating to /databases/:id', () => {
+    it('parses multi-segment /databases/:path URL correctly', () => {
+      window.history.replaceState({}, '', '/databases/projects/tracker');
       initRouter();
-      window.history.pushState({}, '', '/databases/db_xyz');
+      expect(getCurrentView()).toBe('database');
+      expect(getCurrentDatabasePath()).toBe('projects/tracker');
+      expect(getCurrentPath()).toBeNull();
+      destroyRouter();
+      resetStore();
+    });
+
+    it('popstate updates view when navigating to /databases/:path', () => {
+      initRouter();
+      window.history.pushState({}, '', '/databases/project-x');
       window.dispatchEvent(new PopStateEvent('popstate'));
       expect(getCurrentView()).toBe('database');
-      expect(getCurrentDatabaseId()).toBe('db_xyz');
+      expect(getCurrentDatabasePath()).toBe('project-x');
       expect(getCurrentPath()).toBeNull();
       destroyRouter();
       resetStore();
     });
 
     it('popstate updates view when navigating from /databases to /notes', () => {
-      window.history.replaceState({}, '', '/databases/db_1');
+      window.history.replaceState({}, '', '/databases/tracker-1');
       initRouter();
       expect(getCurrentView()).toBe('database');
       window.history.pushState({}, '', '/notes/test.md');
       window.dispatchEvent(new PopStateEvent('popstate'));
       expect(getCurrentView()).toBe('notes');
-      expect(getCurrentDatabaseId()).toBeNull();
+      expect(getCurrentDatabasePath()).toBeNull();
       expect(getCurrentPath()).toBe('test.md');
       destroyRouter();
       resetStore();

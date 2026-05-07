@@ -18,11 +18,9 @@ import type {
   ImportFailure,
   ImportResponse,
   DatabaseSchema,
+  HnotesDatabase,
   ColumnDef,
   DatabaseRow,
-  DatabaseData,
-  DatabaseResponse,
-  ListDatabasesResponse,
   CreateDatabaseRequest,
   UpdateDatabaseRequest,
   ColumnUpdateRequest,
@@ -259,7 +257,6 @@ describe('Database types', () => {
 
   it('DatabaseSchema interface is valid', () => {
     const schema: DatabaseSchema = {
-      id: 'db_abc123',
       name: 'Project Tracker',
       columns: [
         { id: 'col_01', name: 'Task', type: 'text' },
@@ -268,26 +265,35 @@ describe('Database types', () => {
       default_view: 'table',
       sort: { column_id: 'col_02', direction: 'asc' },
       filters: [] as FilterConfig[],
-      created_at: '2025-01-15T10:30:00Z',
-      updated_at: '2025-01-15T10:30:00Z',
     };
-    expect(schema.id).toBe('db_abc123');
+    expect(schema.name).toBe('Project Tracker');
     expect(schema.columns).toHaveLength(2);
     expect(schema.sort?.direction).toBe('asc');
   });
 
   it('DatabaseSchema with null sort is valid', () => {
     const schema: DatabaseSchema = {
-      id: 'db_xyz',
       name: 'Simple DB',
       columns: [],
       default_view: 'table',
       sort: null,
       filters: [] as FilterConfig[],
+    };
+    expect(schema.sort).toBeNull();
+  });
+
+  it('HnotesDatabase interface is valid', () => {
+    const db: HnotesDatabase = {
+      db_type: 'hnotesdb',
+      version: 1,
+      schema: { name: 'Tracker', columns: [], default_view: 'table', filters: [] },
+      rows: [],
       created_at: '2025-01-15T10:30:00Z',
       updated_at: '2025-01-15T10:30:00Z',
     };
-    expect(schema.sort).toBeNull();
+    expect(db.db_type).toBe('hnotesdb');
+    expect(db.version).toBe(1);
+    expect(db.rows).toHaveLength(0);
   });
 
   it('DatabaseRow interface is valid', () => {
@@ -300,32 +306,6 @@ describe('Database types', () => {
     expect(row.fields['col_01']).toBe('Hello');
   });
 
-  it('DatabaseData interface is valid', () => {
-    const data: DatabaseData = {
-      database_id: 'db_abc123',
-      rows: [
-        { id: 'row_01', fields: {}, created_at: '', updated_at: '' },
-      ],
-    };
-    expect(data.database_id).toBe('db_abc123');
-  });
-
-  it('DatabaseResponse interface is valid', () => {
-    const response: DatabaseResponse = {
-      schema: { id: 'db_1', name: 'DB', columns: [], default_view: 'table', filters: [] as FilterConfig[], created_at: '', updated_at: '' },
-      data: { database_id: 'db_1', rows: [] },
-    };
-    expect(response.schema.id).toBe('db_1');
-  });
-
-  it('ListDatabasesResponse interface is valid', () => {
-    const response: ListDatabasesResponse = {
-      databases: [
-        { id: 'db_1', name: 'DB 1', columns: [], default_view: 'table', filters: [] as FilterConfig[], created_at: '', updated_at: '' },
-      ],
-    };
-    expect(response.databases).toHaveLength(1);
-  });
 
   it('CreateDatabaseRequest interface is valid', () => {
     const req: CreateDatabaseRequest = {

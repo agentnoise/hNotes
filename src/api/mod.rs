@@ -79,15 +79,14 @@ pub fn router(state: AppState) -> Router {
         .route("/assets/*path", get(assets::get_asset))
         .route("/assets/upload", post(assets::upload_asset))
         .route("/assets/list", get(assets::list_assets))
-        .route("/databases", get(databases::list_databases))
         .route("/databases", post(databases::create_database))
-        .route("/databases/:id", get(databases::get_database))
-        .route("/databases/:id", put(databases::update_database))
-        .route("/databases/:id", delete(databases::delete_database))
-        .route("/databases/:id/rows", post(databases::create_row))
-        .route("/databases/:id/rows/:row_id", put(databases::update_row))
-        .route("/databases/:id/rows/:row_id", delete(databases::delete_row))
-        .route("/databases/:id/reorder", post(databases::reorder_rows))
+        // Database CRUD uses wildcard path — row/reorder actions are parsed
+        // from the path inside the handlers since Axum doesn't support
+        // /databases/*path/rows/:row_id style routes with wildcards.
+        .route("/databases/*path", get(databases::get_database))
+        .route("/databases/*path", put(databases::update_database))
+        .route("/databases/*path", delete(databases::delete_database))
+        .route("/databases/*path", post(databases::post_database_subpath))
         .route("/system/pick-directory", post(system::pick_directory))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.

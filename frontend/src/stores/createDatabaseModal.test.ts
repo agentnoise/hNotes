@@ -11,6 +11,7 @@ import {
   resetStore,
 } from '@stores/createDatabaseModal.svelte';
 import * as databaseStore from '@stores/database.svelte';
+import type { CreateDatabaseResponse } from '@app-types/index';
 
 // Mock the database store's createDatabase function
 vi.mock('@stores/database.svelte', () => ({
@@ -18,6 +19,16 @@ vi.mock('@stores/database.svelte', () => ({
 }));
 
 const mockCreateDatabase = vi.mocked(databaseStore.createDatabase);
+
+const mockResponse: CreateDatabaseResponse = {
+  path: 'test-db',
+  db_type: 'hnotesdb',
+  version: 1,
+  schema: { name: 'Test DB', columns: [], default_view: 'table', filters: [] },
+  rows: [],
+  created_at: '2025-01-15T10:30:00Z',
+  updated_at: '2025-01-15T10:30:00Z',
+};
 
 describe('createDatabaseModal store', () => {
   beforeEach(() => {
@@ -55,27 +66,25 @@ describe('createDatabaseModal store', () => {
 
   describe('confirmCreateDatabase', () => {
     it('calls createDatabase and closes the modal', async () => {
-      const schema = { id: 'db_test', name: 'Test DB', columns: [], default_view: 'table', sort: null, filters: [], created_at: '', updated_at: '' };
-      mockCreateDatabase.mockResolvedValue(schema);
+      mockCreateDatabase.mockResolvedValue(mockResponse);
 
       openCreateDatabaseModal();
       expect(getIsOpen()).toBe(true);
 
       await confirmCreateDatabase('Test DB');
 
-      expect(mockCreateDatabase).toHaveBeenCalledWith('Test DB', undefined);
+      expect(mockCreateDatabase).toHaveBeenCalledWith('Test DB', undefined, undefined);
       expect(getIsOpen()).toBe(false);
     });
 
     it('calls the afterCreate callback when provided', async () => {
-      const schema = { id: 'db_test2', name: 'My DB', columns: [], default_view: 'table', sort: null, filters: [], created_at: '', updated_at: '' };
-      mockCreateDatabase.mockResolvedValue(schema);
+      mockCreateDatabase.mockResolvedValue(mockResponse);
       const callback = vi.fn();
 
       openCreateDatabaseModal(callback);
       await confirmCreateDatabase('My DB');
 
-      expect(callback).toHaveBeenCalledWith(schema);
+      expect(callback).toHaveBeenCalledWith(mockResponse);
     });
 
     it('does not call callback when creation fails', async () => {
@@ -86,19 +95,27 @@ describe('createDatabaseModal store', () => {
       await confirmCreateDatabase('Bad DB');
 
       expect(callback).not.toHaveBeenCalled();
-      // Modal should still close even on failure
       expect(getIsOpen()).toBe(false);
     });
 
     it('passes columns to createDatabase', async () => {
-      const schema = { id: 'db_cols', name: 'DB with Cols', columns: [], default_view: 'table', sort: null, filters: [], created_at: '', updated_at: '' };
-      mockCreateDatabase.mockResolvedValue(schema);
+      mockCreateDatabase.mockResolvedValue(mockResponse);
 
       openCreateDatabaseModal();
       const columns = [{ name: 'Name', type: 'text' as const }];
       await confirmCreateDatabase('DB with Cols', columns);
 
-      expect(mockCreateDatabase).toHaveBeenCalledWith('DB with Cols', columns);
+      expect(mockCreateDatabase).toHaveBeenCalledWith('DB with Cols', undefined, columns);
+    });
+
+    it('passes folder path to createDatabase', async () => {
+      mockCreateDatabase.mockResolvedValue(mockResponse);
+      const callback = vi.fn();
+
+      openCreateDatabaseModal(callback, 'projects');
+      await confirmCreateDatabase('Tracker');
+
+      expect(mockCreateDatabase).toHaveBeenCalledWith('Tracker', 'projects', undefined);
     });
 
     it('trims the database name', async () => {
@@ -107,7 +124,7 @@ describe('createDatabaseModal store', () => {
       openCreateDatabaseModal();
       await confirmCreateDatabase('  Spaced  ');
 
-      expect(mockCreateDatabase).toHaveBeenCalledWith('Spaced', undefined);
+      expect(mockCreateDatabase).toHaveBeenCalledWith('Spaced', undefined, undefined);
     });
   });
 

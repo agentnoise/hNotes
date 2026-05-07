@@ -184,13 +184,10 @@ describe('Column add form logic', () => {
 describe('Inline name editing logic', () => {
   it('starts editing with current name', () => {
     const schema: DatabaseSchema = {
-      id: 'db_1',
       name: 'My Database',
       columns: [],
       default_view: 'table',
       filters: [],
-      created_at: '2025-01-15T10:30:00Z',
-      updated_at: '2025-01-15T10:30:00Z',
     };
 
     let editingName = false;
@@ -441,7 +438,6 @@ describe('Context menu logic', () => {
 
 describe('DatabaseViewer rendering logic', () => {
   const schema: DatabaseSchema = {
-    id: 'db_abc123',
     name: 'Project Tracker',
     columns: [
       { id: 'col_01', name: 'Task', type: 'text' },
@@ -450,8 +446,6 @@ describe('DatabaseViewer rendering logic', () => {
     ],
     default_view: 'table',
     filters: [],
-    created_at: '2025-01-15T10:30:00Z',
-    updated_at: '2025-01-15T10:30:00Z',
   };
 
   const data = {

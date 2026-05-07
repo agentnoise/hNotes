@@ -31,6 +31,11 @@ pub struct FileNode {
     /// (e.g., folders created before this feature, or where the user deleted it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overview_path: Option<String>,
+    /// Whether this file is an `.hnotesdb` database file.
+    /// True for `.hnotesdb` files, false for notes and directories.
+    /// The frontend uses this to display the 🗃️ icon and navigate to the database viewer.
+    #[serde(default)]
+    pub is_database: bool,
 }
 
 /// Metadata for a single trashed item, tracking its origin and deletion time.

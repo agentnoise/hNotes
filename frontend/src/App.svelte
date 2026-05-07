@@ -1,7 +1,6 @@
 <script lang="ts">
   import FileTree from '@components/FileTree.svelte';
   import TagsPanel from '@components/TagsPanel.svelte';
-  import DatabasesList from '@components/DatabasesList.svelte';
   import NoteEditor from '@components/NoteEditor.svelte';
   import TrashView from '@components/TrashView.svelte';
   import Toast from '@components/Toast.svelte';
@@ -24,7 +23,7 @@
     onPopstate,
     getCurrentPath as getRouterPath,
     getCurrentView as getRouterView,
-    getCurrentDatabaseId,
+    getCurrentDatabasePath,
     isRouterInitialized,
     navigateToTrash,
     navigateToNotes,
@@ -39,8 +38,8 @@
   // Current view derived from router
   let currentView = $derived(getRouterView());
 
-  // Current database ID derived from router
-  let currentDatabaseId = $derived(getCurrentDatabaseId());
+  // Current database path derived from router
+  let currentDatabasePath = $derived(getCurrentDatabasePath());
 
   // When selectedPath changes, load the note and update the browser URL.
   // navigateToPath() skips pushState if the URL already matches the target,
@@ -158,7 +157,6 @@
   <aside class="sidebar">
     <div class="sidebar-top">
       <FileTree />
-      <DatabasesList />
       <TagsPanel />
     </div>
     <div class="sidebar-bottom">
@@ -178,8 +176,8 @@
       <EmptyWorkspaceCTA />
     {:else if currentView === 'trash'}
       <TrashView />
-    {:else if currentView === 'database' && currentDatabaseId}
-      <DatabaseViewer databaseId={currentDatabaseId} />
+    {:else if currentView === 'database' && currentDatabasePath}
+      <DatabaseViewer databasePath={currentDatabasePath} />
     {:else if getSelectedPath()}
       <NoteEditor />
     {:else}

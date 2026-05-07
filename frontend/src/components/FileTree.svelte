@@ -31,7 +31,6 @@
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
-  import { refreshDatabases } from '@stores/databasesList.svelte';
   import ImportModal from '@components/ImportModal.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
   import { extractMarkdownFiles } from '@utils/zipExtractor';
@@ -116,9 +115,8 @@
   /** Open the "New Database" modal */
   function handleNewDatabase(): void {
     showNewMenu = false;
-    // After creation, refresh the databases list
     openCreateDatabaseModal(() => {
-      refreshDatabases();
+      refreshTree();
     });
   }
 
