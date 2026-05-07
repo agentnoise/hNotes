@@ -1,11 +1,13 @@
 <script lang="ts">
   import FileTree from '@components/FileTree.svelte';
   import TagsPanel from '@components/TagsPanel.svelte';
+  import DatabasesList from '@components/DatabasesList.svelte';
   import NoteEditor from '@components/NoteEditor.svelte';
   import TrashView from '@components/TrashView.svelte';
   import Toast from '@components/Toast.svelte';
   import SearchPanel from '@components/SearchPanel.svelte';
   import DatabaseViewer from '@components/database/DatabaseViewer.svelte';
+  import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
   import { getSelectedPath, setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
   import { switchNote } from '@stores/noteEditor.svelte';
@@ -156,6 +158,7 @@
   <aside class="sidebar">
     <div class="sidebar-top">
       <FileTree />
+      <DatabasesList />
       <TagsPanel />
     </div>
     <div class="sidebar-bottom">
@@ -188,6 +191,7 @@
   </main>
   <Toast />
   <SearchPanel />
+  <CreateDatabaseModal />
 </div>
 
 <style>

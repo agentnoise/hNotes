@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.12.0
+**Current Version**: v0.11.2
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,8 +26,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, kanban view, column editor, create database modal |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, databasesList |
 | `src/api/` | Backend API client functions (`client.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser, filePicker, zipExtractor |
@@ -56,7 +56,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Theme**: `theme.svelte.ts` manages light/dark mode toggle, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` renders sun/moon toggle.
 - **Slash Menu**: `slashMenu.svelte.ts` manages slash command menu state (including `updateCommand` for range updates). `SlashMenu.svelte` renders command palette with its own scoped CSS for item layout. `@utils/slashCommandExtension.ts` provides TipTap `/` trigger with lazy renderer resolution (reads `renderer` at call time, not at initialization).
 - **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation. Database view: `/databases/:id` pattern with `currentDatabaseId` state and `navigateToDatabase()`.
-- **Database**: `database.svelte.ts` manages database schema, data, view state, and CRUD operations (load, addRow, deleteRowById, addColumn, deleteColumn, updateColumn, updateCell, updateDatabaseName). Workspace-scoped via `?root=`. `DatabaseViewer.svelte` renders table view with inline cell editing, column context menus, add column/row. Cell editor components in `src/components/database/CellEditor*.svelte` for each ColumnType. `loadDatabase` uses a generation counter to guard against stale responses. `clearDatabase()` is called when `DatabaseViewer` unmounts. `updateColumn` supports rename and options updates; column type changes still throw an error. Options updates are sent via the `update_columns` API field. `ColumnEditor.svelte` passes `onUpdateColumnOptions` callback to persist options edits for existing select/multi_select columns. Context menu clamped to viewport bounds. `getCellValue` returns `defaultCellValue(column.type)` for null/undefined cells.
+- **Database**: `database.svelte.ts` manages database schema, data, view state, and CRUD operations (load, addRow, deleteRowById, addColumn, deleteColumn, updateColumn, updateCell, updateDatabaseName). Workspace-scoped via `?root=`. `DatabaseViewer.svelte` renders table view with inline cell editing, column context menus, add column/row. Cell editor components in `src/components/database/CellEditor*.svelte` for each ColumnType. `loadDatabase` uses a generation counter to guard against stale responses. `clearDatabase()` is called when `DatabaseViewer` unmounts. `updateColumn` only supports rename; passing `type` or `options` throws an error. Context menu clamped to viewport bounds. `getCellValue` returns `defaultCellValue(column.type)` for null/undefined cells.
 - **Cross-store calls**: stores import from other stores (e.g., `fileTree.svelte.ts` calls `setSelectedPath()`, `tags.svelte.ts` calls `refreshFileTree()`).
 - **Testing**: all stores export `resetStore()` to reset state between tests.
 ## API Client
@@ -103,7 +103,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop.
 - **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions. `AttributesModal.svelte` does NOT wrap `Modal.svelte` — it renders its own overlay/dialog directly with `{#if isOpen}` to ensure store reactivity works correctly (avoids prop-indirection reactivity issues with Svelte 5 `$derived` values passed through component props).
 - **Banner**: `NoteBanner.svelte` conditionally renders a banner image above the editor (no render when banner is null — no default gradient). Clicking a displayed banner opens the `BannerImagePicker` modal to change or remove it. `EditorToolbar.svelte` shows an "Add banner" button (only visible when no banner is set) that opens the same picker. Uses `@utils/frontmatter.ts` `setBannerPath` for frontmatter manipulation.
-- **Database Viewer**: `DatabaseViewer.svelte` renders database table view with inline cell editing, column header right-click context menus (viewport-clamped, sort/filter/rename/delete), add column dropdown, add row button, inline name editing (with Enter+blur double-save guard), row deletion with confirmation. Cell editors: `CellEditorText`, `CellEditorNumber`, `CellEditorSelect`, `CellEditorMultiSelect`, `CellEditorDate`, `CellEditorCheckbox` (keyboard accessible: Enter/Space toggle), `CellEditorUrl`, `CellEditorNoteLink` (path validation and encoding for navigation). Kanban view groups rows by the first Select/Multi-select column with drag-and-drop between columns. Column picker dropdown in kanban header. `KanbanView.svelte` renders kanban layout. `KanbanCard.svelte` renders compact cards (click to expand inline editor). `ColumnEditor.svelte` modal for column management (add/rename/reorder/delete). `CreateDatabaseModal.svelte` replaces PromptModal for database creation with optional column definitions. Sort: column header click cycles asc/desc/no sort. Filters: column-type-specific filter options (text contains, select multi-check, checkbox checked/unchecked, number eq/gt/lt). Active filter chips shown above table with remove buttons. Load effect uses generation counter to discard stale responses. Store state cleared on unmount via `clearDatabase()`.
+- **Database Viewer**: `DatabaseViewer.svelte` renders database table view with inline cell editing, column header right-click context menus (viewport-clamped), add column dropdown, add row button, inline name editing (with Enter+blur double-save guard), row deletion with confirmation. Cell editors: `CellEditorText`, `CellEditorNumber`, `CellEditorSelect`, `CellEditorMultiSelect`, `CellEditorDate`, `CellEditorCheckbox` (keyboard accessible: Enter/Space toggle), `CellEditorUrl`, `CellEditorNoteLink` (path validation and encoding for navigation). Kanban view tab exists but is disabled ("Coming soon"). Load effect uses generation counter to discard stale responses. Store state cleared on unmount via `clearDatabase()`.
 - **Attributes**: `AttributesModal.svelte` edits frontmatter key-value pairs. Self-contained component that reads open/close state directly from `@stores/attributesModal.svelte` store via `$derived(getIsOpen())`. Renders overlay+dialog inline with `{#if isOpen}` (no `Modal.svelte` wrapper). Handles own focus trapping, Escape key, and overlay click dismissal. Filters out `banner` key (managed by BannerImagePicker). Displays `tags` as comma-separated text (no brackets). "Add Attribute" button appends an empty editable entry row. Entries have stable unique IDs for `{#each}` keying. Duplicate key names prevented. `canSave` derived from validation (no empty keys, no duplicates).
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
@@ -163,8 +163,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/stores/attributesModal.test.ts` | Attributes modal store tests (6 tests) |
 | `src/stores/import.test.ts` | Import store tests (28 tests) |
 | `src/stores/database.test.ts` | Database store tests (CRUD, loading, error handling) |
-| `src/components/database/DatabaseViewer.test.ts` | DatabaseViewer component logic tests (sort cycling, filter chips, context menu, view switching) |
-| `src/components/database/DatabaseKanban.test.ts` | Kanban grouping, card display, drag-and-drop, column editor, create database modal, sort/filter logic tests |
+| `src/components/database/DatabaseViewer.test.ts` | DatabaseViewer component logic tests (38 tests) |
 | `src/utils/filePicker.test.ts` | File picker utility tests (25 tests) |
 | `src/utils/zipExtractor.test.ts` | ZIP extractor tests (17 tests) |
 | `src/styles/theme.test.ts` | CSS custom properties theme tests |
@@ -200,7 +199,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
 | `@stores/import.svelte.ts` | `startImport`, `dismissResults`, `resetStore`, `getIsImporting`, `getImportProgress`, `getImported`, `getFailed`, `getImportError`, `getShowResults` |
-| `@stores/database.svelte.ts` | `getCurrentSchema`, `getCurrentData`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadDatabase`, `createDatabase` (with optional `columns` param), `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `resetStore` |
+| `@stores/database.svelte.ts` | `getCurrentSchema`, `getCurrentData`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadDatabase`, `createDatabase`, `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `resetStore` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 

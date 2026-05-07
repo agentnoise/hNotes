@@ -30,11 +30,9 @@
   import { startImport } from '@stores/import.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
-  import { createDatabase as storeCreateDatabase } from '@stores/database.svelte';
-  import { navigateToDatabase } from '@stores/router.svelte';
+  import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
+  import { refreshDatabases } from '@stores/databasesList.svelte';
   import ImportModal from '@components/ImportModal.svelte';
-  import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
-  import type { ColumnDefRequest } from '@app-types/index';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
   import { extractMarkdownFiles } from '@utils/zipExtractor';
   import { exportWorkspace } from '@api/client';
@@ -43,7 +41,6 @@
   let showNewMenu = $state(false);
   let settingsModalOpen = $state(false);
   let showDropOverlay = $state(false);
-  let showNewDatabasePrompt = $state(false);
 
   // Register settings sections on mount
   onMount(() => {
@@ -116,26 +113,13 @@
     closeCreateItemModal();
   }
 
-  /** Open the "New Database" prompt dialog */
+  /** Open the "New Database" modal */
   function handleNewDatabase(): void {
     showNewMenu = false;
-    showNewDatabasePrompt = true;
-  }
-
-  /** Create a new database and navigate to it */
-  async function handleCreateDatabase(name: string, columns: ColumnDefRequest[]): Promise<void> {
-    showNewDatabasePrompt = false;
-    if (!name.trim()) return;
-    const schema = await storeCreateDatabase(name.trim(), columns.length > 0 ? columns : undefined);
-    if (schema) {
-      navigateToDatabase(schema.id);
-    } else {
-      showToast('Failed to create database');
-    }
-  }
-
-  function handleCancelDatabase(): void {
-    showNewDatabasePrompt = false;
+    // After creation, refresh the databases list
+    openCreateDatabaseModal(() => {
+      refreshDatabases();
+    });
   }
 
   /** Click on non-node areas of the tree content clears multi-selection.
@@ -325,12 +309,6 @@
 
 <SettingsModal isOpen={settingsModalOpen} onClose={closeSettings} />
 <ImportModal />
-
-<CreateDatabaseModal
-  isOpen={showNewDatabasePrompt}
-  onClose={handleCancelDatabase}
-  onSubmit={handleCreateDatabase}
-/>
 
 <style>
   .file-tree {

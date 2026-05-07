@@ -2,18 +2,16 @@
   /**
    * CreateDatabaseModal — modal for creating a new database.
    * Provides name input + optional column definitions.
-   * Replaces the simple PromptModal for database creation.
+   * Uses the global createDatabaseModal store for open/close state
+   * and creation logic, so it can be opened from anywhere.
    */
   import Modal from '@components/Modal.svelte';
   import type { ColumnType, ColumnDefRequest } from '@app-types/index';
-
-  interface Props {
-    isOpen: boolean;
-    onClose: () => void;
-    onSubmit: (name: string, columns: ColumnDefRequest[]) => void;
-  }
-
-  let { isOpen, onClose, onSubmit }: Props = $props();
+  import {
+    getIsOpen,
+    closeCreateDatabaseModal,
+    confirmCreateDatabase,
+  } from '@stores/createDatabaseModal.svelte';
 
   const COLUMN_TYPES: { value: ColumnType; label: string }[] = [
     { value: 'text', label: 'Text' },
@@ -57,7 +55,7 @@
     const validColumns = columns
       .filter(c => c.name.trim())
       .map(c => ({ name: c.name.trim(), type: c.type }));
-    onSubmit(trimmedName, validColumns);
+    confirmCreateDatabase(trimmedName, validColumns);
     resetForm();
   }
 
@@ -68,7 +66,7 @@
 
   function handleClose(): void {
     resetForm();
-    onClose();
+    closeCreateDatabaseModal();
   }
 
   const canSubmit = $derived(dbName.trim().length > 0);
@@ -76,7 +74,8 @@
   // Focus database name input when modal opens
   let nameInputEl: HTMLInputElement | null = $state(null);
   $effect(() => {
-    if (isOpen) {
+    const open = getIsOpen();
+    if (open) {
       requestAnimationFrame(() => {
         if (nameInputEl) {
           nameInputEl.focus();
@@ -87,7 +86,7 @@
   });
 </script>
 
-<Modal isOpen={isOpen} onClose={handleClose} dialogClass="create-database-modal">
+<Modal isOpen={getIsOpen()} onClose={handleClose} dialogClass="create-database-modal">
   <h3 class="modal-title">New Database</h3>
 
   <div class="modal-input-wrapper">
