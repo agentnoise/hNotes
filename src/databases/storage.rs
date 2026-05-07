@@ -79,20 +79,20 @@ pub fn create_database(
     root: &Path,
     name: &str,
     folder_path: Option<&str>,
-) -> io::Result<HnotesDatabase> {
+) -> io::Result<(HnotesDatabase, String)> {
     create_database_with_columns(root, name, folder_path, None)
 }
 
 /// Create a new database file with custom columns.
 ///
-/// Same as `create_database` but allows specifying column definitions
-/// instead of the default "Name" text column.
+/// Returns the created database and its relative path (without `.hnotesdb` extension),
+/// e.g. `"projects/tracker"`. The path is needed by callers for navigation.
 pub fn create_database_with_columns(
     root: &Path,
     name: &str,
     folder_path: Option<&str>,
     columns: Option<Vec<ColumnDef>>,
-) -> io::Result<HnotesDatabase> {
+) -> io::Result<(HnotesDatabase, String)> {
     if name.trim().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -153,10 +153,19 @@ pub fn create_database_with_columns(
     };
 
     // Write to file
+    let base_name = filename
+        .strip_suffix(HNOTESDB_EXT)
+        .unwrap_or(&filename)
+        .to_string();
+    let relative_path = match folder_path {
+        Some(fp) if !fp.trim().is_empty() => format!("{}/{}", fp.trim_matches('/'), base_name),
+        _ => base_name,
+    };
+
     let file_path = target_dir.join(filename);
     atomic_write_json(&file_path, &db)?;
 
-    Ok(db)
+    Ok((db, relative_path))
 }
 
 /// Find an available filename in the target directory, appending a

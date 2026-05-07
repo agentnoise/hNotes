@@ -27,9 +27,20 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Map as JsonMap;
 use std::collections::HashMap;
+
+/// Response body for POST /api/v1/databases — includes the created database plus its path.
+#[derive(Debug, Serialize)]
+pub struct CreateDatabaseResponse {
+    /// Relative path to the database file (without `.hnotesdb` extension).
+    /// e.g. "projects/tracker" or "my-db".
+    pub path: String,
+    /// The created database (all fields flattened into the response).
+    #[serde(flatten)]
+    pub database: crate::databases::HnotesDatabase,
+}
 
 /// Query parameters for database endpoints.
 #[derive(Debug, Deserialize, Default)]
@@ -371,7 +382,7 @@ pub async fn create_database(
     State(state): State<AppState>,
     Query(query): Query<DatabaseQuery>,
     Json(body): Json<CreateDatabaseRequest>,
-) -> Result<(StatusCode, Json<HnotesDatabase>), AppError> {
+) -> Result<(StatusCode, Json<CreateDatabaseResponse>), AppError> {
     validate_database_name(&body.name)?;
 
     if let Some(ref folder_path) = body.path {
@@ -391,7 +402,7 @@ pub async fn create_database(
     let folder_path = body.path;
     let columns_req = body.columns;
 
-    let db = blocking(move || {
+    let (db, path) = blocking(move || {
         let columns = match columns_req {
             Some(cols) if !cols.is_empty() => {
                 let column_defs: Vec<ColumnDef> = cols
@@ -412,7 +423,7 @@ pub async fn create_database(
     })
     .await??;
 
-    Ok((StatusCode::CREATED, Json(db)))
+    Ok((StatusCode::CREATED, Json(CreateDatabaseResponse { path, database: db })))
 }
 
 /// GET /api/v1/databases/*path - Get database by file path.

@@ -4682,6 +4682,7 @@ async fn test_db_create_database() {
     assert_eq!(db["schema"]["columns"][0]["name"], "Name");
     assert_eq!(db["schema"]["columns"][0]["type"], "text");
     assert!(db["rows"].as_array().unwrap().is_empty());
+    assert_eq!(db["path"], "project-tracker");
 }
 
 #[tokio::test]
