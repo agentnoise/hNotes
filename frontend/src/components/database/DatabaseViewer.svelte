@@ -50,6 +50,8 @@
 
   // State for column add dropdown
   let showAddColumn = $state(false);
+  let addColumnX = $state(0);
+  let addColumnY = $state(0);
   let newColumnName = $state('');
   let newColumnType = $state<ColumnType>('text');
 
@@ -120,7 +122,7 @@
   const displayRows = $derived(() => {
     if (!schema || !data) return [];
 
-    let rows = [...data.rows];
+    let rows = [...data];
 
     // Apply filters
     for (const filter of activeFilters) {
@@ -438,6 +440,11 @@
 
   function handleAddColumnClick(event: MouseEvent): void {
     event.stopPropagation();
+    if (!showAddColumn) {
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      addColumnX = rect.right;
+      addColumnY = rect.bottom;
+    }
     showAddColumn = !showAddColumn;
   }
 
@@ -615,28 +622,6 @@
                 <button class="db-btn db-btn--small" onclick={handleAddColumnClick} title="Add column">
                   +
                 </button>
-                {#if showAddColumn}
-                  <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-                  <div class="db-add-column-dropdown" onclick={handleAddColumnDropdownClick}>
-                    <div class="db-add-column-form">
-                      <input
-                        class="modal-input db-add-column-name"
-                        type="text"
-                        placeholder="Column name"
-                        bind:value={newColumnName}
-                        onkeydown={(e) => e.key === 'Enter' && handleAddColumn()}
-                      />
-                      <select class="modal-input db-add-column-type" bind:value={newColumnType}>
-                        {#each COLUMN_TYPES as ct}
-                          <option value={ct.value}>{ct.label}</option>
-                        {/each}
-                      </select>
-                      <button class="btn-confirm db-add-column-confirm" onclick={handleAddColumn}>
-                        Add
-                      </button>
-                    </div>
-                  </div>
-                {/if}
               </th>
               <th class="db-th db-th--row-actions"></th>
             </tr>
@@ -752,8 +737,37 @@
       <KanbanView
         dbId={schema.id}
         columns={schema.columns}
-        rows={data.rows}
+        rows={data}
       />
+    {/if}
+
+    <!-- Add column dropdown (fixed positioning to escape overflow containers) -->
+    {#if showAddColumn}
+      <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
+      <div
+        class="db-add-column-dropdown"
+        style="right: {window.innerWidth - addColumnX}px; top: {addColumnY}px;"
+        onclick={handleAddColumnDropdownClick}
+      >
+        <div class="db-add-column-form">
+          <input
+            class="modal-input db-add-column-name"
+            type="text"
+            placeholder="Column name"
+            bind:value={newColumnName}
+            onkeydown={(e) => e.key === 'Enter' && handleAddColumn()}
+          />
+          <select class="modal-input db-add-column-type" bind:value={newColumnType}>
+            {#each COLUMN_TYPES as ct}
+              <option value={ct.value}>{ct.label}</option>
+            {/each}
+          </select>
+          <button class="btn-confirm db-add-column-confirm" onclick={handleAddColumn}>
+            Add
+          </button>
+        </div>
+      </div>
+      <div class="click-overlay" onclick={() => showAddColumn = false}></div>
     {/if}
 
     <!-- Context menu for column headers -->
@@ -1122,20 +1136,14 @@
   }
 
   /* Add column dropdown */
-  .db-add-column-wrapper {
-    position: relative;
-  }
-
   .db-add-column-dropdown {
-    position: absolute;
-    right: 0;
-    top: 100%;
+    position: fixed;
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #dddddd);
     border-radius: 6px;
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 8px;
-    z-index: 1000;
+    z-index: 1002;
     min-width: 220px;
   }
 

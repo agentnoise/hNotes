@@ -46,6 +46,15 @@ export function getCurrentDatabase(): HnotesDatabase | null {
   return currentDatabase;
 }
 
+export function getCurrentSchema() {
+  if (!currentDatabase || !currentDatabasePath) return null;
+  return { ...currentDatabase.schema, id: currentDatabasePath };
+}
+
+export function getCurrentData() {
+  return currentDatabase?.rows ?? null;
+}
+
 export function getCurrentDatabasePath(): string | null {
   return currentDatabasePath;
 }
@@ -223,6 +232,26 @@ export async function reorderRowsByIds(dbPath: string, rowIds: string[]): Promis
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to reorder rows';
     return false;
+  }
+}
+
+/** Update a column's name and/or options. */
+export async function updateColumn(
+  dbPath: string,
+  columnId: string,
+  patch: { name?: string; options?: string[] },
+): Promise<HnotesDatabase | null> {
+  try {
+    const updated = await apiUpdateDatabase(
+      dbPath,
+      { update_columns: { [columnId]: patch } },
+      workspaceRoot || undefined,
+    );
+    currentDatabase = updated;
+    return updated;
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Failed to update column';
+    return null;
   }
 }
 

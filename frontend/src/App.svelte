@@ -177,7 +177,7 @@
     {:else if currentView === 'trash'}
       <TrashView />
     {:else if currentView === 'database' && currentDatabasePath}
-      <DatabaseViewer databasePath={currentDatabasePath} />
+      <DatabaseViewer databaseId={currentDatabasePath} />
     {:else if getSelectedPath()}
       <NoteEditor />
     {:else}
