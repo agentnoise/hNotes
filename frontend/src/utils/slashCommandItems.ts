@@ -207,6 +207,25 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
       }, folderPath);
     },
   },
+  {
+    label: 'Database Query',
+    description: 'Embed a SQL query against a database',
+    icon: '🔎',
+    id: 'dbquery',
+    action: ({ editor, range }) => {
+      const template = '-- @from path/to/database\nSELECT * FROM data';
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'dbquery' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
 ];
 
 /**

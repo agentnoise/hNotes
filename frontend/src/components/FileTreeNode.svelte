@@ -817,13 +817,6 @@
     padding-right: 8px;
   }
 
-  .has-overview .node-row {
-    background-color: var(--color-surface-overview, rgba(59, 130, 246, 0.04));
-  }
-
-  .has-overview .name-btn {
-    color: var(--color-interactive, #3b82f6);
-  }
 
   .drag-over-external .node-row {
     background-color: var(--color-drag-external, rgba(16, 185, 129, 0.2));

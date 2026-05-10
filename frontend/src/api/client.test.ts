@@ -26,6 +26,7 @@ import {
   updateRow,
   deleteRow,
   reorderRows,
+  queryDatabase,
 } from './client';
 
 type FetchMock = typeof fetch;
@@ -985,11 +986,11 @@ describe('createDatabase', () => {
 
 describe('getDatabase', () => {
   it('returns HnotesDatabase on success', async () => {
-    const response = { db_type: 'hnotesdb', version: 1, schema: { name: 'Tracker', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
+    const response = { schema: { name: 'Tracker', columns: [], default_view: 'table', filters: [] }, rows: [], created_at: '2025-01-15T10:30:00Z', updated_at: '2025-01-15T10:30:00Z' };
     mockFetchResponse(200, response);
     const result = await getDatabase('project-tracker');
     expect(result.schema.name).toBe('Tracker');
-    expect(result.db_type).toBe('hnotesdb');
+    expect(result.rows).toEqual([]);
   });
 
   it('encodes path segments separately in URL', async () => {
@@ -1123,5 +1124,47 @@ describe('reorderRows', () => {
     const url = (vi.mocked(fetch).mock.calls[0][0] as string);
     expect(url).toContain('/reorder');
     expect(url).not.toContain('root=');
+  });
+});
+
+describe('queryDatabase', () => {
+  const sampleResp = {
+    columns: [
+      { name: '_row_id', col_id: null, type: null, options: [] },
+      { name: 'col_abc', col_id: 'col_abc', type: 'text', options: [] },
+    ],
+    rows: [['row_1', 'hello']],
+    editable: true,
+    injected_row_id: true,
+  };
+
+  it('POSTs sql to /databases/<path>/query and returns parsed body', async () => {
+    mockFetchResponse(200, sampleResp);
+    const out = await queryDatabase('projects/tracker', 'SELECT col_abc FROM data');
+    expect(out.editable).toBe(true);
+    expect(out.injected_row_id).toBe(true);
+    expect(out.rows).toEqual([['row_1', 'hello']]);
+
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('/databases/projects/tracker/query');
+    expect(url).not.toContain('root=');
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.sql).toBe('SELECT col_abc FROM data');
+  });
+
+  it('appends root query parameter when provided', async () => {
+    mockFetchResponse(200, sampleResp);
+    await queryDatabase('tracker', 'SELECT * FROM data', '/work');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('root=%2Fwork');
+    expect(url).toContain('/query');
+  });
+
+  it('encodes path segments individually', async () => {
+    mockFetchResponse(200, sampleResp);
+    await queryDatabase('a b/c d', 'SELECT 1');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    // Spaces in each segment encoded; the `/` separator preserved.
+    expect(url).toContain('/databases/a%20b/c%20d/query');
   });
 });

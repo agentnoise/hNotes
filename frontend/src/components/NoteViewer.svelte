@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, mount, unmount } from 'svelte';
   import {
     getContent,
     getModified,
@@ -14,6 +14,7 @@
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import BacklinksPanel from '@components/BacklinksPanel.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
+  import DbQueryEmbed from '@components/database/DbQueryEmbed.svelte';
 
   // Import highlight.js dark theme CSS
   import 'highlight.js/styles/atom-one-dark.css';
@@ -31,6 +32,51 @@
 
   // Formatted last-modified string
   const modifiedText = $derived(formatRelativeTime(modified));
+
+  // Container for the rendered markdown body. Used to find dbquery placeholders
+  // post-render and mount Svelte components into them.
+  let contentEl: HTMLDivElement | null = $state(null);
+
+  // Tracks the components mounted into placeholder divs so they can be cleanly
+  // unmounted before each re-render and on component destroy.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let mountedEmbeds: any[] = [];
+
+  function unmountAllEmbeds(): void {
+    for (const inst of mountedEmbeds) {
+      try {
+        unmount(inst);
+      } catch {
+        // ignore — component may already be torn down
+      }
+    }
+    mountedEmbeds = [];
+  }
+
+  function hydrateDbqueryEmbeds(): void {
+    unmountAllEmbeds();
+    if (!contentEl) return;
+    const placeholders = contentEl.querySelectorAll<HTMLElement>('[data-dbquery-embed]');
+    placeholders.forEach((el) => {
+      const path = el.getAttribute('data-dbquery-path');
+      const sql = el.getAttribute('data-dbquery-sql');
+      if (!path || !sql) return;
+      // Clear the placeholder content (in case of re-render); mount() appends.
+      el.innerHTML = '';
+      const inst = mount(DbQueryEmbed, {
+        target: el,
+        props: { path, sql },
+      });
+      mountedEmbeds.push(inst);
+    });
+  }
+
+  // Re-hydrate whenever the rendered HTML changes. The $effect runs after the
+  // DOM update because `contentEl` is bound to the same render pass.
+  $effect(() => {
+    void renderedHtml;
+    queueMicrotask(hydrateDbqueryEmbeds);
+  });
 
   // Scan for backlinks when the current note changes
   $effect(() => {
@@ -77,6 +123,7 @@
     document.addEventListener('keydown', handleKeydown);
     return () => {
       document.removeEventListener('keydown', handleKeydown);
+      unmountAllEmbeds();
     };
   });
 </script>
@@ -109,7 +156,11 @@
         </div>
       </div>
       {#if content}
-        <div class="note-viewer__content prose" onclick={handleContentClick}>
+        <div
+          class="note-viewer__content prose"
+          bind:this={contentEl}
+          onclick={handleContentClick}
+        >
           <!-- eslint-disable-next-line svelte/no-at-html-tags -->
           {@html renderedHtml}
         </div>

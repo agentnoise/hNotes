@@ -299,10 +299,8 @@ export interface DatabaseRow {
   updated_at: string;
 }
 
-/** A .hnotesdb file — schema + rows in one object */
+/** A .hnotesdb database — schema + rows. Backed by SQLite on disk. */
 export interface HnotesDatabase {
-  db_type: string;
-  version: number;
   schema: DatabaseSchema;
   rows: DatabaseRow[];
   created_at: string;
@@ -361,6 +359,35 @@ export interface UpdateRowRequest {
 /** Request body for POST /api/v1/databases/*path/reorder — reorder rows */
 export interface ReorderRowsRequest {
   row_ids: string[];
+}
+
+/** Request body for POST /api/v1/databases/*path/query — embed dbquery */
+export interface DbQueryRequest {
+  sql: string;
+}
+
+/** A single result column descriptor returned by the embed query endpoint.
+ *  `col_id` and `type` are populated when the projected name matches a known
+ *  column in the underlying database; otherwise they're null (e.g. for
+ *  computed expressions like `1 + col_x` or aggregate results). */
+export interface DbQueryColumn {
+  name: string;
+  col_id: string | null;
+  type: ColumnType | null;
+  /** Options for select/multi_select columns. Empty for other types and for
+   *  computed expressions. */
+  options: string[];
+}
+
+/** Response body for POST /api/v1/databases/*path/query.
+ *  `editable` indicates the embedded view can offer inline cell edits.
+ *  `injected_row_id` indicates `_row_id` was prepended to the projection by the
+ *  backend (so the embed knows the first column is hidden plumbing). */
+export interface DbQueryResponse {
+  columns: DbQueryColumn[];
+  rows: unknown[][];
+  editable: boolean;
+  injected_row_id: boolean;
 }
 
 /** Returns true if a file path is a .hnotesdb database file */

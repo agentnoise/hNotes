@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { EditorContent } from 'svelte-tiptap';
+  // Highlight.js theme — matches the viewer so syntax-highlighted code blocks
+  // (including ```dbquery`) are legible against the dark code-block background.
+  import 'highlight.js/styles/atom-one-dark.css';
   import EditorToolbar from '@components/EditorToolbar.svelte';
   import TagsEditor from '@components/TagsEditor.svelte';
   import SlashMenu from '@components/SlashMenu.svelte';
@@ -621,6 +624,42 @@
     pointer-events: none;
     height: 0;
   }
+
+  /* Code blocks inside the editor — match the viewer's dark code-block look so
+     fenced code (including ```dbquery) is visually distinct while editing. */
+  .note-editor__content :global(.ProseMirror pre) {
+    margin: 0 0 1em;
+    padding: 0.85em 1em;
+    border-radius: 6px;
+    overflow-x: auto;
+    background: var(--color-code-background, #282c34);
+    color: var(--color-code-text, #abb2bf);
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .note-editor__content :global(.ProseMirror pre code) {
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    font-family: inherit;
+  }
+
+  /* Inline code spans — light surface, monospace, accent color. */
+  .note-editor__content :global(.ProseMirror code) {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    padding: 0.2em 0.4em;
+    background: var(--color-surface-tertiary, #f3f4f6);
+    border-radius: 3px;
+    color: var(--color-danger, #dc2626);
+  }
+
+  /* `pre code` wins over the inline-code rule above by virtue of being a more
+     specific selector chain through .ProseMirror pre code, so no override
+     needed — but keep the rules near each other for clarity. */
 
   /* Loading state */
   .note-editor__loading {

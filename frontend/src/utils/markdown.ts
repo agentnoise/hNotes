@@ -18,6 +18,33 @@ import DOMPurify from 'dompurify';
 import { encodeWikilinkPath } from './wikilinkMark';
 import { stripFrontmatter } from './frontmatter';
 
+/** HTML-escape a string for safe inclusion in attribute values / text nodes. */
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Pull the database path out of a `dbquery` body. The user marks the target
+ * with a leading SQL comment of the form `-- @from <path>` (or `-- @from: <path>`).
+ * Returns `{path, sql}` where `sql` retains the directive line (SQLite ignores
+ * SQL comments, so leaving it in keeps the round-trip transparent).
+ *
+ * If no `@from` directive is found, `path` is null and the embed will render
+ * an error explaining the missing directive.
+ */
+export function parseDbqueryFence(body: string): { path: string | null; sql: string } {
+  const match = body.match(/^[\t ]*--[\t ]*@from\b\s*:?\s*(\S+)/m);
+  return {
+    path: match ? match[1] : null,
+    sql: body,
+  };
+}
+
 /**
  * Custom Marked extension for [[wikilink]] syntax.
  * Renders wikilinks as <a> elements with class="wikilink"
@@ -75,6 +102,28 @@ const marked = new Marked({
   breaks: false,
   renderer: {
     code({ text, lang }: { text: string; lang?: string }): string {
+      // The fence info string can be `dbquery` (or `dbquery <anything>`).
+      // Anything beyond the language is currently ignored — `path=` is
+      // expressed via a `-- @from <path>` directive inside the body so the
+      // SQL stays valid SQLite.
+      const langKey = (lang ?? '').trim().split(/\s+/)[0].toLowerCase();
+      if (langKey === 'dbquery') {
+        const { path, sql } = parseDbqueryFence(text);
+        if (!path) {
+          return (
+            `<div class="dbquery-embed dbquery-embed--placeholder dbquery-embed--invalid">` +
+            `Missing <code>-- @from &lt;path&gt;</code> directive in dbquery block.` +
+            `</div>`
+          );
+        }
+        return (
+          `<div class="dbquery-embed-placeholder" ` +
+          `data-dbquery-embed="" ` +
+          `data-dbquery-path="${escapeHtml(path)}" ` +
+          `data-dbquery-sql="${escapeHtml(sql)}"></div>`
+        );
+      }
+
       const language = lang && hljs.getLanguage(lang) ? lang : 'plaintext';
       const highlighted = hljs.highlight(text, { language }).value;
       return `<pre><code class="hljs language-${language}">${highlighted}</code></pre>`;
@@ -97,11 +146,19 @@ export function renderMarkdown(markdown: string): string {
   const rawHtml = marked.parse(content) as string;
   return DOMPurify.sanitize(rawHtml, {
     USE_PROFILES: { html: true },
-    // Allow hljs class names on code blocks, wikilink class,
-    // and data-wikilink attribute
-    ALLOWED_ATTR: ['class', 'data-wikilink', 'href', 'target', 'rel'],
-    // Allow all tags that marked might produce plus the wikilink-specific attributes
-    ADD_ATTR: ['data-wikilink'],
+    // Allow hljs class names on code blocks, wikilink class + attribute,
+    // and the dbquery-embed placeholder data-attrs.
+    ALLOWED_ATTR: [
+      'class',
+      'data-wikilink',
+      'data-dbquery-embed',
+      'data-dbquery-path',
+      'data-dbquery-sql',
+      'href',
+      'target',
+      'rel',
+    ],
+    ADD_ATTR: ['data-wikilink', 'data-dbquery-embed', 'data-dbquery-path', 'data-dbquery-sql'],
   });
 }
 

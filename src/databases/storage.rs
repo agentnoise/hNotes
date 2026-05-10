@@ -1,17 +1,23 @@
-/// Storage operations for in-note databases.
+/// Storage operations for in-note databases, backed by SQLite.
 ///
-/// Handles file I/O for `.hnotesdb` database files stored in the
-/// regular file tree, alongside notes. All write operations use the
-/// atomic write pattern (write-to-temp + rename) to prevent data
-/// corruption.
+/// Each `.hnotesdb` file is a SQLite database (see `sqlite.rs` for the layout).
+/// This module exposes a JSON-shaped CRUD API that the HTTP handlers in
+/// `crate::api::databases` call into; the on-disk format is fully encapsulated here.
 ///
-/// Databases are no longer stored in a hidden `.databases/` directory.
-/// Instead, they live as `.hnotesdb` files in whatever folder the user
-/// creates them in, making them first-class tree citizens visible in
-/// the file tree.
+/// Schema mutations (add/drop/reorder columns, edit display name, sort, filters)
+/// flow through `write_database_atomic`, which diffs the desired `HnotesDatabase`
+/// against the live SQLite state inside a single transaction. Per-row changes
+/// (`create_row` / `update_row` / `delete_row` / `reorder_rows`) bypass that path
+/// and issue targeted SQL.
+use super::query::AnalyzedQuery;
+use super::sqlite::{
+    column_type_from_str, column_type_str, decode_cell, decode_cell_untyped, encode_cell, open_db,
+    open_db_readonly, quote_ident, rusqlite_to_io, sqlite_affinity,
+};
 use super::*;
-use crate::storage::helpers::atomic_write_json;
 use crate::storage::path_util::PathUtil;
+use rusqlite::{params, Connection};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -47,8 +53,6 @@ fn validate_db_path(path: &str) -> io::Result<()> {
 }
 
 /// Ensure `.hnotesdb` extension is present on a path string.
-/// If the path already ends with `.hnotesdb`, returns as-is.
-/// Otherwise, appends the extension.
 fn ensure_hnotesdb_ext(path: &str) -> String {
     if path.ends_with(HNOTESDB_EXT) {
         path.to_string()
@@ -62,18 +66,25 @@ fn ensure_hnotesdb_ext(path: &str) -> String {
 fn resolve_db_file_path(root: &Path, path: &str) -> io::Result<PathBuf> {
     validate_db_path(path)?;
     let path_with_ext = ensure_hnotesdb_ext(path);
-    // Use PathUtil::sanitize_path for traversal prevention
     PathUtil::sanitize_path(root, &path_with_ext)
+}
+
+fn validate_row_id(id: &str) -> io::Result<()> {
+    if id.is_empty()
+        || id.contains("..")
+        || id.contains('/')
+        || id.contains('\\')
+        || id.contains('\0')
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid row ID"));
+    }
+    Ok(())
 }
 
 /// Create a new database file at the specified folder.
 ///
-/// Generates a slug from the name, checks for filename collision in the
-/// target folder, creates the `.hnotesdb` file with a default "Name"
-/// text column and empty rows. Uses atomic write.
-///
-/// If `folder_path` is `None` or empty, creates in the root directory.
-/// Returns the created `HnotesDatabase`.
+/// Generates a slug from the name, checks for filename collision in the target
+/// folder, creates the SQLite file with a default "Name" text column.
 #[allow(dead_code)]
 pub fn create_database(
     root: &Path,
@@ -85,8 +96,7 @@ pub fn create_database(
 
 /// Create a new database file with custom columns.
 ///
-/// Returns the created database and its relative path (without `.hnotesdb` extension),
-/// e.g. `"projects/tracker"`. The path is needed by callers for navigation.
+/// Returns the created database and its relative path (without `.hnotesdb` extension).
 pub fn create_database_with_columns(
     root: &Path,
     name: &str,
@@ -100,7 +110,6 @@ pub fn create_database_with_columns(
         ));
     }
 
-    // Resolve target folder
     let target_dir = match folder_path {
         Some(fp) if !fp.trim().is_empty() => {
             validate_db_path(fp)?;
@@ -109,10 +118,8 @@ pub fn create_database_with_columns(
         _ => root.to_path_buf(),
     };
 
-    // Ensure the target folder exists
     fs::create_dir_all(&target_dir)?;
 
-    // Generate slug from name
     let base_slug = slug_from_name(name);
     if base_slug.is_empty() {
         return Err(io::Error::new(
@@ -121,12 +128,9 @@ pub fn create_database_with_columns(
         ));
     }
 
-    // Check for collision in target folder
     let filename = find_available_filename(&target_dir, &base_slug);
 
     let now = chrono::Utc::now().to_rfc3339();
-
-    // Build columns: use provided or default "Name" text column
     let columns = match columns {
         Some(cols) if !cols.is_empty() => cols,
         _ => vec![ColumnDef {
@@ -137,9 +141,64 @@ pub fn create_database_with_columns(
         }],
     };
 
+    let file_path = target_dir.join(&filename);
+
+    // Bootstrap the SQLite file: tables exist after open_db; write meta + columns + ALTER TABLE.
+    let mut conn = open_db(&file_path)?;
+    let result: rusqlite::Result<()> = (|| {
+        let tx = conn.transaction()?;
+        upsert_meta_in(&tx, "name", name)?;
+        upsert_meta_in(&tx, "default_view", "table")?;
+        upsert_meta_in(&tx, "sort_json", "null")?;
+        upsert_meta_in(&tx, "filters_json", "[]")?;
+        upsert_meta_in(&tx, "created_at", &now)?;
+        upsert_meta_in(&tx, "updated_at", &now)?;
+        upsert_meta_in(
+            &tx,
+            "format_version",
+            &super::sqlite::FORMAT_VERSION.to_string(),
+        )?;
+
+        for (i, col) in columns.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO _hnotesdb_columns (id, name, type, options, position) VALUES (?, ?, ?, ?, ?)",
+                params![
+                    col.id,
+                    col.name,
+                    column_type_str(&col.column_type),
+                    serde_json::to_string(&col.options).unwrap_or_else(|_| "[]".to_string()),
+                    i as i64
+                ],
+            )?;
+            tx.execute(
+                &format!(
+                    "ALTER TABLE data ADD COLUMN {} {}",
+                    quote_ident(&col.id),
+                    sqlite_affinity(&col.column_type)
+                ),
+                [],
+            )?;
+        }
+        tx.commit()
+    })();
+
+    if let Err(e) = result {
+        // Clean up partially-initialized file on failure.
+        drop(conn);
+        let _ = fs::remove_file(&file_path);
+        return Err(rusqlite_to_io(e));
+    }
+
+    let base_name = filename
+        .strip_suffix(HNOTESDB_EXT)
+        .unwrap_or(&filename)
+        .to_string();
+    let relative_path = match folder_path {
+        Some(fp) if !fp.trim().is_empty() => format!("{}/{}", fp.trim_matches('/'), base_name),
+        _ => base_name,
+    };
+
     let db = HnotesDatabase {
-        db_type: DB_TYPE.to_string(),
-        version: DB_VERSION,
         schema: DatabaseSchema {
             name: name.to_string(),
             columns,
@@ -152,33 +211,16 @@ pub fn create_database_with_columns(
         updated_at: now,
     };
 
-    // Write to file
-    let base_name = filename
-        .strip_suffix(HNOTESDB_EXT)
-        .unwrap_or(&filename)
-        .to_string();
-    let relative_path = match folder_path {
-        Some(fp) if !fp.trim().is_empty() => format!("{}/{}", fp.trim_matches('/'), base_name),
-        _ => base_name,
-    };
-
-    let file_path = target_dir.join(filename);
-    atomic_write_json(&file_path, &db)?;
-
     Ok((db, relative_path))
 }
 
-/// Find an available filename in the target directory, appending a
-/// numeric suffix if the base slug already exists.
+/// Find an available filename in the target directory, appending a numeric
+/// suffix if the base slug already exists.
 fn find_available_filename(target_dir: &Path, base_slug: &str) -> String {
     let filename = format!("{}{}", base_slug, HNOTESDB_EXT);
-    let full_path = target_dir.join(&filename);
-
-    if !full_path.exists() {
+    if !target_dir.join(&filename).exists() {
         return filename;
     }
-
-    // Try tracker-2.hnotesdb, tracker-3.hnotesdb, etc.
     let mut counter = 2u32;
     loop {
         let filename = format!("{}-{}{}", base_slug, counter, HNOTESDB_EXT);
@@ -190,13 +232,8 @@ fn find_available_filename(target_dir: &Path, base_slug: &str) -> String {
 }
 
 /// Read a database file by its relative path.
-///
-/// The path is relative to the workspace root and should NOT include
-/// the `.hnotesdb` extension (it's appended automatically).
-/// Validates db_type and version fields.
 pub fn read_database(root: &Path, path: &str) -> io::Result<HnotesDatabase> {
     let file_path = resolve_db_file_path(root, path)?;
-
     if !file_path.exists() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -204,89 +241,337 @@ pub fn read_database(root: &Path, path: &str) -> io::Result<HnotesDatabase> {
         ));
     }
 
-    let content = fs::read_to_string(&file_path)?;
-    let db: HnotesDatabase = serde_json::from_str(&content).map_err(|e| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("Failed to parse database file: {}", e),
-        )
-    })?;
-
-    // Validate type and version
-    if db.db_type != DB_TYPE {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "Invalid database type: expected '{}', got '{}'",
-                DB_TYPE, db.db_type
-            ),
-        ));
-    }
-    if db.version != DB_VERSION {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "Unsupported database version: expected {}, got {}",
-                DB_VERSION, db.version
-            ),
-        ));
-    }
-
-    Ok(db)
+    let conn = open_db(&file_path)?;
+    read_database_from_conn(&conn)
 }
 
-/// Write a database file atomically (write-to-temp + rename).
-///
-/// Updates the `updated_at` timestamp before writing.
+fn read_database_from_conn(conn: &Connection) -> io::Result<HnotesDatabase> {
+    let meta = read_meta(conn)?;
+    let columns = read_columns(conn)?;
+    let rows = read_rows(conn, &columns)?;
+
+    let sort: Option<SortConfig> = meta
+        .get("sort_json")
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or(None);
+    let filters: Vec<FilterConfig> = meta
+        .get("filters_json")
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default();
+
+    Ok(HnotesDatabase {
+        schema: DatabaseSchema {
+            name: meta.get("name").cloned().unwrap_or_default(),
+            columns,
+            default_view: meta
+                .get("default_view")
+                .cloned()
+                .unwrap_or_else(|| "table".to_string()),
+            sort,
+            filters,
+        },
+        rows,
+        created_at: meta.get("created_at").cloned().unwrap_or_default(),
+        updated_at: meta.get("updated_at").cloned().unwrap_or_default(),
+    })
+}
+
+fn read_meta(conn: &Connection) -> io::Result<HashMap<String, String>> {
+    let mut stmt = conn
+        .prepare("SELECT key, value FROM _hnotesdb_meta")
+        .map_err(rusqlite_to_io)?;
+    let rows = stmt
+        .query_map([], |row| {
+            let k: String = row.get(0)?;
+            let v: String = row.get(1)?;
+            Ok((k, v))
+        })
+        .map_err(rusqlite_to_io)?;
+    let mut map = HashMap::new();
+    for r in rows {
+        let (k, v) = r.map_err(rusqlite_to_io)?;
+        map.insert(k, v);
+    }
+    Ok(map)
+}
+
+fn read_columns(conn: &Connection) -> io::Result<Vec<ColumnDef>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, name, type, options FROM _hnotesdb_columns ORDER BY position, id",
+        )
+        .map_err(rusqlite_to_io)?;
+    let rows = stmt
+        .query_map([], |row| {
+            let id: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let type_s: String = row.get(2)?;
+            let options_s: Option<String> = row.get(3)?;
+            Ok((id, name, type_s, options_s))
+        })
+        .map_err(rusqlite_to_io)?;
+
+    let mut cols = Vec::new();
+    for r in rows {
+        let (id, name, type_s, options_s) = r.map_err(rusqlite_to_io)?;
+        let column_type = column_type_from_str(&type_s)?;
+        let options: Vec<String> = options_s
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        cols.push(ColumnDef {
+            id,
+            name,
+            column_type,
+            options,
+        });
+    }
+    Ok(cols)
+}
+
+fn read_rows(conn: &Connection, columns: &[ColumnDef]) -> io::Result<Vec<DatabaseRow>> {
+    let mut stmt = conn
+        .prepare("SELECT * FROM data ORDER BY _position, _row_id")
+        .map_err(rusqlite_to_io)?;
+
+    let count = stmt.column_count();
+    let mut names: Vec<String> = Vec::with_capacity(count);
+    for i in 0..count {
+        names.push(stmt.column_name(i).unwrap_or("").to_string());
+    }
+
+    let col_type_map: HashMap<String, ColumnType> = columns
+        .iter()
+        .map(|c| (c.id.clone(), c.column_type.clone()))
+        .collect();
+
+    let mut rows_iter = stmt.query([]).map_err(rusqlite_to_io)?;
+    let mut result = Vec::new();
+    while let Some(row) = rows_iter.next().map_err(rusqlite_to_io)? {
+        let mut row_id = String::new();
+        let mut created_at = String::new();
+        let mut updated_at = String::new();
+        let mut fields = serde_json::Map::new();
+        for (idx, name) in names.iter().enumerate() {
+            match name.as_str() {
+                "_row_id" => row_id = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
+                "_created_at" => {
+                    created_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?
+                }
+                "_updated_at" => {
+                    updated_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?
+                }
+                "_position" => {}
+                other => {
+                    if let Some(ct) = col_type_map.get(other) {
+                        let val = decode_cell(row, idx, ct).map_err(rusqlite_to_io)?;
+                        fields.insert(other.to_string(), val);
+                    }
+                }
+            }
+        }
+        result.push(DatabaseRow {
+            id: row_id,
+            fields,
+            created_at,
+            updated_at,
+        });
+    }
+    Ok(result)
+}
+
+fn upsert_meta_in(tx: &rusqlite::Transaction<'_>, key: &str, value: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO _hnotesdb_meta (key, value) VALUES (?, ?) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+fn upsert_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO _hnotesdb_meta (key, value) VALUES (?, ?) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+/// Apply the in-memory `db` state to disk as a single SQLite transaction.
+/// Diffs columns vs. the live `_hnotesdb_columns` (add via ALTER, drop via ALTER,
+/// update display name/options/position in place), and replaces all rows in `data`.
 pub fn write_database_atomic(root: &Path, path: &str, db: &HnotesDatabase) -> io::Result<()> {
     let file_path = resolve_db_file_path(root, path)?;
-
-    // Ensure parent directory exists
     if let Some(parent) = file_path.parent() {
         fs::create_dir_all(parent)?;
     }
+    let mut conn = open_db(&file_path)?;
 
-    // Update timestamp
-    let mut db = db.clone();
-    db.updated_at = chrono::Utc::now().to_rfc3339();
+    let now = chrono::Utc::now().to_rfc3339();
+    let result: rusqlite::Result<()> = (|| {
+        let tx = conn.transaction()?;
 
-    atomic_write_json(&file_path, &db)
+        upsert_meta_in(&tx, "name", &db.schema.name)?;
+        upsert_meta_in(&tx, "default_view", &db.schema.default_view)?;
+        upsert_meta_in(
+            &tx,
+            "sort_json",
+            &serde_json::to_string(&db.schema.sort).unwrap_or_else(|_| "null".to_string()),
+        )?;
+        upsert_meta_in(
+            &tx,
+            "filters_json",
+            &serde_json::to_string(&db.schema.filters).unwrap_or_else(|_| "[]".to_string()),
+        )?;
+        upsert_meta_in(&tx, "updated_at", &now)?;
+
+        // Diff columns.
+        let existing: Vec<(String, String)> = {
+            let mut stmt = tx.prepare("SELECT id, type FROM _hnotesdb_columns")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let existing_ids: HashSet<String> =
+            existing.iter().map(|(id, _)| id.clone()).collect();
+        let desired_ids: HashSet<String> =
+            db.schema.columns.iter().map(|c| c.id.clone()).collect();
+
+        // Drop columns no longer in the desired set.
+        for (id, _) in &existing {
+            if !desired_ids.contains(id) {
+                tx.execute(
+                    &format!("ALTER TABLE data DROP COLUMN {}", quote_ident(id)),
+                    [],
+                )?;
+                tx.execute(
+                    "DELETE FROM _hnotesdb_columns WHERE id = ?",
+                    params![id],
+                )?;
+            }
+        }
+
+        // Add new columns / update existing column metadata.
+        for (i, col) in db.schema.columns.iter().enumerate() {
+            let options_json =
+                serde_json::to_string(&col.options).unwrap_or_else(|_| "[]".to_string());
+            if existing_ids.contains(&col.id) {
+                tx.execute(
+                    "UPDATE _hnotesdb_columns SET name = ?, type = ?, options = ?, position = ? WHERE id = ?",
+                    params![
+                        col.name,
+                        column_type_str(&col.column_type),
+                        options_json,
+                        i as i64,
+                        col.id
+                    ],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO _hnotesdb_columns (id, name, type, options, position) VALUES (?, ?, ?, ?, ?)",
+                    params![
+                        col.id,
+                        col.name,
+                        column_type_str(&col.column_type),
+                        options_json,
+                        i as i64
+                    ],
+                )?;
+                tx.execute(
+                    &format!(
+                        "ALTER TABLE data ADD COLUMN {} {}",
+                        quote_ident(&col.id),
+                        sqlite_affinity(&col.column_type)
+                    ),
+                    [],
+                )?;
+            }
+        }
+
+        // Replace row contents wholesale. Cheap for the workloads this app handles
+        // and keeps the diff logic simple; per-row CRUD goes through dedicated paths.
+        tx.execute("DELETE FROM data", [])?;
+        for (i, row) in db.rows.iter().enumerate() {
+            insert_row(&tx, row, i as i64, &db.schema.columns)?;
+        }
+
+        tx.commit()
+    })();
+
+    result.map_err(rusqlite_to_io)
+}
+
+fn insert_row(
+    tx: &rusqlite::Transaction<'_>,
+    row: &DatabaseRow,
+    position: i64,
+    columns: &[ColumnDef],
+) -> rusqlite::Result<()> {
+    let mut col_names: Vec<String> = vec![
+        "_row_id".to_string(),
+        "_created_at".to_string(),
+        "_updated_at".to_string(),
+        "_position".to_string(),
+    ];
+    let mut placeholders: Vec<&'static str> = vec!["?", "?", "?", "?"];
+    let mut values: Vec<rusqlite::types::Value> = vec![
+        rusqlite::types::Value::Text(row.id.clone()),
+        rusqlite::types::Value::Text(row.created_at.clone()),
+        rusqlite::types::Value::Text(row.updated_at.clone()),
+        rusqlite::types::Value::Integer(position),
+    ];
+    for col in columns {
+        col_names.push(quote_ident(&col.id));
+        placeholders.push("?");
+        let v = row
+            .fields
+            .get(&col.id)
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        values.push(encode_cell(&v, &col.column_type));
+    }
+    let sql = format!(
+        "INSERT INTO data ({}) VALUES ({})",
+        col_names.join(", "),
+        placeholders.join(", ")
+    );
+    let params_refs: Vec<&dyn rusqlite::ToSql> =
+        values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+    tx.execute(&sql, params_refs.as_slice())?;
+    Ok(())
 }
 
 /// Delete a database file.
 pub fn delete_database(root: &Path, path: &str) -> io::Result<()> {
     let file_path = resolve_db_file_path(root, path)?;
-
     if !file_path.exists() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "Database not found",
         ));
     }
-
-    fs::remove_file(&file_path)
+    fs::remove_file(&file_path)?;
+    // Remove the WAL/SHM sidecar files if present.
+    let wal = file_path.with_extension("hnotesdb-wal");
+    let shm = file_path.with_extension("hnotesdb-shm");
+    let _ = fs::remove_file(&wal);
+    let _ = fs::remove_file(&shm);
+    Ok(())
 }
 
 /// Find all `.hnotesdb` files in the workspace (recursive).
-///
-/// Walks the directory tree just like how notes are found.
-/// Skips dot-prefixed directories and files.
-/// Returns entries sorted by name.
 #[allow(dead_code)]
 pub fn list_databases(root: &Path) -> io::Result<Vec<DatabaseEntry>> {
     if !root.exists() {
         return Ok(Vec::new());
     }
-
     let mut entries = Vec::new();
     walk_for_databases(root, root, &mut entries)?;
-
-    // Sort by name for consistent ordering
     entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(entries)
 }
 
-/// Recursively walk the directory tree, finding `.hnotesdb` files.
 fn walk_for_databases(
     root: &Path,
     current_dir: &Path,
@@ -295,40 +580,38 @@ fn walk_for_databases(
     if !current_dir.is_dir() {
         return Ok(());
     }
-
     for entry in fs::read_dir(current_dir)? {
         let entry = entry?;
         let file_name = entry.file_name();
         let file_name_str = file_name.to_string_lossy();
-
-        // Skip dot-prefixed entries
         if file_name_str.starts_with('.') {
             continue;
         }
-
         let path = entry.path();
         if path.is_dir() {
             walk_for_databases(root, &path, entries)?;
         } else if file_name_str.ends_with(HNOTESDB_EXT) {
-            // Read the database to get the display name from schema
-            if let Ok(content) = fs::read_to_string(&path) {
-                if let Ok(db) = serde_json::from_str::<HnotesDatabase>(&content) {
-                    // Compute relative path from root
+            // Cheaply pull just the display name from _hnotesdb_meta.
+            if let Ok(conn) = open_db(&path) {
+                let name: rusqlite::Result<String> = conn.query_row(
+                    "SELECT value FROM _hnotesdb_meta WHERE key = 'name'",
+                    [],
+                    |r| r.get(0),
+                );
+                if let Ok(name) = name {
                     let relative_path = path
                         .strip_prefix(root)
                         .unwrap_or(&path)
                         .to_string_lossy()
                         .into_owned();
-
                     entries.push(DatabaseEntry {
                         path: relative_path,
-                        name: db.schema.name,
+                        name,
                     });
                 }
             }
         }
     }
-
     Ok(())
 }
 
@@ -338,33 +621,49 @@ pub fn create_row(
     db_path: &str,
     fields: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> io::Result<DatabaseRow> {
-    let mut db = read_database(root, db_path)?;
+    let file_path = resolve_db_file_path(root, db_path)?;
+    if !file_path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Database not found",
+        ));
+    }
+    let mut conn = open_db(&file_path)?;
+    let columns = read_columns(&conn)?;
 
     let now = chrono::Utc::now().to_rfc3339();
     let row_id = generate_id(ROW_ID_PREFIX);
 
-    // Start with default values, then override with provided fields
     let mut row_fields = serde_json::Map::new();
-    for col in &db.schema.columns {
-        let default = default_value_for_type(&col.column_type);
-        row_fields.insert(col.id.clone(), default);
+    for col in &columns {
+        row_fields.insert(col.id.clone(), default_value_for_type(&col.column_type));
     }
-
     if let Some(provided) = fields {
-        for (key, value) in provided {
-            row_fields.insert(key, value);
+        for (k, v) in provided {
+            row_fields.insert(k, v);
         }
     }
-
     let row = DatabaseRow {
         id: row_id,
         fields: row_fields,
         created_at: now.clone(),
-        updated_at: now,
+        updated_at: now.clone(),
     };
 
-    db.rows.push(row.clone());
-    write_database_atomic(root, db_path, &db)?;
+    let result: rusqlite::Result<()> = (|| {
+        let tx = conn.transaction()?;
+        let next_pos: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(_position), -1) + 1 FROM data",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        insert_row(&tx, &row, next_pos, &columns)?;
+        upsert_meta_in(&tx, "updated_at", &now)?;
+        tx.commit()
+    })();
+    result.map_err(rusqlite_to_io)?;
 
     Ok(row)
 }
@@ -376,82 +675,234 @@ pub fn update_row(
     row_id: &str,
     fields: serde_json::Map<String, serde_json::Value>,
 ) -> io::Result<DatabaseRow> {
-    let mut db = read_database(root, db_path)?;
-
-    // Validate row_id
-    if row_id.is_empty()
-        || row_id.contains("..")
-        || row_id.contains('/')
-        || row_id.contains('\\')
-        || row_id.contains('\0')
-    {
+    validate_row_id(row_id)?;
+    let file_path = resolve_db_file_path(root, db_path)?;
+    if !file_path.exists() {
         return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid row ID",
+            io::ErrorKind::NotFound,
+            "Database not found",
         ));
     }
+    let mut conn = open_db(&file_path)?;
+    let columns = read_columns(&conn)?;
 
-    let row = db
-        .rows
-        .iter_mut()
-        .find(|r| r.id == row_id)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Row not found"))?;
+    let exists: bool = conn
+        .query_row(
+            "SELECT 1 FROM data WHERE _row_id = ?",
+            params![row_id],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if !exists {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "Row not found"));
+    }
 
     let now = chrono::Utc::now().to_rfc3339();
-    for (key, value) in fields {
-        row.fields.insert(key, value);
+    let col_type_map: HashMap<String, ColumnType> = columns
+        .iter()
+        .map(|c| (c.id.clone(), c.column_type.clone()))
+        .collect();
+
+    let result: rusqlite::Result<()> = (|| {
+        let tx = conn.transaction()?;
+        for (key, value) in &fields {
+            if let Some(ct) = col_type_map.get(key) {
+                let encoded = encode_cell(value, ct);
+                let sql = format!(
+                    "UPDATE data SET {} = ? WHERE _row_id = ?",
+                    quote_ident(key)
+                );
+                tx.execute(&sql, params![encoded, row_id])?;
+            }
+        }
+        tx.execute(
+            "UPDATE data SET _updated_at = ? WHERE _row_id = ?",
+            params![now, row_id],
+        )?;
+        upsert_meta_in(&tx, "updated_at", &now)?;
+        tx.commit()
+    })();
+    result.map_err(rusqlite_to_io)?;
+
+    // Re-read the updated row to return the canonical state.
+    read_single_row(&conn, row_id, &columns)
+}
+
+fn read_single_row(
+    conn: &Connection,
+    row_id: &str,
+    columns: &[ColumnDef],
+) -> io::Result<DatabaseRow> {
+    let mut stmt = conn
+        .prepare("SELECT * FROM data WHERE _row_id = ?")
+        .map_err(rusqlite_to_io)?;
+
+    let count = stmt.column_count();
+    let mut names: Vec<String> = Vec::with_capacity(count);
+    for i in 0..count {
+        names.push(stmt.column_name(i).unwrap_or("").to_string());
     }
-    row.updated_at = now.clone();
 
-    let updated_row = row.clone();
-    write_database_atomic(root, db_path, &db)?;
+    let col_type_map: HashMap<String, ColumnType> = columns
+        .iter()
+        .map(|c| (c.id.clone(), c.column_type.clone()))
+        .collect();
 
-    Ok(updated_row)
+    let mut rows_iter = stmt.query(params![row_id]).map_err(rusqlite_to_io)?;
+    let row = rows_iter
+        .next()
+        .map_err(rusqlite_to_io)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Row not found"))?;
+
+    let mut id = String::new();
+    let mut created_at = String::new();
+    let mut updated_at = String::new();
+    let mut fields = serde_json::Map::new();
+    for (idx, name) in names.iter().enumerate() {
+        match name.as_str() {
+            "_row_id" => id = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
+            "_created_at" => created_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
+            "_updated_at" => updated_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
+            "_position" => {}
+            other => {
+                if let Some(ct) = col_type_map.get(other) {
+                    let val = decode_cell(row, idx, ct).map_err(rusqlite_to_io)?;
+                    fields.insert(other.to_string(), val);
+                }
+            }
+        }
+    }
+    Ok(DatabaseRow {
+        id,
+        fields,
+        created_at,
+        updated_at,
+    })
 }
 
 /// Delete a row from a database.
 pub fn delete_row(root: &Path, db_path: &str, row_id: &str) -> io::Result<()> {
-    let mut db = read_database(root, db_path)?;
-
-    // Validate row_id
-    if row_id.is_empty()
-        || row_id.contains("..")
-        || row_id.contains('/')
-        || row_id.contains('\\')
-        || row_id.contains('\0')
-    {
+    validate_row_id(row_id)?;
+    let file_path = resolve_db_file_path(root, db_path)?;
+    if !file_path.exists() {
         return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid row ID",
+            io::ErrorKind::NotFound,
+            "Database not found",
         ));
     }
+    let conn = open_db(&file_path)?;
 
-    let original_len = db.rows.len();
-    db.rows.retain(|r| r.id != row_id);
-
-    if db.rows.len() == original_len {
+    let affected = conn
+        .execute("DELETE FROM data WHERE _row_id = ?", params![row_id])
+        .map_err(rusqlite_to_io)?;
+    if affected == 0 {
         return Err(io::Error::new(io::ErrorKind::NotFound, "Row not found"));
     }
-
-    write_database_atomic(root, db_path, &db)?;
-
+    let now = chrono::Utc::now().to_rfc3339();
+    upsert_meta(&conn, "updated_at", &now).map_err(rusqlite_to_io)?;
     Ok(())
 }
 
+/// Run an analyzed `dbquery` against the named database. Uses a read-only
+/// connection plus the sqlite authorizer; expressions whose projected name
+/// matches a known `col_<uuid>` are decoded with that column's logical type
+/// (multi_select arrays parsed, checkbox booleans, etc.), other projections
+/// fall back to generic SQLite affinity decoding.
+pub fn query_database(
+    root: &Path,
+    db_path: &str,
+    analysis: &AnalyzedQuery,
+) -> io::Result<serde_json::Value> {
+    let file_path = resolve_db_file_path(root, db_path)?;
+    if !file_path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Database not found",
+        ));
+    }
+    let conn = open_db_readonly(&file_path)?;
+
+    // Pull column metadata so we can resolve `col_<uuid>` projections back to
+    // their logical types and options. The readonly authorizer allows READ on
+    // any table, so this query goes through fine.
+    let columns = read_columns(&conn)?;
+    let col_lookup: HashMap<String, ColumnDef> = columns
+        .iter()
+        .map(|c| (c.id.clone(), c.clone()))
+        .collect();
+
+    let mut stmt = conn.prepare(&analysis.sql).map_err(rusqlite_to_io)?;
+    let count = stmt.column_count();
+    let names: Vec<String> = (0..count)
+        .map(|i| stmt.column_name(i).unwrap_or("").to_string())
+        .collect();
+
+    let col_descriptors: Vec<serde_json::Value> = names
+        .iter()
+        .map(|n| match col_lookup.get(n) {
+            // Bare `col_<uuid>` projection — surface the user-visible display
+            // name from `_hnotesdb_columns` so headers don't leak the UUID.
+            // Aliased projections (`SELECT col_x AS Foo`) fall through to
+            // the `None` branch and keep their alias.
+            Some(c) => serde_json::json!({
+                "name": &c.name,
+                "col_id": &c.id,
+                "type": column_type_str(&c.column_type),
+                "options": &c.options,
+            }),
+            None => serde_json::json!({
+                "name": n,
+                "col_id": serde_json::Value::Null,
+                "type": serde_json::Value::Null,
+                "options": serde_json::Value::Array(Vec::new()),
+            }),
+        })
+        .collect();
+
+    let mut rows_iter = stmt.query([]).map_err(rusqlite_to_io)?;
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    while let Some(row) = rows_iter.next().map_err(rusqlite_to_io)? {
+        let mut row_vals = Vec::with_capacity(count);
+        for (i, name) in names.iter().enumerate() {
+            let v = match col_lookup.get(name) {
+                Some(c) => decode_cell(row, i, &c.column_type).map_err(rusqlite_to_io)?,
+                None => decode_cell_untyped(row, i).map_err(rusqlite_to_io)?,
+            };
+            row_vals.push(v);
+        }
+        rows.push(serde_json::Value::Array(row_vals));
+    }
+
+    Ok(serde_json::json!({
+        "columns": col_descriptors,
+        "rows": rows,
+        "editable": analysis.editable,
+        "injected_row_id": analysis.injected_row_id,
+    }))
+}
+
 /// Reorder rows by providing the desired order of row IDs.
+/// Rows not present in `row_ids` keep their relative order, appended after the listed ones.
 pub fn reorder_rows(root: &Path, db_path: &str, row_ids: &[String]) -> io::Result<()> {
-    let mut db = read_database(root, db_path)?;
+    let file_path = resolve_db_file_path(root, db_path)?;
+    if !file_path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Database not found",
+        ));
+    }
+    let mut conn = open_db(&file_path)?;
 
-    // Build a map from row ID to row for quick lookup
-    let row_map: std::collections::HashMap<String, DatabaseRow> =
-        db.rows.drain(..).map(|r| (r.id.clone(), r)).collect();
-
-    // Reorder according to the provided row_ids
-    let mut new_rows = Vec::with_capacity(row_ids.len());
+    // Verify all listed row_ids exist.
     for rid in row_ids {
-        if let Some(row) = row_map.get(rid) {
-            new_rows.push(row.clone());
-        } else {
+        let exists: bool = conn
+            .query_row(
+                "SELECT 1 FROM data WHERE _row_id = ?",
+                params![rid],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if !exists {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("Row {} not found during reorder", rid),
@@ -459,16 +910,41 @@ pub fn reorder_rows(root: &Path, db_path: &str, row_ids: &[String]) -> io::Resul
         }
     }
 
-    // Append any rows not in the reorder list (preservation)
-    for (rid, row) in &row_map {
-        if !row_ids.contains(rid) {
-            new_rows.push(row.clone());
+    let listed: HashSet<&String> = row_ids.iter().collect();
+    let trailing: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT _row_id FROM data ORDER BY _position, _row_id")
+            .map_err(rusqlite_to_io)?;
+        let iter = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(rusqlite_to_io)?;
+        iter.filter_map(|r| r.ok())
+            .filter(|id| !listed.contains(id))
+            .collect()
+    };
+
+    let now = chrono::Utc::now().to_rfc3339();
+    let result: rusqlite::Result<()> = (|| {
+        let tx = conn.transaction()?;
+        let mut pos: i64 = 0;
+        for rid in row_ids {
+            tx.execute(
+                "UPDATE data SET _position = ? WHERE _row_id = ?",
+                params![pos, rid],
+            )?;
+            pos += 1;
         }
-    }
-
-    db.rows = new_rows;
-    write_database_atomic(root, db_path, &db)?;
-
+        for rid in &trailing {
+            tx.execute(
+                "UPDATE data SET _position = ? WHERE _row_id = ?",
+                params![pos, rid],
+            )?;
+            pos += 1;
+        }
+        upsert_meta_in(&tx, "updated_at", &now)?;
+        tx.commit()
+    })();
+    result.map_err(rusqlite_to_io)?;
     Ok(())
 }
 
@@ -480,59 +956,52 @@ mod tests {
     #[test]
     fn test_create_database_default_column() {
         let tmp = TempDir::new().unwrap();
-        let db = create_database(tmp.path(), "Project Tracker", None).unwrap();
+        let (db, path) = create_database(tmp.path(), "Project Tracker", None).unwrap();
 
-        assert_eq!(db.db_type, "hnotesdb");
-        assert_eq!(db.version, 1);
         assert_eq!(db.schema.name, "Project Tracker");
         assert_eq!(db.schema.columns.len(), 1);
         assert_eq!(db.schema.columns[0].name, "Name");
         assert_eq!(db.schema.columns[0].column_type, ColumnType::Text);
         assert_eq!(db.schema.default_view, "table");
         assert!(db.rows.is_empty());
-
-        // Check file exists with correct extension
+        assert_eq!(path, "project-tracker");
         assert!(tmp.path().join("project-tracker.hnotesdb").exists());
     }
 
     #[test]
     fn test_create_database_in_subfolder() {
         let tmp = TempDir::new().unwrap();
-        let db = create_database(tmp.path(), "Tracker", Some("projects")).unwrap();
-
+        let (db, path) =
+            create_database(tmp.path(), "Tracker", Some("projects")).unwrap();
         assert_eq!(db.schema.name, "Tracker");
-        // File should be in the projects subfolder
+        assert_eq!(path, "projects/tracker");
         assert!(tmp.path().join("projects/tracker.hnotesdb").exists());
     }
 
     #[test]
     fn test_create_database_collision_handling() {
         let tmp = TempDir::new().unwrap();
-        let _db1 = create_database(tmp.path(), "My Tracker", None).unwrap();
-        let db2 = create_database(tmp.path(), "My Tracker", None).unwrap();
-
-        // Second database should get a -2 suffix
+        create_database(tmp.path(), "My Tracker", None).unwrap();
+        let (db2, path2) = create_database(tmp.path(), "My Tracker", None).unwrap();
         assert!(tmp.path().join("my-tracker.hnotesdb").exists());
         assert!(tmp.path().join("my-tracker-2.hnotesdb").exists());
         assert_eq!(db2.schema.name, "My Tracker");
+        assert_eq!(path2, "my-tracker-2");
     }
 
     #[test]
     fn test_read_database() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
-
         let db = read_database(tmp.path(), "test-db").unwrap();
         assert_eq!(db.schema.name, "Test DB");
-        assert_eq!(db.db_type, "hnotesdb");
-        assert_eq!(db.version, 1);
+        assert_eq!(db.schema.columns.len(), 1);
     }
 
     #[test]
     fn test_read_database_with_extension() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
-
         let db = read_database(tmp.path(), "test-db.hnotesdb").unwrap();
         assert_eq!(db.schema.name, "Test DB");
     }
@@ -540,14 +1009,13 @@ mod tests {
     #[test]
     fn test_read_database_not_found() {
         let tmp = TempDir::new().unwrap();
-        let result = read_database(tmp.path(), "nonexistent");
-        assert!(result.is_err());
+        assert!(read_database(tmp.path(), "nonexistent").is_err());
     }
 
     #[test]
-    fn test_write_database_atomic() {
+    fn test_write_database_atomic_renames_db() {
         let tmp = TempDir::new().unwrap();
-        let mut db = create_database(tmp.path(), "Test DB", None).unwrap();
+        let (mut db, _) = create_database(tmp.path(), "Test DB", None).unwrap();
         db.schema.name = "Updated Name".to_string();
         write_database_atomic(tmp.path(), "test-db", &db).unwrap();
 
@@ -556,11 +1024,48 @@ mod tests {
     }
 
     #[test]
+    fn test_write_database_atomic_adds_column() {
+        let tmp = TempDir::new().unwrap();
+        let (mut db, _) = create_database(tmp.path(), "Test DB", None).unwrap();
+        db.schema.columns.push(ColumnDef {
+            id: generate_id(COL_ID_PREFIX),
+            name: "Done".to_string(),
+            column_type: ColumnType::Checkbox,
+            options: vec![],
+        });
+        write_database_atomic(tmp.path(), "test-db", &db).unwrap();
+
+        let read_back = read_database(tmp.path(), "test-db").unwrap();
+        assert_eq!(read_back.schema.columns.len(), 2);
+        assert_eq!(read_back.schema.columns[1].name, "Done");
+        assert_eq!(read_back.schema.columns[1].column_type, ColumnType::Checkbox);
+    }
+
+    #[test]
+    fn test_write_database_atomic_drops_column() {
+        let tmp = TempDir::new().unwrap();
+        let (mut db, _) = create_database(tmp.path(), "Test DB", None).unwrap();
+        let extra_id = generate_id(COL_ID_PREFIX);
+        db.schema.columns.push(ColumnDef {
+            id: extra_id.clone(),
+            name: "Extra".to_string(),
+            column_type: ColumnType::Text,
+            options: vec![],
+        });
+        write_database_atomic(tmp.path(), "test-db", &db).unwrap();
+
+        db.schema.columns.retain(|c| c.id != extra_id);
+        write_database_atomic(tmp.path(), "test-db", &db).unwrap();
+
+        let read_back = read_database(tmp.path(), "test-db").unwrap();
+        assert_eq!(read_back.schema.columns.len(), 1);
+    }
+
+    #[test]
     fn test_delete_database() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
         assert!(tmp.path().join("test-db.hnotesdb").exists());
-
         delete_database(tmp.path(), "test-db").unwrap();
         assert!(!tmp.path().join("test-db.hnotesdb").exists());
     }
@@ -568,8 +1073,7 @@ mod tests {
     #[test]
     fn test_delete_database_not_found() {
         let tmp = TempDir::new().unwrap();
-        let result = delete_database(tmp.path(), "nonexistent");
-        assert!(result.is_err());
+        assert!(delete_database(tmp.path(), "nonexistent").is_err());
     }
 
     #[test]
@@ -577,11 +1081,8 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Alpha DB", None).unwrap();
         create_database(tmp.path(), "Beta DB", None).unwrap();
-
         let entries = list_databases(tmp.path()).unwrap();
         assert_eq!(entries.len(), 2);
-
-        // Sorted alphabetically by name
         assert_eq!(entries[0].name, "Alpha DB");
         assert_eq!(entries[1].name, "Beta DB");
     }
@@ -595,8 +1096,6 @@ mod tests {
 
         let entries = list_databases(tmp.path()).unwrap();
         assert_eq!(entries.len(), 3);
-
-        // Check paths include subfolders
         let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
         assert!(paths.contains(&"root-tracker.hnotesdb"));
         assert!(paths.contains(&"projects/project-db.hnotesdb"));
@@ -606,15 +1105,13 @@ mod tests {
     #[test]
     fn test_list_databases_empty() {
         let tmp = TempDir::new().unwrap();
-        let entries = list_databases(tmp.path()).unwrap();
-        assert!(entries.is_empty());
+        assert!(list_databases(tmp.path()).unwrap().is_empty());
     }
 
     #[test]
     fn test_create_row() {
         let tmp = TempDir::new().unwrap();
-        let db = create_database(tmp.path(), "Test DB", None).unwrap();
-
+        let (db, _) = create_database(tmp.path(), "Test DB", None).unwrap();
         let row = create_row(tmp.path(), "test-db", None).unwrap();
         assert!(row.id.starts_with("row_"));
         assert!(row.fields.contains_key(&db.schema.columns[0].id));
@@ -622,19 +1119,21 @@ mod tests {
             row.fields[&db.schema.columns[0].id],
             serde_json::Value::String(String::new())
         );
+
+        let read_back = read_database(tmp.path(), "test-db").unwrap();
+        assert_eq!(read_back.rows.len(), 1);
+        assert_eq!(read_back.rows[0].id, row.id);
     }
 
     #[test]
     fn test_create_row_with_fields() {
         let tmp = TempDir::new().unwrap();
-        let db = create_database(tmp.path(), "Test DB", None).unwrap();
-
+        let (db, _) = create_database(tmp.path(), "Test DB", None).unwrap();
         let mut fields = serde_json::Map::new();
         fields.insert(
             db.schema.columns[0].id.clone(),
             serde_json::Value::String("Hello".to_string()),
         );
-
         let row = create_row(tmp.path(), "test-db", Some(fields)).unwrap();
         assert_eq!(
             row.fields[&db.schema.columns[0].id],
@@ -645,7 +1144,7 @@ mod tests {
     #[test]
     fn test_update_row() {
         let tmp = TempDir::new().unwrap();
-        let db = create_database(tmp.path(), "Test DB", None).unwrap();
+        let (db, _) = create_database(tmp.path(), "Test DB", None).unwrap();
         let row = create_row(tmp.path(), "test-db", None).unwrap();
 
         let mut updates = serde_json::Map::new();
@@ -653,7 +1152,6 @@ mod tests {
             db.schema.columns[0].id.clone(),
             serde_json::Value::String("Updated".to_string()),
         );
-
         let updated = update_row(tmp.path(), "test-db", &row.id, updates).unwrap();
         assert_eq!(
             updated.fields[&db.schema.columns[0].id],
@@ -664,11 +1162,9 @@ mod tests {
     #[test]
     fn test_delete_row() {
         let tmp = TempDir::new().unwrap();
-        let _db = create_database(tmp.path(), "Test DB", None).unwrap();
+        create_database(tmp.path(), "Test DB", None).unwrap();
         let row = create_row(tmp.path(), "test-db", None).unwrap();
-
         delete_row(tmp.path(), "test-db", &row.id).unwrap();
-
         let db = read_database(tmp.path(), "test-db").unwrap();
         assert!(db.rows.is_empty());
     }
@@ -677,21 +1173,17 @@ mod tests {
     fn test_delete_row_not_found() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
-
-        let result = delete_row(tmp.path(), "test-db", "row_nonexistent");
-        assert!(result.is_err());
+        assert!(delete_row(tmp.path(), "test-db", "row_nonexistent").is_err());
     }
 
     #[test]
     fn test_reorder_rows() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
-
         let row1 = create_row(tmp.path(), "test-db", None).unwrap();
         let row2 = create_row(tmp.path(), "test-db", None).unwrap();
         let row3 = create_row(tmp.path(), "test-db", None).unwrap();
 
-        // Reverse the order
         reorder_rows(
             tmp.path(),
             "test-db",
@@ -735,53 +1227,44 @@ mod tests {
     #[test]
     fn test_create_database_empty_name() {
         let tmp = TempDir::new().unwrap();
-        let result = create_database(tmp.path(), "", None);
-        assert!(result.is_err());
+        assert!(create_database(tmp.path(), "", None).is_err());
     }
 
     #[test]
     fn test_create_database_whitespace_name() {
         let tmp = TempDir::new().unwrap();
-        let result = create_database(tmp.path(), "   ", None);
-        assert!(result.is_err());
+        assert!(create_database(tmp.path(), "   ", None).is_err());
     }
 
     #[test]
     fn test_read_database_invalid_path_traversal() {
         let tmp = TempDir::new().unwrap();
-        let result = read_database(tmp.path(), "../etc/passwd");
-        assert!(result.is_err());
+        assert!(read_database(tmp.path(), "../etc/passwd").is_err());
     }
 
     #[test]
     fn test_delete_database_invalid_path_traversal() {
         let tmp = TempDir::new().unwrap();
-        let result = delete_database(tmp.path(), "../../etc/passwd");
-        assert!(result.is_err());
+        assert!(delete_database(tmp.path(), "../../etc/passwd").is_err());
     }
 
     #[test]
     fn test_update_row_invalid_id() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
-
         let mut fields = serde_json::Map::new();
         fields.insert(
             "col_01".to_string(),
             serde_json::Value::String("test".to_string()),
         );
-
-        let result = update_row(tmp.path(), "test-db", "../etc", fields);
-        assert!(result.is_err());
+        assert!(update_row(tmp.path(), "test-db", "../etc", fields).is_err());
     }
 
     #[test]
     fn test_delete_row_invalid_id() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
-
-        let result = delete_row(tmp.path(), "test-db", "../etc");
-        assert!(result.is_err());
+        assert!(delete_row(tmp.path(), "test-db", "../etc").is_err());
     }
 
     #[test]
@@ -789,27 +1272,68 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Visible DB", None).unwrap();
 
-        // Create a dot-prefixed directory with a database inside
+        // Create a dot-prefixed directory with a database inside.
         let dot_dir = tmp.path().join(".hidden");
         fs::create_dir_all(&dot_dir).unwrap();
-        let hidden_db = HnotesDatabase {
-            db_type: DB_TYPE.to_string(),
-            version: DB_VERSION,
-            schema: DatabaseSchema {
-                name: "Hidden DB".to_string(),
-                columns: vec![],
-                default_view: "table".to_string(),
-                sort: None,
-                filters: vec![],
-            },
-            rows: vec![],
-            created_at: "2025-01-01T00:00:00Z".to_string(),
-            updated_at: "2025-01-01T00:00:00Z".to_string(),
-        };
-        atomic_write_json(&dot_dir.join("hidden.hnotesdb"), &hidden_db).unwrap();
+        let hidden_path = dot_dir.join("hidden.hnotesdb");
+        let conn = open_db(&hidden_path).unwrap();
+        upsert_meta(&conn, "name", "Hidden DB").unwrap();
 
         let entries = list_databases(tmp.path()).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, "Visible DB");
+    }
+
+    #[test]
+    fn test_round_trip_all_column_types() {
+        let tmp = TempDir::new().unwrap();
+        let cols = vec![
+            ColumnDef {
+                id: generate_id(COL_ID_PREFIX),
+                name: "Title".to_string(),
+                column_type: ColumnType::Text,
+                options: vec![],
+            },
+            ColumnDef {
+                id: generate_id(COL_ID_PREFIX),
+                name: "Score".to_string(),
+                column_type: ColumnType::Number,
+                options: vec![],
+            },
+            ColumnDef {
+                id: generate_id(COL_ID_PREFIX),
+                name: "Done".to_string(),
+                column_type: ColumnType::Checkbox,
+                options: vec![],
+            },
+            ColumnDef {
+                id: generate_id(COL_ID_PREFIX),
+                name: "Tags".to_string(),
+                column_type: ColumnType::MultiSelect,
+                options: vec!["a".to_string(), "b".to_string()],
+            },
+        ];
+        let title_id = cols[0].id.clone();
+        let score_id = cols[1].id.clone();
+        let done_id = cols[2].id.clone();
+        let tags_id = cols[3].id.clone();
+
+        let (_db, _) =
+            create_database_with_columns(tmp.path(), "All Types", None, Some(cols)).unwrap();
+
+        let mut fields = serde_json::Map::new();
+        fields.insert(title_id.clone(), serde_json::json!("hello"));
+        fields.insert(score_id.clone(), serde_json::json!(3.5));
+        fields.insert(done_id.clone(), serde_json::json!(true));
+        fields.insert(tags_id.clone(), serde_json::json!(["a", "b"]));
+        create_row(tmp.path(), "all-types", Some(fields)).unwrap();
+
+        let db = read_database(tmp.path(), "all-types").unwrap();
+        assert_eq!(db.rows.len(), 1);
+        let row = &db.rows[0];
+        assert_eq!(row.fields[&title_id], serde_json::json!("hello"));
+        assert_eq!(row.fields[&score_id], serde_json::json!(3.5));
+        assert_eq!(row.fields[&done_id], serde_json::json!(true));
+        assert_eq!(row.fields[&tags_id], serde_json::json!(["a", "b"]));
     }
 }

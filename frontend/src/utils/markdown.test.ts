@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 // DOMPurify needs a DOM — vitest.config uses jsdom environment
-import { renderMarkdown, getMarkedInstance } from './markdown';
+import { renderMarkdown, getMarkedInstance, parseDbqueryFence } from './markdown';
 
 describe('markdown utility', () => {
   describe('renderMarkdown', () => {
@@ -249,6 +249,67 @@ describe('markdown utility', () => {
       // data-wikilink should work, but data-tag should not be in output
       expect(html).toContain('data-wikilink');
       expect(html).not.toContain('data-tag');
+    });
+  });
+
+  describe('dbquery fence', () => {
+    it('parseDbqueryFence extracts path from -- @from directive', () => {
+      const body = '-- @from projects/tracker\nSELECT * FROM data';
+      const r = parseDbqueryFence(body);
+      expect(r.path).toBe('projects/tracker');
+      expect(r.sql).toBe(body);
+    });
+
+    it('parseDbqueryFence accepts colon variant', () => {
+      const body = '-- @from: my-db\nSELECT 1';
+      expect(parseDbqueryFence(body).path).toBe('my-db');
+    });
+
+    it('parseDbqueryFence returns null path when @from is missing', () => {
+      const body = 'SELECT * FROM data';
+      expect(parseDbqueryFence(body).path).toBeNull();
+    });
+
+    it('renderMarkdown emits a placeholder for valid dbquery fences', () => {
+      const md = '```dbquery\n-- @from projects/tracker\nSELECT * FROM data\n```';
+      const html = renderMarkdown(md);
+      expect(html).toContain('data-dbquery-embed');
+      expect(html).toContain('data-dbquery-path="projects/tracker"');
+      expect(html).toContain('data-dbquery-sql');
+      // The SQL body should round-trip (HTML-escaped) inside the attribute.
+      expect(html).toContain('SELECT * FROM data');
+    });
+
+    it('renderMarkdown shows an inline error when @from is missing', () => {
+      const md = '```dbquery\nSELECT * FROM data\n```';
+      const html = renderMarkdown(md);
+      expect(html).toContain('Missing');
+      expect(html).toContain('@from');
+      expect(html).not.toContain('data-dbquery-embed');
+    });
+
+    it('does not treat unrelated code fences as dbquery', () => {
+      const md = '```sql\n-- @from foo\nSELECT 1\n```';
+      const html = renderMarkdown(md);
+      expect(html).not.toContain('data-dbquery-embed');
+      // Should be a regular code block instead.
+      expect(html).toContain('hljs');
+    });
+
+    it('escapes HTML in path and sql values', () => {
+      const md =
+        '```dbquery\n-- @from projects/tracker\nSELECT \'<script>x</script>\' FROM data\n```';
+      const html = renderMarkdown(md);
+      // The literal "<script>" must not appear unescaped in the output.
+      expect(html).not.toMatch(/<script>x<\/script>/);
+      expect(html).toContain('data-dbquery-embed');
+    });
+
+    it('placeholder data attributes survive DOMPurify', () => {
+      const md = '```dbquery\n-- @from foo/bar\nSELECT * FROM data\n```';
+      const html = renderMarkdown(md);
+      expect(html).toContain('data-dbquery-path="foo/bar"');
+      expect(html).toContain('data-dbquery-sql=');
     });
   });
 });

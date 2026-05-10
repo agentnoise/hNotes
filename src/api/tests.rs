@@ -4675,8 +4675,6 @@ async fn test_db_create_database() {
 
     let resp_body = body_bytes(resp.into_body()).await;
     let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(db["db_type"], "hnotesdb");
-    assert_eq!(db["version"], 1);
     assert_eq!(db["schema"]["name"], "Project Tracker");
     assert_eq!(db["schema"]["columns"].as_array().unwrap().len(), 1);
     assert_eq!(db["schema"]["columns"][0]["name"], "Name");
@@ -4792,7 +4790,6 @@ async fn test_db_get_database() {
 
     let resp_body = body_bytes(resp.into_body()).await;
     let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    assert_eq!(db["db_type"], "hnotesdb");
     assert_eq!(db["schema"]["name"], "Test DB");
     assert!(db["rows"].as_array().unwrap().is_empty());
 }
@@ -4942,8 +4939,11 @@ async fn test_db_update_database_column_options() {
     let resp = app.clone().oneshot(req).await.unwrap();
     let resp_body = body_bytes(resp.into_body()).await;
     let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    let db_id = result["id"].as_str().unwrap().to_string();
-    let status_col_id = result["columns"][1]["id"].as_str().unwrap().to_string();
+    let db_path = result["path"].as_str().unwrap().to_string();
+    let status_col_id = result["schema"]["columns"][1]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // Update Status column options to include "In Progress"
     let status_col_id_clone = status_col_id.clone();
@@ -4952,7 +4952,7 @@ async fn test_db_update_database_column_options() {
             status_col_id: { "options": ["Todo", "In Progress", "Done"] }
         }
     });
-    let uri = format!("/api/v1/databases/{}", db_id);
+    let uri = format!("/api/v1/databases/{}", db_path);
     let req = Request::builder()
         .uri(&uri)
         .method(Method::PUT)
@@ -4964,10 +4964,13 @@ async fn test_db_update_database_column_options() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let resp_body = body_bytes(resp.into_body()).await;
-    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
 
     // Find the Status column and verify options were updated
-    let status_col = schema["columns"].as_array().unwrap().iter()
+    let status_col = db["schema"]["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
         .find(|c| c["id"] == status_col_id_clone)
         .unwrap();
     let options = status_col["options"].as_array().unwrap();
@@ -4977,7 +4980,10 @@ async fn test_db_update_database_column_options() {
     assert_eq!(options[2], "Done");
 
     // Verify other column was not affected
-    let name_col = schema["columns"].as_array().unwrap().iter()
+    let name_col = db["schema"]["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
         .find(|c| c["name"] == "Name")
         .unwrap();
     assert_eq!(name_col["name"], "Name");
@@ -5006,8 +5012,11 @@ async fn test_db_update_database_column_options_empty() {
     let resp = app.clone().oneshot(req).await.unwrap();
     let resp_body = body_bytes(resp.into_body()).await;
     let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    let db_id = result["id"].as_str().unwrap().to_string();
-    let col_id = result["columns"][0]["id"].as_str().unwrap().to_string();
+    let db_path = result["path"].as_str().unwrap().to_string();
+    let col_id = result["schema"]["columns"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // Clear options (set to empty array)
     let update_body = serde_json::json!({
@@ -5015,7 +5024,7 @@ async fn test_db_update_database_column_options_empty() {
             col_id: { "options": [] }
         }
     });
-    let uri = format!("/api/v1/databases/{}", db_id);
+    let uri = format!("/api/v1/databases/{}", db_path);
     let req = Request::builder()
         .uri(&uri)
         .method(Method::PUT)
@@ -5027,8 +5036,8 @@ async fn test_db_update_database_column_options_empty() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let resp_body = body_bytes(resp.into_body()).await;
-    let schema: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
-    let col = &schema["columns"][0];
+    let db: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let col = &db["schema"]["columns"][0];
     // Options should be empty (or absent since skip_serializing_if = "Vec::is_empty")
     let options = col.get("options").and_then(|o| o.as_array());
     match options {
@@ -5334,5 +5343,190 @@ async fn test_db_row_null_byte_blocked() {
             || resp.status() == StatusCode::FORBIDDEN,
         "Expected 400/404/403 for null byte in row ID, got {}",
         resp.status()
+    );
+}
+
+// ─── Embed dbquery endpoint tests ─────────────────────────────────────
+
+/// Create a tracker DB with one text + one number column, plus a single row
+/// for the query endpoint tests below to operate on.
+async fn setup_query_db(app: &axum::Router) -> (String, String) {
+    let body = serde_json::json!({
+        "name": "Query DB",
+        "columns": [
+            {"name": "Title", "type": "text"},
+            {"name": "Score", "type": "number"}
+        ]
+    });
+    let req = Request::builder()
+        .uri("/api/v1/databases")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let resp_body = body_bytes(resp.into_body()).await;
+    let created: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let title_id = created["schema"]["columns"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let score_id = created["schema"]["columns"][1]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Add a row.
+    let row_body = serde_json::json!({
+        "fields": { &title_id: "hello", &score_id: 7 }
+    });
+    let req = Request::builder()
+        .uri("/api/v1/databases/query-db/rows")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&row_body).unwrap()))
+        .unwrap();
+    let _ = app.clone().oneshot(req).await.unwrap();
+
+    (title_id, score_id)
+}
+
+async fn run_query(app: &axum::Router, sql: &str) -> (StatusCode, serde_json::Value) {
+    let body = serde_json::json!({ "sql": sql });
+    let req = Request::builder()
+        .uri("/api/v1/databases/query-db/query")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = body_bytes(resp.into_body()).await;
+    let json: serde_json::Value =
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, json)
+}
+
+#[tokio::test]
+async fn test_db_query_select_star_is_editable() {
+    let (app, _tmp) = test_app();
+    setup_query_db(&app).await;
+    let (status, body) = run_query(&app, "SELECT * FROM data").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["editable"], true);
+    assert_eq!(body["injected_row_id"], false);
+    let rows = body["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+}
+
+#[tokio::test]
+async fn test_db_query_named_columns_inject_row_id() {
+    let (app, _tmp) = test_app();
+    let (title_id, _score_id) = setup_query_db(&app).await;
+    let sql = format!("SELECT {} FROM data", title_id);
+    let (status, body) = run_query(&app, &sql).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["editable"], true);
+    assert_eq!(body["injected_row_id"], true);
+    let cols = body["columns"].as_array().unwrap();
+    // First column should be _row_id (injected), second should be the title col.
+    assert_eq!(cols[0]["name"], "_row_id");
+    assert_eq!(cols[1]["name"], title_id);
+    assert_eq!(cols[1]["col_id"], title_id);
+    assert_eq!(cols[1]["type"], "text");
+    let rows = body["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    let r0 = rows[0].as_array().unwrap();
+    assert!(r0[0].as_str().unwrap().starts_with("row_"));
+    assert_eq!(r0[1], "hello");
+}
+
+#[tokio::test]
+async fn test_db_query_aggregate_is_readonly() {
+    let (app, _tmp) = test_app();
+    setup_query_db(&app).await;
+    let (status, body) = run_query(&app, "SELECT count(*) AS n FROM data").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["editable"], false);
+    assert_eq!(body["injected_row_id"], false);
+    let rows = body["rows"].as_array().unwrap();
+    assert_eq!(rows[0][0], 1);
+}
+
+#[tokio::test]
+async fn test_db_query_join_is_readonly() {
+    let (app, _tmp) = test_app();
+    setup_query_db(&app).await;
+    let (status, body) = run_query(
+        &app,
+        "SELECT a._row_id FROM data a JOIN data b ON a._row_id = b._row_id",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["editable"], false);
+}
+
+#[tokio::test]
+async fn test_db_query_drop_table_blocked() {
+    let (app, _tmp) = test_app();
+    setup_query_db(&app).await;
+    let (status, _body) = run_query(&app, "DROP TABLE data").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // And the underlying data is still intact.
+    let (ok_status, ok_body) = run_query(&app, "SELECT * FROM data").await;
+    assert_eq!(ok_status, StatusCode::OK);
+    assert_eq!(ok_body["rows"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn test_db_query_insert_blocked() {
+    let (app, _tmp) = test_app();
+    setup_query_db(&app).await;
+    let (status, _) = run_query(&app, "INSERT INTO data (_row_id) VALUES ('x')").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_db_query_update_blocked() {
+    let (app, _tmp) = test_app();
+    let (title_id, _) = setup_query_db(&app).await;
+    let sql = format!("UPDATE data SET {} = 'evil'", title_id);
+    let (status, _) = run_query(&app, &sql).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_db_query_malformed_sql_400() {
+    let (app, _tmp) = test_app();
+    setup_query_db(&app).await;
+    let (status, _) = run_query(&app, "SELEKT * FROM data").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_db_query_unknown_db_404() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({ "sql": "SELECT * FROM data" });
+    let req = Request::builder()
+        .uri("/api/v1/databases/no-such-db/query")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_db_query_runtime_sql_error_returns_500() {
+    let (app, _tmp) = test_app();
+    setup_query_db(&app).await;
+    // References a nonexistent column — passes sqlparser, fails at SQLite execution time.
+    let (status, _) = run_query(&app, "SELECT no_such_col FROM data").await;
+    // Either 400 or 500 is acceptable here; the important thing is it errors cleanly.
+    assert!(
+        status == StatusCode::BAD_REQUEST || status == StatusCode::INTERNAL_SERVER_ERROR,
+        "Expected 400 or 500 for unknown column, got {}",
+        status
     );
 }

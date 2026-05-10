@@ -33,13 +33,12 @@ import {
   resetStore,
   getWorkspaceRoot,
   setWorkspaceRoot,
+  getDbRevision,
 } from './database.svelte';
 
 import type { HnotesDatabase, ColumnDefRequest, FilterConfig, ColumnType } from '@app-types/index';
 
 const mockDb: HnotesDatabase = {
-  db_type: 'hnotesdb',
-  version: 1,
   schema: {
     name: 'Test Database',
     columns: [
@@ -245,6 +244,77 @@ describe('database store', () => {
       const loadPromise = loadDatabase('other-db');
       expect(isLoading()).toBe(true);
       await loadPromise;
+    });
+  });
+
+  describe('dbRevision invalidation', () => {
+    it('starts at 0 for an unseen path', () => {
+      expect(getDbRevision('never-touched')).toBe(0);
+    });
+
+    it('bumps revision on successful updateCell', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('rev-db');
+      const before = getDbRevision('rev-db');
+
+      vi.mocked(updateRow).mockResolvedValueOnce({
+        id: 'row_01',
+        fields: { col_01: 'Edited' },
+        created_at: '',
+        updated_at: '',
+      });
+      await updateCell('rev-db', 'row_01', 'col_01', 'Edited');
+
+      expect(getDbRevision('rev-db')).toBe(before + 1);
+    });
+
+    it('bumps revision on successful addRow', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('rev-db');
+      const before = getDbRevision('rev-db');
+
+      vi.mocked(createRow).mockResolvedValueOnce({
+        id: 'row_new',
+        fields: {},
+        created_at: '',
+        updated_at: '',
+      });
+      await addRow('rev-db');
+
+      expect(getDbRevision('rev-db')).toBe(before + 1);
+    });
+
+    it('bumps revision on successful deleteRowById', async () => {
+      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
+      await loadDatabase('rev-db');
+      const before = getDbRevision('rev-db');
+
+      vi.mocked(deleteRow).mockResolvedValueOnce(undefined);
+      await deleteRowById('rev-db', 'row_01');
+
+      expect(getDbRevision('rev-db')).toBe(before + 1);
+    });
+
+    it('does not bump revision when the API call rejects', async () => {
+      const before = getDbRevision('rev-db');
+      vi.mocked(updateRow).mockRejectedValueOnce(new Error('network'));
+      await updateCell('rev-db', 'row_x', 'col_x', 'v');
+      expect(getDbRevision('rev-db')).toBe(before);
+    });
+
+    it('tracks separate revisions for different paths', async () => {
+      vi.mocked(updateRow).mockResolvedValue({
+        id: 'row_01',
+        fields: {},
+        created_at: '',
+        updated_at: '',
+      });
+      await updateCell('a', 'row_01', 'col', 'v');
+      await updateCell('b', 'row_01', 'col', 'v');
+      await updateCell('a', 'row_01', 'col', 'v');
+
+      expect(getDbRevision('a')).toBe(2);
+      expect(getDbRevision('b')).toBe(1);
     });
   });
 });

@@ -1,21 +1,12 @@
 /// In-note databases module for Notion-style structured data tables.
 ///
-/// Databases are stored as `.hnotesdb` files in the regular file tree,
-/// alongside notes. Each database is a single JSON file containing both
-/// schema and data. Databases are first-class tree citizens visible in
-/// the file tree with a 🗃️ icon.
-///
-/// The file format is:
-/// ```json
-/// {
-///   "db_type": "hnotesdb",
-///   "version": 1,
-///   "schema": { "name": "...", "columns": [...], ... },
-///   "rows": [ { "id": "row_...", "fields": {...}, ... } ],
-///   "created_at": "...",
-///   "updated_at": "..."
-/// }
-/// ```
+/// Each `.hnotesdb` file is a SQLite database (see `sqlite.rs` for the schema).
+/// They live as files in the regular file tree alongside notes — first-class
+/// tree citizens with a 🗃️ icon. The `HnotesDatabase` / `DatabaseSchema` /
+/// `DatabaseRow` types in this module are HTTP DTOs the storage layer projects
+/// SQLite state into; they are not serialized to disk.
+pub mod query;
+pub mod sqlite;
 pub mod storage;
 
 use serde::{Deserialize, Serialize};
@@ -30,23 +21,10 @@ pub const ROW_ID_PREFIX: &str = "row_";
 /// File extension for hnotes database files.
 pub const HNOTESDB_EXT: &str = ".hnotesdb";
 
-/// Database type identifier stored in JSON files.
-pub const DB_TYPE: &str = "hnotesdb";
-
-/// Current database file format version.
-pub const DB_VERSION: u32 = 1;
-
-/// A single `.hnotesdb` file containing schema and data.
-///
-/// This replaces the old separate `DatabaseSchema` + `DatabaseData` model.
-/// Everything lives in one file now, making it easy to move, rename, and
-/// delete databases like any other file in the tree.
+/// HTTP-shaped representation of a database — what `read_database` returns and
+/// what the API serves to the frontend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HnotesDatabase {
-    /// Type identifier: always "hnotesdb".
-    pub db_type: String,
-    /// File format version: currently 1.
-    pub version: u32,
     /// Database schema (columns, views, sort, filters).
     pub schema: DatabaseSchema,
     /// Data rows.
@@ -220,8 +198,6 @@ mod tests {
     #[test]
     fn test_hnotes_database_serialization() {
         let db = HnotesDatabase {
-            db_type: DB_TYPE.to_string(),
-            version: DB_VERSION,
             schema: DatabaseSchema {
                 name: "Project Tracker".to_string(),
                 columns: vec![
@@ -255,17 +231,12 @@ mod tests {
         };
 
         let json = serde_json::to_string(&db).unwrap();
-        assert!(json.contains("\"db_type\":\"hnotesdb\""));
-        assert!(json.contains("\"version\":1"));
         assert!(json.contains("\"name\":\"Project Tracker\""));
         assert!(json.contains("\"type\":\"text\""));
         assert!(json.contains("\"type\":\"select\""));
         assert!(json.contains("\"options\":[\"Todo\",\"In Progress\",\"Done\"]"));
 
-        // Round-trip
         let deserialized: HnotesDatabase = serde_json::from_str(&json).unwrap();
-        assert_eq!(deserialized.db_type, "hnotesdb");
-        assert_eq!(deserialized.version, 1);
         assert_eq!(deserialized.schema.name, "Project Tracker");
         assert_eq!(deserialized.schema.columns.len(), 2);
         assert_eq!(deserialized.schema.columns[0].column_type, ColumnType::Text);

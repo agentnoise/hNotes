@@ -116,6 +116,16 @@ describe('editorConfig', () => {
       codeEditor.destroy();
     });
 
+    it('round-trips a dbquery fence preserving language and body', () => {
+      const source = '```dbquery\n-- @from projects/tracker\nSELECT * FROM data\n```';
+      const dbqueryEditor = createHnotesEditor(source);
+      const md = getMarkdownFromEditor(dbqueryEditor);
+      expect(md).toContain('```dbquery');
+      expect(md).toContain('-- @from projects/tracker');
+      expect(md).toContain('SELECT * FROM data');
+      dbqueryEditor.destroy();
+    });
+
     it('serializes links as [text](url)', () => {
       const linkEditor = createHnotesEditor('<p><a href="https://example.com">click here</a></p>');
       const md = getMarkdownFromEditor(linkEditor);

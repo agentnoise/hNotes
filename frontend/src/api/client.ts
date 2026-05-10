@@ -31,6 +31,8 @@ import type {
   UpdateRowRequest,
   ReorderRowsRequest,
   DatabaseRow,
+  DbQueryRequest,
+  DbQueryResponse,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -615,5 +617,22 @@ export async function reorderRows(
   return request<void>(url, {
     method: 'POST',
     body: JSON.stringify({ row_ids: rowIds } as ReorderRowsRequest),
+  });
+}
+
+/** Run an embed-style SQL query against a database. The backend validates the
+ *  SQL is a single SELECT, decides whether the result is editable, and (for
+ *  editable named-column projections) injects `_row_id` as the first column. */
+export async function queryDatabase(
+  dbPath: string,
+  sql: string,
+  root?: string,
+): Promise<DbQueryResponse> {
+  const url = root
+    ? `${dbUrl(dbPath)}/query?root=${encodeURIComponent(root)}`
+    : `${dbUrl(dbPath)}/query`;
+  return request<DbQueryResponse>(url, {
+    method: 'POST',
+    body: JSON.stringify({ sql } as DbQueryRequest),
   });
 }

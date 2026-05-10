@@ -187,6 +187,13 @@ pub struct ReorderRowsRequest {
     pub row_ids: Vec<String>,
 }
 
+/// Request body for the embed-query endpoint.
+#[derive(Debug, Deserialize)]
+pub struct DbQueryRequest {
+    /// SQL — must be a single SELECT, validated by `databases::query::analyze_select`.
+    pub sql: String,
+}
+
 /// Parsed database path with optional sub-action.
 #[derive(Debug, Clone)]
 pub enum DatabasePathAction {
@@ -198,6 +205,8 @@ pub enum DatabasePathAction {
     Row { db_path: String, row_id: String },
     /// Reorder: path like "projects/tracker/reorder"
     Reorder { db_path: String },
+    /// Embed query: path like "projects/tracker/query"
+    Query { db_path: String },
 }
 
 /// Parse a wildcard path into a DatabasePathAction.
@@ -221,6 +230,16 @@ pub fn parse_database_path(wildcard_path: &str) -> Result<DatabasePathAction, Ap
         if !db_path.is_empty() {
             validate_database_path(db_path)?;
             return Ok(DatabasePathAction::Reorder {
+                db_path: db_path.to_string(),
+            });
+        }
+    }
+
+    // Check for /query suffix (embed query endpoint).
+    if let Some(db_path) = path.strip_suffix("/query") {
+        if !db_path.is_empty() {
+            validate_database_path(db_path)?;
+            return Ok(DatabasePathAction::Query {
                 db_path: db_path.to_string(),
             });
         }
@@ -757,12 +776,43 @@ pub async fn post_database_subpath(
 
             Ok((StatusCode::OK, Json(serde_json::json!({}))))
         }
+        DatabasePathAction::Query { db_path } => {
+            // Run an embed dbquery against this database.
+            let bytes = axum::body::to_bytes(body, 10 * 1024 * 1024)
+                .await
+                .map_err(|e| {
+                    AppError::new(std::io::Error::other(format!("Failed to read body: {}", e)))
+                })?;
+            let req: DbQueryRequest = serde_json::from_slice(&bytes).map_err(|e| {
+                AppError::user(
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, e),
+                    "Invalid request body for query".to_string(),
+                )
+            })?;
+
+            // Validate + (when editable) inject _row_id before going to the blocking pool.
+            // analyze_select returns user-facing error messages.
+            let analysis = crate::databases::query::analyze_select(&req.sql).map_err(|msg| {
+                AppError::user(
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.clone()),
+                    msg,
+                )
+            })?;
+
+            let path_clone = db_path.clone();
+            let result = blocking(move || {
+                crate::databases::storage::query_database(&root_dir, &path_clone, &analysis)
+            })
+            .await??;
+
+            Ok((StatusCode::OK, Json(result)))
+        }
         _ => Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "POST only supports /rows or /reorder sub-paths",
+                "POST only supports /rows, /reorder, or /query sub-paths",
             ),
-            "POST only supports /rows or /reorder sub-paths".to_string(),
+            "POST only supports /rows, /reorder, or /query sub-paths".to_string(),
         )),
     }
 }
@@ -939,6 +989,16 @@ mod tests {
                 assert_eq!(row_id, "row_abc");
             }
             other => panic!("Expected Row action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_database_path_query() {
+        match parse_database_path("projects/tracker/query") {
+            Ok(DatabasePathAction::Query { db_path }) => {
+                assert_eq!(db_path, "projects/tracker");
+            }
+            other => panic!("Expected Query action, got {:?}", other),
         }
     }
 }

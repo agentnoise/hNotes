@@ -1,6 +1,6 @@
 /*
  * hnotes Theme System — CSS Custom Properties
- * 
+ *
  * This file defines the complete set of CSS custom properties used across
  * the hnotes frontend. All color values are centralized here so that
  * light/dark switching (Goal 11b) and custom themes (Goal 11e) can
@@ -125,6 +125,7 @@
   --color-spinner-active: #3b82f6;
   /* Code highlighting */
   --color-code-background: #282c34;
+  --color-code-text: #abb2bf;
 
   /* Tables */
   --color-table-border: #d1d5db;
@@ -177,167 +178,175 @@
 }
 
 /* Border-radius scale:
-   4px  — small buttons in tight spaces (toolbar, action bar)
-   6px  — standard buttons, dropdown menus, inputs
-   8px  — floating menus, search dropdowns
-   12px — modals, major containers */
+ *   4px  — small buttons in tight spaces (toolbar, action bar)
+ *   6px  — standard buttons, dropdown menus, inputs
+ *   8px  — floating menus, search dropdowns
+ *   12px — modals, major containers */
 
-/* === Dark theme === */
+/* === Dark theme — Charcoal Violet ===
+ *   Obsidian / SiYuan inspired: charcoal greys + black with restrained purple accents.
+ *   Core ramp:  Ink #141414 · Sidebar #181818 · Surface #1E1E1E · Raised #262626 · Hover #2A2A2A · Border #2F2F2F · Border strong #3A3A3A
+ *   Purple:     900 #2A1F4A · 700 #4C3A8C · 500 #8B5CF6 (brand) · 300 #A78BFA · 100 #DDD6FE
+ *   Text:       Heading #FFFFFF · Primary #DCDDDE · Secondary #A0A0A5 · Tertiary #6E6E73 · Disabled #4A4A4F
+ *   Functional: success #4ADE80 · warning #FBBF24 · danger #F87171 · info #60A5FA
+ */
 [data-theme="dark"] {
   /* Surfaces */
-  --color-surface-primary: #1e1e2e;
-  --color-surface-secondary: #252536;
-  --color-surface-tertiary: #2a2a3c;
-  --color-surface-sidebar: #1e1e2e;
-  --color-surface-hover: rgba(255, 255, 255, 0.06);
-  --color-surface-hover-strong: rgba(255, 255, 255, 0.1);
-  --color-surface-active: rgba(99, 102, 241, 0.15);
-  --color-surface-overview: rgba(129, 140, 248, 0.08);
-  --color-surface-multi-selected: rgba(129, 140, 248, 0.18);
-  --color-surface-inverse: #f9fafb;
-  --color-surface-code: #1a1b26;
-  --color-surface-toast: #2a2a3c;
+  --color-surface-primary: #1E1E1E;          /* Note canvas / editor */
+  --color-surface-secondary: #262626;        /* Raised — cards, popovers, toolbars */
+  --color-surface-tertiary: #2A2A2A;
+  --color-surface-sidebar: #181818;          /* Sidebar / chrome — slightly darker than canvas */
+  --color-surface-hover: rgba(255, 255, 255, 0.04);
+  --color-surface-hover-strong: rgba(255, 255, 255, 0.07);
+  --color-surface-active: rgba(139, 92, 246, 0.18);     /* Subtle violet tint for selected row */
+  --color-surface-overview: rgba(139, 92, 246, 0.06);
+  --color-surface-multi-selected: rgba(139, 92, 246, 0.22);
+  --color-surface-inverse: #DCDDDE;
+  --color-surface-code: #161616;
+  --color-surface-toast: #262626;
 
   /* Text */
-  --color-text-primary: #F5E8D8;
-  --color-text-heading: #F5E8D8;
-  --color-text-secondary: #9ca3af;
-  --color-text-tertiary: #7c8495;
-  --color-text-inverse: #111827;
-  --color-text-menu: #e5e7eb;
-  --color-text-placeholder: #7c8495;
-  --color-text-link: #818cf8;
-  --color-text-wikilink: #a78bfa;
-  --color-text-backlink: #818cf8;
-  --color-text-danger-soft: #fca5a5;
+  --color-text-primary: #DCDDDE;
+  --color-text-heading: #FFFFFF;
+  --color-text-secondary: #A0A0A5;
+  --color-text-tertiary: #6E6E73;
+  --color-text-inverse: #141414;
+  --color-text-menu: #DCDDDE;
+  --color-text-meta: #A0A0A5;                /* Sidebar meta (size, modified) — matches file label */
+  --color-text-placeholder: #6E6E73;
+  --color-text-link: #A78BFA;                /* Lavender — readable on charcoal */
+  --color-text-wikilink: #C4B5FD;
+  --color-text-backlink: #A78BFA;
+  --color-text-danger-soft: #FCA5A5;
 
   /* Borders */
-  --color-border-primary: #374151;
-  --color-border-secondary: #4b5563;
-  --color-border-menu: #374151;
-  --color-border-focus: #818cf8;
-  --color-border-active: #312e81;
-  --color-border-disabled: #6b7280;
-  --color-border-danger: #7f1d1d;
-  --color-border-interactive: #818cf8;
+  --color-border-primary: #2F2F2F;
+  --color-border-secondary: #3A3A3A;
+  --color-border-menu: #2F2F2F;
+  --color-border-focus: #8B5CF6;
+  --color-border-active: #6D49E0;
+  --color-border-disabled: #3A3A3A;
+  --color-border-danger: #7F1D1D;
+  --color-border-interactive: #8B5CF6;
 
-  /* Primary (Brand — Indigo family) */
-  --color-primary: #818cf8;
-  --color-primary-dark: #a5b4fc;
-  --color-primary-medium: #6366f1;
-  --color-primary-light: #312e81;
-  --color-primary-ghost: rgba(129, 140, 248, 0.12);
-  --color-primary-ghost-hover: rgba(129, 140, 248, 0.2);
-  --color-primary-accent: #a78bfa;
-  --color-primary-accent-dark: #8b5cf6;
-  --color-primary-subtle: #1e1b4b;
-  --color-primary-subtle-hover: #312e81;
+  /* Primary (Brand — purple, used for selected/active text + brand accents) */
+  --color-primary: #C4B5FD;                  /* Bright lavender — selected label text on subtle violet bg */
+  --color-primary-dark: #DDD6FE;             /* Pale lavender — strongest accent on dark */
+  --color-primary-medium: #A78BFA;           /* Mid-lavender for active text in some components */
+  --color-primary-light: #2A1F4A;            /* Deep violet tint for subtle bgs */
+  --color-primary-ghost: rgba(139, 92, 246, 0.10);
+  --color-primary-ghost-hover: rgba(139, 92, 246, 0.18);
+  --color-primary-accent: #A78BFA;
+  --color-primary-accent-dark: #8B5CF6;
+  --color-primary-subtle: #221A3D;
+  --color-primary-subtle-hover: #2D2350;
 
-  /* Interactive (Blue family — buttons, actions, focus) */
-  --color-interactive: #818cf8;
-  --color-interactive-hover: #93a3f8;
-  --color-interactive-active: #6366f1;
-  --color-interactive-light: #1e3a5f;
-  --color-interactive-subtle: #172554;
-  --color-interactive-muted: #374151;
-  --color-interactive-muted-hover: #4b5563;
-  --color-interactive-muted-fg: #e5e7eb;
+  /* Interactive (purple-driven actions, focus, links) */
+  --color-interactive: #8B5CF6;
+  --color-interactive-hover: #9F76FA;
+  --color-interactive-active: #7C3AED;
+  --color-interactive-light: #2A1F4A;
+  --color-interactive-subtle: #1F1830;
+  --color-interactive-muted: #2F2F2F;
+  --color-interactive-muted-hover: #3A3A3A;
+  --color-interactive-muted-fg: #DCDDDE;
 
   /* Danger */
-  --color-danger: #f87171;
-  --color-danger-bright: #fca5a5;
-  --color-danger-dark: #dc2626;
-  --color-danger-light: #1c1111;
+  --color-danger: #F87171;
+  --color-danger-bright: #FCA5A5;
+  --color-danger-dark: #DC2626;
+  --color-danger-light: #2A1313;
   --color-danger-ghost: rgba(248, 113, 113, 0.15);
-  --color-danger-ghost-subtle: rgba(248, 113, 113, 0.1);
+  --color-danger-ghost-subtle: rgba(248, 113, 113, 0.08);
 
   /* Success */
-  --color-success: #4ade80;
-  --color-success-text: #86efac;
-  --color-success-light: #0a1f0a;
-  --color-success-light-alt: #0f2b0f;
+  --color-success: #4ADE80;
+  --color-success-text: #86EFAC;
+  --color-success-light: #0F2418;
+  --color-success-light-alt: #142E1F;
 
   /* Warning */
-  --color-warning: #fbbf24;
-  --color-warning-light: #1c1a0a;
+  --color-warning: #FBBF24;
+  --color-warning-light: #2A1F08;
 
   /* Info */
-  --color-info: #818cf8;
-  --color-info-light: #1e1b4b;
+  --color-info: #60A5FA;
+  --color-info-light: #0F1E33;
 
-  /* Shadows (more prominent for dark backgrounds) */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.4);
-  --shadow-dropdown: 0 4px 12px rgba(0, 0, 0, 0.5);
-  --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.6);
-  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.5);
-  --shadow-focus-ring: 0 0 0 2px rgba(129, 140, 248, 0.15);
+  /* Shadows — deeper for charcoal/black */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.55), 0 2px 4px -2px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.55);
+  --shadow-dropdown: 0 4px 14px rgba(0, 0, 0, 0.6);
+  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.7);
+  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.6);
+  --shadow-focus-ring: 0 0 0 2px rgba(139, 92, 246, 0.35);
 
   /* Overlays & Drag */
   --color-overlay: rgba(0, 0, 0, 0.7);
-  --color-drag-over: rgba(129, 140, 248, 0.2);
-  --color-drag-active: rgba(129, 140, 248, 0.3);
-  --color-drag-external: rgba(52, 211, 153, 0.25);
-  --color-drag-external-border: #34d399;
-  --color-drag-indicator: #818cf8;
+  --color-drag-over: rgba(139, 92, 246, 0.18);
+  --color-drag-active: rgba(139, 92, 246, 0.30);
+  --color-drag-external: rgba(74, 222, 128, 0.22);
+  --color-drag-external-border: #4ADE80;
+  --color-drag-indicator: #8B5CF6;
   --color-drag-invalid-bg: rgba(248, 113, 113, 0.15);
-  --color-drag-invalid-border: #f87171;
-  --color-drop-overlay-bg: rgba(52, 211, 153, 0.1);
-  --color-drop-overlay-border: #34d399;
-  --color-drop-overlay-text: #6ee7b7;
+  --color-drag-invalid-border: #F87171;
+  --color-drop-overlay-bg: rgba(74, 222, 128, 0.10);
+  --color-drop-overlay-border: #4ADE80;
+  --color-drop-overlay-text: #86EFAC;
 
   /* Spinner */
-  --color-spinner-border: #4b5563;
-  --color-spinner-active: #818cf8;
+  --color-spinner-border: #2F2F2F;
+  --color-spinner-active: #8B5CF6;
 
   /* Code highlighting */
-  --color-code-background: #1a1b26;
+  --color-code-background: #161616;
+  --color-code-text: #abb2bf;
 
-  /* Tables — distinct backgrounds and visible borders so cells stand out from editor */
-  --color-table-border: #6b7280;
-  --color-table-header-bg: #2a2a3c;
-  --color-table-row-alt: #2a2a3c;
-  --color-table-row-bg: #252536;
+  /* Tables */
+  --color-table-border: #3A3A3A;
+  --color-table-header-bg: #262626;
+  --color-table-row-alt: #1F1F1F;
+  --color-table-row-bg: #1E1E1E;
 
   /* Banner */
-  --color-banner-overlay: rgba(0, 0, 0, 0.55);
-  --color-banner-cta-bg: rgba(0, 0, 0, 0.6);
+  --color-banner-overlay: rgba(0, 0, 0, 0.6);
+  --color-banner-cta-bg: rgba(0, 0, 0, 0.65);
 
   /* Database */
-  --color-db-header-bg: #2a2a3c;
-  --color-db-header-text: #F5E8D8;
-  --color-db-border: #4b5563;
+  --color-db-header-bg: #262626;
+  --color-db-header-text: #DCDDDE;
+  --color-db-border: #3A3A3A;
   --color-db-cell-hover: rgba(255, 255, 255, 0.04);
-  --color-db-cell-active: #1e1b4b;
-  --color-db-select-bg: #312e81;
-  --color-db-select-text: #a5b4fc;
-  --color-db-select-border: #6366f1;
-  --color-db-multiselect-bg: #1e3a5f;
-  --color-db-multiselect-text: #93c5fd;
-  --color-db-checkbox-bg: #818cf8;
-  --color-db-checkbox-border: #818cf8;
-  --color-db-add-btn-bg: #1e3a5f;
-  --color-db-add-btn-text: #818cf8;
-  --color-db-add-btn-hover: #312e81;
-  --color-db-empty-text: #7c8495;
-  --color-db-kanban-column-bg: #252536;
-  --color-db-kanban-column-border: #4b5563;
-  --color-db-kanban-card-bg: #2a2a3c;
-  --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --color-db-kanban-card-border: #4b5563;
-  --color-db-kanban-drop-target: rgba(129, 140, 248, 0.2);
+  --color-db-cell-active: #2A1F4A;
+  --color-db-select-bg: #2D2350;
+  --color-db-select-text: #C4B5FD;
+  --color-db-select-border: #6D49E0;
+  --color-db-multiselect-bg: #1E3A5F;
+  --color-db-multiselect-text: #93C5FD;
+  --color-db-checkbox-bg: #8B5CF6;
+  --color-db-checkbox-border: #8B5CF6;
+  --color-db-add-btn-bg: #2A1F4A;
+  --color-db-add-btn-text: #A78BFA;
+  --color-db-add-btn-hover: #2D2350;
+  --color-db-empty-text: #6E6E73;
+  --color-db-kanban-column-bg: #1E1E1E;
+  --color-db-kanban-column-border: #2F2F2F;
+  --color-db-kanban-card-bg: #262626;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --color-db-kanban-card-border: #2F2F2F;
+  --color-db-kanban-drop-target: rgba(139, 92, 246, 0.22);
   --color-db-kanban-drag-lift: 0.5;
   --color-db-name-input-bg: transparent;
   --color-db-name-input-border: transparent;
-  --color-db-name-input-focus-border: #818cf8;
+  --color-db-name-input-focus-border: #8B5CF6;
 
   /* Search */
-  --color-search-panel-bg: #1e1e2e;
-  --color-search-panel-border: #3a3a50;
-  --color-search-result-hover: rgba(255, 255, 255, 0.06);
-  --color-search-result-active: #2a2a50;
-  --color-search-snippet-highlight: #854d0e;
+  --color-search-panel-bg: #1E1E1E;
+  --color-search-panel-border: #2F2F2F;
+  --color-search-result-hover: rgba(255, 255, 255, 0.04);
+  --color-search-result-active: #262626;
+  --color-search-snippet-highlight: #4C3A0A;
 
   /* Typography (same stacks for both themes) */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
@@ -345,11 +354,11 @@
 }
 
 /* ==========================================================================
-   Shared component classes
-   These classes are used across multiple components to ensure visual
-   consistency and reduce CSS duplication. They complement the CSS custom
-   properties above with reusable structural styles.
-   ========================================================================== */
+ *   Shared component classes
+ *   These classes are used across multiple components to ensure visual
+ *   consistency and reduce CSS duplication. They complement the CSS custom
+ *   properties above with reusable structural styles.
+ *   ========================================================================== */
 
 /* --- Modal internals (AlertModal, ConfirmModal, CreateItemModal, PromptModal) --- */
 

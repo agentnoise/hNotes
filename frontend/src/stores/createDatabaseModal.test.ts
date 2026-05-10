@@ -22,8 +22,6 @@ const mockCreateDatabase = vi.mocked(databaseStore.createDatabase);
 
 const mockResponse: CreateDatabaseResponse = {
   path: 'test-db',
-  db_type: 'hnotesdb',
-  version: 1,
   schema: { name: 'Test DB', columns: [], default_view: 'table', filters: [] },
   rows: [],
   created_at: '2025-01-15T10:30:00Z',

@@ -13,7 +13,6 @@ import Underline from '@tiptap/extension-underline';
 import Strike from '@tiptap/extension-strike';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
-import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { TaskList } from '@tiptap/extension-task-list';
 import { TaskItem } from '@tiptap/extension-task-item';
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table';
@@ -22,6 +21,7 @@ import { common, createLowlight } from 'lowlight';
 import { WikilinkMark } from '@utils/wikilinkMark';
 import { WikilinkExtension } from '@utils/wikilinkExtension';
 import { SlashCommandExtension } from '@utils/slashCommandExtension';
+import { DbqueryAwareCodeBlock } from '@utils/dbqueryNodeExtension';
 
 /** Shared lowlight instance for syntax highlighting in code blocks */
 const lowlight = createLowlight(common);
@@ -45,7 +45,7 @@ export function getHnotesExtensions() {
       strike: false,
       link: false,
     }),
-    CodeBlockLowlight.configure({
+    DbqueryAwareCodeBlock.configure({
       lowlight,
     }),
     Strike,

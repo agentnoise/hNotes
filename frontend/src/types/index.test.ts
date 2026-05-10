@@ -284,15 +284,12 @@ describe('Database types', () => {
 
   it('HnotesDatabase interface is valid', () => {
     const db: HnotesDatabase = {
-      db_type: 'hnotesdb',
-      version: 1,
       schema: { name: 'Tracker', columns: [], default_view: 'table', filters: [] },
       rows: [],
       created_at: '2025-01-15T10:30:00Z',
       updated_at: '2025-01-15T10:30:00Z',
     };
-    expect(db.db_type).toBe('hnotesdb');
-    expect(db.version).toBe(1);
+    expect(db.schema.name).toBe('Tracker');
     expect(db.rows).toHaveLength(0);
   });
 

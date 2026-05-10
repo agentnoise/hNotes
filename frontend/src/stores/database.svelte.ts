@@ -38,6 +38,22 @@ let error = $state<string | null>(null);
 /** Current workspace root for scoping database operations */
 let workspaceRoot = $state<string>('');
 
+/** Per-database revision counter. Bumped after any successful row mutation
+ *  (cell edit, add, delete, reorder). Embedded `<DbQueryEmbed>` instances
+ *  read this so they can re-fetch when the underlying data changes. */
+let dbRevisions = $state<Record<string, number>>({});
+
+/** Read the current revision for a database path. Returns 0 for paths that
+ *  haven't been mutated yet. Reads on `dbRevisions` make the caller reactive. */
+export function getDbRevision(dbPath: string): number {
+  return dbRevisions[dbPath] ?? 0;
+}
+
+/** Bump the revision for a database path. Internal helper. */
+function bumpDbRevision(dbPath: string): void {
+  dbRevisions = { ...dbRevisions, [dbPath]: (dbRevisions[dbPath] ?? 0) + 1 };
+}
+
 // ============================================================
 // Getter functions (never export $state directly)
 // ============================================================
@@ -185,6 +201,7 @@ export async function updateCell(
       }
       currentDatabase.updated_at = updatedRow.updated_at;
     }
+    bumpDbRevision(dbPath);
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to update cell';
   }
@@ -197,6 +214,7 @@ export async function addRow(dbPath: string): Promise<string | null> {
     if (currentDatabase) {
       currentDatabase.rows.push(row);
     }
+    bumpDbRevision(dbPath);
     return row.id;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to add row';
@@ -211,6 +229,7 @@ export async function deleteRowById(dbPath: string, rowId: string): Promise<bool
     if (currentDatabase) {
       currentDatabase.rows = currentDatabase.rows.filter(r => r.id !== rowId);
     }
+    bumpDbRevision(dbPath);
     return true;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to delete row';
@@ -228,6 +247,7 @@ export async function reorderRowsByIds(dbPath: string, rowIds: string[]): Promis
         .map(id => rowMap.get(id))
         .filter((r): r is DatabaseRow => r !== undefined);
     }
+    bumpDbRevision(dbPath);
     return true;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to reorder rows';
