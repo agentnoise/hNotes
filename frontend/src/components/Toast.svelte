@@ -46,7 +46,7 @@
     gap: 12px;
     padding: 10px 16px;
     background: var(--color-surface-toast, #1f2937);
-    color: var(--color-text-inverse, #ffffff);
+    color: var(--color-text-toast, #ffffff);
     border-radius: 8px;
     box-shadow: var(--shadow-toast, 0 4px 16px rgba(0, 0, 0, 0.25));
     z-index: 9999;

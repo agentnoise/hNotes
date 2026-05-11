@@ -35,8 +35,9 @@
   --color-text-primary: #374151;
   --color-text-heading: #111827;
   --color-text-secondary: #6b7280;
-  --color-text-tertiary: #9ca3af;
+    --color-text-tertiary: #9ca3af;
   --color-text-inverse: #ffffff;
+  --color-text-toast: #ffffff;
   --color-text-menu: #333333;
   --color-text-placeholder: #adb5bd;
   --color-text-link: #2563eb;
@@ -209,8 +210,9 @@
   --color-text-primary: #DCDDDE;
   --color-text-heading: #FFFFFF;
   --color-text-secondary: #A0A0A5;
-  --color-text-tertiary: #6E6E73;
+    --color-text-tertiary: #6E6E73;
   --color-text-inverse: #141414;
+  --color-text-toast: #ffffff;
   --color-text-menu: #DCDDDE;
   --color-text-meta: #A0A0A5;                /* Sidebar meta (size, modified) — matches file label */
   --color-text-placeholder: #6E6E73;
