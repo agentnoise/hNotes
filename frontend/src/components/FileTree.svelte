@@ -33,7 +33,8 @@
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import ImportModal from '@components/ImportModal.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
-  import { extractMarkdownFiles } from '@utils/zipExtractor';
+  import { extractMarkdownFiles, listZipEntries } from '@utils/zipExtractor';
+  import { detectSiyuanExport, convertSiyuanZip, debugConversionResult } from '@utils/siyuanConverter';
   import { exportWorkspace } from '@api/client';
   import { getIsImporting } from '@stores/import.svelte';
 
@@ -166,13 +167,31 @@
     const zipFile = zipFiles[0];
     try {
       const buffer = await zipFile.arrayBuffer();
-      const mdFiles = extractMarkdownFiles(buffer);
-      if (mdFiles.length === 0) {
-        showToast('No markdown files found in ZIP archive');
-        return;
-      }
+      const entries = listZipEntries(buffer);
+      const exportType = detectSiyuanExport(entries);
       const root = getActiveWorkspace()?.root_path;
-      await startImport(mdFiles, '.', root);
+
+      if (exportType === 'siyuan') {
+        showToast('Converting SiYuan export...');
+        const result = await convertSiyuanZip(buffer, '');
+        debugConversionResult(result);
+        if (result.files.length === 0) {
+          showToast('No convertible content found in SiYuan export');
+          return;
+        }
+        if (result.warnings.length > 0) {
+          console.warn('SiYuan import warnings:', result.warnings);
+        }
+        showToast(`Converted ${result.noteCount} notes, ${result.databaseCount} databases, ${result.assetCount} images`);
+        await startImport(result.files, '.', root, true);
+      } else {
+        const mdFiles = extractMarkdownFiles(buffer);
+        if (mdFiles.length === 0) {
+          showToast('No markdown files found in ZIP archive');
+          return;
+        }
+        await startImport(mdFiles, '.', root);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not read ZIP file');
     }

@@ -145,7 +145,7 @@
 
 ## Phase 3: Full (In Progress)
 
-### 17. Full-Text Search (Backend ✅)
+### 17. Full-Text Search ✅
 
 - Tantivy-based search index, in-memory and rebuilt on server startup.
 - Workspace-scoped: `GET /api/v1/search?q=<query>&root=<workspace>` returns results only from the active workspace.
@@ -155,7 +155,7 @@
 - Debounced search input (300ms) in the UI.
 - Search results show note name, path, and highlighted match terms.
 
-### 18. Import / Export
+### 18. Import / Export ✅
 
 #### Import — Generic Markdown
 
@@ -174,16 +174,17 @@
 - Accepted ZIP files: generic markdown ZIP, SiYuan Notes export ZIP.
 - A `zipExtractor.ts` utility decompresses ZIP archives using a lightweight JS library (fflate or JSZip).
 
-#### Import — Siyuan Notes Converter
+#### Import — SiYuan Notes Converter (Not yet implemented)
 
-- SiYuan Notes export ZIP import: users export their SiYuan workspace using SiYuan's built-in "Export Data" feature (which produces a ZIP of `.md` files + `assets/`), then import the ZIP into hnotes.
-- A `siyuanConverter.ts` utility post-processes SiYuan-exported markdown files before import:
-  - Extracts inline `#tag` syntax into YAML frontmatter `tags` array (hnotes convention: tags in frontmatter only).
-  - Converts SiYuan block references `((block-id "anchor text"))` to hnotes wikilinks `[[anchor text]]`. Block IDs that cannot be resolved remain as plain text.
-  - Rewrites SiYuan asset paths (`assets/filename-hash.ext`) to hnotes asset paths (`.assets/images/filename.ext`). Assets referenced in imported notes are uploaded to `.assets/images/` in the workspace.
-  - Preserves SiYuan document titles as the note filename (or first-level heading if no title).
-  - SiYuan custom attributes (`custom-*` properties) are mapped to frontmatter keys (stripping the `custom-` prefix).
-- The converter runs client-side during import, transforming each `.md` file's content before uploading via the multipart import endpoint.
+- SiYuan Notes export ZIP import: users export their SiYuan workspace using SiYuan's built-in "Export Data" feature (which produces a ZIP of `.sy` JSON files + `storage/av/` databases + `assets/`), then import the ZIP into hnotes.
+- A `siyuanConverter.ts` utility processes the entire SiYuan export ZIP client-side before import (see `goals/frontend-siyuan-converter.md` for full design):
+  - **Directory structure**: SiYuan notebook `.sy` files become folders with `.Title.md` folder notes. Notes with children become folders; leaf notes become `.md` files. All SiYuan IDs are replaced with human-readable titles.
+  - **Content conversion**: SiYuan's JSON content tree (`NodeParagraph`, `NodeHeading`, `NodeList`, `NodeTable`, `NodeTextMark`, etc.) is rendered to Markdown. Block references `((block-id))` resolve to `[[title]]` wikilinks via a global ID→title map built from all `.sy` files.
+  - **Database conversion**: SiYuan Attribute View databases (`storage/av/*.json`) are converted to `.hnotesdb` SQLite files using `sql.js`. Column types map: `block`→`text`, `select`→`select`, `mSelect`→`multi-select`, `number`→`number`, `checkbox`→`checkbox`, `date`→`date`, `url`→`url`, `relation`→`note-link`. `rollup` columns are dropped. Each database retains its name, select options, and kanban/table default view.
+  - **Asset handling**: Images from `assets/` are moved to `.assets/images/` with path rewriting in frontmatter (`title-img` → `banner`) and content. `.excalidraw` files are skipped.
+  - **Node types dropped**: `NodeBlockQueryEmbed` (SiYuan JS queries), `NodeWidget` (whiteboards), `NodeSuperBlock` wrappers, and heading markers.
+  - **Frontmatter extraction**: `icon` hex codes → emoji, `title-img` → `banner`, `custom-*` properties → frontmatter keys (except `custom-avs`, `custom-sy-av-view`, `custom-kanban-plugin` which are SiYuan-specific).
+- The converter runs client-side during import. Outputs (`.md`, `.hnotesdb`, images) are uploaded via the existing multipart import endpoint.
 
 #### Export
 
@@ -200,18 +201,31 @@
 
 ### 22. In-Note Databases ✅
 
-- Databases stored as `.hnotesdb` files (JSON: schema + rows) living in the file tree alongside notes — no hidden `.databases/` directory.
+- Databases stored as `.hnotesdb` files — each file is a **SQLite database** living in the file tree alongside notes (no hidden `.databases/` directory). The HTTP API contract is unchanged from the prior JSON implementation; the on-disk format swap is invisible to the frontend.
+- Each SQLite file holds three internal tables: `_hnotesdb_meta` (key-value metadata: name, default*view, sort/filter JSON, format_version, timestamps), `_hnotesdb_columns` (column id, display name, type, options, position), and `data` (the user-facing rows table — name is always `data` so embed queries are predictable). Column IDs (`col*<uuid>`) are reused as SQLite column names so display-name renames touch only `\_hnotesdb_columns.name`, not `ALTER TABLE`.
 - File tree shows `.hnotesdb` files with a 🗃️ icon; clicking opens the database viewer; files can be renamed, moved, and deleted like notes.
-- Path-based REST API: `POST /api/v1/databases`, `GET/PUT/DELETE /api/v1/databases/*path`, row sub-routes (`/rows`, `/rows/:id`, `/reorder`). All endpoints support `?root=` workspace scoping.
-- Atomic writes (write-to-temp + rename) for all database file mutations.
-- Eight column types: text, number, select, multi-select, date, checkbox, URL, note-link. Inline cell editing for all types.
+- Path-based REST API: `POST /api/v1/databases`, `GET/PUT/DELETE /api/v1/databases/*path`, row sub-routes (`/rows`, `/rows/:id`, `/reorder`), and the new query endpoint (see below). All endpoints support `?root=` workspace scoping.
+- Eight column types: text, number, select, multi-select, date, checkbox, URL, note-link. Inline cell editing for all types. multi-select stored as JSON TEXT (queryable via SQLite JSON1); number is REAL; checkbox is INTEGER 0/1; everything else is TEXT.
 - **Table view**: column headers (right-click to sort/delete), add/remove columns with type picker, select-column option editing via gear icon, add/delete rows, drag-reorder rows.
 - **Kanban view**: lanes from any select column's options, drag-and-drop cards between lanes, inline card title editing, add/delete cards per lane, group-column picker when multiple select columns exist.
 - Wikilinks: `[[database-name]]` resolves to the `.hnotesdb` file and navigates to the database viewer (note wins if both `.md` and `.hnotesdb` exist for the same slug).
 - `/database` slash command creates a `.hnotesdb` file in the current note's folder and inserts a `[[name]]` wikilink.
 - File-tree rename preserves `.hnotesdb` extension (backend `move_or_rename_at` patched to preserve source extension).
+- **Type changes are not supported in v1** — SQLite has no in-place ALTER TYPE. Add column / rename / drop / reorder all work; rebuild-and-copy migration is deferred.
 
-### 19. Drag-and-Drop Enhancements
+### 22a. In-Note Database Queries (`dbquery` embeds) ✅
+
+- A ` ```dbquery ` fenced code block in any note renders an embedded, live SQL query result against an `.hnotesdb` file. The block author marks the target database with a `-- @from <path>` SQL comment directive at the top of the body; the rest is plain SQLite SQL run against the database's `data` table.
+- Created via the `/dbquery` slash command, which inserts a templated fence with a starter directive and `SELECT * FROM data` body. Editing the SQL in place re-runs the query reactively and updates the embed.
+- Implemented as a TipTap node view (`DbqueryAwareCodeBlock` extends `CodeBlockLowlight`) so the underlying markdown round-trips as a standard fenced code block — no custom node type, no markdown serialization changes.
+- Read-only safety is layered three ways: the backend opens the SQLite file with `OPEN_READ_ONLY`, installs a SQLite authorizer that denies anything other than `SELECT` / `READ` / `FUNCTION` / `RECURSIVE`, and rejects non-`SELECT` statements at the SQL parser level (sqlparser SQLite dialect).
+- **Editability detection**: a query is editable iff its `FROM` clause is exactly the table `data`, with no JOIN, subquery, CTE, `DISTINCT`, `HAVING`, `GROUP BY`, or aggregate function. Editable queries auto-prepend `_row_id` to the projection so the frontend knows which row to PATCH on cell edit. Non-editable queries (joins, aggregates) render as a read-only table.
+- Editable embeds reuse the existing cell editor components (`CellEditorText`, `CellEditorNumber`, `CellEditorSelect`, etc.); saves go through the database store's `updateCell`, which bumps a per-path revision counter so any other embed against the same database re-fetches.
+- Bare `col_<uuid>` projections in the response are resolved to the user-visible display name from `_hnotesdb_columns.name`. Aliased projections (`SELECT col_x AS Foo`) keep their alias.
+- Underscore-prefixed metadata columns (`_row_id`, `_created_at`, `_updated_at`, `_position`) are hidden by default in the rendered table; users can alias them to surface explicitly (`SELECT _created_at AS Created FROM data`).
+- API: `POST /api/v1/databases/*path/query` with body `{ "sql": "SELECT ..." }`. Response: `{ columns: [{name, col_id, type, options}], rows, editable, injected_row_id }`.
+
+### 19. Drag-and-Drop Enhancements ✅
 
 - Visual feedback during drag (drop target highlight, drag preview).
 - Folder-as-drop-target with auto-expand on hover (500ms delay).
@@ -252,4 +266,4 @@
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                               |
 | Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅ |
-| Phase 3 (Full)   | 🔄 In Progress — search ✅, databases ✅, import/export 📋 (detailed spec), drag-and-drop 📋 (baseline in import/export), custom icons 📋, AI 📋                                                         |
+| Phase 3 (Full)   | 🔄 In Progress — search ✅, import/export ✅ (SiYuan converter 🔄 detailed plan), drag-and-drop ✅, databases ✅, custom icons 📋, AI 📋, whiteboards 📋, in-note images 📋                              |

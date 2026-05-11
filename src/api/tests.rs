@@ -5431,7 +5431,7 @@ async fn test_db_query_named_columns_inject_row_id() {
     let cols = body["columns"].as_array().unwrap();
     // First column should be _row_id (injected), second should be the title col.
     assert_eq!(cols[0]["name"], "_row_id");
-    assert_eq!(cols[1]["name"], title_id);
+    assert_eq!(cols[1]["name"], "Title");
     assert_eq!(cols[1]["col_id"], title_id);
     assert_eq!(cols[1]["type"], "text");
     let rows = body["rows"].as_array().unwrap();

@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.11.2
+**Current Version**: v0.13.1
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,11 +26,11 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, DbQueryEmbed, DbQueryNodeView |
 | `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, databasesList |
 | `src/api/` | Backend API client functions (`client.ts`) |
-| `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`) |
-| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser, filePicker, zipExtractor |
+| `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
+| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb, siyuanConverter |
 | `src/styles/` | CSS custom properties theme file (`theme.css`) + theme tests |
 | `src/routes/` | URL-based route components (not used — custom router in `@stores/router.svelte.ts`) |
 | `data/` | Test fixture data (currently empty) |
@@ -56,7 +56,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Theme**: `theme.svelte.ts` manages light/dark mode toggle, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` renders sun/moon toggle.
 - **Slash Menu**: `slashMenu.svelte.ts` manages slash command menu state (including `updateCommand` for range updates). `SlashMenu.svelte` renders command palette with its own scoped CSS for item layout. `@utils/slashCommandExtension.ts` provides TipTap `/` trigger with lazy renderer resolution (reads `renderer` at call time, not at initialization).
 - **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation. Database view: `/databases/:id` pattern with `currentDatabaseId` state and `navigateToDatabase()`.
-- **Database**: `database.svelte.ts` manages database schema, data, view state, and CRUD operations (load, addRow, deleteRowById, addColumn, deleteColumn, updateColumn, updateCell, updateDatabaseName). Workspace-scoped via `?root=`. `DatabaseViewer.svelte` renders table view with inline cell editing, column context menus, add column/row. Cell editor components in `src/components/database/CellEditor*.svelte` for each ColumnType. `loadDatabase` uses a generation counter to guard against stale responses. `clearDatabase()` is called when `DatabaseViewer` unmounts. `updateColumn` only supports rename; passing `type` or `options` throws an error. Context menu clamped to viewport bounds. `getCellValue` returns `defaultCellValue(column.type)` for null/undefined cells.
+- **Database**: `database.svelte.ts` manages database schema, data, view state, and CRUD operations (load, addRow, deleteRowById, addColumn, deleteColumn, updateColumn, updateCell, updateDatabaseName). Workspace-scoped via `?root=`. `DatabaseViewer.svelte` renders table view with inline cell editing, column context menus, add column/row. Cell editor components in `src/components/database/CellEditor*.svelte` for each ColumnType. `loadDatabase` uses a generation counter to guard against stale responses. `clearDatabase()` is called when `DatabaseViewer` unmounts. `updateColumn` only supports rename; passing `type` or `options` throws an error. Context menu clamped to viewport bounds. `getCellValue` returns `defaultCellValue(column.type)` for null/undefined cells. **Per-path revision counter** (`getDbRevision(path)` / `bumpDbRevision(path)`) bumps on every successful `updateCell`/`addRow`/`deleteRowById`/`reorderRowsByIds`; `DbQueryEmbed` subscribes via `$effect` so concurrent edits to the same `.hnotesdb` invalidate cached query results across all mounted embeds.
+- **Database query embeds**: ` ```dbquery ` fenced code blocks render as live SQL results via a TipTap node view. `DbqueryAwareCodeBlock` (in `@utils/dbqueryNodeExtension.ts`) extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) that always shows the SQL source as an editable `<pre><code>` plus `DbQueryEmbed.svelte` directly below. The embed parses a `-- @from <path>` SQL-comment directive (`parseDbqueryFence` in `@utils/markdown.ts`), calls `queryDatabase(path, sql, root?)` (`@api/client`), and renders results in a small table. When the backend marks the result `editable` and a column resolves to a real `col_id`, the matching `CellEditor*` is mounted inline; saves go through `updateCell` (which bumps the per-path revision). Underscore-prefixed columns (`_row_id`, `_created_at`, `_updated_at`, `_position`) are hidden by default; alias them to surface (`SELECT _created_at AS Created`).
 - **Cross-store calls**: stores import from other stores (e.g., `fileTree.svelte.ts` calls `setSelectedPath()`, `tags.svelte.ts` calls `refreshFileTree()`).
 - **Testing**: all stores export `resetStore()` to reset state between tests.
 ## API Client
@@ -66,7 +67,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Pattern**: Typed `request<T>()` wrapper over `fetch` with timeout (10s default).
 - **All types imported from** `@app-types/index`.
 - **Markdown rendering**: `@utils/markdown.ts` renders markdown to sanitized HTML using `marked` + `highlight.js` + `dompurify` (used by `NoteViewer.svelte`).
-- **TipTap editor**: `@utils/editorConfig.ts` creates configured TipTap editor with extensions (StarterKit, CodeBlockLowlight, Link, Strike, Underline, Placeholder, tiptap-markdown). Uses `lowlight` for syntax highlighting. `svelte-tiptap` provides the `EditorContent` Svelte wrapper.
+- **TipTap editor**: `@utils/editorConfig.ts` creates configured TipTap editor with extensions (StarterKit, **DbqueryAwareCodeBlock** [extends CodeBlockLowlight with the dbquery node view], Link, Strike, Underline, Placeholder, tiptap-markdown). Uses `lowlight` for syntax highlighting. `svelte-tiptap` provides the `EditorContent` Svelte wrapper as well as `SvelteNodeViewRenderer` / `NodeViewWrapper` / `NodeViewContent` used by `DbQueryNodeView.svelte`.
 
 ## Workspace Architecture (v0.10.19)
 
@@ -108,7 +109,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
 - **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.
-- **Import/Export**: `ImportModal.svelte` displays progress and results for import operations. `import.svelte.ts` store manages state (progress, imported/failed lists, error). `startImport(files, targetPath, root?)` sends files to the backend import endpoint. `filePicker.ts` provides `openFilePicker` (file/directory picker via `<input>`), `isExternalFileDrag` (detect external vs internal drag), `readFilesFromDataTransfer` (recursive directory traversal via `webkitGetAsEntry`), and `filterMarkdownFiles` (.md filter). `zipExtractor.ts` provides `extractMarkdownFiles` (extract .md files from ZIP archives client-side via fflate). FileTree "+" menu and folder context menus offer "Import Files" / "Import Folder" / "Import from ZIP" / "Export as ZIP". Note context menu offers "Export Note" (raw .md download). Folder ➕ menu also offers "Export as ZIP". `exportWorkspace(root?, path?)` exports a workspace or folder as a ZIP blob. `exportNote(path, root?)` exports a single note as raw markdown text.
+- **Import/Export**: `ImportModal.svelte` displays progress and results for import operations. `import.svelte.ts` store manages state (progress, imported/failed lists, error). `startImport(files, targetPath, root?, allowAllFiles?)` sends files to the backend import endpoint; when `allowAllFiles` is true (SiYuan import), skips the `.md` filter to include `.hnotesdb` and image assets. `filePicker.ts` provides `openFilePicker` (file/directory picker via `<input>`), `isExternalFileDrag` (detect external vs internal drag), `readFilesFromDataTransfer` (recursive directory traversal via `webkitGetAsEntry`), and `filterMarkdownFiles` (.md filter). `zipExtractor.ts` provides `extractMarkdownFiles` (extract .md files from ZIP), `extractAllFiles` (all non-hidden files), `listZipEntries` (entry names only). `siyuanConverter.ts` orchestrates SiYuan export ZIP conversion: `detectSiyuanExport()` identifies SiYuan exports, `convertSiyuanZip()` converts `.sy` notes → markdown, `storage/av/*.json` → `.hnotesdb` SQLite, `assets/` images → `.assets/images/`. `siyuanTree.ts` renders `.sy` JSON content trees to Markdown. `siyuanDb.ts` converts SiYuan Attribute View JSON to `.hnotesdb` SQLite (uses `sql.js`). `siyuanAssets.ts` rewrites asset paths and filters image files. FileTree "+" menu and folder context menus offer "Import Files" / "Import Folder" / "Import from ZIP" / "Export as ZIP". Note context menu offers "Export Note" (raw .md download). Folder ➕ menu also offers "Export as ZIP". `exportWorkspace(root?, path?)` exports a workspace or folder as a ZIP blob. `exportNote(path, root?)` exports a single note as raw markdown text.
 - **Drag-and-drop import**: External file drops use `webkitGetAsEntry()` API to recursively read directories. The `DataTransfer.files` list alone does NOT enumerate folder contents — only the folder entry itself. `FileWithPath` interface annotates files with `_relativePath` to preserve directory structure. Internal drags use `text/plain` data to distinguish from external drags (`Files` type without `text/plain`). External drops show green indicator (`.drag-over-external` CSS class) and a "Drop files to import" overlay.
 
 ## Test Setup
@@ -117,6 +118,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **Environment**: jsdom.
 - **Globals**: `true` (describe/it/expect available without imports).
 - **File pattern**: `src/**/*.test.ts` — test files co-located with source.
+- **Browser resolve conditions**: `vitest.config.ts` sets `resolve.conditions: ['browser']` so `svelte` resolves to its client build under jsdom. Without this, svelte-tiptap's `mount(...)` (used to instantiate node views like `DbQueryNodeView`) hits svelte's server entry and throws `lifecycle_function_unavailable` whenever a code block is present in editor tests.
 | Test file | Tests |
 |-----------|-------|
 | `src/types/index.test.ts` | Type validation tests |
@@ -166,6 +168,10 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/components/database/DatabaseViewer.test.ts` | DatabaseViewer component logic tests (38 tests) |
 | `src/utils/filePicker.test.ts` | File picker utility tests (25 tests) |
 | `src/utils/zipExtractor.test.ts` | ZIP extractor tests (17 tests) |
+| `src/utils/siyuanTree.test.ts` | SiYuan content tree → Markdown conversion tests (41 tests) |
+| `src/utils/siyuanAssets.test.ts` | SiYuan asset path rewriting tests (31 tests) |
+| `src/utils/siyuanDb.test.ts` | SiYuan AV → .hnotesdb database conversion tests (21 tests) |
+| `src/utils/siyuanConverter.test.ts` | SiYuan ZIP detection tests (7 tests) |
 | `src/styles/theme.test.ts` | CSS custom properties theme tests |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
@@ -199,7 +205,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
 | `@stores/import.svelte.ts` | `startImport`, `dismissResults`, `resetStore`, `getIsImporting`, `getImportProgress`, `getImported`, `getFailed`, `getImportError`, `getShowResults` |
-| `@stores/database.svelte.ts` | `getCurrentSchema`, `getCurrentData`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadDatabase`, `createDatabase`, `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `resetStore` |
+| `@stores/database.svelte.ts` | `getCurrentSchema`, `getCurrentData`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadDatabase`, `createDatabase`, `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `resetStore`, `getDbRevision`, `bumpDbRevision` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 
@@ -217,7 +223,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 
 | Module | Key Exports |
 |--------|------------|
-| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `ApiRequestError` |
+| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `queryDatabase`, `ApiRequestError` |
 | `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
 
 ### Utilities (`@utils/*`)
@@ -225,7 +231,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | Module | Key Exports |
 |--------|------------|
 | `@utils/frontmatter.ts` | `findFrontmatterBounds`, `parseFrontmatter`, `extractBannerPath`, `setBannerPath`, `stripFrontmatter`, `prependFrontmatter`, `setFrontmatterKey`, `removeFrontmatterKey`, `setTagsInFrontmatter`, `extractTags` |
-| `@utils/markdown.ts` | `renderMarkdown`, `getMarkedInstance` |
+| `@utils/markdown.ts` | `renderMarkdown`, `getMarkedInstance`, `parseDbqueryFence` |
 | `@utils/format.ts` | `formatFileSize`, `formatRelativeTime`, `formatRelativeTimeISO` |
 | `@utils/assetUrls.ts` | `getAssetUrl` |
 | `@utils/storage.ts` | `safeSetItem`, `safeGetItem` |
@@ -235,8 +241,9 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type |
 | `@utils/wikilinkMark.ts` | wikilink mark spec |
 | `@utils/slashCommandExtension.ts` | `SlashCommand` extension |
-| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS`, `filterSlashCommands` |
-| `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent` |
+| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (17 entries; includes `database` and `dbquery`), `filterSlashCommands` |
+| `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent`, `getMarkdownFromEditor`, `getHnotesExtensions` |
+| `@utils/dbqueryNodeExtension.ts` | `DbqueryAwareCodeBlock` — extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) for `dbquery` fenced code blocks. Same node type as code blocks, so markdown round-trips unchanged via `tiptap-markdown`. |
 
 ## Dev Server
 
@@ -246,4 +253,4 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-05-06. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-05-10. If you find this file stale, flag it to the user — do not silently work around it.*

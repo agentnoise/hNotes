@@ -1,0 +1,170 @@
+import { describe, it, expect } from 'vitest';
+import {
+  mapColumnType,
+  type SiyuanColumnKey,
+  type SiyuanValue,
+} from './siyuanDb';
+
+describe('siyuanDb', () => {
+  describe('mapColumnType', () => {
+    it('maps block type to text', () => {
+      expect(mapColumnType('block')).toBe('text');
+    });
+
+    it('maps text type to text', () => {
+      expect(mapColumnType('text')).toBe('text');
+    });
+
+    it('maps template type to text', () => {
+      expect(mapColumnType('template')).toBe('text');
+    });
+
+    it('maps select type', () => {
+      expect(mapColumnType('select')).toBe('select');
+    });
+
+    it('maps mSelect type to multi_select', () => {
+      expect(mapColumnType('mSelect')).toBe('multi_select');
+    });
+
+    it('maps number type', () => {
+      expect(mapColumnType('number')).toBe('number');
+    });
+
+    it('maps checkbox type', () => {
+      expect(mapColumnType('checkbox')).toBe('checkbox');
+    });
+
+    it('maps date type', () => {
+      expect(mapColumnType('date')).toBe('date');
+    });
+
+    it('maps url type', () => {
+      expect(mapColumnType('url')).toBe('url');
+    });
+
+    it('maps relation type to note_link', () => {
+      expect(mapColumnType('relation')).toBe('note_link');
+    });
+
+    it('returns null for rollup (dropped)', () => {
+      expect(mapColumnType('rollup')).toBeNull();
+    });
+
+    it('defaults unknown types to text', () => {
+      expect(mapColumnType('unknown_type')).toBe('text');
+    });
+  });
+
+  describe('SiyuanColumnKey interface', () => {
+    it('accepts valid column keys', () => {
+      const col: SiyuanColumnKey = {
+        id: 'col-123',
+        name: 'Status',
+        type: 'select',
+        options: [
+          { name: 'To Do', color: '1' },
+          { name: 'Done', color: '2' },
+        ],
+      };
+      expect(col.type).toBe('select');
+      expect(col.options).toHaveLength(2);
+    });
+
+    it('accepts column keys without optional fields', () => {
+      const col: SiyuanColumnKey = {
+        id: 'col-456',
+        name: 'Task',
+        type: 'block',
+      };
+      expect(col.type).toBe('block');
+    });
+  });
+
+  describe('SiyuanValue interface', () => {
+    it('accepts block values', () => {
+      const val: SiyuanValue = {
+        id: 'val-1',
+        keyID: 'col-123',
+        blockID: 'row-1',
+        type: 'block',
+        isDetached: true,
+        createdAt: 1747769640636,
+        updatedAt: 1762032132567,
+        block: {
+          id: 'row-1',
+          content: 'Print walls',
+          created: 1747769640636,
+          updated: 1762032132567,
+        },
+      };
+      expect(val.block?.content).toBe('Print walls');
+    });
+
+    it('accepts select values', () => {
+      const val: SiyuanValue = {
+        id: 'val-2',
+        keyID: 'col-789',
+        blockID: 'row-2',
+        type: 'select',
+        mSelect: [{ content: 'Done', color: '2' }],
+      };
+      expect(val.mSelect?.[0].content).toBe('Done');
+    });
+
+    it('accepts number values', () => {
+      const val: SiyuanValue = {
+        id: 'val-3',
+        keyID: 'col-012',
+        blockID: 'row-3',
+        type: 'number',
+        number: 42,
+      };
+      expect(val.number).toBe(42);
+    });
+
+    it('accepts checkbox values', () => {
+      const val: SiyuanValue = {
+        id: 'val-4',
+        keyID: 'col-345',
+        blockID: 'row-4',
+        type: 'checkbox',
+        checkbox: true,
+      };
+      expect(val.checkbox).toBe(true);
+    });
+
+    it('accepts date values', () => {
+      const val: SiyuanValue = {
+        id: 'val-5',
+        keyID: 'col-678',
+        blockID: 'row-5',
+        type: 'date',
+        date: 1747769640636,
+      };
+      expect(val.date).toBe(1747769640636);
+    });
+
+    it('accepts url values', () => {
+      const val: SiyuanValue = {
+        id: 'val-6',
+        keyID: 'col-901',
+        blockID: 'row-6',
+        type: 'url',
+        url: { content: 'https://example.com' },
+      };
+      expect(val.url).toEqual({ content: 'https://example.com' });
+    });
+
+    it('accepts relation values', () => {
+      const val: SiyuanValue = {
+        id: 'val-7',
+        keyID: 'col-234',
+        blockID: 'row-7',
+        type: 'relation',
+        relation: { blockIDs: ['20250721-abc'], contents: [] },
+      };
+      expect(val.relation?.blockIDs).toHaveLength(1);
+    });
+  });
+});

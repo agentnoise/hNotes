@@ -80,4 +80,4 @@ Config files are summarized in the context files above. Do not re-read them for 
 
 ---
 
-_Last updated: 2026-04-30. If you find this file stale, flag it to the user — do not silently work around it._
+_Last updated: 2026-05-10. If you find this file stale, flag it to the user — do not silently work around it._

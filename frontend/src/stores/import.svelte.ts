@@ -57,25 +57,28 @@ export function getShowResults(): boolean {
 /** Start importing files into a target folder.
  *  Sends all files as a single batch via the import endpoint.
  *  For directory picks (webkitdirectory), filters to .md files only.
+ *  When allowAllFiles is true (SiYuan import), skips the .md filter
+ *  to include .hnotesdb databases and image assets.
  *  On completion, refreshes the file tree and shows results. */
 export async function startImport(
   files: File[],
   targetPath: string,
   root?: string,
+  allowAllFiles: boolean = false,
 ): Promise<void> {
   if (files.length === 0) return;
   if (isImporting) return; // Prevent concurrent import operations
 
-  // Filter to markdown files only (directory picks may include non-.md files)
-  const mdFiles = filterMarkdownFiles(files);
+  // Filter to markdown files only (unless caller explicitly allows all types)
+  const importFiles = allowAllFiles ? files : filterMarkdownFiles(files);
 
-  if (mdFiles.length === 0) {
+  if (importFiles.length === 0) {
     showToast('No markdown files found in selection');
     return;
   }
 
   isImporting = true;
-  progress = { current: 0, total: mdFiles.length };
+  progress = { current: 0, total: importFiles.length };
   imported = [];
   failed = [];
   error = null;
@@ -83,11 +86,11 @@ export async function startImport(
 
   try {
     const effectiveRoot = root ?? getActiveWorkspace()?.root_path ?? undefined;
-    const result = await importNotes(mdFiles, targetPath, effectiveRoot);
+    const result = await importNotes(importFiles, targetPath, effectiveRoot);
 
     imported = result.imported;
     failed = result.failed;
-    progress = { current: mdFiles.length, total: mdFiles.length };
+    progress = { current: importFiles.length, total: importFiles.length };
 
     // Refresh the file tree to show newly imported files
     await refreshTree();

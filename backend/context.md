@@ -25,6 +25,8 @@
 | rfd                | 0.15        | Native OS file/folder dialog                            |
 | tantivy            | 0.22        | Full-text search engine                                 |
 | zip                | 2           | ZIP archive creation (export)                           |
+| rusqlite           | 0.39 (bundled, hooks) | SQLite driver for `.hnotesdb` files; `hooks` enables the read-only authorizer used by query embeds |
+| sqlparser          | 0.62        | SQLite-dialect AST parsing for `dbquery` embed safety + editability detection |
 
 ### Dev Dependencies
 
@@ -41,8 +43,10 @@
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.rs`               | Entry point, CLI flag handling (`--health-check`), config loading, server startup, tag index build                                                                                                                                                  |
 | `config.rs`             | `Settings` struct: loads from `config.yaml` + `HNOTES_*` env vars                                                                                                                                                                                   |
-| `databases/mod.rs`      | Core types for in-note databases: `HnotesDatabase`, `DatabaseSchema`, `DatabaseRow`, `ColumnDef`, `ColumnType`, `SortConfig`, `FilterConfig`, `DatabaseEntry`; `generate_id()` uses UUID v4 with prefix; `slug_from_name()` for filename generation |
-| `databases/storage.rs`  | File I/O for `.hnotesdb` files: create (with slug + collision detection), read, atomic write, delete, list databases (recursive walk); CRUD for rows; path-traversal validation on all parameters                                                   |
+| `databases/mod.rs`      | HTTP DTO types for in-note databases: `HnotesDatabase`, `DatabaseSchema`, `DatabaseRow`, `ColumnDef`, `ColumnType`, `SortConfig`, `FilterConfig`, `DatabaseEntry`; `generate_id()` uses UUID v4 with prefix; `slug_from_name()` for filename generation. The `db_type` / `version` JSON-format fields were dropped when storage moved to SQLite. |
+| `databases/storage.rs`  | High-level CRUD for `.hnotesdb` files (which are SQLite databases under the hood): create with slug + collision detection, read, schema diff (add/drop/rename columns inside a transaction), delete, list (recursive walk; opens each file RO to read the name from `_hnotesdb_meta`), row CRUD, reorder, query. Path-traversal validation on all parameters. Public function signatures preserved across the JSON→SQLite swap so the API layer is unchanged. |
+| `databases/sqlite.rs`   | SQLite plumbing: `BOOTSTRAP_SQL` (creates `_hnotesdb_meta`, `_hnotesdb_columns`, `data`); `open_db()` / `open_db_readonly()`; `install_readonly_authorizer()` denying anything but `Select`/`Read`/`Function`/`Recursive`; cell encode/decode (`encode_cell`, `decode_cell`, `decode_cell_untyped`); `quote_ident`, `column_type_str`/`column_type_from_str`, `sqlite_affinity`; `FORMAT_VERSION` constant. |
+| `databases/query.rs`    | `dbquery` embed safety + analysis. `analyze_select(sql) -> AnalyzedQuery { sql, editable, injected_row_id }`. Rejects anything that isn't a single `SELECT`. A query is editable iff its FROM is the bare `data` table with no JOIN, subquery, CTE, DISTINCT, HAVING, GROUP BY, or aggregate; editable queries auto-prepend `_row_id` to the projection. Aggregate detection uses the `AGGREGATE_FUNCTIONS` constant (`count`/`sum`/`avg`/`min`/`max`/`total`/`group_concat`/etc). |
 | `logging.rs`            | `init()` fn: sets up tracing subscriber (pretty or JSON format)                                                                                                                                                                                     |
 | `frontmatter/mod.rs`    | YAML frontmatter parser: extracts `banner` and `tags` fields from note frontmatter                                                                                                                                                                  |
 | `api/mod.rs`            | Router construction, route definitions, health handler                                                                                                                                                                                              |
@@ -83,13 +87,14 @@
 
 ## Storage
 
-- **Engine**: `StorageEngine` — filesystem-backed, no database.
+- **Engine**: `StorageEngine` — filesystem-backed for notes (`.md`) and metadata. Per-file SQLite for `.hnotesdb` databases (each `.hnotesdb` is its own SQLite file, opened lazily through rusqlite; no shared/global database).
 - **Root**: configurable via `data_dir` (default `./data`).
 - **Trash**: `.trash` hidden directory + `.trash_metadata.json` for tracking.
 - **Workspaces**: `.workspaces.json` for workspace list and active preference.
-- **Concurrency**: `Mutex<()>` on `metadata_lock` for trash metadata operations.
+- **Concurrency**: `Mutex<()>` on `metadata_lock` for trash metadata operations. SQLite work runs inside `tokio::task::spawn_blocking` (via `api::helpers::blocking()`); the storage layer itself is sync.
 - **Optimistic concurrency**: `rename_exclusive` uses `O_EXCL` / write-conflict detection; `X-Modified-Time` header for note updates.
-- **No migrations** — pure filesystem, no schema files.
+- **`.hnotesdb` schema**: bootstrapped by `databases::sqlite::BOOTSTRAP_SQL` on first open. Three tables — `_hnotesdb_meta` (key/value: name, default_view, sort_json, filters_json, format_version, created_at, updated_at), `_hnotesdb_columns` (id, name, type, options, position), and the user-facing `data` table whose `col_<uuid>` columns are added via `ALTER TABLE`. WAL mode + `foreign_keys=ON` at open. Type changes are not supported in v1 (no in-place ALTER TYPE in SQLite); add/drop/rename/reorder all work.
+- **No migrations** for notes — pure filesystem. Database files carry `format_version` in `_hnotesdb_meta` for future schema evolution.
 
 ## Tag Index
 
@@ -127,7 +132,7 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 | POST   | `/api/v1/batch/move`            | `batch::batch_move`                |
 | GET    | `/api/v1/databases/*path`       | `databases::get_database`          |
 | POST   | `/api/v1/databases`             | `databases::create_database`       |
-| POST   | `/api/v1/databases/*path`       | `databases::post_database_subpath` |
+| POST   | `/api/v1/databases/*path`       | `databases::post_database_subpath` (dispatches sub-actions: `/rows`, `/rows/:id`, `/reorder`, `/query`) |
 | PUT    | `/api/v1/databases/*path`       | `databases::update_database`       |
 | DELETE | `/api/v1/databases/*path`       | `databases::delete_database`       |
 | GET    | `/api/v1/search`                | `search::search_notes`             |
@@ -209,4 +214,4 @@ Before creating a new helper function, check these files for existing utilities:
 
 ---
 
-_Last updated: 2026-05-06. If you find this file stale, flag it to the user — do not silently work around it._
+_Last updated: 2026-05-10. If you find this file stale, flag it to the user — do not silently work around it._

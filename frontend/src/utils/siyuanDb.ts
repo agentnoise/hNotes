@@ -1,0 +1,367 @@
+/**
+ * siyuanDb.ts — Converter from SiYuan Attribute View JSON to .hnotesdb SQLite files.
+ *
+ * Uses sql.js (WASM SQLite compiled for the browser) to create in-memory SQLite
+ * databases matching the hnotes `.hnotesdb` schema, then exports them as Uint8Array
+ * binary buffers suitable for upload via the multipart import endpoint.
+ *
+ * SiYuan AV column type → hnotes ColumnType mapping:
+ *   block     → text         (block.content becomes cell text value)
+ *   text      → text
+ *   select    → select       (options preserved, colors dropped)
+ *   mSelect   → multi_select (options preserved)
+ *   number    → number
+ *   checkbox  → checkbox
+ *   date      → date         (Unix ms → ISO 8601 string)
+ *   url       → url
+ *   relation  → note_link   (block IDs resolved to wikilinks)
+ *   rollup    → dropped     (computed, no hnotes equivalent)
+ *   template  → text        (evaluated to plain string)
+ */
+
+import initSqlJs, { type Database } from 'sql.js';
+
+let sqlJsInitialized = false;
+let sqlJsModule: { Database: new (data?: ArrayLike<number>) => import('sql.js').Database } | null = null;
+
+/**
+ * Initialize sql.js WASM module. Must be called before any database operations.
+ * Can be called multiple times — subsequent calls are no-ops.
+ * The WASM file is served from /sql-wasm-browser.wasm (browser bundle).
+ */
+export async function initSqlJsOnce(): Promise<void> {
+  if (sqlJsInitialized) return;
+  sqlJsModule = await initSqlJs({
+    locateFile: (file: string) => {
+      return `/${file}`;
+    },
+  });
+  sqlJsInitialized = true;
+}
+
+/** Get the initialized sql.js module (throws if not initialized). */
+export function getSqlJs(): { Database: new (data?: ArrayLike<number>) => import('sql.js').Database } {
+  if (!sqlJsModule) throw new Error('sql.js not initialized — call initSqlJsOnce() first');
+  return sqlJsModule;
+}
+
+/** SiYuan AV key definition (from keyValues[].key in AV JSON). */
+export interface SiyuanColumnKey {
+  id: string;
+  name: string;
+  type: string;
+  icon?: string;
+  desc?: string;
+  numberFormat?: string;
+  template?: string;
+  options?: SiyuanSelectOption[];
+}
+
+/** SiYuan AV select option (within key.options). */
+export interface SiyuanSelectOption {
+  name: string;
+  color?: string;
+  desc?: string;
+}
+
+/** SiYuan AV value (from keyValues[].values[]). */
+export interface SiyuanValue {
+  id: string;
+  keyID: string;
+  blockID: string;
+  type: string;
+  isDetached?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+  block?: { id: string; content: string; created?: number; updated?: number };
+  mSelect?: { content: string; color?: string }[];
+  number?: number | null;
+  checkbox?: boolean;
+  date?: number;
+  url?: { content?: string } | string;
+  text?: { content?: string } | string;
+  relation?: { blockIDs?: string[]; contents?: unknown[] };
+}
+
+/** Result of converting a SiYuan AV to .hnotesdb. */
+export interface ConvertedDatabase {
+  /** The database name (sanitized for filesystem). */
+  name: string;
+  /** The .hnotesdb file content as a Uint8Array. */
+  data: Uint8Array;
+}
+
+/**
+ * Map a SiYuan AV column type to an hnotes ColumnType.
+ * Returns null for types that should be dropped (rollup).
+ */
+export function mapColumnType(siyuanType: string): string | null {
+  switch (siyuanType) {
+    case 'block':
+    case 'text':
+    case 'template':
+      return 'text';
+    case 'select':
+      return 'select';
+    case 'mSelect':
+      return 'multi_select';
+    case 'number':
+      return 'number';
+    case 'checkbox':
+      return 'checkbox';
+    case 'date':
+      return 'date';
+    case 'url':
+      return 'url';
+    case 'relation':
+      return 'note_link';
+    case 'rollup':
+      return null;
+    default:
+      return 'text';
+  }
+}
+
+/**
+ * Convert a SiYuan Attribute View JSON object to an .hnotesdb SQLite file.
+ *
+ * @param avObject  Parsed JSON from storage/av/*.json
+ * @param defaultView  "kanban" or "table" (from the NodeAttributeView that references this AV)
+ * @param blockRefs  Map of SiYuan block IDs → titles (for resolving relation columns)
+ * @returns ConvertedDatabase with name and binary data
+ */
+export async function convertSiyuanAvToHnotesdb(
+  avObject: Record<string, unknown>,
+  defaultView: 'kanban' | 'table' = 'table',
+  blockRefs: Map<string, string> = new Map(),
+): Promise<ConvertedDatabase> {
+  await initSqlJsOnce();
+
+  const db = new (getSqlJs()).Database();
+  try {
+    bootstrapSchema(db);
+
+    const avName = (avObject.name as string) || 'Untitled';
+    const keyValues = (avObject.keyValues as Array<Record<string, unknown>>) ?? [];
+
+    const columns = keyValues
+      .map((kv) => kv.key as unknown as SiyuanColumnKey | undefined)
+      .filter((k): k is SiyuanColumnKey => k != null);
+
+    const columnMap = new Map<string, SiyuanColumnKey>();
+    for (const col of columns) {
+      columnMap.set(col.id, col);
+    }
+
+    const hnotesColumns: { id: string; name: string; type: string; options: string }[] = [];
+    const colIdMap = new Map<string, string>();
+
+    for (let i = 0; i < columns.length; i++) {
+      const col = columns[i];
+      const hnotesType = mapColumnType(col.type);
+      if (hnotesType === null) continue;
+
+      const colId = `col_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+      colIdMap.set(col.id, colId);
+
+      const options = col.options
+        ? JSON.stringify(col.options.map((o) => ({ name: o.name })))
+        : '[]';
+
+      hnotesColumns.push({
+        id: colId,
+        name: col.type === 'block' ? col.name : col.name,
+        type: hnotesType,
+        options,
+      });
+    }
+
+    for (const col of hnotesColumns) {
+      db.run(
+        'INSERT INTO _hnotesdb_columns (id, name, type, options, position) VALUES (?, ?, ?, ?, ?)',
+        [col.id, col.name, col.type, col.options, hnotesColumns.indexOf(col)],
+      );
+    }
+
+    for (const col of hnotesColumns) {
+      db.run(`ALTER TABLE data ADD COLUMN "${col.id}" TEXT`, []);
+    }
+
+    for (const col of hnotesColumns) {
+      if (col.type === 'number') {
+        db.run(`ALTER TABLE data ADD COLUMN "${col.id}_num" REAL`, []);
+      } else if (col.type === 'checkbox') {
+        db.run(`ALTER TABLE data ADD COLUMN "${col.id}_chk" INTEGER`, []);
+      }
+    }
+
+    const rowIds = new Set<string>();
+    for (const kv of keyValues) {
+      const values = (kv.values as SiyuanValue[]) ?? [];
+      for (const v of values) {
+        if (v.blockID) rowIds.add(v.blockID);
+      }
+    }
+
+    db.run(
+      "INSERT INTO _hnotesdb_meta (key, value) VALUES ('name', ?)",
+      [avName],
+    );
+    db.run(
+      "INSERT INTO _hnotesdb_meta (key, value) VALUES ('default_view', ?)",
+      [defaultView],
+    );
+    db.run(
+      "INSERT INTO _hnotesdb_meta (key, value) VALUES ('format_version', ?)",
+      ['1'],
+    );
+
+    let position = 0;
+    const sortedRowIds = Array.from(rowIds);
+
+    for (const rowId of sortedRowIds) {
+      const createdAt = getRowTimestamp(sortedRowIds, rowId, keyValues, true);
+      const updatedAt = getRowTimestamp(sortedRowIds, rowId, keyValues, false);
+
+      db.run(
+        'INSERT INTO data (_row_id, _created_at, _updated_at, _position) VALUES (?, ?, ?, ?)',
+        [rowId, createdAt, updatedAt, position],
+      );
+      position++;
+    }
+
+    for (const kv of keyValues) {
+      const siyuanKey = kv.key as SiyuanColumnKey;
+      if (!siyuanKey) continue;
+
+      const hnotesType = mapColumnType(siyuanKey.type);
+      if (hnotesType === null) continue;
+
+      const colId = colIdMap.get(siyuanKey.id);
+      if (!colId) continue;
+
+      const values = (kv.values as SiyuanValue[]) ?? [];
+      const stmt = db.prepare(`UPDATE data SET "${colId}" = ? WHERE _row_id = ?`);
+
+      for (const v of values) {
+        if (!v.blockID) continue;
+        const cellValue = extractCellValue(v, hnotesType, blockRefs);
+        if (cellValue !== null) {
+          stmt.bind([cellValue, v.blockID]);
+          stmt.step();
+          stmt.reset();
+        }
+      }
+      stmt.free();
+    }
+
+    const data = db.export() as Uint8Array;
+    return { name: sanitizeDbName(avName), data };
+  } finally {
+    db.close();
+  }
+}
+
+function bootstrapSchema(db: Database): void {
+  db.run(`
+    CREATE TABLE IF NOT EXISTS _hnotesdb_meta (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )
+  `);
+  db.run(`
+    CREATE TABLE IF NOT EXISTS _hnotesdb_columns (
+      id       TEXT PRIMARY KEY,
+      name     TEXT NOT NULL,
+      type     TEXT NOT NULL,
+      options  TEXT,
+      position INTEGER NOT NULL
+    )
+  `);
+  db.run(`
+    CREATE TABLE IF NOT EXISTS data (
+      _row_id     TEXT PRIMARY KEY,
+      _created_at TEXT NOT NULL,
+      _updated_at TEXT NOT NULL,
+      _position   INTEGER NOT NULL
+    )
+  `);
+}
+
+function extractCellValue(
+  value: SiyuanValue,
+  hnotesType: string,
+  blockRefs: Map<string, string>,
+): string | null {
+  switch (hnotesType) {
+    case 'text':
+    case 'note_link': {
+      if (value.block?.content) return value.block.content;
+      if (typeof value.text === 'string') return value.text;
+      if (typeof value.text === 'object' && value.text?.content) return value.text.content;
+      if (typeof value.url === 'string') return value.url;
+      if (typeof value.url === 'object' && value.url?.content) return value.url.content;
+
+      if (hnotesType === 'note_link' && value.relation?.blockIDs) {
+        const titles = value.relation.blockIDs
+          .map((id: string) => blockRefs.get(id) || id)
+          .join(', ');
+        return titles || null;
+      }
+      return null;
+    }
+    case 'select':
+      if (value.mSelect?.length) return value.mSelect[0].content;
+      return null;
+    case 'multi_select':
+      if (value.mSelect?.length) {
+        return JSON.stringify(value.mSelect.map((s) => s.content));
+      }
+      return '[]';
+    case 'number':
+      if (value.number != null) return String(value.number);
+      return null;
+    case 'checkbox':
+      if (value.checkbox != null) return value.checkbox ? '1' : '0';
+      return '0';
+    case 'date': {
+      if (value.date != null) {
+        const d = new Date(value.date);
+        if (!isNaN(d.getTime())) return d.toISOString();
+      }
+      return null;
+    }
+    case 'url':
+      if (typeof value.url === 'string') return value.url;
+      if (typeof value.url === 'object' && value.url?.content) return value.url.content;
+      if (value.block?.content) return value.block.content;
+      return null;
+    default:
+      return null;
+  }
+}
+
+function getRowTimestamp(
+  _rowIds: string[],
+  rowId: string,
+  keyValues: Array<Record<string, unknown>>,
+  isCreated: boolean,
+): string {
+  for (const kv of keyValues) {
+    const values = (kv.values as SiyuanValue[]) ?? [];
+    for (const v of values) {
+      if (v.blockID === rowId) {
+        const ts = isCreated ? v.createdAt : v.updatedAt;
+        if (ts) return new Date(ts).toISOString();
+      }
+    }
+  }
+  return new Date().toISOString();
+}
+
+function sanitizeDbName(name: string): string {
+  return name
+    .replace(/[<>:"/\\|?*]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
