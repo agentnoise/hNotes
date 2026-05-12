@@ -46,6 +46,7 @@
   } from '@stores/createItemModal.svelte';
   import { openAttributesModal } from '@stores/attributesModal.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
+  import { createTemplateFromItem } from '@stores/templates.svelte';
 
   interface Props {
     node: FileNode;
@@ -284,6 +285,15 @@
     confirmDeleteOpen = true;
     contextMenu = null;
     showAddMenu = false;
+  }
+
+  async function handleMakeTemplate(): Promise<void> {
+    contextMenu = null;
+    const sourceType = isDatabase ? 'database' : isFolder ? 'folder' : 'note';
+    const result = await createTemplateFromItem(node.path, sourceType);
+    if (result) {
+      showToast(`Template "${result.name}" created`);
+    }
   }
 
   /** Open the attributes modal for this note */
@@ -648,6 +658,7 @@
         <button class="context-menu-item" onclick={handleExportFolderZip}>⬇️ Export as ZIP</button>
         <div class="context-menu-separator"></div>
       {/if}
+      <button class="context-menu-item" onclick={handleMakeTemplate}>📋 Make Template</button>
       <button class="context-menu-item delete" onclick={handleDelete}>🗑️ Delete</button>
     </div>
   </div>
