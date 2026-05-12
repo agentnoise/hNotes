@@ -174,7 +174,7 @@
 - Accepted ZIP files: generic markdown ZIP, SiYuan Notes export ZIP.
 - A `zipExtractor.ts` utility decompresses ZIP archives using a lightweight JS library (fflate or JSZip).
 
-#### Import — SiYuan Notes Converter (Not yet implemented)
+#### Import — SiYuan Notes Converter ✅
 
 - SiYuan Notes export ZIP import: users export their SiYuan workspace using SiYuan's built-in "Export Data" feature (which produces a ZIP of `.sy` JSON files + `storage/av/` databases + `assets/`), then import the ZIP into hnotes.
 - A `siyuanConverter.ts` utility processes the entire SiYuan export ZIP client-side before import (see `goals/frontend-siyuan-converter.md` for full design):
@@ -266,4 +266,4 @@
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                               |
 | Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅ |
-| Phase 3 (Full)   | 🔄 In Progress — search ✅, import/export ✅ (SiYuan converter 🔄 detailed plan), drag-and-drop ✅, databases ✅, custom icons 📋, AI 📋, whiteboards 📋, in-note images 📋                              |
+| Phase 3 (Full)   | 🔄 In Progress — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons 📋, AI 📋, whiteboards 📋, in-note images 📋                                            |

@@ -15,10 +15,10 @@
 <button
   class="theme-toggle-btn"
   onclick={toggleMode}
-  title={currentMode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-  aria-label={currentMode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+  title={currentMode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+  aria-label={currentMode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
 >
-  {#if currentMode === 'light'}
+  {#if currentMode === 'dark'}
     <!-- svelte-ignore security_html_source -->
     {@html moonIcon}
   {:else}

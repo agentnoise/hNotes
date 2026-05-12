@@ -35,7 +35,7 @@
   --color-text-primary: #374151;
   --color-text-heading: #111827;
   --color-text-secondary: #6b7280;
-    --color-text-tertiary: #9ca3af;
+  --color-text-tertiary: #9ca3af;
   --color-text-inverse: #ffffff;
   --color-text-toast: #ffffff;
   --color-text-menu: #333333;
@@ -44,6 +44,7 @@
   --color-text-wikilink: #7c3aed;
   --color-text-backlink: #4f46e5;
   --color-text-danger-soft: #fca5a5;
+  --color-code-text: #1f2937;
 
   /* Borders */
   --color-border-primary: #e5e7eb;
@@ -126,7 +127,6 @@
   --color-spinner-active: #3b82f6;
   /* Code highlighting */
   --color-code-background: #282c34;
-  --color-code-text: #abb2bf;
 
   /* Tables */
   --color-table-border: #d1d5db;
@@ -173,6 +173,14 @@
   --color-search-result-active: #eff6ff;
   --color-search-snippet-highlight: #fef08a;
 
+  /* Theme preview swatches */
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
@@ -210,7 +218,7 @@
   --color-text-primary: #DCDDDE;
   --color-text-heading: #FFFFFF;
   --color-text-secondary: #A0A0A5;
-    --color-text-tertiary: #6E6E73;
+  --color-text-tertiary: #6E6E73;
   --color-text-inverse: #141414;
   --color-text-toast: #ffffff;
   --color-text-menu: #DCDDDE;
@@ -220,6 +228,7 @@
   --color-text-wikilink: #C4B5FD;
   --color-text-backlink: #A78BFA;
   --color-text-danger-soft: #FCA5A5;
+  --color-code-text: #E2E8F0;
 
   /* Borders */
   --color-border-primary: #2F2F2F;
@@ -303,7 +312,6 @@
 
   /* Code highlighting */
   --color-code-background: #161616;
-  --color-code-text: #abb2bf;
 
   /* Tables */
   --color-table-border: #3A3A3A;
@@ -350,7 +358,194 @@
   --color-search-result-active: #262626;
   --color-search-snippet-highlight: #4C3A0A;
 
+  /* Theme preview swatches */
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+
   /* Typography (same stacks for both themes) */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+/* === Peaches and Cream theme ===
+ *   Warm creamy off-whites with peach/orange accents.
+ *   Surfaces:  Cream #FBF6EE · Page #FFFCF7 · Raised #FFFFFF · Sidebar #F4E9D8 · Border #E8D7BD / #D6C0A0
+ *   Peach:     900 #6B2E10 · 700 #A03E13 · 500 #E96E3A (brand) · 300 #FFA577 · 100 #FFE4D1
+ *   Text:      Heading #2A1B10 · Primary #3A2A1F · Secondary #7A6553 · Tertiary #A6907A · Disabled #C9B59C
+ *   Functional: success #2F9E5A · warning #C97A14 · danger #C9402B · info #2A6FB5
+ */
+[data-theme="peaches"] {
+  /* Surfaces */
+  --color-surface-primary: #FFFCF7;          /* Note canvas */
+  --color-surface-secondary: #FFFFFF;        /* Raised — cards, popovers */
+  --color-surface-tertiary: #FBF6EE;
+  --color-surface-sidebar: #F4E9D8;          /* Warm cream sidebar */
+  --color-surface-hover: rgba(233, 110, 58, 0.06);
+  --color-surface-hover-strong: rgba(233, 110, 58, 0.10);
+  --color-surface-active: #FFE4D1;           /* Peach 100 — selected row */
+  --color-surface-overview: rgba(233, 110, 58, 0.05);
+  --color-surface-multi-selected: rgba(233, 110, 58, 0.16);
+  --color-surface-inverse: #2A1B10;
+  --color-surface-code: #F4E9D8;
+  --color-surface-toast: #2A1B10;
+
+  /* Text */
+  --color-text-primary: #3A2A1F;
+  --color-text-heading: #2A1B10;
+  --color-text-secondary: #7A6553;
+  --color-text-tertiary: #A6907A;
+  --color-text-inverse: #FFFCF7;
+  --color-text-toast: #ffffff;
+  --color-text-menu: #3A2A1F;
+  --color-text-meta: #7A6553;
+  --color-text-placeholder: #A6907A;
+  --color-text-link: #C9531F;                /* Burnt peach for clear contrast on cream */
+  --color-text-wikilink: #A03E13;
+  --color-text-backlink: #C9531F;
+  --color-text-danger-soft: #E08A7A;
+  --color-code-text: #3A2A1F;
+
+  /* Borders */
+  --color-border-primary: #E8D7BD;
+  --color-border-secondary: #D6C0A0;
+  --color-border-menu: #E8D7BD;
+  --color-border-focus: #E96E3A;
+  --color-border-active: #FFA577;
+  --color-border-disabled: #C9B59C;
+  --color-border-danger: #E8B2A8;
+  --color-border-interactive: #E96E3A;
+
+  /* Primary (Brand — Peach family) */
+  --color-primary: #C9531F;                  /* Selected label text on Peach 100 bg */
+  --color-primary-dark: #A03E13;
+  --color-primary-medium: #E96E3A;           /* True brand peach */
+  --color-primary-light: #FFE4D1;
+  --color-primary-ghost: rgba(233, 110, 58, 0.10);
+  --color-primary-ghost-hover: rgba(233, 110, 58, 0.18);
+  --color-primary-accent: #FB8550;
+  --color-primary-accent-dark: #C9531F;
+  --color-primary-subtle: #FFF0E2;
+  --color-primary-subtle-hover: #FFE4D1;
+
+  /* Interactive (peach-driven actions, focus, links) */
+  --color-interactive: #E96E3A;
+  --color-interactive-hover: #D85A26;
+  --color-interactive-active: #C9531F;
+  --color-interactive-light: #FFE4D1;
+  --color-interactive-subtle: #FFF0E2;
+  --color-interactive-muted: #E8D7BD;
+  --color-interactive-muted-hover: #D6C0A0;
+  --color-interactive-muted-fg: #3A2A1F;
+
+  /* Danger */
+  --color-danger: #C9402B;
+  --color-danger-bright: #E04F38;
+  --color-danger-dark: #8F2A1B;
+  --color-danger-light: #FBEAE5;
+  --color-danger-ghost: rgba(201, 64, 43, 0.12);
+  --color-danger-ghost-subtle: rgba(201, 64, 43, 0.06);
+
+  /* Success */
+  --color-success: #2F9E5A;
+  --color-success-text: #1F7A42;
+  --color-success-light: #E8F5EC;
+  --color-success-light-alt: #DCEFE2;
+
+  /* Warning */
+  --color-warning: #C97A14;
+  --color-warning-light: #FBEFD8;
+
+  /* Info */
+  --color-info: #2A6FB5;
+  --color-info-light: #E5EFFA;
+
+  /* Shadows — soft, warm-tinted for cream surfaces */
+  --shadow-sm: 0 1px 2px rgba(107, 46, 16, 0.08);
+  --shadow-md: 0 4px 6px -1px rgba(107, 46, 16, 0.10), 0 2px 4px -2px rgba(107, 46, 16, 0.08);
+  --shadow-lg: 0 10px 18px rgba(107, 46, 16, 0.10);
+  --shadow-dropdown: 0 4px 14px rgba(107, 46, 16, 0.14);
+  --shadow-modal: 0 12px 36px rgba(107, 46, 16, 0.18);
+  --shadow-toast: 0 4px 16px rgba(107, 46, 16, 0.18);
+  --shadow-focus-ring: 0 0 0 3px rgba(233, 110, 58, 0.22);
+
+  /* Overlays & Drag */
+  --color-overlay: rgba(42, 27, 16, 0.45);
+  --color-drag-over: rgba(233, 110, 58, 0.16);
+  --color-drag-active: rgba(233, 110, 58, 0.28);
+  --color-drag-external: rgba(47, 158, 90, 0.18);
+  --color-drag-external-border: #2F9E5A;
+  --color-drag-indicator: #E96E3A;
+  --color-drag-invalid-bg: rgba(201, 64, 43, 0.14);
+  --color-drag-invalid-border: #C9402B;
+  --color-drop-overlay-bg: rgba(47, 158, 90, 0.10);
+  --color-drop-overlay-border: #2F9E5A;
+  --color-drop-overlay-text: #1F7A42;
+
+  /* Spinner */
+  --color-spinner-border: #E8D7BD;
+  --color-spinner-active: #E96E3A;
+
+  /* Code highlighting */
+  --color-code-background: #F4E9D8;
+
+  /* Tables */
+  --color-table-border: #D6C0A0;
+  --color-table-header-bg: #F4E9D8;
+  --color-table-row-alt: #FBF6EE;
+  --color-table-row-bg: #FFFCF7;
+
+  /* Banner */
+  --color-banner-overlay: rgba(42, 27, 16, 0.40);
+  --color-banner-cta-bg: rgba(42, 27, 16, 0.50);
+
+  /* Database */
+  --color-db-header-bg: #F4E9D8;
+  --color-db-header-text: #2A1B10;
+  --color-db-border: #D6C0A0;
+  --color-db-cell-hover: rgba(233, 110, 58, 0.05);
+  --color-db-cell-active: #FFE4D1;
+  --color-db-select-bg: #FFE4D1;
+  --color-db-select-text: #A03E13;
+  --color-db-select-border: #FFA577;
+  --color-db-multiselect-bg: #E5EFFA;
+  --color-db-multiselect-text: #1E3A5F;
+  --color-db-checkbox-bg: #E96E3A;
+  --color-db-checkbox-border: #E96E3A;
+  --color-db-add-btn-bg: #FFF0E2;
+  --color-db-add-btn-text: #C9531F;
+  --color-db-add-btn-hover: #FFE4D1;
+  --color-db-empty-text: #A6907A;
+  --color-db-kanban-column-bg: #FBF6EE;
+  --color-db-kanban-column-border: #E8D7BD;
+  --color-db-kanban-card-bg: #FFFFFF;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(107, 46, 16, 0.10);
+  --color-db-kanban-card-border: #E8D7BD;
+  --color-db-kanban-drop-target: rgba(233, 110, 58, 0.18);
+  --color-db-kanban-drag-lift: 0.5;
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #E96E3A;
+
+  /* Search */
+  --color-search-panel-bg: #FFFCF7;
+  --color-search-panel-border: #E8D7BD;
+  --color-search-result-hover: rgba(233, 110, 58, 0.06);
+  --color-search-result-active: #FFE4D1;
+  --color-search-snippet-highlight: #FFE08A;
+
+  /* Theme preview swatches */
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+
+  /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 }

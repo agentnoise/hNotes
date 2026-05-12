@@ -115,7 +115,7 @@ export interface ThemeSummary {
 /** Active theme selection persisted by the backend */
 export interface ActiveTheme {
   theme_id: string | null;
-  mode: 'light' | 'dark';
+  mode: 'light' | 'dark' | 'peaches';
 }
 
 /** Request body for creating a theme */
@@ -135,7 +135,7 @@ export interface UpdateThemeRequest {
 /** Request body for setting active theme */
 export interface SetActiveThemeRequest {
   theme_id: string | null;
-  mode: 'light' | 'dark';
+  mode: 'light' | 'dark' | 'peaches';
 }
 
 /** A named workspace with a root path and optional settings */
@@ -344,6 +344,18 @@ export interface UpdateDatabaseRequest {
   default_view?: string;
   sort?: SortConfig | null;
   filters?: FilterConfig[];
+  /** Batch row updates (optional, for multi-row updates in a single request) */
+  row_updates?: RowUpdate[];
+  /** Direct field values for a single-row PUT (PUT /databases/path/rows/row_id) */
+  fields?: Record<string, unknown>;
+}
+
+/** A batch row update within an UpdateDatabaseRequest */
+export interface RowUpdate {
+  /** Row ID to update */
+  row_id: string;
+  /** Field values to update */
+  fields: Record<string, unknown>;
 }
 
 /** Request body for POST /api/v1/databases/*path/rows — create a row */

@@ -156,10 +156,11 @@ describe('Theme CSS Custom Properties', () => {
     }
   });
 
-  it('theme.css defines :root and [data-theme="dark"] selectors', () => {
+  it('theme.css defines :root and [data-theme="dark"] and [data-theme="peaches"] selectors', () => {
     const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
     expect(content).toContain(':root {');
     expect(content).toContain('[data-theme="dark"] {');
+    expect(content).toContain('[data-theme="peaches"] {');
   });
 
   it('dark theme overrides all properties from light theme', () => {
@@ -208,6 +209,51 @@ describe('Theme CSS Custom Properties', () => {
       );
     }
   });
+  it('peaches theme overrides all properties from light theme', () => {
+    const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+
+    const lightMatch = content.match(/:root\s*\{([^}]+)\}/s);
+    expect(lightMatch).not.toBeNull();
+    const lightBlock = lightMatch![1];
+    const lightProperties = new Set<string>();
+    for (const line of lightBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          lightProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const peachesMatch = content.match(/\[data-theme="peaches"\]\s*\{([^}]+)\}/s);
+    expect(peachesMatch).not.toBeNull();
+    const peachesBlock = peachesMatch![1];
+    const peachesProperties = new Set<string>();
+    for (const line of peachesBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          peachesProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const missingPeachesOverrides: string[] = [];
+    for (const prop of lightProperties) {
+      if (!peachesProperties.has(prop)) {
+        missingPeachesOverrides.push(prop);
+      }
+    }
+    if (missingPeachesOverrides.length > 0) {
+      expect.fail(
+        'Peaches theme is missing overrides for these light theme properties:\n  ' +
+        missingPeachesOverrides.join(', ')
+      );
+    }
+  });
+
   it('every var(--color-*) and var(--shadow-*) reference in .svelte components is defined in theme.css', () => {
     const themeContent = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
     const themeProperties = extractThemeProperties(themeContent);

@@ -53,7 +53,17 @@ impl AppError {
 
 impl From<io::Error> for AppError {
     fn from(err: io::Error) -> Self {
-        AppError::new(err)
+        match err.kind() {
+            io::ErrorKind::NotFound
+            | io::ErrorKind::PermissionDenied
+            | io::ErrorKind::AlreadyExists
+            | io::ErrorKind::InvalidData
+            | io::ErrorKind::InvalidInput => {
+                let msg = err.to_string();
+                AppError::user(err, msg)
+            }
+            _ => AppError::new(err),
+        }
     }
 }
 

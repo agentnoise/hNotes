@@ -624,4 +624,36 @@ Addresses P1 and P2 items from `critique/frontend_critique.md` (Round 2).
 
 **P2-002 — KanbanCard keyboard activation**: The compact card in `KanbanCard.svelte` now has an `onkeydown` handler on the `role="button"` element. Enter and Space keys call `e.preventDefault()` and `toggleExpand()`, making the card keyboard-accessible (WCAG 2.1 SC 4.1.2).
 
+### v0.14.3 — Database Code Review Rounds 2 & 3
+
+Addresses DRY, error handling, naming, and polish findings from `goals/backend-database-review.md`.
+
+**DRY / Consolidation**:
+
+- `upsert_meta`/`upsert_meta_in` consolidated: `Transaction` derefs to `Connection`, so a single `upsert_meta(&Connection, key, value)` function serves both contexts. All 11 `upsert_meta_in(&tx, ...)` call sites now use `upsert_meta(&tx, ...)` via auto-deref.
+- `db_not_found()`, `resolve_and_require_db()`, `build_col_type_map()` helpers extracted in Round 2 (previously done).
+- `decode_row_from_statement()` removed — was dead code with a type mismatch (`HashMap` vs `serde_json::Map`) and a nonexistent `position` field. DRY unification of `read_rows` deferred as too subtle (different map types, `_position` skipping).
+
+**Validation Unification**:
+
+- `validate_db_path()`, `validate_row_id()`, `validate_db_name()`, `validate_folder_path()` are now `pub` in `storage.rs` — the single source of truth.
+- API layer (`api/databases.rs`) validation functions are thin wrappers that delegate to storage and convert `io::Error` → `AppError::user(err, err.to_string())`.
+- `validate_row_id()` now has specific error messages: "Row ID cannot be empty", "Invalid row ID" (traversal chars), "Row ID cannot contain null bytes".
+- `validate_db_name()` extracted as a public function; `create_database_with_columns` calls it instead of inline validation.
+- Removed ~70 lines of duplicated validation logic from `api/databases.rs`.
+
+**Error Message Consistency**:
+
+- `From<io::Error> for AppError` now uses `AppError::user(err, err.to_string())` for all 4xx error kinds (`NotFound`, `PermissionDenied`, `AlreadyExists`, `InvalidData`, `InvalidInput`). Storage-layer messages like "Row not found" and "Database not found" are now distinguishable by clients.
+- Three `InvalidInput` bare `io::Error` returns in `update_database` handler now use `AppError::user()` with specific messages: "reorder_columns must contain all current column IDs and no extra IDs", "default_view must be 'table' or 'kanban'", "Sort direction must be \"asc\" or \"desc\"".
+
+**Naming Standardization**:
+
+- `read_database` → `get_database` (matches API handler naming).
+- `read_database_from_conn` → `get_database_from_conn`.
+- All storage public functions now use `db_path: &str` (was mixed `path`/`db_path`).
+- `list_databases` now uses `open_db_readonly()` instead of `open_db()` for read-only name lookups.
+
+**DBQUERY_ROW_LIMIT**: Documented that the 500-row limit is application-level (not a SQL LIMIT) so user-supplied LIMIT clauses are capped without conflicting with query structure.
+
 **Backend changes**: `UpdateDatabaseRequest` struct in `src/api/databases.rs` now has an `update_columns: Option<HashMap<String, ColumnUpdateRequest>>` field. `ColumnUpdateRequest` has an `options: Option<Vec<String>>` field. The `update_database` handler processes `update_columns` by updating matching columns' options in-place.

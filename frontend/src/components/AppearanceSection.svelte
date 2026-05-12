@@ -9,14 +9,17 @@
    * - Integrates with theme toggle for light/dark switching
    */
   import {
+    getCurrentMode,
     getCurrentThemeId,
     getCustomThemes,
     isLoadingThemes,
     loadThemes,
     selectTheme,
+    setMode,
     saveCustomTheme,
     deleteCustomTheme,
     updateCustomTheme,
+    BUILT_IN_THEMES,
   } from '@stores/theme.svelte';
   import type { CustomTheme } from '@app-types/index';
   import { THEME_PROPERTIES, getThemePropertyDefaults } from '@utils/themeProperties';
@@ -24,6 +27,7 @@
   import { onMount } from 'svelte';
 
   // Reactive derived values from store getters
+  const currentMode = $derived(getCurrentMode());
   const currentThemeId = $derived(getCurrentThemeId());
   const customThemes = $derived(getCustomThemes());
   const loadingThemes = $derived(isLoadingThemes());
@@ -258,9 +262,27 @@
 <div class="appearance-section">
   <h2 class="section-heading">Appearance</h2>
 
+  <!-- Built-in Theme Selector -->
+  <div class="theme-picker-row">
+    <label class="theme-label">Theme</label>
+    <div class="theme-picker">
+      {#each BUILT_IN_THEMES as themeOption (themeOption.value)}
+        <button
+          class="theme-option"
+          class:active={currentMode === themeOption.value}
+          onclick={() => setMode(themeOption.value)}
+          aria-label="Switch to {themeOption.label} theme"
+        >
+          <span class="theme-swatch" data-theme-preview={themeOption.value}></span>
+          <span class="theme-option-label">{themeOption.label}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+
   <!-- Theme Selector Dropdown -->
   <div class="theme-selector-row">
-    <label for="theme-select" class="theme-label">Theme</label>
+    <label for="theme-select" class="theme-label">Custom Theme</label>
     <select
       id="theme-select"
       class="theme-select"
@@ -459,6 +481,71 @@
 <style>
   .appearance-section {
     padding: 8px 0;
+  }
+
+  .theme-picker-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .theme-picker {
+    display: flex;
+    gap: 8px;
+    flex: 1;
+  }
+
+  .theme-option {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    padding: 10px 8px 8px;
+    border: 2px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 8px;
+    background: var(--color-surface-primary, #ffffff);
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .theme-option:hover {
+    border-color: var(--color-interactive, #3b82f6);
+  }
+
+  .theme-option.active {
+    border-color: var(--color-interactive, #3b82f6);
+    box-shadow: 0 0 0 1px var(--color-interactive, #3b82f6);
+  }
+
+  .theme-swatch {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 2px solid var(--color-border-primary, #e5e7eb);
+  }
+
+  .theme-swatch[data-theme-preview="light"] {
+    background: linear-gradient(135deg, var(--color-swatch-light-1) 50%, var(--color-swatch-light-2) 50%);
+  }
+
+  .theme-swatch[data-theme-preview="dark"] {
+    background: linear-gradient(135deg, var(--color-swatch-dark-1) 50%, var(--color-swatch-dark-2) 50%);
+  }
+
+  .theme-swatch[data-theme-preview="peaches"] {
+    background: linear-gradient(135deg, var(--color-swatch-peaches-1) 50%, var(--color-swatch-peaches-2) 50%);
+  }
+
+  .theme-option-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-secondary, #6b7280);
+  }
+
+  .theme-option.active .theme-option-label {
+    color: var(--color-interactive, #3b82f6);
   }
 
   .section-heading {

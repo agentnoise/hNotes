@@ -13,6 +13,7 @@
   import { untrack, onMount } from 'svelte';
   import { initTheme } from '@stores/theme.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
+  import { getSidebarWidth, setSidebarWidth, getMinWidth, getMaxWidth } from '@stores/sidebarWidth.svelte';
   import { openSearch, closeSearch, getIsOpen as isSearchOpen } from '@stores/search.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import {
@@ -34,6 +35,30 @@
   // execution changes. loadNote() sets loading=true and clears content, which
   // are reactive state changes that would cause the $effect to re-run infinitely.
   let lastLoadedPath = $state<string | null>(null);
+
+  let isResizing = $state(false);
+  let sidebarWidth = $derived(getSidebarWidth());
+
+  function startResize(event: MouseEvent): void {
+    event.preventDefault();
+    isResizing = true;
+    const startX = event.clientX;
+    const startWidth = getSidebarWidth();
+
+    function onMouseMove(e: MouseEvent): void {
+      const delta = e.clientX - startX;
+      setSidebarWidth(startWidth + delta);
+    }
+
+    function onMouseUp(): void {
+      isResizing = false;
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    }
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }
 
   // Current view derived from router
   let currentView = $derived(getRouterView());
@@ -154,7 +179,7 @@
 </script>
 
 <div class="app-layout">
-  <aside class="sidebar">
+  <aside class="sidebar" style="width: {sidebarWidth}px; min-width: {getMinWidth()}px; max-width: {getMaxWidth()}px;">
     <div class="sidebar-top">
       <FileTree />
       <TagsPanel />
@@ -171,6 +196,7 @@
       </button>
     </div>
   </aside>
+  <div class="resize-handle" class:active={isResizing} role="separator" aria-orientation="vertical" onmousedown={startResize}></div>
   <main class="content">
     {#if getWorkspaces().length === 0}
       <EmptyWorkspaceCTA />
@@ -210,12 +236,38 @@
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    width: 280px;
-    min-width: 240px;
-    max-width: 320px;
     height: 100vh;
     overflow: hidden;
     background: var(--color-surface-sidebar, #fafafa);
+  }
+
+  .resize-handle {
+    width: 5px;
+    cursor: col-resize;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 10;
+  }
+
+  .resize-handle::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 1px;
+    background: var(--color-border-primary, #e5e7eb);
+  }
+
+  .resize-handle:hover::after,
+  .resize-handle.active::after {
+    background: var(--color-interactive, #3b82f6);
+    width: 3px;
+    left: 1px;
+  }
+
+  .resize-handle.active {
+    cursor: col-resize;
   }
 
   .sidebar-top {

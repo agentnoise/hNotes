@@ -1,5 +1,5 @@
 /**
- * Theme store — manages light/dark theme mode and custom themes.
+ * Theme store — manages theme mode (light/dark/peaches) and custom themes.
  * Uses Svelte 5 runes for shared reactive state.
  *
  * Persists preference to localStorage under key `hnotes-theme-mode`.
@@ -23,8 +23,16 @@ import { safeSetItem, safeGetItem } from '@utils/storage';
 const STORAGE_KEY = 'hnotes-theme-mode';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
+export type ThemeMode = 'light' | 'dark' | 'peaches';
+
+export const BUILT_IN_THEMES: { value: ThemeMode; label: string }[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'peaches', label: 'Peaches' },
+];
+
 /** Reactive state — current theme mode */
-let currentMode = $state<'light' | 'dark'>('light');
+let currentMode = $state<ThemeMode>('light');
 
 /** Currently active custom theme id (null = built-in default) */
 let currentThemeId = $state<string | null>(null);
@@ -43,7 +51,7 @@ let systemPrefHandler: ((e: MediaQueryListEvent) => void) | null = null;
 let systemPrefMediaQuery: MediaQueryList | null = null;
 
 /** Get the current theme mode */
-export function getCurrentMode(): 'light' | 'dark' {
+export function getCurrentMode(): ThemeMode {
   return currentMode;
 }
 
@@ -102,10 +110,11 @@ export async function selectTheme(id: string | null): Promise<void> {
  * Apply a custom theme's CSS properties to the document root.
  */
 function applyCustomTheme(theme: CustomTheme): void {
-  const props = theme[currentMode];
+  const modeKey = currentMode === 'peaches' ? 'light' : currentMode;
+  const props = theme[modeKey as 'light' | 'dark'];
   if (!props) return;
   for (const [key, value] of Object.entries(props)) {
-    document.documentElement.style.setProperty(key, value);
+    document.documentElement.style.setProperty(key, value as string);
   }
 }
 
@@ -185,7 +194,7 @@ export async function initTheme(): Promise<void> {
 
   // Priority: localStorage > prefers-color-scheme > default 'light'
   const stored = safeGetItem(STORAGE_KEY);
-  if (stored === 'light' || stored === 'dark') {
+  if (stored === 'light' || stored === 'dark' || stored === 'peaches') {
     setMode(stored);
     setupSystemPreferenceListener();
   } else if (typeof window !== 'undefined' && window.matchMedia) {
@@ -207,7 +216,7 @@ export async function initTheme(): Promise<void> {
         applyCustomTheme(theme);
       }
     }
-    if (active.mode === 'light' || active.mode === 'dark') {
+    if (active.mode === 'light' || active.mode === 'dark' || active.mode === 'peaches') {
       setMode(active.mode);
     }
   } catch {
@@ -227,7 +236,7 @@ function setupSystemPreferenceListener(): void {
   const handler = (e: MediaQueryListEvent) => {
     // Only react if the user hasn't set an explicit preference
     const stored = safeGetItem(STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark') return;
+    if (stored === 'light' || stored === 'dark' || stored === 'peaches') return;
 
     const newMode = e.matches ? 'dark' : 'light';
     setMode(newMode);
@@ -240,33 +249,29 @@ function setupSystemPreferenceListener(): void {
 
 /**
  * Toggle between light and dark mode.
- * When a custom theme is active, swaps between that theme's light and dark maps.
- * Persists the new mode to localStorage and updates data-theme attribute.
+ * If currently on peaches, toggles to light.
+ * Delegates to setMode which handles custom theme re-application.
  */
 export function toggleMode(): void {
-  const newMode = currentMode === 'light' ? 'dark' : 'light';
+  const newMode: ThemeMode = currentMode === 'light' ? 'dark' : 'light';
   setMode(newMode);
-
-  // If a custom theme is active, re-apply its properties for the new mode
-  if (currentThemeId) {
-    const theme = customThemes.find((t) => t.id === currentThemeId);
-    if (theme) {
-      applyCustomTheme(theme);
-    }
-  }
 }
 
 /**
  * Set a specific theme mode.
  * Persists to localStorage and updates data-theme attribute on <html>.
- * If a custom theme is active, also re-applies its properties for the new mode.
+ * When switching to 'peaches', reverts any custom theme (custom themes only
+ * provide light/dark variants, not peaches). For light/dark, re-applies
+ * custom theme properties if one is active.
  */
-export function setMode(mode: 'light' | 'dark'): void {
+export function setMode(mode: ThemeMode): void {
   currentMode = mode;
   safeSetItem(STORAGE_KEY, mode);
   document.documentElement.setAttribute('data-theme', mode);
 
-  if (currentThemeId) {
+  if (mode === 'peaches') {
+    revertToDefault();
+  } else if (currentThemeId) {
     const theme = customThemes.find((t) => t.id === currentThemeId);
     if (theme) {
       applyCustomTheme(theme);

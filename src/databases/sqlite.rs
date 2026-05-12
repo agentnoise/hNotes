@@ -42,8 +42,7 @@ CREATE TABLE IF NOT EXISTS data (
 pub fn open_db(path: &Path) -> io::Result<Connection> {
     let conn = Connection::open(path).map_err(rusqlite_to_io)?;
     apply_pragmas(&conn).map_err(rusqlite_to_io)?;
-    conn.execute_batch(BOOTSTRAP_SQL)
-        .map_err(rusqlite_to_io)?;
+    conn.execute_batch(BOOTSTRAP_SQL).map_err(rusqlite_to_io)?;
     Ok(conn)
 }
 
@@ -153,9 +152,7 @@ pub fn encode_cell(value: &serde_json::Value, ct: &ColumnType) -> rusqlite::type
             None => V::Null,
         },
         (ColumnType::Number, _) => V::Null,
-        (ColumnType::MultiSelect, serde_json::Value::Array(_)) => {
-            V::Text(value.to_string())
-        }
+        (ColumnType::MultiSelect, serde_json::Value::Array(_)) => V::Text(value.to_string()),
         (ColumnType::MultiSelect, _) => V::Text("[]".to_string()),
         (_, serde_json::Value::String(s)) => V::Text(s.clone()),
         (_, other) => V::Text(other.to_string()),
@@ -196,11 +193,9 @@ pub fn decode_cell(
         (_, ValueRef::Null) => serde_json::Value::Null,
         (ColumnType::Checkbox, ValueRef::Integer(i)) => serde_json::Value::Bool(i != 0),
         (ColumnType::Number, ValueRef::Integer(i)) => serde_json::json!(i),
-        (ColumnType::Number, ValueRef::Real(f)) => {
-            serde_json::Number::from_f64(f)
-                .map(serde_json::Value::Number)
-                .unwrap_or(serde_json::Value::Null)
-        }
+        (ColumnType::Number, ValueRef::Real(f)) => serde_json::Number::from_f64(f)
+            .map(serde_json::Value::Number)
+            .unwrap_or(serde_json::Value::Null),
         (ColumnType::MultiSelect, ValueRef::Text(bytes)) => {
             let s = std::str::from_utf8(bytes).unwrap_or("[]");
             serde_json::from_str(s).unwrap_or_else(|_| serde_json::Value::Array(Vec::new()))

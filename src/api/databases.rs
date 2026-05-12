@@ -278,126 +278,32 @@ pub fn parse_database_path(wildcard_path: &str) -> Result<DatabasePathAction, Ap
     })
 }
 
-/// Validate a database path for basic sanity.
+/// Validate a database path by delegating to the storage layer and wrapping
+/// the result as an `AppError` with a safe user-facing message.
 fn validate_database_path(path: &str) -> Result<(), AppError> {
-    if path.is_empty() || path.trim().is_empty() {
-        return Err(AppError::user(
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Database path cannot be empty"),
-            "Database path cannot be empty".to_string(),
-        ));
-    }
-    if path.split('/').any(|s| s == "..") {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Invalid database path: traversal not allowed",
-            ),
-            "Invalid database path: traversal not allowed".to_string(),
-        ));
-    }
-    if path.contains('\\') {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Invalid database path: backslashes not allowed",
-            ),
-            "Invalid database path: backslashes not allowed".to_string(),
-        ));
-    }
-    if path.contains('\0') {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Database path cannot contain null bytes",
-            ),
-            "Database path cannot contain null bytes".to_string(),
-        ));
-    }
-    Ok(())
+    crate::databases::storage::validate_db_path(path)
+        .map_err(|e| { let msg = e.to_string(); AppError::user(e, msg) })
 }
 
-/// Validate a row ID for basic sanity.
+/// Validate a row ID by delegating to the storage layer and wrapping
+/// the result as an `AppError` with a safe user-facing message.
 fn validate_row_id(id: &str) -> Result<(), AppError> {
-    if id.is_empty() || id.trim().is_empty() {
-        return Err(AppError::user(
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Row ID cannot be empty"),
-            "Row ID cannot be empty".to_string(),
-        ));
-    }
-    if id.contains("..") || id.contains('/') || id.contains('\\') {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Invalid row ID",
-            ),
-            "Invalid row ID".to_string(),
-        ));
-    }
-    if id.contains('\0') {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Row ID cannot contain null bytes",
-            ),
-            "Row ID cannot contain null bytes".to_string(),
-        ));
-    }
-    Ok(())
+    crate::databases::storage::validate_row_id(id)
+        .map_err(|e| { let msg = e.to_string(); AppError::user(e, msg) })
 }
 
-/// Validate a database name.
+/// Validate a database name by delegating to the storage layer and wrapping
+/// the result as an `AppError` with a safe user-facing message.
 fn validate_database_name(name: &str) -> Result<(), AppError> {
-    if name.trim().is_empty() {
-        return Err(AppError::user(
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Database name cannot be empty"),
-            "Database name cannot be empty".to_string(),
-        ));
-    }
-    if name.contains('\0') {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Database name cannot contain null bytes",
-            ),
-            "Database name cannot contain null bytes".to_string(),
-        ));
-    }
-    Ok(())
+    crate::databases::storage::validate_db_name(name)
+        .map_err(|e| { let msg = e.to_string(); AppError::user(e, msg) })
 }
 
-/// Validate a folder path (used in create_database body).
+/// Validate a folder path by delegating to the storage layer and wrapping
+/// the result as an `AppError` with a safe user-facing message.
 fn validate_folder_path(path: &str) -> Result<(), AppError> {
-    if path.is_empty() || path.trim().is_empty() {
-        return Ok(()); // Empty means root — valid
-    }
-    if path.split('/').any(|s| s == "..") {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Invalid folder path: traversal not allowed",
-            ),
-            "Invalid folder path: traversal not allowed".to_string(),
-        ));
-    }
-    if path.contains('\\') {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Invalid folder path: backslashes not allowed",
-            ),
-            "Invalid folder path: backslashes not allowed".to_string(),
-        ));
-    }
-    if path.contains('\0') {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Folder path cannot contain null bytes",
-            ),
-            "Folder path cannot contain null bytes".to_string(),
-        ));
-    }
-    Ok(())
+    crate::databases::storage::validate_folder_path(path)
+        .map_err(|e| { let msg = e.to_string(); AppError::user(e, msg) })
 }
 
 /// POST /api/v1/databases - Create a new database.
@@ -474,7 +380,7 @@ pub async fn get_database(
 
     let db_path_clone = db_path.clone();
     let db = blocking(move || {
-        crate::databases::storage::read_database(&root_dir, &db_path_clone)
+        crate::databases::storage::get_database(&root_dir, &db_path_clone)
     })
     .await??;
 
@@ -522,7 +428,7 @@ async fn handle_update_database(
     }
 
     let db = blocking(move || {
-        let mut db = crate::databases::storage::read_database(&root_dir, &db_path)?;
+        let mut db = crate::databases::storage::get_database(&root_dir, &db_path)?;
 
         if let Some(name) = body.name {
             db.schema.name = name;
@@ -562,9 +468,12 @@ async fn handle_update_database(
             let new_ids: std::collections::HashSet<String> =
                 new_order.iter().cloned().collect();
             if current_ids != new_ids {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "reorder_columns must contain all current column IDs and no extra IDs",
+                return Err(AppError::user(
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "reorder_columns must contain all current column IDs and no extra IDs",
+                    ),
+                    "reorder_columns must contain all current column IDs and no extra IDs".to_string(),
                 ));
             }
             let mut reordered = Vec::with_capacity(new_order.len());
@@ -588,15 +497,29 @@ async fn handle_update_database(
 
         if let Some(default_view) = body.default_view {
             if default_view != "table" && default_view != "kanban" {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "default_view must be 'table' or 'kanban'",
+                return Err(AppError::user(
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "default_view must be 'table' or 'kanban'",
+                    ),
+                    "default_view must be 'table' or 'kanban'".to_string(),
                 ));
             }
             db.schema.default_view = default_view;
         }
 
         if let Some(sort) = body.sort {
+            if let Some(ref cfg) = sort {
+                if cfg.direction != "asc" && cfg.direction != "desc" {
+                    return Err(AppError::user(
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "Sort direction must be \"asc\" or \"desc\"",
+                        ),
+                        "Sort direction must be \"asc\" or \"desc\"".to_string(),
+                    ));
+                }
+            }
             db.schema.sort = sort;
         }
 
@@ -619,7 +542,7 @@ async fn handle_update_database(
 
         crate::databases::storage::write_database_atomic(&root_dir, &db_path, &db)?;
 
-        Ok::<HnotesDatabase, std::io::Error>(db)
+        Ok::<HnotesDatabase, AppError>(db)
     })
     .await??;
 

@@ -333,10 +333,7 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    border-right: 1px solid var(--color-border-primary, #e5e7eb);
     background: var(--color-surface-sidebar, #fafafa);
-    min-width: 240px;
-    max-width: 320px;
     overflow: hidden;
   }
 

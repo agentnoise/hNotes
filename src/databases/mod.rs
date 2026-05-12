@@ -21,7 +21,7 @@ pub const ROW_ID_PREFIX: &str = "row_";
 /// File extension for hnotes database files.
 pub const HNOTESDB_EXT: &str = ".hnotesdb";
 
-/// HTTP-shaped representation of a database — what `read_database` returns and
+/// HTTP-shaped representation of a database — what `get_database` returns and
 /// what the API serves to the frontend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HnotesDatabase {

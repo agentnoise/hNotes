@@ -126,6 +126,12 @@ describe('theme store', () => {
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');
     });
 
+    it('sets mode to "peaches" and updates data-theme attribute', () => {
+      setMode('peaches');
+      expect(getCurrentMode()).toBe('peaches');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'peaches');
+    });
+
     it('persists mode to localStorage', () => {
       setMode('dark');
       expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-mode', 'dark');
@@ -142,6 +148,13 @@ describe('theme store', () => {
 
     it('toggles from dark to light', () => {
       setMode('dark');
+      toggleMode();
+      expect(getCurrentMode()).toBe('light');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');
+    });
+
+    it('toggles from peaches to light', () => {
+      setMode('peaches');
       toggleMode();
       expect(getCurrentMode()).toBe('light');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');
@@ -166,6 +179,13 @@ describe('theme store', () => {
       localStorageMock.getItem.mockReturnValue('light');
       await initTheme();
       expect(getCurrentMode()).toBe('light');
+    });
+
+    it('reads localStorage and sets peaches when stored value is peaches', async () => {
+      localStorageMock.getItem.mockReturnValue('peaches');
+      await initTheme();
+      expect(getCurrentMode()).toBe('peaches');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'peaches');
     });
 
     it('falls back to prefers-color-scheme dark when no localStorage entry', async () => {
@@ -237,7 +257,7 @@ describe('theme store', () => {
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'dark');
     });
 
-    it('does NOT switch mode when user has explicit localStorage preference', () => {
+    it('does NOT switch mode when user has explicit localStorage preference (light)', () => {
       const listeners: Array<(e: MediaQueryListEvent) => void> = [];
       const mediaQueryMock = {
         matches: false,
@@ -256,6 +276,27 @@ describe('theme store', () => {
       listeners.forEach((handler) => handler(event));
 
       expect(getCurrentMode()).toBe('light');
+    });
+
+    it('does NOT switch mode when user has explicit localStorage preference (peaches)', () => {
+      const listeners: Array<(e: MediaQueryListEvent) => void> = [];
+      const mediaQueryMock = {
+        matches: false,
+        addEventListener: vi.fn((_event: string, handler: (e: MediaQueryListEvent) => void) => {
+          listeners.push(handler);
+        }),
+        removeEventListener: vi.fn(),
+      };
+      matchMediaMock.mockReturnValue(mediaQueryMock);
+      localStorageMock.getItem.mockReturnValue('peaches');
+
+      initTheme();
+      expect(getCurrentMode()).toBe('peaches');
+
+      const event = { matches: true } as MediaQueryListEvent;
+      listeners.forEach((handler) => handler(event));
+
+      expect(getCurrentMode()).toBe('peaches');
     });
   });
 

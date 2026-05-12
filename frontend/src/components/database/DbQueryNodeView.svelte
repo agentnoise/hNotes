@@ -50,7 +50,7 @@
     border-radius: 6px;
     overflow-x: auto;
     background: var(--color-code-background, #282c34);
-    color: var(--color-code-text, #abb2bf);
+    color: var(--color-code-text, #1f2937);
     font-family: var(--font-mono);
     font-size: 0.875rem;
     line-height: 1.5;
