@@ -20,6 +20,7 @@
   import {
     getDatabaseTemplates,
     fetchTemplates,
+    getError as getTemplateError,
   } from '@stores/templates.svelte';
 
   const COLUMN_TYPES: { value: ColumnType; label: string }[] = [
@@ -99,12 +100,17 @@
 
   const canSubmit = $derived(dbName.trim().length > 0);
 
+  let templateLoadError = $state<string | null>(null);
+
   // Focus database name input when modal opens; fetch templates
   let nameInputEl: HTMLInputElement | null = $state(null);
   $effect(() => {
     const open = getIsOpen();
     if (open) {
-      fetchTemplates().catch(() => {});
+      templateLoadError = null;
+      fetchTemplates().catch(() => {
+        templateLoadError = getTemplateError() ?? 'Failed to load templates';
+      });
       requestAnimationFrame(() => {
         if (nameInputEl) {
           nameInputEl.focus();
@@ -118,6 +124,10 @@
 <Modal isOpen={getIsOpen()} onClose={handleClose} dialogClass="create-database-modal">
   <h3 class="modal-title">New Database</h3>
 
+  {#if templateLoadError}
+    <p class="template-load-error" role="alert">{templateLoadError}</p>
+  {/if}
+
   {#if templateList.length > 0}
     <div class="template-section">
       <label class="modal-label">Templates</label>
@@ -126,6 +136,7 @@
           <button
             class="template-item"
             class:template-item-selected={currentSelectedTemplate?.path === template.path}
+            aria-pressed={currentSelectedTemplate?.path === template.path}
             onclick={() => handleTemplateClick(template)}
             title="Create from template: {template.name}"
           >
@@ -203,44 +214,6 @@
 <style>
   .create-database-modal {
     max-width: 480px !important;
-  }
-
-  .template-section {
-    margin-bottom: 12px;
-  }
-
-  .template-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .template-item {
-    background: var(--color-surface-secondary, #f9fafb);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-size: 13px;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    color: var(--color-text-primary, #374151);
-  }
-
-  .template-item:hover {
-    border-color: var(--color-interactive, #3b82f6);
-    background: var(--color-interactive-subtle, #eff6ff);
-  }
-
-  .template-item-selected {
-    border-color: var(--color-interactive, #3b82f6);
-    background: var(--color-interactive-subtle, #eff6ff);
-    font-weight: 500;
-  }
-
-  .template-hint {
-    font-size: 13px;
-    color: var(--color-text-secondary, #6b7280);
-    margin-bottom: 12px;
   }
 
   .create-db-columns-section {

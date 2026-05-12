@@ -48,6 +48,34 @@ fn validate_template_path(path: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn validate_instantiate_name(name: &str) -> io::Result<()> {
+    if name.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Name cannot be empty",
+        ));
+    }
+    if name.split('/').any(|s| s == "..") || name.split('\\').any(|s| s == "..") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid name: traversal not allowed",
+        ));
+    }
+    if name.contains('/') || name.contains('\\') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid name: path separators not allowed",
+        ));
+    }
+    if name.contains('\0') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid name: null bytes not allowed",
+        ));
+    }
+    Ok(())
+}
+
 fn templates_base(root: &Path) -> PathBuf {
     root.join(TEMPLATES_DIR)
 }
@@ -575,12 +603,7 @@ pub fn instantiate_template(
     }
 
     let trimmed_name = name.trim();
-    if trimmed_name.is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Name cannot be empty",
-        ));
-    }
+    validate_instantiate_name(trimmed_name)?;
 
     let dest_dir = match parent_path {
         Some(p) => {
@@ -673,7 +696,6 @@ fn instantiate_database_template(
         ));
     }
 
-    let _slug = slug_from_name(name);
     write_schema_only_db(&target_path, &db)?;
 
     let relative = target_path
@@ -717,13 +739,7 @@ fn instantiate_folder_template(
 /// Unlike `clone_folder_as_template`, this creates usable notes (with full content)
 /// and databases (schema-only, no rows).
 fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
-    let entries = match fs::read_dir(src) {
-        Ok(entries) => entries,
-        Err(e) => {
-            tracing::warn!(path = %src.display(), error = %e, "Failed to read template directory");
-            return Ok(());
-        }
-    };
+    let entries = fs::read_dir(src)?;
 
     for entry in entries {
         let entry = entry?;
@@ -752,10 +768,6 @@ fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<(
                 .unwrap_or(&src_path)
                 .to_string_lossy();
             if let Ok(db) = get_database(root, &relative_src) {
-                let stem = file_name_str
-                    .strip_suffix(HNOTESDB_EXT)
-                    .unwrap_or(&file_name_str);
-                let _slug = slug_from_name(stem);
                 write_schema_only_db(&dst_path, &db)?;
             }
         } else {

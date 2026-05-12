@@ -5976,3 +5976,147 @@ async fn test_templates_instantiate_with_parent_path() {
 
     assert!(tmp.path().join("subfolder/SubNote.md").exists());
 }
+
+#[tokio::test]
+async fn test_templates_instantiate_rejects_traversal_name() {
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    fs::write(tmp.path().join("hello.md"), "# Hello").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "hello.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let template_path = result["template"]["path"].as_str().unwrap();
+
+    let app = fresh_router(
+        storage,
+        tag_index,
+        search_index,
+        theme_manager,
+        workspace_manager,
+    );
+
+    let inst_body = serde_json::json!({
+        "template_path": template_path,
+        "name": "../../etc/passwd"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/instantiate")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&inst_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_templates_instantiate_rejects_empty_name() {
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    fs::write(tmp.path().join("hello.md"), "# Hello").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "hello.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let template_path = result["template"]["path"].as_str().unwrap();
+
+    let app = fresh_router(
+        storage,
+        tag_index,
+        search_index,
+        theme_manager,
+        workspace_manager,
+    );
+
+    let inst_body = serde_json::json!({
+        "template_path": template_path,
+        "name": "   "
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/instantiate")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&inst_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_templates_instantiate_rejects_slash_in_name() {
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    fs::write(tmp.path().join("hello.md"), "# Hello").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "hello.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let template_path = result["template"]["path"].as_str().unwrap();
+
+    let app = fresh_router(
+        storage,
+        tag_index,
+        search_index,
+        theme_manager,
+        workspace_manager,
+    );
+
+    let inst_body = serde_json::json!({
+        "template_path": template_path,
+        "name": "nested/evil"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/instantiate")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&inst_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}

@@ -30,6 +30,7 @@ import {
   listTemplates,
   createTemplate,
   deleteTemplate,
+  instantiateTemplate,
 } from './client';
 
 type FetchMock = typeof fetch;
@@ -1240,6 +1241,46 @@ describe('deleteTemplate', () => {
   it('passes root parameter when provided', async () => {
     mockFetchResponse(200, '');
     await deleteTemplate('.assets/templates/notes/Test.md', '/work');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('root=%2Fwork');
+  });
+});
+
+describe('instantiateTemplate', () => {
+  it('sends POST request to instantiate a template', async () => {
+    mockFetchResponse(201, { path: 'My Note.md' });
+    const result = await instantiateTemplate({
+      template_path: '.assets/templates/notes/Test.md',
+      name: 'My Note',
+    });
+    expect(result.path).toBe('My Note.md');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toBe('/api/v1/templates/instantiate');
+    const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit;
+    expect(init.method).toBe('POST');
+    const body = JSON.parse(init.body as string);
+    expect(body.template_path).toBe('.assets/templates/notes/Test.md');
+    expect(body.name).toBe('My Note');
+  });
+
+  it('sends parent_path when provided', async () => {
+    mockFetchResponse(201, { path: 'projects/My Note.md' });
+    const result = await instantiateTemplate({
+      template_path: '.assets/templates/notes/Test.md',
+      name: 'My Note',
+      parent_path: 'projects',
+    });
+    expect(result.path).toBe('projects/My Note.md');
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.parent_path).toBe('projects');
+  });
+
+  it('passes root parameter when provided', async () => {
+    mockFetchResponse(201, { path: 'My Note.md' });
+    await instantiateTemplate(
+      { template_path: '.assets/templates/notes/Test.md', name: 'My Note' },
+      '/work',
+    );
     const url = vi.mocked(fetch).mock.calls[0][0] as string;
     expect(url).toContain('root=%2Fwork');
   });

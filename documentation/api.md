@@ -675,11 +675,12 @@ All errors return JSON:
 
 ### Templates
 
-| Method | Path                      | Description                                                  |
-| ------ | ------------------------- | ------------------------------------------------------------ |
-| GET    | `/api/v1/templates`       | List all templates, categorized by type                      |
-| POST   | `/api/v1/templates`       | Create a template from an existing note, database, or folder |
-| DELETE | `/api/v1/templates/*path` | Permanently delete a template                                |
+| Method | Path                            | Description                                                  |
+| ------ | ------------------------------- | ------------------------------------------------------------ |
+| GET    | `/api/v1/templates`             | List all templates, categorized by type                      |
+| POST   | `/api/v1/templates`             | Create a template from an existing note, database, or folder |
+| POST   | `/api/v1/templates/instantiate` | Create a new item from a template                            |
+| DELETE | `/api/v1/templates/*path`       | Permanently delete a template                                |
 
 All template endpoints support `?root=` workspace scoping.
 
@@ -753,6 +754,43 @@ Name defaults to the source object's display name (filename stem for notes, data
 Permanently deletes a template. Templates are admin assets — no trash recovery.
 
 **Response**: `200 OK` on success, `404 Not Found` if template doesn't exist.
+
+#### POST /api/v1/templates/instantiate
+
+Creates a new note, database, or folder from a template. The `name` field is validated — it must not contain path separators (`/`, `\`), traversal sequences (`..`), or null bytes.
+
+**Request body**:
+
+```json
+{
+  "template_path": ".assets/templates/notes/Meeting Notes.md",
+  "name": "Weekly Standup",
+  "parent_path": "meetings"
+}
+```
+
+- `template_path` (required): Path of the template to instantiate.
+- `name` (required): Name for the new item. Must not be empty, contain path separators, or directory traversal sequences.
+- `parent_path` (optional): Directory to create the item in. Created automatically if it doesn't exist.
+
+Per-type behavior:
+
+- **Note template**: Creates a new `.md` file with the template's content. The `.md` extension is appended automatically.
+- **Database template**: Creates a new `.hnotesdb` file with the template's schema (zero rows).
+- **Folder template**: Clones the template directory tree — notes copied verbatim, databases recreated as schema-only copies. An overview note (`.FolderName.md`) is created if the template folder doesn't have one.
+
+**Response**: `201 Created`
+
+```json
+{
+  "path": "meetings/Weekly Standup.md"
+}
+```
+
+**Error responses**:
+
+- `400 Bad Request` — Invalid name (empty, path traversal, path separators, null bytes) or template not found
+- `409 Conflict` — An item with the target name already exists
 
 ---
 

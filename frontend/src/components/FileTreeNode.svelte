@@ -48,7 +48,7 @@
   } from '@stores/createItemModal.svelte';
   import { openAttributesModal } from '@stores/attributesModal.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
-  import { createTemplateFromItem } from '@stores/templates.svelte';
+  import { createTemplateFromItem, getError } from '@stores/templates.svelte';
 
   interface Props {
     node: FileNode;
@@ -295,6 +295,9 @@
     const result = await createTemplateFromItem(node.path, sourceType);
     if (result) {
       showToast(`Template "${result.name}" created`);
+    } else {
+      const err = getError();
+      showToast(err ?? 'Failed to create template');
     }
   }
 

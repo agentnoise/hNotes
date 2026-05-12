@@ -9,10 +9,11 @@
  * modal pre-fills the name and columns from the template schema.
  */
 
-import { createDatabase as storeCreateDatabase } from './database.svelte';
+import { createDatabase as storeCreateDatabase, getWorkspaceRoot as getDbWorkspaceRoot } from './database.svelte';
 import { instantiateTemplate as storeInstantiateTemplate } from './templates.svelte';
 import { refreshTree } from './fileTree.svelte';
 import { setSelectedPath } from './selectedNote.svelte';
+import { getDatabase as apiGetDatabase } from '@api/client';
 import type { CreateDatabaseResponse, ColumnDefRequest, TemplateEntry } from '@app-types/index';
 
 let isOpen = $state(false);
@@ -68,16 +69,17 @@ export async function confirmCreateDatabase(
     );
     if (result) {
       await refreshTree();
-      setSelectedPath(result.path);
-    }
-    if (afterCreateCallback) {
-      afterCreateCallback({
-        path: result?.path ?? name.trim(),
-        schema: { name: name.trim(), columns: [], default_view: 'table', filters: [] },
-        rows: [],
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
+      const dbPath = result.path;
+      setSelectedPath(dbPath);
+      if (afterCreateCallback) {
+        try {
+          const root = getDbWorkspaceRoot() || undefined;
+          const db = await apiGetDatabase(dbPath, root);
+          afterCreateCallback({ ...db, path: dbPath });
+        } catch {
+          afterCreateCallback(null as unknown as CreateDatabaseResponse);
+        }
+      }
     }
     afterCreateCallback = null;
     targetFolderPath = undefined;
