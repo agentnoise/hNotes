@@ -55,6 +55,17 @@ vi.mock('@stores/tags.svelte', () => ({
   refreshTags: vi.fn(() => Promise.resolve()),
 }));
 
+// Mock the database store (workspace store calls setWorkspaceRoot)
+vi.mock('@stores/database.svelte', () => ({
+  setWorkspaceRoot: vi.fn(),
+}));
+
+// Mock the templates store (workspace store calls setWorkspaceRoot + fetchTemplates)
+vi.mock('@stores/templates.svelte', () => ({
+  setWorkspaceRoot: vi.fn(),
+  fetchTemplates: vi.fn(() => Promise.resolve()),
+}));
+
 import {
   getWorkspaces as fetchWorkspaces,
   getActiveWorkspace as fetchActiveWorkspace,

@@ -408,6 +408,38 @@ export function isHnotesdb(path: string): boolean {
 }
 
 // ============================================================
+// Template types (Templates feature)
+// ============================================================
+
+/** Template type matching backend TemplateType enum (lowercase) */
+export type TemplateType = 'note' | 'database' | 'folder';
+
+/** A single template entry returned by GET /api/v1/templates */
+export interface TemplateEntry {
+  name: string;
+  path: string;
+  type: TemplateType;
+}
+
+/** Response from GET /api/v1/templates */
+export interface ListTemplatesResponse {
+  notes: TemplateEntry[];
+  databases: TemplateEntry[];
+  folders: TemplateEntry[];
+}
+
+/** Request body for POST /api/v1/templates — create a template from an existing item */
+export interface CreateTemplateRequest {
+  source_path: string;
+  source_type: TemplateType;
+}
+
+/** Response from POST /api/v1/templates — the created template metadata */
+export interface CreateTemplateResponse {
+  template: TemplateEntry;
+}
+
+// ============================================================
 // Type guards for ColumnType validation
 // ============================================================
 

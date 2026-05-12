@@ -27,6 +27,9 @@ import {
   deleteRow,
   reorderRows,
   queryDatabase,
+  listTemplates,
+  createTemplate,
+  deleteTemplate,
 } from './client';
 
 type FetchMock = typeof fetch;
@@ -1169,5 +1172,75 @@ describe('queryDatabase', () => {
     const url = vi.mocked(fetch).mock.calls[0][0] as string;
     // Spaces in each segment encoded; the `/` separator preserved.
     expect(url).toContain('/databases/a%20b/c%20d/query');
+  });
+});
+
+// ============================================================
+// Template API
+// ============================================================
+
+describe('listTemplates', () => {
+  it('returns templates grouped by type', async () => {
+    const response = {
+      notes: [{ name: 'Meeting', path: '.assets/templates/notes/Meeting.md', type: 'note' }],
+      databases: [],
+      folders: [],
+    };
+    mockFetchResponse(200, response);
+    const result = await listTemplates();
+    expect(result.notes).toHaveLength(1);
+    expect(result.notes[0].name).toBe('Meeting');
+  });
+
+  it('passes root parameter when provided', async () => {
+    mockFetchResponse(200, { notes: [], databases: [], folders: [] });
+    await listTemplates('/work');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('root=%2Fwork');
+  });
+});
+
+describe('createTemplate', () => {
+  it('sends source_path and source_type in body', async () => {
+    const template = { name: 'Meeting', path: '.assets/templates/notes/Meeting.md', type: 'note' };
+    mockFetchResponse(201, { template });
+    const result = await createTemplate('meetings.md', 'note');
+    expect(result.template.name).toBe('Meeting');
+
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.source_path).toBe('meetings.md');
+    expect(body.source_type).toBe('note');
+  });
+
+  it('passes root parameter when provided', async () => {
+    mockFetchResponse(201, { template: { name: 'T', path: 'p', type: 'note' } });
+    await createTemplate('a.md', 'note', '/work');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('root=%2Fwork');
+  });
+});
+
+describe('deleteTemplate', () => {
+  it('sends DELETE request for template path', async () => {
+    mockFetchResponse(200, '');
+    await deleteTemplate('.assets/templates/notes/Test.md');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('/templates/');
+    const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit;
+    expect(init.method).toBe('DELETE');
+  });
+
+  it('encodes path segments individually', async () => {
+    mockFetchResponse(200, '');
+    await deleteTemplate('.assets/templates/notes/My Template.md');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('My%20Template.md');
+  });
+
+  it('passes root parameter when provided', async () => {
+    mockFetchResponse(200, '');
+    await deleteTemplate('.assets/templates/notes/Test.md', '/work');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('root=%2Fwork');
   });
 });

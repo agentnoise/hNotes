@@ -33,6 +33,9 @@ import type {
   DatabaseRow,
   DbQueryRequest,
   DbQueryResponse,
+  ListTemplatesResponse,
+  CreateTemplateRequest,
+  CreateTemplateResponse,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -636,4 +639,47 @@ export async function queryDatabase(
     method: 'POST',
     body: JSON.stringify({ sql } as DbQueryRequest),
   });
+}
+
+// ============================================================
+// Template API
+// ============================================================
+
+/** List all templates, optionally scoped to a workspace root. */
+export async function listTemplates(root?: string): Promise<ListTemplatesResponse> {
+  const url = root
+    ? `${API_BASE}/templates?root=${encodeURIComponent(root)}`
+    : `${API_BASE}/templates`;
+  return request<ListTemplatesResponse>(url);
+}
+
+/** Create a template from an existing note, database, or folder.
+ *  Returns the created template metadata. */
+export async function createTemplate(
+  sourcePath: string,
+  sourceType: 'note' | 'database' | 'folder',
+  root?: string,
+): Promise<CreateTemplateResponse> {
+  const url = root
+    ? `${API_BASE}/templates?root=${encodeURIComponent(root)}`
+    : `${API_BASE}/templates`;
+  return request<CreateTemplateResponse>(url, {
+    method: 'POST',
+    body: JSON.stringify({
+      source_path: sourcePath,
+      source_type: sourceType,
+    } as CreateTemplateRequest),
+  });
+}
+
+/** Delete a template by its path. Template deletion is permanent (no trash). */
+export async function deleteTemplate(templatePath: string, root?: string): Promise<void> {
+  const encoded = templatePath
+    .split('/')
+    .map((s) => encodeURIComponent(s))
+    .join('/');
+  const url = root
+    ? `${API_BASE}/templates/${encoded}?root=${encodeURIComponent(root)}`
+    : `${API_BASE}/templates/${encoded}`;
+  return request<void>(url, { method: 'DELETE' });
 }

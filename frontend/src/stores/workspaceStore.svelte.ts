@@ -27,6 +27,7 @@ import { setWorkspaceRoot as setViewerWorkspaceRoot } from './noteViewer.svelte'
 import { setWorkspaceRoot as setEditorWorkspaceRoot } from './noteEditor.svelte';
 import { setWorkspaceRoot as setTagsWorkspaceRoot, refreshTags } from './tags.svelte';
 import { setWorkspaceRoot as setDatabaseWorkspaceRoot } from './database.svelte';
+import { setWorkspaceRoot as setTemplateWorkspaceRoot, fetchTemplates } from './templates.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
@@ -81,6 +82,7 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
   setEditorWorkspaceRoot(rootPath);
   setTagsWorkspaceRoot(rootPath);
   setDatabaseWorkspaceRoot(rootPath);
+  setTemplateWorkspaceRoot(rootPath);
   // Clear the currently selected note (prevents stale loads during switch)
   clearSelection();
 
@@ -92,6 +94,10 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
     // Refresh tags for the new workspace scope
     refreshTags().catch((err: unknown) => {
       console.warn('[workspaceStore] Failed to refresh tags after workspace change:', err);
+    });
+    // Refresh templates for the new workspace scope
+    fetchTemplates().catch((err: unknown) => {
+      console.warn('[workspaceStore] Failed to refresh templates after workspace change:', err);
     });
   } else {
     // No workspace — clear the tree. The backend returns empty for unscoped
