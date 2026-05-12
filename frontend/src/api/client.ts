@@ -36,6 +36,8 @@ import type {
   ListTemplatesResponse,
   CreateTemplateRequest,
   CreateTemplateResponse,
+  InstantiateTemplateRequest,
+  InstantiateTemplateResponse,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -682,4 +684,19 @@ export async function deleteTemplate(templatePath: string, root?: string): Promi
     ? `/templates/${encoded}?root=${encodeURIComponent(root)}`
     : `/templates/${encoded}`;
   return request<void>(url, { method: 'DELETE' });
+}
+
+/** Instantiate a template — creates a new note, database, or folder from a template.
+ *  Returns the path of the newly created item. */
+export async function instantiateTemplate(
+  data: InstantiateTemplateRequest,
+  root?: string,
+): Promise<InstantiateTemplateResponse> {
+  const url = root
+    ? `/templates/instantiate?root=${encodeURIComponent(root)}`
+    : '/templates/instantiate';
+  return request<InstantiateTemplateResponse>(url, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
 }

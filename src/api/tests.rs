@@ -5741,3 +5741,238 @@ async fn test_templates_create_source_not_found() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn test_templates_instantiate_note_template() {
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    fs::write(tmp.path().join("hello.md"), "# Hello World").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "hello.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let template_path = result["template"]["path"].as_str().unwrap();
+
+    let app = fresh_router(
+        storage.clone(),
+        tag_index.clone(),
+        search_index.clone(),
+        theme_manager,
+        workspace_manager,
+    );
+
+    let inst_body = serde_json::json!({
+        "template_path": template_path,
+        "name": "My New Note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/instantiate")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&inst_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(result["path"], "My New Note.md");
+
+    let content = fs::read_to_string(tmp.path().join("My New Note.md")).unwrap();
+    assert_eq!(content, "# Hello World");
+}
+
+#[tokio::test]
+async fn test_templates_instantiate_database_template() {
+    let (app, _tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    let body = serde_json::json!({
+        "name": "Tracker"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/databases")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_body = body_bytes(resp.into_body()).await;
+    let db_result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let db_path = db_result["path"].as_str().unwrap();
+
+    let app = fresh_router(
+        storage.clone(),
+        tag_index.clone(),
+        search_index.clone(),
+        ThemeManager::from_config(_tmp.path().to_path_buf(), Default::default(), Default::default()),
+        WorkspaceManager::from_config(_tmp.path().to_path_buf(), Default::default()),
+    );
+
+    let tmpl_body = serde_json::json!({
+        "source_path": db_path,
+        "source_type": "database"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&tmpl_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let template_path = result["template"]["path"].as_str().unwrap();
+
+    let app = fresh_router(
+        storage,
+        tag_index,
+        search_index,
+        theme_manager,
+        workspace_manager,
+    );
+
+    let inst_body = serde_json::json!({
+        "template_path": template_path,
+        "name": "My DB"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/instantiate")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&inst_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn test_templates_instantiate_folder_template() {
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    let folder = tmp.path().join("My Folder");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("note.md"), "content").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "My Folder",
+        "source_type": "folder"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let template_path = result["template"]["path"].as_str().unwrap();
+
+    let app = fresh_router(
+        storage,
+        tag_index,
+        search_index,
+        theme_manager,
+        workspace_manager,
+    );
+
+    let inst_body = serde_json::json!({
+        "template_path": template_path,
+        "name": "New Folder"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/instantiate")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&inst_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(result["path"], "New Folder");
+
+    assert!(tmp.path().join("New Folder/note.md").exists());
+    let content = fs::read_to_string(tmp.path().join("New Folder/note.md")).unwrap();
+    assert_eq!(content, "content");
+}
+
+#[tokio::test]
+async fn test_templates_instantiate_with_parent_path() {
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    fs::write(tmp.path().join("hello.md"), "Hello").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "hello.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let template_path = result["template"]["path"].as_str().unwrap();
+
+    let app = fresh_router(
+        storage,
+        tag_index,
+        search_index,
+        theme_manager,
+        workspace_manager,
+    );
+
+    let inst_body = serde_json::json!({
+        "template_path": template_path,
+        "name": "SubNote",
+        "parent_path": "subfolder"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/instantiate")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&inst_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    assert!(tmp.path().join("subfolder/SubNote.md").exists());
+}

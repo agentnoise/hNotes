@@ -1,12 +1,13 @@
 // Template store — Svelte 5 runes-based state management for templates
-// Provides getter/action functions for listing, creating, and deleting templates
+// Provides getter/action functions for listing, creating, deleting, and instantiating templates
 
 import {
   listTemplates as apiListTemplates,
   createTemplate as apiCreateTemplate,
   deleteTemplate as apiDeleteTemplate,
+  instantiateTemplate as apiInstantiateTemplate,
 } from '@api/client';
-import type { TemplateEntry, TemplateType, ListTemplatesResponse } from '@app-types/index';
+import type { TemplateEntry, TemplateType, ListTemplatesResponse, InstantiateTemplateResponse } from '@app-types/index';
 
 let templates = $state<ListTemplatesResponse>({
   notes: [],
@@ -83,6 +84,23 @@ export async function removeTemplate(templatePath: string): Promise<boolean> {
   } catch (e) {
     error = e instanceof Error ? e.message : 'Failed to delete template';
     return false;
+  }
+}
+
+export async function instantiateTemplate(
+  templatePath: string,
+  name: string,
+  parentPath?: string,
+): Promise<InstantiateTemplateResponse | null> {
+  try {
+    const result = await apiInstantiateTemplate(
+      { template_path: templatePath, name, parent_path: parentPath },
+      workspaceRoot || undefined,
+    );
+    return result;
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Failed to instantiate template';
+    return null;
   }
 }
 

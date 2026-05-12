@@ -439,6 +439,18 @@ export interface CreateTemplateResponse {
   template: TemplateEntry;
 }
 
+/** Request body for POST /api/v1/templates/instantiate — create item from template */
+export interface InstantiateTemplateRequest {
+  template_path: string;
+  name: string;
+  parent_path?: string;
+}
+
+/** Response from POST /api/v1/templates/instantiate — the created item path */
+export interface InstantiateTemplateResponse {
+  path: string;
+}
+
 // ============================================================
 // Type guards for ColumnType validation
 // ============================================================

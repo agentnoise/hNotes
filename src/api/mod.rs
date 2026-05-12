@@ -90,6 +90,7 @@ pub fn router(state: AppState) -> Router {
         .route("/databases/*path", post(databases::post_database_subpath))
         .route("/templates", get(templates::list_templates))
         .route("/templates", post(templates::create_template))
+        .route("/templates/instantiate", post(templates::instantiate_template))
         .route("/templates/*path", delete(templates::delete_template))
         .route("/system/pick-directory", post(system::pick_directory))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.

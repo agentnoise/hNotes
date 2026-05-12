@@ -40,3 +40,16 @@ pub struct CreateTemplateRequest {
 pub struct CreateTemplateResponse {
     pub template: TemplateEntry,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstantiateTemplateRequest {
+    pub template_path: String,
+    pub name: String,
+    #[serde(default)]
+    pub parent_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstantiateTemplateResponse {
+    pub path: String,
+}

@@ -1,6 +1,7 @@
 use super::{
-    CreateTemplateResponse, ListTemplatesResponse, TemplateEntry, TemplateType,
-    DATABASE_TEMPLATES_SUBDIR, FOLDER_TEMPLATES_SUBDIR, NOTE_TEMPLATES_SUBDIR, TEMPLATES_DIR,
+    CreateTemplateResponse, InstantiateTemplateResponse, ListTemplatesResponse, TemplateEntry,
+    TemplateType, DATABASE_TEMPLATES_SUBDIR, FOLDER_TEMPLATES_SUBDIR, NOTE_TEMPLATES_SUBDIR,
+    TEMPLATES_DIR,
 };
 use crate::databases::sqlite::{
     column_type_str, open_db, open_db_readonly, quote_ident, rusqlite_to_io, sqlite_affinity,
@@ -536,6 +537,255 @@ pub fn delete_template(root: &Path, template_path: &str) -> io::Result<()> {
         let shm = full_path.with_extension("hnotesdb-shm");
         let _ = fs::remove_file(&wal);
         let _ = fs::remove_file(&shm);
+    }
+
+    Ok(())
+}
+
+/// Instantiate a template — create a real note, database, or folder from a template.
+/// For note templates: copy the template's content to a new note file.
+/// For database templates: create a new database with the template's schema (no rows).
+/// For folder templates: recursively clone the template's structure — notes get content
+/// copies, databases get schema-only copies.
+pub fn instantiate_template(
+    root: &Path,
+    template_path: &str,
+    name: &str,
+    parent_path: Option<&str>,
+) -> io::Result<InstantiateTemplateResponse> {
+    validate_template_path(template_path)?;
+
+    let full_template_path = PathUtil::sanitize_path(root, template_path)?;
+
+    let relative_from_root = full_template_path
+        .strip_prefix(root)
+        .unwrap_or(&full_template_path)
+        .to_string_lossy();
+
+    let templates_prefix = format!("{}/", TEMPLATES_DIR);
+    if !relative_from_root.starts_with(&templates_prefix) && relative_from_root != TEMPLATES_DIR {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Template path is outside the templates directory",
+        ));
+    }
+
+    if !full_template_path.exists() {
+        return Err(template_not_found());
+    }
+
+    let trimmed_name = name.trim();
+    if trimmed_name.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Name cannot be empty",
+        ));
+    }
+
+    let dest_dir = match parent_path {
+        Some(p) => {
+            let safe_parent = PathUtil::sanitize_path(root, p)?;
+            if !safe_parent.exists() {
+                fs::create_dir_all(&safe_parent)?;
+            }
+            safe_parent
+        }
+        None => root.to_path_buf(),
+    };
+
+    if full_template_path.is_file() {
+        let stem = full_template_path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+
+        if stem == HNOTESDB_EXT.trim_start_matches('.') {
+            instantiate_database_template(root, &full_template_path, trimmed_name, &dest_dir)
+        } else {
+            instantiate_note_template(root, &full_template_path, trimmed_name, &dest_dir)
+        }
+    } else if full_template_path.is_dir() {
+        instantiate_folder_template(root, &full_template_path, trimmed_name, &dest_dir)
+    } else {
+        Err(template_not_found())
+    }
+}
+
+fn instantiate_note_template(
+    root: &Path,
+    template_path: &Path,
+    name: &str,
+    dest_dir: &Path,
+) -> io::Result<InstantiateTemplateResponse> {
+    let content = fs::read(template_path)?;
+    let filename = format!("{}.md", name);
+    let target_path = dest_dir.join(&filename);
+
+    if target_path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("Note '{}' already exists", filename),
+        ));
+    }
+
+    let temp_path = target_path.with_extension("md.tmp");
+    {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(&content)?;
+        file.sync_all()?;
+    }
+    crate::storage::helpers::rename_with_fallback(&temp_path, &target_path)?;
+
+    let relative = target_path
+        .strip_prefix(root)
+        .unwrap_or(&target_path)
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    Ok(InstantiateTemplateResponse { path: relative })
+}
+
+fn instantiate_database_template(
+    root: &Path,
+    template_path: &Path,
+    name: &str,
+    dest_dir: &Path,
+) -> io::Result<InstantiateTemplateResponse> {
+    let db = get_database(
+        root,
+        template_path
+            .strip_prefix(root)
+            .unwrap_or(template_path)
+            .to_string_lossy()
+            .as_ref(),
+    )?;
+
+    let filename = format!("{}.{}", name, HNOTESDB_EXT.trim_start_matches('.'));
+    let target_path = dest_dir.join(&filename);
+
+    if target_path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("Database '{}' already exists", filename),
+        ));
+    }
+
+    let _slug = slug_from_name(name);
+    write_schema_only_db(&target_path, &db)?;
+
+    let relative = target_path
+        .strip_prefix(root)
+        .unwrap_or(&target_path)
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    Ok(InstantiateTemplateResponse { path: relative })
+}
+
+fn instantiate_folder_template(
+    root: &Path,
+    template_path: &Path,
+    name: &str,
+    dest_dir: &Path,
+) -> io::Result<InstantiateTemplateResponse> {
+    let target_dir = dest_dir.join(name);
+
+    if target_dir.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("Folder '{}' already exists", name),
+        ));
+    }
+
+    fs::create_dir_all(&target_dir)?;
+
+    clone_folder_as_instance(root, template_path, &target_dir)?;
+
+    let relative = target_dir
+        .strip_prefix(root)
+        .unwrap_or(&target_dir)
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    Ok(InstantiateTemplateResponse { path: relative })
+}
+
+/// Clone a template folder into a destination, creating real note/database files.
+/// Unlike `clone_folder_as_template`, this creates usable notes (with full content)
+/// and databases (schema-only, no rows).
+fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
+    let entries = match fs::read_dir(src) {
+        Ok(entries) => entries,
+        Err(e) => {
+            tracing::warn!(path = %src.display(), error = %e, "Failed to read template directory");
+            return Ok(());
+        }
+    };
+
+    for entry in entries {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let src_path = entry.path();
+
+        if file_type.is_symlink() {
+            continue;
+        }
+
+        let file_name = entry.file_name();
+        let file_name_str = file_name.to_string_lossy();
+
+        if file_name_str.starts_with('.') {
+            continue;
+        }
+
+        let dst_path = dst.join(&file_name);
+
+        if file_type.is_dir() {
+            fs::create_dir_all(&dst_path)?;
+            clone_folder_as_instance(root, &src_path, &dst_path)?;
+        } else if file_name_str.ends_with(HNOTESDB_EXT) {
+            let relative_src = src_path
+                .strip_prefix(root)
+                .unwrap_or(&src_path)
+                .to_string_lossy();
+            if let Ok(db) = get_database(root, &relative_src) {
+                let stem = file_name_str
+                    .strip_suffix(HNOTESDB_EXT)
+                    .unwrap_or(&file_name_str);
+                let _slug = slug_from_name(stem);
+                write_schema_only_db(&dst_path, &db)?;
+            }
+        } else {
+            let content = fs::read(&src_path)?;
+            let temp_path = dst_path.with_extension("md.tmp");
+            {
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&temp_path)?;
+                file.write_all(&content)?;
+                file.sync_all()?;
+            }
+            crate::storage::helpers::rename_with_fallback(&temp_path, &dst_path)?;
+        }
+    }
+
+    // Create overview note for the new folder if it doesn't exist
+    if let Some(dir_name) = dst.file_name().and_then(|n| n.to_str()) {
+        let overview_name = crate::storage::helpers::overview_note_name(dir_name);
+        let overview_path = dst.join(&overview_name);
+        if !overview_path.exists() {
+            if let Err(e) = fs::File::create(&overview_path) {
+                tracing::warn!(
+                    path = %overview_path.display(),
+                    error = %e,
+                    "Failed to create overview note for instantiated folder"
+                );
+            }
+        }
     }
 
     Ok(())

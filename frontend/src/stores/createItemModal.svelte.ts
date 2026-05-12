@@ -11,6 +11,9 @@
  */
 
 import { createNewNote, createNewFolder } from './fileTree.svelte';
+import { refreshTree, findNodeByPath } from './fileTree.svelte';
+import { setSelectedPath } from './selectedNote.svelte';
+import { instantiateTemplate as storeInstantiateTemplate } from './templates.svelte';
 import type { TemplateEntry } from '@app-types/index';
 
 let isOpen = $state(false);
@@ -50,14 +53,40 @@ export function setSelectedTemplate(template: TemplateEntry | null): void {
   selectedTemplate = template;
 }
 
-export function confirmCreateItem(name: string): void {
+export async function confirmCreateItem(name: string): Promise<void> {
   isOpen = false;
-  if (type === 'note') {
-    createNewNote(parentPath, name);
-  } else {
-    createNewFolder(parentPath, name);
-  }
+  const tmpl = selectedTemplate;
   selectedTemplate = null;
+
+  if (tmpl) {
+    const templateName = type === 'note' && name.endsWith('.md')
+      ? name.slice(0, -3)
+      : name;
+    const result = await storeInstantiateTemplate(
+      tmpl.path,
+      templateName,
+      parentPath ?? undefined,
+    );
+    if (result) {
+      await refreshTree();
+      if (type === 'folder') {
+        const node = findNodeByPath(result.path);
+        if (node?.overview_path) {
+          setSelectedPath(node.overview_path);
+        } else {
+          setSelectedPath(result.path);
+        }
+      } else {
+        setSelectedPath(result.path);
+      }
+    }
+  } else {
+    if (type === 'note') {
+      createNewNote(parentPath, name);
+    } else {
+      createNewFolder(parentPath, name);
+    }
+  }
 }
 
 export function resetStore(): void {

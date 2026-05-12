@@ -10,6 +10,9 @@
  */
 
 import { createDatabase as storeCreateDatabase } from './database.svelte';
+import { instantiateTemplate as storeInstantiateTemplate } from './templates.svelte';
+import { refreshTree } from './fileTree.svelte';
+import { setSelectedPath } from './selectedNote.svelte';
 import type { CreateDatabaseResponse, ColumnDefRequest, TemplateEntry } from '@app-types/index';
 
 let isOpen = $state(false);
@@ -47,11 +50,40 @@ export function setSelectedTemplate(template: TemplateEntry | null): void {
 }
 
 /** Create a database via the database store, call the afterCreate callback,
- *  then close the modal. */
+ *  then close the modal. If a template is selected, instantiates from template
+ *  instead of creating a blank database. */
 export async function confirmCreateDatabase(
   name: string,
   columns?: ColumnDefRequest[],
 ): Promise<void> {
+  const tmpl = selectedTemplate;
+
+  if (tmpl) {
+    isOpen = false;
+    selectedTemplate = null;
+    const result = await storeInstantiateTemplate(
+      tmpl.path,
+      name.trim(),
+      targetFolderPath,
+    );
+    if (result) {
+      await refreshTree();
+      setSelectedPath(result.path);
+    }
+    if (afterCreateCallback) {
+      afterCreateCallback({
+        path: result?.path ?? name.trim(),
+        schema: { name: name.trim(), columns: [], default_view: 'table', filters: [] },
+        rows: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+    }
+    afterCreateCallback = null;
+    targetFolderPath = undefined;
+    return;
+  }
+
   const response = await storeCreateDatabase(
     name.trim(),
     targetFolderPath,

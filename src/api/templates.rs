@@ -3,7 +3,10 @@ use super::error::AppError;
 use super::helpers::resolve_effective_root;
 use super::state::AppState;
 use crate::templates::storage;
-use crate::templates::{CreateTemplateRequest, ListTemplatesResponse};
+use crate::templates::{
+    CreateTemplateRequest, InstantiateTemplateRequest, InstantiateTemplateResponse,
+    ListTemplatesResponse,
+};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -48,4 +51,25 @@ pub async fn delete_template(
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     blocking(move || storage::delete_template(&effective_root, &path)).await??;
     Ok(axum::http::StatusCode::OK)
+}
+
+pub async fn instantiate_template(
+    State(state): State<AppState>,
+    Query(query): Query<TemplatesQuery>,
+    Json(body): Json<InstantiateTemplateRequest>,
+) -> Result<(StatusCode, Json<InstantiateTemplateResponse>), AppError> {
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let template_path = body.template_path.clone();
+    let name = body.name.clone();
+    let parent_path = body.parent_path.clone();
+    let result = blocking(move || {
+        storage::instantiate_template(
+            &effective_root,
+            &template_path,
+            &name,
+            parent_path.as_deref(),
+        )
+    })
+    .await??;
+    Ok((StatusCode::CREATED, Json(result)))
 }
