@@ -6,6 +6,7 @@ use crate::templates::storage;
 use crate::templates::{CreateTemplateRequest, ListTemplatesResponse};
 use axum::{
     extract::{Path, Query, State},
+    http::StatusCode,
     Json,
 };
 use serde::Deserialize;
@@ -28,7 +29,7 @@ pub async fn create_template(
     State(state): State<AppState>,
     Query(query): Query<TemplatesQuery>,
     Json(body): Json<CreateTemplateRequest>,
-) -> Result<Json<crate::templates::CreateTemplateResponse>, AppError> {
+) -> Result<(StatusCode, Json<crate::templates::CreateTemplateResponse>), AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let source_path = body.source_path.clone();
     let source_type = body.source_type.clone();
@@ -36,7 +37,7 @@ pub async fn create_template(
         storage::create_template(&effective_root, &source_path, &source_type)
     })
     .await??;
-    Ok(Json(result))
+    Ok((StatusCode::CREATED, Json(result)))
 }
 
 pub async fn delete_template(

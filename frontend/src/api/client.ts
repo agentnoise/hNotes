@@ -553,9 +553,10 @@ export async function updateDatabase(
   });
 }
 
-/** Delete a database file. Optionally scoped to a workspace root. */
-export async function deleteDatabase(dbPath: string, root?: string): Promise<void> {
-  return request<void>(dbUrl(dbPath, root), {
+/** Delete a database file (moves to trash). Optionally scoped to a workspace root.
+ *  Returns a TrashEntry for undo support. */
+export async function deleteDatabase(dbPath: string, root?: string): Promise<TrashEntry> {
+  return request<TrashEntry>(dbUrl(dbPath, root), {
     method: 'DELETE',
   });
 }

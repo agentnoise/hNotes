@@ -24,9 +24,11 @@
   });
 
 
-  /** Get icon for item based on is_dir */
+  /** Get icon for item based on is_dir and file extension */
   function getItemIcon(item: TrashEntry): string {
-    return item.is_dir ? '📁' : '📄';
+    if (item.is_dir) return '📁';
+    if (item.original_path.endsWith('.hnotesdb')) return '🗃️';
+    return '📄';
   }
 
   /** Toggle custom path input for an item */
@@ -152,7 +154,7 @@
               <div class="item-details">
                 <span class="item-path">{item.original_path}</span>
                 <span class="item-meta">
-                  {item.is_dir ? 'Folder' : 'File'} · Deleted {formatRelativeTimeISO(item.deleted_at)}
+                   {item.is_dir ? 'Folder' : item.original_path.endsWith('.hnotesdb') ? 'Database' : 'File'} · Deleted {formatRelativeTimeISO(item.deleted_at)}
                 </span>
               </div>
             </div>

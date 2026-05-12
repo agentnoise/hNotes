@@ -5569,7 +5569,7 @@ async fn test_templates_create_note_template() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::CREATED);
 
     let resp_body = body_bytes(resp.into_body()).await;
     let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
@@ -5599,10 +5599,14 @@ async fn test_templates_create_database_template() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::CREATED);
 
+    let resp_body = body_bytes(resp.into_body()).await;
+    let db_result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let db_path = db_result["path"].as_str().unwrap();
+
     let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
 
     let create_body = serde_json::json!({
-        "source_path": "project-tracker",
+        "source_path": db_path,
         "source_type": "database"
     });
 
@@ -5614,7 +5618,7 @@ async fn test_templates_create_database_template() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::CREATED);
 
     let resp_body = body_bytes(resp.into_body()).await;
     let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
@@ -5674,6 +5678,48 @@ async fn test_templates_delete_not_found() {
 
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_templates_delete_path_traversal_blocked() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/..%2F..%2Fetc%2Fpasswd")
+        .method(Method::DELETE)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(
+        resp.status() == StatusCode::BAD_REQUEST
+            || resp.status() == StatusCode::NOT_FOUND
+            || resp.status() == StatusCode::FORBIDDEN,
+        "Expected 400/404/403 for path traversal on DELETE template, got {}",
+        resp.status()
+    );
+}
+
+#[tokio::test]
+async fn test_templates_create_returns_201() {
+    let (app, tmp) = test_app();
+
+    fs::write(tmp.path().join("hello.md"), "hello").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "hello.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
 }
 
 #[tokio::test]

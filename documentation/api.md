@@ -736,7 +736,7 @@ Per-type handling:
 
 Name defaults to the source object's display name (filename stem for notes, database meta name for databases, directory name for folders). Collision handling auto-renames with `_1`, `_2` suffix.
 
-**Response**: `200 OK`
+**Response**: `201 Created`
 
 ```json
 {

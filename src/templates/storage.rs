@@ -8,10 +8,11 @@ use crate::databases::sqlite::{
 };
 use crate::databases::storage::{get_database, upsert_meta};
 use crate::databases::{slug_from_name, HnotesDatabase, HNOTESDB_EXT};
+use crate::storage::helpers::rename_with_fallback;
 use crate::storage::path_util::PathUtil;
 use rusqlite::params;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 fn template_not_found() -> io::Error {
@@ -154,6 +155,11 @@ fn list_database_templates(root: &Path) -> io::Result<Vec<TemplateEntry>> {
                     template_type: TemplateType::Database,
                 });
             }
+        } else {
+            tracing::warn!(
+                path = %path.display(),
+                "Failed to open database template for listing"
+            );
         }
     }
     entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -257,7 +263,17 @@ fn create_note_template(root: &Path, source_path: &str) -> io::Result<CreateTemp
     let filename = find_available_name(&target_dir, &source_name, ".md");
     let target_path = target_dir.join(&filename);
 
-    fs::copy(&source, &target_path)?;
+    let data = fs::read(&source)?;
+    let temp_path = target_path.with_extension("md.tmp");
+    {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(&data)?;
+        file.sync_all()?;
+    }
+    rename_with_fallback(&temp_path, &target_path)?;
 
     let relative = target_path
         .strip_prefix(root)
@@ -363,7 +379,8 @@ fn clone_folder_as_template(root: &Path, src: &Path, dst: &Path) -> io::Result<(
         let entry = entry?;
         let file_type = entry.file_type()?;
         let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
+        let file_name = entry.file_name();
+        let file_name_str = file_name.to_string_lossy();
 
         if file_type.is_symlink() {
             tracing::warn!(
@@ -373,11 +390,15 @@ fn clone_folder_as_template(root: &Path, src: &Path, dst: &Path) -> io::Result<(
             continue;
         }
 
+        if file_name_str.starts_with('.') {
+            continue;
+        }
+
+        let dst_path = dst.join(&file_name);
+
         if file_type.is_dir() {
             clone_folder_as_template(root, &src_path, &dst_path)?;
         } else {
-            let file_name = entry.file_name();
-            let file_name_str = file_name.to_string_lossy();
             let file_name_owned = file_name_str.into_owned();
             if file_name_owned.ends_with(HNOTESDB_EXT) {
                 let relative_src = src_path
@@ -404,6 +425,17 @@ fn clone_folder_as_template(root: &Path, src: &Path, dst: &Path) -> io::Result<(
     Ok(())
 }
 
+/// Write a database schema (columns, metadata) to a new `.hnotesdb` file with zero rows.
+///
+/// This is used for creating database templates and folder templates that contain
+/// databases. The database is created in place at `target_path` using `open_db`,
+/// which bootstraps the schema and writes columns in a transaction. If the transaction
+/// fails, the file is cleaned up. There is a theoretical risk of a crash between
+/// `open_db` creating the file and the transaction committing, which would leave a
+/// BOOTSTRAP_SQL-only database file. This is acceptable because: (1) the template
+/// directory is user-managed and such orphan files would be overwritten on retry,
+/// and (2) the file would be invalid and `list_database_templates` would skip it
+/// (failing to read the `name` from `_hnotesdb_meta`).
 fn write_schema_only_db(target_path: &Path, db: &HnotesDatabase) -> io::Result<()> {
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)?;
@@ -468,21 +500,32 @@ pub fn delete_template(root: &Path, template_path: &str) -> io::Result<()> {
 
     let full_path = PathUtil::sanitize_path(root, template_path)?;
 
-    if !full_path.exists() {
-        return Err(template_not_found());
-    }
+    let relative_from_root = full_path
+        .strip_prefix(root)
+        .unwrap_or(&full_path)
+        .to_string_lossy();
 
-    let template_base = templates_base(root);
-    let canonical_base = template_base.canonicalize().unwrap_or(template_base);
-    let canonical_path = full_path
-        .canonicalize()
-        .unwrap_or_else(|_| full_path.clone());
-
-    if !canonical_path.starts_with(&canonical_base) {
+    let templates_prefix = format!("{}/", TEMPLATES_DIR);
+    if !relative_from_root.starts_with(&templates_prefix) && relative_from_root != TEMPLATES_DIR {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "Template path is outside the templates directory",
         ));
+    }
+
+    if !full_path.exists() {
+        return Err(template_not_found());
+    }
+
+    if let Ok(canonical_base) = templates_base(root).canonicalize() {
+        if let Ok(canonical_path) = full_path.canonicalize() {
+            if !canonical_path.starts_with(&canonical_base) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Template path is outside the templates directory",
+                ));
+            }
+        }
     }
 
     if full_path.is_dir() {
@@ -625,6 +668,26 @@ mod tests {
     }
 
     #[test]
+    fn test_create_folder_template_skips_dot_files() {
+        let tmp = setup();
+        let root = tmp.path();
+
+        let folder = root.join("My Folder");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("README.md"), "content").unwrap();
+        fs::write(folder.join(".My Folder.md"), "overview content").unwrap();
+
+        let _result = create_template(root, "My Folder", &TemplateType::Folder).unwrap();
+        let template_dir = root.join(".assets/templates/folders/My Folder");
+
+        assert!(template_dir.join("README.md").exists());
+        assert!(
+            !template_dir.join(".My Folder.md").exists(),
+            "Overview notes (dot-prefixed files) should be skipped in folder templates"
+        );
+    }
+
+    #[test]
     fn test_create_folder_template_with_database() {
         let tmp = setup();
         let root = tmp.path();
@@ -757,6 +820,16 @@ mod tests {
     fn test_validate_template_path_valid() {
         let result = validate_template_path(".assets/templates/notes/My Note.md");
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_delete_template_rejects_path_outside_templates() {
+        let tmp = setup();
+        let root = tmp.path();
+
+        fs::write(root.join("important.md"), "do not delete").unwrap();
+        let err = delete_template(root, "important.md").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[test]

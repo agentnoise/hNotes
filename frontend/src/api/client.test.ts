@@ -1059,9 +1059,12 @@ describe('updateDatabase', () => {
 });
 
 describe('deleteDatabase', () => {
-  it('succeeds on 200 with empty body', async () => {
-    mockFetchResponse(200, '');
-    await expect(deleteDatabase('db_abc123')).resolves.toBeUndefined();
+  it('returns TrashEntry on 200', async () => {
+    const trashEntry = { id: 'trash-uuid-123', original_path: 'projects/tracker.hnotesdb', is_dir: false, deleted_at: '2025-01-15T10:30:00Z', workspace_root: null };
+    mockFetchResponse(200, trashEntry);
+    const result = await deleteDatabase('projects/tracker');
+    expect(result.id).toBe('trash-uuid-123');
+    expect(result.original_path).toBe('projects/tracker.hnotesdb');
   });
 
   it('throws ApiRequestError on 404', async () => {

@@ -591,24 +591,29 @@ async fn handle_update_row(
 /// DELETE /api/v1/databases/*path - Delete database or a row.
 ///
 /// For database deletion: `DELETE /api/v1/databases/projects/tracker`
+/// Moves the database file to trash and returns a TrashEntry for undo support.
 /// For row deletion: `DELETE /api/v1/databases/projects/tracker/rows/row_123`
+/// Deletes the row permanently and returns 200 OK.
 pub async fn delete_database(
     State(state): State<AppState>,
     Path(wildcard_path): Path<String>,
     Query(query): Query<DatabaseQuery>,
-) -> Result<StatusCode, AppError> {
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let action = parse_database_path(&wildcard_path)?;
 
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     match action {
         DatabasePathAction::Database { db_path } => {
-            blocking(move || {
-                crate::databases::storage::delete_database(&root_dir, &db_path)
+            let db_path_with_ext =
+                crate::databases::storage::ensure_hnotesdb_ext(&db_path);
+            let storage = state.storage.clone();
+            let entry = blocking(move || {
+                storage.move_to_trash_at(&root_dir, &db_path_with_ext)
             })
             .await??;
 
-            Ok(StatusCode::OK)
+            Ok((StatusCode::OK, Json(serde_json::to_value(&entry).unwrap())))
         }
         DatabasePathAction::Row { db_path, row_id } => {
             blocking(move || {
@@ -616,7 +621,7 @@ pub async fn delete_database(
             })
             .await??;
 
-            Ok(StatusCode::OK)
+            Ok((StatusCode::OK, Json(serde_json::json!({}))))
         }
         _ => Err(AppError::user(
             std::io::Error::new(
