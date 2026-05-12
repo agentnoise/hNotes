@@ -8,6 +8,8 @@ import {
   openCreateDatabaseModal,
   closeCreateDatabaseModal,
   confirmCreateDatabase,
+  getSelectedTemplate,
+  setSelectedTemplate,
   resetStore,
 } from '@stores/createDatabaseModal.svelte';
 import * as databaseStore from '@stores/database.svelte';
@@ -131,6 +133,40 @@ describe('createDatabaseModal store', () => {
       openCreateDatabaseModal();
       resetStore();
       expect(getIsOpen()).toBe(false);
+    });
+
+    it('clears selected template', () => {
+      const template = { name: 'Tracker', path: '.assets/templates/databases/Tracker.hnotesdb', type: 'database' as const };
+      setSelectedTemplate(template);
+      expect(getSelectedTemplate()).toEqual(template);
+      resetStore();
+      expect(getSelectedTemplate()).toBeNull();
+    });
+  });
+
+  describe('template selection', () => {
+    it('returns null by default', () => {
+      expect(getSelectedTemplate()).toBeNull();
+    });
+
+    it('sets and gets selected template', () => {
+      const template = { name: 'Tracker', path: '.assets/templates/databases/Tracker.hnotesdb', type: 'database' as const };
+      setSelectedTemplate(template);
+      expect(getSelectedTemplate()).toEqual(template);
+    });
+
+    it('clears selected template on close', () => {
+      const template = { name: 'Tracker', path: '.assets/templates/databases/Tracker.hnotesdb', type: 'database' as const };
+      setSelectedTemplate(template);
+      closeCreateDatabaseModal();
+      expect(getSelectedTemplate()).toBeNull();
+    });
+
+    it('clears selected template on open', () => {
+      const template = { name: 'Tracker', path: '.assets/templates/databases/Tracker.hnotesdb', type: 'database' as const };
+      setSelectedTemplate(template);
+      openCreateDatabaseModal();
+      expect(getSelectedTemplate()).toBeNull();
     });
   });
 });

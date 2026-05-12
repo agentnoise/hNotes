@@ -1,5 +1,11 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
+  import {
+    getNoteTemplates,
+    getFolderTemplates,
+    fetchTemplates,
+  } from '@stores/templates.svelte';
+  import type { TemplateEntry } from '@app-types/index';
 
   interface Props {
     /** Whether the modal is open */
@@ -12,6 +18,10 @@
     onCreate: (name: string) => void;
     /** Callback when user cancels */
     onCancel: () => void;
+    /** Currently selected template (null = no template) */
+    selectedTemplate?: TemplateEntry | null;
+    /** Callback when a template is selected */
+    onTemplateSelect?: (template: TemplateEntry | null) => void;
   }
 
   let {
@@ -20,6 +30,8 @@
     parentPath,
     onCreate,
     onCancel,
+    selectedTemplate = null,
+    onTemplateSelect,
   }: Props = $props();
 
   /** Unique IDs for ARIA attributes */
@@ -36,11 +48,13 @@
   /** Reference to the input element for focus and selection */
   let inputEl: HTMLInputElement | null = $state(null);
 
-  // Sync inputValue with default name when modal opens
+  let templateList = $derived(type === 'note' ? getNoteTemplates() : getFolderTemplates());
+
+  // Sync inputValue with default name when modal opens; fetch templates
   $effect(() => {
     if (isOpen) {
       inputValue = defaultName;
-      // Select all text after DOM renders to allow easy replacement
+      fetchTemplates().catch(() => {});
       requestAnimationFrame(() => {
         if (inputEl) {
           inputEl.focus();
@@ -72,6 +86,23 @@
     }
   }
 
+  function handleTemplateClick(template: TemplateEntry): void {
+    if (onTemplateSelect) {
+      onTemplateSelect(template === selectedTemplate ? null : template);
+    }
+    let name = template.name;
+    if (type === 'note' && !name.endsWith('.md')) {
+      name += '.md';
+    }
+    inputValue = name;
+    requestAnimationFrame(() => {
+      if (inputEl) {
+        inputEl.focus();
+        inputEl.select();
+      }
+    });
+  }
+
   /** Human-readable label for the type */
   let typeLabel = $derived(type === 'note' ? 'Note' : 'Folder');
 
@@ -83,6 +114,25 @@
 
 <Modal {isOpen} onClose={onCancel} {titleId} {descriptionId}>
   <h3 id={titleId} class="modal-title">Create {typeLabel}{parentDisplay}</h3>
+
+  {#if templateList.length > 0}
+    <div class="template-section">
+      <label class="modal-label">Templates</label>
+      <div class="template-list">
+        {#each templateList as template}
+          <button
+            class="template-item"
+            class:template-item-selected={selectedTemplate?.path === template.path}
+            onclick={() => handleTemplateClick(template)}
+            title="Create from template: {template.name}"
+          >
+            {template.name}
+          </button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
   <p id={descriptionId} class="modal-message">
     Enter a name for the new {typeLabel.toLowerCase()}.
   </p>
@@ -107,3 +157,37 @@
     </button>
   </div>
 </Modal>
+
+<style>
+  .template-section {
+    margin-bottom: 12px;
+  }
+
+  .template-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .template-item {
+    background: var(--color-surface-secondary, #f9fafb);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    color: var(--color-text-primary, #374151);
+  }
+
+  .template-item:hover {
+    border-color: var(--color-interactive, #3b82f6);
+    background: var(--color-interactive-subtle, #eff6ff);
+  }
+
+  .template-item-selected {
+    border-color: var(--color-interactive, #3b82f6);
+    background: var(--color-interactive-subtle, #eff6ff);
+    font-weight: 500;
+  }
+</style>

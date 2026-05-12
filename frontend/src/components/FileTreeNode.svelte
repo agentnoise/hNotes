@@ -40,6 +40,8 @@
     getIsOpen as getCreateModalOpen,
     getType as getCreateModalType,
     getParentPath as getCreateModalParent,
+    getSelectedTemplate as getCreateModalSelectedTemplate,
+    setSelectedTemplate as setCreateModalSelectedTemplate,
     openCreateItemModal,
     closeCreateItemModal,
     confirmCreateItem,
@@ -791,6 +793,8 @@
   isOpen={getCreateModalOpen()}
   type={getCreateModalType()}
   parentPath={getCreateModalParent()}
+  selectedTemplate={getCreateModalSelectedTemplate()}
+  onTemplateSelect={setCreateModalSelectedTemplate}
   onCreate={handleCreateItem}
   onCancel={handleCancelCreateItem}
 />
