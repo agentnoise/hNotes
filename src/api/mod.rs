@@ -18,6 +18,7 @@ pub mod search;
 pub mod state;
 pub mod system;
 pub mod tags;
+pub mod templates;
 #[cfg(test)]
 mod tests;
 pub mod themes;
@@ -87,6 +88,9 @@ pub fn router(state: AppState) -> Router {
         .route("/databases/*path", put(databases::update_database))
         .route("/databases/*path", delete(databases::delete_database))
         .route("/databases/*path", post(databases::post_database_subpath))
+        .route("/templates", get(templates::list_templates))
+        .route("/templates", post(templates::create_template))
+        .route("/templates/*path", delete(templates::delete_template))
         .route("/system/pick-directory", post(system::pick_directory))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.

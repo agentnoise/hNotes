@@ -125,7 +125,7 @@ pub fn validate_db_name(name: &str) -> io::Result<()> {
 }
 
 /// Ensure `.hnotesdb` extension is present on a path string.
-fn ensure_hnotesdb_ext(path: &str) -> String {
+pub fn ensure_hnotesdb_ext(path: &str) -> String {
     if path.ends_with(HNOTESDB_EXT) {
         path.to_string()
     } else {
@@ -441,7 +441,7 @@ fn read_rows(conn: &Connection, columns: &[ColumnDef]) -> io::Result<Vec<Databas
     Ok(result)
 }
 
-fn upsert_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+pub fn upsert_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO _hnotesdb_meta (key, value) VALUES (?, ?) \
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -590,7 +590,11 @@ fn insert_row(
     Ok(())
 }
 
-/// Delete a database file.
+/// Permanently delete a database file and its WAL/SHM sidecars.
+///
+/// Prefer moving to trash via the API layer. This function is retained
+/// for administrative or test use where permanent deletion is intended.
+#[allow(dead_code)]
 pub fn delete_database(root: &Path, db_path: &str) -> io::Result<()> {
     let file_path = resolve_and_require_db(root, db_path)?;
     fs::remove_file(&file_path)?;

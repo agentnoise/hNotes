@@ -5530,3 +5530,168 @@ async fn test_db_query_runtime_sql_error_returns_500() {
         status
     );
 }
+
+#[tokio::test]
+async fn test_templates_list_empty() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(result["notes"].as_array().unwrap().len(), 0);
+    assert_eq!(result["databases"].as_array().unwrap().len(), 0);
+    assert_eq!(result["folders"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn test_templates_create_note_template() {
+    let (app, tmp) = test_app();
+
+    fs::write(tmp.path().join("Meeting Notes.md"), "# Meeting\n\nAgenda").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "Meeting Notes.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(result["template"]["name"], "Meeting Notes");
+    assert_eq!(result["template"]["type"], "note");
+    assert!(result["template"]["path"]
+        .as_str()
+        .unwrap()
+        .contains(".assets/templates/notes/Meeting Notes.md"));
+}
+
+#[tokio::test]
+async fn test_templates_create_database_template() {
+    let (app, _tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    let body = serde_json::json!({
+        "name": "Project Tracker"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/databases")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    let create_body = serde_json::json!({
+        "source_path": "project-tracker",
+        "source_type": "database"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&create_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    assert_eq!(result["template"]["type"], "database");
+}
+
+#[tokio::test]
+async fn test_templates_delete_note_template() {
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    fs::write(tmp.path().join("test.md"), "content").unwrap();
+
+    let body = serde_json::json!({
+        "source_path": "test.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    let resp_body = body_bytes(resp.into_body()).await;
+    let result: serde_json::Value = serde_json::from_slice(&resp_body).unwrap();
+    let template_path = result["template"]["path"].as_str().unwrap();
+
+    let encoded_path = template_path
+        .split('/')
+        .map(|s| percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string())
+        .collect::<Vec<_>>()
+        .join("/");
+
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    let req = Request::builder()
+        .uri(&format!("/api/v1/templates/{}", encoded_path))
+        .method(Method::DELETE)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_templates_delete_not_found() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .uri("/api/v1/templates/.assets/templates/notes/nonexistent.md")
+        .method(Method::DELETE)
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_templates_create_source_not_found() {
+    let (app, _tmp) = test_app();
+
+    let body = serde_json::json!({
+        "source_path": "nonexistent.md",
+        "source_type": "note"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/templates")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}

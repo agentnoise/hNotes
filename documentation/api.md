@@ -671,7 +671,106 @@ All errors return JSON:
 | 409  | Conflict (already exists or write conflict)        |
 | 500  | Internal Server Error                              |
 
+---
+
+### Templates
+
+| Method | Path                      | Description                                                  |
+| ------ | ------------------------- | ------------------------------------------------------------ |
+| GET    | `/api/v1/templates`       | List all templates, categorized by type                      |
+| POST   | `/api/v1/templates`       | Create a template from an existing note, database, or folder |
+| DELETE | `/api/v1/templates/*path` | Permanently delete a template                                |
+
+All template endpoints support `?root=` workspace scoping.
+
+#### GET /api/v1/templates
+
+Returns all templates in the workspace, grouped by type.
+
+**Response**: `200 OK`
+
+```json
+{
+  "notes": [
+    {
+      "name": "Meeting Notes",
+      "path": ".assets/templates/notes/Meeting Notes.md",
+      "type": "note"
+    }
+  ],
+  "databases": [
+    {
+      "name": "Project Tracker",
+      "path": ".assets/templates/databases/project-tracker.hnotesdb",
+      "type": "database"
+    }
+  ],
+  "folders": [
+    {
+      "name": "Project Setup",
+      "path": ".assets/templates/folders/Project Setup",
+      "type": "folder"
+    }
+  ]
+}
+```
+
+#### POST /api/v1/templates
+
+Creates a template from an existing note, database, or folder.
+
+**Request body**:
+
+```json
+{
+  "source_path": "projects/tracker.hnotesdb",
+  "source_type": "note" | "database" | "folder"
+}
+```
+
+Per-type handling:
+
+- **Note**: copies the `.md` file to `.assets/templates/notes/`
+- **Database**: creates a schema-only copy (zero rows) in `.assets/templates/databases/`
+- **Folder**: recursively clones the directory — notes copied verbatim, databases as schema-only copies
+
+Name defaults to the source object's display name (filename stem for notes, database meta name for databases, directory name for folders). Collision handling auto-renames with `_1`, `_2` suffix.
+
+**Response**: `200 OK`
+
+```json
+{
+  "template": {
+    "name": "Meeting Notes",
+    "path": ".assets/templates/notes/Meeting Notes.md",
+    "type": "note"
+  }
+}
+```
+
+#### DELETE /api/v1/templates/\*path
+
+Permanently deletes a template. Templates are admin assets — no trash recovery.
+
+**Response**: `200 OK` on success, `404 Not Found` if template doesn't exist.
+
+---
+
 ## Changelog
+
+### v0.15.0 — Template API
+
+**New**: Template system backend for creating, listing, and deleting reusable note, database, and folder templates.
+
+- `GET /api/v1/templates` — List all templates, categorized by type (notes, databases, folders). Workspace-scoped via `?root=`.
+- `POST /api/v1/templates` — Create a template from an existing note, database, or folder. Per-type handling: note templates copy content; database templates copy schema only (zero rows); folder templates recursively clone the tree with schema-only databases.
+- `DELETE /api/v1/templates/*path` — Permanently delete a template (no trash recovery).
+- Template paths live under `.assets/templates/` and are hidden from the file tree by the existing dot-file filter.
+- Name collision auto-rename with `_1`, `_2` suffix matching asset upload behavior.
+
+**New modules**: `templates/mod.rs` (types), `templates/storage.rs` (storage operations), `api/templates.rs` (HTTP handlers).
+
+---
 
 ### v0.14.0 — In-Note Databases Rewrite (Path-Based Architecture)
 

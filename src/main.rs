@@ -6,6 +6,7 @@ mod logging;
 mod search;
 mod storage;
 mod tags;
+mod templates;
 mod themes;
 mod workspaces;
 
