@@ -614,13 +614,13 @@ See `documentation/workspace_system.md` for full details.
 
 ### Databases
 
-| Method | Path                      | Description                                |
-| ------ | ------------------------- | ------------------------------------------ |
-| GET    | `/api/v1/databases/*path` | Get database by file tree path             |
-| POST   | `/api/v1/databases`       | Create a database                          |
-| PUT    | `/api/v1/databases/*path` | Update database schema / reorder columns   |
-| DELETE | `/api/v1/databases/*path` | Delete database                            |
-| POST   | `/api/v1/databases/*path` | Row actions (create/update/delete/reorder) |
+| Method | Path                      | Description                                 |
+| ------ | ------------------------- | ------------------------------------------- |
+| GET    | `/api/v1/databases/*path` | Get database by file tree path              |
+| POST   | `/api/v1/databases`       | Create a database                           |
+| PUT    | `/api/v1/databases/*path` | Update database schema / reorder columns    |
+| DELETE | `/api/v1/databases/*path` | Move database to trash (returns TrashEntry) |
+| POST   | `/api/v1/databases/*path` | Row actions (create/update/delete/reorder)  |
 
 All endpoints support `?root=` for workspace scoping. The `*path` parameter is the database's location in the file tree (e.g., `Projects/my-db`). Sub-actions for rows are dispatched via path suffixes parsed internally (`/rows`, `/rows/:row_id`, `/reorder`). Databases are stored as `.hnotesdb` JSON files in the Documents directory and appear in the file tree with `is_database: true`.
 

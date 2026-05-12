@@ -224,16 +224,26 @@ Returns the updated `DatabaseSchema`.
 
 ### Delete Database
 
-| Method | Path                                | Description              |
-| ------ | ----------------------------------- | ------------------------ |
-| DELETE | `/api/v1/databases/:id`             | Delete database and data |
-| DELETE | `/api/v1/databases/:id?root=<path>` | Delete in workspace      |
+| Method | Path                                | Description            |
+| ------ | ----------------------------------- | ---------------------- |
+| DELETE | `/api/v1/databases/:id`             | Move database to trash |
+| DELETE | `/api/v1/databases/:id?root=<path>` | Delete in workspace    |
 
-**Response**: `200 OK`
+**Response**: `200 OK` — Returns a `TrashEntry` JSON body for undo support. WAL/SHM sidecar files (`.hnotesdb-wal`, `.hnotesdb-shm`) are moved alongside the main database file.
+
+```json
+{
+  "id": "uuid-of-trash-entry",
+  "original_path": "Projects/my-db.hnotesdb",
+  "is_dir": false,
+  "deleted_at": "2025-01-15T10:30:00Z",
+  "workspace_root": null
+}
+```
 
 **Errors**:
 
-- `404 Not Found` — Database ID does not exist
+- `404 Not Found` — Database does not exist
 
 ### Create Row
 
@@ -368,6 +378,10 @@ All errors return JSON:
 
 ## Changelog
 
+### v0.15.1 — Database Delete Returns TrashEntry
+
+**Breaking change**: `DELETE /api/v1/databases/*path` now returns a `TrashEntry` JSON body instead of an empty response. Databases are moved to trash (not permanently deleted), and WAL/SHM sidecar files are moved alongside.
+
 ### v0.13.0 — In-Note Databases (Phase 1: Backend CRUD + Storage)
 
 **New endpoints**: 9 database CRUD endpoints + X-Database header on notes.
@@ -430,7 +444,7 @@ The frontend API client (`src/api/client.ts`) provides these database functions,
 | `createDatabase(name, columns?, root?)` | POST   | `/api/v1/databases`                  | name, columns, root             | `DatabaseSchema`        |
 | `getDatabase(id, root?)`                | GET    | `/api/v1/databases/:id`              | id, root                        | `DatabaseResponse`      |
 | `updateDatabase(id, body, root?)`       | PUT    | `/api/v1/databases/:id`              | id, UpdateDatabaseRequest, root | `DatabaseSchema`        |
-| `deleteDatabase(id, root?)`             | DELETE | `/api/v1/databases/:id`              | id, root                        | `void`                  |
+| `deleteDatabase(id, root?)`             | DELETE | `/api/v1/databases/:id`              | id, root                        | `TrashEntry`            |
 | `createRow(dbId, fields?, root?)`       | POST   | `/api/v1/databases/:id/rows`         | dbId, fields, root              | `DatabaseRow`           |
 | `updateRow(dbId, rowId, fields, root?)` | PUT    | `/api/v1/databases/:id/rows/:row_id` | dbId, rowId, fields, root       | `DatabaseRow`           |
 | `deleteRow(dbId, rowId, root?)`         | DELETE | `/api/v1/databases/:id/rows/:row_id` | dbId, rowId, root               | `void`                  |
