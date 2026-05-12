@@ -10,6 +10,7 @@ import type { Editor, Range } from '@tiptap/core';
 import { openTagsEditor } from '@stores/tagsEditor.svelte';
 import { openAttributesModal } from '@stores/attributesModal.svelte';
 import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
+import { openCreateItemModal } from '@stores/createItemModal.svelte';
 import { navigateToDatabase } from '@stores/router.svelte';
 import { getSelectedPath } from '@stores/selectedNote.svelte';
 
@@ -195,16 +196,42 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     id: 'database',
     action: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run();
-      // Create in the same folder as the current note
       const notePath = getSelectedPath();
       const folderPath = notePath?.includes('/')
         ? notePath.substring(0, notePath.lastIndexOf('/'))
         : undefined;
       openCreateDatabaseModal((response) => {
-        // Insert a wikilink (extension-agnostic) and navigate to the viewer
         editor.chain().focus().insertContent(`[[${response.path}]]`).run();
         navigateToDatabase(response.path);
       }, folderPath);
+    },
+  },
+  {
+    label: 'New Note',
+    description: 'Create a note in the same folder',
+    icon: '📄',
+    id: 'new-note',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      const notePath = getSelectedPath();
+      const folderPath = notePath?.includes('/')
+        ? notePath.substring(0, notePath.lastIndexOf('/'))
+        : null;
+      openCreateItemModal('note', folderPath);
+    },
+  },
+  {
+    label: 'New Folder',
+    description: 'Create a folder in the same folder',
+    icon: '📁',
+    id: 'new-folder',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      const notePath = getSelectedPath();
+      const folderPath = notePath?.includes('/')
+        ? notePath.substring(0, notePath.lastIndexOf('/'))
+        : null;
+      openCreateItemModal('folder', folderPath);
     },
   },
   {
