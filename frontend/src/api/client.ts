@@ -648,8 +648,8 @@ export async function queryDatabase(
 /** List all templates, optionally scoped to a workspace root. */
 export async function listTemplates(root?: string): Promise<ListTemplatesResponse> {
   const url = root
-    ? `${API_BASE}/templates?root=${encodeURIComponent(root)}`
-    : `${API_BASE}/templates`;
+    ? `/templates?root=${encodeURIComponent(root)}`
+    : '/templates';
   return request<ListTemplatesResponse>(url);
 }
 
@@ -661,8 +661,8 @@ export async function createTemplate(
   root?: string,
 ): Promise<CreateTemplateResponse> {
   const url = root
-    ? `${API_BASE}/templates?root=${encodeURIComponent(root)}`
-    : `${API_BASE}/templates`;
+    ? `/templates?root=${encodeURIComponent(root)}`
+    : '/templates';
   return request<CreateTemplateResponse>(url, {
     method: 'POST',
     body: JSON.stringify({
@@ -679,7 +679,7 @@ export async function deleteTemplate(templatePath: string, root?: string): Promi
     .map((s) => encodeURIComponent(s))
     .join('/');
   const url = root
-    ? `${API_BASE}/templates/${encoded}?root=${encodeURIComponent(root)}`
-    : `${API_BASE}/templates/${encoded}`;
+    ? `/templates/${encoded}?root=${encodeURIComponent(root)}`
+    : `/templates/${encoded}`;
   return request<void>(url, { method: 'DELETE' });
 }
