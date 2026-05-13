@@ -202,12 +202,41 @@ export function streamChat(
 // AI Completion (Non-streaming)
 // ============================================================
 
-/** Send a non-streaming completion request (for slash commands) */
+/** Send a non-streaming completion request (for slash commands).
+ *  Uses its own fetch with a 5-minute timeout, bypassing the
+ *  10-second default in request() which is too short for LLM responses.
+ */
 export async function complete(
   data: CompletionRequestApi,
 ): Promise<CompletionResponseApi> {
-  return request<CompletionResponseApi>(`${AI_BASE}/complete`, {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 300_000);
+
+  try {
+    const response = await fetch(`/api/v1${AI_BASE}/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      let errorMessage = `AI completion error: ${response.status}`;
+      try {
+        const errorBody = await response.json();
+        errorMessage = errorBody.error || errorMessage;
+      } catch {
+        // Non-JSON error body
+      }
+      throw new Error(errorMessage);
+    }
+
+    return await response.json() as CompletionResponseApi;
+  } catch (error) {
+    clearTimeout(timeoutId);
+    throw error;
+  }
 }
