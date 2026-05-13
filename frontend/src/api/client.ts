@@ -38,6 +38,13 @@ import type {
   CreateTemplateResponse,
   InstantiateTemplateRequest,
   InstantiateTemplateResponse,
+  IconsMap,
+  IconEntry,
+  SetIconRequest,
+  EmojiSetSummary,
+  EmojiSet,
+  CreateEmojiSetRequest,
+  UpdateEmojiSetRequest,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -698,5 +705,95 @@ export async function instantiateTemplate(
   return request<InstantiateTemplateResponse>(url, {
     method: 'POST',
     body: JSON.stringify(data),
+  });
+}
+
+// ============================================================
+// Icons
+// ============================================================
+
+/** Encode a file tree path for use in icon URL segments.
+ *  Each path component is individually encoded, preserving '/' separators. */
+function encodeIconPath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
+/** Get all icon mappings as a flat path→emoji map. */
+export async function getIcons(root?: string): Promise<IconsMap> {
+  const url = root ? `/icons?root=${encodeURIComponent(root)}` : '/icons';
+  return request<IconsMap>(url);
+}
+
+/** Set or remove an icon for a path.
+ *  Set icon to a string to assign it, or null to remove it.
+ *  Returns the updated IconEntry. */
+export async function setIcon(
+  path: string,
+  icon: string | null,
+  root?: string,
+): Promise<IconEntry> {
+  const encoded = encodeIconPath(path);
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<IconEntry>(`/icons/${encoded}${query}`, {
+    method: 'PUT',
+    body: JSON.stringify({ icon } as SetIconRequest),
+  });
+}
+
+/** Remove an icon for a path. */
+export async function removeIcon(path: string, root?: string): Promise<void> {
+  const encoded = encodeIconPath(path);
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<void>(`/icons/${encoded}${query}`, {
+    method: 'DELETE',
+  });
+}
+
+// ============================================================
+// Emoji Sets
+// ============================================================
+
+/** List all emoji sets (summaries). Includes the default set. */
+export async function listEmojiSets(root?: string): Promise<EmojiSetSummary[]> {
+  const url = root ? `/emoji-sets?root=${encodeURIComponent(root)}` : '/emoji-sets';
+  return request<EmojiSetSummary[]>(url);
+}
+
+/** Get a full emoji set by ID. The "default" set is always available. */
+export async function getEmojiSet(id: string, root?: string): Promise<EmojiSet> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<EmojiSet>(`/emoji-sets/${encodeURIComponent(id)}${query}`);
+}
+
+/** Create a custom emoji set. ID "default" is reserved. */
+export async function createEmojiSet(
+  data: CreateEmojiSetRequest,
+  root?: string,
+): Promise<EmojiSet> {
+  const url = root ? `/emoji-sets?root=${encodeURIComponent(root)}` : '/emoji-sets';
+  return request<EmojiSet>(url, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+/** Update a custom emoji set (name and/or groups). Cannot update "default". */
+export async function updateEmojiSet(
+  id: string,
+  data: UpdateEmojiSetRequest,
+  root?: string,
+): Promise<EmojiSet> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<EmojiSet>(`/emoji-sets/${encodeURIComponent(id)}${query}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+/** Delete a custom emoji set. Cannot delete "default". */
+export async function deleteEmojiSet(id: string, root?: string): Promise<void> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<void>(`/emoji-sets/${encodeURIComponent(id)}${query}`, {
+    method: 'DELETE',
   });
 }

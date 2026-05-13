@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::OnceLock;
 
 pub fn load_icons(root: &Path) -> io::Result<IconsMap> {
     let icons_path = root.join(ICONS_FILE);
@@ -17,7 +18,10 @@ pub fn load_icons(root: &Path) -> io::Result<IconsMap> {
         });
     }
     let content = fs::read_to_string(&icons_path)?;
-    let map: HashMap<String, String> = serde_json::from_str(&content).unwrap_or_default();
+    let map: HashMap<String, String> = serde_json::from_str(&content).unwrap_or_else(|e| {
+        tracing::warn!(path = %icons_path.display(), error = %e, "Failed to parse .icons.json, returning empty map");
+        HashMap::new()
+    });
     Ok(IconsMap { icons: map })
 }
 
@@ -118,11 +122,21 @@ fn emoji_set_path(root: &Path, id: &str) -> std::path::PathBuf {
 }
 
 pub fn list_emoji_sets(root: &Path) -> io::Result<Vec<EmojiSetSummary>> {
+    let mut summaries = vec![EmojiSetSummary {
+        id: DEFAULT_EMOJI_SET_ID.to_string(),
+        name: "Default".to_string(),
+        group_count: default_emoji_set().groups.len(),
+        emoji_count: default_emoji_set()
+            .groups
+            .iter()
+            .map(|g| g.emoji.len())
+            .sum(),
+    }];
+
     let sets_dir = root.join(EMOJI_SETS_DIR);
     if !sets_dir.exists() {
-        return Ok(Vec::new());
+        return Ok(summaries);
     }
-    let mut summaries = Vec::new();
     for entry in fs::read_dir(&sets_dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -134,6 +148,9 @@ pub fn list_emoji_sets(root: &Path) -> io::Result<Vec<EmojiSetSummary>> {
             tracing::warn!(path = %path.display(), error = %e, "Failed to parse emoji set, skipping");
             default_emoji_set()
         });
+        if set.id == DEFAULT_EMOJI_SET_ID {
+            continue;
+        }
         let emoji_count: usize = set.groups.iter().map(|g| g.emoji.len()).sum();
         summaries.push(EmojiSetSummary {
             id: set.id.clone(),
@@ -280,7 +297,9 @@ fn s(val: &str) -> String {
     val.to_string()
 }
 
-pub fn default_emoji_set() -> EmojiSet {
+static DEFAULT_EMOJI_SET: OnceLock<EmojiSet> = OnceLock::new();
+
+fn build_default_emoji_set() -> EmojiSet {
     EmojiSet {
         id: DEFAULT_EMOJI_SET_ID.to_string(),
         name: "Default".to_string(),
@@ -505,6 +524,12 @@ pub fn default_emoji_set() -> EmojiSet {
             },
         ],
     }
+}
+
+pub fn default_emoji_set() -> EmojiSet {
+    DEFAULT_EMOJI_SET
+        .get_or_init(build_default_emoji_set)
+        .clone()
 }
 
 #[cfg(test)]

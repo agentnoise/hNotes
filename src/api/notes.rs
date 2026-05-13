@@ -384,7 +384,9 @@ pub async fn delete_note(
 
     let root_for_icons = root_dir.clone();
     blocking(move || {
-        let _ = crate::icons::storage::remove_icons_for_path(&root_for_icons, &path_for_icons);
+        if let Err(e) = crate::icons::storage::remove_icons_for_path(&root_for_icons, &path_for_icons) {
+            tracing::warn!(path = %path_for_icons, error = %e, "Failed to clean up icons for deleted note");
+        }
     })
     .await?;
 
@@ -467,7 +469,9 @@ pub async fn move_note(
 
     let root_for_icons = root_dir.clone();
     blocking(move || {
-        let _ = crate::icons::storage::rename_icon_path(&root_for_icons, &old_path_for_icons, &new_path_for_icons);
+        if let Err(e) = crate::icons::storage::rename_icon_path(&root_for_icons, &old_path_for_icons, &new_path_for_icons) {
+            tracing::warn!(old_path = %old_path_for_icons, new_path = %new_path_for_icons, error = %e, "Failed to rename icon path after move");
+        }
     })
     .await?;
 

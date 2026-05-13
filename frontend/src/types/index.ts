@@ -16,6 +16,9 @@ export interface FileNode {
   overview_path?: string | null;
   /** True if this is a .hnotesdb database file. False for notes and directories. */
   is_database?: boolean;
+  /** Custom emoji icon for display in the file tree (e.g., "🎯").
+   *  None/null means use the default icon (📄 for notes, 📁/📂 for folders). */
+  icon?: string | null;
 }
 
 /** Trash entry returned when deleting a note/folder or listing trash */
@@ -477,4 +480,58 @@ export function defaultCellValue(columnType: ColumnType): unknown {
     case 'note_link': return '';
     default: return '';
   }
+}
+
+// ============================================================
+// Icon & Emoji Set types (Custom Icons feature)
+// ============================================================
+
+/** Response from GET /api/v1/icons — flat path-to-emoji map */
+export interface IconsMap {
+  [path: string]: string;
+}
+
+/** Response from PUT /api/v1/icons/*path — icon entry after set/remove */
+export interface IconEntry {
+  path: string;
+  icon: string | null;
+}
+
+/** A single emoji group within an emoji set */
+export interface EmojiGroup {
+  name: string;
+  emoji: string[];
+}
+
+/** A full emoji set with groups */
+export interface EmojiSet {
+  id: string;
+  name: string;
+  groups: EmojiGroup[];
+}
+
+/** Summary of an emoji set (returned by list endpoint) */
+export interface EmojiSetSummary {
+  id: string;
+  name: string;
+  group_count: number;
+  emoji_count: number;
+}
+
+/** Request body for PUT /api/v1/icons/*path */
+export interface SetIconRequest {
+  icon: string | null;
+}
+
+/** Request body for POST /api/v1/emoji-sets */
+export interface CreateEmojiSetRequest {
+  id: string;
+  name: string;
+  groups: EmojiGroup[];
+}
+
+/** Request body for PUT /api/v1/emoji-sets/:id */
+export interface UpdateEmojiSetRequest {
+  name?: string;
+  groups?: EmojiGroup[];
 }

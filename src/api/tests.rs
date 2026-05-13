@@ -5868,6 +5868,267 @@ async fn test_templates_instantiate_database_template() {
     assert_eq!(resp.status(), StatusCode::CREATED);
 }
 
+// ─── Icons ───────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_icons_set_get_remove() {
+    let (app, _tmp) = test_app();
+
+    // Set an icon
+    let body = serde_json::json!({ "icon": "📝" });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/icons/notes.md")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let entry: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(entry["path"], "notes.md");
+    assert_eq!(entry["icon"], "📝");
+
+    // Get all icons
+    let req = Request::builder()
+        .uri("/api/v1/icons")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let icons: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(icons["notes.md"], "📝");
+
+    // Remove the icon
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/icons/notes.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Verify it's gone
+    let req = Request::builder()
+        .uri("/api/v1/icons")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let icons: serde_json::Value = body_json(resp.into_body()).await;
+    let map = icons.as_object().unwrap();
+    assert!(map.is_empty() || !map.contains_key("notes.md"));
+}
+
+#[tokio::test]
+async fn test_icon_path_traversal_blocked() {
+    let (app, _tmp) = test_app();
+
+    // Traversal in SET
+    let body = serde_json::json!({ "icon": "📝" });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/icons/..%2F..%2Fetc%2Fpasswd")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Traversal in DELETE
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/icons/..%2Fsecret")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_icon_appears_in_file_tree() {
+    let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    let root = tmp.path().canonicalize().unwrap();
+
+    // Create a note via API
+    let note_body = serde_json::json!({ "path": "mynote.md", "content": "hello" });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&note_body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Set icon directly via storage
+    crate::icons::storage::set_icon(&root, "mynote.md", Some("🎯")).unwrap();
+
+    // Rebuild app with fresh state so file tree picks up icons
+    let app = fresh_router(
+        storage,
+        tag_index,
+        search_index,
+        theme_manager,
+        workspace_manager,
+    );
+
+    let req = Request::builder()
+        .uri(&scoped_files_uri(&tmp))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: serde_json::Value = body_json(resp.into_body()).await;
+    let note_node = tree.as_array().unwrap().iter().find(|n| n["name"] == "mynote.md").unwrap();
+    assert_eq!(note_node["icon"], "🎯");
+}
+
+// ─── Emoji Sets ──────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_emoji_set_crud() {
+    let (app, _tmp) = test_app();
+
+    // List emoji sets — should include default
+    let req = Request::builder()
+        .uri("/api/v1/emoji-sets")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(list.iter().any(|s| s["id"] == "default"));
+
+    // Get default set
+    let req = Request::builder()
+        .uri("/api/v1/emoji-sets/default")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let default_set: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(default_set["id"], "default");
+    assert_eq!(default_set["name"], "Default");
+    assert!(!default_set["groups"].as_array().unwrap().is_empty());
+
+    // Create custom set
+    let body = serde_json::json!({
+        "id": "custom-set",
+        "name": "My Custom Set",
+        "groups": [{"name": "Test", "emoji": ["🧪", "🔬"]}]
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/emoji-sets")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(created["id"], "custom-set");
+    assert_eq!(created["name"], "My Custom Set");
+
+    // Get custom set
+    let req = Request::builder()
+        .uri("/api/v1/emoji-sets/custom-set")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let fetched: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(fetched["id"], "custom-set");
+
+    // Update custom set
+    let update_body = serde_json::json!({ "name": "Updated Set" });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/emoji-sets/custom-set")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let updated: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(updated["name"], "Updated Set");
+
+    // Delete custom set
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/emoji-sets/custom-set")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Verify it's gone
+    let req = Request::builder()
+        .uri("/api/v1/emoji-sets/custom-set")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_emoji_set_default_protected() {
+    let (app, _tmp) = test_app();
+
+    // Cannot update default
+    let update_body = serde_json::json!({ "name": "Hacked" });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/emoji-sets/default")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // Cannot delete default
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/emoji-sets/default")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn test_emoji_set_id_validation() {
+    let (app, _tmp) = test_app();
+
+    // Traversal in GET
+    let req = Request::builder()
+        .uri("/api/v1/emoji-sets/..%2Fsecret")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Traversal in PUT
+    let update_body = serde_json::json!({ "name": "x" });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/emoji-sets/..%2Fsecret")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Slash in DELETE
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/emoji-sets/a%2Fb")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
 #[tokio::test]
 async fn test_templates_instantiate_folder_template() {
     let (app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();

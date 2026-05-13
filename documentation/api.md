@@ -626,6 +626,189 @@ All endpoints support `?root=` for workspace scoping. The `*path` parameter is t
 
 See `documentation/databases_api.md` for full details.
 
+### Icons
+
+| Method | Path                  | Description                   |
+| ------ | --------------------- | ----------------------------- |
+| GET    | `/api/v1/icons`       | Get all icon mappings         |
+| PUT    | `/api/v1/icons/*path` | Set or remove icon for a path |
+| DELETE | `/api/v1/icons/*path` | Remove icon for a path        |
+
+All icon endpoints support `?root=` workspace scoping.
+
+Icons are stored in `.icons.json` at the workspace root as a flat `path → emoji` map. The `*path` parameter is a file-tree path (e.g., `projects/ideas.md`). Icon paths are validated for traversal attacks (`..`) and null bytes.
+
+The file tree endpoint (`GET /api/v1/files`) includes an `icon` field on each `FileNode`. When set, this overrides the default display icon (📄 for notes, 📁/📂 for folders).
+
+#### GET /api/v1/icons
+
+Returns all icon mappings as a flat JSON object.
+
+**Response**: `200 OK`
+
+```json
+{
+  "notes.md": "📝",
+  "projects": "🎯",
+  "projects/ideas.md": "💡"
+}
+```
+
+#### PUT /api/v1/icons/\*path
+
+Sets or removes an icon for a path. This is an idempotent upsert operation — returns `200 OK` whether creating or updating.
+
+**Request body**:
+
+```json
+{
+  "icon": "🎯"
+}
+```
+
+Set `icon` to `null` or `""` to remove the icon for that path (same effect as DELETE).
+
+**Response**: `200 OK`
+
+```json
+{
+  "path": "projects",
+  "icon": "🎯"
+}
+```
+
+**Error responses**:
+
+- `400 Bad Request` — Path contains `..` traversal or null bytes
+
+#### DELETE /api/v1/icons/\*path
+
+Removes the icon mapping for a path.
+
+**Response**: `200 OK`
+
+**Error responses**:
+
+- `400 Bad Request` — Path contains `..` traversal or null bytes
+
+### Emoji Sets
+
+| Method | Path                     | Description                     |
+| ------ | ------------------------ | ------------------------------- |
+| GET    | `/api/v1/emoji-sets`     | List all emoji sets (summaries) |
+| POST   | `/api/v1/emoji-sets`     | Create a custom emoji set       |
+| GET    | `/api/v1/emoji-sets/:id` | Get a full emoji set by ID      |
+| PUT    | `/api/v1/emoji-sets/:id` | Update an emoji set             |
+| DELETE | `/api/v1/emoji-sets/:id` | Delete a custom emoji set       |
+
+All emoji set endpoints support `?root=` workspace scoping. Custom emoji sets are stored in `.emoji-sets/{id}.json` under the workspace root.
+
+The `"default"` emoji set ID is reserved — it cannot be created, updated, or deleted. It is always available and returns a hardcoded set of 8 groups (Objects, People, Nature, Travel, Food, Symbols, Activities, Animals) with 20 emoji per group.
+
+Emoji set IDs are validated to reject path separators (`/`, `\`), traversal (`..`), and null bytes.
+
+#### GET /api/v1/emoji-sets
+
+Returns a summary list of all emoji sets, including the default set.
+
+**Response**: `200 OK`
+
+```json
+[
+  {
+    "id": "custom-set",
+    "name": "My Set",
+    "group_count": 2,
+    "emoji_count": 10
+  },
+  {
+    "id": "default",
+    "name": "Default",
+    "group_count": 8,
+    "emoji_count": 160
+  }
+]
+```
+
+#### POST /api/v1/emoji-sets
+
+Creates a custom emoji set. The `id` must not be `"default"` (reserved).
+
+**Request body**:
+
+```json
+{
+  "id": "my-set",
+  "name": "My Custom Set",
+  "groups": [{ "name": "Favorites", "emoji": ["❤️", "⭐", "🔥"] }]
+}
+```
+
+**Response**: `201 Created`
+
+**Error responses**:
+
+- `400 Bad Request` — Empty ID, ID contains path separators or traversal, null bytes
+- `403 Forbidden` — ID is `"default"` (reserved)
+- `409 Conflict` — ID already exists
+
+#### GET /api/v1/emoji-sets/:id
+
+Returns the full emoji set including all groups and emoji.
+
+**Response**: `200 OK`
+
+```json
+{
+  "id": "default",
+  "name": "Default",
+  "groups": [
+    {"name": "Objects", "emoji": ["📁", "📂", "📄", ...]},
+    ...
+  ]
+}
+```
+
+**Error responses**:
+
+- `400 Bad Request` — ID contains path separators, traversal, or null bytes
+- `404 Not Found` — Custom set not found (default always exists)
+
+#### PUT /api/v1/emoji-sets/:id
+
+Updates an emoji set's name and/or groups. Supports partial updates — only provided fields are changed.
+
+**Request body**:
+
+```json
+{
+  "name": "Updated Set Name",
+  "groups": [{ "name": "New Group", "emoji": ["🧪"] }]
+}
+```
+
+Both `name` and `groups` are optional. Set `groups` to `null` to update only the name.
+
+**Response**: `200 OK`
+
+**Error responses**:
+
+- `400 Bad Request` — ID contains path separators, traversal, or null bytes
+- `403 Forbidden` — Cannot modify the `"default"` set
+- `404 Not Found` — Set not found
+
+#### DELETE /api/v1/emoji-sets/:id
+
+Deletes a custom emoji set. The `"default"` set cannot be deleted.
+
+**Response**: `200 OK`
+
+**Error responses**:
+
+- `400 Bad Request` — ID contains path separators, traversal, or null bytes
+- `403 Forbidden` — Cannot delete the `"default"` set
+- `404 Not Found` — Set not found
+
 ---
 
 ## Legacy Routes (Backward Compatibility)
@@ -795,6 +978,27 @@ Per-type behavior:
 ---
 
 ## Changelog
+
+### v0.16.0 — Custom Icons & Emoji Sets
+
+**New**: Icon and emoji set backend for custom file tree icons.
+
+- `GET /api/v1/icons` — Get all icon mappings (flat `path → emoji` map). Workspace-scoped via `?root=`.
+- `PUT /api/v1/icons/*path` — Set or remove an icon for a file-tree path. Idempotent upsert (returns `200 OK`). Request body: `{ "icon": "🎯" }` or `{ "icon": null }` to remove. Path validated for `..` traversal and null bytes.
+- `DELETE /api/v1/icons/*path` — Remove icon for a path. Path validated.
+- `FileNode.icon` field added to file tree response — when set, overrides the default icon (📄 for notes, 📁/📂 for folders).
+- Icons stored in `.icons.json` at workspace root. Icon cleanup on note delete (`remove_icons_for_path`) and move (`rename_icon_path`).
+- `GET /api/v1/emoji-sets` — List emoji set summaries (always includes the `"default"` set).
+- `GET /api/v1/emoji-sets/:id` — Get full emoji set. Default set is in-memory and always available.
+- `POST /api/v1/emoji-sets` — Create custom emoji set. ID `"default"` is reserved (403). ID validated for path separators and traversal.
+- `PUT /api/v1/emoji-sets/:id` — Update emoji set name/groups. Cannot update `"default"` (403).
+- `DELETE /api/v1/emoji-sets/:id` — Delete custom emoji set. Cannot delete `"default"` (403).
+- Emoji sets stored in `.emoji-sets/{id}.json`. Default set provisioned on startup via `ensure_default_emoji_set()`.
+- `default_emoji_set()` cached via `OnceLock` for zero allocation after first call.
+
+**New modules**: `icons/mod.rs` (types), `icons/storage.rs` (storage operations), `api/icons.rs` (HTTP handlers).
+
+---
 
 ### v0.15.0 — Template API
 

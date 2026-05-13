@@ -49,6 +49,8 @@
   import { openAttributesModal } from '@stores/attributesModal.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { createTemplateFromItem, getError } from '@stores/templates.svelte';
+  import { setIconForPath } from '@stores/icons.svelte';
+  import EmojiPicker from './EmojiPicker.svelte';
 
   interface Props {
     node: FileNode;
@@ -67,6 +69,7 @@
   let isInvalidDrop = $state(false);
   let autoExpandTimer: ReturnType<typeof setTimeout> | null = null;
   let showAddMenu = $state(false);
+  let showEmojiPicker = $state(false);
 
   // Delete confirmation modal state
   let confirmDeleteOpen = $state(false);
@@ -710,7 +713,32 @@
     {/if}
 
     <!-- Icon -->
-    <span class="icon" class:has-overview={hasOverview}>{isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : '📄'}</span>
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <span
+      class="icon"
+      class:has-overview={hasOverview}
+      class:has-custom-icon={!!node.icon}
+      role="button"
+      tabindex="-1"
+      onclick={(e) => { e.stopPropagation(); showEmojiPicker = !showEmojiPicker; }}
+    >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : '📄')}</span>
+    {#if showEmojiPicker}
+      <div class="emoji-picker-anchor" style="position: relative;">
+        <EmojiPicker
+          currentIcon={node.icon ?? null}
+          onSelect={async (emoji: string | null) => {
+            try {
+              await setIconForPath(node.path, emoji);
+              showEmojiPicker = false;
+            } catch (err) {
+              console.error('Failed to set icon:', err);
+            }
+          }}
+          onClose={() => { showEmojiPicker = false; }}
+        />
+      </div>
+    {/if}
 
     <!-- Name or rename input -->
     {#if renaming}
@@ -915,6 +943,24 @@
     font-size: 14px;
     flex-shrink: 0;
     line-height: 1;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: background-color 0.15s;
+  }
+
+  .icon:hover {
+    background-color: var(--color-surface-hover);
+  }
+
+  .has-custom-icon {
+    font-size: 15px;
+  }
+
+  .emoji-picker-anchor {
+    position: absolute;
+    left: 24px;
+    top: 100%;
+    z-index: 1000;
   }
 
   .name-btn {
