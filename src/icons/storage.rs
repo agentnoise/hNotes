@@ -1,0 +1,644 @@
+use super::{
+    CreateEmojiSetRequest, EmojiGroup, EmojiSet, EmojiSetSummary, IconEntry, IconsMap,
+    DEFAULT_EMOJI_SET_ID, EMOJI_SETS_DIR, ICONS_FILE,
+};
+use crate::storage::helpers::atomic_write_json;
+use crate::storage::path_util::PathUtil;
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::Path;
+
+pub fn load_icons(root: &Path) -> io::Result<IconsMap> {
+    let icons_path = root.join(ICONS_FILE);
+    if !icons_path.exists() {
+        return Ok(IconsMap {
+            icons: HashMap::new(),
+        });
+    }
+    let content = fs::read_to_string(&icons_path)?;
+    let map: HashMap<String, String> = serde_json::from_str(&content).unwrap_or_default();
+    Ok(IconsMap { icons: map })
+}
+
+pub fn save_icons(root: &Path, icons: &IconsMap) -> io::Result<()> {
+    let icons_path = root.join(ICONS_FILE);
+    atomic_write_json(&icons_path, icons)
+}
+
+#[cfg(test)]
+pub fn get_icon(root: &Path, path: &str) -> io::Result<Option<String>> {
+    let icons = load_icons(root)?;
+    Ok(icons.icons.get(path).cloned())
+}
+
+pub fn set_icon(root: &Path, path: &str, icon: Option<&str>) -> io::Result<IconEntry> {
+    let safe_path = PathUtil::sanitize_path(root, path)?;
+    let canonical_root = root.canonicalize()?;
+    if !safe_path.starts_with(&canonical_root) && safe_path != canonical_root {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Path is outside the allowed directory",
+        ));
+    }
+
+    let mut icons = load_icons(root)?;
+    match icon {
+        Some(emoji) if !emoji.is_empty() => {
+            icons.icons.insert(path.to_string(), emoji.to_string());
+        }
+        _ => {
+            icons.icons.remove(path);
+        }
+    }
+    save_icons(root, &icons)?;
+    Ok(IconEntry {
+        path: path.to_string(),
+        icon: icon.map(|s| s.to_string()),
+    })
+}
+
+pub fn remove_icon(root: &Path, path: &str) -> io::Result<IconEntry> {
+    set_icon(root, path, None)
+}
+
+pub fn get_all_icons(root: &Path) -> io::Result<IconsMap> {
+    load_icons(root)
+}
+
+pub fn rename_icon_path(root: &Path, old_path: &str, new_path: &str) -> io::Result<()> {
+    let mut icons = load_icons(root)?;
+    let prefix = format!("{}/", old_path);
+    let mut changed = false;
+
+    let new_map: HashMap<String, String> = icons
+        .icons
+        .into_iter()
+        .map(|(key, value)| {
+            if key == old_path {
+                changed = true;
+                (new_path.to_string(), value)
+            } else if key.starts_with(&prefix) {
+                changed = true;
+                let suffix = &key[prefix.len()..];
+                (format!("{}/{}", new_path, suffix), value)
+            } else {
+                (key, value)
+            }
+        })
+        .collect();
+
+    if changed {
+        icons.icons = new_map;
+        save_icons(root, &icons)?;
+    }
+    Ok(())
+}
+
+pub fn remove_icons_for_path(root: &Path, path: &str) -> io::Result<()> {
+    let mut icons = load_icons(root)?;
+    let prefix = format!("{}/", path);
+    icons
+        .icons
+        .retain(|k, _| k != path && !k.starts_with(&prefix));
+    save_icons(root, &icons)
+}
+
+pub fn load_icons_map_for_tree(root: &Path) -> io::Result<HashMap<String, String>> {
+    let icons = load_icons(root)?;
+    Ok(icons.icons)
+}
+
+// ============================================================
+// Emoji Set Storage
+// ============================================================
+
+fn emoji_set_path(root: &Path, id: &str) -> std::path::PathBuf {
+    root.join(EMOJI_SETS_DIR).join(format!("{}.json", id))
+}
+
+pub fn list_emoji_sets(root: &Path) -> io::Result<Vec<EmojiSetSummary>> {
+    let sets_dir = root.join(EMOJI_SETS_DIR);
+    if !sets_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut summaries = Vec::new();
+    for entry in fs::read_dir(&sets_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let content = fs::read_to_string(&path)?;
+        let set: EmojiSet = serde_json::from_str(&content).unwrap_or_else(|e| {
+            tracing::warn!(path = %path.display(), error = %e, "Failed to parse emoji set, skipping");
+            default_emoji_set()
+        });
+        let emoji_count: usize = set.groups.iter().map(|g| g.emoji.len()).sum();
+        summaries.push(EmojiSetSummary {
+            id: set.id.clone(),
+            name: set.name.clone(),
+            group_count: set.groups.len(),
+            emoji_count,
+        });
+    }
+    summaries.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(summaries)
+}
+
+pub fn get_emoji_set(root: &Path, id: &str) -> io::Result<EmojiSet> {
+    if id == DEFAULT_EMOJI_SET_ID {
+        return Ok(default_emoji_set());
+    }
+    let path = emoji_set_path(root, id);
+    if !path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("Emoji set '{}' not found", id),
+        ));
+    }
+    let content = fs::read_to_string(&path)?;
+    let set: EmojiSet = serde_json::from_str(&content).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Failed to parse emoji set: {}", e),
+        )
+    })?;
+    Ok(set)
+}
+
+pub fn create_emoji_set(root: &Path, req: &CreateEmojiSetRequest) -> io::Result<EmojiSet> {
+    if req.id == DEFAULT_EMOJI_SET_ID {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Cannot create an emoji set with the reserved id 'default'",
+        ));
+    }
+    if req.id.is_empty() || req.id.trim().is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Emoji set id cannot be empty",
+        ));
+    }
+    if req.id.contains('/') || req.id.contains('\\') || req.id.contains("..") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Emoji set id cannot contain path separators or traversal",
+        ));
+    }
+
+    let sets_dir = root.join(EMOJI_SETS_DIR);
+    fs::create_dir_all(&sets_dir)?;
+
+    let path = emoji_set_path(root, &req.id);
+    if path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("Emoji set '{}' already exists", req.id),
+        ));
+    }
+
+    let set = EmojiSet {
+        id: req.id.clone(),
+        name: req.name.clone(),
+        groups: req.groups.clone(),
+    };
+    atomic_write_json(&path, &set)?;
+    Ok(set)
+}
+
+pub fn update_emoji_set(
+    root: &Path,
+    id: &str,
+    req: &super::UpdateEmojiSetRequest,
+) -> io::Result<EmojiSet> {
+    if id == DEFAULT_EMOJI_SET_ID {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Cannot modify the default emoji set",
+        ));
+    }
+
+    let path = emoji_set_path(root, id);
+    if !path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("Emoji set '{}' not found", id),
+        ));
+    }
+
+    let content = fs::read_to_string(&path)?;
+    let mut set: EmojiSet = serde_json::from_str(&content).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Failed to parse emoji set: {}", e),
+        )
+    })?;
+
+    if let Some(name) = &req.name {
+        set.name = name.clone();
+    }
+    if let Some(groups) = &req.groups {
+        set.groups = groups.clone();
+    }
+
+    atomic_write_json(&path, &set)?;
+    Ok(set)
+}
+
+pub fn delete_emoji_set(root: &Path, id: &str) -> io::Result<()> {
+    if id == DEFAULT_EMOJI_SET_ID {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Cannot delete the default emoji set",
+        ));
+    }
+
+    let path = emoji_set_path(root, id);
+    if !path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("Emoji set '{}' not found", id),
+        ));
+    }
+    fs::remove_file(&path)?;
+    Ok(())
+}
+
+pub fn ensure_default_emoji_set(root: &Path) -> io::Result<()> {
+    let sets_dir = root.join(EMOJI_SETS_DIR);
+    fs::create_dir_all(&sets_dir)?;
+    let default_path = emoji_set_path(root, DEFAULT_EMOJI_SET_ID);
+    if !default_path.exists() {
+        let default = default_emoji_set();
+        atomic_write_json(&default_path, &default)?;
+    }
+    Ok(())
+}
+
+fn s(val: &str) -> String {
+    val.to_string()
+}
+
+pub fn default_emoji_set() -> EmojiSet {
+    EmojiSet {
+        id: DEFAULT_EMOJI_SET_ID.to_string(),
+        name: "Default".to_string(),
+        groups: vec![
+            EmojiGroup {
+                name: s("Objects"),
+                emoji: vec![
+                    s("📁"),
+                    s("📂"),
+                    s("📄"),
+                    s("📝"),
+                    s("🎯"),
+                    s("💡"),
+                    s("💼"),
+                    s("📌"),
+                    s("📎"),
+                    s("🔨"),
+                    s("🔧"),
+                    s("🔒"),
+                    s("🔑"),
+                    s("💾"),
+                    s("💻"),
+                    s("📱"),
+                    s("📊"),
+                    s("📈"),
+                    s("🗓️"),
+                    s("📋"),
+                    s("🗂️"),
+                    s("📰"),
+                    s("📕"),
+                    s("📗"),
+                    s("📘"),
+                    s("📙"),
+                    s("📓"),
+                    s("📔"),
+                    s("📒"),
+                    s("🔖"),
+                    s("🏷️"),
+                    s("✏️"),
+                    s("🖊️"),
+                    s("🖍️"),
+                    s("📐"),
+                    s("📏"),
+                    s("✂️"),
+                    s("🗃️"),
+                ],
+            },
+            EmojiGroup {
+                name: s("People"),
+                emoji: vec![
+                    s("👤"),
+                    s("👥"),
+                    s("👨"),
+                    s("👩"),
+                    s("👶"),
+                    s("🧑"),
+                    s("👨‍💻"),
+                    s("👩‍💻"),
+                    s("🧑‍🏫"),
+                    s("🧑‍⚕️"),
+                    s("🧑‍🔬"),
+                    s("🧑‍🎨"),
+                    s("🧑‍🚀"),
+                    s("🧑‍✈️"),
+                    s("🦸"),
+                    s("🦹"),
+                    s("👼"),
+                    s("🎅"),
+                    s("🤶"),
+                    s("🧑‍🎄"),
+                ],
+            },
+            EmojiGroup {
+                name: s("Nature"),
+                emoji: vec![
+                    s("🌱"),
+                    s("🌿"),
+                    s("🍀"),
+                    s("🌳"),
+                    s("🌴"),
+                    s("🌻"),
+                    s("🌸"),
+                    s("🌺"),
+                    s("🍁"),
+                    s("🍂"),
+                    s("🌈"),
+                    s("☀️"),
+                    s("🌙"),
+                    s("⭐"),
+                    s("🔥"),
+                    s("💧"),
+                    s("❄️"),
+                    s("🌊"),
+                    s("🏔️"),
+                    s("🌋"),
+                ],
+            },
+            EmojiGroup {
+                name: s("Travel"),
+                emoji: vec![
+                    s("🏠"),
+                    s("🏡"),
+                    s("🏢"),
+                    s("🏗️"),
+                    s("⛪"),
+                    s("🕌"),
+                    s("🏰"),
+                    s("🗽"),
+                    s("🎡"),
+                    s("🎢"),
+                    s("✈️"),
+                    s("🚀"),
+                    s("🚁"),
+                    s("🚂"),
+                    s("🚗"),
+                    s("🚕"),
+                    s("🚌"),
+                    s("🚎"),
+                    s("⛵"),
+                    s("🗺️"),
+                ],
+            },
+            EmojiGroup {
+                name: s("Food"),
+                emoji: vec![
+                    s("🍎"),
+                    s("🍊"),
+                    s("🍋"),
+                    s("🍌"),
+                    s("🍉"),
+                    s("🍇"),
+                    s("🍓"),
+                    s("🫐"),
+                    s("🍒"),
+                    s("🥑"),
+                    s("☕"),
+                    s("🍵"),
+                    s("🧃"),
+                    s("🍺"),
+                    s("🍽️"),
+                    s("🥗"),
+                    s("🍕"),
+                    s("🍔"),
+                    s("🌮"),
+                    s("🍣"),
+                ],
+            },
+            EmojiGroup {
+                name: s("Symbols"),
+                emoji: vec![
+                    s("❤️"),
+                    s("🧡"),
+                    s("💛"),
+                    s("💚"),
+                    s("💙"),
+                    s("💜"),
+                    s("🖤"),
+                    s("🤍"),
+                    s("✅"),
+                    s("❌"),
+                    s("⚠️"),
+                    s("♻️"),
+                    s("🔴"),
+                    s("🟢"),
+                    s("🔵"),
+                    s("⭐"),
+                    s("🏆"),
+                    s("🎖️"),
+                    s("💯"),
+                    s("🔝"),
+                ],
+            },
+            EmojiGroup {
+                name: s("Activities"),
+                emoji: vec![
+                    s("⚽"),
+                    s("🏀"),
+                    s("🏈"),
+                    s("⚾"),
+                    s("🎾"),
+                    s("🏐"),
+                    s("🎯"),
+                    s("🎮"),
+                    s("🎲"),
+                    s("🧩"),
+                    s("🎨"),
+                    s("🎭"),
+                    s("🎵"),
+                    s("🎶"),
+                    s("🎤"),
+                    s("🎸"),
+                    s("🎹"),
+                    s("🥁"),
+                    s("🎬"),
+                    s("🏋️"),
+                ],
+            },
+            EmojiGroup {
+                name: s("Animals"),
+                emoji: vec![
+                    s("🐶"),
+                    s("🐱"),
+                    s("🐭"),
+                    s("🐹"),
+                    s("🐰"),
+                    s("🦊"),
+                    s("🐻"),
+                    s("🐼"),
+                    s("🐨"),
+                    s("🐯"),
+                    s("🦁"),
+                    s("🐮"),
+                    s("🐷"),
+                    s("🐸"),
+                    s("🐵"),
+                    s("🐔"),
+                    s("🐧"),
+                    s("🐦"),
+                    s("🦅"),
+                    s("🦋"),
+                ],
+            },
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::icons::{CreateEmojiSetRequest, EmojiGroup, UpdateEmojiSetRequest};
+    use tempfile::TempDir;
+
+    #[test]
+    fn test_set_and_get_icon() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        let entry = set_icon(root, "notes.md", Some("📝")).unwrap();
+        assert_eq!(entry.path, "notes.md");
+        assert_eq!(entry.icon, Some("📝".to_string()));
+
+        let icon = get_icon(root, "notes.md").unwrap();
+        assert_eq!(icon, Some("📝".to_string()));
+    }
+
+    #[test]
+    fn test_remove_icon() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        set_icon(root, "notes.md", Some("📝")).unwrap();
+        let entry = remove_icon(root, "notes.md").unwrap();
+        assert!(entry.icon.is_none());
+
+        let icon = get_icon(root, "notes.md").unwrap();
+        assert!(icon.is_none());
+    }
+
+    #[test]
+    fn test_rename_icon_path() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        set_icon(root, "notes.md", Some("📝")).unwrap();
+        set_icon(root, "projects/ideas.md", Some("💡")).unwrap();
+
+        rename_icon_path(root, "notes.md", "journal.md").unwrap();
+
+        let icon = get_icon(root, "journal.md").unwrap();
+        assert_eq!(icon, Some("📝".to_string()));
+        let old = get_icon(root, "notes.md").unwrap();
+        assert!(old.is_none());
+
+        // Unrelated paths should be preserved
+        assert_eq!(
+            get_icon(root, "projects/ideas.md").unwrap(),
+            Some("💡".to_string())
+        );
+    }
+
+    #[test]
+    fn test_rename_icon_folder_path() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        set_icon(root, "projects", Some("🎯")).unwrap();
+        set_icon(root, "projects/ideas.md", Some("💡")).unwrap();
+
+        rename_icon_path(root, "projects", "work").unwrap();
+
+        assert!(get_icon(root, "projects").unwrap().is_none());
+        assert!(get_icon(root, "projects/ideas.md").unwrap().is_none());
+        assert_eq!(get_icon(root, "work").unwrap(), Some("🎯".to_string()));
+        assert_eq!(
+            get_icon(root, "work/ideas.md").unwrap(),
+            Some("💡".to_string())
+        );
+    }
+
+    #[test]
+    fn test_remove_icons_for_path() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        set_icon(root, "projects", Some("🎯")).unwrap();
+        set_icon(root, "projects/notes.md", Some("📝")).unwrap();
+        set_icon(root, "unrelated.md", Some("📄")).unwrap();
+
+        remove_icons_for_path(root, "projects").unwrap();
+
+        assert!(get_icon(root, "projects").unwrap().is_none());
+        assert!(get_icon(root, "projects/notes.md").unwrap().is_none());
+        assert_eq!(
+            get_icon(root, "unrelated.md").unwrap(),
+            Some("📄".to_string())
+        );
+    }
+
+    #[test]
+    fn test_emoji_set_crud() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+
+        ensure_default_emoji_set(root).unwrap();
+        let sets = list_emoji_sets(root).unwrap();
+        assert!(sets.iter().any(|s| s.id == "default"));
+
+        let default = get_emoji_set(root, "default").unwrap();
+        assert_eq!(default.name, "Default");
+        assert!(!default.groups.is_empty());
+
+        // Cannot delete default
+        assert!(delete_emoji_set(root, "default").is_err());
+
+        // Create custom set
+        let custom = create_emoji_set(
+            root,
+            &CreateEmojiSetRequest {
+                id: "custom".to_string(),
+                name: "My Set".to_string(),
+                groups: vec![EmojiGroup {
+                    name: "Test".to_string(),
+                    emoji: vec![s("🧪"), s("🔬")],
+                }],
+            },
+        )
+        .unwrap();
+        assert_eq!(custom.id, "custom");
+
+        // Update it
+        let updated = update_emoji_set(
+            root,
+            "custom",
+            &UpdateEmojiSetRequest {
+                name: Some("Updated Set".to_string()),
+                groups: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.name, "Updated Set");
+
+        // Delete custom set
+        delete_emoji_set(root, "custom").unwrap();
+        assert!(get_emoji_set(root, "custom").is_err());
+    }
+}

@@ -36,6 +36,10 @@ pub struct FileNode {
     /// The frontend uses this to display the 🗃️ icon and navigate to the database viewer.
     #[serde(default)]
     pub is_database: bool,
+    /// Custom emoji icon for display in the file tree (e.g., "🎯").
+    /// None means use the default icon (📄 for notes, 📁/📂 for folders).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Metadata for a single trashed item, tracking its origin and deletion time.

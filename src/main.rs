@@ -2,6 +2,7 @@ mod api;
 mod config;
 mod databases;
 mod frontmatter;
+mod icons;
 mod logging;
 mod search;
 mod storage;
@@ -186,6 +187,13 @@ async fn main() {
         "Workspace manager initialized. {} workspaces loaded.",
         workspace_count
     );
+
+    // Ensure default emoji set exists
+    if let Err(e) = crate::icons::storage::ensure_default_emoji_set(
+        std::path::Path::new(&settings.data_dir),
+    ) {
+        warn!("Failed to provision default emoji set: {}", e);
+    }
 
     // Create AppState with storage engine, tag index, theme manager, and workspace manager
     let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager);

@@ -365,6 +365,7 @@ pub async fn delete_note(
     let path_for_tags = tag_index_path(&query.root, &path);
 
     let root_clone = root_dir.clone();
+    let path_for_icons = path.clone();
     let entry = blocking(move || storage.move_to_trash_at(&root_clone, &path)).await??;
 
     let mut index = tag_index.write().await;
@@ -380,6 +381,12 @@ pub async fn delete_note(
     } else {
         state.search_index.remove_path(&path_for_tags);
     }
+
+    let root_for_icons = root_dir.clone();
+    blocking(move || {
+        let _ = crate::icons::storage::remove_icons_for_path(&root_for_icons, &path_for_icons);
+    })
+    .await?;
 
     Ok(Json(entry))
 }
@@ -400,6 +407,8 @@ pub async fn move_note(
     let old_path = body.old_path;
     let old_path_for_tags = tag_index_path(&query.root, &old_path);
     let new_path = body.new_path;
+    let old_path_for_icons = old_path.clone();
+    let new_path_for_icons = new_path.clone();
     let tag_index = state.tag_index.clone();
     let storage = state.storage.clone();
     let query_root = query.root.clone();
@@ -455,6 +464,12 @@ pub async fn move_note(
             state.search_index.update_note(&indexed_path, &content);
         }
     }
+
+    let root_for_icons = root_dir.clone();
+    blocking(move || {
+        let _ = crate::icons::storage::rename_icon_path(&root_for_icons, &old_path_for_icons, &new_path_for_icons);
+    })
+    .await?;
 
     Ok((
         StatusCode::OK,

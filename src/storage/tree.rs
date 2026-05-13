@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -25,7 +26,8 @@ impl StorageEngine {
             return Ok(Vec::new());
         }
         let canonical_root = root.canonicalize()?;
-        self.build_tree(root, &canonical_root)
+        let icons = crate::icons::storage::load_icons_map_for_tree(root).unwrap_or_default();
+        self.build_tree(root, &canonical_root, &icons)
     }
 
     /// Recursively builds the file tree scoped to the data root (no workspace).
@@ -34,10 +36,17 @@ impl StorageEngine {
     #[allow(dead_code)]
     pub fn get_file_tree(&self) -> io::Result<Vec<FileNode>> {
         let canonical_root = self.root_dir.canonicalize()?;
-        self.build_tree(&self.root_dir, &canonical_root)
+        let icons =
+            crate::icons::storage::load_icons_map_for_tree(&self.root_dir).unwrap_or_default();
+        self.build_tree(&self.root_dir, &canonical_root, &icons)
     }
 
-    fn build_tree(&self, current_dir: &Path, canonical_base: &Path) -> io::Result<Vec<FileNode>> {
+    fn build_tree(
+        &self,
+        current_dir: &Path,
+        canonical_base: &Path,
+        icons: &HashMap<String, String>,
+    ) -> io::Result<Vec<FileNode>> {
         let mut nodes = Vec::new();
 
         for entry in fs::read_dir(current_dir)? {
@@ -55,7 +64,7 @@ impl StorageEngine {
             }
 
             if entry.path().is_dir() {
-                let children = self.build_tree(&path, canonical_base)?;
+                let children = self.build_tree(&path, canonical_base, icons)?;
                 let relative_path = self.relative_path_from(&path, canonical_base);
 
                 // Check for overview note: .<dirname>.md inside the directory.
@@ -81,6 +90,8 @@ impl StorageEngine {
                     })
                     .unwrap_or((None, None));
 
+                let icon = icons.get(&relative_path).cloned();
+
                 nodes.push(FileNode {
                     name: file_name,
                     path: relative_path,
@@ -91,6 +102,7 @@ impl StorageEngine {
                     size: None, // Directories don't have a meaningful size
                     overview_path,
                     is_database: false,
+                    icon,
                 });
             } else {
                 let ext = path.extension().and_then(|s| s.to_str());
@@ -108,6 +120,8 @@ impl StorageEngine {
                         })
                         .unwrap_or((None, None, None));
 
+                    let icon = icons.get(&relative_path).cloned();
+
                     nodes.push(FileNode {
                         name: file_name,
                         path: relative_path,
@@ -118,6 +132,7 @@ impl StorageEngine {
                         size,
                         overview_path: None, // Files never have overview_path
                         is_database,
+                        icon,
                     });
                 }
             }

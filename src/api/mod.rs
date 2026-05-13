@@ -12,6 +12,7 @@ pub mod error;
 pub mod export;
 pub mod files;
 pub mod helpers;
+pub mod icons;
 pub mod import;
 pub mod notes;
 pub mod search;
@@ -92,6 +93,14 @@ pub fn router(state: AppState) -> Router {
         .route("/templates", post(templates::create_template))
         .route("/templates/instantiate", post(templates::instantiate_template))
         .route("/templates/*path", delete(templates::delete_template))
+        .route("/icons", get(icons::get_all_icons))
+        .route("/icons/*path", put(icons::set_icon))
+        .route("/icons/*path", delete(icons::remove_icon))
+        .route("/emoji-sets", get(icons::list_emoji_sets))
+        .route("/emoji-sets", post(icons::create_emoji_set))
+        .route("/emoji-sets/:id", get(icons::get_emoji_set))
+        .route("/emoji-sets/:id", put(icons::update_emoji_set))
+        .route("/emoji-sets/:id", delete(icons::delete_emoji_set))
         .route("/system/pick-directory", post(system::pick_directory))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.
