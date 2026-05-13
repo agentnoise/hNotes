@@ -25,6 +25,7 @@ mod tests;
 pub mod themes;
 pub mod trash;
 pub mod workspaces;
+pub mod ai;
 
 // Re-export shared security helpers for convenient access from handler modules
 #[allow(unused_imports)]
@@ -101,6 +102,12 @@ pub fn router(state: AppState) -> Router {
         .route("/emoji-sets/:id", get(icons::get_emoji_set))
         .route("/emoji-sets/:id", put(icons::update_emoji_set))
         .route("/emoji-sets/:id", delete(icons::delete_emoji_set))
+        .route("/ai/config", get(ai::get_config).put(ai::update_config))
+        .route("/ai/models", get(ai::list_models))
+        .route("/ai/conversations", get(ai::list_conversations).post(ai::create_conversation))
+        .route("/ai/conversations/:id", get(ai::get_conversation).delete(ai::delete_conversation))
+        .route("/ai/chat", post(ai::chat))
+        .route("/ai/complete", post(ai::complete))
         .route("/system/pick-directory", post(system::pick_directory))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.
@@ -182,7 +189,33 @@ pub fn router(state: AppState) -> Router {
         .route("/databases/*path", get(redirect_databases_path))
         .route("/databases/*path", put(redirect_databases_path))
         .route("/databases/*path", delete(redirect_databases_path))
-        .route("/databases/*path", post(redirect_databases_path));
+        .route("/databases/*path", post(redirect_databases_path))
+        .route(
+            "/ai/config",
+            get(|| async { Redirect::temporary("/api/v1/ai/config") }),
+        )
+        .route(
+            "/ai/models",
+            get(|| async { Redirect::temporary("/api/v1/ai/models") }),
+        )
+        .route(
+            "/ai/conversations",
+            get(|| async { Redirect::temporary("/api/v1/ai/conversations") }),
+        )
+        .route(
+            "/ai/conversations",
+            post(|| async { Redirect::temporary("/api/v1/ai/conversations") }),
+        )
+        .route("/ai/conversations/*id", get(redirect_ai_conversations_path))
+        .route("/ai/conversations/*id", delete(redirect_ai_conversations_path))
+        .route(
+            "/ai/chat",
+            post(|| async { Redirect::temporary("/api/v1/ai/chat") }),
+        )
+        .route(
+            "/ai/complete",
+            post(|| async { Redirect::temporary("/api/v1/ai/complete") }),
+        );
 
     Router::new().nest("/api/v1", v1).nest("/api", legacy)
 }
@@ -223,4 +256,10 @@ async fn redirect_databases_path(Path(path): Path<String>) -> Redirect {
         .collect::<Vec<_>>()
         .join("/");
     Redirect::temporary(&format!("/api/v1/databases/{}", encoded))
+}
+
+/// Redirect handler for legacy /api/ai/conversations/*id routes to /api/v1/ai/conversations/*id.
+async fn redirect_ai_conversations_path(Path(id): Path<String>) -> Redirect {
+    let encoded = percent_encoding::utf8_percent_encode(&id, percent_encoding::NON_ALPHANUMERIC);
+    Redirect::temporary(&format!("/api/v1/ai/conversations/{}", encoded))
 }

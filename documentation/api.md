@@ -811,24 +811,207 @@ Deletes a custom emoji set. The `"default"` set cannot be deleted.
 
 ---
 
-## Legacy Routes (Backward Compatibility)
+### AI Integration
+
+#### Configuration
+
+| Method | Path                | Description                    |
+| ------ | ------------------- | ------------------------------ |
+| GET    | `/api/v1/ai/config` | Get current AI provider config |
+| PUT    | `/api/v1/ai/config` | Update AI provider config      |
+
+**GET `/api/v1/ai/config`** — Returns the current AI configuration.
+
+**Response**: `200 OK`
+
+```json
+{
+  "provider": "ollama",
+  "endpoint": "http://localhost:11434",
+  "model": "llama3.2",
+  "options": null
+}
+```
+
+When no provider is configured (default state), all fields are `null`.
+
+**PUT `/api/v1/ai/config`** — Update the AI configuration. Currently only `"ollama"` is supported as a provider.
+
+**Request Body**:
+
+```json
+{
+  "provider": "ollama",
+  "endpoint": "http://localhost:11434",
+  "model": "llama3.2",
+  "options": { "temperature": 0.7, "num_ctx": 4096 }
+}
+```
+
+**Response**: `200 OK` — Returns the updated config.
+
+**Error Responses**:
+
+- `400 Bad Request` — Unsupported provider, empty endpoint, or invalid URL format.
+
+#### Models
+
+| Method | Path                | Description                         |
+| ------ | ------------------- | ----------------------------------- |
+| GET    | `/api/v1/ai/models` | List available models from provider |
+
+**Response**: `200 OK`
+
+```json
+{
+  "models": [
+    {
+      "name": "llama3.2",
+      "size": 2019391408,
+      "modified_at": "2024-11-10T00:00:00Z"
+    }
+  ]
+}
+```
+
+**Error Responses**:
+
+- `500 Internal Server Error` — Provider not configured or provider unavailable.
+
+#### Conversations
+
+| Method | Path                                 | Description                      |
+| ------ | ------------------------------------ | -------------------------------- |
+| GET    | `/api/v1/ai/conversations?root=`     | List conversations for workspace |
+| POST   | `/api/v1/ai/conversations?root=`     | Create a new conversation        |
+| GET    | `/api/v1/ai/conversations/:id?root=` | Get conversation with messages   |
+| DELETE | `/api/v1/ai/conversations/:id?root=` | Delete a conversation            |
+
+**POST `/api/v1/ai/conversations?root=`** — Create a new conversation.
+
+**Request Body**:
+
+```json
+{ "model": "llama3.2" }
+```
+
+**Response**: `201 Created`
+
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "workspace_id": "default",
+  "title": null,
+  "model": "llama3.2",
+  "created_at": 1700000000000,
+  "updated_at": 1700000000000,
+  "messages": []
+}
+```
+
+**GET `/api/v1/ai/conversations/:id?root=`** — Returns the full conversation with all messages.
+
+**DELETE `/api/v1/ai/conversations/:id?root=`** — Permanently deletes the conversation file.
+
+#### Chat (SSE Streaming)
+
+| Method | Path                    | Description                 |
+| ------ | ----------------------- | --------------------------- |
+| POST   | `/api/v1/ai/chat?root=` | Stream chat response as SSE |
+
+**Request Body**:
+
+```json
+{
+  "conversation_id": "550e8400-e29b-41d4-a716-446655440000",
+  "content": "Summarize @meeting-notes.md",
+  "context_notes": ["meeting-notes.md"],
+  "model": "llama3.2"
+}
+```
+
+- `conversation_id` (required): Existing conversation ID
+- `content` (required): User message text
+- `context_notes` (optional): Array of note paths to inject into the system prompt
+- `model` (optional): Override the configured model
+
+**Response**: `200 OK` — Server-Sent Events stream of `ChatChunk` JSON objects:
+
+```
+data: {"role":"assistant","content":"Hello","done":false}
+data: {"role":"assistant","content":" world","done":false}
+data: {"role":"assistant","content":"","done":true,"token_count":{"prompt":25,"completion":10}}
+```
+
+When the LLM makes tool calls:
+
+```
+data: {"role":"assistant","content":"","done":false,"tool_calls":[{"function":{"name":"create_note","arguments":{"path":"ideas.md","content":"# Ideas\n..."}}}]}
+data: {"role":"assistant","content":"","done":true,"tool_results":[{"name":"create_note","success":true,"result":{"path":"ideas.md"}}]}
+```
+
+**Error Responses**:
+
+- `500 Internal Server Error` — Provider not configured.
+- `404 Not Found` — Conversation not found.
+
+#### Completion (Non-Streaming)
+
+| Method | Path                  | Description                 |
+| ------ | --------------------- | --------------------------- |
+| POST   | `/api/v1/ai/complete` | Non-streaming AI completion |
+
+**Request Body**:
+
+```json
+{
+  "prompt": "Rewrite this text more concisely",
+  "system": "You are a helpful writing assistant.",
+  "selected_text": "Original text to improve...",
+  "model": "llama3.2"
+}
+```
+
+- `prompt` (required): The instruction/prompt for the AI
+- `system` (optional): System prompt override. Defaults to the hnotes AI system prompt.
+- `selected_text` (optional): Text to inject before the prompt (e.g., selected editor text)
+- `model` (optional): Override the configured model
+
+**Response**: `200 OK`
+
+```json
+{
+  "content": "Improved text here...",
+  "token_count": { "prompt": 50, "completion": 20 }
+}
+```
+
+**Error Responses**:
+
+- `500 Internal Server Error` — Provider not configured or unavailable.
 
 All legacy `/api/...` routes redirect to `/api/v1/...` with **307 Temporary Redirect**, which preserves the HTTP method and request body. Clients should update their base URL to `/api/v1/` to avoid redirects.
 
-| Legacy Path            | Redirects To              |
-| ---------------------- | ------------------------- |
-| `/api/health`          | `/api/v1/health`          |
-| `/api/files`           | `/api/v1/files`           |
-| `/api/notes`           | `/api/v1/notes`           |
-| `/api/notes/move`      | `/api/v1/notes/move`      |
-| `/api/notes/*path`     | `/api/v1/notes/*path`     |
-| `/api/trash`           | `/api/v1/trash`           |
-| `/api/trash/restore`   | `/api/v1/trash/restore`   |
-| `/api/trash/empty`     | `/api/v1/trash/empty`     |
-| `/api/search`          | `/api/v1/search`          |
-| `/api/tags`            | `/api/v1/tags`            |
-| `/api/databases`       | `/api/v1/databases`       |
-| `/api/databases/*path` | `/api/v1/databases/*path` |
+| Legacy Path                 | Redirects To                   |
+| --------------------------- | ------------------------------ |
+| `/api/health`               | `/api/v1/health`               |
+| `/api/files`                | `/api/v1/files`                |
+| `/api/notes`                | `/api/v1/notes`                |
+| `/api/notes/move`           | `/api/v1/notes/move`           |
+| `/api/notes/*path`          | `/api/v1/notes/*path`          |
+| `/api/trash`                | `/api/v1/trash`                |
+| `/api/trash/restore`        | `/api/v1/trash/restore`        |
+| `/api/trash/empty`          | `/api/v1/trash/empty`          |
+| `/api/search`               | `/api/v1/search`               |
+| `/api/tags`                 | `/api/v1/tags`                 |
+| `/api/databases`            | `/api/v1/databases`            |
+| `/api/databases/*path`      | `/api/v1/databases/*path`      |
+| `/api/ai/config`            | `/api/v1/ai/config`            |
+| `/api/ai/models`            | `/api/v1/ai/models`            |
+| `/api/ai/conversations`     | `/api/v1/ai/conversations`     |
+| `/api/ai/conversations/*id` | `/api/v1/ai/conversations/*id` |
+| `/api/ai/chat`              | `/api/v1/ai/chat`              |
+| `/api/ai/complete`          | `/api/v1/ai/complete`          |
 
 ## Error Response Format
 
@@ -978,6 +1161,23 @@ Per-type behavior:
 ---
 
 ## Changelog
+
+### v0.18.0 — AI Integration
+
+**New**: Multi-provider AI infrastructure with Ollama support, including SSE chat streaming, non-streaming completion, conversation persistence, and tool calling.
+
+- `GET/PUT /api/v1/ai/config` — Get/update AI provider configuration. Currently supports `"ollama"` provider with `endpoint` (HTTP(S) URL) and `model` fields.
+- `GET /api/v1/ai/models` — List available models from the configured Ollama instance. Returns 500 if provider is not configured.
+- `GET /api/v1/ai/conversations?root=` — List conversations for a workspace, sorted by `updated_at` descending.
+- `POST /api/v1/ai/conversations?root=` — Create a new conversation with `{ "model": "..." }`.
+- `GET /api/v1/ai/conversations/:id?root=` — Get a conversation with full message history.
+- `DELETE /api/v1/ai/conversations/:id?root=` — Delete a conversation.
+- `POST /api/v1/ai/chat?root=` — Stream chat response as Server-Sent Events. Supports `context_notes` for @-referenced note injection, `model` override, and Ollama-native tool calling (`create_note`, `update_note`, `search_workspace`).
+- `POST /api/v1/ai/complete` — Non-streaming AI completion for slash commands. Supports `system` prompt override and `selected_text` injection.
+- Conversations scoped to workspaces, stored in `data/.ai/conversations/<workspace_id>/<id>.json`.
+- Config persisted in `data/.ai-config.json` via `AiManager` with `RwLock`.
+- `Provider` async trait with manual `Pin<Box<dyn Future>>` return types, `OllamaProvider` implementation with ND-JSON SSE parsing.
+- Legacy `/api/ai/*` redirects to `/api/v1/ai/*`.
 
 ### v0.16.0 — Custom Icons & Emoji Sets
 

@@ -1,3 +1,4 @@
+use crate::ai::AiManager;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
@@ -12,8 +13,9 @@ use super::error::AppError;
 ///
 /// Contains the storage engine for file operations, the tag index
 /// for efficient tag-based queries, the search index for full-text
-/// search, the theme manager for custom theme persistence, and the
-/// workspace manager for workspace CRUD and active preference.
+/// search, the theme manager for custom theme persistence, the
+/// workspace manager for workspace CRUD and active preference,
+/// and the AI manager for AI configuration and conversation persistence.
 /// Uses tokio's async RwLock for the tag and search indexes since
 /// reads happen in async handlers.
 #[derive(Clone)]
@@ -23,16 +25,18 @@ pub struct AppState {
     pub search_index: Arc<SearchIndex>,
     pub theme_manager: ThemeManager,
     pub workspace_manager: WorkspaceManager,
+    pub ai_manager: AiManager,
 }
 
 impl AppState {
-    /// Creates a new AppState with the given storage engine, tag index, search index, theme manager, and workspace manager.
+    /// Creates a new AppState with the given storage engine, tag index, search index, theme manager, workspace manager, and AI manager.
     pub fn new(
         storage: Arc<StorageEngine>,
         tag_index: Arc<RwLock<TagIndex>>,
         search_index: Arc<SearchIndex>,
         theme_manager: ThemeManager,
         workspace_manager: WorkspaceManager,
+        ai_manager: AiManager,
     ) -> Self {
         Self {
             storage,
@@ -40,6 +44,7 @@ impl AppState {
             search_index,
             theme_manager,
             workspace_manager,
+            ai_manager,
         }
     }
 }

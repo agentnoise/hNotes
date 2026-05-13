@@ -1,3 +1,4 @@
+mod ai;
 mod api;
 mod config;
 mod databases;
@@ -195,8 +196,12 @@ async fn main() {
         warn!("Failed to provision default emoji set: {}", e);
     }
 
-    // Create AppState with storage engine, tag index, theme manager, and workspace manager
-    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager);
+    // Initialize AI manager
+    info!("Initializing AI manager...");
+    let ai_manager = crate::ai::AiManager::new(settings.data_dir.clone()).await;
+
+    // Create AppState with storage engine, tag index, theme manager, workspace manager, and AI manager
+    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
 
     // CORS layer: config-driven origins.
     // If cors_origins is empty or contains "*", allow all origins (development mode).

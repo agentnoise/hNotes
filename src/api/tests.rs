@@ -1,3 +1,4 @@
+use crate::ai::AiManager;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower::util::ServiceExt;
 
+
 /// Builds a test app with a temporary data directory and empty tag index.
 fn test_app() -> (axum::Router, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
@@ -29,8 +31,9 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
     );
     let workspace_manager =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
     let app = crate::api::router(state);
     (app, tmp)
 }
@@ -57,12 +60,14 @@ fn test_app_with_state() -> (
     );
     let workspace_manager =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
         storage.clone(),
         tag_index.clone(),
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
+        ai_manager,
     );
     let app = crate::api::router(state);
     (
@@ -85,8 +90,9 @@ fn fresh_router(
     theme_manager: ThemeManager,
     workspace_manager: WorkspaceManager,
 ) -> axum::Router {
+    let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
     crate::api::router(state)
 }
 
@@ -1122,12 +1128,14 @@ async fn test_theme_persistence_across_restart() {
     );
     let workspace_manager =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
         storage.clone(),
         tag_index.clone(),
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
+        ai_manager,
     );
     let app = crate::api::router(state);
 
@@ -1778,12 +1786,14 @@ async fn test_workspace_persistence_across_restart() {
     );
     let workspace_manager =
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
         storage.clone(),
         tag_index.clone(),
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
+        ai_manager,
     );
     let app = crate::api::router(state);
 
@@ -1938,12 +1948,14 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         Default::default(),
     );
     let workspace_manager = WorkspaceManager::new(tmp.path().to_path_buf()).await;
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
         storage.clone(),
         tag_index.clone(),
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
+        ai_manager,
     );
     let app = crate::api::router(state);
 
@@ -6380,4 +6392,174 @@ async fn test_templates_instantiate_rejects_slash_in_name() {
 
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// === AI Integration Tests ===
+
+#[tokio::test]
+async fn test_ai_config_get_returns_default() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/config")
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let config: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(config["provider"].is_null());
+    assert!(config["endpoint"].is_null());
+    assert!(config["model"].is_null());
+}
+
+#[tokio::test]
+async fn test_ai_config_update_valid_ollama() {
+    let (app, _tmp) = test_app();
+
+    let config_body = serde_json::json!({
+        "provider": "ollama",
+        "endpoint": "http://localhost:11434",
+        "model": "llama3.2"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/config")
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&config_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let config: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(config["provider"], "ollama");
+    assert_eq!(config["endpoint"], "http://localhost:11434");
+    assert_eq!(config["model"], "llama3.2");
+}
+
+#[tokio::test]
+async fn test_ai_config_update_rejects_invalid_provider() {
+    let (app, _tmp) = test_app();
+
+    let config_body = serde_json::json!({
+        "provider": "openai",
+        "endpoint": "http://localhost:11434"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/config")
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&config_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_ai_config_update_rejects_empty_endpoint() {
+    let (app, _tmp) = test_app();
+
+    let config_body = serde_json::json!({
+        "provider": "ollama",
+        "endpoint": ""
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/config")
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&config_body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_ai_models_without_provider_returns_error() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/models")
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    // ConfigMissing uses io::Error::other which maps to 500 Internal Server Error
+    assert!(resp.status().is_server_error());
+}
+
+#[tokio::test]
+async fn test_ai_conversation_create_and_list() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/conversations")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"model": "llama3.2"}"#))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let conv: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(conv["model"], "llama3.2");
+    let _conv_id = conv["id"].as_str().unwrap().to_string();
+
+    let (app2, _tmp2) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/ai/conversations")
+        .body(Body::empty())
+        .unwrap();
+
+    let resp = app2.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let list: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(list.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_ai_complete_without_provider_returns_error() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/complete")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"prompt": "Summarize this"}"#))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(resp.status().is_server_error());
+}
+
+#[tokio::test]
+async fn test_ai_chat_without_provider_returns_error() {
+    let (app, _tmp) = test_app();
+
+    let body = serde_json::json!({
+        "conversation_id": "test-conv-id",
+        "content": "Hello"
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/chat")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(resp.status().is_server_error());
 }

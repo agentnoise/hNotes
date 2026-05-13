@@ -1,0 +1,453 @@
+use super::error::AppError;
+use super::state::AppState;
+use crate::ai::conversation::{Conversation, Message, ConversationSummary};
+use crate::ai::manager::AiConfig;
+use crate::ai::provider::{ChatRequest, CompletionRequest, ProviderError};
+use crate::ai::tools;
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::sse::{Event, KeepAlive, Sse},
+    Json,
+};
+use futures::StreamExt;
+use serde::Deserialize;
+use std::convert::Infallible;
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AiQuery {
+    pub root: Option<String>,
+}
+
+pub async fn get_config(
+    State(state): State<AppState>,
+) -> Result<Json<AiConfig>, AppError> {
+    let config = state.ai_manager.config().await;
+    Ok(Json(config))
+}
+
+pub async fn update_config(
+    State(state): State<AppState>,
+    Json(body): Json<AiConfig>,
+) -> Result<Json<AiConfig>, AppError> {
+    state.ai_manager.update_config(body).await.map_err(|e| match e {
+        ProviderError::Other(msg) => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.clone()),
+            msg,
+        ),
+        _ => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()),
+            e.to_string(),
+        ),
+    })?;
+    let config = state.ai_manager.config().await;
+    Ok(Json(config))
+}
+
+pub async fn list_models(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let provider = state.ai_manager.provider().await.map_err(|e| match e {
+        ProviderError::ConfigMissing => AppError::user(
+            std::io::Error::other("AI provider not configured"),
+            "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
+        ),
+        other => AppError::new(std::io::Error::other(other.to_string())),
+    })?;
+    let models = provider.list_models().await.map_err(|e| match e {
+        ProviderError::ConnectionFailed(msg) => AppError::user(
+            std::io::Error::other(msg),
+            "AI provider not available. Check your configuration in Settings.".to_string(),
+        ),
+        ProviderError::Timeout => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "AI request timed out"),
+            "AI request timed out. Try again or use a smaller model.".to_string(),
+        ),
+        other => AppError::new(std::io::Error::other(other.to_string())),
+    })?;
+    Ok(Json(serde_json::json!({ "models": models })))
+}
+
+pub async fn list_conversations(
+    State(state): State<AppState>,
+    Query(query): Query<AiQuery>,
+) -> Result<Json<Vec<ConversationSummary>>, AppError> {
+    let workspace_id = resolve_workspace_id(&state, &query.root).await?;
+    let conversations = state.ai_manager.list_conversations(&workspace_id).await;
+    Ok(Json(conversations))
+}
+
+pub async fn create_conversation(
+    State(state): State<AppState>,
+    Query(query): Query<AiQuery>,
+    Json(body): Json<CreateConversationRequest>,
+) -> Result<(StatusCode, Json<Conversation>), AppError> {
+    let workspace_id = resolve_workspace_id(&state, &query.root).await?;
+    let conversation = state.ai_manager.create_conversation(&workspace_id, &body.model).await.map_err(|e| {
+        AppError::new(std::io::Error::other(e.to_string()))
+    })?;
+    Ok((StatusCode::CREATED, Json(conversation)))
+}
+
+pub async fn get_conversation(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<AiQuery>,
+) -> Result<Json<Conversation>, AppError> {
+    let workspace_id = resolve_workspace_id(&state, &query.root).await?;
+    let conversation = state.ai_manager.get_conversation(&workspace_id, &id).await
+        .ok_or_else(|| AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Conversation not found"),
+            "Conversation not found".to_string(),
+        ))?;
+    Ok(Json(conversation))
+}
+
+pub async fn delete_conversation(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<AiQuery>,
+) -> Result<StatusCode, AppError> {
+    let workspace_id = resolve_workspace_id(&state, &query.root).await?;
+    let deleted = state.ai_manager.delete_conversation(&workspace_id, &id).await;
+    if deleted {
+        Ok(StatusCode::OK)
+    } else {
+        Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Conversation not found"),
+            "Conversation not found".to_string(),
+        ))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChatRequestApi {
+    pub conversation_id: String,
+    pub content: String,
+    #[serde(default)]
+    pub context_notes: Vec<String>,
+    pub model: Option<String>,
+}
+
+pub async fn chat(
+    State(state): State<AppState>,
+    Query(query): Query<AiQuery>,
+    Json(body): Json<ChatRequestApi>,
+) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, AppError> {
+    let provider = state.ai_manager.provider().await.map_err(|e| match e {
+        ProviderError::ConfigMissing => AppError::user(
+            std::io::Error::other("AI provider not configured"),
+            "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
+        ),
+        other => AppError::new(std::io::Error::other(other.to_string())),
+    })?;
+
+    let workspace_id = resolve_workspace_id(&state, &query.root).await?;
+
+    let conversation = state.ai_manager.get_conversation(&workspace_id, &body.conversation_id).await
+        .ok_or_else(|| AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Conversation not found"),
+            "Conversation not found".to_string(),
+        ))?;
+
+    let config = state.ai_manager.config().await;
+    let model = body.model.clone().unwrap_or_else(|| config.model.unwrap_or_default());
+
+    let root_dir = super::helpers::resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
+    let context_content = if !body.context_notes.is_empty() {
+        let notes = body.context_notes.clone();
+        let root = root_dir.clone();
+        super::blocking(move || {
+            let mut content = String::new();
+            for note_path in &notes {
+                let safe_path = crate::storage::PathUtil::sanitize_path(&root, note_path);
+                if let Ok(path) = safe_path {
+                    if let Ok(note_content) = std::fs::read_to_string(&path) {
+                        content.push_str(&format!("\n---\n@{}:\n{}\n---\n", note_path, note_content));
+                    }
+                }
+            }
+            content
+        }).await?
+    } else {
+        String::new()
+    };
+
+    let system_message = if context_content.is_empty() {
+        crate::ai::ollama::OllamaProvider::system_prompt()
+    } else {
+        format!(
+            "{}\n\nReferenced notes:\n{}",
+            crate::ai::ollama::OllamaProvider::system_prompt(),
+            context_content
+        )
+    };
+
+    let mut messages = vec![Message {
+        role: "system".to_string(),
+        content: system_message,
+        token_count: None,
+        context_notes: None,
+        tool_calls: None,
+    }];
+
+    for msg in &conversation.messages {
+        messages.push(Message {
+            role: msg.role.clone(),
+            content: msg.content.clone(),
+            token_count: msg.token_count.clone(),
+            context_notes: msg.context_notes.clone(),
+            tool_calls: msg.tool_calls.clone(),
+        });
+    }
+
+    messages.push(Message {
+        role: "user".to_string(),
+        content: body.content.clone(),
+        token_count: None,
+        context_notes: if body.context_notes.is_empty() { None } else { Some(body.context_notes.clone()) },
+        tool_calls: None,
+    });
+
+    let tool_defs = tools::tool_definitions();
+
+    let chat_request = ChatRequest {
+        model: model.clone(),
+        messages,
+        tools: Some(tool_defs),
+        options: config.options.clone(),
+    };
+
+    let stream = provider.chat_stream(chat_request).await.map_err(|e| match e {
+        ProviderError::ModelNotFound(msg) => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, msg),
+            "Model not found. Check your AI configuration.".to_string(),
+        ),
+        ProviderError::ConnectionFailed(msg) => AppError::user(
+            std::io::Error::other(msg),
+            "AI provider not available. Check your configuration in Settings.".to_string(),
+        ),
+        ProviderError::Timeout => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "AI request timed out"),
+            "AI request timed out. Try again or use a smaller model.".to_string(),
+        ),
+        other => AppError::new(std::io::Error::other(other.to_string())),
+    })?;
+
+    let ai_manager = state.ai_manager.clone();
+    let workspace_id_clone = workspace_id.clone();
+    let conversation_id = body.conversation_id.clone();
+    let user_content = body.content.clone();
+    let user_context_notes = body.context_notes.clone();
+    let storage = state.storage.clone();
+    let search_index = state.search_index.clone();
+    let root_dir_clone = root_dir.clone();
+    let model_clone = model.clone();
+
+    let sse_stream = async_stream::stream! {
+        let mut assistant_content = String::new();
+        let mut final_tool_calls = None;
+        let mut final_token_count = None;
+
+        let mut stream = std::pin::pin!(stream);
+        while let Some(result) = stream.next().await {
+            match result {
+                Ok(chunk) => {
+                    if !chunk.content.is_empty() {
+                        assistant_content.push_str(&chunk.content);
+                    }
+                    if chunk.tool_calls.is_some() {
+                        final_tool_calls = chunk.tool_calls.clone();
+                    }
+                    if chunk.token_count.is_some() {
+                        final_token_count = chunk.token_count.clone();
+                    }
+
+                    let json = serde_json::to_string(&chunk).unwrap_or_else(|e| {
+                        serde_json::json!({"error": e.to_string()}).to_string()
+                    });
+                    yield Ok::<_, Infallible>(Event::default().data(json));
+
+                    if chunk.done {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let error_json = serde_json::json!({
+                        "error": e.to_string(),
+                        "done": true
+                    });
+                    yield Ok(Event::default().data(error_json.to_string()));
+                    break;
+                }
+            }
+        }
+
+        if let Some(tool_calls) = final_tool_calls {
+            let tool_results: Vec<crate::ai::provider::ToolResult> = tool_calls.iter().map(|tc| {
+                tools::execute_tool(tc, &storage, &search_index, Some(&root_dir_clone))
+            }).collect();
+
+            let results_json = serde_json::json!({
+                "role": "assistant",
+                "content": "",
+                "done": false,
+                "tool_results": tool_results,
+            });
+            yield Ok(Event::default().data(results_json.to_string()));
+        }
+
+        if !assistant_content.is_empty() || final_token_count.is_some() {
+            let mut conv = match ai_manager.get_conversation(&workspace_id_clone, &conversation_id).await {
+                Some(c) => c,
+                None => Conversation::new(&workspace_id_clone, &model_clone),
+            };
+
+            conv.messages.push(Message {
+                role: "user".to_string(),
+                content: user_content,
+                token_count: None,
+                context_notes: if user_context_notes.is_empty() { None } else { Some(user_context_notes) },
+                tool_calls: None,
+            });
+
+            conv.messages.push(Message {
+                role: "assistant".to_string(),
+                content: assistant_content,
+                token_count: final_token_count.map(|tc| crate::ai::conversation::TokenCount {
+                    prompt: tc.prompt.unwrap_or(0),
+                    completion: tc.completion.unwrap_or(0),
+                }),
+                context_notes: None,
+                tool_calls: None,
+            });
+
+            conv.updated_at = chrono::Utc::now().timestamp_millis() as u64;
+
+            let _ = ai_manager.save_conversation(&conv).await;
+        }
+    };
+
+    Ok(Sse::new(sse_stream).keep_alive(KeepAlive::default()))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CompleteRequestApi {
+    pub prompt: String,
+    #[serde(default)]
+    pub system: Option<String>,
+    #[serde(default)]
+    pub selected_text: Option<String>,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct CompleteResponseApi {
+    pub content: String,
+    pub token_count: Option<TokenCountResponse>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct TokenCountResponse {
+    pub prompt: Option<u64>,
+    pub completion: Option<u64>,
+}
+
+pub async fn complete(
+    State(state): State<AppState>,
+    Json(body): Json<CompleteRequestApi>,
+) -> Result<Json<CompleteResponseApi>, AppError> {
+    let provider = state.ai_manager.provider().await.map_err(|e| match e {
+        ProviderError::ConfigMissing => AppError::user(
+            std::io::Error::other("AI provider not configured"),
+            "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
+        ),
+        other => AppError::new(std::io::Error::other(other.to_string())),
+    })?;
+
+    let config = state.ai_manager.config().await;
+    let model = body.model.clone().unwrap_or_else(|| config.model.unwrap_or_default());
+
+    let system = body.system.clone().or_else(|| Some(crate::ai::ollama::OllamaProvider::system_prompt()));
+
+    let prompt = if let Some(ref selected) = body.selected_text {
+        format!(
+            "Selected text:\n```\n{}\n```\n\n{}",
+            selected, body.prompt
+        )
+    } else {
+        body.prompt.clone()
+    };
+
+    let request = CompletionRequest {
+        model,
+        system,
+        prompt,
+        options: config.options.clone(),
+    };
+
+    let response = provider.complete(request).await.map_err(|e| match e {
+        ProviderError::ModelNotFound(msg) => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, msg),
+            "Model not found. Check your AI configuration.".to_string(),
+        ),
+        ProviderError::ConnectionFailed(msg) => AppError::user(
+            std::io::Error::other(msg),
+            "AI provider not available. Check your configuration in Settings.".to_string(),
+        ),
+        ProviderError::Timeout => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "AI request timed out"),
+            "AI request timed out. Try again or use a smaller model.".to_string(),
+        ),
+        other => AppError::new(std::io::Error::other(other.to_string())),
+    })?;
+
+    Ok(Json(CompleteResponseApi {
+        content: response.content,
+        token_count: response.token_count.map(|tc| TokenCountResponse {
+            prompt: tc.prompt,
+            completion: tc.completion,
+        }),
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateConversationRequest {
+    pub model: String,
+}
+
+async fn resolve_workspace_id(state: &AppState, root: &Option<String>) -> Result<String, AppError> {
+    let effective_root = if let Some(root_str) = root {
+        if !root_str.starts_with('/') {
+            return Err(AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "Root path must be absolute"),
+                "Root path must be absolute".to_string(),
+            ));
+        }
+        root_str.clone()
+    } else {
+        let config = state.workspace_manager.config().await;
+        let active_id = config.active_workspace_id;
+        let ws = active_id.as_ref().and_then(|id| {
+            config.workspaces.iter().find(|w| w.id == *id)
+        });
+        if let Some(workspace) = ws {
+            workspace.root_path.clone()
+        } else {
+            String::new()
+        }
+    };
+
+    let config = state.workspace_manager.config().await;
+    let workspace = config.workspaces.iter().find(|w| {
+        if effective_root.is_empty() {
+            false
+        } else {
+            w.root_path == effective_root
+        }
+    }).or_else(|| config.workspaces.first());
+
+    let workspace_id = workspace.map(|w| w.id.clone()).unwrap_or_else(|| "default".to_string());
+    Ok(workspace_id)
+}

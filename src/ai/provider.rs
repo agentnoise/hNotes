@@ -1,0 +1,135 @@
+use futures::Stream;
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::pin::Pin;
+
+pub type ProviderResult<T> = Result<T, ProviderError>;
+
+#[derive(Debug, Clone)]
+pub enum ProviderError {
+    ConnectionFailed(String),
+    ModelNotFound(String),
+    Timeout,
+    #[allow(dead_code)]
+    RateLimited,
+    InvalidResponse(String),
+    ConfigMissing,
+    Other(String),
+}
+
+impl fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProviderError::ConnectionFailed(msg) => write!(f, "Connection failed: {}", msg),
+            ProviderError::ModelNotFound(msg) => write!(f, "Model not found: {}", msg),
+            ProviderError::Timeout => write!(f, "Request timed out"),
+            ProviderError::RateLimited => write!(f, "Rate limited"),
+            ProviderError::InvalidResponse(msg) => {
+                write!(f, "Invalid response from provider: {}", msg)
+            }
+            ProviderError::ConfigMissing => write!(
+                f,
+                "AI provider not configured. Open Settings \u{2192} AI to set up a provider."
+            ),
+            ProviderError::Other(msg) => write!(f, "{}", msg),
+        }
+    }
+}
+
+impl std::error::Error for ProviderError {}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatRequest {
+    pub model: String,
+    pub messages: Vec<crate::ai::conversation::Message>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatChunk {
+    pub role: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub done: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ToolCall>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_results: Option<Vec<ToolResult>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_count: Option<TokenCountFromProvider>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TokenCountFromProvider {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completion: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub function: ToolCallFunction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCallFunction {
+    pub name: String,
+    #[serde(default)]
+    pub arguments: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolResult {
+    pub name: String,
+    pub success: bool,
+    pub result: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompletionRequest {
+    pub model: String,
+    pub system: Option<String>,
+    pub prompt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompletionResponse {
+    pub content: String,
+    pub token_count: Option<TokenCountFromProvider>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelInfo {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified_at: Option<String>,
+}
+
+pub type ChatStream = Pin<Box<dyn Stream<Item = Result<ChatChunk, ProviderError>> + Send>>;
+
+pub trait Provider: Send + Sync {
+    fn list_models(
+        &self,
+    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<Vec<ModelInfo>>> + Send + '_>>;
+    fn chat_stream(
+        &self,
+        request: ChatRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<ChatStream>> + Send + '_>>;
+    fn complete(
+        &self,
+        request: CompletionRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<CompletionResponse>> + Send + '_>>;
+    #[allow(dead_code)]
+    fn test_connection(
+        &self,
+    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<()>> + Send + '_>>;
+}

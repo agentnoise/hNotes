@@ -234,17 +234,22 @@
 - Drop targets highlight with a blue visual indicator (line above/below for reordering, blue background for insert-into-folder); invalid drop targets (e.g., dropping a parent onto its own child) show a red rejection state.
 - "Drop files to import" overlay appears when external files are dragged over the file tree.
 
-### 20. Custom Icons for Notes and Folders
+### 20. Custom Icons for Notes and Folders ✅
 
 - Users can click a note or folder's default icon in the file tree to open an emoji picker and select a custom icon.
 - The selected emoji replaces the default icon (📄 for notes, 📁 for folders) in the file tree.
 - Icons are persisted via the backend and survive page reloads and workspace switches.
 - A built-in default emoji set is provided covering common note/folder categories (people, places, work, hobbies, etc.).
 - Users can import custom emoji sets (JSON files defining a named collection of emoji characters).
-- Imported emoji sets appear as tabs or groups in the emoji picker for organized browsing.
+- Imported emoji sets appear as tabs in the emoji picker for organized browsing.
 - Notes and folders without a custom icon continue to display the default icons.
+- Icons are stored in `.icons.json` at the workspace root (flat path→emoji map).
+- Backend CRUD: `PUT /icons/*path` (upsert), `DELETE /icons/*path`, `GET /icons`.
+- `FileNode.icon` field on the tree API response carries the custom icon (canonical source).
+- Emoji picker uses `position: fixed` with `getBoundingClientRect()` for proper floating popover.
+- Icon cleanup on move/delete handled by backend with `tracing::warn!` for observability.
 
-### 23. Templates
+### 23. Templates ✅
 
 - Templates are reusable copies of notes, databases, or folder structures stored under `.assets/templates/` within the workspace. They are workspace-scoped: each workspace has its own template collection.
 - Templates are created via "Make Template" in the file tree right-click context menu. This copies the selected object to the appropriate subdirectory under `.assets/templates/`.
@@ -258,7 +263,7 @@
 - **`POST /api/v1/templates`** accepts `{ source_path: string, source_type: "note" | "database" | "folder" }` and copies the source object to `.assets/templates/` with per-type handling. Returns the created template metadata.
 - **`GET /api/v1/templates`** returns categorized lists: `{ notes: [...], databases: [...], folders: [...] }`. Each entry includes `name`, `path`, and `type`.
 
-### 24. Creation Slash Commands
+### 24. Creation Slash Commands ✅
 
 - `/new-note` slash command in the editor opens the CreateItemModal for a note, scoped to the current note's parent folder. If the current note is at `Workspace/Folder 1/Folder 2/note.md`, the new note is created under `Folder 2`. If at `Workspace/Folder 1/note.md`, under `Folder 1`. Root-level notes create at root.
 - `/new-folder` slash command opens the CreateItemModal for a folder, with the same parent-folder scoping logic as `/new-note`.
@@ -287,4 +292,4 @@
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                               |
 | Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅ |
-| Phase 3 (Full)   | 🔄 In Progress — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, templates 📋, creation slash commands 📋, custom icons 📋, AI 📋, whiteboards 📋, in-note images 📋  |
+| Phase 3 (Full)   | 🔄 In Progress — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, whiteboards 📋, in-note images 📋  |
