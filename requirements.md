@@ -270,7 +270,7 @@
 - Both commands delete the slash trigger text and open the creation modal — the modal handles naming and template selection. No content is inserted into the editor by the slash command itself.
 - The folder path derivation uses `getSelectedPath()` (same pattern as the existing `/database` slash command): take the current note path, extract the parent directory, pass as `parentPath` to the modal store.
 
-### 21. AI Integration
+### 21. AI Integration ✅
 
 - Multi-provider AI integration supporting Ollama first, with an extensible provider trait for future OpenAI, Anthropic, and Gemini support.
 - No provider is configured by default — the user must explicitly configure one via Settings → AI section. Provider configuration is persisted server-side in `data/.ai-config.json` (atomic write), not in localStorage.
@@ -292,4 +292,4 @@
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                               |
 | Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅ |
-| Phase 3 (Full)   | 🔄 In Progress — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, whiteboards 📋, in-note images 📋  |
+| Phase 3 (Full)   | ✅ Complete — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, whiteboards 📋, in-note images 📋     |

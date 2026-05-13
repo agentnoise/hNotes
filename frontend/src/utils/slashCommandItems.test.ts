@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 19 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(19);
+    it('contains 24 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(24);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -41,6 +41,15 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('new-note');
       expect(ids).toContain('new-folder');
       expect(ids).toContain('dbquery');
+    });
+
+    it('includes AI slash commands: Ask AI, Write with AI, Summarize, Improve writing, Translate', () => {
+      const ids = SLASH_COMMANDS.map((c) => c.id);
+      expect(ids).toContain('ai-ask');
+      expect(ids).toContain('ai-write');
+      expect(ids).toContain('ai-summarize');
+      expect(ids).toContain('ai-improve');
+      expect(ids).toContain('ai-translate');
     });
 
     it('each command has required properties', () => {

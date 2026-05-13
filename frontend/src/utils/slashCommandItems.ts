@@ -13,6 +13,7 @@ import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 import { openCreateItemModal } from '@stores/createItemModal.svelte';
 import { navigateToDatabase } from '@stores/router.svelte';
 import { getSelectedPath } from '@stores/selectedNote.svelte';
+import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
 
 /** A single slash command item */
 export interface SlashCommandItem {
@@ -251,6 +252,56 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
           content: [{ type: 'text', text: template }],
         })
         .run();
+    },
+  },
+  {
+    label: 'Ask AI',
+    description: 'Ask a question about selected text',
+    icon: '❓',
+    id: 'ai-ask',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      aiAskAction(editor);
+    },
+  },
+  {
+    label: 'Write with AI',
+    description: 'Generate content from a prompt',
+    icon: '✍️',
+    id: 'ai-write',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      aiWriteAction(editor);
+    },
+  },
+  {
+    label: 'Summarize',
+    description: 'Summarize selected text',
+    icon: '📋',
+    id: 'ai-summarize',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      aiSummarizeAction(editor);
+    },
+  },
+  {
+    label: 'Improve writing',
+    description: 'Improve writing quality',
+    icon: '✨',
+    id: 'ai-improve',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      aiImproveAction(editor);
+    },
+  },
+  {
+    label: 'Translate',
+    description: 'Translate to another language',
+    icon: '🌐',
+    id: 'ai-translate',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      aiTranslateAction(editor);
     },
   },
 ];

@@ -9,6 +9,7 @@
   import SlashMenu from '@components/SlashMenu.svelte';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
+  import PromptModal from '@components/PromptModal.svelte';
   import BannerImagePicker from '@components/BannerImagePicker.svelte';
   import NoteBanner from '@components/NoteBanner.svelte';
   import AttributesModal from '@components/AttributesModal.svelte';
@@ -59,6 +60,7 @@
   import { getTree } from '@stores/fileTree.svelte';
   import { getAllNoteNames, filterNoteNames } from '@utils/wikilinkResolver';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
+  import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
   /** Scroll event listener reference for cleanup */
   let scrollListener: (() => void) | null = null;
 
@@ -486,6 +488,15 @@
     destructive={true}
   />
   <AttributesModal />
+  <PromptModal
+    isOpen={getAIPromptOpen()}
+    title={getAIPromptTitle()}
+    message={getAIPromptMessage()}
+    placeholder={getAIPromptPlaceholder()}
+    submitLabel={getAIPromptSubmitLabel()}
+    onSubmit={submitPromptModal}
+    onCancel={cancelPromptModal}
+  />
 </div>
 
 <style>
