@@ -16,6 +16,7 @@ import {
 const mockComplete = vi.fn();
 const mockGetIsConfigured = vi.fn();
 const mockGetConfig = vi.fn();
+const mockLoadConfig = vi.fn();
 const mockOpenPromptModal = vi.fn();
 const mockShowToast = vi.fn();
 const mockRequestOpenSettings = vi.fn();
@@ -27,6 +28,7 @@ vi.mock('@api/ai', () => ({
 vi.mock('@stores/aiConfig.svelte', () => ({
   getIsConfigured: () => mockGetIsConfigured(),
   getConfig: () => mockGetConfig(),
+  loadConfig: () => mockLoadConfig(),
 }));
 
 vi.mock('@stores/aiPromptModal.svelte', () => ({
@@ -97,20 +99,10 @@ describe('aiSlashCommands', () => {
   });
 
   describe('when AI is not configured', () => {
-    it('shows toast and opens settings for ask', async () => {
+    it('shows toast and opens settings for summarize', async () => {
+      mockGetConfig.mockReturnValue(null);
       mockGetIsConfigured.mockReturnValue(false);
-      const editor = createMockEditor();
-
-      await aiAskAction(editor);
-
-      expect(mockShowToast).toHaveBeenCalledWith(
-        expect.stringContaining('not configured')
-      );
-      expect(mockRequestOpenSettings).toHaveBeenCalledWith('ai');
-    });
-
-    it('shows toast for summarize', async () => {
-      mockGetIsConfigured.mockReturnValue(false);
+      mockLoadConfig.mockResolvedValue(undefined);
       const editor = createMockEditor();
 
       await aiSummarizeAction(editor);
@@ -118,13 +110,39 @@ describe('aiSlashCommands', () => {
       expect(mockShowToast).toHaveBeenCalledWith(
         expect.stringContaining('not configured')
       );
+      expect(mockRequestOpenSettings).toHaveBeenCalledWith('ai');
+    });
+
+    it('shows toast for ask', async () => {
+      mockGetConfig.mockReturnValue(null);
+      mockGetIsConfigured.mockReturnValue(false);
+      mockLoadConfig.mockResolvedValue(undefined);
+      const editor = createMockEditor();
+
+      await aiAskAction(editor);
+
+      expect(mockShowToast).toHaveBeenCalledWith(
+        expect.stringContaining('not configured')
+      );
+    });
+
+    it('loads config if not yet loaded', async () => {
+      mockGetConfig.mockReturnValueOnce(null).mockReturnValueOnce({ provider: 'ollama', endpoint: 'http://localhost:11434', model: 'llama3.2' });
+      mockGetIsConfigured.mockReturnValueOnce(false).mockReturnValueOnce(true);
+      mockLoadConfig.mockResolvedValue(undefined);
+      mockComplete.mockResolvedValue({ content: 'result' });
+      const editor = createMockEditor('text');
+
+      await aiSummarizeAction(editor);
+
+      expect(mockLoadConfig).toHaveBeenCalled();
     });
   });
 
   describe('when prompt is cancelled', () => {
     it('ask does nothing if user cancels', async () => {
+      mockGetConfig.mockReturnValue({ provider: 'ollama', model: 'llama3.2' });
       mockGetIsConfigured.mockReturnValue(true);
-      mockGetConfig.mockReturnValue({ model: 'llama3.2' });
       mockOpenPromptModal.mockResolvedValue(null);
       const editor = createMockEditor();
 
@@ -134,8 +152,8 @@ describe('aiSlashCommands', () => {
     });
 
     it('translate does nothing if user cancels', async () => {
+      mockGetConfig.mockReturnValue({ provider: 'ollama', model: 'llama3.2' });
       mockGetIsConfigured.mockReturnValue(true);
-      mockGetConfig.mockReturnValue({ model: 'llama3.2' });
       mockOpenPromptModal.mockResolvedValue(null);
       const editor = createMockEditor();
 

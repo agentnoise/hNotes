@@ -13,7 +13,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { complete } from '@api/ai';
-import { getIsConfigured, getConfig } from '@stores/aiConfig.svelte';
+import { getIsConfigured, getConfig, loadConfig } from '@stores/aiConfig.svelte';
 import { openPromptModal } from '@stores/aiPromptModal.svelte';
 import { showToast } from '@stores/toast.svelte';
 import { requestOpenSettings } from '@stores/settings.svelte';
@@ -36,11 +36,17 @@ export function getAiSlashLoading(): boolean {
 }
 
 /**
- * Check if AI is configured. If not, show an error toast
- * and optionally open Settings → AI.
+ * Check if AI is configured. If the config hasn't been loaded yet,
+ * loads it first. If still not configured, shows an error toast
+ * and opens Settings → AI.
  * Returns true if configured, false otherwise.
  */
-function ensureConfigured(): boolean {
+async function ensureConfigured(): Promise<boolean> {
+  let config = getConfig();
+  if (config === null) {
+    await loadConfig();
+    config = getConfig();
+  }
   if (!getIsConfigured()) {
     showToast('AI is not configured. Open Settings → AI to set up a provider.');
     requestOpenSettings('ai');
@@ -122,7 +128,7 @@ async function completeAI(
  * Prompts the user for a question, then sends it with the selected text as context.
  */
 export async function aiAskAction(editor: Editor): Promise<void> {
-  if (!ensureConfigured()) return;
+  if (!(await ensureConfigured())) return;
 
   const question = await openPromptModal({
     title: 'Ask AI',
@@ -142,7 +148,7 @@ export async function aiAskAction(editor: Editor): Promise<void> {
  * Prompts the user for what to write, then generates content.
  */
 export async function aiWriteAction(editor: Editor): Promise<void> {
-  if (!ensureConfigured()) return;
+  if (!(await ensureConfigured())) return;
 
   const prompt = await openPromptModal({
     title: 'Write with AI',
@@ -162,7 +168,7 @@ export async function aiWriteAction(editor: Editor): Promise<void> {
  * Works immediately without a prompt (uses selected text or full note).
  */
 export async function aiSummarizeAction(editor: Editor): Promise<void> {
-  if (!ensureConfigured()) return;
+  if (!(await ensureConfigured())) return;
 
   const selectedText = getSelectedText(editor);
   await completeAI(editor, SYSTEM_PROMPTS.summarize, 'Summarize this text', selectedText);
@@ -173,7 +179,7 @@ export async function aiSummarizeAction(editor: Editor): Promise<void> {
  * Works immediately without a prompt.
  */
 export async function aiImproveAction(editor: Editor): Promise<void> {
-  if (!ensureConfigured()) return;
+  if (!(await ensureConfigured())) return;
 
   const selectedText = getSelectedText(editor);
   await completeAI(editor, SYSTEM_PROMPTS.improve, 'Improve this text', selectedText);
@@ -184,7 +190,7 @@ export async function aiImproveAction(editor: Editor): Promise<void> {
  * Prompts the user for the target language.
  */
 export async function aiTranslateAction(editor: Editor): Promise<void> {
-  if (!ensureConfigured()) return;
+  if (!(await ensureConfigured())) return;
 
   const language = await openPromptModal({
     title: 'Translate',
