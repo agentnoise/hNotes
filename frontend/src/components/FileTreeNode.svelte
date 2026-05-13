@@ -70,6 +70,7 @@
   let autoExpandTimer: ReturnType<typeof setTimeout> | null = null;
   let showAddMenu = $state(false);
   let showEmojiPicker = $state(false);
+  let emojiPickerPos = $state<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Delete confirmation modal state
   let confirmDeleteOpen = $state(false);
@@ -720,24 +721,40 @@
       class:has-overview={hasOverview}
       class:has-custom-icon={!!node.icon}
       role="button"
-      tabindex="-1"
-      onclick={(e) => { e.stopPropagation(); showEmojiPicker = !showEmojiPicker; }}
+      tabindex="0"
+      aria-label="Change icon"
+      aria-haspopup="dialog"
+      onclick={(e) => {
+        e.stopPropagation();
+        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        emojiPickerPos = { x: rect.left, y: rect.bottom + 4 };
+        showEmojiPicker = !showEmojiPicker;
+      }}
+      onkeydown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.stopPropagation();
+          e.preventDefault();
+          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          emojiPickerPos = { x: rect.left, y: rect.bottom + 4 };
+          showEmojiPicker = !showEmojiPicker;
+        }
+      }}
     >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : '📄')}</span>
     {#if showEmojiPicker}
-      <div class="emoji-picker-anchor" style="position: relative;">
-        <EmojiPicker
-          currentIcon={node.icon ?? null}
-          onSelect={async (emoji: string | null) => {
-            try {
-              await setIconForPath(node.path, emoji);
-              showEmojiPicker = false;
-            } catch (err) {
-              console.error('Failed to set icon:', err);
-            }
-          }}
-          onClose={() => { showEmojiPicker = false; }}
-        />
-      </div>
+      <EmojiPicker
+        x={emojiPickerPos.x}
+        y={emojiPickerPos.y}
+        currentIcon={node.icon ?? null}
+        onSelect={async (emoji: string | null) => {
+          try {
+            await setIconForPath(node.path, emoji);
+            showEmojiPicker = false;
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Failed to set icon');
+          }
+        }}
+        onClose={() => { showEmojiPicker = false; }}
+      />
     {/if}
 
     <!-- Name or rename input -->
@@ -954,13 +971,6 @@
 
   .has-custom-icon {
     font-size: 15px;
-  }
-
-  .emoji-picker-anchor {
-    position: absolute;
-    left: 24px;
-    top: 100%;
-    z-index: 1000;
   }
 
   .name-btn {

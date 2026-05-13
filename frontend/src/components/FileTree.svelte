@@ -59,6 +59,12 @@
       icon: '📁',
       component: () => import('@components/WorkspaceSection.svelte'),
     });
+    registerSection({
+      id: 'ai',
+      label: 'AI',
+      icon: '🤖',
+      component: () => import('@components/AiSection.svelte'),
+    });
     refreshTree();
   });
 

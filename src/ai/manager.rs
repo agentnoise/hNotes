@@ -8,6 +8,84 @@ use crate::ai::provider::{Provider, ProviderError};
 use crate::storage::helpers::atomic_write_json;
 
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
+
+pub fn validate_conversation_id(id: &str) -> Result<(), ProviderError> {
+    if id.is_empty() {
+        return Err(ProviderError::Other("Conversation ID cannot be empty".to_string()));
+    }
+    if id.contains('/') || id.contains('\\') {
+        return Err(ProviderError::Other("Conversation ID cannot contain path separators".to_string()));
+    }
+    if id.contains("..") {
+        return Err(ProviderError::Other("Conversation ID cannot contain path traversal sequences".to_string()));
+    }
+    if id.contains('\0') {
+        return Err(ProviderError::Other("Conversation ID cannot contain null bytes".to_string()));
+    }
+    Ok(())
+}
+
+pub fn validate_endpoint_url(url_str: &str) -> Result<(), ProviderError> {
+    let after_scheme = if let Some(stripped) = url_str.strip_prefix("https://") {
+        stripped
+    } else if let Some(stripped) = url_str.strip_prefix("http://") {
+        stripped
+    } else {
+        return Err(ProviderError::Other("Endpoint must use http or https scheme".to_string()));
+    };
+
+    let host_port = after_scheme.split('/').next().unwrap_or(after_scheme);
+
+    let host = if host_port.starts_with('[') {
+        let close = host_port.find(']').ok_or_else(|| {
+            ProviderError::Other("Invalid IPv6 URL".to_string())
+        })?;
+        &host_port[1..close]
+    } else {
+        host_port.split(':').next().unwrap_or(host_port)
+    };
+
+    if host.is_empty() {
+        return Err(ProviderError::Other("Endpoint URL must have a host".to_string()));
+    }
+
+    if host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" {
+        return Ok(());
+    }
+
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if ip.is_loopback() {
+            return Ok(());
+        }
+        if is_private_or_reserved(ip) {
+            return Err(ProviderError::Other(
+                "Endpoint URL must not point to a private or reserved IP address".to_string(),
+            ));
+        }
+        return Ok(());
+    }
+
+    let domain = host.to_lowercase();
+    if domain.ends_with(".local") || domain.ends_with(".internal") || domain.ends_with(".localhost") {
+        return Err(ProviderError::Other(
+            "Endpoint URL must not point to a local or internal domain".to_string(),
+        ));
+    }
+
+    Ok(())
+}
+
+fn is_private_or_reserved(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_private() || v4.is_link_local() || v4.is_loopback() || v4.is_multicast() || v4.is_broadcast() || v4.is_documentation()
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.is_multicast() || v6.is_unique_local() || v6.is_unicast_link_local()
+        }
+    }
+}
 
 #[allow(dead_code)]
 const AI_CONFIG_FILE: &str = ".ai-config.json";
@@ -74,9 +152,7 @@ impl AiManager {
             if endpoint.is_empty() {
                 return Err(ProviderError::Other("Endpoint URL must not be empty".to_string()));
             }
-            if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
-                return Err(ProviderError::Other("Endpoint must be a valid HTTP(S) URL".to_string()));
-            }
+            validate_endpoint_url(endpoint)?;
         }
 
         let config_clone = new_config.clone();
@@ -113,7 +189,8 @@ impl AiManager {
     }
 
     fn conversations_dir(&self, workspace_id: &str) -> PathBuf {
-        self.data_dir.join(CONVERSATIONS_DIR).join(workspace_id)
+        let safe_id = workspace_id.replace(['/', '\\'], "_").replace("..", "__");
+        self.data_dir.join(CONVERSATIONS_DIR).join(safe_id)
     }
 
     pub async fn list_conversations(&self, workspace_id: &str) -> Vec<ConversationSummary> {
@@ -145,6 +222,7 @@ impl AiManager {
     }
 
     pub async fn get_conversation(&self, workspace_id: &str, id: &str) -> Option<Conversation> {
+        validate_conversation_id(id).ok()?;
         let path = self.conversations_dir(workspace_id).join(format!("{}.json", id));
         if !path.exists() {
             return None;
@@ -170,6 +248,9 @@ impl AiManager {
     }
 
     pub async fn delete_conversation(&self, workspace_id: &str, id: &str) -> bool {
+        if validate_conversation_id(id).is_err() {
+            return false;
+        }
         let path = self.conversations_dir(workspace_id).join(format!("{}.json", id));
         let path_clone = path.clone();
         tokio::task::spawn_blocking(move || path_clone.exists() && std::fs::remove_file(path_clone).is_ok())
@@ -182,6 +263,7 @@ impl AiManager {
     }
 
     async fn save_conversation_internal(&self, conversation: &Conversation) -> Result<(), ProviderError> {
+        validate_conversation_id(&conversation.id)?;
         let dir = self.conversations_dir(&conversation.workspace_id);
         if !dir.exists() {
             std::fs::create_dir_all(&dir)
@@ -293,7 +375,35 @@ mod tests {
         let result = mgr.update_config(bad_config).await;
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(err.to_string().contains("valid HTTP(S) URL"));
+        assert!(err.to_string().contains("http or https"));
+    }
+
+    #[test]
+    fn test_validate_endpoint_url_allows_localhost() {
+        assert!(validate_endpoint_url("http://localhost:11434").is_ok());
+        assert!(validate_endpoint_url("http://127.0.0.1:11434").is_ok());
+        assert!(validate_endpoint_url("http://[::1]:11434").is_ok());
+    }
+
+    #[test]
+    fn test_validate_endpoint_url_rejects_private_ips() {
+        assert!(validate_endpoint_url("http://10.0.0.1:11434").is_err());
+        assert!(validate_endpoint_url("http://172.16.0.1:11434").is_err());
+        assert!(validate_endpoint_url("http://192.168.1.1:11434").is_err());
+        assert!(validate_endpoint_url("http://169.254.1.1:11434").is_err());
+    }
+
+    #[test]
+    fn test_validate_endpoint_url_rejects_internal_domains() {
+        assert!(validate_endpoint_url("http://host.local:11434").is_err());
+        assert!(validate_endpoint_url("http://host.internal:11434").is_err());
+        assert!(validate_endpoint_url("http://host.localhost:11434").is_err());
+    }
+
+    #[test]
+    fn test_validate_endpoint_url_rejects_invalid_urls() {
+        assert!(validate_endpoint_url("not-a-url").is_err());
+        assert!(validate_endpoint_url("://missing-scheme").is_err());
     }
 
     #[tokio::test]
@@ -418,5 +528,33 @@ mod tests {
         
         let empty_ws = mgr.list_conversations("ws-3").await;
         assert!(empty_ws.is_empty());
+    }
+
+    #[test]
+    fn test_validate_conversation_id_rejects_traversal() {
+        assert!(validate_conversation_id("../etc/passwd").is_err());
+        assert!(validate_conversation_id("foo/bar").is_err());
+        assert!(validate_conversation_id("foo\\bar").is_err());
+        assert!(validate_conversation_id("id\0injection").is_err());
+        assert!(validate_conversation_id("").is_err());
+        assert!(validate_conversation_id("valid-uuid-here").is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_get_conversation_rejects_traversal_id() {
+        let (_tmp, path) = temp_dir();
+        let mgr = AiManager::from_config(path, AiConfig::default());
+        
+        assert!(mgr.get_conversation("ws", "../etc/passwd").await.is_none());
+        assert!(mgr.get_conversation("ws", "foo/bar").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_delete_conversation_rejects_traversal_id() {
+        let (_tmp, path) = temp_dir();
+        let mgr = AiManager::from_config(path, AiConfig::default());
+        
+        assert!(!mgr.delete_conversation("ws", "../etc/passwd").await);
+        assert!(!mgr.delete_conversation("ws", "foo/bar").await);
     }
 }

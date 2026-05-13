@@ -54,6 +54,9 @@
   --color-border-active: #bfdbfe;
   --color-border-disabled: #9ca3af;
   --color-border-danger: #fca5a5;
+  --color-border-warning: #fbbf24;
+  --color-border-success: #4ade80;
+  --color-border-focus-light: rgba(59, 130, 246, 0.15);
   --color-border-interactive: #93c5fd;
 
   /* Primary (Brand — Indigo family) */
@@ -85,12 +88,15 @@
   --color-danger-light: #fef2f2;
   --color-danger-ghost: rgba(239, 68, 68, 0.15);
   --color-danger-ghost-subtle: rgba(239, 68, 68, 0.1);
+  --color-surface-danger: rgba(248, 113, 113, 0.1);
 
   /* Success */
   --color-success: #16a34a;
   --color-success-text: #059669;
   --color-success-light: #ecfdf5;
   --color-success-light-alt: #f0fdf4;
+  --color-surface-success: rgba(74, 222, 128, 0.1);
+  --color-border-success: #4ade80;
 
   /* Warning */
   --color-warning: #d97706;
@@ -173,6 +179,15 @@
   --color-search-result-active: #eff6ff;
   --color-search-snippet-highlight: #fef08a;
 
+  /* Chat */
+  --color-chat-user-bg: #e5e7eb;
+  --color-chat-assistant-bg: #eff6ff;
+  --color-chat-input-bg: #ffffff;
+  --color-chat-input-border: #e5e7eb;
+  --color-chat-context-badge-bg: rgba(99, 102, 241, 0.1);
+  --color-chat-tool-call-bg: rgba(251, 191, 36, 0.1);
+  --color-chat-tool-call-border: #fbbf24;
+
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
   --color-swatch-light-2: #f9fafb;
@@ -238,6 +253,9 @@
   --color-border-active: #6D49E0;
   --color-border-disabled: #3A3A3A;
   --color-border-danger: #7F1D1D;
+  --color-border-warning: #A16207;
+  --color-border-success: #4ADE80;
+  --color-border-focus-light: rgba(139, 92, 246, 0.35);
   --color-border-interactive: #8B5CF6;
 
   /* Primary (Brand — purple, used for selected/active text + brand accents) */
@@ -269,12 +287,14 @@
   --color-danger-light: #2A1313;
   --color-danger-ghost: rgba(248, 113, 113, 0.15);
   --color-danger-ghost-subtle: rgba(248, 113, 113, 0.08);
+  --color-surface-danger: rgba(248, 113, 113, 0.1);
 
   /* Success */
   --color-success: #4ADE80;
   --color-success-text: #86EFAC;
   --color-success-light: #0F2418;
   --color-success-light-alt: #142E1F;
+  --color-surface-success: rgba(74, 222, 128, 0.1);
 
   /* Warning */
   --color-warning: #FBBF24;
@@ -358,6 +378,15 @@
   --color-search-result-active: #262626;
   --color-search-snippet-highlight: #4C3A0A;
 
+  /* Chat */
+  --color-chat-user-bg: #2A2A2A;
+  --color-chat-assistant-bg: #221A3D;
+  --color-chat-input-bg: #1E1E1E;
+  --color-chat-input-border: #2F2F2F;
+  --color-chat-context-badge-bg: rgba(139, 92, 246, 0.15);
+  --color-chat-tool-call-bg: rgba(251, 191, 36, 0.08);
+  --color-chat-tool-call-border: #A16207;
+
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
   --color-swatch-light-2: #f9fafb;
@@ -417,6 +446,9 @@
   --color-border-active: #FFA577;
   --color-border-disabled: #C9B59C;
   --color-border-danger: #E8B2A8;
+  --color-border-warning: #C97A14;
+  --color-border-success: #86CFA5;
+  --color-border-focus-light: rgba(233, 110, 58, 0.15);
   --color-border-interactive: #E96E3A;
 
   /* Primary (Brand — Peach family) */
@@ -448,12 +480,15 @@
   --color-danger-light: #FBEAE5;
   --color-danger-ghost: rgba(201, 64, 43, 0.12);
   --color-danger-ghost-subtle: rgba(201, 64, 43, 0.06);
+  --color-surface-danger: rgba(232, 77, 56, 0.1);
 
   /* Success */
   --color-success: #2F9E5A;
   --color-success-text: #1F7A42;
   --color-success-light: #E8F5EC;
   --color-success-light-alt: #DCEFE2;
+  --color-surface-success: rgba(47, 158, 90, 0.1);
+  --color-border-success: #86CFA5;
 
   /* Warning */
   --color-warning: #C97A14;
@@ -536,6 +571,15 @@
   --color-search-result-hover: rgba(233, 110, 58, 0.06);
   --color-search-result-active: #FFE4D1;
   --color-search-snippet-highlight: #FFE08A;
+
+  /* Chat */
+  --color-chat-user-bg: #E8D7BD;
+  --color-chat-assistant-bg: #FFF0E2;
+  --color-chat-input-bg: #FFFCF7;
+  --color-chat-input-border: #E8D7BD;
+  --color-chat-context-badge-bg: rgba(233, 110, 58, 0.1);
+  --color-chat-tool-call-bg: rgba(251, 191, 36, 0.08);
+  --color-chat-tool-call-border: #C97A14;
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;

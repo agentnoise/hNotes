@@ -10,8 +10,10 @@
   import { getEmojiSetSummaries, getFullEmojiSet, loadEmojiSets } from '@stores/emojiSets.svelte';
   import type { EmojiGroup, EmojiSet } from '@app-types/index';
 
-  let { currentIcon = null as string | null, onSelect, onClose }: {
+  let { currentIcon = null as string | null, x, y, onSelect, onClose }: {
     currentIcon?: string | null;
+    x: number;
+    y: number;
     onSelect: (emoji: string | null) => void;
     onClose: () => void;
   } = $props();
@@ -19,7 +21,6 @@
   let searchQuery = $state('');
   let activeSetId = $state('default');
   let activeSet = $state<EmojiSet | null>(null);
-  let containerRef: HTMLDivElement | undefined = $state();
 
   $effect(() => {
     loadEmojiSets();
@@ -44,6 +45,7 @@
     })).filter((group: EmojiGroup & { emoji: string[] }) => group.emoji.length > 0);
   });
 
+  // Static emoji→name map for search. In v2 this could come from enriched emoji-set data.
   const emojiNameMap: Record<string, string> = {
     '📁': 'file folder', '📂': 'open folder', '📄': 'page', '📝': 'memo',
     '🎯': 'target', '💡': 'idea', '💼': 'briefcase', '📌': 'pin', '📎': 'paperclip',
@@ -100,12 +102,6 @@
     onSelect(null);
   }
 
-  function handleClickOutside(e: MouseEvent) {
-    if (containerRef && !containerRef.contains(e.target as Node)) {
-      onClose();
-    }
-  }
-
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       onClose();
@@ -113,9 +109,15 @@
   }
 </script>
 
-<svelte:window onclick={handleClickOutside} onkeydown={handleKeydown} />
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<svelte:window onkeydown={handleKeydown} onclick={onClose} />
 
-<div class="emoji-picker" bind:this={containerRef}>
+<div
+  class="emoji-picker"
+  style="left: {x}px; top: {y}px"
+  onclick={(e) => e.stopPropagation()}
+  onkeydown={(e) => e.stopPropagation()}
+>
   <div class="emoji-picker-header">
     <input
       class="emoji-search"
@@ -132,7 +134,7 @@
         <button
           class="emoji-set-tab"
           class:active={activeSetId === summary.id}
-          onclick={() => { activeSetId = summary.id; }}
+          onclick={() => { activeSetId = summary.id; searchQuery = ''; }}
         >
           {summary.name}
         </button>
@@ -177,7 +179,7 @@
 
 <style>
   .emoji-picker {
-    position: absolute;
+    position: fixed;
     z-index: 1000;
     width: 320px;
     max-height: 380px;

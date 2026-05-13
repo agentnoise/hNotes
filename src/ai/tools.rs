@@ -111,6 +111,14 @@ fn execute_create_note(
             )
         }
     };
+
+    if path.contains("..") || path.contains('\0') {
+        return (
+            false,
+            serde_json::json!({ "error": "Invalid path: path traversal or null bytes not allowed" }),
+        );
+    }
+
     let content = match extract_string_arg(&call.function.arguments, "content") {
         Some(c) => c,
         None => {
@@ -145,6 +153,14 @@ fn execute_update_note(
             )
         }
     };
+
+    if path.contains("..") || path.contains('\0') {
+        return (
+            false,
+            serde_json::json!({ "error": "Invalid path: path traversal or null bytes not allowed" }),
+        );
+    }
+
     let content = match extract_string_arg(&call.function.arguments, "content") {
         Some(c) => c,
         None => {

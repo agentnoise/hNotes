@@ -105,7 +105,7 @@ pub fn router(state: AppState) -> Router {
         .route("/ai/config", get(ai::get_config).put(ai::update_config))
         .route("/ai/models", get(ai::list_models))
         .route("/ai/conversations", get(ai::list_conversations).post(ai::create_conversation))
-        .route("/ai/conversations/:id", get(ai::get_conversation).delete(ai::delete_conversation))
+        .route("/ai/conversations/:id", get(ai::get_conversation).put(ai::update_conversation).delete(ai::delete_conversation))
         .route("/ai/chat", post(ai::chat))
         .route("/ai/complete", post(ai::complete))
         .route("/system/pick-directory", post(system::pick_directory))

@@ -535,3 +535,104 @@ export interface UpdateEmojiSetRequest {
   name?: string;
   groups?: EmojiGroup[];
 }
+
+// ============================================================
+// AI Integration types
+// ============================================================
+
+/** AI provider configuration stored server-side */
+export interface AiConfig {
+  provider: string | null;
+  endpoint: string | null;
+  model: string | null;
+  options: Record<string, number | string> | null;
+}
+
+/** Model info returned by GET /api/v1/ai/models */
+export interface ModelInfo {
+  name: string;
+  size?: number;
+  modified_at?: string;
+}
+
+/** Conversation summary returned by list endpoint */
+export interface ConversationSummary {
+  id: string;
+  title: string | null;
+  model: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/** Full conversation with messages */
+export interface Conversation extends ConversationSummary {
+  messages: Message[];
+}
+
+/** Chat message */
+export interface Message {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  token_count?: TokenCount;
+  context_notes?: string[];
+  tool_calls?: ToolCall[];
+}
+
+/** Token count from provider */
+export interface TokenCount {
+  prompt: number;
+  completion: number;
+}
+
+/** Tool call from LLM response */
+export interface ToolCall {
+  function: {
+    name: string;
+    arguments: Record<string, unknown> | null;
+  };
+}
+
+/** Tool result from backend */
+export interface ToolResult {
+  name: string;
+  success: boolean;
+  result: Record<string, unknown>;
+}
+
+/** Chat chunk streamed via SSE */
+export interface ChatChunk {
+  role?: string;
+  content?: string;
+  done?: boolean;
+  tool_calls?: ToolCall[];
+  tool_results?: ToolResult[];
+  token_count?: { prompt?: number; completion?: number };
+  error?: string;
+}
+
+/** Request body for POST /api/v1/ai/chat */
+export interface ChatRequestApi {
+  conversation_id: string;
+  content: string;
+  context_notes?: string[];
+  model?: string;
+}
+
+/** Request body for POST /api/v1/ai/conversations */
+export interface CreateConversationRequest {
+  model: string;
+}
+
+/** Request body for POST /api/v1/ai/complete */
+export interface CompletionRequestApi {
+  prompt: string;
+  system?: string;
+  selected_text?: string;
+  model?: string;
+}
+
+/** Response from POST /api/v1/ai/complete */
+export interface CompletionResponseApi {
+  content: string;
+  token_count?: { prompt?: number; completion?: number };
+}

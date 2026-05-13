@@ -2,6 +2,7 @@
   import type { Editor } from '@tiptap/core';
   import { openTagsEditor, getIsOpen as getTagsEditorOpen } from '@stores/tagsEditor.svelte';
   import { openAttributesModal, getIsOpen as getAttributesModalOpen } from '@stores/attributesModal.svelte';
+  import { getIsOpen as isChatOpen, toggleChatPanel } from '@stores/aiChatPanel.svelte';
 
   interface Props {
     editor: Editor;
@@ -263,6 +264,22 @@
       aria-label="Edit note attributes"
     >
       📋 Attributes
+    </button>
+  </div>
+
+  <span class="toolbar-divider" role="separator" aria-hidden="true"></span>
+
+  <!-- AI Chat group -->
+  <div role="group" aria-label="AI Chat">
+    <button
+      class="toolbar-btn"
+      class:active={isChatOpen()}
+      onclick={toggleChatPanel}
+      aria-pressed={isChatOpen()}
+      title="Toggle AI chat panel"
+      aria-label="Toggle AI chat panel"
+    >
+      🤖 Chat
     </button>
   </div>
 

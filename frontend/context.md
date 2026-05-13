@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.13.1
+**Current Version**: v0.15.3
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,8 +26,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, DbQueryEmbed, DbQueryNodeView |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, databasesList |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth |
 | `src/api/` | Backend API client functions (`client.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb, siyuanConverter |
@@ -110,6 +110,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
 - **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.
 - **Import/Export**: `ImportModal.svelte` displays progress and results for import operations. `import.svelte.ts` store manages state (progress, imported/failed lists, error). `startImport(files, targetPath, root?, allowAllFiles?)` sends files to the backend import endpoint; when `allowAllFiles` is true (SiYuan import), skips the `.md` filter to include `.hnotesdb` and image assets. `filePicker.ts` provides `openFilePicker` (file/directory picker via `<input>`), `isExternalFileDrag` (detect external vs internal drag), `readFilesFromDataTransfer` (recursive directory traversal via `webkitGetAsEntry`), and `filterMarkdownFiles` (.md filter). `zipExtractor.ts` provides `extractMarkdownFiles` (extract .md files from ZIP), `extractAllFiles` (all non-hidden files), `listZipEntries` (entry names only). `siyuanConverter.ts` orchestrates SiYuan export ZIP conversion: `detectSiyuanExport()` identifies SiYuan exports, `convertSiyuanZip()` converts `.sy` notes → markdown, `storage/av/*.json` → `.hnotesdb` SQLite, `assets/` images → `.assets/images/`. `siyuanTree.ts` renders `.sy` JSON content trees to Markdown. `siyuanDb.ts` converts SiYuan Attribute View JSON to `.hnotesdb` SQLite (uses `sql.js`). `siyuanAssets.ts` rewrites asset paths and filters image files. FileTree "+" menu and folder context menus offer "Import Files" / "Import Folder" / "Import from ZIP" / "Export as ZIP". Note context menu offers "Export Note" (raw .md download). Folder ➕ menu also offers "Export as ZIP". `exportWorkspace(root?, path?)` exports a workspace or folder as a ZIP blob. `exportNote(path, root?)` exports a single note as raw markdown text.
+- **Custom Icons**: `EmojiPicker.svelte` renders a fixed-position emoji picker popover with search, group tabs, and a "Remove icon" footer. Receives `x`/`y` coordinates for positioning (from `getBoundingClientRect()`), `currentIcon`, `onSelect`, `onClose` props. Click-outside handled via `<svelte:window onclick={onClose}>` with `stopPropagation` on the picker. `icons.svelte.ts` store provides `setIconForPath` and `removeIconForPath` actions that call the backend API and refresh the tree — no local `iconsMap` state. `FileNode.icon` from the tree API is the canonical source. `emojiSets.svelte.ts` store loads emoji sets on demand and provides `getEmojiSetSummaries`/`getFullEmojiSet` getters.
 - **Drag-and-drop import**: External file drops use `webkitGetAsEntry()` API to recursively read directories. The `DataTransfer.files` list alone does NOT enumerate folder contents — only the folder entry itself. `FileWithPath` interface annotates files with `_relativePath` to preserve directory structure. Internal drags use `text/plain` data to distinguish from external drags (`Files` type without `text/plain`). External drops show green indicator (`.drag-over-external` CSS class) and a "Drop files to import" overlay.
 
 ## Test Setup
@@ -159,6 +160,8 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/components/WorkspaceSwitcher.test.ts` | Workspace switcher component tests |
 | `src/components/EmptyWorkspaceCTA.test.ts` | Empty workspace CTA component tests |
 | `src/api/themes.test.ts` | Theme API client tests |
+| `src/stores/icons.test.ts` | Icons store tests (setIcon, removeIcon, null icon) |
+| `src/stores/emojiSets.test.ts` | Emoji sets store tests (load, summaries, full set) |
 | `src/api/batch.test.ts` | Batch API client tests |
 | `src/stores/multiSelect.test.ts` | Multi-select store tests |
 | `src/stores/settings.test.ts` | Settings store tests |
@@ -173,6 +176,12 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/utils/siyuanDb.test.ts` | SiYuan AV → .hnotesdb database conversion tests (21 tests) |
 | `src/utils/siyuanConverter.test.ts` | SiYuan ZIP detection tests (7 tests) |
 | `src/styles/theme.test.ts` | CSS custom properties theme tests |
+| `src/stores/aiConfig.test.ts` | AI config store tests (load, save, fetch models, test connection) |
+| `src/stores/aiChat.test.ts` | AI chat store tests (conversations, messages, context notes, streaming) |
+| `src/stores/aiChatPanel.test.ts` | AI chat panel visibility toggle tests |
+| `src/stores/chatPanelWidth.test.ts` | Chat panel width persistence tests (5 tests) |
+| `src/components/AiSection.test.ts` | AI settings section tests |
+| `src/components/AiMessage.test.ts` | AI message component tests |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
 - **Watch mode**: `npm run test:watch` (=`vitest`)
@@ -206,6 +215,12 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
 | `@stores/import.svelte.ts` | `startImport`, `dismissResults`, `resetStore`, `getIsImporting`, `getImportProgress`, `getImported`, `getFailed`, `getImportError`, `getShowResults` |
 | `@stores/database.svelte.ts` | `getCurrentSchema`, `getCurrentData`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadDatabase`, `createDatabase`, `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `resetStore`, `getDbRevision`, `bumpDbRevision` |
+| `@stores/icons.svelte.ts` | `setIconForPath`, `removeIconForPath`, `resetIconsStore` — actions only; `FileNode.icon` from tree API is canonical source |
+| `@stores/emojiSets.svelte.ts` | `loadEmojiSets`, `getEmojiSetSummaries`, `getFullEmojiSet`, `isEmojiSetsLoaded`, `resetEmojiSetsStore` |
+| `@stores/aiConfig.svelte.ts` | `getConfig`, `getAvailableModels`, `getIsLoading`, `getError`, `getIsConfigured`, `loadConfig`, `saveConfig`, `fetchModels`, `saveAndFetchModels`, `testConnection`, `clearError`, `resetStore` |
+| `@stores/aiChat.svelte.ts` | `getConversations`, `getActiveConversationId`, `getMessages`, `getIsStreaming`, `getStreamingContent`, `getContextNotes`, `getError`, `loadConversations`, `createNewConversation`, `selectConversation`, `deleteConversationById`, `sendMessage`, `cancelStreaming`, `addContextNote`, `removeContextNote`, `clearContextNotes`, `clearError`, `resetStore` |
+| `@stores/aiChatPanel.svelte.ts` | `getIsOpen`, `toggleChatPanel`, `openChatPanel`, `closeChatPanel`, `resetStore` |
+| `@stores/chatPanelWidth.svelte.ts` | `getChatPanelWidth`, `setChatPanelWidth`, `getChatPanelMinWidth`, `getChatPanelMaxWidth` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 
@@ -223,8 +238,9 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 
 | Module | Key Exports |
 |--------|------------|
-| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `queryDatabase`, `ApiRequestError` |
+| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `queryDatabase`, `getIcons`, `setIcon`, `removeIcon`, `listEmojiSets`, `getEmojiSet`, `createEmojiSet`, `updateEmojiSet`, `deleteEmojiSet`, `ApiRequestError` |
 | `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
+| `@api/ai.ts` | `getAiConfig`, `updateAiConfig`, `listModels`, `listConversations`, `createConversation`, `getConversation`, `deleteConversation`, `streamChat` (SSE async generator), `complete` |
 
 ### Utilities (`@utils/*`)
 
@@ -253,4 +269,4 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-05-10. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-05-13. If you find this file stale, flag it to the user — do not silently work around it.*

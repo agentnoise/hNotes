@@ -1,6 +1,7 @@
 <script lang="ts">
   import FileTree from '@components/FileTree.svelte';
   import TagsPanel from '@components/TagsPanel.svelte';
+  import AiChatPanel from '@components/AiChatPanel.svelte';
   import NoteEditor from '@components/NoteEditor.svelte';
   import TrashView from '@components/TrashView.svelte';
   import Toast from '@components/Toast.svelte';
@@ -14,7 +15,9 @@
   import { initTheme } from '@stores/theme.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getSidebarWidth, setSidebarWidth, getMinWidth, getMaxWidth } from '@stores/sidebarWidth.svelte';
+  import { getChatPanelWidth, setChatPanelWidth, getChatPanelMinWidth, getChatPanelMaxWidth } from '@stores/chatPanelWidth.svelte';
   import { openSearch, closeSearch, getIsOpen as isSearchOpen } from '@stores/search.svelte';
+  import { getIsOpen as isChatOpen } from '@stores/aiChatPanel.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import {
     initRouter,
@@ -37,7 +40,9 @@
   let lastLoadedPath = $state<string | null>(null);
 
   let isResizing = $state(false);
+  let isChatResizing = $state(false);
   let sidebarWidth = $derived(getSidebarWidth());
+  let chatPanelWidth = $derived(getChatPanelWidth());
 
   function startResize(event: MouseEvent): void {
     event.preventDefault();
@@ -52,6 +57,28 @@
 
     function onMouseUp(): void {
       isResizing = false;
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    }
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }
+
+  function startChatResize(event: MouseEvent): void {
+    event.preventDefault();
+    isChatResizing = true;
+    const startX = event.clientX;
+    const startWidth = getChatPanelWidth();
+
+    function onMouseMove(e: MouseEvent): void {
+      // Dragging right edge of chat panel — resize from the left
+      const delta = startX - e.clientX;
+      setChatPanelWidth(startWidth + delta);
+    }
+
+    function onMouseUp(): void {
+      isChatResizing = false;
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     }
@@ -213,6 +240,12 @@
       </div>
     {/if}
   </main>
+  {#if isChatOpen()}
+    <div class="resize-handle chat-resize-handle" class:active={isChatResizing} role="separator" aria-orientation="vertical" onmousedown={startChatResize}></div>
+    <aside class="chat-panel" style="width: {chatPanelWidth}px; min-width: {getChatPanelMinWidth()}px; max-width: {getChatPanelMaxWidth()}px;">
+      <AiChatPanel />
+    </aside>
+  {/if}
   <Toast />
   <SearchPanel />
   <CreateDatabaseModal />
@@ -337,5 +370,40 @@
 
   .empty-state p {
     font-size: 1.1rem;
+  }
+
+  .chat-resize-handle {
+    cursor: col-resize;
+  }
+
+  .chat-resize-handle::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 1px;
+    background: var(--color-border-primary, #e5e7eb);
+  }
+
+  .chat-resize-handle:hover::after,
+  .chat-resize-handle.active::after {
+    background: var(--color-interactive, #3b82f6);
+    width: 3px;
+    left: 1px;
+  }
+
+  .chat-resize-handle.active {
+    cursor: col-resize;
+  }
+
+  .chat-panel {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--color-surface-sidebar, #fafafa);
+    border-left: 1px solid var(--color-border-primary, #e5e7eb);
   }
 </style>

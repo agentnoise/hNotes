@@ -1,9 +1,10 @@
 use super::error::AppError;
 use super::state::AppState;
 use crate::ai::conversation::{Conversation, Message, ConversationSummary};
-use crate::ai::manager::AiConfig;
+use crate::ai::manager::{validate_conversation_id, AiConfig};
 use crate::ai::provider::{ChatRequest, CompletionRequest, ProviderError};
 use crate::ai::tools;
+use crate::api::notes::validate_path;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -94,6 +95,12 @@ pub async fn get_conversation(
     Path(id): Path<String>,
     Query(query): Query<AiQuery>,
 ) -> Result<Json<Conversation>, AppError> {
+    validate_conversation_id(&id).map_err(|e| {
+        AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()),
+            format!("Invalid conversation ID: {}", e),
+        )
+    })?;
     let workspace_id = resolve_workspace_id(&state, &query.root).await?;
     let conversation = state.ai_manager.get_conversation(&workspace_id, &id).await
         .ok_or_else(|| AppError::user(
@@ -108,6 +115,12 @@ pub async fn delete_conversation(
     Path(id): Path<String>,
     Query(query): Query<AiQuery>,
 ) -> Result<StatusCode, AppError> {
+    validate_conversation_id(&id).map_err(|e| {
+        AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()),
+            format!("Invalid conversation ID: {}", e),
+        )
+    })?;
     let workspace_id = resolve_workspace_id(&state, &query.root).await?;
     let deleted = state.ai_manager.delete_conversation(&workspace_id, &id).await;
     if deleted {
@@ -156,6 +169,9 @@ pub async fn chat(
     let root_dir = super::helpers::resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let context_content = if !body.context_notes.is_empty() {
+        for note_path in &body.context_notes {
+            validate_path(note_path)?;
+        }
         let notes = body.context_notes.clone();
         let root = root_dir.clone();
         super::blocking(move || {
@@ -325,7 +341,9 @@ pub async fn chat(
 
             conv.updated_at = chrono::Utc::now().timestamp_millis() as u64;
 
-            let _ = ai_manager.save_conversation(&conv).await;
+            if let Err(e) = ai_manager.save_conversation(&conv).await {
+                tracing::error!("Failed to save conversation {}: {}", conversation_id, e);
+            }
         }
     };
 
@@ -417,12 +435,50 @@ pub struct CreateConversationRequest {
     pub model: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct UpdateConversationRequest {
+    pub title: Option<String>,
+}
+
+pub async fn update_conversation(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<AiQuery>,
+    Json(body): Json<UpdateConversationRequest>,
+) -> Result<Json<Conversation>, AppError> {
+    validate_conversation_id(&id).map_err(|e| {
+        AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()),
+            format!("Invalid conversation ID: {}", e),
+        )
+    })?;
+    let workspace_id = resolve_workspace_id(&state, &query.root).await?;
+    let mut conversation = state.ai_manager.get_conversation(&workspace_id, &id).await
+        .ok_or_else(|| AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Conversation not found"),
+            "Conversation not found".to_string(),
+        ))?;
+    if let Some(title) = body.title {
+        conversation.title = Some(title);
+    }
+    state.ai_manager.save_conversation(&conversation).await.map_err(|e| {
+        AppError::new(std::io::Error::other(e.to_string()))
+    })?;
+    Ok(Json(conversation))
+}
+
 async fn resolve_workspace_id(state: &AppState, root: &Option<String>) -> Result<String, AppError> {
     let effective_root = if let Some(root_str) = root {
         if !root_str.starts_with('/') {
             return Err(AppError::user(
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "Root path must be absolute"),
                 "Root path must be absolute".to_string(),
+            ));
+        }
+        if root_str.contains("..") || root_str.contains('\0') {
+            return Err(AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "Root path contains invalid characters"),
+                "Root path contains invalid characters".to_string(),
             ));
         }
         root_str.clone()

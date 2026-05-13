@@ -885,6 +885,7 @@ When no provider is configured (default state), all fields are `null`.
 | GET    | `/api/v1/ai/conversations?root=`     | List conversations for workspace |
 | POST   | `/api/v1/ai/conversations?root=`     | Create a new conversation        |
 | GET    | `/api/v1/ai/conversations/:id?root=` | Get conversation with messages   |
+| PUT    | `/api/v1/ai/conversations/:id?root=` | Update conversation (rename)     |
 | DELETE | `/api/v1/ai/conversations/:id?root=` | Delete a conversation            |
 
 **POST `/api/v1/ai/conversations?root=`** — Create a new conversation.
@@ -912,6 +913,35 @@ When no provider is configured (default state), all fields are `null`.
 **GET `/api/v1/ai/conversations/:id?root=`** — Returns the full conversation with all messages.
 
 **DELETE `/api/v1/ai/conversations/:id?root=`** — Permanently deletes the conversation file.
+
+**PUT `/api/v1/ai/conversations/:id?root=`** — Update a conversation (currently supports renaming).
+
+**Request Body**:
+
+```json
+{ "title": "New conversation title" }
+```
+
+- `title` (optional): New title for the conversation. If omitted, the title is unchanged.
+
+**Response**: `200 OK`
+
+```json
+{
+  "id": "...",
+  "workspace_id": "default",
+  "title": "New conversation title",
+  "model": "llama3.2",
+  "created_at": 1700000000000,
+  "updated_at": 1700000001000,
+  "messages": [...]
+}
+```
+
+**Error Responses**:
+
+- `400 Bad Request` — Invalid conversation ID (path traversal, path separators, null bytes)
+- `404 Not Found` — Conversation not found
 
 #### Chat (SSE Streaming)
 
@@ -1161,6 +1191,17 @@ Per-type behavior:
 ---
 
 ## Changelog
+
+### v0.18.1 — AI Security Hardening
+
+**Fixed**: Security and robustness improvements for the AI integration.
+
+- **P1-001**: Conversation ID path traversal — added `validate_conversation_id()` rejecting `/`, `\\`, `..`, and null bytes in conversation IDs. Applied at both manager layer and API handler layer (defense-in-depth).
+- **P1-002**: SSRF protection on Ollama endpoint URL — `validate_endpoint_url()` now rejects private/reserved IPs (10.x, 172.16-31.x, 192.168.x, link-local, multicast, etc.), internal domains (.local, .internal, .localhost), and non-HTTP schemes. Loopback (localhost, 127.0.0.1, ::1) is explicitly allowed.
+- **P1-003**: `context_notes` path validation — each path is now validated with `validate_path()` before being passed to `sanitize_path()`, preventing path traversal through `@`-referenced notes.
+- **P1-004**: Documented `PUT /api/v1/ai/conversations/:id` endpoint in API docs.
+- **P2**: Conversation save errors in SSE stream now logged instead of silently swallowed with `let _ =`. Workspace ID in `conversations_dir` is sanitized (replacing `/`, `\\`, `..`). `resolve_workspace_id` validates the root path.
+- Conversation IDs are validated in API handlers: `get_conversation`, `delete_conversation`, and `update_conversation` all reject malformed IDs with 400 Bad Request.
 
 ### v0.18.0 — AI Integration
 
