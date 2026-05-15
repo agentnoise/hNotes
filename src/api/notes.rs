@@ -443,14 +443,24 @@ pub async fn move_note(
             state.search_index.update_note(&indexed_path, content);
         }
     } else {
-        let relative_path_clone = relative_path.clone();
-        let workspace_root = root_dir.clone();
-        let content = blocking(move || {
-            let full_path = workspace_root.join(&relative_path_clone);
-            std::fs::read_to_string(&full_path)
-        })
-        .await?
-        .ok();
+        // Only markdown notes are full-text/tag indexed. Other first-class
+        // files (.whiteboard, .hnotesdb) are JSON — feeding their content to
+        // the indexes would pollute search results and corrupt frontmatter
+        // parsing. We still clear the old path below so a rename away from
+        // .md is cleaned up correctly.
+        let is_markdown = relative_path.ends_with(".md");
+        let content = if is_markdown {
+            let relative_path_clone = relative_path.clone();
+            let workspace_root = root_dir.clone();
+            blocking(move || {
+                let full_path = workspace_root.join(&relative_path_clone);
+                std::fs::read_to_string(&full_path)
+            })
+            .await?
+            .ok()
+        } else {
+            None
+        };
 
         let mut index = tag_index.write().await;
         index.remove_path(&old_path_for_tags);

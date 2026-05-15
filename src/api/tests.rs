@@ -6825,3 +6825,55 @@ async fn test_whiteboard_delete_via_notes_endpoint() {
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(!tmp.path().join(&path).exists());
 }
+
+#[tokio::test]
+async fn test_whiteboard_move_does_not_pollute_search_index() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_whiteboard(&app, serde_json::json!({ "name": "Searchable" })).await;
+
+    // Put whiteboard JSON containing a distinctive token.
+    let data = r#"{"kind":"whiteboard","version":1,"fabric":{"objects":[{"type":"i-text","text":"zzqqxxtoken"}]}}"#;
+    let put = Request::builder()
+        .uri(format!("/api/v1/whiteboards/{}", path))
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({ "data": data })).unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+
+    // Rename it via the shared note move endpoint — this is the path that
+    // previously fed non-markdown content into the search/tag indexes.
+    let mv = Request::builder()
+        .uri("/api/v1/notes/move")
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::json!({ "old_path": path, "new_path": "renamed.whiteboard" })
+                .to_string(),
+        ))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(mv).await.unwrap().status(), StatusCode::OK);
+
+    // The token must not be searchable, and no .whiteboard path should
+    // ever appear in search results.
+    let search = Request::builder()
+        .uri("/api/v1/search?q=zzqqxxtoken")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value =
+        serde_json::from_str(&body_string(resp.into_body()).await).unwrap();
+    let results = json["results"].as_array().unwrap();
+    assert!(
+        results.is_empty(),
+        "whiteboard content leaked into the search index: {:?}",
+        results
+    );
+}
