@@ -254,4 +254,83 @@ impl StorageEngine {
 
         Ok(final_path)
     }
+
+    /// List `.md` files inside `folder_user_path` (relative to `root`),
+    /// returning forward-slash paths relative to `root`.
+    ///
+    /// - `recursive = true` walks subfolders.
+    /// - Dot-prefixed files and directories are skipped — same rule used by
+    ///   `build_tree`, hiding `.trash`, `.assets`, overview notes, etc.
+    /// - Returns `NotFound` if the folder doesn't exist.
+    /// - An empty `folder_user_path` lists from `root` itself.
+    pub fn list_md_files_at(
+        &self,
+        root: &Path,
+        folder_user_path: &str,
+        recursive: bool,
+    ) -> io::Result<Vec<String>> {
+        let folder_path = if folder_user_path.is_empty() || folder_user_path == "." {
+            root.to_path_buf()
+        } else {
+            PathUtil::sanitize_path(root, folder_user_path)?
+        };
+        if !folder_path.exists() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "Folder not found"));
+        }
+        if !folder_path.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Path is not a directory",
+            ));
+        }
+
+        let canonical_root = root.canonicalize()?;
+        let mut out = Vec::new();
+        walk_md_files(&folder_path, &canonical_root, recursive, &mut out)?;
+        out.sort();
+        Ok(out)
+    }
+}
+
+/// Recursively collect `.md` file paths under `dir`, returning paths relative
+/// to `canonical_root` with forward-slash separators.
+fn walk_md_files(
+    dir: &Path,
+    canonical_root: &Path,
+    recursive: bool,
+    out: &mut Vec<String>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            if recursive {
+                walk_md_files(&path, canonical_root, recursive, out)?;
+            }
+            continue;
+        }
+        if path.extension().and_then(|s| s.to_str()) != Some("md") {
+            continue;
+        }
+        // Convert to a relative path with forward slashes. We canonicalize the
+        // file path so a symlinked entry resolves correctly; on failure we
+        // fall back to the raw path.
+        let canonical_path = path.canonicalize().unwrap_or_else(|_| path.clone());
+        let rel = match canonical_path.strip_prefix(canonical_root) {
+            Ok(r) => r.to_path_buf(),
+            Err(_) => path.strip_prefix(dir).unwrap_or(&path).to_path_buf(),
+        };
+        let rel_str = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        out.push(rel_str);
+    }
+    Ok(())
 }

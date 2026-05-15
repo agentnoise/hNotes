@@ -182,8 +182,9 @@ export async function sendMessage(
     }
 
     let accumulatedContent = '';
-    let pendingToolCalls: import('@app-types/index').ToolCall[] = [];
-    let pendingToolResults: import('@app-types/index').ToolResult[] = [];
+    let currentRoundToolCalls: import('@app-types/index').ToolCall[] = [];
+    let allRounds: import('@app-types/index').ToolCallRound[] = [];
+    let allToolCalls: import('@app-types/index').ToolCall[] = [];
 
     for await (const chunk of chunks) {
       if (chunk.error) {
@@ -197,11 +198,17 @@ export async function sendMessage(
       }
 
       if (chunk.tool_calls && chunk.tool_calls.length > 0) {
-        pendingToolCalls = [...pendingToolCalls, ...chunk.tool_calls];
+        currentRoundToolCalls = [...currentRoundToolCalls, ...chunk.tool_calls];
+        allToolCalls = [...allToolCalls, ...chunk.tool_calls];
       }
 
-      if (chunk.tool_results && chunk.tool_results.length > 0) {
-        pendingToolResults = [...pendingToolResults, ...chunk.tool_results];
+      // tool_results with done: false = one round complete; save it and start fresh
+      if (chunk.tool_results && chunk.tool_results.length > 0 && !chunk.done) {
+        allRounds = [...allRounds, {
+          tool_calls: currentRoundToolCalls,
+          tool_results: chunk.tool_results,
+        }];
+        currentRoundToolCalls = [];
       }
 
       if (chunk.done) {
@@ -211,24 +218,11 @@ export async function sendMessage(
           token_count: chunk.token_count
             ? { prompt: chunk.token_count.prompt ?? 0, completion: chunk.token_count.completion ?? 0 }
             : undefined,
-          tool_calls: pendingToolCalls.length > 0 ? pendingToolCalls : undefined,
+          tool_calls: allToolCalls.length > 0 ? allToolCalls : undefined,
+          rounds: allRounds.length > 0 ? allRounds : undefined,
         };
         messages = [...messages, assistantMessage];
         streamingContent = '';
-
-        if (pendingToolResults.length > 0) {
-          const toolMessage: import('@app-types/index').Message = {
-            role: 'tool',
-            content: pendingToolResults.map(r =>
-              `${r.name}: ${r.success ? 'Success' : 'Failed'} — ${JSON.stringify(r.result)}`
-            ).join('\n'),
-            tool_calls: undefined,
-          };
-          messages = [...messages, toolMessage];
-        }
-
-        pendingToolCalls = [];
-        pendingToolResults = [];
       }
     }
   } catch (e) {

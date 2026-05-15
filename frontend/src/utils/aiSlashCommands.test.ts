@@ -47,11 +47,17 @@ function createMockEditor(selectedText = '', fullText = '') {
   const from = selectedText ? 0 : 0;
   const to = selectedText ? selectedText.length : 0;
 
+  let editorContent = fullText || selectedText;
+
   const run = vi.fn();
   const chain = () => ({
     focus: () => ({
-      deleteSelection: () => ({ insertContent: () => ({ run }) }),
-      insertContent: () => ({ run }),
+      deleteSelection: () => ({ insertContent: (_c: string) => ({ run }) }),
+      deleteRange: (_range: { from: number; to: number }) => ({ run }),
+      insertContent: (content: string) => {
+        editorContent = content.replace(/<\/?p>/g, '');
+        return { run };
+      },
     }),
   });
 
@@ -63,6 +69,11 @@ function createMockEditor(selectedText = '', fullText = '') {
         textBetween: (f: number, t: number, _sep: string) => {
           if (f === t) return '';
           return fullText || selectedText;
+        },
+        descendants: (cb: (node: { isText: boolean; text?: string }, pos: number) => boolean | void) => {
+          if (editorContent) {
+            cb({ isText: true, text: editorContent }, 0);
+          }
         },
       },
     },

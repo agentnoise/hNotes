@@ -56,6 +56,11 @@ struct OllamaMessage {
 
 #[derive(serde::Deserialize)]
 struct OllamaToolCall {
+    /// Ollama's tool-call response *may* include an `id` (OpenAI-compatible
+    /// servers do; native Ollama typically does not). Pass it through verbatim
+    /// when present; the chat handler synthesizes one otherwise.
+    #[serde(default)]
+    id: Option<String>,
     function: OllamaToolCallFunction,
 }
 
@@ -107,6 +112,7 @@ fn parse_chat_line(line: &str) -> Option<Result<ChatChunk, ProviderError>> {
         .and_then(|m| m.tool_calls.as_ref())
         .map(|tc| {
             tc.iter().map(|c| ToolCall {
+                id: c.id.clone(),
                 function: ToolCallFunction {
                     name: c.function.name.clone(),
                     arguments: c.function.arguments.clone(),
@@ -115,6 +121,7 @@ fn parse_chat_line(line: &str) -> Option<Result<ChatChunk, ProviderError>> {
         })
         .or_else(|| resp.tool_calls.map(|tc| {
             tc.iter().map(|c| ToolCall {
+                id: c.id.clone(),
                 function: ToolCallFunction {
                     name: c.function.name.clone(),
                     arguments: c.function.arguments.clone(),
@@ -182,6 +189,9 @@ impl Provider for OllamaProvider {
                     });
                     if let Some(ref tool_calls) = m.tool_calls {
                         msg["tool_calls"] = serde_json::json!(tool_calls);
+                    }
+                    if let Some(ref tool_call_id) = m.tool_call_id {
+                        msg["tool_call_id"] = serde_json::json!(tool_call_id);
                     }
                     msg
                 }).collect::<Vec<_>>(),

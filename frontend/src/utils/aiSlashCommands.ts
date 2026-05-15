@@ -30,9 +30,52 @@ export const SYSTEM_PROMPTS: Record<string, string> = {
 /** Loading state for AI slash commands */
 let isLoading = false;
 
+/** The placeholder text inserted while AI is thinking */
+const AI_THINKING_PLACEHOLDER = '✨ Thinking…';
+
 /** Get whether an AI command is currently in progress */
 export function getAiSlashLoading(): boolean {
   return isLoading;
+}
+
+/**
+ * Insert a "✨ Thinking…" placeholder at the current selection.
+ * Returns the position where the placeholder starts so we can replace it later.
+ */
+function insertThinkingPlaceholder(editor: Editor): number {
+  const { from } = editor.state.selection;
+  if (from === editor.state.selection.to) {
+    editor.chain().focus().insertContent(`<p>${AI_THINKING_PLACEHOLDER}</p>`).run();
+  } else {
+    editor.chain().focus().deleteSelection().insertContent(`<p>${AI_THINKING_PLACEHOLDER}</p>`).run();
+  }
+  return from;
+}
+
+/**
+ * Find and remove the "✨ Thinking…" placeholder from the editor.
+ * Returns true if the placeholder was found and removed.
+ */
+function removeThinkingPlaceholder(editor: Editor): boolean {
+  const { doc } = editor.state;
+  let found = false;
+
+  doc.descendants((node, pos) => {
+    if (found) return false;
+    if (node.isText && node.text?.includes(AI_THINKING_PLACEHOLDER)) {
+      const text = node.text!;
+      const index = text.indexOf(AI_THINKING_PLACEHOLDER);
+      if (index !== -1) {
+        const from = pos + index;
+        const to = from + AI_THINKING_PLACEHOLDER.length;
+        editor.chain().focus().deleteRange({ from, to }).run();
+        found = true;
+        return false;
+      }
+    }
+  });
+
+  return found;
 }
 
 /**
@@ -85,6 +128,7 @@ async function completeAI(
   const model = config?.model || undefined;
 
   isLoading = true;
+  insertThinkingPlaceholder(editor);
 
   try {
     const response = await complete({
@@ -95,23 +139,21 @@ async function completeAI(
     });
 
     const content = response.content;
+    removeThinkingPlaceholder(editor);
+
     if (!content) {
       showToast('AI returned an empty response.');
       return;
     }
 
-    const { from, to } = editor.state.selection;
-    if (from === to) {
-      editor.chain().focus().insertContent(content).run();
-    } else {
-      editor.chain().focus().deleteSelection().insertContent(content).run();
-    }
+    editor.chain().focus().insertContent(content).run();
   } catch (e) {
+    removeThinkingPlaceholder(editor);
     const errorMessage = e instanceof Error ? e.message : 'AI completion failed';
     if (errorMessage.includes('not configured')) {
       showToast('AI is not configured. Open Settings → AI to set up a provider.');
       requestOpenSettings('ai');
-    } else if (errorMessage.includes('timed out')) {
+    } else if (errorMessage.includes('timed out') || errorMessage.includes('abort')) {
       showToast('AI request timed out. Try again or use a smaller model.');
     } else if (errorMessage.includes('not found')) {
       showToast('Model not found. It may need to be pulled first.');

@@ -8,6 +8,7 @@ vi.mock('@api/ai', () => ({
   getConversation: vi.fn(),
   deleteConversation: vi.fn(),
   listConversations: vi.fn(),
+  updateConversation: vi.fn(),
   streamChat: vi.fn(),
   complete: vi.fn(),
 }));
@@ -30,19 +31,49 @@ import {
   cancelStreaming,
   clearError,
   resetStore,
+  sendMessage,
 } from './aiChat.svelte';
 import {
   listConversations as apiListConversations,
   createConversation as apiCreateConversation,
   getConversation as apiGetConversation,
   deleteConversation as apiDeleteConversation,
+  streamChat as apiStreamChat,
+  updateConversation as apiUpdateConversation,
 } from '@api/ai';
-import type { Conversation, ConversationSummary } from '@app-types/index';
+import type { Conversation, ConversationSummary, ChatChunk } from '@app-types/index';
 
 const mockListConversations = vi.mocked(apiListConversations);
 const mockCreateConversation = vi.mocked(apiCreateConversation);
 const mockGetConversation = vi.mocked(apiGetConversation);
 const mockDeleteConversation = vi.mocked(apiDeleteConversation);
+const mockStreamChat = vi.mocked(apiStreamChat);
+const mockUpdateConversation = vi.mocked(apiUpdateConversation);
+
+function makeStream(chunks: ChatChunk[]): { chunks: AsyncIterable<ChatChunk>; abort: () => void } {
+  return {
+    chunks: (async function* () {
+      for (const c of chunks) yield c;
+    })(),
+    abort: vi.fn(),
+  };
+}
+
+async function setupActiveConversation(model = 'llama3.2'): Promise<void> {
+  const conv: Conversation = {
+    id: 'test-conv',
+    title: null,
+    model,
+    created_at: 1000,
+    updated_at: 1000,
+    messages: [],
+  };
+  mockCreateConversation.mockResolvedValue(conv);
+  mockListConversations.mockResolvedValue([
+    { id: 'test-conv', title: null, model, created_at: 1000, updated_at: 1000 },
+  ]);
+  await createNewConversation(model);
+}
 
 beforeEach(() => {
   resetStore();
@@ -266,6 +297,158 @@ describe('aiChat store', () => {
       expect(getStreamingContent()).toBe('');
       expect(getContextNotes()).toEqual([]);
       expect(getError()).toBeNull();
+    });
+  });
+
+  describe('sendMessage', () => {
+    beforeEach(async () => {
+      mockUpdateConversation.mockResolvedValue({
+        id: 'test-conv',
+        title: 'hi',
+        model: 'llama3.2',
+        created_at: 1000,
+        updated_at: 1000,
+        messages: [],
+      });
+      await setupActiveConversation();
+    });
+
+    it('creates an assistant message for a simple no-tool stream', async () => {
+      mockStreamChat.mockReturnValue(
+        makeStream([
+          { content: 'Hello ', done: false },
+          { content: 'world', done: false },
+          { done: true },
+        ]),
+      );
+
+      await sendMessage('hi');
+
+      const msgs = getMessages();
+      expect(msgs).toHaveLength(2);
+      expect(msgs[0].role).toBe('user');
+      expect(msgs[1].role).toBe('assistant');
+      expect(msgs[1].content).toBe('Hello world');
+      expect(msgs[1].rounds).toBeUndefined();
+      expect(msgs[1].tool_calls).toBeUndefined();
+    });
+
+    it('accumulates content across all iterations in a multi-round stream', async () => {
+      mockStreamChat.mockReturnValue(
+        makeStream([
+          { content: 'Searching… ', done: false },
+          { tool_calls: [{ function: { name: 'search_workspace', arguments: { query: 'rust' } } }], done: false },
+          { tool_results: [{ name: 'search_workspace', success: true, result: { results: [] } }], done: false },
+          { content: 'Nothing found. Trying tags… ', done: false },
+          { tool_calls: [{ function: { name: 'update_note_tags', arguments: { path: 'a.md', add_tags: ['rust'] } } }], done: false },
+          { tool_results: [{ name: 'update_note_tags', success: true, result: { path: 'a.md', tags: ['rust'] } }], done: false },
+          { content: 'Done.', done: false },
+          { done: true },
+        ]),
+      );
+
+      await sendMessage('do things');
+
+      const msgs = getMessages();
+      expect(msgs).toHaveLength(2);
+      const assistant = msgs[1];
+      expect(assistant.role).toBe('assistant');
+      expect(assistant.content).toBe('Searching… Nothing found. Trying tags… Done.');
+    });
+
+    it('builds rounds with tool_calls and tool_results per round', async () => {
+      mockStreamChat.mockReturnValue(
+        makeStream([
+          { tool_calls: [{ function: { name: 'search_workspace', arguments: { query: 'a' } } }], done: false },
+          { tool_results: [{ name: 'search_workspace', success: true, result: { results: [] } }], done: false },
+          { tool_calls: [{ function: { name: 'update_note_tags', arguments: { path: 'b.md', add_tags: ['x'] } } }], done: false },
+          { tool_results: [{ name: 'update_note_tags', success: true, result: { path: 'b.md', tags: ['x'] } }], done: false },
+          { done: true },
+        ]),
+      );
+
+      await sendMessage('tag it');
+
+      const assistant = getMessages()[1];
+      expect(assistant.rounds).toHaveLength(2);
+      expect(assistant.rounds![0].tool_calls[0].function.name).toBe('search_workspace');
+      expect(assistant.rounds![0].tool_results[0].name).toBe('search_workspace');
+      expect(assistant.rounds![1].tool_calls[0].function.name).toBe('update_note_tags');
+      expect(assistant.rounds![1].tool_results[0].name).toBe('update_note_tags');
+    });
+
+    it('sets flat tool_calls on the assistant message (all rounds combined)', async () => {
+      mockStreamChat.mockReturnValue(
+        makeStream([
+          { tool_calls: [{ function: { name: 'create_note', arguments: { path: 'a.md', content: '' } } }], done: false },
+          { tool_results: [{ name: 'create_note', success: true, result: { path: 'a.md' } }], done: false },
+          { tool_calls: [{ function: { name: 'update_note', arguments: { path: 'a.md', content: 'x' } } }], done: false },
+          { tool_results: [{ name: 'update_note', success: true, result: { path: 'a.md' } }], done: false },
+          { done: true },
+        ]),
+      );
+
+      await sendMessage('create and update');
+
+      const assistant = getMessages()[1];
+      expect(assistant.tool_calls).toHaveLength(2);
+      expect(assistant.tool_calls![0].function.name).toBe('create_note');
+      expect(assistant.tool_calls![1].function.name).toBe('update_note');
+    });
+
+    it('does not create a separate tool message in display state', async () => {
+      mockStreamChat.mockReturnValue(
+        makeStream([
+          { tool_calls: [{ function: { name: 'search_workspace', arguments: { query: 'q' } } }], done: false },
+          { tool_results: [{ name: 'search_workspace', success: true, result: { results: [] } }], done: false },
+          { done: true },
+        ]),
+      );
+
+      await sendMessage('search');
+
+      const msgs = getMessages();
+      expect(msgs).toHaveLength(2);
+      expect(msgs.every(m => m.role !== 'tool')).toBe(true);
+    });
+
+    it('sets error on stream error chunk', async () => {
+      mockStreamChat.mockReturnValue(
+        makeStream([{ error: 'AI service unavailable' }]),
+      );
+
+      await sendMessage('hi');
+
+      expect(getError()).toBe('AI service unavailable');
+    });
+
+    it('attaches token_count from done chunk', async () => {
+      mockStreamChat.mockReturnValue(
+        makeStream([
+          { content: 'hi', done: false },
+          { done: true, token_count: { prompt: 10, completion: 5 } },
+        ]),
+      );
+
+      await sendMessage('hi');
+
+      const assistant = getMessages()[1];
+      expect(assistant.token_count).toEqual({ prompt: 10, completion: 5 });
+    });
+
+    it('does not add rounds when there are no tool calls', async () => {
+      mockStreamChat.mockReturnValue(
+        makeStream([
+          { content: 'plain response', done: false },
+          { done: true },
+        ]),
+      );
+
+      await sendMessage('hi');
+
+      const assistant = getMessages()[1];
+      expect(assistant.rounds).toBeUndefined();
+      expect(assistant.tool_calls).toBeUndefined();
     });
   });
 });

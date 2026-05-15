@@ -2,6 +2,7 @@ pub mod conversation;
 pub mod manager;
 pub mod ollama;
 pub mod provider;
+pub mod tool_loop;
 pub mod tools;
 
 #[allow(unused_imports)]

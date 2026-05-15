@@ -18,6 +18,17 @@ pub struct Message {
     pub context_notes: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<crate::ai::provider::ToolCall>>,
+    /// Identifier matching a `role: "tool"` message to the assistant `tool_calls` entry
+    /// that triggered it. `None` on assistant/user/system messages; `Some(_)` on tool
+    /// messages. `#[serde(default)]` keeps conversations saved before the tool loop
+    /// existed loadable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    /// Structured form of the tool result, stored alongside the human-readable
+    /// `content` so the frontend can render outcomes without re-parsing JSON.
+    /// Only populated on `role: "tool"` messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_results: Option<Vec<crate::ai::provider::ToolResult>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

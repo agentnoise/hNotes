@@ -1,11 +1,90 @@
 <script lang="ts">
-  import type { Message } from '@app-types/index';
+  import type { Message, ToolCall, ToolCallRound, ToolResult } from '@app-types/index';
 
   interface Props {
     message: Message;
   }
 
   let { message }: Props = $props();
+
+  let expandedRounds = $state<Set<number>>(new Set());
+
+  function toggleRound(i: number): void {
+    const next = new Set(expandedRounds);
+    if (next.has(i)) {
+      next.delete(i);
+    } else {
+      next.add(i);
+    }
+    expandedRounds = next;
+  }
+
+  function toolSummary(round: ToolCallRound): string {
+    const n = round.tool_calls.length;
+    return `Used ${n} tool${n !== 1 ? 's' : ''}`;
+  }
+
+  function toolCallArg(tc: ToolCall): string {
+    const args = tc.function.arguments;
+    if (!args) return '';
+    const key =
+      tc.function.name === 'search_workspace' ? 'query' :
+      tc.function.name === 'batch_update_tags' ? 'folder_path' :
+      'path';
+    const val = args[key];
+    return typeof val === 'string' ? val : '';
+  }
+
+  function describeToolResult(tr: ToolResult): string {
+    if (!tr.success) {
+      const err = tr.result['error'];
+      return `Error: ${typeof err === 'string' ? err : JSON.stringify(err)}`;
+    }
+    const r = tr.result;
+    switch (tr.name) {
+      case 'create_note':
+        return `Created ${r['path']}`;
+      case 'update_note':
+        return `Updated ${r['path']}`;
+      case 'search_workspace': {
+        const results = r['results'] as unknown[];
+        const n = results?.length ?? 0;
+        return `Found ${n} result${n !== 1 ? 's' : ''}`;
+      }
+      case 'update_note_tags': {
+        const path = r['path'] as string;
+        const tags = r['tags'] as string[];
+        return `Tags on ${path} → [${tags?.join(', ') ?? ''}]`;
+      }
+      case 'update_note_attributes': {
+        const path = r['path'] as string;
+        const attrs = r['attributes'] as Record<string, string>;
+        const keys = Object.keys(attrs ?? {});
+        return keys.length
+          ? `${path}: set ${keys.join(', ')}`
+          : `Updated attributes on ${path}`;
+      }
+      case 'get_note_info': {
+        const path = r['path'] as string;
+        const tags = r['tags'] as string[];
+        return `${path} — ${tags?.length ?? 0} tag${tags?.length !== 1 ? 's' : ''}`;
+      }
+      case 'list_folder_notes': {
+        const folder = (r['folder'] as string) || 'root';
+        const notes = r['notes'] as unknown[];
+        const n = notes?.length ?? 0;
+        return `${n} note${n !== 1 ? 's' : ''} in ${folder}`;
+      }
+      case 'batch_update_tags': {
+        const updated = (r['updated'] as string[])?.length ?? 0;
+        const skipped = (r['skipped'] as string[])?.length ?? 0;
+        const failed = (r['failed'] as unknown[])?.length ?? 0;
+        return `Updated ${updated}, skipped ${skipped}, failed ${failed}`;
+      }
+      default:
+        return JSON.stringify(r);
+    }
+  }
 
   const roleLabels: Record<string, string> = {
     user: 'You',
@@ -33,7 +112,88 @@
       {/each}}
     </div>
   {/if}
-  {#if message.tool_calls && message.tool_calls.length > 0}
+
+  {#if message.rounds && message.rounds.length > 0}
+    <div class="message-rounds">
+      {#each message.rounds as round, i}
+        <div class="tool-round">
+          <button class="round-toggle" onclick={() => toggleRound(i)}>
+            <span class="round-chevron">{expandedRounds.has(i) ? '▾' : '▸'}</span>
+            <span class="round-label">{toolSummary(round)}</span>
+          </button>
+          {#if expandedRounds.has(i)}
+            <div class="round-details">
+              {#each round.tool_calls as tc, j}
+                {@const tr = round.tool_results[j]}
+                <div class="round-tool-item">
+                  <div class="round-tool-header">
+                    <span class="round-tool-name">{tc.function.name}</span>
+                    {#if toolCallArg(tc)}
+                      <span class="round-tool-arg">{toolCallArg(tc)}</span>
+                    {/if}
+                  </div>
+                  {#if tr}
+                    <div class="round-tool-result" class:success={tr.success} class:error={!tr.success}>
+                      → {describeToolResult(tr)}
+                    </div>
+                    {#if tr.success && tr.name === 'batch_update_tags'}
+                      {@const updated = tr.result['updated'] as string[] ?? []}
+                      {@const skipped = tr.result['skipped'] as string[] ?? []}
+                      {@const failed = tr.result['failed'] as {path:string,error:string}[] ?? []}
+                      {#if updated.length > 0 || skipped.length > 0 || failed.length > 0}
+                        <div class="round-tool-subdetails">
+                          {#if updated.length > 0}
+                            <div class="subdetail-section">
+                              <span class="subdetail-label">Updated ({updated.length})</span>
+                              <ul class="subdetail-list">
+                                {#each updated as p}<li>{p}</li>{/each}
+                              </ul>
+                            </div>
+                          {/if}
+                          {#if skipped.length > 0}
+                            <div class="subdetail-section">
+                              <span class="subdetail-label">Skipped ({skipped.length})</span>
+                              <ul class="subdetail-list">
+                                {#each skipped as p}<li>{p}</li>{/each}
+                              </ul>
+                            </div>
+                          {/if}
+                          {#if failed.length > 0}
+                            <div class="subdetail-section">
+                              <span class="subdetail-label subdetail-label--error">Failed ({failed.length})</span>
+                              <ul class="subdetail-list">
+                                {#each failed as f}<li>{f.path}: {f.error}</li>{/each}
+                              </ul>
+                            </div>
+                          {/if}
+                        </div>
+                      {/if}
+                    {:else if tr.success && tr.name === 'list_folder_notes'}
+                      {@const notes = tr.result['notes'] as {path:string,tags:string[]}[] ?? []}
+                      {#if notes.length > 0}
+                        <div class="round-tool-subdetails">
+                          <ul class="subdetail-list">
+                            {#each notes as note}
+                              <li>
+                                {note.path}
+                                {#if note.tags && note.tags.length > 0}
+                                  <span class="note-tags">[{note.tags.join(', ')}]</span>
+                                {/if}
+                              </li>
+                            {/each}
+                          </ul>
+                        </div>
+                      {/if}
+                    {/if}
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {:else if message.tool_calls && message.tool_calls.length > 0}
     <div class="message-tool-calls">
       {#each message.tool_calls as toolCall}
         <div class="tool-call-item">
@@ -117,6 +277,143 @@
     font-size: 11px;
     font-weight: 500;
   }
+
+  /* ---- Rounds (multi-step tool usage) ---------------------------------- */
+
+  .message-rounds {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .tool-round {
+    background: var(--color-surface-secondary, #f9fafb);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .round-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 8px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: inherit;
+    color: var(--color-text-secondary, #6b7280);
+    text-align: left;
+  }
+
+  .round-toggle:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .round-chevron {
+    font-size: 11px;
+    color: var(--color-text-tertiary, #9ca3af);
+  }
+
+  .round-label {
+    font-weight: 500;
+    color: var(--color-warning, #d97706);
+  }
+
+  .round-details {
+    padding: 4px 8px 8px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .round-tool-item {
+    font-size: 12px;
+  }
+
+  .round-tool-header {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .round-tool-name {
+    font-weight: 600;
+    color: var(--color-warning, #d97706);
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+  }
+
+  .round-tool-arg {
+    color: var(--color-text-tertiary, #9ca3af);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+  }
+
+  .round-tool-result {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--color-text-secondary, #6b7280);
+    padding-left: 4px;
+  }
+
+  .round-tool-result.success {
+    color: var(--color-success, #16a34a);
+  }
+
+  .round-tool-result.error {
+    color: var(--color-danger, #dc2626);
+  }
+
+  .round-tool-subdetails {
+    margin-top: 4px;
+    padding-left: 8px;
+    border-left: 2px solid var(--color-border-primary, #e5e7eb);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .subdetail-section {
+    font-size: 11px;
+  }
+
+  .subdetail-label {
+    font-weight: 600;
+    color: var(--color-text-secondary, #6b7280);
+  }
+
+  .subdetail-label--error {
+    color: var(--color-danger, #dc2626);
+  }
+
+  .subdetail-list {
+    margin: 2px 0 0 12px;
+    padding: 0;
+    list-style: disc;
+    color: var(--color-text-secondary, #6b7280);
+    font-size: 11px;
+  }
+
+  .subdetail-list li {
+    margin-bottom: 1px;
+  }
+
+  .note-tags {
+    color: var(--color-primary, #6366f1);
+    font-size: 10px;
+    margin-left: 4px;
+  }
+
+  /* ---- Legacy flat tool calls (for loaded conversations without rounds) -- */
 
   .message-tool-calls {
     margin-top: 6px;

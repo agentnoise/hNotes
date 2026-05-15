@@ -73,6 +73,11 @@ pub struct TokenCountFromProvider {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCall {
+    /// Provider-supplied ID matching an assistant `tool_calls` entry to the
+    /// corresponding `role: "tool"` result message. Ollama doesn't always supply
+    /// one — the chat handler synthesizes `<function_name>_<index>` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub function: ToolCallFunction,
 }
 

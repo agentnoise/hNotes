@@ -973,12 +973,30 @@ data: {"role":"assistant","content":" world","done":false}
 data: {"role":"assistant","content":"","done":true,"token_count":{"prompt":25,"completion":10}}
 ```
 
-When the LLM makes tool calls:
+When the LLM makes tool calls, the server runs a **tool loop**: it executes the requested tools, feeds the results back to the model, and re-streams the follow-up. The loop repeats until the model returns a tool-call-free response, up to `MAX_TOOL_LOOP_ITERATIONS` (10) iterations and `MAX_TOOL_CALLS` (50) total tool invocations per chat turn.
+
+Each iteration streams its own chunks. Intermediate `tool_results` events carry `done: false`; only the *final* event in the stream has `done: true`:
 
 ```
-data: {"role":"assistant","content":"","done":false,"tool_calls":[{"function":{"name":"create_note","arguments":{"path":"ideas.md","content":"# Ideas\n..."}}}]}
-data: {"role":"assistant","content":"","done":true,"tool_results":[{"name":"create_note","success":true,"result":{"path":"ideas.md"}}]}
+# Iteration 1 — model asks for a tool
+data: {"role":"assistant","content":"","done":false,"tool_calls":[{"id":"create_note_1_0","function":{"name":"create_note","arguments":{"path":"ideas.md","content":"# Ideas\n..."}}}]}
+data: {"role":"assistant","content":"","done":false,"tool_results":[{"name":"create_note","success":true,"result":{"path":"ideas.md"}}]}
+
+# Iteration 2 — follow-up text response
+data: {"role":"assistant","content":"I created","done":false}
+data: {"role":"assistant","content":" ideas.md.","done":false}
+data: {"role":"assistant","content":"","done":true,"token_count":{"prompt":120,"completion":15}}
 ```
+
+Tool call IDs (`id`) are synthesized as `<function_name>_<iteration>_<index>` when the provider doesn't supply one. They appear on each `tool_calls` entry and are used internally to match `role: "tool"` follow-up messages against the calls that produced them.
+
+If a safety cap is reached, the server emits a terminal warning event with `tool_loop_limit_reached` set to either `"max_iterations"` or `"max_tool_calls"`:
+
+```
+data: {"role":"assistant","content":"[tool loop stopped: reached max 10 iterations]","done":true,"tool_loop_limit_reached":"max_iterations"}
+```
+
+The full tool exchange — assistant messages carrying `tool_calls`, plus one `role: "tool"` message per result with its `tool_call_id` — is persisted to the conversation so subsequent turns have full multi-step context.
 
 **Error Responses**:
 
@@ -1191,6 +1209,35 @@ Per-type behavior:
 ---
 
 ## Changelog
+
+### v0.19.1 — AI Tag & Attribute Tools
+
+**New**: Five additional AI tools exposed via `POST /api/v1/ai/chat`, enabling the model to inspect and modify note metadata directly. Combined with the tool loop, these unlock multi-step flows like "tag every note in `/projects` with `rust`" via a single chat turn (`list_folder_notes` → `batch_update_tags`).
+
+- `update_note_tags(path, add_tags?, remove_tags?)` — Add and/or remove tags on a single note. Idempotent (adding a tag that exists or removing one that doesn't is a no-op). Returns `{ path, tags }`.
+- `update_note_attributes(path, set?, remove?)` — Set or remove key-value frontmatter attributes. Values are stored as YAML strings. Rejects `tags` (use `update_note_tags`) and `banner` (use `update_note`). If `set` and `remove` overlap, `remove` wins. Returns `{ path, attributes }`.
+- `get_note_info(path)` — Returns `{ path, tags, attributes }` (frontmatter only — no body content). `banner` is excluded from `attributes`.
+- `list_folder_notes(path, recursive?)` — Lists notes in a folder with their metadata. `recursive` defaults to `true`. Skips dot-prefixed files. Returns `{ folder, notes: [{ path, tags, attributes }, ...] }`.
+- `batch_update_tags(folder_path, add_tags?, remove_tags?, recursive?)` — Applies tag changes to every note in a folder. Returns `{ updated, failed, skipped }` so partial failures don't block the rest. Notes where no tag changes are needed land in `skipped`, preserving idempotency.
+
+After any note modification, both `search_index` and `tag_index` are refreshed for the affected path so subsequent queries see the new state.
+
+All path parameters are validated (no `..`, null bytes, or absolute paths). New frontmatter helpers in `src/frontmatter` (`parse_frontmatter_raw`, `set_frontmatter_key`, `remove_frontmatter_key`, `set_tags_in_frontmatter`) underpin these tools and are fully unit-tested.
+
+### v0.19.0 — AI Tool Loop
+
+**New**: Multi-step tool-call loop for `POST /api/v1/ai/chat`. Tool results are now fed back to the model so it can chain reasoning across multiple tool invocations within a single chat turn.
+
+- The chat handler now loops `model → tool execution → model` up to `MAX_TOOL_LOOP_ITERATIONS` (10) iterations and `MAX_TOOL_CALLS` (50) total invocations per turn. The model can call tools, read the results, and decide what to do next (call more tools, or produce a final text response) without the user manually re-prompting.
+- Each iteration streams chunks normally. Intermediate `tool_results` SSE events carry `done: false`; only the final stream event has `done: true`. Frontends already handling a single `tool_results` event now need to handle multiple.
+- `ToolCall` now has an optional `id` field. When the provider supplies one it is passed through; otherwise the server synthesizes `<function_name>_<iteration>_<index>` so `role: "tool"` result messages can be correlated.
+- The full tool exchange is persisted to the conversation: assistant messages keep their `tool_calls`; one `role: "tool"` message is saved per result with `tool_call_id`, the result `content` (serialized JSON), and a structured `tool_results` field. Subsequent chat turns send the entire exchange back to the model.
+- New `Message` fields `tool_call_id` and `tool_results` are serialized with `skip_serializing_if = "Option::is_none"` and deserialize with `#[serde(default)]`, preserving load compatibility with conversations saved before this change.
+- New terminal SSE event shape when a safety cap is hit:
+  ```json
+  {"role":"assistant","content":"[tool loop stopped: reached max 10 iterations]","done":true,"tool_loop_limit_reached":"max_iterations"}
+  ```
+  `tool_loop_limit_reached` is one of `"max_iterations"`, `"max_tool_calls"`, or `"provider_error"`.
 
 ### v0.18.1 — AI Security Hardening
 

@@ -478,6 +478,8 @@ mod tests {
             token_count: None,
             context_notes: None,
             tool_calls: None,
+            tool_call_id: None,
+            tool_results: None,
         });
         conv.messages.push(Message {
             role: "assistant".to_string(),
@@ -488,6 +490,8 @@ mod tests {
             }),
             context_notes: None,
             tool_calls: None,
+            tool_call_id: None,
+            tool_results: None,
         });
         conv.title = Some("Test conversation".to_string());
         

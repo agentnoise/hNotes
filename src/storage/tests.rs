@@ -1546,3 +1546,80 @@ fn test_scoped_tree_hides_dot_files() {
         ".assets should not appear"
     );
 }
+
+// --- list_md_files_at ---
+
+#[test]
+fn list_md_files_at_recursive_returns_nested_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    fs::write(root.join("a.md"), "").unwrap();
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(root.join("sub/b.md"), "").unwrap();
+    fs::write(root.join("sub/c.md"), "").unwrap();
+
+    let mut files = engine.list_md_files_at(root, "", true).unwrap();
+    files.sort();
+    assert_eq!(files, vec!["a.md", "sub/b.md", "sub/c.md"]);
+}
+
+#[test]
+fn list_md_files_at_non_recursive_skips_subdirs() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    fs::write(root.join("a.md"), "").unwrap();
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(root.join("sub/b.md"), "").unwrap();
+
+    let files = engine.list_md_files_at(root, "", false).unwrap();
+    assert_eq!(files, vec!["a.md"]);
+}
+
+#[test]
+fn list_md_files_at_skips_dot_files_and_non_md() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    fs::write(root.join("a.md"), "").unwrap();
+    fs::write(root.join(".secret.md"), "").unwrap(); // hidden, should be skipped
+    fs::write(root.join("b.txt"), "").unwrap(); // wrong extension
+    fs::write(root.join("c.hnotesdb"), "").unwrap(); // database, should be skipped
+    fs::create_dir_all(root.join(".trash")).unwrap();
+    fs::write(root.join(".trash/leaked.md"), "").unwrap();
+
+    let files = engine.list_md_files_at(root, "", true).unwrap();
+    assert_eq!(files, vec!["a.md"]);
+}
+
+#[test]
+fn list_md_files_at_subfolder() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    fs::write(root.join("top.md"), "").unwrap();
+    fs::create_dir_all(root.join("notes")).unwrap();
+    fs::write(root.join("notes/one.md"), "").unwrap();
+    fs::write(root.join("notes/two.md"), "").unwrap();
+
+    let mut files = engine.list_md_files_at(root, "notes", true).unwrap();
+    files.sort();
+    assert_eq!(files, vec!["notes/one.md", "notes/two.md"]);
+}
+
+#[test]
+fn list_md_files_at_missing_folder_errors() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let err = engine
+        .list_md_files_at(root, "does/not/exist", true)
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::NotFound);
+}

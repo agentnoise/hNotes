@@ -3,6 +3,7 @@ use super::state::AppState;
 use crate::ai::conversation::{Conversation, Message, ConversationSummary};
 use crate::ai::manager::{validate_conversation_id, AiConfig};
 use crate::ai::provider::{ChatRequest, CompletionRequest, ProviderError};
+use crate::ai::tool_loop::{run_tool_loop, LoopOutput, ToolLoopContext};
 use crate::ai::tools;
 use crate::api::notes::validate_path;
 use axum::{
@@ -11,7 +12,6 @@ use axum::{
     response::sse::{Event, KeepAlive, Sse},
     Json,
 };
-use futures::StreamExt;
 use serde::Deserialize;
 use std::convert::Infallible;
 
@@ -206,6 +206,8 @@ pub async fn chat(
         token_count: None,
         context_notes: None,
         tool_calls: None,
+        tool_call_id: None,
+        tool_results: None,
     }];
 
     for msg in &conversation.messages {
@@ -215,6 +217,8 @@ pub async fn chat(
             token_count: msg.token_count.clone(),
             context_notes: msg.context_notes.clone(),
             tool_calls: msg.tool_calls.clone(),
+            tool_call_id: msg.tool_call_id.clone(),
+            tool_results: msg.tool_results.clone(),
         });
     }
 
@@ -224,18 +228,25 @@ pub async fn chat(
         token_count: None,
         context_notes: if body.context_notes.is_empty() { None } else { Some(body.context_notes.clone()) },
         tool_calls: None,
+        tool_call_id: None,
+        tool_results: None,
     });
 
     let tool_defs = tools::tool_definitions();
 
-    let chat_request = ChatRequest {
+    let initial_request = ChatRequest {
         model: model.clone(),
-        messages,
-        tools: Some(tool_defs),
+        messages: messages.clone(),
+        tools: Some(tool_defs.clone()),
         options: config.options.clone(),
     };
 
-    let stream = provider.chat_stream(chat_request).await.map_err(|e| match e {
+    // The first chat_stream call is made outside the SSE generator so that
+    // pre-stream failures (model missing, provider unreachable) surface as a
+    // standard 4xx/5xx response rather than an inline SSE error event.
+    // Subsequent iterations are called from inside the loop helper and route
+    // their errors through the SSE stream.
+    let initial_stream = provider.chat_stream(initial_request).await.map_err(|e| match e {
         ProviderError::ModelNotFound(msg) => AppError::user(
             std::io::Error::new(std::io::ErrorKind::NotFound, msg),
             "Model not found. Check your AI configuration.".to_string(),
@@ -256,65 +267,74 @@ pub async fn chat(
     let conversation_id = body.conversation_id.clone();
     let user_content = body.content.clone();
     let user_context_notes = body.context_notes.clone();
-    let storage = state.storage.clone();
-    let search_index = state.search_index.clone();
-    let root_dir_clone = root_dir.clone();
     let model_clone = model.clone();
 
+    let ctx = ToolLoopContext {
+        storage: state.storage.clone(),
+        search_index: state.search_index.clone(),
+        tag_index: state.tag_index.clone(),
+        root_dir: root_dir.clone(),
+        model: model.clone(),
+        tool_defs,
+        options: config.options.clone(),
+    };
+
     let sse_stream = async_stream::stream! {
-        let mut assistant_content = String::new();
-        let mut final_tool_calls = None;
-        let mut final_token_count = None;
+        use futures::StreamExt;
 
-        let mut stream = std::pin::pin!(stream);
-        while let Some(result) = stream.next().await {
-            match result {
-                Ok(chunk) => {
-                    if !chunk.content.is_empty() {
-                        assistant_content.push_str(&chunk.content);
-                    }
-                    if chunk.tool_calls.is_some() {
-                        final_tool_calls = chunk.tool_calls.clone();
-                    }
-                    if chunk.token_count.is_some() {
-                        final_token_count = chunk.token_count.clone();
-                    }
+        let loop_stream = run_tool_loop(provider, initial_stream, messages, ctx);
+        let mut loop_stream = std::pin::pin!(loop_stream);
+        let mut final_result = None;
 
-                    let json = serde_json::to_string(&chunk).unwrap_or_else(|e| {
-                        serde_json::json!({"error": e.to_string()}).to_string()
-                    });
-                    yield Ok::<_, Infallible>(Event::default().data(json));
-
-                    if chunk.done {
-                        break;
-                    }
+        while let Some(output) = loop_stream.next().await {
+            match output {
+                LoopOutput::Event(value) => {
+                    yield Ok::<_, Infallible>(Event::default().data(value.to_string()));
                 }
-                Err(e) => {
-                    let error_json = serde_json::json!({
-                        "error": e.to_string(),
-                        "done": true
-                    });
-                    yield Ok(Event::default().data(error_json.to_string()));
-                    break;
+                LoopOutput::Final(r) => {
+                    final_result = Some(r);
                 }
             }
         }
 
-        if let Some(tool_calls) = final_tool_calls {
-            let tool_results: Vec<crate::ai::provider::ToolResult> = tool_calls.iter().map(|tc| {
-                tools::execute_tool(tc, &storage, &search_index, Some(&root_dir_clone))
-            }).collect();
+        let result = match final_result {
+            Some(r) => r,
+            None => return, // unreachable in practice — the loop always yields Final
+        };
 
-            let results_json = serde_json::json!({
+        // Emit a synthetic terminal event when the helper suppressed the
+        // model's own done:true (a tool-call chunk was the last forwarded
+        // chunk, or a limit aborted the loop).
+        if !result.last_chunk_was_done {
+            let mut final_event = serde_json::json!({
                 "role": "assistant",
                 "content": "",
-                "done": false,
-                "tool_results": tool_results,
+                "done": true,
             });
-            yield Ok(Event::default().data(results_json.to_string()));
+            if let Some(reason) = result.loop_aborted_reason {
+                let msg = match reason {
+                    "max_iterations" => format!(
+                        "[tool loop stopped: reached max {} iterations]",
+                        crate::ai::tool_loop::MAX_TOOL_LOOP_ITERATIONS,
+                    ),
+                    "max_tool_calls" => format!(
+                        "[tool loop stopped: reached max {} tool calls]",
+                        crate::ai::tool_loop::MAX_TOOL_CALLS,
+                    ),
+                    _ => String::new(),
+                };
+                final_event["content"] = serde_json::Value::String(msg);
+                final_event["tool_loop_limit_reached"] = serde_json::Value::String(reason.to_string());
+            }
+            if let Some(ref tc) = result.cumulative_token_count {
+                final_event["token_count"] = serde_json::to_value(tc).unwrap_or_default();
+            }
+            yield Ok(Event::default().data(final_event.to_string()));
         }
 
-        if !assistant_content.is_empty() || final_token_count.is_some() {
+        // Persist the chat turn. Only save if the model actually produced
+        // something so misrouted requests don't create empty conversations.
+        if !result.new_messages.is_empty() {
             let mut conv = match ai_manager.get_conversation(&workspace_id_clone, &conversation_id).await {
                 Some(c) => c,
                 None => Conversation::new(&workspace_id_clone, &model_clone),
@@ -326,18 +346,13 @@ pub async fn chat(
                 token_count: None,
                 context_notes: if user_context_notes.is_empty() { None } else { Some(user_context_notes) },
                 tool_calls: None,
+                tool_call_id: None,
+                tool_results: None,
             });
 
-            conv.messages.push(Message {
-                role: "assistant".to_string(),
-                content: assistant_content,
-                token_count: final_token_count.map(|tc| crate::ai::conversation::TokenCount {
-                    prompt: tc.prompt.unwrap_or(0),
-                    completion: tc.completion.unwrap_or(0),
-                }),
-                context_notes: None,
-                tool_calls: None,
-            });
+            for m in result.new_messages {
+                conv.messages.push(m);
+            }
 
             conv.updated_at = chrono::Utc::now().timestamp_millis() as u64;
 
