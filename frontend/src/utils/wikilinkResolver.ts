@@ -17,7 +17,7 @@ import type { FileNode } from '@app-types/index';
  * e.g., "folder/note.md" → "note", "note.md" → "note"
  */
 export function noteNameFromPath(path: string): string {
-  const withoutExt = path.replace(/\.(md|hnotesdb)$/i, '');
+  const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard)$/i, '');
   const segments = withoutExt.split('/');
   return segments[segments.length - 1] || '';
 }

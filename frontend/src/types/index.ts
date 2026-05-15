@@ -16,6 +16,9 @@ export interface FileNode {
   overview_path?: string | null;
   /** True if this is a .hnotesdb database file. False for notes and directories. */
   is_database?: boolean;
+  /** True if this is a .whiteboard (Fabric.js) whiteboard file. False for notes,
+   *  databases, and directories. */
+  is_whiteboard?: boolean;
   /** Custom emoji icon for display in the file tree (e.g., "🎯").
    *  None/null means use the default icon (📄 for notes, 📁/📂 for folders). */
   icon?: string | null;
@@ -118,7 +121,7 @@ export interface ThemeSummary {
 /** Active theme selection persisted by the backend */
 export interface ActiveTheme {
   theme_id: string | null;
-  mode: 'light' | 'dark' | 'peaches';
+  mode: 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
 }
 
 /** Request body for creating a theme */
@@ -138,7 +141,7 @@ export interface UpdateThemeRequest {
 /** Request body for setting active theme */
 export interface SetActiveThemeRequest {
   theme_id: string | null;
-  mode: 'light' | 'dark' | 'peaches';
+  mode: 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
 }
 
 /** A named workspace with a root path and optional settings */
@@ -323,6 +326,24 @@ export interface CreateDatabaseRequest {
   path?: string;
   columns?: ColumnDefRequest[];
 }
+
+/** Request body for POST /api/v1/whiteboards — create a new .whiteboard file */
+export interface CreateWhiteboardRequest {
+  /** Human-readable name. Defaults to "Untitled Whiteboard" server-side. */
+  name?: string;
+  /** Folder path relative to workspace root. Defaults to root. */
+  parent_path?: string;
+}
+
+/** Response from POST /api/v1/whiteboards — the created file's relative path */
+export interface CreateWhiteboardResponse {
+  /** Relative path including extension, e.g. "projects/my-whiteboard.whiteboard" */
+  path: string;
+}
+
+/** Opaque whiteboard document JSON ({"kind":"whiteboard","fabric":{...}}).
+ *  The frontend does not validate the internal Fabric.js schema. */
+export type WhiteboardData = unknown;
 
 /** Column definition in a create/update request */
 export interface ColumnDefRequest {
@@ -576,6 +597,9 @@ export interface Message {
   token_count?: TokenCount;
   context_notes?: string[];
   tool_calls?: ToolCall[];
+  /** Structured tool-call rounds for multi-step responses — present on freshly
+   *  streamed assistant messages; absent on messages loaded from conversation history. */
+  rounds?: ToolCallRound[];
 }
 
 /** Token count from provider */
@@ -597,6 +621,12 @@ export interface ToolResult {
   name: string;
   success: boolean;
   result: Record<string, unknown>;
+}
+
+/** One round of tool calls + their results within a multi-step AI response */
+export interface ToolCallRound {
+  tool_calls: ToolCall[];
+  tool_results: ToolResult[];
 }
 
 /** Chat chunk streamed via SSE */

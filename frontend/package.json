@@ -1,7 +1,7 @@
 {
   "name": "hnotes-frontend",
   "private": true,
-  "version": "0.16.0",
+  "version": "0.17.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -55,6 +55,7 @@
     "@tiptap/starter-kit": "^3.22.3",
     "@tiptap/suggestion": "^3.22.3",
     "dompurify": "^3.3.3",
+    "fabric": "^7.3.1",
     "fflate": "^0.8.2",
     "highlight.js": "^11.11.1",
     "lowlight": "^3.3.0",

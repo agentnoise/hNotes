@@ -7,6 +7,7 @@ use axum::{
 };
 pub mod assets;
 pub mod batch;
+pub mod canvas_files;
 pub mod databases;
 pub mod error;
 pub mod export;
@@ -24,6 +25,7 @@ pub mod templates;
 mod tests;
 pub mod themes;
 pub mod trash;
+pub mod whiteboards;
 pub mod workspaces;
 pub mod ai;
 
@@ -90,6 +92,9 @@ pub fn router(state: AppState) -> Router {
         .route("/databases/*path", put(databases::update_database))
         .route("/databases/*path", delete(databases::delete_database))
         .route("/databases/*path", post(databases::post_database_subpath))
+        .route("/whiteboards", post(whiteboards::create_whiteboard))
+        .route("/whiteboards/*path", get(whiteboards::get_whiteboard))
+        .route("/whiteboards/*path", put(whiteboards::update_whiteboard))
         .route("/templates", get(templates::list_templates))
         .route("/templates", post(templates::create_template))
         .route("/templates/instantiate", post(templates::instantiate_template))

@@ -1036,6 +1036,54 @@ async fn test_set_active_theme_invalid_mode() {
 }
 
 #[tokio::test]
+async fn test_set_active_theme_peaches_mode() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({"theme_id": null, "mode": "peaches"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/active")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["mode"], "peaches");
+}
+
+#[tokio::test]
+async fn test_set_active_theme_midnight_mint_mode() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({"theme_id": null, "mode": "midnight-mint"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/active")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["mode"], "midnight-mint");
+}
+
+#[tokio::test]
+async fn test_set_active_theme_ancient_bronze_mode() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({"theme_id": null, "mode": "ancient-bronze"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/active")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(result["mode"], "ancient-bronze");
+}
+
+#[tokio::test]
 async fn test_update_theme_duplicate_name() {
     let (app, _tmp) = test_app();
 
@@ -6562,4 +6610,218 @@ async fn test_ai_chat_without_provider_returns_error() {
 
     let resp = app.oneshot(req).await.unwrap();
     assert!(resp.status().is_server_error());
+}
+
+// ─── Whiteboard API Tests (.whiteboard / Fabric.js) ───────────────────
+
+/// Helper: POST /api/v1/whiteboards and return the created relative path.
+async fn create_whiteboard(app: &axum::Router, body: serde_json::Value) -> (StatusCode, String) {
+    let req = Request::builder()
+        .uri("/api/v1/whiteboards")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = body_bytes(resp.into_body()).await;
+    let path = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .and_then(|v| v["path"].as_str().map(|s| s.to_string()))
+        .unwrap_or_default();
+    (status, path)
+}
+
+#[tokio::test]
+async fn test_whiteboard_create() {
+    let (app, tmp) = test_app();
+    let (status, path) = create_whiteboard(&app, serde_json::json!({ "name": "Board One" })).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(path, "board-one.whiteboard");
+    assert!(tmp.path().join("board-one.whiteboard").exists());
+    let content = std::fs::read_to_string(tmp.path().join("board-one.whiteboard")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&content).unwrap();
+    assert_eq!(v["kind"], "whiteboard");
+}
+
+#[tokio::test]
+async fn test_whiteboard_create_default_name() {
+    let (app, _tmp) = test_app();
+    let (status, path) = create_whiteboard(&app, serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(path, "untitled-whiteboard.whiteboard");
+}
+
+#[tokio::test]
+async fn test_whiteboard_create_collision_suffix() {
+    let (app, _tmp) = test_app();
+    let (_, p1) = create_whiteboard(&app, serde_json::json!({ "name": "Dup" })).await;
+    let (_, p2) = create_whiteboard(&app, serde_json::json!({ "name": "Dup" })).await;
+    assert_eq!(p1, "dup.whiteboard");
+    assert_eq!(p2, "dup-2.whiteboard");
+}
+
+#[tokio::test]
+async fn test_whiteboard_create_in_subfolder() {
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("projects").unwrap();
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    let (status, path) = create_whiteboard(
+        &app,
+        serde_json::json!({ "name": "Sketch", "parent_path": "projects" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(path, "projects/sketch.whiteboard");
+    assert!(tmp.path().join("projects/sketch.whiteboard").exists());
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_whiteboard_get() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_whiteboard(&app, serde_json::json!({ "name": "Readable" })).await;
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/whiteboards/{}", path))
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let v: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(v["kind"], "whiteboard");
+}
+
+#[tokio::test]
+async fn test_whiteboard_get_not_found() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/whiteboards/missing.whiteboard")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_whiteboard_update_roundtrip() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_whiteboard(&app, serde_json::json!({ "name": "Editable" })).await;
+
+    let new_data =
+        r#"{"kind":"whiteboard","version":1,"fabric":{"objects":[{"type":"rect"}]}}"#;
+    let req = Request::builder()
+        .uri(format!("/api/v1/whiteboards/{}", path))
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({ "data": new_data })).unwrap(),
+        ))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/whiteboards/{}", path))
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    let v: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(v["fabric"]["objects"][0]["type"], "rect");
+}
+
+#[tokio::test]
+async fn test_whiteboard_update_rejects_invalid_json() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_whiteboard(&app, serde_json::json!({ "name": "Bad" })).await;
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/whiteboards/{}", path))
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({ "data": "not json" })).unwrap(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_whiteboard_update_rejects_wrong_kind() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_whiteboard(&app, serde_json::json!({ "name": "WrongKind" })).await;
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/whiteboards/{}", path))
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({
+                "data": r#"{"kind":"diagram","nodes":[]}"#
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_whiteboard_is_whiteboard_flag_in_tree() {
+    let (app, tmp) = test_app();
+    create_whiteboard(&app, serde_json::json!({ "name": "Tree Board" })).await;
+
+    // A regular note should NOT be flagged as a whiteboard.
+    let note_req = Request::builder()
+        .uri("/api/v1/notes")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({ "path": "plain.md" })).unwrap(),
+        ))
+        .unwrap();
+    app.clone().oneshot(note_req).await.unwrap();
+
+    let req = Request::builder()
+        .uri(scoped_files_uri(&tmp))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+
+    let wb = tree
+        .iter()
+        .find(|n| n["path"] == "tree-board.whiteboard")
+        .expect("whiteboard node present in tree");
+    assert_eq!(wb["is_whiteboard"], true);
+    assert_eq!(wb["is_database"], false);
+
+    let note = tree
+        .iter()
+        .find(|n| n["path"] == "plain.md")
+        .expect("note node present in tree");
+    assert_eq!(note["is_whiteboard"], false);
+}
+
+#[tokio::test]
+async fn test_whiteboard_delete_via_notes_endpoint() {
+    let (app, tmp) = test_app();
+    let (_, path) = create_whiteboard(&app, serde_json::json!({ "name": "Trash Me" })).await;
+    assert!(tmp.path().join(&path).exists());
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/notes/{}", path))
+        .method(Method::DELETE)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(!tmp.path().join(&path).exists());
 }

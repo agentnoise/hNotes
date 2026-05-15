@@ -26,6 +26,9 @@ import type {
   HnotesDatabase,
   CreateDatabaseResponse,
   CreateDatabaseRequest,
+  CreateWhiteboardRequest,
+  CreateWhiteboardResponse,
+  WhiteboardData,
   UpdateDatabaseRequest,
   CreateRowRequest,
   UpdateRowRequest,
@@ -647,6 +650,63 @@ export async function queryDatabase(
   return request<DbQueryResponse>(url, {
     method: 'POST',
     body: JSON.stringify({ sql } as DbQueryRequest),
+  });
+}
+
+// ============================================================
+// Whiteboards (.whiteboard / Fabric.js)
+// ============================================================
+
+/** Encode a whiteboard file path for URL use, preserving '/' separators.
+ *  The path includes the .whiteboard extension. */
+function encodeWhiteboardPath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
+/** Build the URL for a whiteboard path with optional root scoping. */
+function whiteboardUrl(path: string, root?: string): string {
+  const encoded = encodeWhiteboardPath(path);
+  return root
+    ? `/whiteboards/${encoded}?root=${encodeURIComponent(root)}`
+    : `/whiteboards/${encoded}`;
+}
+
+/** Create a new .whiteboard file. Returns its relative path (with extension). */
+export async function createWhiteboard(
+  name?: string,
+  parentPath?: string,
+  root?: string,
+): Promise<CreateWhiteboardResponse> {
+  const url = root
+    ? `/whiteboards?root=${encodeURIComponent(root)}`
+    : '/whiteboards';
+  const body: CreateWhiteboardRequest = {};
+  if (name) body.name = name;
+  if (parentPath) body.parent_path = parentPath;
+  return request<CreateWhiteboardResponse>(url, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** Get a whiteboard's JSON content by its file path (with .whiteboard extension). */
+export async function getWhiteboard(
+  path: string,
+  root?: string,
+): Promise<WhiteboardData> {
+  return request<WhiteboardData>(whiteboardUrl(path, root));
+}
+
+/** Overwrite a whiteboard with new JSON. `data` is the full document as a
+ *  JSON string; the backend validates it parses with kind:"whiteboard". */
+export async function updateWhiteboard(
+  path: string,
+  data: string,
+  root?: string,
+): Promise<void> {
+  return request<void>(whiteboardUrl(path, root), {
+    method: 'PUT',
+    body: JSON.stringify({ data }),
   });
 }
 

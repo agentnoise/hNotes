@@ -14,7 +14,7 @@ import { setSelectedPath } from '@stores/selectedNote.svelte';
 import { createNewNote } from '@stores/fileTree.svelte';
 import { resolveWikilink } from '@utils/wikilinkResolver';
 import { showToast } from '@stores/toast.svelte';
-import { navigateToDatabase } from '@stores/router.svelte';
+import { navigateToDatabase, navigateToWhiteboard } from '@stores/router.svelte';
 
 let isOpen = $state(false);
 let targetName = $state('');
@@ -41,6 +41,8 @@ export function resolveWikilinkClick(wikilinkTarget: string): boolean {
   if (resolution && resolution.exists) {
     if (resolution.path.endsWith('.hnotesdb')) {
       navigateToDatabase(resolution.path.replace(/\.hnotesdb$/, ''));
+    } else if (resolution.path.endsWith('.whiteboard')) {
+      navigateToWhiteboard(resolution.path);
     } else {
       setSelectedPath(resolution.path);
     }

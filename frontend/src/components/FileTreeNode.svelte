@@ -11,7 +11,9 @@
     getTree,
     getDragSourcePath,
     setDragSourcePath,
+    refreshTree,
   } from '@stores/fileTree.svelte';
+  import { createWhiteboard } from '@stores/whiteboard.svelte';
   import { isSelected, setSelectedPath } from '@stores/selectedNote.svelte';
   import {
     isMultiSelected,
@@ -32,7 +34,7 @@
   import { extractMarkdownFiles } from '@utils/zipExtractor';
   import { exportWorkspace, exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
-  import { navigateToDatabase } from '@stores/router.svelte';
+  import { navigateToDatabase, navigateToWhiteboard } from '@stores/router.svelte';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
@@ -77,15 +79,18 @@
 
   let isFolder = $derived(node.is_dir);
   let isDatabase = $derived(!!node.is_database);
+  let isWhiteboard = $derived(!!node.is_whiteboard);
   let expanded = $derived(isExpanded(node.path));
-  let selected = $derived(!node.is_dir && !isDatabase && isSelected(node.path));
+  let selected = $derived(!node.is_dir && !isDatabase && !isWhiteboard && isSelected(node.path));
   let multiSelected = $derived(isMultiSelected(node.path));
   let displayName = $derived(
     node.is_dir
       ? node.name
       : isDatabase
         ? node.name.replace(/\.hnotesdb$/, '')
-        : node.name.replace(/\.md$/, ''),
+        : isWhiteboard
+          ? node.name.replace(/\.whiteboard$/, '')
+          : node.name.replace(/\.md$/, ''),
   );
   let hasOverview = $derived(isFolder && !!node.overview_path);
 
@@ -137,6 +142,9 @@
       // Navigate to database viewer — strip .hnotesdb extension for the path
       const dbPath = node.path.replace(/\.hnotesdb$/, '');
       navigateToDatabase(dbPath);
+    } else if (isWhiteboard) {
+      // Navigate to whiteboard editor — path keeps the .whiteboard extension
+      navigateToWhiteboard(node.path);
     } else {
       setSelectedPath(node.path);
     }
@@ -169,8 +177,8 @@
     const parentPath = node.path.includes('/')
       ? node.path.substring(0, node.path.lastIndexOf('/'))
       : '';
-    // Preserve the original file extension (.md or .hnotesdb)
-    const fileExt = isDatabase ? '.hnotesdb' : '.md';
+    // Preserve the original file extension (.md, .hnotesdb, or .whiteboard)
+    const fileExt = isDatabase ? '.hnotesdb' : isWhiteboard ? '.whiteboard' : '.md';
     const baseName = isFolder
       ? trimmed
       : trimmed.endsWith(fileExt) ? trimmed.substring(0, trimmed.length - fileExt.length) : trimmed;
@@ -221,6 +229,9 @@
         if (isDatabase) {
           // Navigate to the database at its new path (without .hnotesdb extension)
           navigateToDatabase(newPath.replace(/\.hnotesdb$/, ''));
+        } else if (isWhiteboard) {
+          // Navigate to the whiteboard at its new path (keeps .whiteboard extension)
+          navigateToWhiteboard(newPath);
         } else {
           setSelectedPath(newPath);
         }
@@ -637,6 +648,17 @@
     showAddMenu = false;
   }
 
+  function handleAddWhiteboard(): void {
+    showAddMenu = false;
+    void (async () => {
+      const res = await createWhiteboard(undefined, node.path);
+      if (!res) return;
+      // Refresh so the new node appears in the tree (and wikilinks resolve).
+      await refreshTree();
+      navigateToWhiteboard(res.path);
+    })();
+  }
+
   function handleCreateItem(name: string): void {
     confirmCreateItem(name);
   }
@@ -739,7 +761,7 @@
           showEmojiPicker = !showEmojiPicker;
         }
       }}
-    >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : '📄')}</span>
+    >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : isWhiteboard ? '🎨' : '📄')}</span>
     {#if showEmojiPicker}
       <EmojiPicker
         x={emojiPickerPos.x}
@@ -801,6 +823,7 @@
                 <button class="add-menu-item" onclick={handleAddNote}>📄 New Note</button>
                 <button class="add-menu-item" onclick={handleAddFolder}>📁 New Folder</button>
                 <button class="add-menu-item" onclick={handleAddDatabase}>🗃️ New Database</button>
+                <button class="add-menu-item" onclick={handleAddWhiteboard}>🎨 New Whiteboard</button>
                 <div class="add-menu-separator"></div>
                 <button class="add-menu-item" onclick={handleImportFilesHere}>📥 Import Files</button>
                 <button class="add-menu-item" onclick={handleImportFolderHere}>📂 Import Folder</button>

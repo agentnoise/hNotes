@@ -3,6 +3,8 @@ import {
   getCurrentPath,
   getCurrentView,
   getCurrentDatabasePath,
+  getCurrentWhiteboardPath,
+  navigateToWhiteboard,
   isRouterInitialized,
   navigateToPath,
   replacePath,
@@ -593,6 +595,58 @@ describe('router store', () => {
       expect(getCurrentView()).toBe('notes');
       expect(getCurrentDatabasePath()).toBeNull();
       expect(getCurrentPath()).toBe('test.md');
+      destroyRouter();
+      resetStore();
+    });
+  });
+
+  describe('navigateToWhiteboard', () => {
+    it('navigates to /whiteboards/:path keeping the .whiteboard extension', () => {
+      navigateToWhiteboard('ideas.whiteboard');
+      expect(getCurrentView()).toBe('whiteboard');
+      expect(getCurrentWhiteboardPath()).toBe('ideas.whiteboard');
+      expect(getCurrentPath()).toBeNull();
+      expect(window.location.pathname).toBe('/whiteboards/ideas.whiteboard');
+    });
+
+    it('clears database path and current note path', () => {
+      navigateToDatabase('tracker');
+      navigateToWhiteboard('projects/board.whiteboard');
+      expect(getCurrentView()).toBe('whiteboard');
+      expect(getCurrentDatabasePath()).toBeNull();
+      expect(window.location.pathname).toBe('/whiteboards/projects/board.whiteboard');
+    });
+
+    it('skips pushState if already at the same whiteboard', () => {
+      navigateToWhiteboard('same.whiteboard');
+      const initialLength = window.history.length;
+      navigateToWhiteboard('same.whiteboard');
+      expect(window.history.length).toBe(initialLength);
+    });
+
+    it('encodes special characters per segment but not slashes', () => {
+      navigateToWhiteboard('my notes/my board.whiteboard');
+      expect(window.location.pathname).toBe('/whiteboards/my%20notes/my%20board.whiteboard');
+    });
+  });
+
+  describe('whiteboard route parsing', () => {
+    it('parses /whiteboards/:path on init', () => {
+      window.history.replaceState({}, '', '/whiteboards/projects/board.whiteboard');
+      initRouter();
+      expect(getCurrentView()).toBe('whiteboard');
+      expect(getCurrentWhiteboardPath()).toBe('projects/board.whiteboard');
+      expect(getCurrentPath()).toBeNull();
+      destroyRouter();
+      resetStore();
+    });
+
+    it('popstate updates view when navigating to /whiteboards/:path', () => {
+      initRouter();
+      window.history.pushState({}, '', '/whiteboards/x.whiteboard');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(getCurrentView()).toBe('whiteboard');
+      expect(getCurrentWhiteboardPath()).toBe('x.whiteboard');
       destroyRouter();
       resetStore();
     });

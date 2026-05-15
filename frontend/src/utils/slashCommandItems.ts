@@ -11,8 +11,10 @@ import { openTagsEditor } from '@stores/tagsEditor.svelte';
 import { openAttributesModal } from '@stores/attributesModal.svelte';
 import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 import { openCreateItemModal } from '@stores/createItemModal.svelte';
-import { navigateToDatabase } from '@stores/router.svelte';
+import { navigateToDatabase, navigateToWhiteboard } from '@stores/router.svelte';
 import { getSelectedPath } from '@stores/selectedNote.svelte';
+import { createWhiteboard } from '@stores/whiteboard.svelte';
+import { refreshTree } from '@stores/fileTree.svelte';
 import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
 
 /** A single slash command item */
@@ -205,6 +207,38 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
         editor.chain().focus().insertContent(`[[${response.path}]]`).run();
         navigateToDatabase(response.path);
       }, folderPath);
+    },
+  },
+  {
+    label: 'New Whiteboard',
+    description: 'Create a freeform whiteboard and insert a link',
+    icon: '🎨',
+    id: 'whiteboard',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      const notePath = getSelectedPath();
+      const folderPath = notePath?.includes('/')
+        ? notePath.substring(0, notePath.lastIndexOf('/'))
+        : undefined;
+      // Name from the current note (e.g. "ideas.md" → "ideas-whiteboard").
+      const noteBase = notePath
+        ? (notePath.split('/').pop() ?? '').replace(/\.md$/, '')
+        : '';
+      const name = noteBase ? `${noteBase}-whiteboard` : 'Untitled Whiteboard';
+      void (async () => {
+        const res = await createWhiteboard(name, folderPath);
+        if (!res) return;
+        // Refresh the file tree so the new .whiteboard node is present —
+        // this is what makes it visible in the tree AND lets the wikilink
+        // resolver (which searches the in-memory tree) find it on click.
+        await refreshTree();
+        const linkName = (res.path.split('/').pop() ?? '').replace(
+          /\.whiteboard$/,
+          '',
+        );
+        editor.chain().focus().insertContent(`[[${linkName}]]`).run();
+        navigateToWhiteboard(res.path);
+      })();
     },
   },
   {

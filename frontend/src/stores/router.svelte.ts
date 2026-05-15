@@ -13,7 +13,7 @@
  */
 
 /** Current view type */
-export type AppView = 'notes' | 'trash' | 'database';
+export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard';
 
 /** Current note path derived from the browser URL (null = root/empty state or trash view) */
 let currentPath = $state<string | null>(null);
@@ -24,6 +24,12 @@ let currentView = $state<AppView>('notes');
 /** Current database path when viewing a database (null otherwise).
  *  This is the file path without the .hnotesdb extension, e.g. "projects/tracker". */
 let currentDatabasePath = $state<string | null>(null);
+
+/** Current whiteboard path when viewing a whiteboard (null otherwise).
+ *  This is the full file path INCLUDING the .whiteboard extension,
+ *  e.g. "projects/ideas.whiteboard" — the backend API keys off the
+ *  full path, unlike databases which strip .hnotesdb. */
+let currentWhiteboardPath = $state<string | null>(null);
 
 /** Whether the router has been initialized */
 let initialized = $state(false);
@@ -69,6 +75,8 @@ function parseUrlPath(): string | null {
   if (pathname === '/trash') return null;
   // Match /databases/* pattern — no note path, returns null (databaseId stored separately)
   if (pathname.startsWith('/databases/')) return null;
+  // Match /whiteboards/* pattern — no note path (whiteboard path stored separately)
+  if (pathname.startsWith('/whiteboards/')) return null;
   // Match /notes/* pattern — captures everything after /notes/
   const match = pathname.match(/^\/notes\/(.+)$/);
   if (match) return urlToPath(match[1]);
@@ -81,7 +89,18 @@ function parseUrlView(): AppView {
   const pathname = window.location.pathname;
   if (pathname === '/trash') return 'trash';
   if (pathname.startsWith('/databases/')) return 'database';
+  if (pathname.startsWith('/whiteboards/')) return 'whiteboard';
   return 'notes';
+}
+
+/** Extract whiteboard path from /whiteboards/:path* URL.
+ *  The path can be multi-segment and includes the .whiteboard extension.
+ *  Returns the decoded path, or null if not on a whiteboard URL. */
+function parseWhiteboardPath(): string | null {
+  const pathname = window.location.pathname;
+  const match = pathname.match(/^\/whiteboards\/(.+)$/);
+  if (!match) return null;
+  return match[1].split('/').map(decodeURIComponent).join('/');
 }
 
 /** Extract database path from /databases/:path* URL.
@@ -110,6 +129,12 @@ export function getCurrentDatabasePath(): string | null {
   return currentDatabasePath;
 }
 
+/** Get the current whiteboard path (null when not viewing a whiteboard).
+ *  The path includes the .whiteboard extension, e.g. "projects/ideas.whiteboard". */
+export function getCurrentWhiteboardPath(): string | null {
+  return currentWhiteboardPath;
+}
+
 /** Check if the router has been initialized */
 export function isRouterInitialized(): boolean {
   return initialized;
@@ -130,6 +155,7 @@ export function navigateToPath(path: string | null): void {
   currentPath = path;
   currentView = 'notes';
   currentDatabasePath = null;
+  currentWhiteboardPath = null;
 }
 
 /** Navigate to the trash view */
@@ -142,6 +168,7 @@ export function navigateToTrash(): void {
   currentPath = null;
   currentView = 'trash';
   currentDatabasePath = null;
+  currentWhiteboardPath = null;
 }
 
 /** Navigate to a database view.
@@ -156,6 +183,23 @@ export function navigateToDatabase(dbPath: string): void {
   currentPath = null;
   currentView = 'database';
   currentDatabasePath = dbPath;
+  currentWhiteboardPath = null;
+}
+
+/** Navigate to a whiteboard view.
+ *  wbPath is the full file path INCLUDING the .whiteboard extension,
+ *  e.g. "projects/ideas.whiteboard". */
+export function navigateToWhiteboard(wbPath: string): void {
+  if (currentView === 'whiteboard' && currentWhiteboardPath === wbPath) {
+    // Already at this whiteboard view
+    return;
+  }
+  const urlPath = wbPath.split('/').map(encodeURIComponent).join('/');
+  window.history.pushState({}, '', `/whiteboards/${urlPath}`);
+  currentPath = null;
+  currentView = 'whiteboard';
+  currentDatabasePath = null;
+  currentWhiteboardPath = wbPath;
 }
 
 /** Replace the current history entry (used for initial load or redirects) */
@@ -165,6 +209,7 @@ export function replacePath(path: string | null): void {
   currentPath = path;
   currentView = 'notes';
   currentDatabasePath = null;
+  currentWhiteboardPath = null;
 }
 
 /** Navigate to root (empty state) */
@@ -225,6 +270,7 @@ export function initRouter(): void {
   currentPath = parseUrlPath();
   currentView = parseUrlView();
   currentDatabasePath = parseDatabasePath();
+  currentWhiteboardPath = parseWhiteboardPath();
 
   popstateHandler = () => {
     const path = parseUrlPath();
@@ -233,6 +279,7 @@ export function initRouter(): void {
     currentPath = path;
     currentView = view;
     currentDatabasePath = dbPath;
+    currentWhiteboardPath = parseWhiteboardPath();
     if (popstateCallback) {
       popstateCallback(path);
     }
@@ -256,6 +303,7 @@ export function resetStore(): void {
   currentPath = null;
   currentView = 'notes';
   currentDatabasePath = null;
+  currentWhiteboardPath = null;
   initialized = false;
   scrollPositions.clear();
   cursorPositions.clear();

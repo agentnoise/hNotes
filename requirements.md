@@ -276,7 +276,7 @@
 - No provider is configured by default — the user must explicitly configure one via Settings → AI section. Provider configuration is persisted server-side in `data/.ai-config.json` (atomic write), not in localStorage.
 - **AI Chat**: A chat panel in the sidebar for multi-turn conversations with an AI assistant. Conversations are workspace-scoped — switching workspaces switches the conversation list. Chat history is stored server-side as JSON files in `data/.ai/conversations/<workspace-id>/<conversation-id>.json`.
 - **Context injection**: Users manually add note context by @-mentioning a note name (e.g., `@meeting-notes`) or clicking "Use current note as context". The backend reads the referenced note content and injects it into the LLM prompt. No auto-search or full-workspace context injection.
-- **Slash commands (5 AI commands)**: In the editor, `/ask`, `/write`, `/summarize`, `/improve`, and `/translate` trigger AI completions that replace the selected text or insert at the cursor. Slash command completions are non-streaming (returned as complete text for clean selection replacement).
+- **Slash commands (5 AI commands)**: In the editor, `/ask`, `/write`, `/summarize`, `/improve`, and `/translate` trigger AI completions that replace the selected text or insert at the cursor. Slash command completions are non-streaming (returned as complete text for clean selection replacement). A "Thinking…" placeholder appears in the editor while the AI request is in flight.
 - **Tool calling**: The AI can create notes, update notes, and search the workspace in chat via function/tool calls (`create_note`, `update_note`, `search_workspace`). Changes are confirmed by the user before being applied — the frontend shows a "AI wants to create note `path.md`. Apply?" confirmation step.
 - **Streaming**: Chat responses stream token-by-token via SSE (Server-Sent Events). The `POST /api/v1/ai/chat` endpoint streams `ChatChunk` objects with `role`, `content`, `done`, and optional `tool_calls`.
 - **Models endpoint**: `GET /api/v1/ai/models` lists available models from the configured provider (e.g., Ollama's `GET /api/tags`). This populates a model selector in both the Settings AI section and the chat panel header.
@@ -284,12 +284,51 @@
 - **AI configuration**: The Settings modal includes an AI section where the user selects a provider, enters the endpoint URL, selects a model (fetched from the provider), and adjusts options (temperature, context window). Clicking "Test connection" validates the endpoint and model availability.
 - **Error handling**: Provider unreachable → "AI provider not available. Check your configuration in Settings." Model not found → "Model not found. It may need to be pulled first." Timeout → "AI request timed out. Try again or use a smaller model."
 
+### 21a. AI Tool Loop and Multi-Step Reasoning ✅
+
+- **Tool-result-to-model loop**: After the AI model makes tool calls and the backend executes them, the tool results are fed back to the model for a follow-up response. This loop continues until the model produces a response with no tool calls, or a maximum iteration count is reached (10 iterations, 50 total tool calls). This enables multi-step reasoning: "search → discover notes → update tags on several notes."
+- **Conversation persistence for tool exchanges**: Assistant messages with `tool_calls` and `role: "tool"` messages with `tool_results` are saved to the conversation history. On subsequent chat turns, the full tool exchange history is included in the model context so the AI retains awareness of what it previously did.
+- **Ollama compatibility**: Tool result messages use `role: "tool"` with `tool_call_id` matching the assistant's tool call ID, as required by the Ollama chat API. If Ollama does not provide `tool_call_id` in responses, a synthetic ID is generated from the function name + sequential index.
+
+### 21b. AI Tag and Attribute Modification Tools ✅
+
+- **5 new AI tools** for modifying note metadata via chat:
+  - `update_note_tags` — Add and/or remove tags on a single note. Accepts `path` (required), `add_tags` (optional string array), `remove_tags` (optional string array). Modifies the `tags:` field in YAML frontmatter.
+  - `update_note_attributes` — Set key-value attributes and/or remove attribute keys from a note's frontmatter. Accepts `path` (required), `set` (optional object of string key-value pairs), `remove` (optional string array of keys to delete). Does not modify `tags` or `banner` (those have dedicated tools).
+  - `get_note_info` — Read a note's frontmatter metadata. Returns the note's path, tags, and all other frontmatter attributes (key-value pairs, excluding `banner`). Does not return note body content.
+  - `list_folder_notes` — List notes in a folder. Returns each note's path, tags, and attributes. Accepts `path` (required), `recursive` (boolean, default true).
+  - `batch_update_tags` — Add/remove tags on all notes in a folder. Accepts `folder_path` (required), `add_tags` (optional string array), `remove_tags` (optional string array), `recursive` (boolean, default true). Returns `{ updated: [...paths], failed: [...paths with errors], skipped: [...paths with no changes needed] }` for partial success reporting.
+- **Backend frontmatter utilities** (`src/frontmatter/mod.rs`): New functions `parse_frontmatter_raw()` (returns all key-value pairs as `HashMap`), `set_frontmatter_key()` (insert/update a key-value pair in note content), `remove_frontmatter_key()` (remove a key from frontmatter), `set_tags_in_frontmatter()` (replace the tags array). These operate on raw note content strings and return modified strings, matching the pattern used in the frontend's `frontmatter.ts`.
+- **Safety**: All path parameters are validated via `validate_path()` (rejects `..`, null bytes, absolute paths). `batch_update_tags` skips non-markdown files. Tool descriptions include guidance on how to use tags and attributes, their YAML format, and common patterns.
+- **Search/tag index updates**: After any tool modifies a note's content (tags, attributes), the search index and tag index are updated incrementally, matching the behavior of the existing `update_note` API endpoint.
+
+### 25. Whiteboard (Freeform Canvas) 📋
+
+- A `.whiteboard` file is a first-class workspace object that appears in the file tree alongside notes, databases, and diagrams. It holds a freeform drawing canvas powered by **Fabric.js** — a framework-agnostic vanilla canvas library used imperatively from Svelte (no React, no external editor app).
+- **Capabilities**: freehand pen drawing, basic shapes (rectangle, ellipse, line/arrow), editable text boxes, image placement, multi-select, and move/resize/rotate of objects — all from Fabric.js built-ins. No custom canvas engine is built.
+- A `/whiteboard` slash command creates a new `.whiteboard` file in the current note's folder and inserts a `[[whiteboard-name]]` wikilink. Clicking a whiteboard file in the tree, or a wikilink resolving to one, opens a full-page whiteboard editor.
+- **Content** is stored as the Fabric `canvas.toJSON()` serialization plus a `{"kind":"whiteboard"}` marker. The backend treats it as opaque JSON: it validates that the file parses and carries the whiteboard marker, but does not validate the internal object schema.
+- **File management** (rename, move, trash, delete) reuses the existing note CRUD endpoints — they operate on any path regardless of extension. Content read/write uses dedicated path-based endpoints `GET/PUT/POST /api/v1/whiteboards/*path`.
+- **Auto-save**: changes are debounced (1s) and written atomically. A dirty indicator shows unsaved state. The editor follows the active hnotes theme (light/dark).
+- `.whiteboard` files are skipped by the markdown search indexer (they are JSON, not prose).
+
+### 26. Diagram Editor (Node-Based) 📋
+
+- A `.diagram` file is a first-class workspace object that appears in the file tree alongside notes, databases, and whiteboards. It holds a node/edge diagram powered by **Svelte Flow** (`@xyflow/svelte`) — a native Svelte library (no React).
+- **Capabilities**: add nodes (text/sticky/shape cards with in-node editable labels), connect them with edges/arrows, pan/zoom an infinite canvas, plus minimap and canvas controls — all from Svelte Flow built-ins. Suited to flowcharts and architecture diagrams.
+- A `/diagram` slash command creates a new `.diagram` file in the current note's folder and inserts a `[[diagram-name]]` wikilink. Clicking a diagram file in the tree, or a wikilink resolving to one, opens a full-page diagram editor.
+- **Content** is stored as `{ nodes, edges, viewport }` (Svelte Flow shape) plus a `{"kind":"diagram"}` marker. The schema is kept general so a future mindmap feature can reuse the `.diagram` format as a constrained layout rather than a new file type. The backend treats it as opaque JSON, validating only parse + the diagram marker.
+- **File management** reuses existing note CRUD endpoints; content read/write uses dedicated path-based endpoints `GET/PUT/POST /api/v1/diagrams/*path`.
+- **Auto-save**: debounced (1s), atomic writes, dirty indicator, follows hnotes theme.
+- `.diagram` files are skipped by the markdown search indexer.
+- **Future (out of scope for v1)**: mindmap mode — a constrained, auto-laid-out diagram reusing this file format and editor.
+
 ---
 
 ## Status Summary
 
-| Phase            | Status                                                                                                                                                                                                   |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                               |
-| Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅ |
-| Phase 3 (Full)   | ✅ Complete — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, whiteboards 📋, in-note images 📋     |
+| Phase            | Status                                                                                                                                                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                                                                  |
+| Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅                                    |
+| Phase 3 (Full)   | ✅ Complete — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, AI tool loop ✅, AI tag/attr tools ✅, whiteboard 📋, diagram 📋, in-note images 📋 |

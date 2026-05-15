@@ -8,6 +8,11 @@
   import SearchPanel from '@components/SearchPanel.svelte';
   import DatabaseViewer from '@components/database/DatabaseViewer.svelte';
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
+  // WhiteboardEditor pulls in Fabric.js (~heavy); load it lazily so it
+  // stays out of the initial bundle and is only fetched when a whiteboard
+  // is opened.
+  const loadWhiteboardEditor = () =>
+    import('@components/whiteboard/WhiteboardEditor.svelte');
   import { getSelectedPath, setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
   import { switchNote } from '@stores/noteEditor.svelte';
@@ -28,6 +33,7 @@
     getCurrentPath as getRouterPath,
     getCurrentView as getRouterView,
     getCurrentDatabasePath,
+    getCurrentWhiteboardPath,
     isRouterInitialized,
     navigateToTrash,
     navigateToNotes,
@@ -92,6 +98,9 @@
 
   // Current database path derived from router
   let currentDatabasePath = $derived(getCurrentDatabasePath());
+
+  // Current whiteboard path derived from router (includes .whiteboard ext)
+  let currentWhiteboardPath = $derived(getCurrentWhiteboardPath());
 
   // When selectedPath changes, load the note and update the browser URL.
   // navigateToPath() skips pushState if the URL already matches the target,
@@ -161,6 +170,9 @@
     } else if (initialView === 'database') {
       // Deep link to /databases/:id — no note selection needed
       clearSelection();
+    } else if (initialView === 'whiteboard') {
+      // Deep link to /whiteboards/:path — no note selection needed
+      clearSelection();
     } else if (initialPath) {
       setSelectedPath(initialPath);
       replacePath(initialPath);
@@ -189,6 +201,9 @@
         clearSelection();
       } else if (view === 'database') {
         // Database view — no note selection needed
+        clearSelection();
+      } else if (view === 'whiteboard') {
+        // Whiteboard view — no note selection needed
         clearSelection();
       } else if (path) {
         setSelectedPath(path);
@@ -231,6 +246,14 @@
       <TrashView />
     {:else if currentView === 'database' && currentDatabasePath}
       <DatabaseViewer databaseId={currentDatabasePath} />
+    {:else if currentView === 'whiteboard' && currentWhiteboardPath}
+      {#await loadWhiteboardEditor() then { default: WhiteboardEditor }}
+        {#key currentWhiteboardPath}
+          <WhiteboardEditor path={currentWhiteboardPath} />
+        {/key}
+      {:catch}
+        <div class="empty-state"><p>Failed to load the whiteboard editor.</p></div>
+      {/await}
     {:else if getSelectedPath()}
       <NoteEditor />
     {:else}

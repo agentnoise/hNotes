@@ -27,6 +27,7 @@ import { setWorkspaceRoot as setViewerWorkspaceRoot } from './noteViewer.svelte'
 import { setWorkspaceRoot as setEditorWorkspaceRoot } from './noteEditor.svelte';
 import { setWorkspaceRoot as setTagsWorkspaceRoot, refreshTags } from './tags.svelte';
 import { setWorkspaceRoot as setDatabaseWorkspaceRoot } from './database.svelte';
+import { setWorkspaceRoot as setWhiteboardWorkspaceRoot } from './whiteboard.svelte';
 import { setWorkspaceRoot as setTemplateWorkspaceRoot, fetchTemplates } from './templates.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
@@ -82,6 +83,7 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
   setEditorWorkspaceRoot(rootPath);
   setTagsWorkspaceRoot(rootPath);
   setDatabaseWorkspaceRoot(rootPath);
+  setWhiteboardWorkspaceRoot(rootPath);
   setTemplateWorkspaceRoot(rootPath);
   // Clear the currently selected note (prevents stale loads during switch)
   clearSelection();

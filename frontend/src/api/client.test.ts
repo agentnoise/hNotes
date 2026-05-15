@@ -27,6 +27,9 @@ import {
   deleteRow,
   reorderRows,
   queryDatabase,
+  createWhiteboard,
+  getWhiteboard,
+  updateWhiteboard,
   listTemplates,
   createTemplate,
   deleteTemplate,
@@ -1074,6 +1077,73 @@ describe('deleteDatabase', () => {
   it('throws ApiRequestError on 404', async () => {
     mockFetchResponse(404, { error: 'Database not found' });
     await expect(deleteDatabase('db_missing')).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('createWhiteboard', () => {
+  it('returns the created path', async () => {
+    mockFetchResponse(201, { path: 'board.whiteboard' });
+    const result = await createWhiteboard('Board');
+    expect(result.path).toBe('board.whiteboard');
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.name).toBe('Board');
+  });
+
+  it('sends parent_path and root when provided', async () => {
+    mockFetchResponse(201, { path: 'projects/board.whiteboard' });
+    await createWhiteboard('Board', 'projects', '/ws');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(url).toContain('root=');
+    expect(body.parent_path).toBe('projects');
+  });
+
+  it('omits name when not provided (server defaults it)', async () => {
+    mockFetchResponse(201, { path: 'untitled-whiteboard.whiteboard' });
+    await createWhiteboard();
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.name).toBeUndefined();
+  });
+});
+
+describe('getWhiteboard', () => {
+  it('returns whiteboard JSON on success', async () => {
+    mockFetchResponse(200, { kind: 'whiteboard', fabric: { objects: [] } });
+    const result = await getWhiteboard('board.whiteboard') as { kind: string };
+    expect(result.kind).toBe('whiteboard');
+  });
+
+  it('encodes path segments separately in the URL', async () => {
+    mockFetchResponse(200, { kind: 'whiteboard' });
+    await getWhiteboard('projects/my board.whiteboard');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('/whiteboards/projects/');
+    expect(url).not.toContain(' ');
+  });
+
+  it('throws ApiRequestError on 404', async () => {
+    mockFetchResponse(404, { error: 'Whiteboard not found' });
+    await expect(getWhiteboard('missing.whiteboard')).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('updateWhiteboard', () => {
+  it('PUTs the data string and resolves on 204', async () => {
+    mockFetchResponse(204, '');
+    await expect(
+      updateWhiteboard('board.whiteboard', '{"kind":"whiteboard"}'),
+    ).resolves.toBeUndefined();
+    const call = vi.mocked(fetch).mock.calls[0];
+    expect((call[1] as RequestInit).method).toBe('PUT');
+    const body = JSON.parse((call[1] as RequestInit).body as string);
+    expect(body.data).toBe('{"kind":"whiteboard"}');
+  });
+
+  it('throws ApiRequestError on 400 (invalid JSON)', async () => {
+    mockFetchResponse(400, { error: 'Invalid JSON' });
+    await expect(
+      updateWhiteboard('board.whiteboard', 'not json'),
+    ).rejects.toThrow(ApiRequestError);
   });
 });
 

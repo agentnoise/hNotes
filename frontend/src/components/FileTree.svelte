@@ -33,6 +33,8 @@
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
+  import { createWhiteboard } from '@stores/whiteboard.svelte';
+  import { navigateToWhiteboard } from '@stores/router.svelte';
   import ImportModal from '@components/ImportModal.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
   import { extractMarkdownFiles, listZipEntries } from '@utils/zipExtractor';
@@ -127,6 +129,17 @@
     openCreateDatabaseModal(() => {
       refreshTree();
     });
+  }
+
+  /** Create a new whiteboard at the workspace root */
+  function handleNewWhiteboard(): void {
+    showNewMenu = false;
+    void (async () => {
+      const res = await createWhiteboard(undefined, undefined);
+      if (!res) return;
+      await refreshTree();
+      navigateToWhiteboard(res.path);
+    })();
   }
 
   /** Click on non-node areas of the tree content clears multi-selection.
@@ -287,6 +300,7 @@
             <button class="menu-item" onclick={handleNewNote}>📄 New Note</button>
             <button class="menu-item" onclick={handleNewFolder}>📁 New Folder</button>
             <button class="menu-item" onclick={handleNewDatabase}>🗃️ New Database</button>
+            <button class="menu-item" onclick={handleNewWhiteboard}>🎨 New Whiteboard</button>
             <div class="menu-separator"></div>
             <button class="menu-item" onclick={handleImportFiles}>📥 Import Files</button>
             <button class="menu-item" onclick={handleImportFolder}>📂 Import Folder</button>
