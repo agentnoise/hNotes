@@ -9,9 +9,10 @@
       // FOUC prevention: Set data-theme BEFORE first paint
       // This runs synchronously before CSS renders, eliminating the light-mode flash
       (function() {
+        var validThemes = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze'];
         try {
           var mode = localStorage.getItem('hnotes-theme-mode');
-          if (!mode) {
+          if (!mode || validThemes.indexOf(mode) === -1) {
             mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           }
           document.documentElement.setAttribute('data-theme', mode);

@@ -23,15 +23,27 @@ import { safeSetItem, safeGetItem } from '@utils/storage';
 const STORAGE_KEY = 'hnotes-theme-mode';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
-export type ThemeMode = 'light' | 'dark' | 'peaches';
+export type ThemeMode = 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
 
 export const BUILT_IN_THEMES: { value: ThemeMode; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
   { value: 'peaches', label: 'Peaches' },
+  { value: 'midnight-mint', label: 'Midnight Mint' },
+  { value: 'ancient-bronze', label: 'Ancient Bronze' },
 ];
 
-/** Reactive state — current theme mode */
+const VALID_MODES: ThemeMode[] = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze'];
+
+/** Check if a string is a valid ThemeMode */
+function isValidMode(value: string): value is ThemeMode {
+  return VALID_MODES.includes(value as ThemeMode);
+}
+
+/** Whether a theme mode is not light or dark (i.e., has no custom theme variant) */
+function isBuiltinOnlyMode(mode: ThemeMode): boolean {
+  return mode !== 'light' && mode !== 'dark';
+}
 let currentMode = $state<ThemeMode>('light');
 
 /** Currently active custom theme id (null = built-in default) */
@@ -194,8 +206,8 @@ export async function initTheme(): Promise<void> {
 
   // Priority: localStorage > prefers-color-scheme > default 'light'
   const stored = safeGetItem(STORAGE_KEY);
-  if (stored === 'light' || stored === 'dark' || stored === 'peaches') {
-    setMode(stored);
+  if (isValidMode(stored ?? '')) {
+    setMode(stored as ThemeMode);
     setupSystemPreferenceListener();
   } else if (typeof window !== 'undefined' && window.matchMedia) {
     const prefersDark = window.matchMedia(DARK_MEDIA_QUERY).matches;
@@ -216,7 +228,9 @@ export async function initTheme(): Promise<void> {
         applyCustomTheme(theme);
       }
     }
-    if (active.mode === 'light' || active.mode === 'dark' || active.mode === 'peaches') {
+    // Only use backend mode if no local preference exists
+    // (localStorage is the source of truth for theme mode)
+    if (!stored && isValidMode(active.mode)) {
       setMode(active.mode);
     }
   } catch {
@@ -236,7 +250,7 @@ function setupSystemPreferenceListener(): void {
   const handler = (e: MediaQueryListEvent) => {
     // Only react if the user hasn't set an explicit preference
     const stored = safeGetItem(STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark' || stored === 'peaches') return;
+    if (isValidMode(stored ?? '')) return;
 
     const newMode = e.matches ? 'dark' : 'light';
     setMode(newMode);
@@ -248,13 +262,14 @@ function setupSystemPreferenceListener(): void {
 }
 
 /**
- * Toggle between light and dark mode.
- * If currently on peaches, toggles to light.
+ * Cycle through built-in themes: light → dark → peaches → midnight-mint → ancient-bronze → light.
  * Delegates to setMode which handles custom theme re-application.
  */
 export function toggleMode(): void {
-  const newMode: ThemeMode = currentMode === 'light' ? 'dark' : 'light';
-  setMode(newMode);
+  const order: ThemeMode[] = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze'];
+  const idx = order.indexOf(currentMode);
+  const next = idx >= 0 ? order[(idx + 1) % order.length] : 'light';
+  setMode(next);
 }
 
 /**
@@ -269,7 +284,7 @@ export function setMode(mode: ThemeMode): void {
   safeSetItem(STORAGE_KEY, mode);
   document.documentElement.setAttribute('data-theme', mode);
 
-  if (mode === 'peaches') {
+  if (isBuiltinOnlyMode(mode)) {
     revertToDefault();
   } else if (currentThemeId) {
     const theme = customThemes.find((t) => t.id === currentThemeId);

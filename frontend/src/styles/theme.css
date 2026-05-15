@@ -37,14 +37,12 @@
   --color-text-secondary: #6b7280;
   --color-text-tertiary: #9ca3af;
   --color-text-inverse: #ffffff;
-  --color-text-toast: #ffffff;
   --color-text-menu: #333333;
   --color-text-placeholder: #adb5bd;
   --color-text-link: #2563eb;
   --color-text-wikilink: #7c3aed;
   --color-text-backlink: #4f46e5;
   --color-text-danger-soft: #fca5a5;
-  --color-code-text: #1f2937;
 
   /* Borders */
   --color-border-primary: #e5e7eb;
@@ -54,9 +52,6 @@
   --color-border-active: #bfdbfe;
   --color-border-disabled: #9ca3af;
   --color-border-danger: #fca5a5;
-  --color-border-warning: #fbbf24;
-  --color-border-success: #4ade80;
-  --color-border-focus-light: rgba(59, 130, 246, 0.15);
   --color-border-interactive: #93c5fd;
 
   /* Primary (Brand — Indigo family) */
@@ -88,15 +83,12 @@
   --color-danger-light: #fef2f2;
   --color-danger-ghost: rgba(239, 68, 68, 0.15);
   --color-danger-ghost-subtle: rgba(239, 68, 68, 0.1);
-  --color-surface-danger: rgba(248, 113, 113, 0.1);
 
   /* Success */
   --color-success: #16a34a;
   --color-success-text: #059669;
   --color-success-light: #ecfdf5;
   --color-success-light-alt: #f0fdf4;
-  --color-surface-success: rgba(74, 222, 128, 0.1);
-  --color-border-success: #4ade80;
 
   /* Warning */
   --color-warning: #d97706;
@@ -133,6 +125,37 @@
   --color-spinner-active: #3b82f6;
   /* Code highlighting */
   --color-code-background: #282c34;
+  --color-code-text: #1f2937;
+
+  /* Chat */
+  --color-chat-user-bg: #e5e7eb;
+  --color-chat-assistant-bg: #eff6ff;
+  --color-chat-tool-call-bg: rgba(251, 191, 36, 0.1);
+  --color-chat-tool-call-border: #fbbf24;
+  --color-chat-context-badge-bg: rgba(99, 102, 241, 0.1);
+  --color-chat-input-bg: #ffffff;
+
+  /* Status surfaces */
+  --color-surface-success: rgba(74, 222, 128, 0.1);
+  --color-surface-danger: rgba(248, 113, 113, 0.1);
+  --color-border-warning: #fbbf24;
+  --color-border-success: #4ade80;
+  --color-border-focus-light: rgba(59, 130, 246, 0.15);
+
+  /* Toast */
+  --color-text-toast: #ffffff;
+
+  /* Theme preview swatches */
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+  --color-swatch-midnightmint-1: #161F1C;
+  --color-swatch-midnightmint-2: #34D399;
+  --color-swatch-ancientbronze-1: #1A140D;
+  --color-swatch-ancientbronze-2: #4FA694;
 
   /* Tables */
   --color-table-border: #d1d5db;
@@ -179,23 +202,6 @@
   --color-search-result-active: #eff6ff;
   --color-search-snippet-highlight: #fef08a;
 
-  /* Chat */
-  --color-chat-user-bg: #e5e7eb;
-  --color-chat-assistant-bg: #eff6ff;
-  --color-chat-input-bg: #ffffff;
-  --color-chat-input-border: #e5e7eb;
-  --color-chat-context-badge-bg: rgba(99, 102, 241, 0.1);
-  --color-chat-tool-call-bg: rgba(251, 191, 36, 0.1);
-  --color-chat-tool-call-border: #fbbf24;
-
-  /* Theme preview swatches */
-  --color-swatch-light-1: #ffffff;
-  --color-swatch-light-2: #f9fafb;
-  --color-swatch-dark-1: #262626;
-  --color-swatch-dark-2: #1a1a2e;
-  --color-swatch-peaches-1: #FFF3ED;
-  --color-swatch-peaches-2: #FFBFA9;
-
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
@@ -235,7 +241,6 @@
   --color-text-secondary: #A0A0A5;
   --color-text-tertiary: #6E6E73;
   --color-text-inverse: #141414;
-  --color-text-toast: #ffffff;
   --color-text-menu: #DCDDDE;
   --color-text-meta: #A0A0A5;                /* Sidebar meta (size, modified) — matches file label */
   --color-text-placeholder: #6E6E73;
@@ -243,7 +248,6 @@
   --color-text-wikilink: #C4B5FD;
   --color-text-backlink: #A78BFA;
   --color-text-danger-soft: #FCA5A5;
-  --color-code-text: #E2E8F0;
 
   /* Borders */
   --color-border-primary: #2F2F2F;
@@ -253,9 +257,6 @@
   --color-border-active: #6D49E0;
   --color-border-disabled: #3A3A3A;
   --color-border-danger: #7F1D1D;
-  --color-border-warning: #A16207;
-  --color-border-success: #4ADE80;
-  --color-border-focus-light: rgba(139, 92, 246, 0.35);
   --color-border-interactive: #8B5CF6;
 
   /* Primary (Brand — purple, used for selected/active text + brand accents) */
@@ -287,14 +288,12 @@
   --color-danger-light: #2A1313;
   --color-danger-ghost: rgba(248, 113, 113, 0.15);
   --color-danger-ghost-subtle: rgba(248, 113, 113, 0.08);
-  --color-surface-danger: rgba(248, 113, 113, 0.1);
 
   /* Success */
   --color-success: #4ADE80;
   --color-success-text: #86EFAC;
   --color-success-light: #0F2418;
   --color-success-light-alt: #142E1F;
-  --color-surface-success: rgba(74, 222, 128, 0.1);
 
   /* Warning */
   --color-warning: #FBBF24;
@@ -332,6 +331,25 @@
 
   /* Code highlighting */
   --color-code-background: #161616;
+  --color-code-text: #DCDDDE;
+
+  /* Chat */
+  --color-chat-user-bg: #2A2A2A;
+  --color-chat-assistant-bg: #1E1E1E;
+  --color-chat-tool-call-bg: rgba(251, 191, 36, 0.08);
+  --color-chat-tool-call-border: #92770C;
+  --color-chat-context-badge-bg: rgba(139, 92, 246, 0.15);
+  --color-chat-input-bg: #1E1E1E;
+
+  /* Status surfaces */
+  --color-surface-success: rgba(74, 222, 128, 0.1);
+  --color-surface-danger: rgba(248, 113, 113, 0.1);
+  --color-border-warning: #92770C;
+  --color-border-success: #4ADE80;
+  --color-border-focus-light: rgba(139, 92, 246, 0.2);
+
+  /* Toast */
+  --color-text-toast: #DCDDDE;
 
   /* Tables */
   --color-table-border: #3A3A3A;
@@ -375,17 +393,8 @@
   --color-search-panel-bg: #1E1E1E;
   --color-search-panel-border: #2F2F2F;
   --color-search-result-hover: rgba(255, 255, 255, 0.04);
-  --color-search-result-active: #262626;
+   --color-search-result-active: #262626;
   --color-search-snippet-highlight: #4C3A0A;
-
-  /* Chat */
-  --color-chat-user-bg: #2A2A2A;
-  --color-chat-assistant-bg: #221A3D;
-  --color-chat-input-bg: #1E1E1E;
-  --color-chat-input-border: #2F2F2F;
-  --color-chat-context-badge-bg: rgba(139, 92, 246, 0.15);
-  --color-chat-tool-call-bg: rgba(251, 191, 36, 0.08);
-  --color-chat-tool-call-border: #A16207;
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -394,6 +403,10 @@
   --color-swatch-dark-2: #1a1a2e;
   --color-swatch-peaches-1: #FFF3ED;
   --color-swatch-peaches-2: #FFBFA9;
+  --color-swatch-midnightmint-1: #161F1C;
+  --color-swatch-midnightmint-2: #34D399;
+  --color-swatch-ancientbronze-1: #1A140D;
+  --color-swatch-ancientbronze-2: #4FA694;
 
   /* Typography (same stacks for both themes) */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
@@ -428,7 +441,6 @@
   --color-text-secondary: #7A6553;
   --color-text-tertiary: #A6907A;
   --color-text-inverse: #FFFCF7;
-  --color-text-toast: #ffffff;
   --color-text-menu: #3A2A1F;
   --color-text-meta: #7A6553;
   --color-text-placeholder: #A6907A;
@@ -436,7 +448,6 @@
   --color-text-wikilink: #A03E13;
   --color-text-backlink: #C9531F;
   --color-text-danger-soft: #E08A7A;
-  --color-code-text: #3A2A1F;
 
   /* Borders */
   --color-border-primary: #E8D7BD;
@@ -446,9 +457,6 @@
   --color-border-active: #FFA577;
   --color-border-disabled: #C9B59C;
   --color-border-danger: #E8B2A8;
-  --color-border-warning: #C97A14;
-  --color-border-success: #86CFA5;
-  --color-border-focus-light: rgba(233, 110, 58, 0.15);
   --color-border-interactive: #E96E3A;
 
   /* Primary (Brand — Peach family) */
@@ -480,15 +488,12 @@
   --color-danger-light: #FBEAE5;
   --color-danger-ghost: rgba(201, 64, 43, 0.12);
   --color-danger-ghost-subtle: rgba(201, 64, 43, 0.06);
-  --color-surface-danger: rgba(232, 77, 56, 0.1);
 
   /* Success */
   --color-success: #2F9E5A;
   --color-success-text: #1F7A42;
   --color-success-light: #E8F5EC;
   --color-success-light-alt: #DCEFE2;
-  --color-surface-success: rgba(47, 158, 90, 0.1);
-  --color-border-success: #86CFA5;
 
   /* Warning */
   --color-warning: #C97A14;
@@ -526,6 +531,25 @@
 
   /* Code highlighting */
   --color-code-background: #F4E9D8;
+  --color-code-text: #5C3D2E;
+
+  /* Chat */
+  --color-chat-user-bg: #FFE4D1;
+  --color-chat-assistant-bg: #FFF8F0;
+  --color-chat-tool-call-bg: rgba(251, 191, 36, 0.1);
+  --color-chat-tool-call-border: #D4930D;
+  --color-chat-context-badge-bg: rgba(139, 92, 246, 0.1);
+  --color-chat-input-bg: #FFF3ED;
+
+  /* Status surfaces */
+  --color-surface-success: rgba(74, 222, 128, 0.1);
+  --color-surface-danger: rgba(248, 113, 113, 0.1);
+  --color-border-warning: #D4930D;
+  --color-border-success: #4FA694;
+  --color-border-focus-light: rgba(79, 166, 148, 0.15);
+
+  /* Toast */
+  --color-text-toast: #5C3D2E;
 
   /* Tables */
   --color-table-border: #D6C0A0;
@@ -572,14 +596,205 @@
   --color-search-result-active: #FFE4D1;
   --color-search-snippet-highlight: #FFE08A;
 
+  /* Theme preview swatches */
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+  --color-swatch-midnightmint-1: #161F1C;
+  --color-swatch-midnightmint-2: #34D399;
+  --color-swatch-ancientbronze-1: #1A140D;
+  --color-swatch-ancientbronze-2: #4FA694;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+/* === Midnight Mint theme ===
+ *   Deep cool charcoal base with fresh minty-green accents.
+ *   Core ramp:  Ink #0E1513 · Sidebar #121A18 · Surface #161F1C · Raised #1D2825 · Hover #22302C · Border #2A3833 · Border strong #364741
+ *   Mint:       900 #0F3A2D · 700 #1F7A5A · 500 #34D399 (brand) · 300 #6EE7B7 · 100 #A7F3D0
+ *   Text:       Heading #F3FBF8 · Primary #D8E5E0 · Secondary #97A8A2 · Tertiary #67756F · Disabled #485651
+ *   Functional: success #4ADE80 · warning #FBBF24 · danger #F87171 · info #5EEAD4
+ */
+[data-theme="midnight-mint"] {
+  /* Surfaces */
+  --color-surface-primary: #161F1C;          /* Note canvas */
+  --color-surface-secondary: #1D2825;        /* Raised — cards, popovers */
+  --color-surface-tertiary: #22302C;
+  --color-surface-sidebar: #121A18;          /* Sidebar — deepest cool charcoal */
+  --color-surface-hover: rgba(167, 243, 208, 0.05);
+  --color-surface-hover-strong: rgba(167, 243, 208, 0.09);
+  --color-surface-active: rgba(52, 211, 153, 0.18);
+  --color-surface-overview: rgba(52, 211, 153, 0.06);
+  --color-surface-multi-selected: rgba(52, 211, 153, 0.22);
+  --color-surface-inverse: #D8E5E0;
+  --color-surface-code: #0E1513;
+  --color-surface-toast: #1D2825;
+
+  /* Text */
+  --color-text-primary: #D8E5E0;
+  --color-text-heading: #F3FBF8;
+  --color-text-secondary: #97A8A2;
+  --color-text-tertiary: #67756F;
+  --color-text-inverse: #0E1513;
+  --color-text-menu: #D8E5E0;
+  --color-text-meta: #97A8A2;
+  --color-text-placeholder: #67756F;
+  --color-text-link: #6EE7B7;
+  --color-text-wikilink: #A7F3D0;
+  --color-text-backlink: #6EE7B7;
+  --color-text-danger-soft: #FCA5A5;
+
+  /* Borders */
+  --color-border-primary: #2A3833;
+  --color-border-secondary: #364741;
+  --color-border-menu: #2A3833;
+  --color-border-focus: #34D399;
+  --color-border-active: #1F7A5A;
+  --color-border-disabled: #364741;
+  --color-border-danger: #7F1D1D;
+  --color-border-interactive: #34D399;
+
+  /* Primary (Brand — Mint family) */
+  --color-primary: #A7F3D0;                  /* Selected label text on subtle mint bg */
+  --color-primary-dark: #D1FAE5;
+  --color-primary-medium: #6EE7B7;
+  --color-primary-light: #0F3A2D;
+  --color-primary-ghost: rgba(52, 211, 153, 0.10);
+  --color-primary-ghost-hover: rgba(52, 211, 153, 0.18);
+  --color-primary-accent: #6EE7B7;
+  --color-primary-accent-dark: #34D399;
+  --color-primary-subtle: #15302A;
+  --color-primary-subtle-hover: #1A3D33;
+
+  /* Interactive (mint-driven actions, focus, links) */
+  --color-interactive: #34D399;
+  --color-interactive-hover: #4DDFA8;
+  --color-interactive-active: #1F7A5A;
+  --color-interactive-light: #0F3A2D;
+  --color-interactive-subtle: #142823;
+  --color-interactive-muted: #2A3833;
+  --color-interactive-muted-hover: #364741;
+  --color-interactive-muted-fg: #D8E5E0;
+
+  /* Danger */
+  --color-danger: #F87171;
+  --color-danger-bright: #FCA5A5;
+  --color-danger-dark: #DC2626;
+  --color-danger-light: #2A1313;
+  --color-danger-ghost: rgba(248, 113, 113, 0.15);
+  --color-danger-ghost-subtle: rgba(248, 113, 113, 0.08);
+
+  /* Success */
+  --color-success: #4ADE80;
+  --color-success-text: #86EFAC;
+  --color-success-light: #0F2418;
+  --color-success-light-alt: #142E1F;
+
+  /* Warning */
+  --color-warning: #FBBF24;
+  --color-warning-light: #2A1F08;
+
+  /* Info */
+  --color-info: #5EEAD4;
+  --color-info-light: #0F2A26;
+
+  /* Shadows — deep for charcoal surfaces */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.55), 0 2px 4px -2px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.55);
+  --shadow-dropdown: 0 4px 14px rgba(0, 0, 0, 0.6);
+  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.7);
+  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.6);
+  --shadow-focus-ring: 0 0 0 2px rgba(52, 211, 153, 0.35);
+
+  /* Overlays & Drag */
+  --color-overlay: rgba(0, 0, 0, 0.7);
+  --color-drag-over: rgba(52, 211, 153, 0.18);
+  --color-drag-active: rgba(52, 211, 153, 0.30);
+  --color-drag-external: rgba(110, 231, 183, 0.22);
+  --color-drag-external-border: #6EE7B7;
+  --color-drag-indicator: #34D399;
+  --color-drag-invalid-bg: rgba(248, 113, 113, 0.15);
+  --color-drag-invalid-border: #F87171;
+  --color-drop-overlay-bg: rgba(52, 211, 153, 0.10);
+  --color-drop-overlay-border: #34D399;
+  --color-drop-overlay-text: #A7F3D0;
+
+  /* Spinner */
+  --color-spinner-border: #2A3833;
+  --color-spinner-active: #34D399;
+
+  /* Code highlighting */
+  --color-code-background: #0E1513;
+  --color-code-text: #D8E5E0;
+
   /* Chat */
-  --color-chat-user-bg: #E8D7BD;
-  --color-chat-assistant-bg: #FFF0E2;
-  --color-chat-input-bg: #FFFCF7;
-  --color-chat-input-border: #E8D7BD;
-  --color-chat-context-badge-bg: rgba(233, 110, 58, 0.1);
+  --color-chat-user-bg: #1D2825;
+  --color-chat-assistant-bg: #161F1C;
   --color-chat-tool-call-bg: rgba(251, 191, 36, 0.08);
-  --color-chat-tool-call-border: #C97A14;
+  --color-chat-tool-call-border: #92770C;
+  --color-chat-context-badge-bg: rgba(139, 92, 246, 0.15);
+  --color-chat-input-bg: #161F1C;
+
+  /* Status surfaces */
+  --color-surface-success: rgba(74, 222, 128, 0.1);
+  --color-surface-danger: rgba(248, 113, 113, 0.1);
+  --color-border-warning: #92770C;
+  --color-border-success: #4ADE80;
+  --color-border-focus-light: rgba(52, 211, 153, 0.2);
+
+  /* Toast */
+  --color-text-toast: #D8E5E0;
+
+  /* Tables */
+  --color-table-border: #364741;
+  --color-table-header-bg: #1D2825;
+  --color-table-row-alt: #1A2421;
+  --color-table-row-bg: #161F1C;
+
+  /* Banner */
+  --color-banner-overlay: rgba(0, 0, 0, 0.6);
+  --color-banner-cta-bg: rgba(0, 0, 0, 0.65);
+
+  /* Database */
+  --color-db-header-bg: #1D2825;
+  --color-db-header-text: #D8E5E0;
+  --color-db-border: #364741;
+  --color-db-cell-hover: rgba(167, 243, 208, 0.05);
+  --color-db-cell-active: #0F3A2D;
+  --color-db-select-bg: #1A3D33;
+  --color-db-select-text: #A7F3D0;
+  --color-db-select-border: #1F7A5A;
+  --color-db-multiselect-bg: #15303A;
+  --color-db-multiselect-text: #93C5FD;
+  --color-db-checkbox-bg: #34D399;
+  --color-db-checkbox-border: #34D399;
+  --color-db-add-btn-bg: #0F3A2D;
+  --color-db-add-btn-text: #6EE7B7;
+  --color-db-add-btn-hover: #1A3D33;
+  --color-db-empty-text: #67756F;
+  --color-db-kanban-column-bg: #161F1C;
+  --color-db-kanban-column-border: #2A3833;
+  --color-db-kanban-card-bg: #1D2825;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --color-db-kanban-card-border: #2A3833;
+  --color-db-kanban-drop-target: rgba(52, 211, 153, 0.22);
+  --color-db-kanban-drag-lift: 0.5;
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #34D399;
+
+  /* Search */
+  --color-search-panel-bg: #161F1C;
+  --color-search-panel-border: #2A3833;
+  --color-search-result-hover: rgba(167, 243, 208, 0.05);
+  --color-search-result-active: #1D2825;
+  --color-search-snippet-highlight: #4C3A0A;
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -588,6 +803,211 @@
   --color-swatch-dark-2: #1a1a2e;
   --color-swatch-peaches-1: #FFF3ED;
   --color-swatch-peaches-2: #FFBFA9;
+  --color-swatch-midnightmint-1: #161F1C;
+  --color-swatch-midnightmint-2: #34D399;
+  --color-swatch-ancientbronze-1: #1A140D;
+  --color-swatch-ancientbronze-2: #4FA694;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+/* === Ancient Bronze theme ===
+ *   Warm-black surfaces patinated with verdigris green (primary) and lit by bronze/copper accents.
+ *   Core ramp:  Ink #0F0B06 · Sidebar #15100A · Page #1A140D · Raised #221A11 · Tertiary #2A2117 · Border #342919 · Border strong #463821
+ *   Patina:     900 #133029 · 700 #2D6B5F · 500 #4FA694 (brand) · 300 #7EC8B8 · 100 #B5E3D8
+ *   Bronze:     900 #3E2A0E · 700 #7A5320 · 500 #C8853E · 300 #E2A86A · 100 #F0D4A8 (warm secondary accent)
+ *   Text:       Heading #F5EBD8 · Primary #DBCFB8 · Secondary #9A8B70 · Tertiary #6D5F47 · Disabled #4A3F2E
+ *   Functional: success #4FA694 · warning #E2A86A · danger #D87060 · info #7EC8B8
+ */
+[data-theme="ancient-bronze"] {
+  /* Surfaces */
+  --color-surface-primary: #1A140D;          /* Note canvas */
+  --color-surface-secondary: #221A11;        /* Raised — cards, popovers */
+  --color-surface-tertiary: #2A2117;
+  --color-surface-sidebar: #15100A;          /* Sidebar — deepest warm-black */
+  --color-surface-hover: rgba(245, 235, 216, 0.04);
+  --color-surface-hover-strong: rgba(245, 235, 216, 0.07);
+  --color-surface-active: rgba(79, 166, 148, 0.16);
+  --color-surface-overview: rgba(79, 166, 148, 0.06);
+  --color-surface-multi-selected: rgba(79, 166, 148, 0.22);
+  --color-surface-inverse: #DBCFB8;
+  --color-surface-code: #0F0B06;
+  --color-surface-toast: #221A11;
+
+  /* Text */
+  --color-text-primary: #DBCFB8;
+  --color-text-heading: #F5EBD8;
+  --color-text-secondary: #9A8B70;
+  --color-text-tertiary: #6D5F47;
+  --color-text-inverse: #0F0B06;
+  --color-text-menu: #DBCFB8;
+  --color-text-meta: #9A8B70;
+  --color-text-placeholder: #6D5F47;
+  --color-text-link: #7EC8B8;                /* Patina 300 — readable on warm-black */
+  --color-text-wikilink: #E2A86A;            /* Bronze 300 — counterpoint accent */
+  --color-text-backlink: #7EC8B8;
+  --color-text-danger-soft: #EFA9A0;
+
+  /* Borders */
+  --color-border-primary: #342919;
+  --color-border-secondary: #463821;
+  --color-border-menu: #342919;
+  --color-border-focus: #4FA694;
+  --color-border-active: #2D6B5F;
+  --color-border-disabled: #463821;
+  --color-border-danger: #7F2A22;
+  --color-border-interactive: #4FA694;
+
+  /* Primary (Brand — Patina/Verdigris family) */
+  --color-primary: #B5E3D8;                  /* Selected label text on subtle patina bg */
+  --color-primary-dark: #D6F0E8;
+  --color-primary-medium: #7EC8B8;
+  --color-primary-light: #133029;
+  --color-primary-ghost: rgba(79, 166, 148, 0.10);
+  --color-primary-ghost-hover: rgba(79, 166, 148, 0.18);
+  --color-primary-accent: #C8853E;           /* Bronze pops as accent against patina brand */
+  --color-primary-accent-dark: #7A5320;
+  --color-primary-subtle: #182C26;
+  --color-primary-subtle-hover: #1F3A33;
+
+  /* Interactive (patina-driven actions, focus, links) */
+  --color-interactive: #4FA694;
+  --color-interactive-hover: #62B8A6;
+  --color-interactive-active: #2D6B5F;
+  --color-interactive-light: #133029;
+  --color-interactive-subtle: #142823;
+  --color-interactive-muted: #342919;
+  --color-interactive-muted-hover: #463821;
+  --color-interactive-muted-fg: #DBCFB8;
+
+  /* Danger — rust-red, in keeping with weathered metal */
+  --color-danger: #D87060;
+  --color-danger-bright: #EFA9A0;
+  --color-danger-dark: #8F3A2C;
+  --color-danger-light: #2A1410;
+  --color-danger-ghost: rgba(216, 112, 96, 0.15);
+  --color-danger-ghost-subtle: rgba(216, 112, 96, 0.08);
+
+  /* Success */
+  --color-success: #4FA694;
+  --color-success-text: #7EC8B8;
+  --color-success-light: #0F2A23;
+  --color-success-light-alt: #14342B;
+
+  /* Warning — warm copper */
+  --color-warning: #E2A86A;
+  --color-warning-light: #2A1F0E;
+
+  /* Info */
+  --color-info: #7EC8B8;
+  --color-info-light: #142823;
+
+  /* Shadows — deep, warm-black */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.55);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.6), 0 2px 4px -2px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.6);
+  --shadow-dropdown: 0 4px 14px rgba(0, 0, 0, 0.65);
+  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.75);
+  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.65);
+  --shadow-focus-ring: 0 0 0 2px rgba(79, 166, 148, 0.35);
+
+  /* Overlays & Drag */
+  --color-overlay: rgba(0, 0, 0, 0.72);
+  --color-drag-over: rgba(79, 166, 148, 0.18);
+  --color-drag-active: rgba(79, 166, 148, 0.30);
+  --color-drag-external: rgba(200, 133, 62, 0.22);
+  --color-drag-external-border: #C8853E;
+  --color-drag-indicator: #4FA694;
+  --color-drag-invalid-bg: rgba(216, 112, 96, 0.16);
+  --color-drag-invalid-border: #D87060;
+  --color-drop-overlay-bg: rgba(79, 166, 148, 0.10);
+  --color-drop-overlay-border: #4FA694;
+  --color-drop-overlay-text: #B5E3D8;
+
+  /* Spinner */
+  --color-spinner-border: #342919;
+  --color-spinner-active: #4FA694;
+
+  /* Code highlighting */
+  --color-code-background: #0F0B06;
+  --color-code-text: #DBCFB8;
+
+  /* Chat */
+  --color-chat-user-bg: #221A11;
+  --color-chat-assistant-bg: #1A140D;
+  --color-chat-tool-call-bg: rgba(226, 168, 106, 0.08);
+  --color-chat-tool-call-border: #92770C;
+  --color-chat-context-badge-bg: rgba(79, 166, 148, 0.15);
+  --color-chat-input-bg: #1A140D;
+
+  /* Status surfaces */
+  --color-surface-success: rgba(74, 222, 128, 0.1);
+  --color-surface-danger: rgba(248, 113, 113, 0.1);
+  --color-border-warning: #92770C;
+  --color-border-success: #4FA694;
+  --color-border-focus-light: rgba(79, 166, 148, 0.2);
+
+  /* Toast */
+  --color-text-toast: #DBCFB8;
+
+  /* Tables */
+  --color-table-border: #463821;
+  --color-table-header-bg: #221A11;
+  --color-table-row-alt: #1E1810;
+  --color-table-row-bg: #1A140D;
+
+  /* Banner */
+  --color-banner-overlay: rgba(0, 0, 0, 0.62);
+  --color-banner-cta-bg: rgba(0, 0, 0, 0.68);
+
+  /* Database */
+  --color-db-header-bg: #221A11;
+  --color-db-header-text: #DBCFB8;
+  --color-db-border: #463821;
+  --color-db-cell-hover: rgba(245, 235, 216, 0.04);
+  --color-db-cell-active: #133029;
+  --color-db-select-bg: #1F3A33;
+  --color-db-select-text: #B5E3D8;
+  --color-db-select-border: #2D6B5F;
+  --color-db-multiselect-bg: #2E2010;
+  --color-db-multiselect-text: #E2A86A;
+  --color-db-checkbox-bg: #4FA694;
+  --color-db-checkbox-border: #4FA694;
+  --color-db-add-btn-bg: #133029;
+  --color-db-add-btn-text: #7EC8B8;
+  --color-db-add-btn-hover: #1F3A33;
+  --color-db-empty-text: #6D5F47;
+  --color-db-kanban-column-bg: #1A140D;
+  --color-db-kanban-column-border: #342919;
+  --color-db-kanban-card-bg: #221A11;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  --color-db-kanban-card-border: #342919;
+  --color-db-kanban-drop-target: rgba(79, 166, 148, 0.22);
+  --color-db-kanban-drag-lift: 0.5;
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #4FA694;
+
+  /* Search */
+  --color-search-panel-bg: #1A140D;
+  --color-search-panel-border: #342919;
+  --color-search-result-hover: rgba(245, 235, 216, 0.04);
+  --color-search-result-active: #221A11;
+  --color-search-snippet-highlight: #5A3F12;
+
+  /* Theme preview swatches */
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+  --color-swatch-midnightmint-1: #161F1C;
+  --color-swatch-midnightmint-2: #34D399;
+  --color-swatch-ancientbronze-1: #1A140D;
+  --color-swatch-ancientbronze-2: #4FA694;
 
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
@@ -796,48 +1216,4 @@
 .prose tr:nth-child(even) td,
 .note-editor__content tr:nth-child(even) td {
   background: var(--color-table-row-alt, #f9fafb);
-}
-
-.template-section {
-  margin-bottom: 12px;
-}
-
-.template-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.template-item {
-  background: var(--color-surface-secondary, #f9fafb);
-  border: 1px solid var(--color-border-primary, #e5e7eb);
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  color: var(--color-text-primary, #374151);
-}
-
-.template-item:hover {
-  border-color: var(--color-interactive, #3b82f6);
-  background: var(--color-interactive-subtle, #eff6ff);
-}
-
-.template-item-selected {
-  border-color: var(--color-interactive, #3b82f6);
-  background: var(--color-interactive-subtle, #eff6ff);
-  font-weight: 500;
-}
-
-.template-load-error {
-  font-size: 13px;
-  color: var(--color-danger, #dc2626);
-  margin: 0 0 8px;
-}
-
-.template-hint {
-  font-size: 13px;
-  color: var(--color-text-secondary, #6b7280);
-  margin-bottom: 12px;
 }

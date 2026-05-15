@@ -156,11 +156,13 @@ describe('Theme CSS Custom Properties', () => {
     }
   });
 
-  it('theme.css defines :root and [data-theme="dark"] and [data-theme="peaches"] selectors', () => {
+  it('theme.css defines :root and all built-in theme selectors', () => {
     const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
     expect(content).toContain(':root {');
     expect(content).toContain('[data-theme="dark"] {');
     expect(content).toContain('[data-theme="peaches"] {');
+    expect(content).toContain('[data-theme="midnight-mint"] {');
+    expect(content).toContain('[data-theme="ancient-bronze"] {');
   });
 
   it('dark theme overrides all properties from light theme', () => {
@@ -250,6 +252,96 @@ describe('Theme CSS Custom Properties', () => {
       expect.fail(
         'Peaches theme is missing overrides for these light theme properties:\n  ' +
         missingPeachesOverrides.join(', ')
+      );
+    }
+  });
+
+  it('midnight-mint theme overrides all properties from light theme', () => {
+    const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+
+    const lightMatch = content.match(/:root\s*\{([^}]+)\}/s);
+    expect(lightMatch).not.toBeNull();
+    const lightBlock = lightMatch![1];
+    const lightProperties = new Set<string>();
+    for (const line of lightBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          lightProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const mmMatch = content.match(/\[data-theme="midnight-mint"\]\s*\{([^}]+)\}/s);
+    expect(mmMatch).not.toBeNull();
+    const mmBlock = mmMatch![1];
+    const mmProperties = new Set<string>();
+    for (const line of mmBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          mmProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const missingOverrides: string[] = [];
+    for (const prop of lightProperties) {
+      if (!mmProperties.has(prop)) {
+        missingOverrides.push(prop);
+      }
+    }
+    if (missingOverrides.length > 0) {
+      expect.fail(
+        'Midnight Mint theme is missing overrides for these light theme properties:\n  ' +
+        missingOverrides.join(', ')
+      );
+    }
+  });
+
+  it('ancient-bronze theme overrides all properties from light theme', () => {
+    const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+
+    const lightMatch = content.match(/:root\s*\{([^}]+)\}/s);
+    expect(lightMatch).not.toBeNull();
+    const lightBlock = lightMatch![1];
+    const lightProperties = new Set<string>();
+    for (const line of lightBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          lightProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const abMatch = content.match(/\[data-theme="ancient-bronze"\]\s*\{([^}]+)\}/s);
+    expect(abMatch).not.toBeNull();
+    const abBlock = abMatch![1];
+    const abProperties = new Set<string>();
+    for (const line of abBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          abProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const missingOverrides: string[] = [];
+    for (const prop of lightProperties) {
+      if (!abProperties.has(prop)) {
+        missingOverrides.push(prop);
+      }
+    }
+    if (missingOverrides.length > 0) {
+      expect.fail(
+        'Ancient Bronze theme is missing overrides for these light theme properties:\n  ' +
+        missingOverrides.join(', ')
       );
     }
   });

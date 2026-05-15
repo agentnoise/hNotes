@@ -283,20 +283,20 @@ pub async fn get_active_theme(
 
 /// PUT /api/v1/themes/active — Set the currently active theme and mode.
 ///
-/// Body: `{theme_id: string | null, mode: "light" | "dark"}`.
+/// Body: `{theme_id: string | null, mode: "light" | "dark" | "peaches"}`.
 /// Persists the selection to disk. Validates that theme_id exists if provided.
 pub async fn set_active_theme(
     State(state): State<AppState>,
     Json(body): Json<SetActiveThemeRequest>,
 ) -> Result<Json<ActiveThemeResponse>, AppError> {
     let mode = body.mode.trim().to_lowercase();
-    if mode != "light" && mode != "dark" {
+    if mode != "light" && mode != "dark" && mode != "peaches" && mode != "midnight-mint" && mode != "ancient-bronze" {
         return Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "Mode must be 'light' or 'dark'",
+                "Mode must be 'light', 'dark', 'peaches', 'midnight-mint', or 'ancient-bronze'",
             ),
-            "Mode must be 'light' or 'dark'".to_string(),
+            "Mode must be 'light', 'dark', 'peaches', 'midnight-mint', or 'ancient-bronze'".to_string(),
         ));
     }
 

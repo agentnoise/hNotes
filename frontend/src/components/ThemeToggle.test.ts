@@ -83,7 +83,7 @@ describe('ThemeToggle integration', () => {
       toggleMode();
       expect(getCurrentMode()).toBe('dark'); // sun icon
       toggleMode();
-      expect(getCurrentMode()).toBe('light'); // moon icon again
+      expect(getCurrentMode()).toBe('peaches'); // peaches icon
     });
   });
 
@@ -131,11 +131,11 @@ describe('ThemeToggle integration', () => {
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'dark');
     });
 
-    it('clicking toggle switches from dark to light', () => {
+    it('clicking toggle cycles from dark to peaches', () => {
       setMode('dark');
       toggleMode(); // simulates click
-      expect(getCurrentMode()).toBe('light');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');
+      expect(getCurrentMode()).toBe('peaches');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'peaches');
     });
 
     it('clicking toggle persists the new mode to localStorage', () => {

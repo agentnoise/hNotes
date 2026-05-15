@@ -132,6 +132,18 @@ describe('theme store', () => {
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'peaches');
     });
 
+    it('sets mode to "midnight-mint" and updates data-theme attribute', () => {
+      setMode('midnight-mint');
+      expect(getCurrentMode()).toBe('midnight-mint');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'midnight-mint');
+    });
+
+    it('sets mode to "ancient-bronze" and updates data-theme attribute', () => {
+      setMode('ancient-bronze');
+      expect(getCurrentMode()).toBe('ancient-bronze');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'ancient-bronze');
+    });
+
     it('persists mode to localStorage', () => {
       setMode('dark');
       expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-mode', 'dark');
@@ -139,22 +151,36 @@ describe('theme store', () => {
   });
 
   describe('toggleMode', () => {
-    it('toggles from light to dark', () => {
+    it('cycles from light to dark', () => {
       setMode('light');
       toggleMode();
       expect(getCurrentMode()).toBe('dark');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'dark');
     });
 
-    it('toggles from dark to light', () => {
+    it('cycles from dark to peaches', () => {
       setMode('dark');
       toggleMode();
-      expect(getCurrentMode()).toBe('light');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');
+      expect(getCurrentMode()).toBe('peaches');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'peaches');
     });
 
-    it('toggles from peaches to light', () => {
+    it('cycles from peaches to midnight-mint', () => {
       setMode('peaches');
+      toggleMode();
+      expect(getCurrentMode()).toBe('midnight-mint');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'midnight-mint');
+    });
+
+    it('cycles from midnight-mint to ancient-bronze', () => {
+      setMode('midnight-mint');
+      toggleMode();
+      expect(getCurrentMode()).toBe('ancient-bronze');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'ancient-bronze');
+    });
+
+    it('cycles from ancient-bronze back to light', () => {
+      setMode('ancient-bronze');
       toggleMode();
       expect(getCurrentMode()).toBe('light');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');
@@ -186,6 +212,20 @@ describe('theme store', () => {
       await initTheme();
       expect(getCurrentMode()).toBe('peaches');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'peaches');
+    });
+
+    it('reads localStorage and sets midnight-mint when stored value is midnight-mint', async () => {
+      localStorageMock.getItem.mockReturnValue('midnight-mint');
+      await initTheme();
+      expect(getCurrentMode()).toBe('midnight-mint');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'midnight-mint');
+    });
+
+    it('reads localStorage and sets ancient-bronze when stored value is ancient-bronze', async () => {
+      localStorageMock.getItem.mockReturnValue('ancient-bronze');
+      await initTheme();
+      expect(getCurrentMode()).toBe('ancient-bronze');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'ancient-bronze');
     });
 
     it('falls back to prefers-color-scheme dark when no localStorage entry', async () => {
