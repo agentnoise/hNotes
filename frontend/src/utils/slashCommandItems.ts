@@ -11,9 +11,10 @@ import { openTagsEditor } from '@stores/tagsEditor.svelte';
 import { openAttributesModal } from '@stores/attributesModal.svelte';
 import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 import { openCreateItemModal } from '@stores/createItemModal.svelte';
-import { navigateToDatabase, navigateToWhiteboard } from '@stores/router.svelte';
+import { navigateToDatabase, navigateToWhiteboard, navigateToDiagram } from '@stores/router.svelte';
 import { getSelectedPath } from '@stores/selectedNote.svelte';
 import { createWhiteboard } from '@stores/whiteboard.svelte';
+import { createDiagram } from '@stores/diagram.svelte';
 import { refreshTree } from '@stores/fileTree.svelte';
 import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
 
@@ -238,6 +239,37 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
         );
         editor.chain().focus().insertContent(`[[${linkName}]]`).run();
         navigateToWhiteboard(res.path);
+      })();
+    },
+  },
+  {
+    label: 'New Diagram',
+    description: 'Create a node/edge diagram and insert a link',
+    icon: '🔀',
+    id: 'diagram',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      const notePath = getSelectedPath();
+      const folderPath = notePath?.includes('/')
+        ? notePath.substring(0, notePath.lastIndexOf('/'))
+        : undefined;
+      const noteBase = notePath
+        ? (notePath.split('/').pop() ?? '').replace(/\.md$/, '')
+        : '';
+      const name = noteBase ? `${noteBase}-diagram` : 'Untitled Diagram';
+      void (async () => {
+        const res = await createDiagram(name, folderPath);
+        if (!res) return;
+        // Refresh the file tree so the new .diagram node is present —
+        // this makes it visible in the tree AND lets the wikilink
+        // resolver (which searches the in-memory tree) find it on click.
+        await refreshTree();
+        const linkName = (res.path.split('/').pop() ?? '').replace(
+          /\.diagram$/,
+          '',
+        );
+        editor.chain().focus().insertContent(`[[${linkName}]]`).run();
+        navigateToDiagram(res.path);
       })();
     },
   },

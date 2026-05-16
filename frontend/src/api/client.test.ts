@@ -30,6 +30,9 @@ import {
   createWhiteboard,
   getWhiteboard,
   updateWhiteboard,
+  createDiagram,
+  getDiagram,
+  updateDiagram,
   listTemplates,
   createTemplate,
   deleteTemplate,
@@ -1143,6 +1146,73 @@ describe('updateWhiteboard', () => {
     mockFetchResponse(400, { error: 'Invalid JSON' });
     await expect(
       updateWhiteboard('board.whiteboard', 'not json'),
+    ).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('createDiagram', () => {
+  it('returns the created path', async () => {
+    mockFetchResponse(201, { path: 'flow.diagram' });
+    const result = await createDiagram('Flow');
+    expect(result.path).toBe('flow.diagram');
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.name).toBe('Flow');
+  });
+
+  it('sends parent_path and root when provided', async () => {
+    mockFetchResponse(201, { path: 'projects/flow.diagram' });
+    await createDiagram('Flow', 'projects', '/ws');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(url).toContain('root=');
+    expect(body.parent_path).toBe('projects');
+  });
+
+  it('omits name when not provided (server defaults it)', async () => {
+    mockFetchResponse(201, { path: 'untitled-diagram.diagram' });
+    await createDiagram();
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.name).toBeUndefined();
+  });
+});
+
+describe('getDiagram', () => {
+  it('returns diagram JSON on success', async () => {
+    mockFetchResponse(200, { kind: 'diagram', nodes: [], edges: [] });
+    const result = await getDiagram('flow.diagram') as { kind: string };
+    expect(result.kind).toBe('diagram');
+  });
+
+  it('encodes path segments separately in the URL', async () => {
+    mockFetchResponse(200, { kind: 'diagram' });
+    await getDiagram('projects/my flow.diagram');
+    const url = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(url).toContain('/diagrams/projects/');
+    expect(url).not.toContain(' ');
+  });
+
+  it('throws ApiRequestError on 404', async () => {
+    mockFetchResponse(404, { error: 'Diagram not found' });
+    await expect(getDiagram('missing.diagram')).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('updateDiagram', () => {
+  it('PUTs the data string and resolves on 204', async () => {
+    mockFetchResponse(204, '');
+    await expect(
+      updateDiagram('flow.diagram', '{"kind":"diagram"}'),
+    ).resolves.toBeUndefined();
+    const call = vi.mocked(fetch).mock.calls[0];
+    expect((call[1] as RequestInit).method).toBe('PUT');
+    const body = JSON.parse((call[1] as RequestInit).body as string);
+    expect(body.data).toBe('{"kind":"diagram"}');
+  });
+
+  it('throws ApiRequestError on 400 (wrong kind)', async () => {
+    mockFetchResponse(400, { error: 'wrong kind' });
+    await expect(
+      updateDiagram('flow.diagram', '{"kind":"whiteboard"}'),
     ).rejects.toThrow(ApiRequestError);
   });
 });

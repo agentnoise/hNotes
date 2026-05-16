@@ -13,7 +13,7 @@
  */
 
 /** Current view type */
-export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard';
+export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'diagram';
 
 /** Current note path derived from the browser URL (null = root/empty state or trash view) */
 let currentPath = $state<string | null>(null);
@@ -30,6 +30,11 @@ let currentDatabasePath = $state<string | null>(null);
  *  e.g. "projects/ideas.whiteboard" — the backend API keys off the
  *  full path, unlike databases which strip .hnotesdb. */
 let currentWhiteboardPath = $state<string | null>(null);
+
+/** Current diagram path when viewing a diagram (null otherwise).
+ *  Full file path INCLUDING the .diagram extension, e.g.
+ *  "projects/flow.diagram" — same convention as whiteboards. */
+let currentDiagramPath = $state<string | null>(null);
 
 /** Whether the router has been initialized */
 let initialized = $state(false);
@@ -77,6 +82,8 @@ function parseUrlPath(): string | null {
   if (pathname.startsWith('/databases/')) return null;
   // Match /whiteboards/* pattern — no note path (whiteboard path stored separately)
   if (pathname.startsWith('/whiteboards/')) return null;
+  // Match /diagrams/* pattern — no note path (diagram path stored separately)
+  if (pathname.startsWith('/diagrams/')) return null;
   // Match /notes/* pattern — captures everything after /notes/
   const match = pathname.match(/^\/notes\/(.+)$/);
   if (match) return urlToPath(match[1]);
@@ -90,7 +97,18 @@ function parseUrlView(): AppView {
   if (pathname === '/trash') return 'trash';
   if (pathname.startsWith('/databases/')) return 'database';
   if (pathname.startsWith('/whiteboards/')) return 'whiteboard';
+  if (pathname.startsWith('/diagrams/')) return 'diagram';
   return 'notes';
+}
+
+/** Extract diagram path from /diagrams/:path* URL.
+ *  The path can be multi-segment and includes the .diagram extension.
+ *  Returns the decoded path, or null if not on a diagram URL. */
+function parseDiagramPath(): string | null {
+  const pathname = window.location.pathname;
+  const match = pathname.match(/^\/diagrams\/(.+)$/);
+  if (!match) return null;
+  return match[1].split('/').map(decodeURIComponent).join('/');
 }
 
 /** Extract whiteboard path from /whiteboards/:path* URL.
@@ -135,6 +153,12 @@ export function getCurrentWhiteboardPath(): string | null {
   return currentWhiteboardPath;
 }
 
+/** Get the current diagram path (null when not viewing a diagram).
+ *  The path includes the .diagram extension, e.g. "projects/flow.diagram". */
+export function getCurrentDiagramPath(): string | null {
+  return currentDiagramPath;
+}
+
 /** Check if the router has been initialized */
 export function isRouterInitialized(): boolean {
   return initialized;
@@ -156,6 +180,7 @@ export function navigateToPath(path: string | null): void {
   currentView = 'notes';
   currentDatabasePath = null;
   currentWhiteboardPath = null;
+  currentDiagramPath = null;
 }
 
 /** Navigate to the trash view */
@@ -169,6 +194,7 @@ export function navigateToTrash(): void {
   currentView = 'trash';
   currentDatabasePath = null;
   currentWhiteboardPath = null;
+  currentDiagramPath = null;
 }
 
 /** Navigate to a database view.
@@ -184,6 +210,7 @@ export function navigateToDatabase(dbPath: string): void {
   currentView = 'database';
   currentDatabasePath = dbPath;
   currentWhiteboardPath = null;
+  currentDiagramPath = null;
 }
 
 /** Navigate to a whiteboard view.
@@ -200,6 +227,24 @@ export function navigateToWhiteboard(wbPath: string): void {
   currentView = 'whiteboard';
   currentDatabasePath = null;
   currentWhiteboardPath = wbPath;
+  currentDiagramPath = null;
+}
+
+/** Navigate to a diagram view.
+ *  dgPath is the full file path INCLUDING the .diagram extension,
+ *  e.g. "projects/flow.diagram". */
+export function navigateToDiagram(dgPath: string): void {
+  if (currentView === 'diagram' && currentDiagramPath === dgPath) {
+    // Already at this diagram view
+    return;
+  }
+  const urlPath = dgPath.split('/').map(encodeURIComponent).join('/');
+  window.history.pushState({}, '', `/diagrams/${urlPath}`);
+  currentPath = null;
+  currentView = 'diagram';
+  currentDatabasePath = null;
+  currentWhiteboardPath = null;
+  currentDiagramPath = dgPath;
 }
 
 /** Replace the current history entry (used for initial load or redirects) */
@@ -210,6 +255,7 @@ export function replacePath(path: string | null): void {
   currentView = 'notes';
   currentDatabasePath = null;
   currentWhiteboardPath = null;
+  currentDiagramPath = null;
 }
 
 /** Navigate to root (empty state) */
@@ -271,6 +317,7 @@ export function initRouter(): void {
   currentView = parseUrlView();
   currentDatabasePath = parseDatabasePath();
   currentWhiteboardPath = parseWhiteboardPath();
+  currentDiagramPath = parseDiagramPath();
 
   popstateHandler = () => {
     const path = parseUrlPath();
@@ -280,6 +327,7 @@ export function initRouter(): void {
     currentView = view;
     currentDatabasePath = dbPath;
     currentWhiteboardPath = parseWhiteboardPath();
+    currentDiagramPath = parseDiagramPath();
     if (popstateCallback) {
       popstateCallback(path);
     }
@@ -304,6 +352,7 @@ export function resetStore(): void {
   currentView = 'notes';
   currentDatabasePath = null;
   currentWhiteboardPath = null;
+  currentDiagramPath = null;
   initialized = false;
   scrollPositions.clear();
   cursorPositions.clear();

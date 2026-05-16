@@ -5,6 +5,8 @@ import {
   getCurrentDatabasePath,
   getCurrentWhiteboardPath,
   navigateToWhiteboard,
+  getCurrentDiagramPath,
+  navigateToDiagram,
   isRouterInitialized,
   navigateToPath,
   replacePath,
@@ -647,6 +649,60 @@ describe('router store', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
       expect(getCurrentView()).toBe('whiteboard');
       expect(getCurrentWhiteboardPath()).toBe('x.whiteboard');
+      destroyRouter();
+      resetStore();
+    });
+  });
+
+  describe('navigateToDiagram', () => {
+    it('navigates to /diagrams/:path keeping the .diagram extension', () => {
+      navigateToDiagram('flow.diagram');
+      expect(getCurrentView()).toBe('diagram');
+      expect(getCurrentDiagramPath()).toBe('flow.diagram');
+      expect(getCurrentPath()).toBeNull();
+      expect(window.location.pathname).toBe('/diagrams/flow.diagram');
+    });
+
+    it('clears whiteboard, database and note paths', () => {
+      navigateToWhiteboard('b.whiteboard');
+      navigateToDatabase('tracker');
+      navigateToDiagram('projects/flow.diagram');
+      expect(getCurrentView()).toBe('diagram');
+      expect(getCurrentWhiteboardPath()).toBeNull();
+      expect(getCurrentDatabasePath()).toBeNull();
+      expect(window.location.pathname).toBe('/diagrams/projects/flow.diagram');
+    });
+
+    it('skips pushState if already at the same diagram', () => {
+      navigateToDiagram('same.diagram');
+      const initialLength = window.history.length;
+      navigateToDiagram('same.diagram');
+      expect(window.history.length).toBe(initialLength);
+    });
+
+    it('encodes special characters per segment but not slashes', () => {
+      navigateToDiagram('my notes/my flow.diagram');
+      expect(window.location.pathname).toBe('/diagrams/my%20notes/my%20flow.diagram');
+    });
+  });
+
+  describe('diagram route parsing', () => {
+    it('parses /diagrams/:path on init', () => {
+      window.history.replaceState({}, '', '/diagrams/projects/flow.diagram');
+      initRouter();
+      expect(getCurrentView()).toBe('diagram');
+      expect(getCurrentDiagramPath()).toBe('projects/flow.diagram');
+      expect(getCurrentPath()).toBeNull();
+      destroyRouter();
+      resetStore();
+    });
+
+    it('popstate updates view when navigating to /diagrams/:path', () => {
+      initRouter();
+      window.history.pushState({}, '', '/diagrams/x.diagram');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(getCurrentView()).toBe('diagram');
+      expect(getCurrentDiagramPath()).toBe('x.diagram');
       destroyRouter();
       resetStore();
     });

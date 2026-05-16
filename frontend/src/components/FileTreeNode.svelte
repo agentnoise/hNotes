@@ -14,6 +14,7 @@
     refreshTree,
   } from '@stores/fileTree.svelte';
   import { createWhiteboard } from '@stores/whiteboard.svelte';
+  import { createDiagram } from '@stores/diagram.svelte';
   import { isSelected, setSelectedPath } from '@stores/selectedNote.svelte';
   import {
     isMultiSelected,
@@ -34,7 +35,7 @@
   import { extractMarkdownFiles } from '@utils/zipExtractor';
   import { exportWorkspace, exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
-  import { navigateToDatabase, navigateToWhiteboard } from '@stores/router.svelte';
+  import { navigateToDatabase, navigateToWhiteboard, navigateToDiagram } from '@stores/router.svelte';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
@@ -80,8 +81,9 @@
   let isFolder = $derived(node.is_dir);
   let isDatabase = $derived(!!node.is_database);
   let isWhiteboard = $derived(!!node.is_whiteboard);
+  let isDiagram = $derived(!!node.is_diagram);
   let expanded = $derived(isExpanded(node.path));
-  let selected = $derived(!node.is_dir && !isDatabase && !isWhiteboard && isSelected(node.path));
+  let selected = $derived(!node.is_dir && !isDatabase && !isWhiteboard && !isDiagram && isSelected(node.path));
   let multiSelected = $derived(isMultiSelected(node.path));
   let displayName = $derived(
     node.is_dir
@@ -90,7 +92,9 @@
         ? node.name.replace(/\.hnotesdb$/, '')
         : isWhiteboard
           ? node.name.replace(/\.whiteboard$/, '')
-          : node.name.replace(/\.md$/, ''),
+          : isDiagram
+            ? node.name.replace(/\.diagram$/, '')
+            : node.name.replace(/\.md$/, ''),
   );
   let hasOverview = $derived(isFolder && !!node.overview_path);
 
@@ -145,6 +149,9 @@
     } else if (isWhiteboard) {
       // Navigate to whiteboard editor — path keeps the .whiteboard extension
       navigateToWhiteboard(node.path);
+    } else if (isDiagram) {
+      // Navigate to diagram editor — path keeps the .diagram extension
+      navigateToDiagram(node.path);
     } else {
       setSelectedPath(node.path);
     }
@@ -177,8 +184,14 @@
     const parentPath = node.path.includes('/')
       ? node.path.substring(0, node.path.lastIndexOf('/'))
       : '';
-    // Preserve the original file extension (.md, .hnotesdb, or .whiteboard)
-    const fileExt = isDatabase ? '.hnotesdb' : isWhiteboard ? '.whiteboard' : '.md';
+    // Preserve the original file extension (.md, .hnotesdb, .whiteboard, .diagram)
+    const fileExt = isDatabase
+      ? '.hnotesdb'
+      : isWhiteboard
+        ? '.whiteboard'
+        : isDiagram
+          ? '.diagram'
+          : '.md';
     const baseName = isFolder
       ? trimmed
       : trimmed.endsWith(fileExt) ? trimmed.substring(0, trimmed.length - fileExt.length) : trimmed;
@@ -232,6 +245,9 @@
         } else if (isWhiteboard) {
           // Navigate to the whiteboard at its new path (keeps .whiteboard extension)
           navigateToWhiteboard(newPath);
+        } else if (isDiagram) {
+          // Navigate to the diagram at its new path (keeps .diagram extension)
+          navigateToDiagram(newPath);
         } else {
           setSelectedPath(newPath);
         }
@@ -659,6 +675,16 @@
     })();
   }
 
+  function handleAddDiagram(): void {
+    showAddMenu = false;
+    void (async () => {
+      const res = await createDiagram(undefined, node.path);
+      if (!res) return;
+      await refreshTree();
+      navigateToDiagram(res.path);
+    })();
+  }
+
   function handleCreateItem(name: string): void {
     confirmCreateItem(name);
   }
@@ -761,7 +787,7 @@
           showEmojiPicker = !showEmojiPicker;
         }
       }}
-    >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : isWhiteboard ? '🎨' : '📄')}</span>
+    >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : isWhiteboard ? '🎨' : isDiagram ? '🔀' : '📄')}</span>
     {#if showEmojiPicker}
       <EmojiPicker
         x={emojiPickerPos.x}
@@ -824,6 +850,7 @@
                 <button class="add-menu-item" onclick={handleAddFolder}>📁 New Folder</button>
                 <button class="add-menu-item" onclick={handleAddDatabase}>🗃️ New Database</button>
                 <button class="add-menu-item" onclick={handleAddWhiteboard}>🎨 New Whiteboard</button>
+                <button class="add-menu-item" onclick={handleAddDiagram}>🔀 New Diagram</button>
                 <div class="add-menu-separator"></div>
                 <button class="add-menu-item" onclick={handleImportFilesHere}>📥 Import Files</button>
                 <button class="add-menu-item" onclick={handleImportFolderHere}>📂 Import Folder</button>

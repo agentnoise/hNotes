@@ -19,6 +19,9 @@ export interface FileNode {
   /** True if this is a .whiteboard (Fabric.js) whiteboard file. False for notes,
    *  databases, and directories. */
   is_whiteboard?: boolean;
+  /** True if this is a .diagram (Svelte Flow) node/edge diagram file. False for
+   *  notes, databases, whiteboards, and directories. */
+  is_diagram?: boolean;
   /** Custom emoji icon for display in the file tree (e.g., "🎯").
    *  None/null means use the default icon (📄 for notes, 📁/📂 for folders). */
   icon?: string | null;
@@ -344,6 +347,24 @@ export interface CreateWhiteboardResponse {
 /** Opaque whiteboard document JSON ({"kind":"whiteboard","fabric":{...}}).
  *  The frontend does not validate the internal Fabric.js schema. */
 export type WhiteboardData = unknown;
+
+/** Request body for POST /api/v1/diagrams — create a new .diagram file */
+export interface CreateDiagramRequest {
+  /** Human-readable name. Defaults to "Untitled Diagram" server-side. */
+  name?: string;
+  /** Folder path relative to workspace root. Defaults to root. */
+  parent_path?: string;
+}
+
+/** Response from POST /api/v1/diagrams — the created file's relative path */
+export interface CreateDiagramResponse {
+  /** Relative path including extension, e.g. "projects/my-diagram.diagram" */
+  path: string;
+}
+
+/** Diagram document JSON ({"kind":"diagram","nodes":[],"edges":[],"viewport":{}}).
+ *  Kept loose — the frontend hands nodes/edges straight to Svelte Flow. */
+export type DiagramData = unknown;
 
 /** Column definition in a create/update request */
 export interface ColumnDefRequest {

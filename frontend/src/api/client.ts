@@ -29,6 +29,9 @@ import type {
   CreateWhiteboardRequest,
   CreateWhiteboardResponse,
   WhiteboardData,
+  CreateDiagramRequest,
+  CreateDiagramResponse,
+  DiagramData,
   UpdateDatabaseRequest,
   CreateRowRequest,
   UpdateRowRequest,
@@ -705,6 +708,63 @@ export async function updateWhiteboard(
   root?: string,
 ): Promise<void> {
   return request<void>(whiteboardUrl(path, root), {
+    method: 'PUT',
+    body: JSON.stringify({ data }),
+  });
+}
+
+// ============================================================
+// Diagrams (.diagram / Svelte Flow)
+// ============================================================
+
+/** Encode a diagram file path for URL use, preserving '/' separators.
+ *  The path includes the .diagram extension. */
+function encodeDiagramPath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
+/** Build the URL for a diagram path with optional root scoping. */
+function diagramUrl(path: string, root?: string): string {
+  const encoded = encodeDiagramPath(path);
+  return root
+    ? `/diagrams/${encoded}?root=${encodeURIComponent(root)}`
+    : `/diagrams/${encoded}`;
+}
+
+/** Create a new .diagram file. Returns its relative path (with extension). */
+export async function createDiagram(
+  name?: string,
+  parentPath?: string,
+  root?: string,
+): Promise<CreateDiagramResponse> {
+  const url = root
+    ? `/diagrams?root=${encodeURIComponent(root)}`
+    : '/diagrams';
+  const body: CreateDiagramRequest = {};
+  if (name) body.name = name;
+  if (parentPath) body.parent_path = parentPath;
+  return request<CreateDiagramResponse>(url, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** Get a diagram's JSON content by its file path (with .diagram extension). */
+export async function getDiagram(
+  path: string,
+  root?: string,
+): Promise<DiagramData> {
+  return request<DiagramData>(diagramUrl(path, root));
+}
+
+/** Overwrite a diagram with new JSON. `data` is the full document as a
+ *  JSON string; the backend validates it parses with kind:"diagram". */
+export async function updateDiagram(
+  path: string,
+  data: string,
+  root?: string,
+): Promise<void> {
+  return request<void>(diagramUrl(path, root), {
     method: 'PUT',
     body: JSON.stringify({ data }),
   });

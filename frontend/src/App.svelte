@@ -13,6 +13,10 @@
   // is opened.
   const loadWhiteboardEditor = () =>
     import('@components/whiteboard/WhiteboardEditor.svelte');
+  // DiagramEditor pulls in @xyflow/svelte; lazy-load it too so it's only
+  // fetched when a diagram is opened.
+  const loadDiagramEditor = () =>
+    import('@components/diagram/DiagramEditor.svelte');
   import { getSelectedPath, setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
   import { switchNote } from '@stores/noteEditor.svelte';
@@ -34,6 +38,7 @@
     getCurrentView as getRouterView,
     getCurrentDatabasePath,
     getCurrentWhiteboardPath,
+    getCurrentDiagramPath,
     isRouterInitialized,
     navigateToTrash,
     navigateToNotes,
@@ -101,6 +106,9 @@
 
   // Current whiteboard path derived from router (includes .whiteboard ext)
   let currentWhiteboardPath = $derived(getCurrentWhiteboardPath());
+
+  // Current diagram path derived from router (includes .diagram ext)
+  let currentDiagramPath = $derived(getCurrentDiagramPath());
 
   // When selectedPath changes, load the note and update the browser URL.
   // navigateToPath() skips pushState if the URL already matches the target,
@@ -173,6 +181,9 @@
     } else if (initialView === 'whiteboard') {
       // Deep link to /whiteboards/:path — no note selection needed
       clearSelection();
+    } else if (initialView === 'diagram') {
+      // Deep link to /diagrams/:path — no note selection needed
+      clearSelection();
     } else if (initialPath) {
       setSelectedPath(initialPath);
       replacePath(initialPath);
@@ -204,6 +215,9 @@
         clearSelection();
       } else if (view === 'whiteboard') {
         // Whiteboard view — no note selection needed
+        clearSelection();
+      } else if (view === 'diagram') {
+        // Diagram view — no note selection needed
         clearSelection();
       } else if (path) {
         setSelectedPath(path);
@@ -253,6 +267,14 @@
         {/key}
       {:catch}
         <div class="empty-state"><p>Failed to load the whiteboard editor.</p></div>
+      {/await}
+    {:else if currentView === 'diagram' && currentDiagramPath}
+      {#await loadDiagramEditor() then { default: DiagramEditor }}
+        {#key currentDiagramPath}
+          <DiagramEditor path={currentDiagramPath} />
+        {/key}
+      {:catch}
+        <div class="empty-state"><p>Failed to load the diagram editor.</p></div>
       {/await}
     {:else if getSelectedPath()}
       <NoteEditor />
