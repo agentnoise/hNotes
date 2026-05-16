@@ -41,6 +41,11 @@ pub struct FileNode {
     /// The frontend uses this to display the 🎨 icon and navigate to the whiteboard editor.
     #[serde(default)]
     pub is_whiteboard: bool,
+    /// Whether this file is a `.diagram` (Svelte Flow) node/edge diagram file.
+    /// True for `.diagram` files, false for notes, databases, whiteboards, and directories.
+    /// The frontend uses this to display the 🔀 icon and navigate to the diagram editor.
+    #[serde(default)]
+    pub is_diagram: bool,
     /// Custom emoji icon for display in the file tree (e.g., "🎯").
     /// None means use the default icon (📄 for notes, 📁/📂 for folders).
     #[serde(skip_serializing_if = "Option::is_none")]

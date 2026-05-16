@@ -6877,3 +6877,201 @@ async fn test_whiteboard_move_does_not_pollute_search_index() {
         results
     );
 }
+
+// ─── Diagram API Tests (.diagram / Svelte Flow) ───────────────────────
+
+/// Helper: POST /api/v1/diagrams and return (status, created relative path).
+async fn create_diagram(app: &axum::Router, body: serde_json::Value) -> (StatusCode, String) {
+    let req = Request::builder()
+        .uri("/api/v1/diagrams")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = body_bytes(resp.into_body()).await;
+    let path = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .and_then(|v| v["path"].as_str().map(|s| s.to_string()))
+        .unwrap_or_default();
+    (status, path)
+}
+
+#[tokio::test]
+async fn test_diagram_create() {
+    let (app, tmp) = test_app();
+    let (status, path) = create_diagram(&app, serde_json::json!({ "name": "Flow One" })).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(path, "flow-one.diagram");
+    assert!(tmp.path().join("flow-one.diagram").exists());
+    let content = std::fs::read_to_string(tmp.path().join("flow-one.diagram")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&content).unwrap();
+    assert_eq!(v["kind"], "diagram");
+    assert!(v["nodes"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_diagram_create_default_name() {
+    let (app, _tmp) = test_app();
+    let (status, path) = create_diagram(&app, serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(path, "untitled-diagram.diagram");
+}
+
+#[tokio::test]
+async fn test_diagram_create_collision_suffix() {
+    let (app, _tmp) = test_app();
+    let (_, p1) = create_diagram(&app, serde_json::json!({ "name": "Dup" })).await;
+    let (_, p2) = create_diagram(&app, serde_json::json!({ "name": "Dup" })).await;
+    assert_eq!(p1, "dup.diagram");
+    assert_eq!(p2, "dup-2.diagram");
+}
+
+#[tokio::test]
+async fn test_diagram_create_in_subfolder() {
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("projects").unwrap();
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    let (status, path) = create_diagram(
+        &app,
+        serde_json::json!({ "name": "Arch", "parent_path": "projects" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(path, "projects/arch.diagram");
+    assert!(tmp.path().join("projects/arch.diagram").exists());
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_diagram_get() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_diagram(&app, serde_json::json!({ "name": "Readable" })).await;
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/diagrams/{}", path))
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let v: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(v["kind"], "diagram");
+}
+
+#[tokio::test]
+async fn test_diagram_get_not_found() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/diagrams/missing.diagram")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_diagram_update_roundtrip() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_diagram(&app, serde_json::json!({ "name": "Editable" })).await;
+
+    let new_data = r#"{"kind":"diagram","version":1,"nodes":[{"id":"1","type":"text","position":{"x":10,"y":20},"data":{"label":"hi"}}],"edges":[],"viewport":{"x":0,"y":0,"zoom":1}}"#;
+    let req = Request::builder()
+        .uri(format!("/api/v1/diagrams/{}", path))
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({ "data": new_data })).unwrap(),
+        ))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/diagrams/{}", path))
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    let v: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(v["nodes"][0]["data"]["label"], "hi");
+}
+
+#[tokio::test]
+async fn test_diagram_update_rejects_invalid_json() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_diagram(&app, serde_json::json!({ "name": "Bad" })).await;
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/diagrams/{}", path))
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({ "data": "not json" })).unwrap(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_diagram_update_rejects_wrong_kind() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_diagram(&app, serde_json::json!({ "name": "WrongKind" })).await;
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/diagrams/{}", path))
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({
+                "data": r#"{"kind":"whiteboard","fabric":{}}"#
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_diagram_is_diagram_flag_in_tree() {
+    let (app, tmp) = test_app();
+    create_diagram(&app, serde_json::json!({ "name": "Tree Flow" })).await;
+
+    let req = Request::builder()
+        .uri(scoped_files_uri(&tmp))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let tree: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+
+    let node = tree
+        .iter()
+        .find(|n| n["path"] == "tree-flow.diagram")
+        .expect("diagram node present in tree");
+    assert_eq!(node["is_diagram"], true);
+    assert_eq!(node["is_whiteboard"], false);
+    assert_eq!(node["is_database"], false);
+}
+
+#[tokio::test]
+async fn test_diagram_delete_via_notes_endpoint() {
+    let (app, tmp) = test_app();
+    let (_, path) = create_diagram(&app, serde_json::json!({ "name": "Trash Me" })).await;
+    assert!(tmp.path().join(&path).exists());
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/notes/{}", path))
+        .method(Method::DELETE)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(!tmp.path().join(&path).exists());
+}

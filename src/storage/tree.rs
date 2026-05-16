@@ -103,14 +103,20 @@ impl StorageEngine {
                     overview_path,
                     is_database: false,
                     is_whiteboard: false,
+                    is_diagram: false,
                     icon,
                 });
             } else {
                 let ext = path.extension().and_then(|s| s.to_str());
-                if ext == Some("md") || ext == Some("hnotesdb") || ext == Some("whiteboard") {
+                if ext == Some("md")
+                    || ext == Some("hnotesdb")
+                    || ext == Some("whiteboard")
+                    || ext == Some("diagram")
+                {
                     let relative_path = self.relative_path_from(&path, canonical_base);
                     let is_database = ext == Some("hnotesdb");
                     let is_whiteboard = ext == Some("whiteboard");
+                    let is_diagram = ext == Some("diagram");
 
                     // Read file metadata for modified/created times and size
                     let (modified, created, size) = fs::metadata(&path)
@@ -135,6 +141,7 @@ impl StorageEngine {
                         overview_path: None, // Files never have overview_path
                         is_database,
                         is_whiteboard,
+                        is_diagram,
                         icon,
                     });
                 }
