@@ -7075,3 +7075,53 @@ async fn test_diagram_delete_via_notes_endpoint() {
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(!tmp.path().join(&path).exists());
 }
+
+#[tokio::test]
+async fn test_diagram_move_does_not_pollute_search_index() {
+    let (app, _tmp) = test_app();
+    let (_, path) = create_diagram(&app, serde_json::json!({ "name": "Searchable" })).await;
+
+    // Put diagram JSON containing a distinctive token (e.g. a node label).
+    let data = r#"{"kind":"diagram","version":1,"nodes":[{"id":"1","position":{"x":0,"y":0},"data":{"label":"zzqqxxnode"}}],"edges":[],"viewport":{"x":0,"y":0,"zoom":1}}"#;
+    let put = Request::builder()
+        .uri(format!("/api/v1/diagrams/{}", path))
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::to_string(&serde_json::json!({ "data": data })).unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+
+    // Rename via the shared note move endpoint — must not feed the
+    // non-markdown JSON into the search/tag indexes.
+    let mv = Request::builder()
+        .uri("/api/v1/notes/move")
+        .method(Method::PUT)
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::json!({ "old_path": path, "new_path": "renamed.diagram" })
+                .to_string(),
+        ))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(mv).await.unwrap().status(), StatusCode::OK);
+
+    let search = Request::builder()
+        .uri("/api/v1/search?q=zzqqxxnode")
+        .method(Method::GET)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(search).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value =
+        serde_json::from_str(&body_string(resp.into_body()).await).unwrap();
+    let results = json["results"].as_array().unwrap();
+    assert!(
+        results.is_empty(),
+        "diagram content leaked into the search index: {:?}",
+        results
+    );
+}
