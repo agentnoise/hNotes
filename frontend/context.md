@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.16.0
+**Current Version**: v0.17.3
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,8 +26,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded) |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram |
 | `src/api/` | Backend API client functions (`client.ts`, `ai.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, aiSlashCommands, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb, siyuanConverter |
@@ -53,9 +53,10 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Tags**: `tags.svelte.ts` manages tag state (list, selected tag, tag notes) with `?root=` workspace scoping. Tags are frontmatter-only (extracted from YAML `tags:` field, not inline `#tag`). `TagsPanel.svelte` displays tag badges with counts. Tag panel is collapsible and collapsed by default.
 - **Trash**: `trash.svelte.ts` manages trash list, restore, empty operations. `TrashView.svelte` displays trash items with undo toast.
 - **Toast**: `toast.svelte.ts` manages ephemeral toast notifications (auto-dismiss, undo callback support). `Toast.svelte` renders toast stack.
-- **Theme**: `theme.svelte.ts` manages light/dark mode toggle, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` renders sun/moon toggle.
+- **Theme**: `theme.svelte.ts` manages the active mode across 5 built-in themes (`light`, `dark`, `peaches`, `midnight-mint`, `ancient-bronze`) + custom themes, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` / `AppearanceSection.svelte` switch themes. The FOUC script in `index.html` validates the persisted mode against the known set.
 - **Slash Menu**: `slashMenu.svelte.ts` manages slash command menu state (including `updateCommand` for range updates). `SlashMenu.svelte` renders command palette with its own scoped CSS for item layout. `@utils/slashCommandExtension.ts` provides TipTap `/` trigger with lazy renderer resolution (reads `renderer` at call time, not at initialization).
-- **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation. Database view: `/databases/:id` pattern with `currentDatabaseId` state and `navigateToDatabase()`.
+- **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation. `AppView` = `notes | trash | database | whiteboard | diagram`. Path-based views: `/databases/<path>` (`navigateToDatabase`, strips `.hnotesdb`), `/whiteboards/<path>` (`navigateToWhiteboard`, keeps `.whiteboard`), `/diagrams/<path>` (`navigateToDiagram`, keeps `.diagram`).
+- **Whiteboard / Diagram**: `whiteboard.svelte.ts` and `diagram.svelte.ts` mirror each other — `loadX`/`createX`, debounced 1s auto-save via `scheduleSave(serialized)` + `flushSave()` on unmount, `isDirty`/`isSaving`/`error`, `?root=` scoping. Editors are lazy-loaded in `App.svelte` via `{#await import(...)}` so Fabric.js / @xyflow/svelte stay out of the initial bundle. `WhiteboardEditor.svelte` mounts Fabric imperatively in `onMount`/`onDestroy` (no React). `DiagramEditor.svelte` uses `<SvelteFlow bind:nodes bind:edges>` (native Svelte 5; `$state.raw` arrays) with `Background`/`Controls`/`MiniMap` and theme-reactive `colorMode`.
 - **Database**: `database.svelte.ts` manages database schema, data, view state, and CRUD operations (load, addRow, deleteRowById, addColumn, deleteColumn, updateColumn, updateCell, updateDatabaseName). Workspace-scoped via `?root=`. `DatabaseViewer.svelte` renders table view with inline cell editing, column context menus, add column/row. Cell editor components in `src/components/database/CellEditor*.svelte` for each ColumnType. `loadDatabase` uses a generation counter to guard against stale responses. `clearDatabase()` is called when `DatabaseViewer` unmounts. `updateColumn` only supports rename; passing `type` or `options` throws an error. Context menu clamped to viewport bounds. `getCellValue` returns `defaultCellValue(column.type)` for null/undefined cells. **Per-path revision counter** (`getDbRevision(path)` / `bumpDbRevision(path)`) bumps on every successful `updateCell`/`addRow`/`deleteRowById`/`reorderRowsByIds`; `DbQueryEmbed` subscribes via `$effect` so concurrent edits to the same `.hnotesdb` invalidate cached query results across all mounted embeds.
 - **Database query embeds**: ` ```dbquery ` fenced code blocks render as live SQL results via a TipTap node view. `DbqueryAwareCodeBlock` (in `@utils/dbqueryNodeExtension.ts`) extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) that always shows the SQL source as an editable `<pre><code>` plus `DbQueryEmbed.svelte` directly below. The embed parses a `-- @from <path>` SQL-comment directive (`parseDbqueryFence` in `@utils/markdown.ts`), calls `queryDatabase(path, sql, root?)` (`@api/client`), and renders results in a small table. When the backend marks the result `editable` and a column resolves to a real `col_id`, the matching `CellEditor*` is mounted inline; saves go through `updateCell` (which bumps the per-path revision). Underscore-prefixed columns (`_row_id`, `_created_at`, `_updated_at`, `_position`) are hidden by default; alias them to surface (`SELECT _created_at AS Created`).
 - **Cross-store calls**: stores import from other stores (e.g., `fileTree.svelte.ts` calls `setSelectedPath()`, `tags.svelte.ts` calls `refreshFileTree()`).
@@ -182,6 +183,8 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/stores/chatPanelWidth.test.ts` | Chat panel width persistence tests (5 tests) |
 | `src/components/AiSection.test.ts` | AI settings section tests |
 | `src/components/AiMessage.test.ts` | AI message component tests |
+| `src/stores/whiteboard.test.ts` | Whiteboard store tests (load, create, debounced save, dirty) |
+| `src/stores/diagram.test.ts` | Diagram store tests (load, create, debounced save, dirty) |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
 - **Watch mode**: `npm run test:watch` (=`vitest`)
@@ -200,7 +203,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/noteViewer.svelte` | `getCurrentPath`, `getContent`, `getModified`, `getBanner`, `getDatabaseId`, `isLoading`, `getError` |
 | `@stores/theme.svelte.ts` | `getCurrentMode`, `getCurrentThemeId`, `getCustomThemes`, `isLoadingThemes`, `loadThemes`, `selectTheme`, `saveCustomTheme`, `updateCustomTheme`, `deleteCustomTheme`, `initTheme`, `toggleMode`, `setMode` |
 | `@stores/toast.svelte.ts` | `showToast`, `dismissToast`, `handleUndo` |
-| `@stores/router.svelte` | `navigateToPath`, `navigateToRoot`, `navigateToDatabase`, `getCurrentPath`, `getCurrentView`, `getCurrentDatabaseId`, `parseDatabaseId`, `saveScrollPosition`, `getScrollPosition`, `saveCursorPosition`, `getCursorPosition`, `onPopstate`, `initRouter`, `pathToUrl`, `urlToPath` |
+| `@stores/router.svelte` | `navigateToPath`, `navigateToRoot`, `navigateToTrash`, `navigateToDatabase`, `navigateToWhiteboard`, `navigateToDiagram`, `getCurrentPath`, `getCurrentView`, `getCurrentDatabasePath`, `getCurrentWhiteboardPath`, `getCurrentDiagramPath`, `saveScrollPosition`, `getScrollPosition`, `saveCursorPosition`, `getCursorPosition`, `onPopstate`, `initRouter`, `destroyRouter`, `pathToUrl`, `urlToPath` |
 | `@stores/tags.svelte.ts` | `getTagsList`, `getSelectedTag`, `getTagNotesList`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
 | `@stores/trash.svelte.ts` | `getItems`, `fetchTrash`, `restoreItem`, `emptyAllTrash` |
 | `@stores/backlinks.svelte.ts` | `getBacklinks`, `scanBacklinks`, `clearBacklinks` |
@@ -221,6 +224,8 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/aiChat.svelte.ts` | `getConversations`, `getActiveConversationId`, `getMessages`, `getIsStreaming`, `getStreamingContent`, `getContextNotes`, `getError`, `loadConversations`, `createNewConversation`, `selectConversation`, `deleteConversationById`, `sendMessage`, `cancelStreaming`, `addContextNote`, `removeContextNote`, `clearContextNotes`, `clearError`, `resetStore` |
 | `@stores/aiChatPanel.svelte.ts` | `getIsOpen`, `toggleChatPanel`, `openChatPanel`, `closeChatPanel`, `resetStore` |
 | `@stores/chatPanelWidth.svelte.ts` | `getChatPanelWidth`, `setChatPanelWidth`, `getChatPanelMinWidth`, `getChatPanelMaxWidth` |
+| `@stores/whiteboard.svelte.ts` | `loadWhiteboard`, `createWhiteboard`, `scheduleSave`, `flushSave`, `clearWhiteboard`, `getCurrentData`, `getCurrentPath`, `isLoading`, `isSaving`, `isDirty`, `getError`, `getWorkspaceRoot`, `setWorkspaceRoot`, `resetStore` (debounced 1s auto-save) |
+| `@stores/diagram.svelte.ts` | Same surface as `whiteboard.svelte.ts` (`loadDiagram`, `createDiagram`, `scheduleSave`, `flushSave`, `clearDiagram`, …) — Svelte Flow `{nodes,edges,viewport}` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 
@@ -238,7 +243,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 
 | Module | Key Exports |
 |--------|------------|
-| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `queryDatabase`, `getIcons`, `setIcon`, `removeIcon`, `listEmojiSets`, `getEmojiSet`, `createEmojiSet`, `updateEmojiSet`, `deleteEmojiSet`, `ApiRequestError` |
+| `@api/client.ts` | `request<T>`, `healthCheck`, `pickDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `queryDatabase`, `createWhiteboard`, `getWhiteboard`, `updateWhiteboard`, `createDiagram`, `getDiagram`, `updateDiagram`, `getIcons`, `setIcon`, `removeIcon`, `listEmojiSets`, `getEmojiSet`, `createEmojiSet`, `updateEmojiSet`, `deleteEmojiSet`, `ApiRequestError` |
 | `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
 | `@api/ai.ts` | `getAiConfig`, `updateAiConfig`, `listModels`, `listConversations`, `createConversation`, `getConversation`, `deleteConversation`, `streamChat` (SSE async generator), `complete` |
 
@@ -257,7 +262,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type |
 | `@utils/wikilinkMark.ts` | wikilink mark spec |
 | `@utils/slashCommandExtension.ts` | `SlashCommand` extension |
-| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (17 entries; includes `database` and `dbquery`), `filterSlashCommands` |
+| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (26 entries; includes `database`, `dbquery`, `whiteboard`, `diagram`, and the 5 AI commands), `filterSlashCommands` |
 | `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent`, `getMarkdownFromEditor`, `getHnotesExtensions` |
 | `@utils/dbqueryNodeExtension.ts` | `DbqueryAwareCodeBlock` — extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) for `dbquery` fenced code blocks. Same node type as code blocks, so markdown round-trips unchanged via `tiptap-markdown`. |
 
@@ -269,4 +274,4 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-05-13. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-05-16. If you find this file stale, flag it to the user — do not silently work around it.*

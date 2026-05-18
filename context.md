@@ -2,20 +2,20 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.11.4** (backend) / **v0.10.37** (frontend). Phase 1 MVP complete; Phase 2 in progress.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.19.4** (backend) / **v0.17.3** (frontend). Phases 1, 2, and 3 complete.
 
-**Shipped (Phase 1 & 2):** In-app modals, theme system (light/dark + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images (backend API + frontend UI with frontmatter parsing, TipTap integration, live preview picker), batch trash/move API, dot file/folder hiding, attributes modal.
+**Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
-**In progress:** Folder import (backend endpoint + frontend UI with directory picker), OS file picker for import/export flows.
+**Shipped (Phase 3):** Full-text search (Tantivy), import/export (markdown/ZIP, SiYuan converter), drag-and-drop enhancements, custom icons + emoji sets, templates, creation slash commands, in-note databases (per-file SQLite `.hnotesdb` with `dbquery` embeds), AI integration (Ollama provider, streaming chat, multi-step tool loop, tag/attribute tools), **whiteboard** (freeform Fabric.js canvas, `.whiteboard`), **diagram** (Svelte Flow node/edge editor, `.diagram`).
 
-**Not yet implemented:** Full-text search, import/export (markdown/ZIP), drag-and-drop enhancements, custom icons for notes/folders.
+**Not yet implemented:** In-note images (planned); mindmap mode (future — a constrained layout reusing the `.diagram` format).
 
 ## Tech Stack
 
 | Layer     | Technology                                                                                                                  | Version                                     |
 | --------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Backend   | Rust (axum 0.7, tokio 1, tower-http 0.5, serde, chrono, uuid, config, rfd 0.15) + Tag Index (in-memory HashMap, multi-root) | edition 2021                                |
-| Frontend  | Svelte + TypeScript (Vite)                                                                                                  | Svelte 5, Vite 6, Vitest 3                  |
+| Backend   | Rust (axum 0.7, tokio 1, tower-http 0.5, serde, chrono, uuid, config, rfd 0.15) + Tantivy 0.22 (search) + rusqlite 0.39 (`.hnotesdb`) + reqwest 0.12 (AI/Ollama) + Tag Index (in-memory HashMap, multi-root) | edition 2021 |
+| Frontend  | Svelte + TypeScript (Vite); Fabric.js 7 (whiteboard canvas), @xyflow/svelte 1 (diagram editor)                              | Svelte 5, Vite 6, Vitest 3                  |
 | Storage   | Local filesystem (pure `.md` files, workspaces support arbitrary absolute paths)                                            | —                                           |
 | Container | Podman (rootless), multi-stage build                                                                                        | rust:1.85.0-bookworm → debian:bookworm-slim |
 
@@ -24,12 +24,17 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 ```
 /a0/usr/projects/project_1/
 ├── src/                  # Rust backend source
-│   ├── api/              # API handlers, state, routes, helpers
+│   ├── api/              # API handlers, state, routes, helpers (incl. canvas_files, whiteboards, diagrams)
 │   ├── storage/          # Storage engine, types, helpers
+│   ├── databases/        # In-note database (.hnotesdb / SQLite) types, storage, query
+│   ├── search/           # Tantivy full-text search index
+│   ├── ai/               # AI providers, manager, tool loop, tools
+│   ├── icons/            # Custom icons + emoji sets
+│   ├── templates/        # Note/database/folder templates
 │   ├── tags/             # Tag extraction and indexing
 │   ├── themes/           # Theme manager and handlers
 │   ├── workspaces/       # Workspace manager and handlers
-│   └── frontmatter/      # YAML frontmatter parser
+│   └── frontmatter/      # YAML frontmatter parser + raw key/tag helpers
 ├── backend/              # Backend context documentation
 ├── frontend/             # Svelte frontend (separate package.json)
 │   ├── src/              # Source code (components, stores, utils, styles, types)
@@ -80,4 +85,4 @@ Config files are summarized in the context files above. Do not re-read them for 
 
 ---
 
-_Last updated: 2026-05-10. If you find this file stale, flag it to the user — do not silently work around it._
+_Last updated: 2026-05-16. If you find this file stale, flag it to the user — do not silently work around it._
