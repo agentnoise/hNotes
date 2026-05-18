@@ -2,6 +2,7 @@
   import type { Editor } from '@tiptap/core';
   import { openTagsEditor, getIsOpen as getTagsEditorOpen } from '@stores/tagsEditor.svelte';
   import { openAttributesModal, getIsOpen as getAttributesModalOpen } from '@stores/attributesModal.svelte';
+  import { openImagePicker } from '@stores/imagePicker.svelte';
   import { getIsOpen as isChatOpen, toggleChatPanel } from '@stores/aiChatPanel.svelte';
 
   interface Props {
@@ -264,6 +265,18 @@
       aria-label="Edit note attributes"
     >
       📋 Attributes
+    </button>
+  </div>
+
+  <!-- Image group -->
+  <div role="group" aria-label="Image">
+    <button
+      class="toolbar-btn"
+      onclick={openImagePicker}
+      title="Insert image"
+      aria-label="Insert image"
+    >
+      🖼️ Image
     </button>
   </div>
 

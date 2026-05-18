@@ -17,6 +17,18 @@ import hljs from 'highlight.js';
 import DOMPurify from 'dompurify';
 import { encodeWikilinkPath } from './wikilinkMark';
 import { stripFrontmatter } from './frontmatter';
+import { getAssetUrl } from './assetUrls';
+
+/** Workspace root for the current renderMarkdown() call, read by the
+ *  image renderer to resolve workspace-relative asset paths. Set
+ *  synchronously before marked.parse(); safe because rendering is sync. */
+let renderRoot: string | undefined;
+
+/** True for hrefs that are already absolute/external and must not be
+ *  rewritten through the asset endpoint. */
+function isExternalOrAbsolute(href: string): boolean {
+  return /^(?:https?:|data:|blob:|mailto:|tel:|\/|#)/i.test(href.trim());
+}
 
 /** HTML-escape a string for safe inclusion in attribute values / text nodes. */
 function escapeHtml(s: string): string {
@@ -128,6 +140,34 @@ const marked = new Marked({
       const highlighted = hljs.highlight(text, { language }).value;
       return `<pre><code class="hljs language-${language}">${highlighted}</code></pre>`;
     },
+    image({
+      href,
+      title,
+      text,
+    }: {
+      href: string;
+      title?: string | null;
+      text: string;
+    }): string {
+      const raw = (href ?? '').trim();
+      if (!raw) return escapeHtml(text ?? '');
+      // Workspace-relative paths (e.g. .assets/images/x.jpg) go through the
+      // asset endpoint; external/absolute URLs pass through unchanged.
+      const src = isExternalOrAbsolute(raw)
+        ? raw
+        : getAssetUrl(raw, renderRoot);
+      const alt = escapeHtml(text ?? '');
+      const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+      // alt doubles as the visible caption (matches the editor node view).
+      const caption = text
+        ? `<figcaption class="image-caption">${alt}</figcaption>`
+        : '';
+      return (
+        `<figure class="image-wrapper">` +
+        `<img src="${escapeHtml(src)}" alt="${alt}"${titleAttr} loading="lazy" />` +
+        `${caption}</figure>`
+      );
+    },
   },
 });
 // Register the wikilink extension
@@ -141,8 +181,9 @@ marked.use({ extensions: [wikilinkExtension] });
  * @param markdown - Raw markdown string
  * @returns Sanitized HTML string safe for {@html}
  */
-export function renderMarkdown(markdown: string): string {
+export function renderMarkdown(markdown: string, root?: string): string {
   const { body: content } = stripFrontmatter(markdown);
+  renderRoot = root;
   const rawHtml = marked.parse(content) as string;
   return DOMPurify.sanitize(rawHtml, {
     USE_PROFILES: { html: true },
@@ -157,6 +198,10 @@ export function renderMarkdown(markdown: string): string {
       'href',
       'target',
       'rel',
+      'src',
+      'alt',
+      'title',
+      'loading',
     ],
     ADD_ATTR: ['data-wikilink', 'data-dbquery-embed', 'data-dbquery-path', 'data-dbquery-sql'],
   });

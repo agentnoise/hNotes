@@ -312,4 +312,51 @@ describe('markdown utility', () => {
       expect(html).toContain('data-dbquery-sql=');
     });
   });
+
+  describe('image rendering', () => {
+    it('rewrites a workspace-relative image src through the asset endpoint', () => {
+      const html = renderMarkdown(
+        '![A cap](.assets/images/photo.jpg)',
+        '/ws/notes',
+      );
+      expect(html).toContain('<figure class="image-wrapper">');
+      expect(html).toContain(
+        'src="/api/v1/assets/.assets/images/photo.jpg?root=%2Fws%2Fnotes"',
+      );
+      expect(html).toContain(
+        '<figcaption class="image-caption">A cap</figcaption>',
+      );
+    });
+
+    it('omits ?root= when no workspace root is given', () => {
+      const html = renderMarkdown('![x](.assets/images/y.png)');
+      expect(html).toContain('src="/api/v1/assets/.assets/images/y.png"');
+      expect(html).not.toContain('?root=');
+    });
+
+    it('leaves external/absolute image URLs unchanged', () => {
+      const html = renderMarkdown('![e](https://example.com/p.png)', '/ws');
+      expect(html).toContain('src="https://example.com/p.png"');
+      expect(html).not.toContain('/api/v1/assets/');
+    });
+
+    it('renders no caption when alt text is empty', () => {
+      const html = renderMarkdown('![](.assets/images/z.png)');
+      expect(html).toContain('<img');
+      expect(html).not.toContain('figcaption');
+    });
+
+    it('escapes alt text (XSS guard) and survives DOMPurify', () => {
+      const html = renderMarkdown(
+        '![<img src=x onerror=alert(1)>](.assets/images/a.png)',
+      );
+      expect(html).toContain('<figure class="image-wrapper">');
+      expect(html).toContain('src="/api/v1/assets/.assets/images/a.png"');
+      // Caption is HTML-escaped (no executable element in caption position).
+      expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      // Exactly one real <img> element was emitted (ours) — the payload did
+      // not inject a second element; it only survives as an inert alt value.
+      expect(html.match(/loading="lazy"/g)?.length).toBe(1);
+    });
+  });
 });

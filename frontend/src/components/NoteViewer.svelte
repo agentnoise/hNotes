@@ -10,6 +10,7 @@
   import { isEditing, startEditing } from '@stores/noteEditor.svelte';
   import { formatRelativeTime } from '@utils/format';
   import { renderMarkdown } from '@utils/markdown';
+  import { getCurrentRootPath } from '@stores/fileTree.svelte';
   import { scanBacklinks, clearBacklinks } from '@stores/backlinks.svelte';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import BacklinksPanel from '@components/BacklinksPanel.svelte';
@@ -28,7 +29,9 @@
   const editing = $derived(isEditing());
 
   // Rendered HTML from markdown content
-  const renderedHtml = $derived(content ? renderMarkdown(content) : '');
+  const renderedHtml = $derived(
+    content ? renderMarkdown(content, getCurrentRootPath() || undefined) : '',
+  );
 
   // Formatted last-modified string
   const modifiedText = $derived(formatRelativeTime(modified));
@@ -463,6 +466,24 @@
     max-width: 100%;
     height: auto;
     border-radius: 4px;
+  }
+
+  /* Inline images rendered as <figure class="image-wrapper"> with an
+     optional <figcaption class="image-caption"> (alt text). Mirrors the
+     editor node view. Alignment is editor-only and not in markdown, so
+     read-only images render at the default (left) flow position. */
+  .prose :global(figure.image-wrapper) {
+    margin: 0.75em 0;
+    max-width: 100%;
+  }
+  .prose :global(figure.image-wrapper img) {
+    display: block;
+  }
+  .prose :global(figcaption.image-caption) {
+    margin-top: 4px;
+    font-size: 0.85em;
+    font-style: italic;
+    color: var(--color-text-secondary, #6b7280);
   }
 
   /* Wikilinks — styled differently from regular links */

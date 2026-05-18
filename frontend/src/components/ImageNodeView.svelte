@@ -14,7 +14,7 @@
   import { getAssetUrl } from '@utils/assetUrls';
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
 
-  const { node, updateAttributes, selected, editor }: NodeViewProps =
+  const { node, updateAttributes, deleteNode, selected, editor }: NodeViewProps =
     $props();
 
   type Align = 'left' | 'center' | 'right';
@@ -160,6 +160,13 @@
         class:active={alignment === 'right'}
         onclick={() => setAlignment('right')}
         title="Align right">⇥</button>
+      <span class="image-toolbar-sep"></span>
+      <button
+        type="button"
+        class="image-toolbar-danger"
+        onclick={() => deleteNode()}
+        title="Delete image"
+        aria-label="Delete image">🗑</button>
     </div>
   {/if}
 
@@ -256,6 +263,9 @@
   }
   .image-toolbar button.active {
     background: var(--color-primary, #6366f1);
+  }
+  .image-toolbar-danger:hover {
+    background: var(--color-danger, #dc2626);
   }
   .image-toolbar-sep {
     width: 1px;
