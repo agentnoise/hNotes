@@ -13,6 +13,8 @@
   import BannerImagePicker from '@components/BannerImagePicker.svelte';
   import NoteBanner from '@components/NoteBanner.svelte';
   import AttributesModal from '@components/AttributesModal.svelte';
+  import ImagePicker from '@components/ImagePicker.svelte';
+  import { getIsOpen as getImagePickerOpen } from '@stores/imagePicker.svelte';
   import { setBannerPath } from '@utils/frontmatter';
   import {
     getEditingPath,
@@ -488,6 +490,11 @@
     destructive={true}
   />
   <AttributesModal />
+  <ImagePicker
+    isOpen={getImagePickerOpen()}
+    editor={editor}
+    workspaceRoot={workspaceRootForBanner}
+  />
   <PromptModal
     isOpen={getAIPromptOpen()}
     title={getAIPromptTitle()}

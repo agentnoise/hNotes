@@ -16,6 +16,7 @@ import { getSelectedPath } from '@stores/selectedNote.svelte';
 import { createWhiteboard } from '@stores/whiteboard.svelte';
 import { createDiagram } from '@stores/diagram.svelte';
 import { refreshTree } from '@stores/fileTree.svelte';
+import { openImagePicker } from '@stores/imagePicker.svelte';
 import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
 
 /** A single slash command item */
@@ -271,6 +272,16 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
         editor.chain().focus().insertContent(`[[${linkName}]]`).run();
         navigateToDiagram(res.path);
       })();
+    },
+  },
+  {
+    label: 'Image',
+    description: 'Insert an image (upload or browse)',
+    icon: '🖼️',
+    id: 'image',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      openImagePicker();
     },
   },
   {

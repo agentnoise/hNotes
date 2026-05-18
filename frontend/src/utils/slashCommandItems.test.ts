@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 26 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(26);
+    it('contains 27 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(27);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -40,6 +40,7 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('database');
       expect(ids).toContain('whiteboard');
       expect(ids).toContain('diagram');
+      expect(ids).toContain('image');
       expect(ids).toContain('new-note');
       expect(ids).toContain('new-folder');
       expect(ids).toContain('dbquery');
@@ -59,6 +60,14 @@ describe('slashCommandItems', () => {
       expect(dg?.label).toBe('New Diagram');
       expect(dg?.icon).toBe('🔀');
       expect(typeof dg?.action).toBe('function');
+    });
+
+    it('includes an Image command with the 🖼️ icon', () => {
+      const img = SLASH_COMMANDS.find((c) => c.id === 'image');
+      expect(img).toBeDefined();
+      expect(img?.label).toBe('Image');
+      expect(img?.icon).toBe('🖼️');
+      expect(typeof img?.action).toBe('function');
     });
 
     it('includes AI slash commands: Ask AI, Write with AI, Summarize, Improve writing, Translate', () => {
