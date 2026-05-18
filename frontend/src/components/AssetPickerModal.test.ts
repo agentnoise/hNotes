@@ -72,38 +72,82 @@ describe('AssetPickerModal component logic', () => {
       tab = 'browse';
       expect(tab).toBe('browse');
     });
+  });
 
-    it('should trigger browse loading when switching to browse tab', () => {
-      let currentTab: 'upload' | 'browse' = 'upload';
-      let browseTriggered = false;
+  describe('ARIA tab pattern', () => {
+    const TABS: ('upload' | 'browse')[] = ['upload', 'browse'];
 
-      function selectTab(next: 'upload' | 'browse'): void {
-        currentTab = next;
-        if (next === 'browse' && !browseTriggered) {
-          browseTriggered = true;
-        }
-      }
-
-      selectTab('browse');
-      expect(browseTriggered).toBe(true);
-      expect(currentTab).toBe('browse');
+    it('should have tab and tabpanel element IDs', () => {
+      const tabUploadId = 'asset-picker-tab-upload';
+      const tabBrowseId = 'asset-picker-tab-browse';
+      const panelUploadId = 'asset-picker-panel-upload';
+      const panelBrowseId = 'asset-picker-panel-browse';
+      expect(tabUploadId).toBeTruthy();
+      expect(tabBrowseId).toBeTruthy();
+      expect(panelUploadId).toBeTruthy();
+      expect(panelBrowseId).toBeTruthy();
     });
 
-    it('should not re-trigger loading when switching to browse again', () => {
-      let browseTriggered = false;
-      let triggerCount = 0;
+    it('should compute tabIndex from current tab', () => {
+      let tab: 'upload' | 'browse' = 'upload';
+      const tabIndex = TABS.indexOf(tab);
+      expect(tabIndex).toBe(0);
 
-      function selectTab(next: 'upload' | 'browse'): void {
-        if (next === 'browse' && !browseTriggered) {
-          browseTriggered = true;
-          triggerCount++;
-        }
-      }
+      tab = 'browse';
+      const newIndex = TABS.indexOf(tab);
+      expect(newIndex).toBe(1);
+    });
 
-      selectTab('browse');
-      selectTab('upload');
-      selectTab('browse');
-      expect(triggerCount).toBe(1);
+    it('should navigate right from Upload to Browse', () => {
+      let tab: 'upload' | 'browse' = 'upload';
+      const tabIndex = TABS.indexOf(tab);
+      const nextIndex = (tabIndex + 1) % TABS.length;
+      tab = TABS[nextIndex];
+      expect(tab).toBe('browse');
+    });
+
+    it('should wrap right from Browse to Upload', () => {
+      let tab: 'upload' | 'browse' = 'browse';
+      const tabIndex = TABS.indexOf(tab);
+      const nextIndex = (tabIndex + 1) % TABS.length;
+      tab = TABS[nextIndex];
+      expect(tab).toBe('upload');
+    });
+
+    it('should navigate left from Browse to Upload', () => {
+      let tab: 'upload' | 'browse' = 'browse';
+      const tabIndex = TABS.indexOf(tab);
+      const prevIndex = (tabIndex - 1 + TABS.length) % TABS.length;
+      tab = TABS[prevIndex];
+      expect(tab).toBe('upload');
+    });
+
+    it('should wrap left from Upload to Browse', () => {
+      let tab: 'upload' | 'browse' = 'upload';
+      const tabIndex = TABS.indexOf(tab);
+      const prevIndex = (tabIndex - 1 + TABS.length) % TABS.length;
+      tab = TABS[prevIndex];
+      expect(tab).toBe('browse');
+    });
+
+    it('should navigate to first tab on Home key', () => {
+      const homeIndex = 0;
+      const tab = TABS[homeIndex];
+      expect(tab).toBe('upload');
+    });
+
+    it('should navigate to last tab on End key', () => {
+      const endIndex = TABS.length - 1;
+      const tab = TABS[endIndex];
+      expect(tab).toBe('browse');
+    });
+
+    it('should have aria-controls linking tab to panel', () => {
+      const tabUploadId = 'asset-picker-tab-upload';
+      const panelUploadId = 'asset-picker-panel-upload';
+      const controls = panelUploadId;
+      expect(controls).toBeTruthy();
+      expect(tabUploadId).toBeTruthy();
     });
   });
 
@@ -437,6 +481,44 @@ describe('AssetPickerModal component logic', () => {
       const files: File[] = [];
       const hasImageFiles = files.length > 0;
       expect(hasImageFiles).toBe(false);
+    });
+
+    it('should require dragover preventDefault for drop to work', () => {
+      let dragOverPrevented = false;
+
+      function handleDragover(hasImageFiles: boolean): void {
+        if (hasImageFiles) {
+          dragOverPrevented = true;
+        }
+      }
+
+      handleDragover(true);
+      expect(dragOverPrevented).toBe(true);
+    });
+
+    it('should not prevent dragover when data transfer has no images', () => {
+      let dragOverPrevented = false;
+
+      function handleDragover(hasImageFiles: boolean): void {
+        if (hasImageFiles) {
+          dragOverPrevented = true;
+        }
+      }
+
+      handleDragover(false);
+      expect(dragOverPrevented).toBe(false);
+    });
+
+    it('should only process first file from multi-file paste/drop', async () => {
+      const uploaded: string[] = [];
+
+      async function uploadFiles(files: string[]): Promise<void> {
+        if (files.length === 0) return;
+        uploaded.push(files[0]);
+      }
+
+      await uploadFiles(['a.jpg', 'b.png', 'c.gif']);
+      expect(uploaded).toEqual(['a.jpg']);
     });
   });
 

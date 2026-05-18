@@ -21,15 +21,15 @@
   let assets = $state<AssetEntry[]>([]);
   let loading = $state(false);
   let error = $state<string | null>(null);
-  let loaded = $state(false);
+  let loadedRoot = $state('');
 
-  async function loadAssets(): Promise<void> {
+  async function loadAssets(root: string): Promise<void> {
     loading = true;
     error = null;
     try {
-      const res = await listAssets(workspaceRoot || undefined);
+      const res = await listAssets(root || undefined);
       assets = res.assets;
-      loaded = true;
+      loadedRoot = root;
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load images';
     } finally {
@@ -39,8 +39,8 @@
 
   $effect(() => {
     const root = workspaceRoot;
-    if (root && !loaded && !loading) {
-      void loadAssets();
+    if (root && (root !== loadedRoot) && !loading) {
+      void loadAssets(root);
     }
   });
 </script>

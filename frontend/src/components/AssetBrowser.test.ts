@@ -143,4 +143,36 @@ describe('AssetBrowser component logic', () => {
       expect(isSelected).toEqual([true, false]);
     });
   });
+
+  describe('workspace root change', () => {
+    it('should reload assets when workspaceRoot changes', async () => {
+      let loadedRoot = '';
+      let loadedCount = 0;
+
+      async function loadAssets(root: string): Promise<void> {
+        loadedRoot = root;
+        loadedCount++;
+      }
+
+      await loadAssets('/workspace-A');
+      expect(loadedRoot).toBe('/workspace-A');
+      expect(loadedCount).toBe(1);
+
+      await loadAssets('/workspace-B');
+      expect(loadedRoot).toBe('/workspace-B');
+      expect(loadedCount).toBe(2);
+    });
+
+    it('should detect that a different root requires a reload', () => {
+      const roots: string[] = ['/workspace-A', '/workspace-B'];
+      const loadedRoot = roots[0];
+      const newRoot = roots[1];
+
+      const needsReload = newRoot !== loadedRoot;
+      expect(needsReload).toBe(true);
+
+      const noReload = loadedRoot !== loadedRoot;
+      expect(noReload).toBe(false);
+    });
+  });
 });

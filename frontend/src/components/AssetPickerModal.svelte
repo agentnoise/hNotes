@@ -73,6 +73,12 @@
 
   const titleId = 'asset-picker-title';
   const descriptionId = 'asset-picker-description';
+  const tabUploadId = 'asset-picker-tab-upload';
+  const tabBrowseId = 'asset-picker-tab-browse';
+  const panelUploadId = 'asset-picker-panel-upload';
+  const panelBrowseId = 'asset-picker-panel-browse';
+
+  const TABS: ('upload' | 'browse')[] = ['upload', 'browse'];
 
   let tab = $state<'upload' | 'browse'>('upload');
   let selectedPath = $state('');
@@ -84,8 +90,6 @@
   let previewOk = $state(false);
   let previewFailed = $state(false);
 
-  let browseTriggered = $state(false);
-
   $effect(() => {
     if (isOpen) {
       tab = defaultTab;
@@ -96,7 +100,6 @@
       uploadError = null;
       previewOk = false;
       previewFailed = false;
-      browseTriggered = false;
     }
   });
 
@@ -110,11 +113,27 @@
 
   const canSubmit = $derived(effectivePath.length > 0 && !uploading);
 
+  const tabIndex = $derived(TABS.indexOf(tab));
+
   function selectTab(next: 'upload' | 'browse'): void {
     tab = next;
-    if (next === 'browse' && !browseTriggered) {
-      browseTriggered = true;
+  }
+
+  function handleTabKeydown(event: KeyboardEvent): void {
+    let nextIndex = tabIndex;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (tabIndex + 1) % TABS.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (tabIndex - 1 + TABS.length) % TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = TABS.length - 1;
+    } else {
+      return;
     }
+    event.preventDefault();
+    tab = TABS[nextIndex];
   }
 
   function handleBrowseSelect(path: string): void {
@@ -148,6 +167,11 @@
     } finally {
       uploading = false;
     }
+  }
+
+  async function uploadFiles(files: File[]): Promise<void> {
+    if (files.length === 0) return;
+    await uploadFile(files[0]);
   }
 
   function handlePathInputKeydown(event: KeyboardEvent): void {
@@ -185,14 +209,21 @@
     const files = extractImageFiles(event.clipboardData);
     if (files.length === 0) return;
     event.preventDefault();
-    void uploadFile(files[0]);
+    void uploadFiles(files);
+  }
+
+  function handleDragover(event: DragEvent): void {
+    const files = extractImageFiles(event.dataTransfer);
+    if (files.length > 0) {
+      event.preventDefault();
+    }
   }
 
   function handleDrop(event: DragEvent): void {
     const files = extractImageFiles(event.dataTransfer);
     if (files.length === 0) return;
     event.preventDefault();
-    void uploadFile(files[0]);
+    void uploadFiles(files);
   }
 
   const previewFitClass = $derived(
@@ -200,22 +231,26 @@
   );
 </script>
 
-<div onpaste={handlePaste} ondrop={handleDrop}>
+<div onpaste={handlePaste} ondragover={handleDragover} ondrop={handleDrop}>
   <Modal {isOpen} {onClose} {titleId} {descriptionId}>
     <h3 id={titleId} class="modal-title">{title}</h3>
     <p id={descriptionId} class="modal-message">{description}</p>
 
-    <div class="asset-picker-tabs" role="tablist">
+    <div class="asset-picker-tabs" role="tablist" onkeydown={handleTabKeydown}>
       <button
+        id={tabUploadId}
         role="tab"
         aria-selected={tab === 'upload'}
+        aria-controls={panelUploadId}
         class="asset-picker-tab"
         class:active={tab === 'upload'}
         onclick={() => selectTab('upload')}
       >Upload</button>
       <button
+        id={tabBrowseId}
         role="tab"
         aria-selected={tab === 'browse'}
+        aria-controls={panelBrowseId}
         class="asset-picker-tab"
         class:active={tab === 'browse'}
         onclick={() => selectTab('browse')}
@@ -223,32 +258,36 @@
     </div>
 
     {#if tab === 'upload'}
-      <div class="asset-picker-upload-row">
-        <button
-          class="btn-upload"
-          onclick={handleUpload}
-          disabled={uploading}
-          aria-label="Upload image from your computer"
-        >
-          {#if uploading}
-            <span class="asset-picker-spinner"></span> Uploading…
-          {:else}
-            📁 Choose image
+      <div id={panelUploadId} role="tabpanel" aria-labelledby={tabUploadId} tabindex="0">
+        <div class="asset-picker-upload-row">
+          <button
+            class="btn-upload"
+            onclick={handleUpload}
+            disabled={uploading}
+            aria-label="Upload image from your computer"
+          >
+            {#if uploading}
+              <span class="asset-picker-spinner"></span> Uploading…
+            {:else}
+              📁 Choose image
+            {/if}
+          </button>
+          {#if showPathInput}
+            <span class="asset-picker-or">or enter path:</span>
           {/if}
-        </button>
-        {#if showPathInput}
-          <span class="asset-picker-or">or enter path:</span>
+        </div>
+        {#if uploadError}
+          <div class="asset-picker-error" role="alert">{uploadError}</div>
         {/if}
       </div>
-      {#if uploadError}
-        <div class="asset-picker-error" role="alert">{uploadError}</div>
-      {/if}
     {:else}
-      <AssetBrowser
-        {workspaceRoot}
-        selectedPath={selectedPath}
-        onSelect={handleBrowseSelect}
-      />
+      <div id={panelBrowseId} role="tabpanel" aria-labelledby={tabBrowseId} tabindex="0">
+        <AssetBrowser
+          {workspaceRoot}
+          selectedPath={selectedPath}
+          onSelect={handleBrowseSelect}
+        />
+      </div>
     {/if}
 
     {#if showPathInput}
