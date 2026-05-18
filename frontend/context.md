@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.17.3
+**Current Version**: v0.17.6
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,7 +26,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded) |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded) |
 | `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram |
 | `src/api/` | Backend API client functions (`client.ts`, `ai.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
@@ -105,6 +105,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop.
 - **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions. `AttributesModal.svelte` does NOT wrap `Modal.svelte` — it renders its own overlay/dialog directly with `{#if isOpen}` to ensure store reactivity works correctly (avoids prop-indirection reactivity issues with Svelte 5 `$derived` values passed through component props).
 - **Banner**: `NoteBanner.svelte` conditionally renders a banner image above the editor (no render when banner is null — no default gradient). Clicking a displayed banner opens the `BannerImagePicker` modal to change or remove it. `EditorToolbar.svelte` shows an "Add banner" button (only visible when no banner is set) that opens the same picker. Uses `@utils/frontmatter.ts` `setBannerPath` for frontmatter manipulation.
+- **Asset Picker**: `ImagePicker.svelte` and `BannerImagePicker.svelte` are thin wrappers around `AssetPickerModal.svelte`, a shared modal with Upload/Browse tabs, path input, preview, caption, and paste/drop support. `AssetBrowser.svelte` is a reusable thumbnail grid for browsing existing workspace images. `AssetPickerModal` uses behavioral props (`showPathInput`, `showCaption`, `autoUploadSubmit`, `showPreviewStatus`, `previewObjectFit`) to control differences between banner and in-note pickers. Banner picker auto-submits on upload and shows "Image found/not found" status. In-note picker requires manual Insert click and has a caption field.
 - **Database Viewer**: `DatabaseViewer.svelte` renders database table view with inline cell editing, column header right-click context menus (viewport-clamped), add column dropdown, add row button, inline name editing (with Enter+blur double-save guard), row deletion with confirmation. Cell editors: `CellEditorText`, `CellEditorNumber`, `CellEditorSelect`, `CellEditorMultiSelect`, `CellEditorDate`, `CellEditorCheckbox` (keyboard accessible: Enter/Space toggle), `CellEditorUrl`, `CellEditorNoteLink` (path validation and encoding for navigation). Kanban view tab exists but is disabled ("Coming soon"). Load effect uses generation counter to discard stale responses. Store state cleared on unmount via `clearDatabase()`.
 - **Attributes**: `AttributesModal.svelte` edits frontmatter key-value pairs. Self-contained component that reads open/close state directly from `@stores/attributesModal.svelte` store via `$derived(getIsOpen())`. Renders overlay+dialog inline with `{#if isOpen}` (no `Modal.svelte` wrapper). Handles own focus trapping, Escape key, and overlay click dismissal. Filters out `banner` key (managed by BannerImagePicker). Displays `tags` as comma-separated text (no brackets). "Add Attribute" button appends an empty editable entry row. Entries have stable unique IDs for `{#each}` keying. Duplicate key names prevented. `canSave` derived from validation (no empty keys, no duplicates).
 - **Theme**: `ThemeToggle.svelte` placed in `FileTree.svelte` tree-actions div. Toggles `data-theme` attribute on `<html>`; persists to `localStorage`.
@@ -185,6 +186,8 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/components/AiMessage.test.ts` | AI message component tests |
 | `src/stores/whiteboard.test.ts` | Whiteboard store tests (load, create, debounced save, dirty) |
 | `src/stores/diagram.test.ts` | Diagram store tests (load, create, debounced save, dirty) |
+| `src/components/AssetBrowser.test.ts` | Asset browser component logic tests (9 tests) |
+| `src/components/AssetPickerModal.test.ts` | Asset picker modal component logic tests (34 tests) |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
 - **Watch mode**: `npm run test:watch` (=`vitest`)
@@ -257,6 +260,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | `@utils/assetUrls.ts` | `getAssetUrl` |
 | `@utils/storage.ts` | `safeSetItem`, `safeGetItem` |
 | `@utils/filePicker.ts` | `openFilePicker`, `isExternalFileDrag`, `readFilesFromDataTransfer`, `filterMarkdownFiles`, `triggerBlobDownload`, `FileWithPath` |
+| `@utils/imageFiles.ts` | `extractImageFiles`, `SUPPORTED_IMAGE_MIME` |
 | `@utils/zipExtractor.ts` | `extractMarkdownFiles`, `extractAllFiles`, `listZipEntries` |
 | `@utils/wikilinkResolver.ts` | `resolveWikilink`, `getAllNoteNames`, `filterNoteNames`, `extractWikilinks`, `noteNameFromPath`, `getNoteNameFromPath` |
 | `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type |

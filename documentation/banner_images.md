@@ -1,7 +1,7 @@
 # Banner Images
 
 **Consolidated from**: banner_images_api.md, note_banner_images_frontend.md
-**Last updated**: 2026-04-27
+**Last updated**: 2026-05-18
 
 ## Overview
 
@@ -9,7 +9,7 @@ Banner images allow notes to display a header image at the top of the note edito
 
 **Backend added in**: v0.7.11
 **Frontend added in**: v0.7.51
-**Frontend updated in**: v0.8.0 (OS file picker for banner upload, `.assets/images/` directory for uploaded files)
+**Frontend updated in**: v0.8.0 (OS file picker for banner upload, `.assets/images/` directory for uploaded files), v0.17.5 (Asset picker unification — Browse tab + paste/drop for banner)
 **Backend updated in**: v0.8.0 (uploaded assets endpoint)
 **Banner behavior change**: v0.10.0 (no default gradient, toolbar buttons for banner management)
 
@@ -51,6 +51,7 @@ When a note contains YAML frontmatter with a `banner` field, the backend extract
 banner: images/my-header.jpg
 title: My Note
 ---
+
 # My Note
 
 Content here...
@@ -65,12 +66,12 @@ Content here...
 
 SVG files are served with a `Content-Security-Policy` header by the backend to mitigate XSS.
 
-### GET /api/v1/notes/*path — X-Banner Header
+### GET /api/v1/notes/\*path — X-Banner Header
 
 **No changes to the existing endpoint behavior.** The response now includes an additional header:
 
-| Header | Description |
-|--------|------------|
+| Header     | Description                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
 | `X-Banner` | The relative path to the note's banner image, extracted from frontmatter. Omitted if no banner is set. |
 
 The `X-Banner` header is exposed to JavaScript via `Access-Control-Expose-Headers: X-Modified-Time, X-Banner`.
@@ -89,11 +90,11 @@ Cache-Control: no-store
 
 **Query Parameters:**
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `root` | string | Optional workspace root for scoping the note path. |
+| Parameter | Type   | Description                                        |
+| --------- | ------ | -------------------------------------------------- |
+| `root`    | string | Optional workspace root for scoping the note path. |
 
-### GET /api/v1/assets/*path
+### GET /api/v1/assets/\*path
 
 Serves image files from the data directory. Only supported image types are allowed.
 
@@ -103,25 +104,25 @@ Serves image files from the data directory. Only supported image types are allow
 
 **Query Parameters:**
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `root` | string | Optional workspace root for scoping. The asset path is resolved relative to this root. |
+| Parameter | Type   | Description                                                                            |
+| --------- | ------ | -------------------------------------------------------------------------------------- |
+| `root`    | string | Optional workspace root for scoping. The asset path is resolved relative to this root. |
 
 **Response** (200 OK):
 
-| Header | Value |
-|--------|-------|
-| `Content-Type` | Appropriate MIME type based on file extension (e.g., `image/jpeg`) |
-| `Content-Length` | File size in bytes |
-| `Cache-Control` | `public, max-age=86400` (1 day cache) |
+| Header           | Value                                                              |
+| ---------------- | ------------------------------------------------------------------ |
+| `Content-Type`   | Appropriate MIME type based on file extension (e.g., `image/jpeg`) |
+| `Content-Length` | File size in bytes                                                 |
+| `Cache-Control`  | `public, max-age=86400` (1 day cache)                              |
 
 **Error Responses:**
 
-| Status | Condition |
-|--------|-----------|
-| 400 | File extension is not a supported image type (jpg, jpeg, png, gif, webp, svg) |
-| 400 | Path is empty or contains null bytes |
-| 404 | File not found |
+| Status | Condition                                                                     |
+| ------ | ----------------------------------------------------------------------------- |
+| 400    | File extension is not a supported image type (jpg, jpeg, png, gif, webp, svg) |
+| 400    | Path is empty or contains null bytes                                          |
+| 404    | File not found                                                                |
 
 **Security**: The endpoint uses the same path sanitization as note access (`PathUtil::sanitize_path`) to prevent directory traversal attacks.
 
@@ -143,9 +144,9 @@ Uploads an image file to the workspace's `.assets/images/` directory. The file i
 
 **Query Parameters:**
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `root` | string | Optional workspace root for scoping. The file is stored in `.{root}/.assets/images/`. |
+| Parameter | Type   | Description                                                                           |
+| --------- | ------ | ------------------------------------------------------------------------------------- |
+| `root`    | string | Optional workspace root for scoping. The file is stored in `.{root}/.assets/images/`. |
 
 **Supported MIME types**: `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/svg+xml`
 
@@ -161,12 +162,12 @@ Uploads an image file to the workspace's `.assets/images/` directory. The file i
 
 **Error Responses:**
 
-| Status | Condition |
-|--------|-----------|
-| 400 | File extension/MIME type is not a supported image type |
-| 400 | No `file` field in the multipart form |
-| 400 | File size exceeds 10 MB |
-| 500 | Could not find unique filename after 1000 attempts |
+| Status | Condition                                              |
+| ------ | ------------------------------------------------------ |
+| 400    | File extension/MIME type is not a supported image type |
+| 400    | No `file` field in the multipart form                  |
+| 400    | File size exceeds 10 MB                                |
+| 500    | Could not find unique filename after 1000 attempts     |
 
 **Security**: Uploaded filenames are sanitized (special characters replaced with underscores). Path traversal is prevented by storing files only in `.assets/images/`.
 
@@ -192,9 +193,9 @@ Lists image files in the workspace's `.assets/images/` directory. Only files wit
 
 **Query Parameters:**
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `root` | string | Optional workspace root for scoping. Lists assets in `.{root}/.assets/images/`. |
+| Parameter | Type   | Description                                                                     |
+| --------- | ------ | ------------------------------------------------------------------------------- |
+| `root`    | string | Optional workspace root for scoping. Lists assets in `.{root}/.assets/images/`. |
 
 **Response** (200 OK):
 
@@ -221,9 +222,11 @@ Lists image files in the workspace's `.assets/images/` directory. Only files wit
 GET /api/v1/assets/list
 GET /api/v1/assets/list?root=MyWorkspace
 ```
+
 GET /api/v1/assets/photos/cover.png?root=MyWorkspace
 GET /api/v1/assets/icons/logo.svg
-```
+
+````
 
 ---
 
@@ -255,7 +258,7 @@ GET /api/v1/assets/icons/logo.svg
 
 ```svelte
 <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
-```
+````
 
 ### EditorToolbar Banner Button
 
@@ -263,27 +266,122 @@ The `EditorToolbar` component shows an "🖼️ Add banner" button when the curr
 
 **Props added to EditorToolbar:**
 
-| Prop | Type | Description |
-|------|------|-------------|
-| `banner` | `string \| null` | Current banner path (null if no banner set) |
+| Prop          | Type                        | Description                                                                            |
+| ------------- | --------------------------- | -------------------------------------------------------------------------------------- |
+| `banner`      | `string \| null`            | Current banner path (null if no banner set)                                            |
 | `onSetBanner` | `(() => void) \| undefined` | Callback to open the banner picker modal. When undefined, the banner button is hidden. |
 
 ### BannerImagePicker
 
-Clicking the NoteBanner area opens a `PromptModal` that serves as the banner image picker. The user types in the relative path to the image file. If a banner already exists, the prompt pre-fills the current path and shows a "Remove" button. For notes without a banner, the prompt starts empty. This avoids having to edit frontmatter manually.
+The `BannerImagePicker.svelte` component is a thin wrapper around `AssetPickerModal.svelte`. When the user clicks the banner area (or the "Add banner" toolbar button), the modal opens with Upload and Browse tabs, a path input, live preview, and paste/drop support. If a banner already exists, the modal shows a "Remove banner" button.
 
-### PromptModal.svelte (updated for onRemove)
+See the [Asset Picker Architecture](#asset-picker-architecture) section below for the shared component details.
 
-**Location**: `src/components/PromptModal.svelte`
+**Banner-specific behavior** (via `AssetPickerModal` props):
 
-Added optional `onRemove` and `removeLabel` props:
+- `showPathInput={true}` — manual path text entry with placeholder `.assets/images/banner.jpg`
+- `showPreviewStatus={true}` — "Image found" / "Image not found" overlay on preview
+- `previewObjectFit="cover"` — wide aspect for banner images
+- `autoUploadSubmit={true}` — upload auto-calls `onSubmit` (banner path set immediately)
+- `showRemove={!!onRemove && !!currentBanner}` — Remove button when banner exists
+- `showCaption={false}` — no alt text field for banners
 
-| Prop | Type | Description |
-|------|------|-------------|
-| `onRemove` | `(() => void) \| undefined` | When provided, shows a destructive "Remove" button. |
-| `removeLabel` | `string` | Label for the remove button (default: "Remove"). |
+---
 
-When `onRemove` is provided, the modal renders [Remove] ... [Cancel] [OK] with a spacer pushing Cancel/OK to the right.
+## Asset Picker Architecture
+
+**Introduced in**: v0.17.5
+
+The image picker and banner picker were unified into a shared component architecture to eliminate code duplication and give the banner picker Browse tab and paste/drop support.
+
+### Component Structure
+
+```
+AssetBrowser.svelte          — Reusable thumbnail grid + asset loading
+AssetPickerModal.svelte      — Shared modal shell with Upload/Browse tabs + paste/drop
+ImagePicker.svelte           — Thin wrapper around AssetPickerModal (in-note images)
+BannerImagePicker.svelte      — Thin wrapper around AssetPickerModal (banner images)
+```
+
+### AssetBrowser.svelte
+
+**Location**: `src/components/AssetBrowser.svelte`
+
+A pure presentational component for browsing existing workspace images. Loads assets via `listAssets()` and renders a thumbnail grid.
+
+| Prop            | Type                     | Default | Description                                    |
+| --------------- | ------------------------ | ------- | ---------------------------------------------- |
+| `workspaceRoot` | `string`                 | —       | For scoping `listAssets()` and `getAssetUrl()` |
+| `selectedPath`  | `string`                 | `''`    | Currently selected path (for highlighting)     |
+| `onSelect`      | `(path: string) => void` | —       | Called when user clicks a thumbnail            |
+
+**Asset loading**: The component tracks `loadedRoot` (the workspace root used for the last load). When `workspaceRoot` changes (e.g., workspace switch), assets are automatically reloaded.
+
+**States**: Loading spinner, empty state, error state, thumbnail grid with selection highlighting.
+
+### AssetPickerModal.svelte
+
+**Location**: `src/components/AssetPickerModal.svelte`
+
+Shared modal shell used by both `ImagePicker` and `BannerImagePicker`. Wraps `Modal.svelte` and contains all modal logic: tab switching, upload, browse, path input, preview, caption, paste/drop, and action buttons.
+
+| Prop                | Type                                       | Default             | Description                               |
+| ------------------- | ------------------------------------------ | ------------------- | ----------------------------------------- |
+| `isOpen`            | `boolean`                                  | —                   | Modal open state                          |
+| `onClose`           | `() => void`                               | —                   | Called on cancel/Escape/overlay click     |
+| `title`             | `string`                                   | —                   | Modal heading text                        |
+| `description`       | `string`                                   | —                   | Subheading text                           |
+| `workspaceRoot`     | `string`                                   | —                   | For upload/browse/preview scoping         |
+| `defaultTab`        | `'upload' \| 'browse'`                     | `'upload'`          | Which tab opens initially                 |
+| `showPathInput`     | `boolean`                                  | `false`             | Show manual path text input               |
+| `pathPlaceholder`   | `string`                                   | `'.assets/images/'` | Placeholder for path input                |
+| `initialPath`       | `string`                                   | `''`                | Pre-fill path input on open               |
+| `showCaption`       | `boolean`                                  | `false`             | Show caption input                        |
+| `showPreviewStatus` | `boolean`                                  | `false`             | Show "Image found/not found" overlay      |
+| `previewObjectFit`  | `'contain' \| 'cover'`                     | `'contain'`         | Preview image object-fit                  |
+| `submitLabel`       | `string`                                   | `'Insert'`          | Submit button text                        |
+| `showRemove`        | `boolean`                                  | `false`             | Show Remove danger button                 |
+| `removeLabel`       | `string`                                   | `'Remove'`          | Remove button text                        |
+| `onSubmit`          | `(path: string, caption?: string) => void` | —                   | Called with final path + optional caption |
+| `onRemove`          | `(() => void) \| undefined`                | `undefined`         | Called when Remove is clicked             |
+| `autoUploadSubmit`  | `boolean`                                  | `false`             | Auto-call `onSubmit` after upload         |
+
+**Tabs**: Upload tab shows "Choose image" button (+ path input for banner). Browse tab shows `<AssetBrowser>` grid. Tabs use WAI-ARIA pattern: `role="tablist"` / `role="tab"` / `role="tabpanel"` with `aria-controls` / `aria-labelledby` and keyboard arrow navigation.
+
+**Paste/drop**: The modal wrapper `<div>` handles `onpaste`, `ondragover`, and `ondrop` events. Non-image data is ignored. Image files found in the DataTransfer are uploaded via `uploadAsset()`. The `ondragover` handler calls `preventDefault()` when the data transfer contains images, enabling the `ondrop` handler to fire. Only the first image file is processed (the picker is single-image).
+
+**Upload auto-submit**: When `autoUploadSubmit={true}` (banner), upload immediately calls `onSubmit(result.path)`. When `autoUploadSubmit={false}` (in-note), upload just sets `selectedPath` and the user must click the submit button.
+
+**State reset**: All transient state (tab, selectedPath, caption, uploadError, previewOk, previewFailed) resets when `isOpen` becomes true, using `initialPath` and `defaultTab`.
+
+### Behavioral Difference Matrix
+
+| Behavior            | ImagePicker (in-note) | BannerImagePicker (banner)      |
+| ------------------- | --------------------- | ------------------------------- |
+| `defaultTab`        | `'upload'`            | `'upload'`                      |
+| `showPathInput`     | `false`               | `true`                          |
+| `showCaption`       | `true`                | `false`                         |
+| `showPreviewStatus` | `false`               | `true`                          |
+| `previewObjectFit`  | `'contain'`           | `'cover'`                       |
+| `autoUploadSubmit`  | `false`               | `true`                          |
+| `showRemove`        | `false`               | `!!onRemove && !!currentBanner` |
+
+### CSS Classes (theme.css)
+
+All shared styles live in `theme.css` as global classes, not in scoped `<style>` blocks:
+
+- `.asset-picker-tabs`, `.asset-picker-tab`, `.asset-picker-tab.active` — tab bar
+- `.btn-upload`, `.btn-upload:hover`, `.btn-upload:disabled` — upload button
+- `.asset-picker-spinner`, `@keyframes asset-picker-spin` — loading indicator
+- `.asset-picker-upload-row`, `.asset-picker-or` — upload row layout
+- `.asset-picker-error` — error message box
+- `.asset-picker-input-row` — path input wrapper
+- `.asset-picker-preview`, `.asset-picker-preview--contain img`, `.asset-picker-preview--cover img` — preview container with object-fit variants
+- `.asset-picker-preview--empty` — empty preview placeholder
+- `.asset-picker-preview-ok`, `.asset-picker-preview-error`, `.asset-picker-preview-error-icon` — preview status indicators
+- `.asset-picker-caption` — caption input wrapper
+- `.asset-browser-container`, `.asset-browser-empty` — browse container and empty state
+- `.asset-browser-grid`, `.asset-browser-item`, `.asset-browser-item.selected`, `.asset-browser-item:hover` — thumbnail grid
 
 ---
 
@@ -295,14 +393,14 @@ Pure utility module with no Svelte dependencies.
 
 ### Functions
 
-| Function | Description |
-|----------|-------------|
-| `parseFrontmatter(content)` | Parses YAML frontmatter block, returns `Record<string, string>` or null |
-| `getBannerFromFrontmatter(fm)` | Extracts `banner` field from parsed frontmatter |
-| `extractBannerPath(content)` | Convenience function: parses + extracts banner in one call |
+| Function                             | Description                                                                            |
+| ------------------------------------ | -------------------------------------------------------------------------------------- |
+| `parseFrontmatter(content)`          | Parses YAML frontmatter block, returns `Record<string, string>` or null                |
+| `getBannerFromFrontmatter(fm)`       | Extracts `banner` field from parsed frontmatter                                        |
+| `extractBannerPath(content)`         | Convenience function: parses + extracts banner in one call                             |
 | `setBannerPath(content, bannerPath)` | Sets, updates, or removes the `banner` field in frontmatter. Returns modified content. |
-| `stripFrontmatter(content)` | Separates frontmatter block from body. Returns `{ raw, body }`. |
-| `prependFrontmatter(raw, body)` | Reassembles a raw frontmatter block with a body string. |
+| `stripFrontmatter(content)`          | Separates frontmatter block from body. Returns `{ raw, body }`.                        |
+| `prependFrontmatter(raw, body)`      | Reassembles a raw frontmatter block with a body string.                                |
 
 ### setBannerPath Behavior
 
@@ -364,11 +462,14 @@ Added `banner` field in the note load response:
 Updated `getNote()` return type to include `banner`:
 
 ```typescript
-function getNote(path, workspaceRoot?): Promise<{
+function getNote(
+  path,
+  workspaceRoot?,
+): Promise<{
   content: string;
   modified: number | null;
   banner: string | null;
-}>
+}>;
 ```
 
 The `banner` field is parsed from the `X-Banner` response header by `requestStream()`.
@@ -385,10 +486,10 @@ However, the TipTap editor is NOT updated with new content when only the frontma
 
 ### Banner hover overlay
 
-| Property | Light / Fallback | Dark |
-|----------|-------------------|------|
+| Property                 | Light / Fallback      | Dark                  |
+| ------------------------ | --------------------- | --------------------- |
 | `--color-banner-overlay` | `rgba(0, 0, 0, 0.35)` | `rgba(0, 0, 0, 0.55)` |
-| `--color-banner-cta-bg` | `rgba(0, 0, 0, 0.4)` | `rgba(0, 0, 0, 0.6)` |
+| `--color-banner-cta-bg`  | `rgba(0, 0, 0, 0.4)`  | `rgba(0, 0, 0, 0.6)`  |
 
 > **Note**: The `--color-banner-default` CSS custom property (gradient) was removed in v0.10.0. Notes without a banner no longer show a default gradient — the `NoteBanner` component simply does not render when there is no banner image.
 
@@ -426,11 +527,13 @@ However, the TipTap editor is NOT updated with new content when only the frontma
 
 15. **OS file picker for banner uploads**: The `BannerImagePicker` modal includes an "Upload image" button that opens the native OS file picker (filtered to image MIME types). The selected file is uploaded to `POST /api/v1/assets/upload` (which copies it to `.assets/images/`), and the returned path is automatically set as the banner. Users can still manually enter a path to reference images already in their workspace.
 
-16. **Frontmatter is hidden from TipTap editor**: YAML frontmatter is stripped from the content before loading into TipTap and stored separately in `noteEditor.storedFrontmatter`. When TipTap content changes (`handleContentChange` with `fromEditor=true`), the stored frontmatter is re-prepended before saving. This prevents `---` delimiters from rendering as horizontal rules and `banner: path` from showing as visible text.
+16. **Asset picker unification (v0.17.5)**: `ImagePicker.svelte` and `BannerImagePicker.svelte` share a common `AssetPickerModal.svelte` component. This eliminates ~80% code duplication and gives the banner picker Browse tab (to pick existing workspace images) and paste/drop support (to auto-upload and set the banner path). The two pickers are NOT merged into a single modal — they have different output semantics (frontmatter key vs TipTap image node). Behavioral differences are controlled via prop flags (`showPathInput`, `showCaption`, `autoUploadSubmit`, `showPreviewStatus`, `previewObjectFit`).
 
-17. **setBannerPath + setEditorContent + no setMarkdownContent (frontmatter-only changes)**: When setting or removing a banner, the TipTap editor is NOT updated with new content (it only sees the body). The flow is: `setBannerPath(content, path)` → `setEditorContent(updated)` → auto-save + banner image updates reactively. This prevents frontmatter from appearing as visible text.
+17. **Frontmatter is hidden from TipTap editor**: YAML frontmatter is stripped from the content before loading into TipTap and stored separately in `noteEditor.storedFrontmatter`. When TipTap content changes (`handleContentChange` with `fromEditor=true`), the stored frontmatter is re-prepended before saving. This prevents `---` delimiters from rendering as horizontal rules and `banner: path` from showing as visible text.
 
-18. **Asset URLs use path segments, not encoded paths**: Banner image URLs are constructed as `/api/v1/assets/images/header.jpg?root=workspace`, NOT `/api/v1/assets/images%2Fheader.jpg?root=workspace`. The `encodeURIComponent` was incorrectly encoding slashes, breaking multi-segment paths. This was fixed in v0.7.54.
+18. **setBannerPath + setEditorContent + no setMarkdownContent (frontmatter-only changes)**: When setting or removing a banner, the TipTap editor is NOT updated with new content (it only sees the body). The flow is: `setBannerPath(content, path)` → `setEditorContent(updated)` → auto-save + banner image updates reactively. This prevents frontmatter from appearing as visible text.
+
+19. **Asset URLs use path segments, not encoded paths**: Banner image URLs are constructed as `/api/v1/assets/images/header.jpg?root=workspace`, NOT `/api/v1/assets/images%2Fheader.jpg?root=workspace`. The `encodeURIComponent` was incorrectly encoding slashes, breaking multi-segment paths. This was fixed in v0.7.54.
 
 ---
 
@@ -467,4 +570,16 @@ SVG files are served with a `Content-Security-Policy` header by the backend to m
   - banner state determines "Add banner" visibility (shown only when no banner)
   - callback invocation tests
   - conditional rendering when onSetBanner is undefined
-- **1109 total tests passing** (full suite)
+- **11 AssetBrowser component logic tests** (`src/components/AssetBrowser.test.ts`)
+  - prop interface validation
+  - asset loading state transitions
+  - workspace root change reload detection
+  - selection highlighting
+- **44 AssetPickerModal component logic tests** (`src/components/AssetPickerModal.test.ts`)
+  - prop interface, tab switching, ARIA tab pattern
+  - upload flow with auto-submit variants
+  - browse selection with path input sync
+  - paste/drop handling including dragover and multi-file
+  - preview object-fit and status indicators
+  - Remove button visibility
+- **1969 total tests passing** (full suite)
