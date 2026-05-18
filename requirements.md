@@ -323,6 +323,15 @@
 - `.diagram` files are skipped by the markdown search indexer.
 - **Future (out of scope for v1)**: mindmap mode — a constrained, auto-laid-out diagram reusing this file format and editor.
 
+### 27. In-Note Images ✅
+
+- Images can be inserted inline in notes via a `/image` slash command or a 🖼️ editor-toolbar button, both opening an **image picker** modal with **Upload** (pick a file → uploaded to `.assets/images/`) and **Browse** (grid of existing workspace images) tabs plus an optional caption field.
+- Images also insert via **paste** (clipboard image data) and **drag-and-drop** of image files onto the editor; an upload indicator shows progress. The drop handler ignores internal file-tree drags so note moves are unaffected.
+- A custom block **image** TipTap node renders the image inline with an editable caption, a selection toolbar (size presets S/M/L/Full, alignment L/C/R, delete), and drag-to-resize handles.
+- **Markdown**: images serialize as standard `![caption](.assets/images/photo.jpg)` (portable). Width and alignment are editor-only state and intentionally not represented in markdown.
+- **Read-only viewer**: `![alt](path)` renders as a captioned figure with the asset resolved through the `/api/v1/assets/` endpoint (workspace-root scoped); external/absolute image URLs pass through unchanged.
+- No new backend endpoints — reuses the existing `uploadAsset` / `listAssets` asset pipeline (10 MB limit; JPEG/PNG/GIF/WebP/SVG). Shares the asset pool with banner images.
+
 ---
 
 ## Status Summary
@@ -331,4 +340,4 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                                                                  |
 | Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅                                    |
-| Phase 3 (Full)   | ✅ Complete — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, AI tool loop ✅, AI tag/attr tools ✅, whiteboard ✅, diagram ✅, in-note images 📋 |
+| Phase 3 (Full)   | ✅ Complete — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, AI tool loop ✅, AI tag/attr tools ✅, whiteboard ✅, diagram ✅, in-note images ✅ |
