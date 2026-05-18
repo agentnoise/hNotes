@@ -626,6 +626,26 @@ All endpoints support `?root=` for workspace scoping. The `*path` parameter is t
 
 See `documentation/databases_api.md` for full details.
 
+### Whiteboards
+
+| Method | Path                       | Description                          |
+| ------ | -------------------------- | ------------------------------------ |
+| POST   | `/api/v1/whiteboards`      | Create a whiteboard at a parent path |
+| GET    | `/api/v1/whiteboards/*path` | Get whiteboard JSON content          |
+| PUT    | `/api/v1/whiteboards/*path` | Overwrite whiteboard JSON (auto-save) |
+
+All endpoints support `?root=` for workspace scoping. The `*path` parameter includes the `.whiteboard` extension (e.g., `Projects/ideas.whiteboard`). Whiteboards are freeform Fabric.js canvases stored as JSON with a `{"kind":"whiteboard"}` marker; the backend validates the file parses and carries that marker but not the internal Fabric schema. `POST` accepts `{ name?, parent_path? }` and returns `{ path }`; `PUT` accepts `{ data }` (the full document as a JSON string). Rename, move, trash, and delete reuse the Note CRUD endpoints. Whiteboard files appear in the file tree with `is_whiteboard: true` and are skipped by the markdown search/tag indexer.
+
+### Diagrams
+
+| Method | Path                     | Description                       |
+| ------ | ------------------------ | --------------------------------- |
+| POST   | `/api/v1/diagrams`       | Create a diagram at a parent path |
+| GET    | `/api/v1/diagrams/*path` | Get diagram JSON content          |
+| PUT    | `/api/v1/diagrams/*path` | Overwrite diagram JSON (auto-save) |
+
+All endpoints support `?root=` for workspace scoping. The `*path` parameter includes the `.diagram` extension (e.g., `Projects/flow.diagram`). Diagrams are Svelte Flow node/edge graphs stored as `{ nodes, edges, viewport }` JSON with a `{"kind":"diagram"}` marker; the backend validates parse + marker only. `POST` accepts `{ name?, parent_path? }` and returns `{ path }`; `PUT` accepts `{ data }` (the full document as a JSON string). Rename, move, trash, and delete reuse the Note CRUD endpoints. Diagram files appear in the file tree with `is_diagram: true` and are skipped by the markdown search/tag indexer. The schema is kept generic so a future mindmap can reuse the `.diagram` format. Whiteboards and diagrams share a backend helper (`src/api/canvas_files.rs`) for slug generation, collision-safe naming, atomic writes, and `kind`-marker validation.
+
 ### Icons
 
 | Method | Path                  | Description                   |
