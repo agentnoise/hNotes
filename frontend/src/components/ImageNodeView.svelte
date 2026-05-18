@@ -151,17 +151,20 @@
         type="button"
         class:active={alignment === 'left'}
         onclick={() => setAlignment('left')}
-        title="Align left">⇤</button>
+        title="Align left"
+        aria-label="Align left">⇤</button>
       <button
         type="button"
         class:active={alignment === 'center'}
         onclick={() => setAlignment('center')}
-        title="Align center">≡</button>
+        title="Align center"
+        aria-label="Align center">≡</button>
       <button
         type="button"
         class:active={alignment === 'right'}
         onclick={() => setAlignment('right')}
-        title="Align right">⇥</button>
+        title="Align right"
+        aria-label="Align right">⇥</button>
       <span class="image-toolbar-sep"></span>
       <button
         type="button"
@@ -215,14 +218,14 @@
   .image-frame img {
     width: 100%;
     height: auto;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     display: block;
   }
   .image-missing {
     padding: 1.5em;
     border: 1px dashed var(--color-border-primary, #e5e7eb);
     color: var(--color-text-secondary, #6b7280);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     line-height: normal;
   }
   .image-resize-handle {
@@ -251,7 +254,7 @@
     padding: 4px 6px;
     background: var(--color-surface-inverse, #1f2937);
     color: var(--color-text-inverse, #ffffff);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
   }
   .image-toolbar button {
     border: none;
@@ -260,7 +263,7 @@
     cursor: pointer;
     font-size: 12px;
     padding: 2px 7px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     line-height: 1.4;
   }
   .image-toolbar button.active {

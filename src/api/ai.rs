@@ -1,6 +1,6 @@
 use super::error::AppError;
 use super::state::AppState;
-use crate::ai::conversation::{Conversation, Message, ConversationSummary};
+use crate::ai::conversation::{Conversation, Message};
 use crate::ai::manager::{validate_conversation_id, AiConfig};
 use crate::ai::provider::{ChatRequest, CompletionRequest, ProviderError};
 use crate::ai::tool_loop::{run_tool_loop, LoopOutput, ToolLoopContext};
@@ -8,12 +8,50 @@ use crate::ai::tools;
 use crate::api::notes::validate_path;
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
-    response::sse::{Event, KeepAlive, Sse},
+    http::{StatusCode, header},
+    response::{sse::{Event, KeepAlive, Sse}, Response},
     Json,
 };
 use serde::Deserialize;
 use std::convert::Infallible;
+
+/// Maps a `ProviderError` to an `AppError` with user-friendly messages.
+/// Centralizes the error-mapping logic shared across all AI handler endpoints.
+fn map_provider_error(e: ProviderError) -> AppError {
+    match e {
+        ProviderError::ConfigMissing => AppError::user(
+            std::io::Error::other("AI provider not configured"),
+            "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
+        ),
+        ProviderError::ConnectionFailed(msg) => AppError::user(
+            std::io::Error::other(msg),
+            "AI provider not available. Check your configuration in Settings.".to_string(),
+        ),
+        ProviderError::Timeout => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "AI request timed out"),
+            "AI request timed out. Try again or use a smaller model.".to_string(),
+        ),
+        ProviderError::ModelNotFound(msg) => AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, msg),
+            "Model not found. Check your AI configuration.".to_string(),
+        ),
+        other => AppError::new(std::io::Error::other(other.to_string())),
+    }
+}
+
+/// Build a JSON response with `Cache-Control: no-store` to prevent browser/CDN
+/// caching of mutable data. AI config, conversations, and model lists change
+/// frequently and must not be served from cache.
+fn no_store_json_response<T: serde::Serialize>(data: &T) -> Result<Response, AppError> {
+    let body = serde_json::to_string(data)
+        .map_err(|e| AppError::new(std::io::Error::other(format!("Serialization error: {}", e))))?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json"))
+        .header(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"))
+        .body(body.into())
+        .map_err(|e| AppError::new(std::io::Error::other(format!("Failed to build response: {}", e))))
+}
 
 #[derive(Debug, Deserialize, Default)]
 pub struct AiQuery {
@@ -22,9 +60,9 @@ pub struct AiQuery {
 
 pub async fn get_config(
     State(state): State<AppState>,
-) -> Result<Json<AiConfig>, AppError> {
+) -> Result<Response, AppError> {
     let config = state.ai_manager.config().await;
-    Ok(Json(config))
+    no_store_json_response(&config)
 }
 
 pub async fn update_config(
@@ -47,35 +85,19 @@ pub async fn update_config(
 
 pub async fn list_models(
     State(state): State<AppState>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let provider = state.ai_manager.provider().await.map_err(|e| match e {
-        ProviderError::ConfigMissing => AppError::user(
-            std::io::Error::other("AI provider not configured"),
-            "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
-        ),
-        other => AppError::new(std::io::Error::other(other.to_string())),
-    })?;
-    let models = provider.list_models().await.map_err(|e| match e {
-        ProviderError::ConnectionFailed(msg) => AppError::user(
-            std::io::Error::other(msg),
-            "AI provider not available. Check your configuration in Settings.".to_string(),
-        ),
-        ProviderError::Timeout => AppError::user(
-            std::io::Error::new(std::io::ErrorKind::TimedOut, "AI request timed out"),
-            "AI request timed out. Try again or use a smaller model.".to_string(),
-        ),
-        other => AppError::new(std::io::Error::other(other.to_string())),
-    })?;
-    Ok(Json(serde_json::json!({ "models": models })))
+) -> Result<Response, AppError> {
+    let provider = state.ai_manager.provider().await.map_err(map_provider_error)?;
+    let models = provider.list_models().await.map_err(map_provider_error)?;
+    no_store_json_response(&serde_json::json!({ "models": models }))
 }
 
 pub async fn list_conversations(
     State(state): State<AppState>,
     Query(query): Query<AiQuery>,
-) -> Result<Json<Vec<ConversationSummary>>, AppError> {
+) -> Result<Response, AppError> {
     let workspace_id = resolve_workspace_id(&state, &query.root).await?;
     let conversations = state.ai_manager.list_conversations(&workspace_id).await;
-    Ok(Json(conversations))
+    no_store_json_response(&conversations)
 }
 
 pub async fn create_conversation(
@@ -94,7 +116,7 @@ pub async fn get_conversation(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(query): Query<AiQuery>,
-) -> Result<Json<Conversation>, AppError> {
+) -> Result<Response, AppError> {
     validate_conversation_id(&id).map_err(|e| {
         AppError::user(
             std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()),
@@ -107,7 +129,7 @@ pub async fn get_conversation(
             std::io::Error::new(std::io::ErrorKind::NotFound, "Conversation not found"),
             "Conversation not found".to_string(),
         ))?;
-    Ok(Json(conversation))
+    no_store_json_response(&conversation)
 }
 
 pub async fn delete_conversation(
@@ -124,7 +146,7 @@ pub async fn delete_conversation(
     let workspace_id = resolve_workspace_id(&state, &query.root).await?;
     let deleted = state.ai_manager.delete_conversation(&workspace_id, &id).await;
     if deleted {
-        Ok(StatusCode::OK)
+        Ok(StatusCode::NO_CONTENT)
     } else {
         Err(AppError::user(
             std::io::Error::new(std::io::ErrorKind::NotFound, "Conversation not found"),
@@ -147,15 +169,32 @@ pub async fn chat(
     Query(query): Query<AiQuery>,
     Json(body): Json<ChatRequestApi>,
 ) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, AppError> {
-    let provider = state.ai_manager.provider().await.map_err(|e| match e {
-        ProviderError::ConfigMissing => AppError::user(
-            std::io::Error::other("AI provider not configured"),
-            "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
-        ),
-        other => AppError::new(std::io::Error::other(other.to_string())),
-    })?;
+    // Validate content length to prevent excessive memory allocation
+    if body.content.len() > MAX_CHAT_CONTENT_LEN {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Content exceeds maximum length"),
+            format!("Chat content must be at most {} characters", MAX_CHAT_CONTENT_LEN),
+        ));
+    }
+
+    // Each context note is read from disk; cap the count to prevent
+    // excessive I/O and context-window overflow on the AI model.
+    const MAX_CONTEXT_NOTES: usize = 20;
+    if body.context_notes.len() > MAX_CONTEXT_NOTES {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Too many context notes"),
+            format!("context_notes can contain at most {} entries", MAX_CONTEXT_NOTES),
+        ));
+    }
+
+    let provider = state.ai_manager.provider().await.map_err(map_provider_error)?;
 
     let workspace_id = resolve_workspace_id(&state, &query.root).await?;
+
+    validate_conversation_id(&body.conversation_id).map_err(|e| {
+        let msg = e.to_string();
+        AppError::user(std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.clone()), msg)
+    })?;
 
     let conversation = state.ai_manager.get_conversation(&workspace_id, &body.conversation_id).await
         .ok_or_else(|| AppError::user(
@@ -246,28 +285,13 @@ pub async fn chat(
     // standard 4xx/5xx response rather than an inline SSE error event.
     // Subsequent iterations are called from inside the loop helper and route
     // their errors through the SSE stream.
-    let initial_stream = provider.chat_stream(initial_request).await.map_err(|e| match e {
-        ProviderError::ModelNotFound(msg) => AppError::user(
-            std::io::Error::new(std::io::ErrorKind::NotFound, msg),
-            "Model not found. Check your AI configuration.".to_string(),
-        ),
-        ProviderError::ConnectionFailed(msg) => AppError::user(
-            std::io::Error::other(msg),
-            "AI provider not available. Check your configuration in Settings.".to_string(),
-        ),
-        ProviderError::Timeout => AppError::user(
-            std::io::Error::new(std::io::ErrorKind::TimedOut, "AI request timed out"),
-            "AI request timed out. Try again or use a smaller model.".to_string(),
-        ),
-        other => AppError::new(std::io::Error::other(other.to_string())),
-    })?;
+    let initial_stream = provider.chat_stream(initial_request).await.map_err(map_provider_error)?;
 
     let ai_manager = state.ai_manager.clone();
     let workspace_id_clone = workspace_id.clone();
     let conversation_id = body.conversation_id.clone();
     let user_content = body.content.clone();
     let user_context_notes = body.context_notes.clone();
-    let model_clone = model.clone();
 
     let ctx = ToolLoopContext {
         storage: state.storage.clone(),
@@ -334,11 +358,21 @@ pub async fn chat(
 
         // Persist the chat turn. Only save if the model actually produced
         // something so misrouted requests don't create empty conversations.
+        // If the conversation was deleted during the stream, skip saving
+        // rather than creating an orphan conversation with a mismatched ID.
         if !result.new_messages.is_empty() {
-            let mut conv = match ai_manager.get_conversation(&workspace_id_clone, &conversation_id).await {
+            let conv = match ai_manager.get_conversation(&workspace_id_clone, &conversation_id).await {
                 Some(c) => c,
-                None => Conversation::new(&workspace_id_clone, &model_clone),
+                None => {
+                    tracing::warn!(
+                        "Conversation {} was deleted during chat stream; skipping turn save to avoid orphan",
+                        conversation_id
+                    );
+                    return;
+                }
             };
+
+            let mut conv = conv;
 
             conv.messages.push(Message {
                 role: "user".to_string(),
@@ -387,17 +421,52 @@ pub struct TokenCountResponse {
     pub completion: Option<u64>,
 }
 
+/// Maximum character length for AI request fields to prevent excessive memory allocation.
+const MAX_PROMPT_LEN: usize = 100_000;
+const MAX_SELECTED_TEXT_LEN: usize = 100_000;
+const MAX_SYSTEM_LEN: usize = 10_000;
+const MAX_CHAT_CONTENT_LEN: usize = 1_000_000;
+
+/// `POST /api/v1/ai/complete` — Non-streaming AI completion.
+///
+/// **Security note:** The optional `system` field in the request body fully
+/// replaces the default hnotes system prompt. This is by design — the
+/// endpoint is intended for trusted frontend use (slash commands, inline
+/// completions). A malicious client or compromised frontend could use this
+/// to redirect the AI's behavior entirely. The `system` field is not a
+/// security boundary; it exists for UX flexibility.
 pub async fn complete(
     State(state): State<AppState>,
+    // _query is accepted for forward compatibility with ?root= workspace
+    // scoping (matching the chat handler). Currently unused.
+    Query(_query): Query<AiQuery>,
     Json(body): Json<CompleteRequestApi>,
 ) -> Result<Json<CompleteResponseApi>, AppError> {
-    let provider = state.ai_manager.provider().await.map_err(|e| match e {
-        ProviderError::ConfigMissing => AppError::user(
-            std::io::Error::other("AI provider not configured"),
-            "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
-        ),
-        other => AppError::new(std::io::Error::other(other.to_string())),
-    })?;
+    // Validate field lengths to prevent excessive memory allocation
+    if body.prompt.len() > MAX_PROMPT_LEN {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Prompt exceeds maximum length"),
+            format!("Prompt must be at most {} characters", MAX_PROMPT_LEN),
+        ));
+    }
+    if let Some(ref selected) = body.selected_text {
+        if selected.len() > MAX_SELECTED_TEXT_LEN {
+            return Err(AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "Selected text exceeds maximum length"),
+                format!("selected_text must be at most {} characters", MAX_SELECTED_TEXT_LEN),
+            ));
+        }
+    }
+    if let Some(ref system) = body.system {
+        if system.len() > MAX_SYSTEM_LEN {
+            return Err(AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "System prompt exceeds maximum length"),
+                format!("system must be at most {} characters", MAX_SYSTEM_LEN),
+            ));
+        }
+    }
+
+    let provider = state.ai_manager.provider().await.map_err(map_provider_error)?;
 
     let config = state.ai_manager.config().await;
     let model = body.model.clone().unwrap_or_else(|| config.model.unwrap_or_default());
@@ -420,21 +489,7 @@ pub async fn complete(
         options: config.options.clone(),
     };
 
-    let response = provider.complete(request).await.map_err(|e| match e {
-        ProviderError::ModelNotFound(msg) => AppError::user(
-            std::io::Error::new(std::io::ErrorKind::NotFound, msg),
-            "Model not found. Check your AI configuration.".to_string(),
-        ),
-        ProviderError::ConnectionFailed(msg) => AppError::user(
-            std::io::Error::other(msg),
-            "AI provider not available. Check your configuration in Settings.".to_string(),
-        ),
-        ProviderError::Timeout => AppError::user(
-            std::io::Error::new(std::io::ErrorKind::TimedOut, "AI request timed out"),
-            "AI request timed out. Try again or use a smaller model.".to_string(),
-        ),
-        other => AppError::new(std::io::Error::other(other.to_string())),
-    })?;
+    let response = provider.complete(request).await.map_err(map_provider_error)?;
 
     Ok(Json(CompleteResponseApi {
         content: response.content,

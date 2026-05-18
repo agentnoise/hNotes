@@ -13,8 +13,9 @@ pub struct OllamaProvider {
 impl OllamaProvider {
     #[allow(dead_code)]
     pub fn new(endpoint: String) -> Self {
-        let client = reqwest::Client::new();
-        Self { endpoint, client }
+        // Delegate to new_with_client so that both constructors share a
+        // single connection pool rather than each creating their own.
+        Self::new_with_client(endpoint, reqwest::Client::new())
     }
 
     pub fn new_with_client(endpoint: String, client: reqwest::Client) -> Self {
@@ -226,34 +227,55 @@ impl Provider for OllamaProvider {
             let (tx, rx) = tokio::sync::mpsc::channel(32);
             let byte_stream = response.bytes_stream();
 
+            // Per-chunk timeout: if the Ollama server stops sending data for
+            // more than 60 seconds, we treat it as a hung connection and
+            // abort the stream. This prevents zombie streams from blocking
+            // forever when the Ollama process becomes unresponsive.
+            const CHUNK_TIMEOUT_SECS: u64 = 60;
+
             tokio::spawn(async move {
                 let mut buffer = String::new();
                 let mut stream = Box::pin(byte_stream);
 
-                while let Some(chunk_result) = stream.next().await {
-                    let chunk = match chunk_result {
-                        Ok(c) => c,
-                        Err(e) => {
-                            let _ = tx.send(Err(ProviderError::ConnectionFailed(format!("Stream error: {}", e)))).await;
-                            break;
-                        }
-                    };
+                loop {
+                    let next_chunk = tokio::time::timeout(
+                        std::time::Duration::from_secs(CHUNK_TIMEOUT_SECS),
+                        stream.next(),
+                    ).await;
 
-                    let chunk_str = String::from_utf8_lossy(&chunk);
-                    buffer.push_str(&chunk_str);
+                    match next_chunk {
+                        Ok(Some(chunk_result)) => {
+                            let chunk = match chunk_result {
+                                Ok(c) => c,
+                                Err(e) => {
+                                    let _ = tx.send(Err(ProviderError::ConnectionFailed(format!("Stream error: {}", e)))).await;
+                                    break;
+                                }
+                            };
 
-                    while let Some(pos) = buffer.find('\n') {
-                        let line = buffer[..pos].trim().to_string();
-                        buffer.drain(..pos + 1);
+                            let chunk_str = String::from_utf8_lossy(&chunk);
+                            buffer.push_str(&chunk_str);
 
-                        if line.is_empty() {
-                            continue;
-                        }
+                            while let Some(pos) = buffer.find('\n') {
+                                let line = buffer[..pos].trim().to_string();
+                                buffer.drain(..pos + 1);
 
-                        if let Some(result) = parse_chat_line(&line) {
-                            if tx.send(result).await.is_err() {
-                                return;
+                                if line.is_empty() {
+                                    continue;
+                                }
+
+                                if let Some(result) = parse_chat_line(&line) {
+                                    if tx.send(result).await.is_err() {
+                                        return;
+                                    }
+                                }
                             }
+                        }
+                        Ok(None) => break, // stream ended
+                        Err(_) => {
+                            // Timeout — no chunk received within CHUNK_TIMEOUT_SECS
+                            let _ = tx.send(Err(ProviderError::Timeout)).await;
+                            break;
                         }
                     }
                 }

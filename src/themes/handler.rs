@@ -103,6 +103,13 @@ fn validate_theme_request(
 /// GET /api/v1/themes — List all custom themes with property counts.
 ///
 /// Returns a JSON array of theme summaries. Default built-in themes are not included.
+/// GET /api/v1/themes - List all available themes as summaries.
+///
+/// Returns `ThemeSummary` (id, name, light/dark property counts) rather than
+/// full `CustomTheme` objects to keep the response payload small. The frontend
+/// fetches the full property map separately via `GET /themes/:id` when a theme
+/// is selected for rendering. This two-request pattern avoids serializing
+/// hundreds of CSS properties for every theme on every list call.
 pub async fn list_themes(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<ThemeSummary>>, AppError> {
@@ -238,7 +245,10 @@ pub async fn update_theme(
         .themes
         .into_iter()
         .find(|t| t.id == id_clone)
-        .unwrap();
+        .ok_or_else(|| AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Theme not found"),
+            "Theme not found".to_string(),
+        ))?;
 
     Ok((
         StatusCode::OK,
@@ -290,7 +300,7 @@ pub async fn set_active_theme(
     Json(body): Json<SetActiveThemeRequest>,
 ) -> Result<Json<ActiveThemeResponse>, AppError> {
     let mode = body.mode.trim().to_lowercase();
-    if mode != "light" && mode != "dark" && mode != "peaches" && mode != "midnight-mint" && mode != "ancient-bronze" {
+    if !crate::themes::BUILTIN_MODES.contains(&mode.as_str()) {
         return Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,

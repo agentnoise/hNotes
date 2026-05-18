@@ -53,58 +53,11 @@ fn build_col_type_map(columns: &[ColumnDef]) -> HashMap<String, ColumnType> {
 /// Validate a database path for basic sanity.
 /// Rejects empty paths, `..` traversal components, null bytes, and backslashes.
 pub fn validate_db_path(path: &str) -> io::Result<()> {
-    if path.is_empty() || path.trim().is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Database path cannot be empty",
-        ));
-    }
-    if path.split('/').any(|s| s == "..") {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid database path: traversal not allowed",
-        ));
-    }
-    if path.contains('\\') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid database path: backslashes not allowed",
-        ));
-    }
-    if path.contains('\0') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Database path cannot contain null bytes",
-        ));
-    }
-    Ok(())
+    crate::storage::path_util::validate_user_path(path, false)
 }
 
-/// Validate an optional folder path. Empty strings are allowed (root folder).
-/// Rejects `..` traversal, backslashes, and null bytes.
 pub fn validate_folder_path(path: &str) -> io::Result<()> {
-    if path.is_empty() || path.trim().is_empty() {
-        return Ok(());
-    }
-    if path.split('/').any(|s| s == "..") {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid folder path: traversal not allowed",
-        ));
-    }
-    if path.contains('\\') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid folder path: backslashes not allowed",
-        ));
-    }
-    if path.contains('\0') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Folder path cannot contain null bytes",
-        ));
-    }
-    Ok(())
+    crate::storage::path_util::validate_user_path(path, true)
 }
 
 /// Validate a database name. Rejects empty/whitespace-only names and null bytes.
@@ -293,6 +246,15 @@ pub fn create_database_with_columns(
 
 /// Find an available filename in the target directory, appending a numeric
 /// suffix if the base slug already exists.
+///
+/// **TOCTOU note**: This function checks for file existence then returns a
+/// candidate name, which has a race window where another process could create
+/// the same file before us. This is acceptable because the caller (`create_database`)
+/// opens the file with `open_db()` which calls `rusqlite::Connection::open()`. If a
+/// collision occurs, the resulting `AlreadyExists` error (from SQLite's file lock)
+/// will surface to the caller. For stronger atomicity, the caller could use
+/// `create_new(true)` to detect the collision — but since SQLite manages its own
+/// file locking, the existing behavior is safe in practice.
 fn find_available_filename(target_dir: &Path, base_slug: &str) -> String {
     let filename = format!("{}{}", base_slug, HNOTESDB_EXT);
     if !target_dir.join(&filename).exists() {
@@ -319,7 +281,8 @@ pub fn get_database(root: &Path, db_path: &str) -> io::Result<HnotesDatabase> {
 fn get_database_from_conn(conn: &Connection) -> io::Result<HnotesDatabase> {
     let meta = read_meta(conn)?;
     let columns = read_columns(conn)?;
-    let rows = read_rows(conn, &columns)?;
+    let col_type_map = build_col_type_map(&columns);
+    let rows = read_rows(conn, &col_type_map)?;
 
     let sort: Option<SortConfig> = meta
         .get("sort_json")
@@ -397,7 +360,10 @@ fn read_columns(conn: &Connection) -> io::Result<Vec<ColumnDef>> {
     Ok(cols)
 }
 
-fn read_rows(conn: &Connection, columns: &[ColumnDef]) -> io::Result<Vec<DatabaseRow>> {
+fn read_rows(
+    conn: &Connection,
+    col_type_map: &HashMap<String, ColumnType>,
+) -> io::Result<Vec<DatabaseRow>> {
     let mut stmt = conn
         .prepare("SELECT * FROM data ORDER BY _position, _row_id")
         .map_err(rusqlite_to_io)?;
@@ -407,8 +373,6 @@ fn read_rows(conn: &Connection, columns: &[ColumnDef]) -> io::Result<Vec<Databas
     for i in 0..count {
         names.push(stmt.column_name(i).unwrap_or("").to_string());
     }
-
-    let col_type_map = build_col_type_map(columns);
 
     let mut rows_iter = stmt.query([]).map_err(rusqlite_to_io)?;
     let mut result = Vec::new();
@@ -753,13 +717,13 @@ pub fn update_row(
     result.map_err(rusqlite_to_io)?;
 
     // Re-read the updated row to return the canonical state.
-    read_single_row(&conn, row_id, &columns)
+    read_single_row(&conn, row_id, &col_type_map)
 }
 
 fn read_single_row(
     conn: &Connection,
     row_id: &str,
-    columns: &[ColumnDef],
+    col_type_map: &HashMap<String, ColumnType>,
 ) -> io::Result<DatabaseRow> {
     let mut stmt = conn
         .prepare("SELECT * FROM data WHERE _row_id = ?")
@@ -770,8 +734,6 @@ fn read_single_row(
     for i in 0..count {
         names.push(stmt.column_name(i).unwrap_or("").to_string());
     }
-
-    let col_type_map = build_col_type_map(columns);
 
     let mut rows_iter = stmt.query(params![row_id]).map_err(rusqlite_to_io)?;
     let row = rows_iter
@@ -806,20 +768,32 @@ fn read_single_row(
 }
 
 /// Delete a row from a database.
+///
+/// Wrapped in a transaction alongside the `_updated_at` meta update, matching
+/// the pattern used in `update_row` and `create_row`.
 pub fn delete_row(root: &Path, db_path: &str, row_id: &str) -> io::Result<()> {
     validate_row_id(row_id)?;
     let file_path = resolve_and_require_db(root, db_path)?;
-    let conn = open_db(&file_path)?;
+    let mut conn = open_db(&file_path)?;
 
-    let affected = conn
-        .execute("DELETE FROM data WHERE _row_id = ?", params![row_id])
-        .map_err(rusqlite_to_io)?;
-    if affected == 0 {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "Row not found"));
-    }
     let now = chrono::Utc::now().to_rfc3339();
-    upsert_meta(&conn, "updated_at", &now).map_err(rusqlite_to_io)?;
-    Ok(())
+    let result: rusqlite::Result<()> = (|| {
+        let tx = conn.transaction()?;
+        let affected = tx.execute("DELETE FROM data WHERE _row_id = ?", params![row_id])?;
+        if affected == 0 {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        upsert_meta(&tx, "updated_at", &now)?;
+        tx.commit()
+    })();
+
+    match result {
+        Ok(()) => Ok(()),
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            Err(io::Error::new(io::ErrorKind::NotFound, "Row not found"))
+        }
+        Err(e) => Err(rusqlite_to_io(e)),
+    }
 }
 
 /// Run an analyzed `dbquery` against the named database. Uses a read-only

@@ -10,6 +10,7 @@ use crate::workspaces::{
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
+use percent_encoding::utf8_percent_encode;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
@@ -621,6 +622,110 @@ async fn test_empty_trash() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
     let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_list_trash_with_root_scoping() {
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    // Create a separate workspace directory (not the same as data_dir)
+    let ws_dir = tempfile::tempdir().unwrap();
+    let ws_root = ws_dir.path().display().to_string();
+
+    // Create a note inside the workspace directory
+    let note_path = ws_dir.path().join("scoped-note.md");
+    std::fs::write(&note_path, "scoped content").unwrap();
+
+    // Move to trash with workspace root — should record workspace_root in the entry
+    let entry = storage
+        .move_to_trash_at(ws_dir.path(), "scoped-note.md")
+        .unwrap();
+
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    // Without root: should see the entry
+    let req = Request::builder()
+        .uri("/api/v1/trash")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(!list.is_empty());
+
+    // With matching root: should see the entry
+    let encoded_root = utf8_percent_encode(&ws_root, percent_encoding::NON_ALPHANUMERIC);
+    let req = Request::builder()
+        .uri(&format!("/api/v1/trash?root={}", encoded_root))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], entry.id);
+
+    // With non-matching root: should not see the entry
+    let req = Request::builder()
+        .uri("/api/v1/trash?root=/nonexistent/path")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    assert!(list.is_empty());
+
+    let _ = tmp;
+    let _ = ws_dir;
+}
+
+#[tokio::test]
+async fn test_empty_trash_with_root_scoping() {
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+
+    // Create a separate workspace directory
+    let ws_dir = tempfile::tempdir().unwrap();
+    let ws_root = ws_dir.path().display().to_string();
+
+    // Create a note in the workspace and move it to trash with workspace root
+    let note_path = ws_dir.path().join("ws-note1.md");
+    std::fs::write(&note_path, "workspace note 1").unwrap();
+    storage
+        .move_to_trash_at(ws_dir.path(), "ws-note1.md")
+        .unwrap();
+
+    // Create a note in the data_dir (legacy, no workspace root)
+    storage.create_note("legacy-note.md").unwrap();
+    storage
+        .write_note("legacy-note.md", "legacy content", None)
+        .unwrap();
+    storage.move_to_trash("legacy-note.md").unwrap();
+
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    // Empty only workspace-scoped trash
+    let encoded_root = utf8_percent_encode(&ws_root, percent_encoding::NON_ALPHANUMERIC);
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri(&format!("/api/v1/trash/empty?root={}", encoded_root))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    // Verify legacy entry is still in trash
+    let req = Request::builder()
+        .uri("/api/v1/trash")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    // Only the legacy entry should remain
+    assert_eq!(list.len(), 1);
+
+    let _ = tmp;
+    let _ = ws_dir;
 }
 
 // ─── Tags ───────────────────────────────────────────────────────────
@@ -5217,7 +5322,7 @@ async fn test_db_crud_rows() {
         .body(Body::empty())
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
     // Verify row is gone
     let req = Request::builder()
@@ -5723,7 +5828,7 @@ async fn test_templates_delete_note_template() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]
@@ -5965,7 +6070,7 @@ async fn test_icons_set_get_remove() {
         .body(Body::empty())
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
     // Verify it's gone
     let req = Request::builder()
@@ -6120,7 +6225,7 @@ async fn test_emoji_set_crud() {
         .body(Body::empty())
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
     // Verify it's gone
     let req = Request::builder()
@@ -6610,6 +6715,69 @@ async fn test_ai_chat_without_provider_returns_error() {
 
     let resp = app.oneshot(req).await.unwrap();
     assert!(resp.status().is_server_error());
+}
+
+#[tokio::test]
+async fn test_ai_complete_prompt_too_long_returns_400() {
+    let (app, _tmp) = test_app();
+
+    // Create a prompt that exceeds the 100K character limit
+    let long_prompt = "x".repeat(100_001);
+    let body = serde_json::json!({
+        "prompt": long_prompt
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/complete")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_ai_complete_selected_text_too_long_returns_400() {
+    let (app, _tmp) = test_app();
+
+    let long_selected = "y".repeat(100_001);
+    let body = serde_json::json!({
+        "prompt": "short prompt",
+        "selected_text": long_selected
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/complete")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_ai_chat_content_too_long_returns_400() {
+    let (app, _tmp) = test_app();
+
+    let long_content = "z".repeat(1_000_001);
+    let body = serde_json::json!({
+        "conversation_id": "test-conv-id",
+        "content": long_content
+    });
+
+    let req = Request::builder()
+        .uri("/api/v1/ai/chat")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
 // ─── Whiteboard API Tests (.whiteboard / Fabric.js) ───────────────────

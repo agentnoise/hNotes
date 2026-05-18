@@ -107,6 +107,22 @@
   --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.25);
   --shadow-focus-ring: 0 0 0 2px rgba(59, 130, 246, 0.1);
 
+  /* Z-index scale (ascending): base → sticky → dropdown → sidebar → overlay → modal → modal-above → toast */
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+
+  /* Border-radius scale: 4px (small) → 6px (standard) → 8px (floating) → 12px (modals) */
+  --border-radius-sm: 4px;
+  --border-radius-md: 6px;
+  --border-radius-lg: 8px;
+  --modal-radius: 12px;
+
   /* Overlays & Drag */
   --color-overlay: rgba(0, 0, 0, 0.5);
   --color-drag-over: rgba(59, 130, 246, 0.15);
@@ -197,6 +213,7 @@
 
   /* Search */
   --color-search-panel-bg: #ffffff;
+  --color-search-overlay: rgba(0, 0, 0, 0.15);
   --color-search-panel-border: #e5e7eb;
   --color-search-result-hover: rgba(0, 0, 0, 0.05);
   --color-search-result-active: #eff6ff;
@@ -391,6 +408,7 @@
 
   /* Search */
   --color-search-panel-bg: #1E1E1E;
+  --color-search-overlay: rgba(0, 0, 0, 0.3);
   --color-search-panel-border: #2F2F2F;
   --color-search-result-hover: rgba(255, 255, 255, 0.04);
    --color-search-result-active: #262626;
@@ -411,6 +429,20 @@
   /* Typography (same stacks for both themes) */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+
+  --border-radius-sm: 4px;
+  --border-radius-md: 6px;
+  --border-radius-lg: 8px;
+  --modal-radius: 12px;
 }
 
 /* === Peaches and Cream theme ===
@@ -591,6 +623,7 @@
 
   /* Search */
   --color-search-panel-bg: #FFFCF7;
+  --color-search-overlay: rgba(42, 27, 16, 0.15);
   --color-search-panel-border: #E8D7BD;
   --color-search-result-hover: rgba(233, 110, 58, 0.06);
   --color-search-result-active: #FFE4D1;
@@ -611,6 +644,20 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+
+  --border-radius-sm: 4px;
+  --border-radius-md: 6px;
+  --border-radius-lg: 8px;
+  --modal-radius: 12px;
 }
 
 /* === Midnight Mint theme ===
@@ -791,6 +838,7 @@
 
   /* Search */
   --color-search-panel-bg: #161F1C;
+  --color-search-overlay: rgba(0, 0, 0, 0.3);
   --color-search-panel-border: #2A3833;
   --color-search-result-hover: rgba(167, 243, 208, 0.05);
   --color-search-result-active: #1D2825;
@@ -811,6 +859,20 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+
+  --border-radius-sm: 4px;
+  --border-radius-md: 6px;
+  --border-radius-lg: 8px;
+  --modal-radius: 12px;
 }
 
 /* === Ancient Bronze theme ===
@@ -992,6 +1054,7 @@
 
   /* Search */
   --color-search-panel-bg: #1A140D;
+  --color-search-overlay: rgba(0, 0, 0, 0.35);
   --color-search-panel-border: #342919;
   --color-search-result-hover: rgba(245, 235, 216, 0.04);
   --color-search-result-active: #221A11;
@@ -1012,6 +1075,20 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+
+  --border-radius-sm: 4px;
+  --border-radius-md: 6px;
+  --border-radius-lg: 8px;
+  --modal-radius: 12px;
 }
 
 /* ==========================================================================
@@ -1062,7 +1139,7 @@
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--color-border-secondary, #d1d5db);
-  border-radius: 6px;
+  border-radius: var(--border-radius-md);
   font-size: 14px;
   color: var(--color-text-primary, #374151);
   background: var(--color-surface-primary, #ffffff);
@@ -1084,7 +1161,7 @@
   border: none;
   padding: 8px 16px;
   font-size: 14px;
-  border-radius: 6px;
+  border-radius: var(--border-radius-md);
   cursor: pointer;
   font-weight: 500;
   transition: background 0.15s ease;
@@ -1105,7 +1182,7 @@
   border: none;
   padding: 8px 16px;
   font-size: 14px;
-  border-radius: 6px;
+  border-radius: var(--border-radius-md);
   cursor: pointer;
   font-weight: 500;
   transition: background 0.15s ease;
@@ -1121,7 +1198,7 @@
   border: none;
   padding: 8px 16px;
   font-size: 14px;
-  border-radius: 6px;
+  border-radius: var(--border-radius-md);
   cursor: pointer;
   font-weight: 500;
   transition: background 0.15s ease;
@@ -1142,7 +1219,7 @@
   border: none;
   padding: 8px 16px;
   font-size: 14px;
-  border-radius: 6px;
+  border-radius: var(--border-radius-md);
   cursor: pointer;
   font-weight: 500;
   transition: background 0.15s ease;
@@ -1188,7 +1265,7 @@
   font-size: 13px;
   color: var(--color-danger, #dc2626);
   background: var(--color-danger-light, #fef2f2);
-  border-radius: 6px;
+  border-radius: var(--border-radius-md);
   border: 1px solid var(--color-border-danger, #fca5a5);
 }
 
@@ -1227,7 +1304,7 @@
 .asset-picker-preview {
   width: 100%;
   height: 120px;
-  border-radius: 8px;
+  border-radius: var(--border-radius-lg);
   overflow: hidden;
   background: var(--color-surface-secondary, #f9fafb);
   border: 1px solid var(--color-border-secondary, #d1d5db);
@@ -1265,7 +1342,7 @@
   color: var(--color-success, #16a34a);
   background: var(--color-surface-primary, #ffffff);
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--border-radius-sm);
   box-shadow: var(--shadow-sm);
   pointer-events: none;
 }
@@ -1314,7 +1391,7 @@
 .asset-browser-item {
   padding: 0;
   border: 2px solid var(--color-border-secondary, #d1d5db);
-  border-radius: 6px;
+  border-radius: var(--border-radius-md);
   background: var(--color-surface-secondary, #f9fafb);
   cursor: pointer;
   overflow: hidden;
@@ -1345,18 +1422,18 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 998;
+  z-index: var(--z-index-overlay);
 }
 
 .dropdown-menu {
   position: absolute;
   background: var(--color-surface-primary, #ffffff);
   border: 1px solid var(--color-border-menu, #dddddd);
-  border-radius: 6px;
+  border-radius: var(--border-radius-md);
   box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
   padding: 4px 0;
   min-width: 150px;
-  z-index: 1000;
+  z-index: var(--z-index-modal);
 }
 
 .dropdown-item {
@@ -1384,7 +1461,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 998;
+  z-index: var(--z-index-overlay);
 }
 
 /* --- Prose tables (NoteEditor, NoteViewer) --- */

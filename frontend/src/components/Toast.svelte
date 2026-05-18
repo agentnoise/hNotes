@@ -47,9 +47,9 @@
     padding: 10px 16px;
     background: var(--color-surface-toast, #1f2937);
     color: var(--color-text-toast, #ffffff);
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     box-shadow: var(--shadow-toast, 0 4px 16px rgba(0, 0, 0, 0.25));
-    z-index: 9999;
+    z-index: var(--z-index-toast);
     font-size: 14px;
     animation: slide-up 0.25s ease-out;
     max-width: 480px;
@@ -69,7 +69,7 @@
     background: var(--color-interactive, #3b82f6);
     color: var(--color-text-inverse, #ffffff);
     border: none;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     padding: 4px 12px;
     cursor: pointer;
     font-size: 13px;

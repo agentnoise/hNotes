@@ -109,10 +109,10 @@
 <style>
   .db-multiselect-dropdown {
     position: absolute;
-    z-index: 100;
+    z-index: var(--z-index-sidebar);
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-focus, #3b82f6);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     padding: 4px 0;
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     min-width: 140px;
@@ -144,7 +144,7 @@
   .db-multiselect-pill {
     display: inline-block;
     padding: 1px 6px;
-    border-radius: 10px;
+    border-radius: var(--border-radius-lg);
     font-size: 11px;
     background: var(--color-db-multiselect-bg, #dbeafe);
     color: var(--color-db-multiselect-text, #1e40af);

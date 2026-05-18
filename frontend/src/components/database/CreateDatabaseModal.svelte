@@ -230,7 +230,7 @@
   .create-db-add-col-btn {
     background: none;
     border: 1px dashed var(--color-db-border, #d1d5db);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     padding: 2px 8px;
     font-size: 12px;
     color: var(--color-interactive, #3b82f6);
@@ -269,7 +269,7 @@
     font-size: 14px;
     color: var(--color-text-tertiary, #9ca3af);
     padding: 4px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     transition: color 0.15s ease;
   }
 

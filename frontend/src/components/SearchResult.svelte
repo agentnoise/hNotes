@@ -36,7 +36,7 @@
     gap: 2px;
     padding: 8px 12px;
     border: none;
-    border-radius: var(--border-radius-sm, 4px);
+    border-radius: var(--border-radius-sm);
     background: none;
     cursor: pointer;
     text-align: left;
@@ -84,7 +84,7 @@
 
   .search-result-snippet :global(.search-highlight) {
     background: var(--color-search-snippet-highlight, #fef08a);
-    border-radius: 2px;
+    border-radius: var(--border-radius-sm);
     padding: 0 1px;
     font-weight: 500;
     color: var(--color-text-primary, #374151);

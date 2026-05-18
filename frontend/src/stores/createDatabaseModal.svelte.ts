@@ -77,7 +77,8 @@ export async function confirmCreateDatabase(
           const db = await apiGetDatabase(dbPath, root);
           afterCreateCallback({ ...db, path: dbPath });
         } catch {
-          afterCreateCallback(null as unknown as CreateDatabaseResponse);
+          // Database was created but verification failed — skip callback
+          console.warn('Created database but failed to verify:', dbPath);
         }
       }
     }

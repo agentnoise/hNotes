@@ -275,7 +275,7 @@
 
   .config-status {
     padding: 10px 12px;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     margin-bottom: 16px;
     font-size: 13px;
     line-height: 1.4;
@@ -310,7 +310,7 @@
     padding: 8px 12px;
     font-size: 14px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     transition: border-color 0.15s ease;
@@ -367,7 +367,7 @@
     font-size: 14px;
     font-weight: 500;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     cursor: pointer;
@@ -383,30 +383,9 @@
     cursor: not-allowed;
   }
 
-  .btn-confirm {
-    padding: 8px 16px;
-    font-size: 14px;
-    font-weight: 500;
-    border: none;
-    border-radius: 6px;
-    background: var(--color-primary, #6366f1);
-    color: var(--color-text-inverse, #ffffff);
-    cursor: pointer;
-    transition: opacity 0.15s ease;
-  }
-
-  .btn-confirm:hover:not(:disabled) {
-    opacity: 0.9;
-  }
-
-  .btn-confirm:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-
   .test-result {
     padding: 10px 12px;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     font-size: 13px;
     margin-top: 12px;
   }
@@ -428,7 +407,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 10px 12px;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-danger, rgba(248, 113, 113, 0.1));
     border: 1px solid var(--color-border-danger, #fca5a5);
     color: var(--color-text-primary, #374151);

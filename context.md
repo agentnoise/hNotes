@@ -2,7 +2,7 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.19.4** (backend) / **v0.17.3** (frontend). Phases 1, 2, and 3 complete.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.19.9** (backend) / **v0.17.3** (frontend). Phases 1, 2, and 3 complete.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
@@ -12,12 +12,12 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 
 ## Tech Stack
 
-| Layer     | Technology                                                                                                                  | Version                                     |
-| --------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Backend   | Rust (axum 0.7, tokio 1, tower-http 0.5, serde, chrono, uuid, config, rfd 0.15) + Tantivy 0.22 (search) + rusqlite 0.39 (`.hnotesdb`) + reqwest 0.12 (AI/Ollama) + Tag Index (in-memory HashMap, multi-root) | edition 2021 |
-| Frontend  | Svelte + TypeScript (Vite); Fabric.js 7 (whiteboard canvas), @xyflow/svelte 1 (diagram editor)                              | Svelte 5, Vite 6, Vitest 3                  |
-| Storage   | Local filesystem (pure `.md` files, workspaces support arbitrary absolute paths)                                            | —                                           |
-| Container | Podman (rootless), multi-stage build                                                                                        | rust:1.85.0-bookworm → debian:bookworm-slim |
+| Layer     | Technology                                                                                                                                                                                                   | Version                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| Backend   | Rust (axum 0.7, tokio 1, tower-http 0.5, serde, chrono, uuid, config, rfd 0.15) + Tantivy 0.22 (search) + rusqlite 0.39 (`.hnotesdb`) + reqwest 0.12 (AI/Ollama) + Tag Index (in-memory HashMap, multi-root) | edition 2021                                |
+| Frontend  | Svelte + TypeScript (Vite); Fabric.js 7 (whiteboard canvas), @xyflow/svelte 1 (diagram editor)                                                                                                               | Svelte 5, Vite 6, Vitest 3                  |
+| Storage   | Local filesystem (pure `.md` files, workspaces support arbitrary absolute paths)                                                                                                                             | —                                           |
+| Container | Podman (rootless), multi-stage build                                                                                                                                                                         | rust:1.85.0-bookworm → debian:bookworm-slim |
 
 ## Repo Layout
 

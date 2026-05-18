@@ -357,7 +357,7 @@
   .toolbar-btn {
     padding: 0.25rem 0.5rem;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: transparent;
     color: var(--color-text-primary, #374151);
     font-size: 0.8rem;
@@ -415,7 +415,7 @@
     flex: 1;
     padding: 0.3rem 0.5rem;
     border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     font-size: 0.85rem;
     min-width: 200px;
     background: var(--color-surface-primary, #ffffff);
@@ -430,7 +430,7 @@
   .link-dialog__btn {
     padding: 0.3rem 0.6rem;
     border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     font-size: 0.8rem;
     cursor: pointer;
     background: var(--color-surface-primary, #ffffff);

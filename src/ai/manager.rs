@@ -189,7 +189,13 @@ impl AiManager {
     }
 
     fn conversations_dir(&self, workspace_id: &str) -> PathBuf {
-        let safe_id = workspace_id.replace(['/', '\\'], "_").replace("..", "__");
+        if workspace_id.contains('\0') {
+            tracing::warn!("workspace_id contains null bytes, replacing with empty string");
+        }
+        let safe_id = workspace_id
+            .replace(['/', '\\'], "_")
+            .replace("..", "__")
+            .replace('\0', "");
         self.data_dir.join(CONVERSATIONS_DIR).join(safe_id)
     }
 
@@ -560,5 +566,15 @@ mod tests {
         
         assert!(!mgr.delete_conversation("ws", "../etc/passwd").await);
         assert!(!mgr.delete_conversation("ws", "foo/bar").await);
+    }
+
+    #[test]
+    fn test_conversations_dir_strips_null_bytes() {
+        let (_tmp, path) = temp_dir();
+        let mgr = AiManager::from_config(path, AiConfig::default());
+        // Null bytes should be stripped from the workspace ID
+        let dir = mgr.conversations_dir("ws\0id");
+        let dir_str = dir.to_string_lossy();
+        assert!(!dir_str.contains('\0'), "conversations_dir should not contain null bytes: {}", dir_str);
     }
 }

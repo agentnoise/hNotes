@@ -11,6 +11,7 @@
  */
 
 import { unzipSync } from 'fflate';
+import { guessMimeType } from './mimeTypes';
 
 /** Extract all markdown files from a ZIP buffer, preserving directory structure.
  *  Skips dot-prefixed files and directories (e.g., .obsidian/, .siyuan/).
@@ -83,17 +84,3 @@ function isDotPath(path: string): boolean {
   return path.split('/').some((segment) => segment.startsWith('.'));
 }
 
-/** Guess MIME type from file extension. */
-function guessMimeType(path: string): string {
-  const lower = path.toLowerCase();
-  if (lower.endsWith('.md') || lower.endsWith('.markdown')) return 'text/markdown';
-  if (lower.endsWith('.txt')) return 'text/plain';
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.gif')) return 'image/gif';
-  if (lower.endsWith('.svg')) return 'image/svg+xml';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  if (lower.endsWith('.json')) return 'application/json';
-  if (lower.endsWith('.yaml') || lower.endsWith('.yml')) return 'text/yaml';
-  return 'application/octet-stream';
-}

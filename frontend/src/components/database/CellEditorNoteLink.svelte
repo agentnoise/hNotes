@@ -103,7 +103,7 @@
     width: 100%;
     padding: 2px 4px;
     border: 1px solid var(--color-border-focus, #3b82f6);
-    border-radius: 2px;
+    border-radius: var(--border-radius-sm);
     font-size: 13px;
     font-family: var(--font-mono);
     color: var(--color-text-primary, #374151);
@@ -130,7 +130,7 @@
     color: var(--color-primary-accent-dark, #5b21b6);
     border-bottom-style: solid;
     background: var(--color-primary-subtle-hover, #f5f3ff);
-    border-radius: 2px;
+    border-radius: var(--border-radius-sm);
   }
 
   .db-cell-edit-trigger {

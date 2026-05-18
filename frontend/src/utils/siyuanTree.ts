@@ -18,6 +18,8 @@
  * - Properties.title-img → banner image path extracted and rewritten
  */
 
+import { sanitizeForFilename } from './siyuanAssets';
+
 export interface SiyuanNode {
   ID?: string;
   Type?: string;
@@ -220,7 +222,7 @@ function renderNode(
     case 'NodeAttributeView': {
       const avId = node.AttributeViewID ?? '';
       const name = avRefs.get(avId) || avId;
-      return `[[${sanitizeDbName(name)}]]`;
+      return `[[${sanitizeForFilename(name)}]]`;
     }
 
     case 'NodeBlockQueryEmbed':
@@ -379,7 +381,7 @@ function renderListItem(
     } else if (childType === 'NodeAttributeView') {
       const avId = child.AttributeViewID ?? '';
       const name = avRefs.get(avId) || avId;
-      inlineParts.push(`[[${sanitizeDbName(name)}]]`);
+      inlineParts.push(`[[${sanitizeForFilename(name)}]]`);
     } else {
       const rendered = renderNode(child, blockRefs, avRefs);
       if (rendered !== null) {
@@ -509,9 +511,3 @@ function decodeEmoji(hexCode: string): string {
   return String.fromCodePoint(...codePoints);
 }
 
-function sanitizeDbName(name: string): string {
-  return name
-    .replace(/[<>:"/\\|?*]/g, '-')
-    .replace(/\s+/g, ' ')
-    .trim();
-}

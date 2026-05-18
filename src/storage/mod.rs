@@ -16,8 +16,8 @@ pub mod types;
 // suppress unused-import warnings at the module level.
 #[allow(unused_imports)]
 pub use helpers::{
-    atomic_write_json, copy_dir_recursive, is_overview_note, is_write_conflict, overview_note_name,
-    rename_exclusive, rename_with_fallback,
+    atomic_write_json, copy_dir_recursive, is_write_conflict, overview_note_name,
+    prefix_path_for_index, rename_exclusive, rename_with_fallback, walk_md_files,
 };
 #[allow(unused_imports)]
 pub use path_util::PathUtil;

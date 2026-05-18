@@ -8,8 +8,9 @@ import type {
   ChatRequestApi,
   CompletionRequestApi,
   CompletionResponseApi,
+  ApiError,
 } from '@app-types/index';
-import { request } from './client';
+import { request, ApiRequestError } from './client';
 
 const AI_BASE = '/ai';
 
@@ -131,14 +132,13 @@ export function streamChat(
     }).finally(() => clearTimeout(timeoutId));
 
     if (!response.ok) {
-      let errorMessage = `AI chat error: ${response.status}`;
+      let errorBody: ApiError | null = null;
       try {
-        const errorBody = await response.json();
-        errorMessage = errorBody.error || errorMessage;
+        errorBody = await response.json();
       } catch {
         // Non-JSON error body
       }
-      throw new Error(errorMessage);
+      throw new ApiRequestError(response.status, errorBody);
     }
 
     const reader = response.body?.getReader();
@@ -224,14 +224,13 @@ export async function complete(
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      let errorMessage = `AI completion error: ${response.status}`;
+      let errorBody: ApiError | null = null;
       try {
-        const errorBody = await response.json();
-        errorMessage = errorBody.error || errorMessage;
+        errorBody = await response.json();
       } catch {
         // Non-JSON error body
       }
-      throw new Error(errorMessage);
+      throw new ApiRequestError(response.status, errorBody);
     }
 
     return await response.json() as CompletionResponseApi;

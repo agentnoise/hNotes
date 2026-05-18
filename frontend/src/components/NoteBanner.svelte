@@ -117,7 +117,7 @@
     font-size: 14px;
     font-weight: 500;
     padding: 6px 14px;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-banner-cta-bg);
     backdrop-filter: blur(4px);
     pointer-events: none;

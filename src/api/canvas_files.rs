@@ -6,8 +6,7 @@
 //! (Fabric.js) and diagrams (Svelte Flow) both use these helpers; only the
 //! file extension and the expected `kind` differ.
 
-use std::ffi::OsString;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// Convert a name into a URL-safe slug: lower-case, runs of non-alphanumeric
@@ -34,11 +33,15 @@ pub fn slug_from_name(name: &str) -> String {
 
 /// Build a unique `<base_slug>.<ext>` path under `parent_dir`, appending
 /// `-N` (2..=99) before the extension if a file already exists.
-pub fn unique_canvas_path(
-    parent_dir: &Path,
-    base_slug: &str,
-    ext: &str,
-) -> io::Result<PathBuf> {
+///
+/// **TOCTOU note:** This function checks `!candidate.exists()` then returns
+/// the path. The caller subsequently writes to it. There is a race window
+/// where another request could create the same file between the exists check
+/// and the write. For canvas files, the window is small and the worst case
+/// is a 409 conflict on the write (which the caller should handle). For
+/// stronger atomicity, the caller can use `write_canvas_atomic` (which uses
+/// `create_new(true)`) and retry with the next suffix on `AlreadyExists`.
+pub fn unique_canvas_path(parent_dir: &Path, base_slug: &str, ext: &str) -> io::Result<PathBuf> {
     let candidate = parent_dir.join(format!("{}.{}", base_slug, ext));
     if !candidate.exists() {
         return Ok(candidate);
@@ -58,9 +61,8 @@ pub fn unique_canvas_path(
 /// Validate that `data` parses as JSON and its top-level `"kind"` field
 /// equals `expected_kind`.
 pub fn validate_canvas_json(data: &str, expected_kind: &str) -> io::Result<()> {
-    let v: serde_json::Value = serde_json::from_str(data).map_err(|e| {
-        io::Error::new(io::ErrorKind::InvalidData, format!("Invalid JSON: {}", e))
-    })?;
+    let v: serde_json::Value = serde_json::from_str(data)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("Invalid JSON: {}", e)))?;
     match v.get("kind").and_then(|k| k.as_str()) {
         Some(k) if k == expected_kind => Ok(()),
         _ => Err(io::Error::new(
@@ -77,10 +79,15 @@ pub fn validate_canvas_json(data: &str, expected_kind: &str) -> io::Result<()> {
 /// renaming it over the target. The temp file is the target path with a
 /// `.tmp` suffix, so it stays on the same filesystem as the destination.
 pub fn write_canvas_atomic(path: &Path, data: &str) -> io::Result<()> {
-    let mut tmp: OsString = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp_path = PathBuf::from(tmp);
-    std::fs::write(&tmp_path, data)?;
+    let tmp_path = path.with_extension("tmp");
+    {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        file.write_all(data.as_bytes())?;
+        file.sync_all()?;
+    }
     std::fs::rename(&tmp_path, path)?;
     Ok(())
 }

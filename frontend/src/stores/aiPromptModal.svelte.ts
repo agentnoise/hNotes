@@ -78,6 +78,9 @@ export function cancelPromptModal(): void {
 
 /** Reset store state (for test isolation) */
 export function resetStore(): void {
+  if (pendingResolve) {
+    pendingResolve(null);
+  }
   isOpen = false;
   title = '';
   message = '';

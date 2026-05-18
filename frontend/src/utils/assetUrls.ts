@@ -2,14 +2,16 @@
  * Asset URL builder — constructs URLs for serving uploaded assets
  * (images, banners) via the backend /api/v1/assets endpoint.
  *
- * The path is appended directly (not encodeURIComponent on the whole path)
- * because it contains slashes that must remain as URL path separators.
- * The root query parameter is encoded because it may contain special characters.
+ * Path segments are individually encoded with encodeURIComponent
+ * (split-map-join) to preserve `/` separators while escaping
+ * special characters like `#`, `?`, `%` in individual segment names.
+ * The root query parameter is also encoded.
  */
 
 export function getAssetUrl(path: string, root?: string): string {
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/');
   if (root) {
-    return `/api/v1/assets/${path}?root=${encodeURIComponent(root)}`;
+    return `/api/v1/assets/${encodedPath}?root=${encodeURIComponent(root)}`;
   }
-  return `/api/v1/assets/${path}`;
+  return `/api/v1/assets/${encodedPath}`;
 }

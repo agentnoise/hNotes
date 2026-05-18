@@ -377,7 +377,7 @@
     padding: 8px;
     background: var(--color-surface-secondary, #f9fafb);
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
   }
 
   .column-options-editor--inline {
@@ -396,7 +396,7 @@
     align-items: center;
     gap: 4px;
     padding: 2px 8px;
-    border-radius: 10px;
+    border-radius: var(--border-radius-lg);
     font-size: 12px;
     background: var(--color-db-select-bg, #e0e7ff);
     color: var(--color-db-select-text, #3730a3);
@@ -456,7 +456,7 @@
     justify-content: space-between;
     padding: 6px 8px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     margin-bottom: 4px;
     gap: 8px;
   }
@@ -503,7 +503,7 @@
     cursor: pointer;
     padding: 2px 4px;
     font-size: 14px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     color: var(--color-text-secondary, #6b7280);
     transition: background 0.15s ease, color 0.15s ease;
     line-height: 1;

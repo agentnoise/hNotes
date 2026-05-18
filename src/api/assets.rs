@@ -159,7 +159,7 @@ pub async fn get_asset(
             HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'"),
         )
         .body(Body::from(result))
-        .expect("response builder with valid status and headers cannot fail");
+        .map_err(|e| AppError::new(std::io::Error::other(format!("Failed to build response: {}", e))))?;
 
     Ok(response)
 }
@@ -312,21 +312,25 @@ pub async fn list_assets(
 
 /// Recursively visit a directory and collect image file entries.
 /// Limited to MAX_VISIT_DEPTH levels to prevent stack overflow from deeply nested structures.
-fn visit_dir(
-    dir: &std::path::Path,
-    base: &std::path::Path,
-    entries: &mut Vec<AssetEntry>,
-    depth: u32,
-) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path.is_dir() {
-            if depth < MAX_VISIT_DEPTH {
-                visit_dir(&path, base, entries, depth + 1)?;
-            }
-            continue;
-        }
+ fn visit_dir(
+     dir: &std::path::Path,
+     base: &std::path::Path,
+     entries: &mut Vec<AssetEntry>,
+     depth: u32,
+ ) -> std::io::Result<()> {
+     for entry in std::fs::read_dir(dir)? {
+         let entry = entry?;
+         let path = entry.path();
+         let file_type = entry.file_type()?;
+         if file_type.is_symlink() {
+             continue;
+         }
+         if file_type.is_dir() {
+             if depth < MAX_VISIT_DEPTH {
+                 visit_dir(&path, base, entries, depth + 1)?;
+             }
+             continue;
+         }
 
         // Check if the file has a supported image extension
         let ext = path

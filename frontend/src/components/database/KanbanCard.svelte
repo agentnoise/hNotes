@@ -220,7 +220,7 @@
   .kanban-card {
     background: var(--color-db-kanban-card-bg, #ffffff);
     border: 1px solid var(--color-db-kanban-card-border, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     box-shadow: var(--color-db-kanban-card-shadow, 0 1px 3px rgba(0, 0, 0, 0.1));
     margin-bottom: 8px;
     cursor: grab;
@@ -257,7 +257,7 @@
   .kanban-badge {
     display: inline-block;
     padding: 1px 8px;
-    border-radius: 10px;
+    border-radius: var(--border-radius-lg);
     font-size: 11px;
     white-space: nowrap;
   }
@@ -326,7 +326,7 @@
     cursor: pointer;
     color: var(--color-text-secondary, #6b7280);
     padding: 2px 4px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     transition: background 0.15s ease;
   }
 

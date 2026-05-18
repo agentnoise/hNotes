@@ -27,7 +27,7 @@ let streamingContent = $state<string>('');
 let contextNotes = $state<string[]>([]);
 let error = $state<string | null>(null);
 
-let currentAbortController: AbortController | null = null;
+let currentAbort: (() => void) | null = null;
 
 export function getConversations(): ConversationSummary[] {
   return conversations;
@@ -170,7 +170,7 @@ export async function sendMessage(
 
   try {
     const { chunks, abort } = streamChat(request, root);
-    currentAbortController = { abort } as AbortController;
+    currentAbort = abort;
 
     // Auto-title: set conversation title from first user message if untitled
     const currentConv = conversations.find(c => c.id === activeConversationId);
@@ -232,7 +232,7 @@ export async function sendMessage(
   } finally {
     isStreaming = false;
     streamingContent = '';
-    currentAbortController = null;
+    currentAbort = null;
     contextNotes = [];
     try {
       conversations = await listConversations(root);
@@ -244,9 +244,9 @@ export async function sendMessage(
 
 /** Cancel the current streaming request */
 export function cancelStreaming(): void {
-  if (currentAbortController) {
-    currentAbortController.abort();
-    currentAbortController = null;
+  if (currentAbort) {
+    currentAbort();
+    currentAbort = null;
   }
   isStreaming = false;
   streamingContent = '';
@@ -283,5 +283,5 @@ export function resetStore(): void {
   streamingContent = '';
   contextNotes = [];
   error = null;
-  currentAbortController = null;
+  currentAbort = null;
 }

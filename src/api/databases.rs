@@ -25,6 +25,7 @@ use crate::databases::{ColumnType, ColumnDef, HnotesDatabase};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::{Deserialize, Serialize};
@@ -546,7 +547,7 @@ async fn handle_update_database(
     })
     .await??;
 
-    Ok(Json(serde_json::to_value(&db).unwrap()))
+    Ok(Json(serde_json::to_value(&db).map_err(|e| AppError::new(std::io::Error::other(format!("Serialization error: {}", e))))?))
 }
 
 async fn handle_update_row(
@@ -585,20 +586,22 @@ async fn handle_update_row(
     })
     .await??;
 
-    Ok(Json(serde_json::to_value(&updated_row).unwrap()))
+    Ok(Json(serde_json::to_value(&updated_row).map_err(|e| AppError::new(std::io::Error::other(format!("Serialization error: {}", e))))?))
 }
 
 /// DELETE /api/v1/databases/*path - Delete database or a row.
 ///
 /// For database deletion: `DELETE /api/v1/databases/projects/tracker`
 /// Moves the database file to trash and returns a TrashEntry for undo support.
+/// Returns 200 with the TrashEntry (rather than 204 No Content) so the
+/// frontend can offer one-click undo, matching the notes delete pattern.
 /// For row deletion: `DELETE /api/v1/databases/projects/tracker/rows/row_123`
 /// Deletes the row permanently and returns 200 OK.
 pub async fn delete_database(
     State(state): State<AppState>,
     Path(wildcard_path): Path<String>,
     Query(query): Query<DatabaseQuery>,
-) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+) -> Result<Response, AppError> {
     let action = parse_database_path(&wildcard_path)?;
 
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
@@ -613,7 +616,7 @@ pub async fn delete_database(
             })
             .await??;
 
-            Ok((StatusCode::OK, Json(serde_json::to_value(&entry).unwrap())))
+            Ok((StatusCode::OK, Json(serde_json::to_value(&entry).map_err(|e| AppError::new(std::io::Error::other(format!("Serialization error: {}", e))))?)).into_response())
         }
         DatabasePathAction::Row { db_path, row_id } => {
             blocking(move || {
@@ -621,7 +624,7 @@ pub async fn delete_database(
             })
             .await??;
 
-            Ok((StatusCode::OK, Json(serde_json::json!({}))))
+            Ok(StatusCode::NO_CONTENT.into_response())
         }
         _ => Err(AppError::user(
             std::io::Error::new(
@@ -668,7 +671,7 @@ pub async fn post_database_subpath(
 
             Ok((
                 StatusCode::CREATED,
-                Json(serde_json::to_value(&row).unwrap()),
+                Json(serde_json::to_value(&row).map_err(|e| AppError::new(std::io::Error::other(format!("Serialization error: {}", e))))?),
             ))
         }
         DatabasePathAction::Reorder { db_path } => {

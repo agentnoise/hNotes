@@ -65,15 +65,90 @@ pub fn open_db_readonly(path: &Path) -> io::Result<Connection> {
 
 fn install_readonly_authorizer(conn: &Connection) -> io::Result<()> {
     use rusqlite::hooks::{AuthAction, Authorization};
-    conn.authorizer(Some(|ctx: rusqlite::hooks::AuthContext<'_>| {
-        match ctx.action {
-            AuthAction::Select
-            | AuthAction::Read { .. }
-            | AuthAction::Function { .. }
-            | AuthAction::Recursive => Authorization::Allow,
+    const SAFE_FUNCTIONS: &[&str] = &[
+        "count",
+        "sum",
+        "avg",
+        "min",
+        "max",
+        "total",
+        "abs",
+        "coalesce",
+        "ifnull",
+        "iif",
+        "nullif",
+        "typeof",
+        "length",
+        "substr",
+        "substring",
+        "replace",
+        "trim",
+        "ltrim",
+        "rtrim",
+        "lower",
+        "upper",
+        "hex",
+        "unicode",
+        "char",
+        "like",
+        "glob",
+        "between",
+        "date",
+        "time",
+        "datetime",
+        "julianday",
+        "strftime",
+        "unixepoch",
+        "json_array",
+        "json_object",
+        "json_extract",
+        "json_type",
+        "json_quote",
+        "json_insert",
+        "json_replace",
+        "json_set",
+        "json_remove",
+        "json_patch",
+        "group_concat",
+        "string_agg",
+        "round",
+        "floor",
+        "ceil",
+        "ceiling",
+        "sign",
+        "mod",
+        "pow",
+        "power",
+        "sqrt",
+        "random",
+        "randomblob",
+        "zeroblob",
+        "instr",
+        "printf",
+        "format",
+        "changes",
+        "total_changes",
+        "last_insert_rowid",
+    ];
+    conn.authorizer(Some(
+        move |ctx: rusqlite::hooks::AuthContext<'_>| match ctx.action {
+            AuthAction::Select | AuthAction::Read { .. } | AuthAction::Recursive => {
+                Authorization::Allow
+            }
+            AuthAction::Function { function_name, .. } => {
+                let name_lower = function_name.to_lowercase();
+                if SAFE_FUNCTIONS
+                    .iter()
+                    .any(|f| f.eq_ignore_ascii_case(&name_lower))
+                {
+                    Authorization::Allow
+                } else {
+                    Authorization::Deny
+                }
+            }
             _ => Authorization::Deny,
-        }
-    }))
+        },
+    ))
     .map_err(rusqlite_to_io)?;
     Ok(())
 }

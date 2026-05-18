@@ -229,10 +229,10 @@ fn execute_create_note(
         }
     };
 
-    if path.contains("..") || path.contains('\0') {
+    if let Err(e) = validate_tool_path(&path) {
         return (
             false,
-            serde_json::json!({ "error": "Invalid path: path traversal or null bytes not allowed" }),
+            serde_json::json!({ "error": e }),
         );
     }
 
@@ -271,10 +271,10 @@ fn execute_update_note(
         }
     };
 
-    if path.contains("..") || path.contains('\0') {
+    if let Err(e) = validate_tool_path(&path) {
         return (
             false,
-            serde_json::json!({ "error": "Invalid path: path traversal or null bytes not allowed" }),
+            serde_json::json!({ "error": e }),
         );
     }
 
@@ -339,6 +339,9 @@ fn validate_tool_path(path: &str) -> Result<(), String> {
     }
     if path.split('/').any(|s| s == "..") || path.split('\\').any(|s| s == "..") {
         return Err("Invalid path: traversal not allowed".to_string());
+    }
+    if path.contains('\\') {
+        return Err("Invalid path: backslashes not allowed".to_string());
     }
     if path.contains('\0') {
         return Err("Invalid path: null bytes not allowed".to_string());
@@ -828,6 +831,7 @@ mod tests {
         assert!(validate_tool_path("/etc/passwd").is_err());
         assert!(validate_tool_path("foo\0bar").is_err());
         assert!(validate_tool_path("").is_err());
+        assert!(validate_tool_path("folder\\file.md").is_err());
         // ".." inside a segment is OK ("..hidden")
         assert!(validate_tool_path("..hidden.md").is_ok());
         assert!(validate_tool_path("notes/file.md").is_ok());

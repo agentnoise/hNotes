@@ -902,7 +902,7 @@
     color: var(--color-db-header-text, #111827);
     cursor: pointer;
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     transition: background 0.15s ease;
   }
 
@@ -915,7 +915,7 @@
     font-weight: 600;
     padding: 2px 6px;
     border: 1px solid var(--color-border-focus, #3b82f6);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     color: var(--color-db-header-text, #111827);
     background: var(--color-db-name-input-bg, transparent);
     outline: none;
@@ -926,7 +926,7 @@
   .db-view-switcher {
     display: flex;
     border: 1px solid var(--color-db-border, #d1d5db);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     overflow: hidden;
   }
 
@@ -960,7 +960,7 @@
     gap: 4px;
     padding: 4px 12px;
     border: 1px solid var(--color-db-border, #d1d5db);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-db-add-btn-bg, #eff6ff);
     color: var(--color-db-add-btn-text, #3b82f6);
     font-size: 13px;
@@ -1011,7 +1011,7 @@
     align-items: center;
     gap: 4px;
     padding: 2px 8px;
-    border-radius: 12px;
+    border-radius: var(--modal-radius);
     font-size: 12px;
     background: var(--color-db-select-bg, #e0e7ff);
     color: var(--color-db-select-text, #3730a3);
@@ -1140,10 +1140,10 @@
     position: fixed;
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #dddddd);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 8px;
-    z-index: 1002;
+    z-index: var(--z-index-modal-above);
     min-width: 220px;
   }
 
@@ -1169,10 +1169,10 @@
   /* Context menu */
   .db-context-menu {
     position: fixed;
-    z-index: 1001;
+    z-index: calc(var(--z-index-modal) + 1);
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #dddddd);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 4px 0;
     min-width: 180px;

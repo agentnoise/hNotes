@@ -34,7 +34,7 @@
     cursor: pointer;
     padding: 4px;
     font-size: 14px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     line-height: 1;
     color: var(--color-text-secondary, #6b7280);
     display: flex;

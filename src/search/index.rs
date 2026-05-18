@@ -3,6 +3,7 @@ use std::io;
 use std::path::Path;
 
 use super::extractor::content_for_search;
+use crate::storage::helpers::prefix_path_for_index;
 use crate::tags::index::path_to_title;
 use tantivy::collector::TopDocs;
 use tantivy::query::QueryParser;
@@ -75,15 +76,13 @@ impl SearchIndex {
             if !root.exists() {
                 continue;
             }
-            let contents = collect_md_contents_for_search(root, root)?;
+            // Canonicalize the root before walking so that strip_prefix works
+            // correctly when the root is a relative path (e.g., "./data").
+            let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+            let contents = collect_md_contents_for_search(&canonical_root, &canonical_root)?;
             for (relative_path, content, modified) in contents {
                 let indexed_path = if *is_absolute {
-                    let root_str = root.to_string_lossy();
-                    if root_str.ends_with('/') {
-                        format!("{}{}", root_str, relative_path)
-                    } else {
-                        format!("{}/{}", root_str, relative_path)
-                    }
+                    prefix_path_for_index(root, &relative_path)
                 } else {
                     relative_path.clone()
                 };
@@ -295,54 +294,28 @@ fn collect_md_contents_for_search(
     root_dir: &Path,
 ) -> io::Result<Vec<(String, String, i64)>> {
     let mut results = Vec::new();
-    walk_dir_for_search(dir_path, root_dir, &mut results)?;
+    crate::storage::helpers::walk_md_files(dir_path, root_dir, |path, relative, metadata| {
+        let relative_path = relative.to_string_lossy().into_owned();
+        let modified = metadata
+            .and_then(|m| m.modified().ok())
+            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+
+        match fs::read_to_string(path) {
+            Ok(content) => {
+                results.push((relative_path, content, modified));
+            }
+            Err(e) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %e,
+                    "Failed to read markdown file for search indexing"
+                );
+            }
+        }
+    })?;
     Ok(results)
-}
-
-fn walk_dir_for_search(
-    current_dir: &Path,
-    root_dir: &Path,
-    results: &mut Vec<(String, String, i64)>,
-) -> io::Result<()> {
-    let entries = fs::read_dir(current_dir)?;
-    for entry in entries {
-        let entry = entry?;
-        let path = entry.path();
-
-        if let Some(name) = path.file_name() {
-            if name.to_string_lossy().starts_with('.') {
-                continue;
-            }
-        }
-
-        if path.is_dir() {
-            walk_dir_for_search(&path, root_dir, results)?;
-        } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
-            if let Ok(relative) = path.strip_prefix(root_dir) {
-                let relative_path = relative.to_string_lossy().into_owned();
-                let modified = fs::metadata(&path)
-                    .ok()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(0);
-
-                match fs::read_to_string(&path) {
-                    Ok(content) => {
-                        results.push((relative_path, content, modified));
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            path = %path.display(),
-                            error = %e,
-                            "Failed to read markdown file for search indexing"
-                        );
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

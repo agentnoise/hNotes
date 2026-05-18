@@ -20,7 +20,8 @@ use super::helpers::resolve_effective_root;
 use super::state::AppState;
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{StatusCode, header},
+    response::Response,
     Json,
 };
 use serde::{Deserialize, Serialize};
@@ -129,10 +130,10 @@ pub async fn get_whiteboard(
     State(state): State<AppState>,
     Query(query): Query<WhiteboardQuery>,
     Path(path): Path<String>,
-) -> Result<Json<serde_json::Value>, AppError> {
+) -> Result<Response, AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
-    let data = blocking(move || -> io::Result<serde_json::Value> {
+    let data = blocking(move || -> io::Result<String> {
         let file_path = crate::storage::PathUtil::sanitize_path(&effective_root, &path)?;
 
         if !file_path.exists() {
@@ -145,15 +146,22 @@ pub async fn get_whiteboard(
             ));
         }
 
+        // Read and validate the JSON to catch corrupt files early
         let content = std::fs::read_to_string(&file_path)?;
-        let value: serde_json::Value = serde_json::from_str(&content).map_err(|e| {
+        let _: serde_json::Value = serde_json::from_str(&content).map_err(|e| {
             io::Error::new(io::ErrorKind::InvalidData, format!("Corrupt whiteboard JSON: {}", e))
         })?;
-        Ok(value)
+        Ok(content)
     })
     .await??;
 
-    Ok(Json(data))
+    // Prevent browser/CDN caching — whiteboard data changes on every edit
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json"))
+        .header(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"))
+        .body(data.into())
+        .map_err(|e| AppError::new(std::io::Error::other(format!("Failed to build response: {}", e))))
 }
 
 /// PUT /api/v1/whiteboards/*path — overwrite the whiteboard with validated JSON.

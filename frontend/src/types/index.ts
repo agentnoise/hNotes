@@ -345,8 +345,9 @@ export interface CreateWhiteboardResponse {
 }
 
 /** Opaque whiteboard document JSON ({"kind":"whiteboard","fabric":{...}}).
- *  The frontend does not validate the internal Fabric.js schema. */
-export type WhiteboardData = unknown;
+ *  The frontend does not validate the internal Fabric.js schema,
+ *  but the `kind` discriminator provides a basic sanity check on load. */
+export type WhiteboardData = { kind: 'whiteboard'; fabric: unknown };
 
 /** Request body for POST /api/v1/diagrams — create a new .diagram file */
 export interface CreateDiagramRequest {
@@ -363,8 +364,9 @@ export interface CreateDiagramResponse {
 }
 
 /** Diagram document JSON ({"kind":"diagram","nodes":[],"edges":[],"viewport":{}}).
- *  Kept loose — the frontend hands nodes/edges straight to Svelte Flow. */
-export type DiagramData = unknown;
+ *  Kept loose — the frontend hands nodes/edges straight to Svelte Flow.
+ *  The `kind` discriminator provides a basic sanity check on load. */
+export type DiagramData = { kind: 'diagram'; nodes: unknown[]; edges: unknown[]; viewport: unknown };
 
 /** Column definition in a create/update request */
 export interface ColumnDefRequest {

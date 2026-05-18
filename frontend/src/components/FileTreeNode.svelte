@@ -457,7 +457,7 @@
     preview.textContent = displayName;
     preview.style.cssText =
       'position: absolute; top: -9999px; left: -9999px;' +
-      'padding: 2px 8px; border-radius: 4px; font-size: 13px;' +
+      'padding: 2px 8px; border-radius: var(--border-radius-sm); font-size: 13px;' +
       'background: var(--color-surface-primary, #ffffff);' +
       'border: 1px solid var(--color-border-focus, #3b82f6);' +
       'color: var(--color-text-primary, #374151);' +
@@ -957,7 +957,7 @@
     padding-top: 2px;
     padding-bottom: 2px;
     padding-right: 8px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     cursor: pointer;
     min-height: 28px;
   }
@@ -997,7 +997,7 @@
     right: 0;
     height: 2px;
     background-color: var(--color-drag-indicator, #3b82f6);
-    border-radius: 1px;
+    border-radius: var(--border-radius-sm);
   }
 
   .drag-after .node-row {
@@ -1012,7 +1012,7 @@
     right: 0;
     height: 2px;
     background-color: var(--color-drag-indicator, #3b82f6);
-    border-radius: 1px;
+    border-radius: var(--border-radius-sm);
   }
 
   .drag-inside .node-row {
@@ -1059,7 +1059,7 @@
     flex-shrink: 0;
     line-height: 1;
     cursor: pointer;
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
     transition: background-color 0.15s;
   }
 
@@ -1093,7 +1093,7 @@
   .rename-input {
     flex: 1;
     border: 1px solid var(--color-border-focus, #3b82f6);
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
     padding: 1px 4px;
     font-size: 13px;
     outline: none;
@@ -1127,7 +1127,7 @@
     cursor: pointer;
     padding: 2px 4px;
     font-size: 12px;
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
     line-height: 1;
   }
 
@@ -1148,11 +1148,11 @@
     position: fixed;
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #ddd);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 4px 0;
     min-width: 150px;
-    z-index: 1000;
+    z-index: var(--z-index-modal);
   }
 
   .context-menu-item {
@@ -1192,11 +1192,11 @@
     top: 100%;
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #ddd);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 4px 0;
     min-width: 150px;
-    z-index: 1000;
+    z-index: var(--z-index-modal);
   }
 
   .add-menu-item {

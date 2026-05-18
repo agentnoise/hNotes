@@ -180,12 +180,12 @@
 <style>
   .emoji-picker {
     position: fixed;
-    z-index: 1000;
+    z-index: var(--z-index-modal);
     width: 320px;
     max-height: 380px;
     background: var(--color-surface-primary);
     border: 1px solid var(--color-border-primary);
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     box-shadow: var(--shadow-dropdown);
     display: flex;
     flex-direction: column;
@@ -202,7 +202,7 @@
     padding: 6px 8px;
     font-size: 13px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: var(--color-surface-secondary);
     color: var(--color-text-primary);
     outline: none;
@@ -229,7 +229,7 @@
     padding: 4px 8px;
     font-size: 11px;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: transparent;
     color: var(--color-text-secondary);
     cursor: pointer;
@@ -238,7 +238,7 @@
 
   .emoji-set-tab.active {
     background: var(--color-primary);
-    color: white;
+    color: var(--color-text-inverse);
   }
 
   .emoji-set-tab:hover:not(.active) {
@@ -266,7 +266,7 @@
     top: 0;
     background: var(--color-surface-primary);
     padding: 2px 0;
-    z-index: 1;
+    z-index: var(--z-index-base);
   }
 
   .emoji-grid {
@@ -283,7 +283,7 @@
     height: 32px;
     font-size: 18px;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: transparent;
     cursor: pointer;
     padding: 0;
@@ -296,7 +296,7 @@
 
   .emoji-cell.selected {
     background: var(--color-primary);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
   }
 
   .emoji-picker-loading {
@@ -318,7 +318,7 @@
     padding: 4px 12px;
     font-size: 12px;
     border: 1px solid var(--color-danger);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: transparent;
     color: var(--color-danger);
     cursor: pointer;
@@ -326,7 +326,7 @@
 
   .emoji-remove-btn:hover {
     background: var(--color-danger);
-    color: white;
+    color: var(--color-text-inverse);
   }
 
   .emoji-hint {

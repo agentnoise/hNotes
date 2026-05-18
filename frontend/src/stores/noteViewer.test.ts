@@ -1,9 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ApiRequestError } from '@api/client';
 
 // Mock the API client module before importing the store
-vi.mock('@api/client', () => ({
-  getNote: vi.fn(),
-}));
+vi.mock('@api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@api/client')>();
+  return {
+    getNote: vi.fn(),
+    ApiRequestError: actual.ApiRequestError,
+  };
+});
 
 import { getNote } from '@api/client';
 import {
@@ -97,7 +102,7 @@ describe('noteViewer store', () => {
     it('clears error and content on new load', async () => {
       // First load fails
       vi.mocked(getNote).mockRejectedValueOnce(
-        Object.assign(new Error('API error 404'), { status: 404 }),
+        new ApiRequestError(404, { error: 'API error 404' }),
       );
       await loadNote('notes/missing.md');
       expect(getError()).toBe('Note not found');
@@ -114,7 +119,7 @@ describe('noteViewer store', () => {
     });
 
     it('handles 404 errors with specific message', async () => {
-      const error404 = Object.assign(new Error('Not found'), { status: 404 });
+      const error404 = new ApiRequestError(404, { error: 'Not found' });
       vi.mocked(getNote).mockRejectedValue(error404);
 
       await loadNote('notes/missing.md');
@@ -122,9 +127,7 @@ describe('noteViewer store', () => {
     });
 
     it('handles other API errors with status code', async () => {
-      const error500 = Object.assign(new Error('Internal Server Error'), {
-        status: 500,
-      });
+      const error500 = new ApiRequestError(500, { error: 'Internal Server Error' });
       vi.mocked(getNote).mockRejectedValue(error500);
 
       await loadNote('notes/broken.md');

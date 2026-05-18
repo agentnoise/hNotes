@@ -276,23 +276,27 @@ export async function moveNote(data: MoveRequest, root?: string): Promise<MoveRe
 // ============================================================
 
 /** List all items in the trash */
-export async function listTrash(): Promise<TrashEntry[]> {
-  return request<TrashEntry[]>('/trash');
+export async function listTrash(root?: string): Promise<TrashEntry[]> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<TrashEntry[]>(`/trash${query}`);
 }
 
 /** Restore an item from trash */
 export async function restoreFromTrash(
   data: RestoreRequest,
+  root?: string,
 ): Promise<RestoreResponse> {
-  return request<RestoreResponse>('/trash/restore', {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<RestoreResponse>(`/trash/restore${query}`, {
     method: 'POST',
     body: JSON.stringify(data),
   });
 }
 
 /** Permanently delete all trash contents */
-export async function emptyTrash(): Promise<void> {
-  return request<void>('/trash/empty', {
+export async function emptyTrash(root?: string): Promise<void> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<void>(`/trash/empty${query}`, {
     method: 'DELETE',
   });
 }

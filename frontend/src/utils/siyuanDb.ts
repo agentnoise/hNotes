@@ -20,6 +20,7 @@
  */
 
 import initSqlJs, { type Database } from 'sql.js';
+import { sanitizeForFilename } from './siyuanAssets';
 
 let sqlJsInitialized = false;
 let sqlJsModule: { Database: new (data?: ArrayLike<number>) => import('sql.js').Database } | null = null;
@@ -256,7 +257,7 @@ export async function convertSiyuanAvToHnotesdb(
     }
 
     const data = db.export() as Uint8Array;
-    return { name: sanitizeDbName(avName), data };
+    return { name: sanitizeForFilename(avName), data };
   } finally {
     db.close();
   }
@@ -359,9 +360,9 @@ function getRowTimestamp(
   return new Date().toISOString();
 }
 
-function sanitizeDbName(name: string): string {
-  return name
-    .replace(/[<>:"/\\|?*]/g, '-')
-    .replace(/\s+/g, ' ')
-    .trim();
+/** Reset sql.js module state (for test isolation). */
+export function resetSqlJs(): void {
+  sqlJsInitialized = false;
+  sqlJsModule = null;
 }
+

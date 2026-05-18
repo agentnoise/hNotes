@@ -1,10 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ApiRequestError } from '@api/client';
 
-vi.mock('@api/client', () => ({
-  createDiagram: vi.fn(),
-  getDiagram: vi.fn(),
-  updateDiagram: vi.fn(),
-}));
+vi.mock('@api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@api/client')>();
+  return {
+    createDiagram: vi.fn(),
+    getDiagram: vi.fn(),
+    updateDiagram: vi.fn(),
+    ApiRequestError: actual.ApiRequestError,
+  };
+});
 
 import {
   createDiagram as apiCreateDiagram,
@@ -33,16 +38,16 @@ describe('diagram store', () => {
 
   describe('loadDiagram', () => {
     it('loads data and sets the current path', async () => {
-      vi.mocked(apiGetDiagram).mockResolvedValueOnce({ kind: 'diagram' });
+      vi.mocked(apiGetDiagram).mockResolvedValueOnce({ kind: 'diagram', nodes: [], edges: [], viewport: {} });
       await loadDiagram('flow.diagram');
-      expect(getCurrentData()).toEqual({ kind: 'diagram' });
+      expect(getCurrentData()).toEqual({ kind: 'diagram', nodes: [], edges: [], viewport: {} });
       expect(getCurrentPath()).toBe('flow.diagram');
       expect(isLoading()).toBe(false);
       expect(getError()).toBeNull();
     });
 
     it('sets a friendly error on 404', async () => {
-      const err = Object.assign(new Error('nope'), { status: 404 });
+      const err = new ApiRequestError(404, { error: 'nope' });
       vi.mocked(apiGetDiagram).mockRejectedValueOnce(err);
       await loadDiagram('missing.diagram');
       expect(getError()).toBe('Diagram not found');
@@ -74,7 +79,7 @@ describe('diagram store', () => {
     });
 
     it('coalesces rapid changes into a single save after 1s', async () => {
-      vi.mocked(apiGetDiagram).mockResolvedValueOnce({ kind: 'diagram' });
+      vi.mocked(apiGetDiagram).mockResolvedValueOnce({ kind: 'diagram', nodes: [], edges: [], viewport: {} });
       await loadDiagram('flow.diagram');
       vi.mocked(apiUpdateDiagram).mockResolvedValue(undefined);
 
@@ -96,7 +101,7 @@ describe('diagram store', () => {
     });
 
     it('flushSave persists immediately without waiting for the debounce', async () => {
-      vi.mocked(apiGetDiagram).mockResolvedValueOnce({ kind: 'diagram' });
+      vi.mocked(apiGetDiagram).mockResolvedValueOnce({ kind: 'diagram', nodes: [], edges: [], viewport: {} });
       await loadDiagram('flow.diagram');
       vi.mocked(apiUpdateDiagram).mockResolvedValue(undefined);
 
@@ -113,7 +118,7 @@ describe('diagram store', () => {
     });
 
     it('keeps data pending and dirty if the save fails', async () => {
-      vi.mocked(apiGetDiagram).mockResolvedValueOnce({ kind: 'diagram' });
+      vi.mocked(apiGetDiagram).mockResolvedValueOnce({ kind: 'diagram', nodes: [], edges: [], viewport: {} });
       await loadDiagram('flow.diagram');
       vi.mocked(apiUpdateDiagram).mockRejectedValueOnce(new Error('offline'));
 

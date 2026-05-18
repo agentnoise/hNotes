@@ -50,7 +50,7 @@
   .db-checkbox {
     width: 16px;
     height: 16px;
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
     border: 2px solid var(--color-db-checkbox-border, #6366f1);
     background: var(--color-surface-primary, #ffffff);
     display: flex;

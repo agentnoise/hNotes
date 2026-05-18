@@ -346,7 +346,10 @@ pub async fn update_workspace(
         .workspaces
         .into_iter()
         .find(|w| w.id == id_clone)
-        .unwrap();
+        .ok_or_else(|| AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "Workspace not found"),
+            "Workspace not found".to_string(),
+        ))?;
 
     Ok((StatusCode::OK, Json(workspace_to_response(&workspace))))
 }

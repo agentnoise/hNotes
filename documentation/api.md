@@ -628,20 +628,20 @@ See `documentation/databases_api.md` for full details.
 
 ### Whiteboards
 
-| Method | Path                       | Description                          |
-| ------ | -------------------------- | ------------------------------------ |
-| POST   | `/api/v1/whiteboards`      | Create a whiteboard at a parent path |
-| GET    | `/api/v1/whiteboards/*path` | Get whiteboard JSON content          |
+| Method | Path                        | Description                           |
+| ------ | --------------------------- | ------------------------------------- |
+| POST   | `/api/v1/whiteboards`       | Create a whiteboard at a parent path  |
+| GET    | `/api/v1/whiteboards/*path` | Get whiteboard JSON content           |
 | PUT    | `/api/v1/whiteboards/*path` | Overwrite whiteboard JSON (auto-save) |
 
 All endpoints support `?root=` for workspace scoping. The `*path` parameter includes the `.whiteboard` extension (e.g., `Projects/ideas.whiteboard`). Whiteboards are freeform Fabric.js canvases stored as JSON with a `{"kind":"whiteboard"}` marker; the backend validates the file parses and carries that marker but not the internal Fabric schema. `POST` accepts `{ name?, parent_path? }` and returns `{ path }`; `PUT` accepts `{ data }` (the full document as a JSON string). Rename, move, trash, and delete reuse the Note CRUD endpoints. Whiteboard files appear in the file tree with `is_whiteboard: true` and are skipped by the markdown search/tag indexer.
 
 ### Diagrams
 
-| Method | Path                     | Description                       |
-| ------ | ------------------------ | --------------------------------- |
-| POST   | `/api/v1/diagrams`       | Create a diagram at a parent path |
-| GET    | `/api/v1/diagrams/*path` | Get diagram JSON content          |
+| Method | Path                     | Description                        |
+| ------ | ------------------------ | ---------------------------------- |
+| POST   | `/api/v1/diagrams`       | Create a diagram at a parent path  |
+| GET    | `/api/v1/diagrams/*path` | Get diagram JSON content           |
 | PUT    | `/api/v1/diagrams/*path` | Overwrite diagram JSON (auto-save) |
 
 All endpoints support `?root=` for workspace scoping. The `*path` parameter includes the `.diagram` extension (e.g., `Projects/flow.diagram`). Diagrams are Svelte Flow node/edge graphs stored as `{ nodes, edges, viewport }` JSON with a `{"kind":"diagram"}` marker; the backend validates parse + marker only. `POST` accepts `{ name?, parent_path? }` and returns `{ path }`; `PUT` accepts `{ data }` (the full document as a JSON string). Rename, move, trash, and delete reuse the Note CRUD endpoints. Diagram files appear in the file tree with `is_diagram: true` and are skipped by the markdown search/tag indexer. The schema is kept generic so a future mindmap can reuse the `.diagram` format. Whiteboards and diagrams share a backend helper (`src/api/canvas_files.rs`) for slug generation, collision-safe naming, atomic writes, and `kind`-marker validation.
@@ -995,7 +995,7 @@ data: {"role":"assistant","content":"","done":true,"token_count":{"prompt":25,"c
 
 When the LLM makes tool calls, the server runs a **tool loop**: it executes the requested tools, feeds the results back to the model, and re-streams the follow-up. The loop repeats until the model returns a tool-call-free response, up to `MAX_TOOL_LOOP_ITERATIONS` (10) iterations and `MAX_TOOL_CALLS` (50) total tool invocations per chat turn.
 
-Each iteration streams its own chunks. Intermediate `tool_results` events carry `done: false`; only the *final* event in the stream has `done: true`:
+Each iteration streams its own chunks. Intermediate `tool_results` events carry `done: false`; only the _final_ event in the stream has `done: true`:
 
 ```
 # Iteration 1 — model asks for a tool
@@ -1230,6 +1230,13 @@ Per-type behavior:
 
 ## Changelog
 
+### v0.19.7 — P2 Critique Fixes (Code Quality & Caching)
+
+- **P2-002**: Extracted shared `walk_md_files` function to `src/storage/helpers.rs`, replacing 3 duplicate directory-walk implementations in `src/tags/index.rs`, `src/search/index.rs`, and `src/storage/crud.rs`. The shared function uses a `FnMut` callback pattern so callers can collect results in whatever shape they need while sharing the same dot-entry skip, recursive directory traversal, and `.md` filtering logic.
+- **P2-008**: Cached `build_col_type_map` in databases/storage. The `read_rows` and `read_single_row` functions now accept a pre-built `col_type_map` parameter instead of computing a new `HashMap` on every call. `get_database_from_conn` and `update_row` build the map once and thread it through, eliminating redundant allocations.
+- **P2-010**: Fixed `find_available_filename` TOCTOU for directory creation. Added `try_create_dir_exclusive` helper that atomically detects collisions (fails with `AlreadyExists` if directory exists). `create_folder_template` now uses a retry loop: if the chosen name collides, it advances the suffix and retries. `instantiate_folder_template` uses `try_create_dir_exclusive` instead of check-then-create. For file creation, documented that `create_new(true)` already catches the race.
+- **P2-019**: Added `Cache-Control: no-store` header to AI, diagram, and whiteboard GET responses. Affected endpoints: `GET /api/v1/ai/config`, `GET /api/v1/ai/conversations`, `GET /api/v1/ai/conversations/:id`, `GET /api/v1/diagrams/*path`, `GET /api/v1/whiteboards/*path`. These return mutable data that must not be cached by browsers or CDNs.
+
 ### v0.19.1 — AI Tag & Attribute Tools
 
 **New**: Five additional AI tools exposed via `POST /api/v1/ai/chat`, enabling the model to inspect and modify note metadata directly. Combined with the tool loop, these unlock multi-step flows like "tag every note in `/projects` with `rust`" via a single chat turn (`list_folder_notes` → `batch_update_tags`).
@@ -1255,7 +1262,12 @@ All path parameters are validated (no `..`, null bytes, or absolute paths). New 
 - New `Message` fields `tool_call_id` and `tool_results` are serialized with `skip_serializing_if = "Option::is_none"` and deserialize with `#[serde(default)]`, preserving load compatibility with conversations saved before this change.
 - New terminal SSE event shape when a safety cap is hit:
   ```json
-  {"role":"assistant","content":"[tool loop stopped: reached max 10 iterations]","done":true,"tool_loop_limit_reached":"max_iterations"}
+  {
+    "role": "assistant",
+    "content": "[tool loop stopped: reached max 10 iterations]",
+    "done": true,
+    "tool_loop_limit_reached": "max_iterations"
+  }
   ```
   `tool_loop_limit_reached` is one of `"max_iterations"`, `"max_tool_calls"`, or `"provider_error"`.
 
@@ -1423,6 +1435,47 @@ Addresses all items from `critique/backend_critique.md` (Round 1, status: change
 - **P2-006**: Added CORS layer via `tower-http::cors` with permissive defaults for development (configurable for production).
 - **P2-007**: Added request validation in `create_note`: rejects empty, whitespace-only, and null-byte-containing paths with 400 Bad Request.
 - **P2-008**: DELETE returns 200 with TrashEntry body (preserved for undo UX). Empty trash returns 204 No Content.
+
+**v0.19.6 — Phase 5 P2 Critique Fixes:**
+
+- **P2-013**: CORS layer now sets `allow_credentials(true)` when origins are restricted (production mode). In wildcard/development mode, credentials are incompatible with `allow_origin(Any)` per the CORS spec, documented in code comments.
+- **P2-020**: CORS `allow_headers` now uses an explicit list (`content-type`, `authorization`, `x-modified-time`, `x-banner`) when origins are restricted, instead of `allow_headers(Any)`. Wildcard mode still uses `Any` for development convenience. `allow_methods` also changed to an explicit list (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`).
+- **P2-016**: `instantiate_template` handler's post-instantiation filesystem reads (`read_to_string`, `metadata`, directory walks) are now wrapped in `blocking()` calls to avoid stalling the async runtime. Replaced `scan_dir_for_tags`/`scan_dir_for_search` with a single `collect_md_entries` function called within `blocking()`.
+- **P2-017**: All `serde_json::to_value().unwrap()` calls in database handlers replaced with `.map_err(|e| AppError::new(...)))` to prevent potential panics from serialization failures.
+- **P2-018**: Delete endpoints with no response body now return `204 No Content` instead of `200 OK`. Affected: `DELETE /databases/:id/rows/:row_id`, `DELETE /emoji-sets/:id`, `DELETE /templates/:id`, `DELETE /icons/:path`, `DELETE /ai/conversations/:id`. Delete endpoints that return a `TrashEntry` for undo support still return `200 OK`.
+- **P2-021**: `.expect()` calls on response builders in `notes.rs` and `assets.rs` replaced with `.map_err(|e| AppError::new(...))` to prevent panics from invalid header values.
+- **P2-022**: `conversations_dir` in `ai/manager.rs` now strips null bytes from workspace IDs (previously only handled `/`, `\`, `..`).
+- **P2-023**: AI `complete` endpoint now validates field lengths: `prompt` ≤ 100K chars, `selected_text` ≤ 100K chars, `system` ≤ 10K chars. AI `chat` endpoint validates `content` ≤ 1M chars. Returns 400 Bad Request if limits exceeded.
+- **P2-024**: AI chat stream now skips saving the chat turn if the conversation was deleted during the stream, instead of creating an orphan conversation with a mismatched ID. Logs a warning when this occurs.
+
+**v0.19.9 — Round 2 Critique Regression Fixes:**
+
+- **P2-019-R**: Added `Cache-Control: no-store` header to `GET /api/v1/ai/models` (`list_models`). This endpoint was missed in the original P2-019 sweep — it returns volatile data (available Ollama models can change) and must not be cached. Now uses `no_store_json_response` consistent with all other AI GET endpoints.
+- **P3-005-R**: Fixed CRLF byte-offset miscount in `content_for_search`. Extended `find_frontmatter_bounds` in `src/frontmatter/mod.rs` to handle the empty-frontmatter case (`---\n---\nbody`) where the closing delimiter immediately follows the opening delimiter's newline, with no preceding `\n`. The fallback CRLF-unsafe path in `src/search/extractor.rs` has been removed entirely — `find_frontmatter_bounds` now covers all cases correctly. Added tests for CRLF endings and empty frontmatter with both LF and CRLF.
+- **P3-022-R**: Added documentation comment to the `_query` parameter in the `complete` handler explaining its forward-compatibility purpose (matching the `chat` handler's `?root=` workspace scoping pattern).
+
+**v0.19.8 — P3 Critique Fixes:**
+
+- **P3-001**: Removed dead `is_overview_note` helper from `storage/helpers.rs` (unused anywhere in the codebase).
+- **P3-002**: Simplified `set_icon` in `icons/storage.rs` — eliminated redundant `emoji` binding, now uses `icon` parameter directly via `if let Some(emoji) = icon`.
+- **P3-003**: Removed `s()` helper from `icons/storage.rs`; replaced all `s("…")` calls with `"…".to_string()` in `build_default_emoji_set()`.
+- **P3-005**: Fixed `content_for_search` in `search/extractor.rs` — uses `find_frontmatter_bounds` as primary path with an inlined fallback for the `None` case (empty frontmatter blocks like `---\n---\n`). Removed `strip_frontmatter_fallback` function.
+- **P3-006**: Added `canonical_root = root.canonicalize()` before `collect_md_contents` in `TagIndex::build_from_workspace_roots` and `SearchIndex::build_from_workspace_roots` to match `walk_md_files` behavior.
+- **P3-007**: Wrapped `delete_row` + `_updated_at` meta update in a transaction in `databases/storage.rs`, matching `update_row`/`create_row` pattern.
+- **P3-009**: Extracted `prefix_path_for_index(root, relative_path)` to `storage/helpers.rs`; replaced inline duplicate logic in `tags/index.rs` and `search/index.rs`.
+- **P3-010**: Added `format_version: Option<u32>` field to `EmojiSet` struct. `build_default_emoji_set` sets `format_version: Some(2)`. `ensure_default_emoji_set` now compares on-disk version vs code version and overwrites when stale.
+- **P3-012**: Added doc comment on `complete` handler noting system prompt override risk.
+- **P3-013**: Extracted `map_provider_error(e: ProviderError) -> AppError` helper in `api/ai.rs`; replaced 5 repeated `ProviderError → AppError` match blocks with single-line calls.
+- **P3-015**: Added TOCTOU documentation comment on `unique_canvas_path` in `canvas_files.rs`, noting the race window and the `create_new(true)` mitigation available in the caller.
+- **P3-016**: `OllamaProvider::new()` now delegates to `new_with_client()` to share a single connection pool.
+- **P3-017**: Added per-chunk timeout (60 seconds) to `chat_stream` in `ai/ollama.rs`. If no chunk arrives within the timeout, the stream sends a `ProviderError::Timeout` error and breaks, preventing zombie streams.
+- **P3-018**: Extracted `percent_encode_path(path)` helper in `api/mod.rs`; replaced duplicated percent-encoding logic in all four legacy redirect handlers.
+- **P3-019**: Added `context_notes` length limit (max 20) to the chat handler. Returns 400 Bad Request if exceeded.
+- **P3-020**: Added doc comments on `delete_note` and `delete_database` explaining why they return 200 with `TrashEntry` instead of 204 No Content (undo support).
+- **P3-021**: Added doc comment on `list_themes` explaining why it returns `ThemeSummary` instead of full `CustomTheme` (payload optimization; full theme fetched on demand).
+- **P3-022**: Added `Query(_query): Query<AiQuery>` to the `complete` handler signature for forward compatibility with `?root=` workspace scoping, matching the `chat` handler pattern.
+- **P3-023**: Added tests for `move_or_rename_at`: note rename, folder rename, source traversal blocking, destination traversal blocking, and source-not-found error.
+- **P3-024**: Updated several storage tests to use `engine.write_note()` instead of `fs::write()` directly, giving the atomic-write path direct test coverage.
 
 **Dev-dependencies added:** `tower` v0.5 (with `util` feature), `http-body-util` v0.1, `http` v1.0.
 

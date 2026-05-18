@@ -134,8 +134,12 @@ impl StorageEngine {
                 // renaming a .hnotesdb database file keeps its extension instead of
                 // being forced to .md.
                 match old_safe_path.extension() {
-                    Some(ext) => { new_safe_path.set_extension(ext); }
-                    None => { new_safe_path.set_extension("md"); }
+                    Some(ext) => {
+                        new_safe_path.set_extension(ext);
+                    }
+                    None => {
+                        new_safe_path.set_extension("md");
+                    }
                 }
             }
         }
@@ -292,45 +296,66 @@ impl StorageEngine {
     }
 }
 
-/// Recursively collect `.md` file paths under `dir`, returning paths relative
+/// Collect `.md` file paths under `dir`, returning paths relative
 /// to `canonical_root` with forward-slash separators.
+///
+/// Uses the shared `walk_md_files` helper for recursive mode, applying the
+/// same dot-entry skip + `.md` filter. For non-recursive mode, only lists
+/// `.md` files in `dir` itself (no subdirectory walk).
 fn walk_md_files(
     dir: &Path,
     canonical_root: &Path,
     recursive: bool,
     out: &mut Vec<String>,
 ) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str.starts_with('.') {
-            continue;
-        }
-        let path = entry.path();
-        if path.is_dir() {
-            if recursive {
-                walk_md_files(&path, canonical_root, recursive, out)?;
+    if recursive {
+        // Use the shared walker for recursive mode — it handles dot-entry
+        // skipping, directory recursion, and `.md` filtering. We just need
+        // to canonicalize each path and convert to forward-slash relative.
+        crate::storage::helpers::walk_md_files(dir, canonical_root, |abs_path, _rel, _meta| {
+            let canonical_path = abs_path
+                .canonicalize()
+                .unwrap_or_else(|_| abs_path.to_path_buf());
+            let rel = match canonical_path.strip_prefix(canonical_root) {
+                Ok(r) => r.to_path_buf(),
+                Err(_) => abs_path.to_path_buf(),
+            };
+            let rel_str = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            out.push(rel_str);
+        })?;
+    } else {
+        // Non-recursive: list only immediate children that are `.md` files.
+        let entries = fs::read_dir(dir)?;
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with('.') {
+                continue;
             }
-            continue;
+            let path = entry.path();
+            if path.is_dir() {
+                continue;
+            }
+            if path.extension().and_then(|s| s.to_str()) != Some("md") {
+                continue;
+            }
+            let canonical_path = path.canonicalize().unwrap_or_else(|_| path.clone());
+            let rel = match canonical_path.strip_prefix(canonical_root) {
+                Ok(r) => r.to_path_buf(),
+                Err(_) => path.strip_prefix(dir).unwrap_or(&path).to_path_buf(),
+            };
+            let rel_str = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            out.push(rel_str);
         }
-        if path.extension().and_then(|s| s.to_str()) != Some("md") {
-            continue;
-        }
-        // Convert to a relative path with forward slashes. We canonicalize the
-        // file path so a symlinked entry resolves correctly; on failure we
-        // fall back to the raw path.
-        let canonical_path = path.canonicalize().unwrap_or_else(|_| path.clone());
-        let rel = match canonical_path.strip_prefix(canonical_root) {
-            Ok(r) => r.to_path_buf(),
-            Err(_) => path.strip_prefix(dir).unwrap_or(&path).to_path_buf(),
-        };
-        let rel_str = rel
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-            .join("/");
-        out.push(rel_str);
     }
     Ok(())
 }

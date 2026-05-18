@@ -1,10 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ApiRequestError } from '@api/client';
 
-vi.mock('@api/client', () => ({
-  createWhiteboard: vi.fn(),
-  getWhiteboard: vi.fn(),
-  updateWhiteboard: vi.fn(),
-}));
+vi.mock('@api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@api/client')>();
+  return {
+    createWhiteboard: vi.fn(),
+    getWhiteboard: vi.fn(),
+    updateWhiteboard: vi.fn(),
+    ApiRequestError: actual.ApiRequestError,
+  };
+});
 
 import {
   createWhiteboard as apiCreateWhiteboard,
@@ -33,16 +38,16 @@ describe('whiteboard store', () => {
 
   describe('loadWhiteboard', () => {
     it('loads data and sets the current path', async () => {
-      vi.mocked(apiGetWhiteboard).mockResolvedValueOnce({ kind: 'whiteboard' });
+      vi.mocked(apiGetWhiteboard).mockResolvedValueOnce({ kind: 'whiteboard', fabric: {} });
       await loadWhiteboard('board.whiteboard');
-      expect(getCurrentData()).toEqual({ kind: 'whiteboard' });
+      expect(getCurrentData()).toEqual({ kind: 'whiteboard', fabric: {} });
       expect(getCurrentPath()).toBe('board.whiteboard');
       expect(isLoading()).toBe(false);
       expect(getError()).toBeNull();
     });
 
     it('sets a friendly error on 404', async () => {
-      const err = Object.assign(new Error('nope'), { status: 404 });
+      const err = new ApiRequestError(404, { error: 'nope' });
       vi.mocked(apiGetWhiteboard).mockRejectedValueOnce(err);
       await loadWhiteboard('missing.whiteboard');
       expect(getError()).toBe('Whiteboard not found');
@@ -74,7 +79,7 @@ describe('whiteboard store', () => {
     });
 
     it('coalesces rapid changes into a single save after 1s', async () => {
-      vi.mocked(apiGetWhiteboard).mockResolvedValueOnce({ kind: 'whiteboard' });
+      vi.mocked(apiGetWhiteboard).mockResolvedValueOnce({ kind: 'whiteboard', fabric: {} });
       await loadWhiteboard('board.whiteboard');
       vi.mocked(apiUpdateWhiteboard).mockResolvedValue(undefined);
 
@@ -96,7 +101,7 @@ describe('whiteboard store', () => {
     });
 
     it('flushSave persists immediately without waiting for the debounce', async () => {
-      vi.mocked(apiGetWhiteboard).mockResolvedValueOnce({ kind: 'whiteboard' });
+      vi.mocked(apiGetWhiteboard).mockResolvedValueOnce({ kind: 'whiteboard', fabric: {} });
       await loadWhiteboard('board.whiteboard');
       vi.mocked(apiUpdateWhiteboard).mockResolvedValue(undefined);
 
@@ -113,7 +118,7 @@ describe('whiteboard store', () => {
     });
 
     it('keeps data pending and dirty if the save fails', async () => {
-      vi.mocked(apiGetWhiteboard).mockResolvedValueOnce({ kind: 'whiteboard' });
+      vi.mocked(apiGetWhiteboard).mockResolvedValueOnce({ kind: 'whiteboard', fabric: {} });
       await loadWhiteboard('board.whiteboard');
       vi.mocked(apiUpdateWhiteboard).mockRejectedValueOnce(new Error('offline'));
 

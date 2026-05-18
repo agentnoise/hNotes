@@ -237,7 +237,7 @@
     gap: 0.3rem;
     padding: 0.3rem 0.75rem;
     border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     font-size: 0.8rem;
@@ -440,7 +440,7 @@
     font-size: 0.875em;
     padding: 0.2em 0.4em;
     background: var(--color-surface-tertiary, #f3f4f6);
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
     color: var(--color-danger, #dc2626);
   }
 
@@ -448,7 +448,7 @@
   .prose :global(pre) {
     margin: 0 0 1em;
     padding: 1em;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     overflow-x: auto;
     background: var(--color-code-background, #282c34);
   }
@@ -465,7 +465,7 @@
   .prose :global(img) {
     max-width: 100%;
     height: auto;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
   }
 
   /* Inline images rendered as <figure class="image-wrapper"> with an
@@ -499,6 +499,6 @@
     color: var(--color-primary-accent-dark, #5b21b6);
     border-bottom-style: solid;
     background: var(--color-primary-subtle-hover, #f5f3ff);
-    border-radius: 2px;
+    border-radius: var(--border-radius-sm);
   }
 </style>

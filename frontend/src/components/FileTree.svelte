@@ -494,7 +494,7 @@
     cursor: pointer;
     padding: 4px;
     font-size: 14px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     line-height: 1;
   }
 
@@ -512,11 +512,11 @@
     top: 100%;
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #ddd);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 4px 0;
     min-width: 150px;
-    z-index: 1000;
+    z-index: var(--z-index-modal);
   }
 
   .menu-item {
@@ -566,10 +566,10 @@
   .drop-overlay {
     position: absolute;
     inset: 0;
-    z-index: 10;
+    z-index: var(--z-index-sticky);
     background: var(--color-drop-overlay-bg, rgba(16, 185, 129, 0.08));
     border: 2px dashed var(--color-drop-overlay-border, #10b981);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     display: flex;
     align-items: center;
     justify-content: center;

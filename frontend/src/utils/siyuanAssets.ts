@@ -84,14 +84,18 @@ export function extractTitleImagePath(titleImg: string): string | null {
 }
 
 /**
- * Get a display name for an asset file (used as fallback for databases without names).
+ * Sanitize a string for use as a filename or database name.
+ * Replaces filesystem-unsafe characters with hyphens and collapses whitespace.
  */
-export function sanitizeTitleForFilename(title: string): string {
-  return title
+export function sanitizeForFilename(name: string): string {
+  return name
     .replace(/[<>:"/\\|?*]/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/** @deprecated Use sanitizeForFilename instead */
+export const sanitizeTitleForFilename = sanitizeForFilename;
 
 /**
  * Strip a SiYuan-style content hash suffix from a filename.

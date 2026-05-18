@@ -75,7 +75,10 @@ impl StorageEngine {
         // Atomic write: temp file then rename
         let temp_path = metadata_path.with_extension("json.tmp");
         {
-            let mut file = fs::File::create(&temp_path)?;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)?;
             file.write_all(content.as_bytes())?;
             file.sync_all()?;
         }
@@ -378,6 +381,54 @@ impl StorageEngine {
         self.save_trash_metadata(&[])?;
 
         tracing::info!("Trash emptied");
+
+        Ok(())
+    }
+
+    /// Permanently deletes trash entries belonging to a specific workspace root.
+    /// Entries from other workspaces are preserved.
+    /// Uses metadata lock to prevent concurrent modification.
+    pub fn empty_trash_for_workspace(&self, workspace_root: &str) -> io::Result<()> {
+        let _lock = self.metadata_lock.lock().unwrap_or_else(|e| e.into_inner());
+
+        let trash_dir = self.trash_dir();
+        if !trash_dir.exists() {
+            return Ok(());
+        }
+
+        let mut metadata = self.load_trash_metadata()?;
+        let mut ids_to_remove: Vec<String> = Vec::new();
+
+        for entry in &metadata {
+            if entry.workspace_root.as_deref() == Some(workspace_root) {
+                ids_to_remove.push(entry.id.clone());
+            }
+        }
+
+        for id in &ids_to_remove {
+            let item_path = trash_dir.join(id);
+            if item_path.is_dir() {
+                fs::remove_dir_all(&item_path)?;
+            } else if item_path.exists() {
+                fs::remove_file(&item_path)?;
+            }
+            // Also remove sidecar files
+            for ext in &["-wal", "-shm"] {
+                let sidecar = item_path.with_extension(format!("hnotesdb{}", ext));
+                if sidecar.exists() {
+                    let _ = fs::remove_file(&sidecar);
+                }
+            }
+        }
+
+        metadata.retain(|e| e.workspace_root.as_deref() != Some(workspace_root));
+        self.save_trash_metadata(&metadata)?;
+
+        tracing::info!(
+            workspace_root = %workspace_root,
+            removed = ids_to_remove.len(),
+            "Emptied workspace-scoped trash"
+        );
 
         Ok(())
     }

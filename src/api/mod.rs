@@ -38,6 +38,20 @@ pub use helpers::{join_root, resolve_effective_root, validate_root_path};
 pub use state::blocking;
 pub use state::AppState;
 
+/// Percent-encode a path by splitting on `/`, encoding each segment
+/// individually, and rejoining. This preserves `/` separators while encoding
+/// special characters in each segment — matching the frontend's encoding
+/// convention for URL path parameters.
+fn percent_encode_path(path: &str) -> String {
+    path.split('/')
+        .map(|segment| {
+            percent_encoding::utf8_percent_encode(segment, percent_encoding::NON_ALPHANUMERIC)
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// Maximum upload file size: 10 MB.
 /// Shared between the upload handler and the router's body limit layer.
 pub const MAX_UPLOAD_SIZE: u64 = 10 * 1024 * 1024;
@@ -237,38 +251,20 @@ async fn health() -> &'static str {
 /// Redirect handler for legacy /api/notes/*path routes to /api/v1/notes/*path.
 /// URL-encodes the path segments to produce a valid URI-reference in the Location header.
 async fn redirect_notes_path(Path(path): Path<String>) -> Redirect {
-    let encoded = path
-        .split('/')
-        .map(|segment| {
-            percent_encoding::utf8_percent_encode(segment, percent_encoding::NON_ALPHANUMERIC)
-                .to_string()
-        })
-        .collect::<Vec<_>>()
-        .join("/");
-    Redirect::temporary(&format!("/api/v1/notes/{}", encoded))
+    Redirect::temporary(&format!("/api/v1/notes/{}", percent_encode_path(&path)))
 }
 
 /// Redirect handler for legacy /api/workspaces/*id routes to /api/v1/workspaces/*id.
 async fn redirect_workspace_id(Path(id): Path<String>) -> Redirect {
-    let encoded = percent_encoding::utf8_percent_encode(&id, percent_encoding::NON_ALPHANUMERIC);
-    Redirect::temporary(&format!("/api/v1/workspaces/{}", encoded))
+    Redirect::temporary(&format!("/api/v1/workspaces/{}", percent_encode_path(&id)))
 }
 
 /// Redirect handler for legacy /api/databases/*path routes to /api/v1/databases/*path.
 async fn redirect_databases_path(Path(path): Path<String>) -> Redirect {
-    let encoded = path
-        .split('/')
-        .map(|segment| {
-            percent_encoding::utf8_percent_encode(segment, percent_encoding::NON_ALPHANUMERIC)
-                .to_string()
-        })
-        .collect::<Vec<_>>()
-        .join("/");
-    Redirect::temporary(&format!("/api/v1/databases/{}", encoded))
+    Redirect::temporary(&format!("/api/v1/databases/{}", percent_encode_path(&path)))
 }
 
 /// Redirect handler for legacy /api/ai/conversations/*id routes to /api/v1/ai/conversations/*id.
 async fn redirect_ai_conversations_path(Path(id): Path<String>) -> Redirect {
-    let encoded = percent_encoding::utf8_percent_encode(&id, percent_encoding::NON_ALPHANUMERIC);
-    Redirect::temporary(&format!("/api/v1/ai/conversations/{}", encoded))
+    Redirect::temporary(&format!("/api/v1/ai/conversations/{}", percent_encode_path(&id)))
 }

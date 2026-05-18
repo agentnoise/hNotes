@@ -308,7 +308,7 @@ Returns the updated `DatabaseRow`.
 | DELETE | `/api/v1/databases/:id/rows/:row_id`             | Delete a row            |
 | DELETE | `/api/v1/databases/:id/rows/:row_id?root=<path>` | Delete row in workspace |
 
-**Response**: `200 OK`
+**Response**: `204 No Content` (no response body)
 
 **Errors**:
 
@@ -431,6 +431,14 @@ Addresses all items from `critique/backend_critique.md` (Round 1, status: change
 **P3-002**: Removed dead-code `generate_slug()` function and its 7 unit tests from `src/databases/storage.rs`. Database filenames use IDs, not slugs.
 
 **P3-003**: Removed `#[allow(dead_code)]` from `DB_ID_PREFIX` since it's now actively used by `generate_id()`.
+
+### v0.19.6 — Critique Phase 5 P2 Fixes
+
+Addresses P2-017, P2-018 from `critique/backend_critique.md` (Round 1).
+
+**P2-017**: Replaced `serde_json::to_value().unwrap()` calls in database handlers with proper error handling using `.map_err(|e| AppError::new(...))`. This prevents potential panics if serialization fails. Affected: `handle_update_database`, `handle_update_row`, `delete_database`, and `post_database_subpath` (create row path).
+
+**P2-018**: Changed `DELETE /api/v1/databases/:id/rows/:row_id` to return `204 No Content` instead of `200 OK` with empty JSON body, following REST convention for deletions with no response body. Database-level deletions (`DELETE /api/v1/databases/:id`) remain `200 OK` because they return a `TrashEntry` for undo support.
 
 ## Frontend Integration (Phase 2)
 

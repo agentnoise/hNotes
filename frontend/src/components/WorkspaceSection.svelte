@@ -315,7 +315,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 10px 12px;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     border: 1px solid var(--color-border-primary, #e5e7eb);
     background: var(--color-surface-primary, #ffffff);
     cursor: pointer;
@@ -353,7 +353,7 @@
     color: var(--color-primary, #6366f1);
     background: var(--color-surface-active, #eff6ff);
     border: 1px solid var(--color-border-focus, #3b82f6);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     padding: 1px 6px;
     line-height: 1;
     vertical-align: middle;
@@ -379,7 +379,7 @@
     cursor: pointer;
     padding: 4px 6px;
     font-size: 14px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     line-height: 1;
     transition: background 0.1s ease;
     color: var(--color-text-secondary, #6b7280);
@@ -410,7 +410,7 @@
     color: var(--color-primary, #6366f1);
     background: var(--color-surface-primary, #ffffff);
     border: 1px dashed var(--color-border-focus, #3b82f6);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: background 0.15s ease;
   }
@@ -422,7 +422,7 @@
   .workspace-form {
     margin-top: 16px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     padding: 16px;
     background: var(--color-surface-secondary, #f9fafb);
   }
@@ -451,7 +451,7 @@
     padding: 8px 12px;
     font-size: 14px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     box-sizing: border-box;
@@ -489,7 +489,7 @@
     color: var(--color-text-secondary, #6b7280);
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: background 0.15s ease;
   }
@@ -510,7 +510,7 @@
     color: var(--color-text-inverse, #ffffff);
     background: var(--color-primary, #6366f1);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: background 0.15s ease;
   }
@@ -541,7 +541,7 @@
     color: var(--color-text-primary, #374151);
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     white-space: nowrap;
     transition: background 0.15s ease;

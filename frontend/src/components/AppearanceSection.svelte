@@ -504,7 +504,7 @@
     flex: 1;
     padding: 10px 8px 8px;
     border: 2px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     background: var(--color-surface-primary, #ffffff);
     cursor: pointer;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -581,7 +581,7 @@
     padding: 8px 12px;
     font-size: 14px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     cursor: pointer;
@@ -602,7 +602,7 @@
   .editor-panel {
     margin-top: 16px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     padding: 16px;
     background: var(--color-surface-secondary, #f9fafb);
   }
@@ -628,7 +628,7 @@
     color: var(--color-text-secondary, #6b7280);
     padding: 4px;
     line-height: 1;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -655,7 +655,7 @@
     padding: 8px 12px;
     font-size: 14px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     box-sizing: border-box;
@@ -684,7 +684,7 @@
     padding: 6px 10px;
     font-size: 13px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
   }
@@ -715,7 +715,7 @@
     position: sticky;
     top: 0;
     background: var(--color-surface-secondary, #f9fafb);
-    z-index: 1;
+    z-index: var(--z-index-base);
   }
 
   .prop-header-name {
@@ -749,7 +749,7 @@
     position: sticky;
     top: 0;
     background: var(--color-surface-secondary, #f9fafb);
-    z-index: 1;
+    z-index: var(--z-index-base);
   }
 
   .property-row {
@@ -758,7 +758,7 @@
     gap: 8px;
     align-items: center;
     padding: 6px 8px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     transition: background 0.1s ease;
   }
 
@@ -801,7 +801,7 @@
     height: 32px;
     padding: 2px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     cursor: pointer;
     background: none;
     flex-shrink: 0;
@@ -813,7 +813,7 @@
     font-size: 12px;
     font-family: var(--font-mono);
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
   }
@@ -831,7 +831,7 @@
     color: var(--color-text-tertiary, #9ca3af);
     padding: 2px;
     line-height: 1;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     opacity: 0;
     transition: opacity 0.15s ease;
   }
@@ -861,7 +861,7 @@
     color: var(--color-text-secondary, #6b7280);
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: background 0.15s ease;
   }
@@ -877,7 +877,7 @@
     color: var(--color-text-inverse, #ffffff);
     background: var(--color-primary, #6366f1);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: background 0.15s ease;
   }
@@ -902,7 +902,7 @@
     font-size: 13px;
     font-weight: 500;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     cursor: pointer;

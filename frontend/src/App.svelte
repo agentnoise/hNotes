@@ -324,7 +324,7 @@
     cursor: col-resize;
     flex-shrink: 0;
     position: relative;
-    z-index: 10;
+    z-index: var(--z-index-sticky);
   }
 
   .resize-handle::after {
@@ -371,7 +371,7 @@
     padding: 6px 10px;
     background: none;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     font-size: 13px;
     color: var(--color-text-secondary, #6b7280);

@@ -1,15 +1,23 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::tag_index_path;
+use super::helpers::{resolve_effective_root, tag_index_path, validate_root_path};
 use super::state::AppState;
 use crate::storage::TrashEntry;
 use crate::tags::collect_md_contents;
 use axum::{
-    extract::{Json, State},
+    extract::{Json, Query, State},
     http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+
+/// Query parameters for trash API endpoints
+#[derive(Debug, Deserialize, Default)]
+pub struct TrashQuery {
+    /// Optional workspace root path to scope results.
+    /// When provided, only trash entries from this workspace are included.
+    pub root: Option<String>,
+}
 
 /// Request body for restoring a trashed item.
 #[derive(Debug, Deserialize)]
@@ -28,40 +36,76 @@ pub struct RestoreResponse {
 }
 
 /// GET /api/v1/trash - List all items in the trash.
-pub async fn list_trash(State(state): State<AppState>) -> Result<Json<Vec<TrashEntry>>, AppError> {
+///
+/// Accepts optional `?root=` query parameter to filter entries to a specific workspace.
+/// When `root` is provided, only entries whose `workspace_root` matches are returned.
+/// When `root` is absent, all trash entries are returned (legacy behavior).
+pub async fn list_trash(
+    State(state): State<AppState>,
+    Query(query): Query<TrashQuery>,
+) -> Result<Json<Vec<TrashEntry>>, AppError> {
+    if let Some(ref root) = query.root {
+        let root_trimmed = root.trim();
+        if !root_trimmed.is_empty() {
+            validate_root_path(root_trimmed)?;
+        }
+    }
+
     let storage = state.storage.clone();
     let entries = blocking(move || storage.list_trash()).await??;
 
-    Ok(Json(entries))
+    let root = query.root.as_deref().map(|r| r.trim()).unwrap_or("");
+    let root = if root.is_empty() { None } else { Some(root) };
+
+    let filtered = if let Some(root_str) = root {
+        entries
+            .into_iter()
+            .filter(|e| e.workspace_root.as_deref() == Some(root_str))
+            .collect()
+    } else {
+        entries
+    };
+
+    Ok(Json(filtered))
 }
 
 /// POST /api/v1/trash/restore - Restore an item from trash.
+///
+/// Accepts optional `?root=` query parameter for workspace scoping.
+/// The `root` is used to resolve the effective workspace root for path
+/// validation and tag index scoping. The actual restore destination is
+/// determined by the trash entry's `workspace_root` (if present) or the
+/// `?root=` parameter (if the entry has no workspace root).
 pub async fn restore_trash(
     State(state): State<AppState>,
+    Query(query): Query<TrashQuery>,
     Json(body): Json<RestoreRequest>,
 ) -> Result<Json<RestoreResponse>, AppError> {
+    if let Some(ref root) = query.root {
+        let root_trimmed = root.trim();
+        if !root_trimmed.is_empty() {
+            validate_root_path(root_trimmed)?;
+        }
+    }
+
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
     let storage = state.storage.clone();
     let (restored_path, restore_base) =
         blocking(move || storage.restore_from_trash(&body.trash_id, body.target_path.as_deref()))
             .await??;
 
-    // Convert absolute filesystem path to relative path from restore_base
-    // (workspace root for absolute workspaces, data_dir for legacy entries).
     let path_str = state.storage.relative_path_from(&restored_path, &restore_base);
 
-    // Build the query_root for tag_index_path: for absolute workspace roots
-    // (where restore_base != data_dir), pass the absolute root so the tag index
-    // uses full paths matching other CRUD handlers. For data_dir restores,
-    // pass None so relative paths are used (backward compatibility).
     let index_root: Option<String> = if restore_base != state.storage.root_dir {
         Some(restore_base.to_string_lossy().into_owned())
+    } else if effective_root != state.storage.root_dir {
+        Some(effective_root.to_string_lossy().into_owned())
     } else {
         None
     };
 
-    // Re-index tags for the restored item
     if Path::new(&path_str).extension().and_then(|s| s.to_str()) == Some("md") {
-        // Single .md file: read content and update the tag index
         let full_path = restore_base.join(&path_str);
         let content = blocking(move || std::fs::read_to_string(&full_path))
             .await?
@@ -72,12 +116,10 @@ pub async fn restore_trash(
             index.update_note(&indexed_path, &content);
         }
     } else {
-        // Check if the restored item is a directory
         let full_restored_path = restore_base.join(&path_str);
         let is_dir = blocking(move || full_restored_path.is_dir()).await?;
 
         if is_dir {
-            // Directory: recursively collect all .md files and re-index each
             let dir_path = restore_base.join(&path_str);
             let base_for_contents = restore_base.clone();
             let child_contents =
@@ -88,16 +130,44 @@ pub async fn restore_trash(
                 index.update_note(&indexed_path, &content);
             }
         }
-        // If neither .md file nor directory, nothing to index
     }
 
     Ok(Json(RestoreResponse { path: path_str }))
 }
 
 /// DELETE /api/v1/trash/empty - Permanently delete all trash contents.
-pub async fn empty_trash(State(state): State<AppState>) -> Result<StatusCode, AppError> {
+///
+/// Accepts optional `?root=` query parameter to only empty trash entries
+/// belonging to a specific workspace. When `root` is provided, only entries
+/// whose `workspace_root` matches are permanently deleted; entries from other
+/// workspaces are preserved. When `root` is absent, all trash entries are
+/// deleted (legacy behavior).
+pub async fn empty_trash(
+    State(state): State<AppState>,
+    Query(query): Query<TrashQuery>,
+) -> Result<StatusCode, AppError> {
+    if let Some(ref root) = query.root {
+        let root_trimmed = root.trim();
+        if !root_trimmed.is_empty() {
+            validate_root_path(root_trimmed)?;
+        }
+    }
+
+    let root_owned = query
+        .root
+        .as_deref()
+        .map(|r| r.trim())
+        .filter(|r| !r.is_empty())
+        .map(|r| r.to_owned());
+
     let storage = state.storage.clone();
-    blocking(move || storage.empty_trash()).await??;
+    if let Some(root_str) = root_owned {
+        // Workspace-scoped: only delete entries matching this workspace root
+        blocking(move || storage.empty_trash_for_workspace(&root_str)).await??;
+    } else {
+        // Legacy: delete everything
+        blocking(move || storage.empty_trash()).await??;
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }

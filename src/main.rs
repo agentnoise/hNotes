@@ -21,6 +21,7 @@ use tags::TagIndex;
 use themes::ThemeManager;
 use tokio::sync::RwLock as TokioRwLock;
 use tower_http::cors::{Any, CorsLayer};
+use axum::http::Method;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
 use tracing::{error, info, warn};
 use workspaces::WorkspaceManager;
@@ -180,15 +181,6 @@ async fn main() {
         theme_count
     );
 
-    // Initialize workspace manager
-    info!("Initializing workspace manager...");
-    let workspace_manager = WorkspaceManager::new(settings.data_dir.clone()).await;
-    let workspace_count = workspace_manager.config().await.workspaces.len();
-    info!(
-        "Workspace manager initialized. {} workspaces loaded.",
-        workspace_count
-    );
-
     // Ensure default emoji set exists
     if let Err(e) = crate::icons::storage::ensure_default_emoji_set(
         std::path::Path::new(&settings.data_dir),
@@ -208,6 +200,9 @@ async fn main() {
     // Otherwise, restrict to the specified origins.
     let cors = if settings.cors_origins.is_empty() || settings.cors_origins.iter().any(|o| o == "*")
     {
+        // Development mode: allow all origins, methods, and headers.
+        // Note: allow_credentials(true) is incompatible with allow_origin(Any)
+        // per the CORS spec, so credentials won't work in wildcard mode.
         CorsLayer::new()
             .allow_origin(Any)
             .allow_methods(Any)
@@ -220,8 +215,21 @@ async fn main() {
             .collect();
         CorsLayer::new()
             .allow_origin(origins)
-            .allow_methods(Any)
-            .allow_headers(Any)
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::DELETE,
+                Method::PATCH,
+                Method::OPTIONS,
+            ])
+            .allow_headers([
+                axum::http::header::CONTENT_TYPE,
+                axum::http::header::AUTHORIZATION,
+                axum::http::header::HeaderName::from_static("x-modified-time"),
+                axum::http::header::HeaderName::from_static("x-banner"),
+            ])
+            .allow_credentials(true)
     };
 
     // Build API router with all endpoints, CORS, and request tracing

@@ -6,6 +6,57 @@ use super::types::EXDEV_ERROR_CODE;
 
 use std::io::Write;
 
+/// Recursively walks a directory tree, calling `callback` for each `.md` file.
+///
+/// Skips dot-prefixed entries (files and directories). Recursively enters
+/// non-dot subdirectories. For each `.md` file found, invokes the callback
+/// with the absolute file path, the path relative to `root_dir`, and the
+/// file's metadata (if available).
+///
+/// This is the shared traversal logic used by the tag index, search index,
+/// and storage list operations. Callers supply their own callback to
+/// collect results in whatever shape they need.
+///
+/// # Errors
+/// Returns an error if `read_dir` fails on any directory. Individual file
+/// read errors within the callback are the caller's responsibility.
+pub fn walk_md_files(
+    current_dir: &Path,
+    root_dir: &Path,
+    mut callback: impl FnMut(&Path, &Path, Option<fs::Metadata>),
+) -> io::Result<()> {
+    walk_md_files_inner(current_dir, root_dir, &mut callback)
+}
+
+fn walk_md_files_inner(
+    current_dir: &Path,
+    root_dir: &Path,
+    callback: &mut dyn FnMut(&Path, &Path, Option<fs::Metadata>),
+) -> io::Result<()> {
+    let entries = fs::read_dir(current_dir)?;
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+
+        // Skip hidden directories and files
+        if let Some(name) = path.file_name() {
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
+        }
+
+        if path.is_dir() {
+            walk_md_files_inner(&path, root_dir, callback)?;
+        } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
+            if let Ok(relative) = path.strip_prefix(root_dir) {
+                let metadata = entry.metadata().ok();
+                callback(&path, relative, metadata);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Checks whether an io::Error represents a write conflict detected by
 /// optimistic concurrency control. The API layer can use this to return
 /// a 409 Conflict response instead of a generic 500.
@@ -120,12 +171,21 @@ pub fn overview_note_name(dir_name: &str) -> String {
     format!(".{}.md", dir_name)
 }
 
-/// Returns true if `file_name` is the overview note for the directory named `parent_dir_name`.
-/// Retained as a public utility even though the tree builder now uses a general dot-file filter
-/// instead of per-entry checks — this function may be useful for other modules.
-#[allow(dead_code)]
-pub fn is_overview_note(file_name: &str, parent_dir_name: &str) -> bool {
-    file_name == overview_note_name(parent_dir_name)
+/// Builds an absolute-root indexed path for workspace-scoped indexes.
+///
+/// When a workspace uses an absolute root path (e.g., `/home/user/Documents`),
+/// tag and search entries must store the full path so that the tag API can
+/// filter by root prefix. This helper constructs `"{root}/{relative_path}"`
+/// correctly, handling trailing slashes.
+///
+/// Shared between `tags/index.rs` and `search/index.rs` to avoid DRY violations.
+pub fn prefix_path_for_index(root: &Path, relative_path: &str) -> String {
+    let root_str = root.to_string_lossy();
+    if root_str.ends_with('/') {
+        format!("{}{}", root_str, relative_path)
+    } else {
+        format!("{}/{}", root_str, relative_path)
+    }
 }
 
 /// Atomically writes a JSON-serializable value to a file by writing to a
@@ -144,4 +204,118 @@ pub fn atomic_write_json<T: serde::Serialize>(path: &Path, data: &T) -> io::Resu
     }
     rename_with_fallback(&temp_path, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn create_test_dir() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    fn write_file(dir: &Path, name: &str, content: &str) {
+        let file_path = dir.join(name);
+        if let Some(parent) = file_path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        let mut f = fs::File::create(&file_path).unwrap();
+        f.write_all(content.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn test_walk_md_files_collects_md() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "note1.md", "content 1");
+        write_file(dir.path(), "note2.md", "content 2");
+        write_file(dir.path(), "readme.txt", "not markdown");
+
+        let mut found = Vec::new();
+        walk_md_files(dir.path(), dir.path(), |_abs, rel, _meta| {
+            found.push(rel.to_string_lossy().into_owned());
+        })
+        .unwrap();
+
+        assert_eq!(found.len(), 2);
+        assert!(found.contains(&"note1.md".to_string()));
+        assert!(found.contains(&"note2.md".to_string()));
+    }
+
+    #[test]
+    fn test_walk_md_files_skips_dot_entries() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "visible.md", "visible");
+        write_file(dir.path(), ".hidden/note.md", "hidden");
+        write_file(dir.path(), ".overview.md", "overview");
+
+        let mut found = Vec::new();
+        walk_md_files(dir.path(), dir.path(), |_abs, rel, _meta| {
+            found.push(rel.to_string_lossy().into_owned());
+        })
+        .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0], "visible.md");
+    }
+
+    #[test]
+    fn test_walk_md_files_recursive() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "root.md", "root");
+        write_file(dir.path(), "sub/child.md", "child");
+        write_file(dir.path(), "sub/deep/nested.md", "deep");
+
+        let mut found = Vec::new();
+        walk_md_files(dir.path(), dir.path(), |_abs, rel, _meta| {
+            found.push(rel.to_string_lossy().into_owned());
+        })
+        .unwrap();
+
+        assert_eq!(found.len(), 3);
+    }
+
+    #[test]
+    fn test_walk_md_files_skips_non_md() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "note.md", "md content");
+        write_file(dir.path(), "data.json", "json content");
+        write_file(dir.path(), "image.png", "png content");
+
+        let mut found = Vec::new();
+        walk_md_files(dir.path(), dir.path(), |_abs, rel, _meta| {
+            found.push(rel.to_string_lossy().into_owned());
+        })
+        .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0], "note.md");
+    }
+
+    #[test]
+    fn test_walk_md_files_includes_metadata() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "note.md", "content");
+
+        let mut has_metadata = false;
+        walk_md_files(dir.path(), dir.path(), |_abs, _rel, meta| {
+            has_metadata = meta.is_some();
+        })
+        .unwrap();
+
+        assert!(has_metadata, "Metadata should be available for .md files");
+    }
+
+    #[test]
+    fn test_walk_md_files_empty_directory() {
+        let dir = create_test_dir();
+
+        let mut found = Vec::new();
+        walk_md_files(dir.path(), dir.path(), |_abs, rel, _meta| {
+            found.push(rel.to_string_lossy().into_owned());
+        })
+        .unwrap();
+
+        assert!(found.is_empty());
+    }
 }

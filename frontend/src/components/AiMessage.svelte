@@ -117,7 +117,7 @@
     <div class="message-rounds">
       {#each message.rounds as round, i}
         <div class="tool-round">
-          <button class="round-toggle" onclick={() => toggleRound(i)}>
+          <button class="round-toggle" onclick={() => toggleRound(i)} aria-label="Toggle round {i + 1}">
             <span class="round-chevron">{expandedRounds.has(i) ? '▾' : '▸'}</span>
             <span class="round-label">{toolSummary(round)}</span>
           </button>
@@ -208,7 +208,7 @@
 <style>
   .ai-message {
     padding: 8px 12px;
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     max-width: 85%;
     font-size: 13px;
     line-height: 1.5;
@@ -271,7 +271,7 @@
     display: inline-flex;
     align-items: center;
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: var(--color-chat-context-badge-bg, rgba(99, 102, 241, 0.1));
     color: var(--color-primary, #6366f1);
     font-size: 11px;
@@ -292,7 +292,7 @@
   .tool-round {
     background: var(--color-surface-secondary, #f9fafb);
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     overflow: hidden;
   }
 
@@ -441,7 +441,7 @@
     margin: 0;
     padding: 4px 6px;
     background: var(--color-surface-secondary, #f9fafb);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     max-height: 120px;
     overflow-y: auto;
     white-space: pre-wrap;

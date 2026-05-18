@@ -17,28 +17,10 @@ use std::path::PathBuf;
 /// with `InvalidInput` if it contains `..` segments or empty segments
 /// (from double slashes).
 pub fn validate_root_path(root: &str) -> Result<(), AppError> {
-    let root_str = root.trim();
-    // Defense-in-depth: reject path traversal sequences in root path.
-    if root_str.split(&['/', '\\']).any(|segment| segment == "..") {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Workspace root path cannot contain '..' path segments",
-            ),
-            "Workspace root path cannot contain '..' path segments".to_string(),
-        ));
-    }
-    // Also reject empty segments from double slashes
-    if root_str.contains("//") || root_str.contains("\\\\") {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Workspace root path cannot contain empty path segments",
-            ),
-            "Workspace root path cannot contain empty path segments".to_string(),
-        ));
-    }
-    Ok(())
+    crate::storage::path_util::validate_root_path(root).map_err(|e| {
+        let msg = e.to_string();
+        AppError::user(e, msg)
+    })
 }
 
 /// Resolve the effective root directory for workspace-scoped operations.

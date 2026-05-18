@@ -114,7 +114,7 @@
     min-height: 600px;
     max-height: 90vh;
     overflow: hidden;
-    border-radius: var(--modal-radius, 12px);
+    border-radius: var(--modal-radius);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
   }
@@ -137,7 +137,7 @@
     gap: 8px;
     padding: 8px 12px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: none;
     cursor: pointer;
     font-size: 13px;

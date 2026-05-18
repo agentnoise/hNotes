@@ -69,7 +69,7 @@
 {#if getIsOpen()}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="search-overlay" onclick={closeSearch}></div>
-  <div class="search-panel" role="dialog" aria-label="Search notes">
+  <div class="search-panel" role="search" aria-label="Search notes">
     <div class="search-header">
       <span class="search-icon">🔍</span>
       <input
@@ -119,8 +119,8 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.15);
-    z-index: 50;
+    background: var(--color-search-overlay, rgba(0, 0, 0, 0.15));
+    z-index: var(--z-index-dropdown, 50);
   }
 
   .search-panel {
@@ -131,11 +131,11 @@
     width: 520px;
     max-width: 90vw;
     max-height: 70vh;
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-search-panel-bg, #ffffff);
     border: 1px solid var(--color-search-panel-border, #e5e7eb);
-    border-radius: var(--border-radius-lg, 12px);
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
-    z-index: 51;
+    border-radius: var(--border-radius-lg);
+    box-shadow: var(--shadow-modal, 0 8px 32px rgba(0, 0, 0, 0.2));
+    z-index: var(--z-index-popover, 51);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -172,7 +172,7 @@
   .search-shortcut-hint {
     font-size: 11px;
     padding: 2px 6px;
-    border-radius: var(--border-radius-sm, 4px);
+    border-radius: var(--border-radius-sm);
     background: var(--color-surface-secondary, #f9fafb);
     color: var(--color-text-tertiary, #9ca3af);
     border: 1px solid var(--color-border-primary, #e5e7eb);

@@ -1,49 +1,23 @@
 use crate::frontmatter;
-use crate::tags::extractor::extract_tags;
 
 pub fn content_for_search(raw_content: &str) -> SearchContent {
-    let _fm = frontmatter::parse_frontmatter(raw_content);
-    let tags = extract_tags(raw_content).into_iter().collect();
-    let body = strip_frontmatter(raw_content);
+    let fm = frontmatter::parse_frontmatter(raw_content);
+    let tags = fm.tags.unwrap_or_default();
+    // Use find_frontmatter_bounds to get the body start offset — this avoids
+    // a separate frontmatter-stripping pass. The parse_frontmatter call above
+    // already extracted tags; find_frontmatter_bounds gives us the body
+    // boundary including empty-frontmatter blocks (e.g. "---\n---\nbody").
+    // If no frontmatter at all, the entire content is the body.
+    let body = match frontmatter::find_frontmatter_bounds(raw_content) {
+        Some((_, _, body_start)) => raw_content[body_start..].to_string(),
+        None => raw_content.to_string(),
+    };
     SearchContent { body, tags }
 }
 
 pub struct SearchContent {
     pub body: String,
     pub tags: Vec<String>,
-}
-
-fn strip_frontmatter(content: &str) -> String {
-    let trimmed = content.trim_start();
-    if !trimmed.starts_with("---") {
-        return content.to_string();
-    }
-    let after_opening = &trimmed[3..];
-    let rest = after_opening
-        .trim_start_matches('\n')
-        .trim_start_matches('\r');
-    let closing_pos = rest.lines().position(|line| line.trim() == "---");
-    match closing_pos {
-        Some(pos) => {
-            let body_start = rest
-                .lines()
-                .enumerate()
-                .nth(pos + 1)
-                .map(|(i, _)| {
-                    let mut offset = 0;
-                    for (idx, line) in rest.lines().enumerate() {
-                        if idx == i {
-                            break;
-                        }
-                        offset += line.len() + 1;
-                    }
-                    offset
-                })
-                .unwrap_or(rest.len());
-            rest[body_start..].to_string()
-        }
-        None => content.to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -81,5 +55,23 @@ mod tests {
         let content = "---\nsome key: value\nNo closing delimiter";
         let result = content_for_search(content);
         assert_eq!(result.body, content);
+    }
+
+    #[test]
+    fn test_strip_frontmatter_crlf_endings() {
+        // CRLF line endings — must not miscount byte offsets
+        let content = "---\r\ntags: [rust]\r\n---\r\nHello CRLF";
+        let result = content_for_search(content);
+        assert_eq!(result.body.trim(), "Hello CRLF");
+        assert_eq!(result.tags, vec!["rust"]);
+    }
+
+    #[test]
+    fn test_strip_frontmatter_empty_frontmatter_crlf() {
+        // Empty frontmatter block with CRLF endings
+        let content = "---\r\n---\r\nBody CRLF";
+        let result = content_for_search(content);
+        assert_eq!(result.body.trim(), "Body CRLF");
+        assert!(result.tags.is_empty());
     }
 }

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ApiRequestError } from '@api/client';
 
 const { mockImportNotes, mockRefreshTree, mockGetActiveWorkspace, mockShowToast } = vi.hoisted(() => ({
   mockImportNotes: vi.fn(),
@@ -7,9 +8,13 @@ const { mockImportNotes, mockRefreshTree, mockGetActiveWorkspace, mockShowToast 
   mockShowToast: vi.fn(),
 }));
 
-vi.mock('@api/client', () => ({
-  importNotes: mockImportNotes,
-}));
+vi.mock('@api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@api/client')>();
+  return {
+    importNotes: mockImportNotes,
+    ApiRequestError: actual.ApiRequestError,
+  };
+});
 
 vi.mock('@stores/fileTree.svelte', () => ({
   refreshTree: mockRefreshTree,
@@ -183,9 +188,7 @@ describe('import store', () => {
     });
 
     it('handles API error', async () => {
-      const err = new Error('Not Found') as Error & { status: number; body: { error: string } | null };
-      err.status = 404;
-      err.body = { error: 'Target path not found' };
+      const err = new ApiRequestError(404, { error: 'Target path not found' });
       mockImportNotes.mockRejectedValue(err);
 
       await startImport([new File(['c'], 'a.md')], 'nonexistent');

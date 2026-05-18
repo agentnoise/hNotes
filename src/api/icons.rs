@@ -78,7 +78,7 @@ pub async fn remove_icon(
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let path_str = path.clone();
     blocking(move || storage::remove_icon(&effective_root, &path_str)).await??;
-    Ok(StatusCode::OK)
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn list_emoji_sets(
@@ -136,5 +136,5 @@ pub async fn delete_emoji_set(
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let id_str = id.clone();
     blocking(move || storage::delete_emoji_set(&effective_root, &id_str)).await??;
-    Ok(StatusCode::OK)
+    Ok(StatusCode::NO_CONTENT)
 }

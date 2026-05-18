@@ -2,11 +2,11 @@
   /**
    * ImportModal — shows import progress and results.
    *
+   * Wraps Modal.svelte for consistent overlay, focus-trap, and animations.
    * Displays import progress while files are being uploaded,
    * then shows a summary with expandable failure details.
-   * Supports keyboard accessibility: Escape to dismiss,
-   * focus trap on Tab, auto-focus on open.
    */
+  import Modal from './Modal.svelte';
   import {
     getIsImporting,
     getImportProgress,
@@ -18,8 +18,6 @@
   } from '@stores/import.svelte';
 
   let showFailed = $state(false);
-  let dialogEl: HTMLDivElement | null = $state(null);
-  let previouslyFocusedEl: HTMLElement | null = null;
 
   let isImporting = $derived(getIsImporting());
   let progress = $derived(getImportProgress());
@@ -34,150 +32,54 @@
   function handleDismiss(): void {
     showFailed = false;
     dismissResults();
-    // Restore focus to previously focused element
-    if (previouslyFocusedEl) {
-      previouslyFocusedEl.focus();
-      previouslyFocusedEl = null;
-    }
   }
 
   function toggleFailed(): void {
     showFailed = !showFailed;
   }
-
-  function getFocusableElements(): HTMLElement[] {
-    if (!dialogEl) return [];
-    const selector = [
-      'a[href]',
-      'button:not([disabled])',
-      'input:not([disabled])',
-      'select:not([disabled])',
-      'textarea:not([disabled])',
-      '[tabindex]:not([tabindex="-1"])',
-    ].join(', ');
-    return Array.from(dialogEl.querySelectorAll(selector));
-  }
-
-  function handleKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      handleDismiss();
-      return;
-    }
-
-    if (event.key === 'Tab') {
-      const focusableEls = getFocusableElements();
-      if (focusableEls.length === 0) return;
-
-      const firstEl = focusableEls[0];
-      const lastEl = focusableEls[focusableEls.length - 1];
-
-      if (event.shiftKey) {
-        if (document.activeElement === firstEl) {
-          event.preventDefault();
-          lastEl.focus();
-        }
-      } else {
-        if (document.activeElement === lastEl) {
-          event.preventDefault();
-          firstEl.focus();
-        }
-      }
-    }
-  }
-
-  // When results appear, save focus and auto-focus the dialog
-  $effect(() => {
-    if (showResults) {
-      previouslyFocusedEl = document.activeElement as HTMLElement;
-      requestAnimationFrame(() => {
-        const focusableEls = getFocusableElements();
-        if (focusableEls.length > 0) {
-          focusableEls[0].focus();
-        } else if (dialogEl) {
-          dialogEl.focus();
-        }
-      });
-    }
-  });
 </script>
 
-{#if showResults}
-  <div class="click-overlay" onclick={handleDismiss} role="presentation"></div>
-  <div class="import-modal-overlay" role="dialog" aria-modal="true" aria-label="Import results">
-    <div class="import-modal" bind:this={dialogEl} tabindex="-1" onkeydown={handleKeydown}>
-      {#if isImporting}
-        <div class="import-progress">
-          <div class="import-spinner"></div>
-          <span>Importing file {progress.current} of {progress.total}...</span>
-        </div>
-      {:else if importError}
-        <div class="import-header">
-          <h3 class="modal-title">Import Failed</h3>
-        </div>
-        <p class="import-error">{importError}</p>
-      {:else}
-        <div class="import-header">
-          <h3 class="modal-title">Import Complete</h3>
-        </div>
-        <div class="import-summary">
-          <span class="import-count">{totalImported} file{totalImported !== 1 ? 's' : ''} imported</span>
-          {#if hasFailed}
-            <span class="import-failed-count">{totalFailed} failed</span>
-          {/if}
-        </div>
-        {#if hasFailed}
-          <button class="btn-failed-toggle" onclick={toggleFailed}>
-            {showFailed ? 'Hide' : 'Show'} failed items
-          </button>
-          {#if showFailed}
-            <ul class="import-failed-list">
-              {#each failed as item}
-                <li>
-                  <span class="failed-path">{item.original}</span>
-                  <span class="failed-error">{item.error}</span>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        {/if}
-      {/if}
-      {#if !isImporting}
-        <div class="import-actions">
-          <button class="btn-confirm" onclick={handleDismiss}>OK</button>
-        </div>
+<Modal isOpen={showResults} onClose={handleDismiss} titleId="import-modal-title">
+  {#if isImporting}
+    <div class="import-progress">
+      <div class="import-spinner"></div>
+      <span>Importing file {progress.current} of {progress.total}...</span>
+    </div>
+  {:else if importError}
+    <h3 id="import-modal-title" class="modal-title">Import Failed</h3>
+    <p class="import-error">{importError}</p>
+  {:else}
+    <h3 id="import-modal-title" class="modal-title">Import Complete</h3>
+    <div class="import-summary">
+      <span class="import-count">{totalImported} file{totalImported !== 1 ? 's' : ''} imported</span>
+      {#if hasFailed}
+        <span class="import-failed-count">{totalFailed} failed</span>
       {/if}
     </div>
-  </div>
-{/if}
+    {#if hasFailed}
+      <button class="btn-failed-toggle" onclick={toggleFailed}>
+        {showFailed ? 'Hide' : 'Show'} failed items
+      </button>
+      {#if showFailed}
+        <ul class="import-failed-list">
+          {#each failed as item}
+            <li>
+              <span class="failed-path">{item.original}</span>
+              <span class="failed-error">{item.error}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  {/if}
+  {#if !isImporting}
+    <div class="import-actions">
+      <button class="btn-confirm" onclick={handleDismiss}>OK</button>
+    </div>
+  {/if}
+</Modal>
 
 <style>
-  .import-modal-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 60;
-  }
-
-  .import-modal {
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: var(--border-radius-lg, 12px);
-    box-shadow: var(--shadow-modal, 0 8px 30px rgba(0, 0, 0, 0.12));
-    padding: 24px;
-    min-width: 360px;
-    max-width: 480px;
-  }
-
-  .import-header {
-    margin-bottom: 12px;
-  }
-
   .import-progress {
     display: flex;
     align-items: center;

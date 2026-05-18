@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import type { UpdateNoteResponse } from '@app-types/index';
+import { ApiRequestError } from '@api/client';
 import {
   isEditing,
   hasUnsavedChanges,
@@ -32,10 +33,14 @@ import {
 } from '@stores/noteEditor.svelte';
 
 // Mock the API client
-vi.mock('@api/client', () => ({
-  updateNote: vi.fn(),
-  getNote: vi.fn(),
-}));
+vi.mock('@api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@api/client')>();
+  return {
+    updateNote: vi.fn(),
+    getNote: vi.fn(),
+    ApiRequestError: actual.ApiRequestError,
+  };
+});
 
 import { updateNote, getNote } from '@api/client';
 
@@ -439,8 +444,7 @@ describe('noteEditor store', () => {
     it('handles 409 conflict', async () => {
       startEditing('test/note.md', 'Hello', 1000);
       setEditorContent('Modified');
-      const conflictError = new Error('Conflict');
-      (conflictError as { status?: number }).status = 409;
+      const conflictError = new ApiRequestError(409, { error: 'Conflict' });
       mockedUpdateNote.mockRejectedValueOnce(conflictError);
       const result = await saveNote();
       expect(result).toBe(false);
@@ -508,8 +512,7 @@ describe('noteEditor store', () => {
       switchNote();
       startEditing('new/note.md', 'New', 2000);
       // Reject the old save with 409
-      const conflictError = new Error('Conflict');
-      (conflictError as { status?: number }).status = 409;
+      const conflictError = new ApiRequestError(409, { error: 'Conflict' });
       resolveSave!(Promise.reject(conflictError) as unknown as UpdateNoteResponse);
       try { await save1; } catch { /* expected */ }
       // M1 fix: save error should be null (new note, no error)
@@ -522,8 +525,7 @@ describe('noteEditor store', () => {
     it('saves without OCC timestamp on 409 conflict', async () => {
       startEditing('test/note.md', 'Hello', 1000);
       setEditorContent('Modified');
-      const conflictError = new Error('Conflict');
-      (conflictError as { status?: number }).status = 409;
+      const conflictError = new ApiRequestError(409, { error: 'Conflict' });
       mockedUpdateNote.mockRejectedValueOnce(conflictError);
       await saveNote();
       expect(getSaveStatus()).toBe('conflict');
@@ -541,8 +543,7 @@ describe('noteEditor store', () => {
     it('C3 fix: does not create false unsaved state after reload', async () => {
       startEditing('test/note.md', 'Hello', 1000);
       setEditorContent('Modified locally');
-      const conflictError = new Error('Conflict');
-      (conflictError as { status?: number }).status = 409;
+      const conflictError = new ApiRequestError(409, { error: 'Conflict' });
       mockedUpdateNote.mockRejectedValueOnce(conflictError);
       await saveNote();
       expect(getSaveStatus()).toBe('conflict');

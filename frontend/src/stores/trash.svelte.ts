@@ -14,6 +14,7 @@ let loading = $state<boolean>(false);
 let error = $state<string | null>(null);
 let restoring = $state<boolean>(false);
 let emptying = $state<boolean>(false);
+let workspaceRoot = $state<string>('');
 
 /** Get the current trash items list */
 export function getItems(): TrashEntry[] {
@@ -40,12 +41,23 @@ export function isEmptying(): boolean {
   return emptying;
 }
 
+/** Set workspace root for API scoping */
+export function setWorkspaceRoot(root: string): void {
+  workspaceRoot = root;
+}
+
+/** Get workspace root */
+export function getWorkspaceRoot(): string {
+  return workspaceRoot;
+}
+
 /** Fetch trash items from the backend */
 export async function fetchTrash(): Promise<void> {
   loading = true;
   error = null;
   try {
-    items = await listTrash();
+    const root = workspaceRoot || undefined;
+    items = await listTrash(root);
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to load trash';
     console.error('Failed to fetch trash:', err);
@@ -70,12 +82,11 @@ export async function restoreItem(
     if (targetPath) {
       request.target_path = targetPath;
     }
-    const result = await restoreFromTrash(request);
-    // Remove the restored item from the local list
+    const root = workspaceRoot || undefined;
+    const result = await restoreFromTrash(request, root);
     items = items.filter((item) => item.id !== trashId);
-    // Refresh the file tree so restored items appear
     await refreshTree();
-    refreshTags(); // Update tag index after restore
+    refreshTags();
     return result.path;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to restore item';
@@ -92,9 +103,10 @@ export async function emptyAllTrash(): Promise<boolean> {
   emptying = true;
   error = null;
   try {
-    await emptyTrash();
+    const root = workspaceRoot || undefined;
+    await emptyTrash(root);
     items = [];
-    refreshTags(); // Update tag index after emptying trash
+    refreshTags();
     return true;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to empty trash';
@@ -112,4 +124,5 @@ export function resetStore(): void {
   error = null;
   restoring = false;
   emptying = false;
+  workspaceRoot = '';
 }

@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
 
+pub const BUILTIN_MODES: &[&str] = &["light", "dark", "peaches", "midnight-mint", "ancient-bronze"];
+
 /// A user-created custom theme with light and dark mode CSS custom properties.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct Theme {

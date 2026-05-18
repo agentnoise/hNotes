@@ -30,6 +30,7 @@ import { setWorkspaceRoot as setDatabaseWorkspaceRoot } from './database.svelte'
 import { setWorkspaceRoot as setWhiteboardWorkspaceRoot } from './whiteboard.svelte';
 import { setWorkspaceRoot as setDiagramWorkspaceRoot } from './diagram.svelte';
 import { setWorkspaceRoot as setTemplateWorkspaceRoot, fetchTemplates } from './templates.svelte';
+import { setWorkspaceRoot as setTrashWorkspaceRoot } from './trash.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
@@ -87,6 +88,7 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
   setWhiteboardWorkspaceRoot(rootPath);
   setDiagramWorkspaceRoot(rootPath);
   setTemplateWorkspaceRoot(rootPath);
+  setTrashWorkspaceRoot(rootPath);
   // Clear the currently selected note (prevents stale loads during switch)
   clearSelection();
 

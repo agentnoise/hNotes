@@ -1,18 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { FileNode } from '@app-types/index';
+import { ApiRequestError } from '@api/client';
 
 /** Test workspace root — matches what beforeEach sets via setCurrentRootPath */
 const TEST_ROOT = '/test-workspace';
 
 // Mock the API client module before importing the store
-vi.mock('@api/client', () => ({
-  getFileTree: vi.fn(),
-  createNote: vi.fn(),
-  deleteNote: vi.fn(),
-  moveNote: vi.fn(),
-  getTags: vi.fn(() => Promise.resolve({ tags: [] })),
-  getTagNotes: vi.fn(() => Promise.resolve([])),
-}));
+vi.mock('@api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@api/client')>();
+  return {
+    getFileTree: vi.fn(),
+    createNote: vi.fn(),
+    deleteNote: vi.fn(),
+    moveNote: vi.fn(),
+    getTags: vi.fn(() => Promise.resolve({ tags: [] })),
+    getTagNotes: vi.fn(() => Promise.resolve([])),
+    ApiRequestError: actual.ApiRequestError,
+  };
+});
 
 // Mock the selectedNote store
 vi.mock('@stores/selectedNote.svelte', () => ({
@@ -469,8 +474,7 @@ describe('fileTree store', () => {
     });
 
     it('sets lastErrorStatus on move failure', async () => {
-      const apiError = new Error('Conflict');
-      (apiError as { status?: number }).status = 409;
+      const apiError = new ApiRequestError(409, { error: 'Conflict' });
       vi.mocked(moveNote).mockRejectedValue(apiError);
       const result = await moveNode('notes/hello.md', 'notes/existing.md');
       expect(result).toBe(false);

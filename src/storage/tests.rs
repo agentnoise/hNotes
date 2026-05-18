@@ -18,7 +18,9 @@ fn test_crud_operations() {
     let note_path = "my_folder/test.md".to_string();
     engine.create_note(&note_path).unwrap();
 
-    fs::write(root.join(&note_path), "Initial content").unwrap();
+    engine
+        .write_note(&note_path, "Initial content", None)
+        .unwrap();
     let content = fs::read_to_string(root.join(&note_path)).unwrap();
     assert_eq!(content, "Initial content");
 
@@ -53,7 +55,7 @@ fn test_write_note_no_conflict() {
     let engine = StorageEngine::new(root.to_path_buf());
 
     engine.create_note("concurrent.md").unwrap();
-    fs::write(root.join("concurrent.md"), "v1").unwrap();
+    engine.write_note("concurrent.md", "v1", None).unwrap();
 
     let (_file, modified, _size) = engine.open_note("concurrent.md").unwrap();
     assert_eq!(
@@ -138,7 +140,7 @@ fn test_write_note_occ_subsecond_tolerance() {
     let engine = StorageEngine::new(root.to_path_buf());
 
     engine.create_note("subsec.md").unwrap();
-    fs::write(root.join("subsec.md"), "v1").unwrap();
+    engine.write_note("subsec.md", "v1", None).unwrap();
 
     let (_file, modified, _size) = engine.open_note("subsec.md").unwrap();
 
@@ -617,7 +619,9 @@ fn test_open_note_returns_file_modified_and_size() {
     let engine = StorageEngine::new(root.to_path_buf());
 
     engine.create_note("stream-test.md").unwrap();
-    fs::write(root.join("stream-test.md"), "Streaming content").unwrap();
+    engine
+        .write_note("stream-test.md", "Streaming content", None)
+        .unwrap();
 
     let (file, modified, size) = engine.open_note("stream-test.md").unwrap();
     // Verify we got a valid file handle
@@ -1622,4 +1626,84 @@ fn list_md_files_at_missing_folder_errors() {
         .list_md_files_at(root, "does/not/exist", true)
         .unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::NotFound);
+}
+
+// --- move_or_rename_at (scoped variant) Tests ---
+
+#[test]
+fn test_move_or_rename_at_note_within_root() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("note.md").unwrap();
+    fs::write(root.join("note.md"), "hello").unwrap();
+
+    let result = engine.move_or_rename_at(root, "note.md", "renamed.md");
+    assert!(result.is_ok());
+    assert!(!root.join("note.md").exists());
+    assert!(root.join("renamed.md").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("renamed.md")).unwrap(),
+        "hello"
+    );
+}
+
+#[test]
+fn test_move_or_rename_at_folder_within_root() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_folder("projects").unwrap();
+    engine.create_note("projects/readme.md").unwrap();
+    fs::write(root.join("projects").join("readme.md"), "P notes").unwrap();
+
+    let result = engine.move_or_rename_at(root, "projects", "work");
+    assert!(result.is_ok());
+    assert!(!root.join("projects").exists());
+    assert!(root.join("work").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("work").join("readme.md")).unwrap(),
+        "P notes"
+    );
+}
+
+#[test]
+fn test_move_or_rename_at_traversal_source_blocked() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let result = engine.move_or_rename_at(root, "../../etc/passwd", "safe.md");
+    assert!(
+        result.is_err(),
+        "Traversal in source path should be blocked"
+    );
+}
+
+#[test]
+fn test_move_or_rename_at_traversal_destination_blocked() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    engine.create_note("innocent.md").unwrap();
+
+    let result = engine.move_or_rename_at(root, "innocent.md", "../../tmp/evil.md");
+    assert!(
+        result.is_err(),
+        "Traversal in destination path should be blocked"
+    );
+}
+
+#[test]
+fn test_move_or_rename_at_source_not_found() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let result = engine.move_or_rename_at(root, "nonexistent.md", "somewhere.md");
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
 }

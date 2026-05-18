@@ -116,7 +116,7 @@
     padding: 6px 10px;
     background: var(--color-surface-secondary, #f9fafb);
     border-top: 1px solid var(--color-border-primary, #e5e7eb);
-    z-index: 10;
+    z-index: var(--z-index-sticky);
     gap: 8px;
   }
 
@@ -135,7 +135,7 @@
   .action-btn {
     background: none;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     cursor: pointer;
     padding: 3px 8px;
     font-size: 12px;
@@ -175,7 +175,7 @@
     width: 100%;
     padding: 6px 10px;
     border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     font-size: 14px;
     color: var(--color-text-primary, #374151);
     background: var(--color-surface-primary, #ffffff);
@@ -187,33 +187,12 @@
     border-color: var(--color-border-focus, #3b82f6);
   }
 
-  .modal-actions {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-  }
-
   .btn {
     padding: 6px 14px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     font-size: 13px;
     cursor: pointer;
     border: 1px solid var(--color-border-secondary, #d1d5db);
-  }
-
-  .btn-primary {
-    background: var(--color-interactive, #3b82f6);
-    color: var(--color-text-inverse, #ffffff);
-    border-color: var(--color-interactive, #3b82f6);
-  }
-
-  .btn-primary:hover {
-    background: var(--color-interactive-hover, #2563eb);
-  }
-
-  .btn-primary:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
 
   .btn-secondary {

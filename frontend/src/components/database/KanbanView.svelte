@@ -307,7 +307,7 @@
     font-weight: 500;
     background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
     border: 1px solid var(--color-db-border, #d1d5db);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     color: var(--color-text-primary, #374151);
     transition: background 0.15s ease;
@@ -328,11 +328,11 @@
     left: 0;
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #dddddd);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 4px 0;
     min-width: 160px;
-    z-index: 1000;
+    z-index: var(--z-index-modal);
   }
 
   .dropdown-item--active {
@@ -358,7 +358,7 @@
     flex: 0 0 260px;
     background: var(--color-db-kanban-column-bg, #f9fafb);
     border: 1px solid var(--color-db-kanban-column-border, #e5e7eb);
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     padding: 8px;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
@@ -404,7 +404,7 @@
     color: var(--color-text-tertiary, #9ca3af);
     background: none;
     border: 1px dashed var(--color-db-kanban-column-border, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: all 0.15s ease;
   }

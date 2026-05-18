@@ -150,7 +150,7 @@ describe('trash store', () => {
     it('calls restoreFromTrash with correct trash_id', async () => {
       await fetchTrash();
       await restoreItem('trash-1');
-      expect(restoreFromTrash).toHaveBeenCalledWith({ trash_id: 'trash-1' });
+      expect(restoreFromTrash).toHaveBeenCalledWith({ trash_id: 'trash-1' }, undefined);
     });
 
     it('calls restoreFromTrash with target_path when provided', async () => {
@@ -159,7 +159,7 @@ describe('trash store', () => {
       expect(restoreFromTrash).toHaveBeenCalledWith({
         trash_id: 'trash-1',
         target_path: 'notes/restored.md',
-      });
+      }, undefined);
     });
 
     it('does not include target_path when not provided', async () => {

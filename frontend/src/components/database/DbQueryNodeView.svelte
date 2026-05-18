@@ -47,7 +47,7 @@
   .dbquery-node-view__source {
     margin: 0 0 0.5em;
     padding: 0.85em 1em;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     overflow-x: auto;
     background: var(--color-code-background, #282c34);
     color: var(--color-code-text, #1f2937);
@@ -60,7 +60,7 @@
     margin: 1em 0;
     padding: 0.75rem 1rem;
     border: 1px solid var(--color-danger, #dc2626);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-danger-light, #fef2f2);
     color: var(--color-danger, #dc2626);
     font-size: 0.85rem;

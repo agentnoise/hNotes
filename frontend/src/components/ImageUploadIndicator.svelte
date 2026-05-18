@@ -33,13 +33,13 @@
     position: fixed;
     bottom: 20px;
     right: 20px;
-    z-index: 50;
+    z-index: var(--z-index-dropdown);
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 8px 14px;
     font-size: 13px;
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     background: var(--color-surface-inverse, #1f2937);
     color: var(--color-text-inverse, #ffffff);
     box-shadow: var(--shadow-sm);

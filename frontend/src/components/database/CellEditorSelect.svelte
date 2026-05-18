@@ -81,7 +81,7 @@
     width: 100%;
     padding: 2px 4px;
     border: 1px solid var(--color-border-focus, #3b82f6);
-    border-radius: 2px;
+    border-radius: var(--border-radius-sm);
     font-size: 13px;
     color: var(--color-text-primary, #374151);
     background: var(--color-surface-primary, #ffffff);
@@ -98,7 +98,7 @@
   .db-select-pill {
     display: inline-block;
     padding: 1px 8px;
-    border-radius: 10px;
+    border-radius: var(--border-radius-lg);
     font-size: 12px;
     background: var(--color-db-select-bg, #e0e7ff);
     color: var(--color-db-select-text, #3730a3);

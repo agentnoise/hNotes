@@ -44,6 +44,7 @@
               class="backlinks-panel__link"
               onclick={() => navigateToBacklink(entry)}
               title="Navigate to {entry.path}"
+              aria-label="Navigate to {entry.name}"
             >
               <span class="backlinks-panel__icon">📄</span>
               <span class="backlinks-panel__name">{entry.name}</span>
@@ -112,7 +113,7 @@
     gap: 6px;
     padding: 4px 8px;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: transparent;
     color: var(--color-text-backlink, #4f46e5);
     cursor: pointer;

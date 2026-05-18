@@ -144,14 +144,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 1000;
+    z-index: var(--z-index-modal);
     animation: modal-fade-in 0.15s ease-out;
   }
 
   .modal-dialog {
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
-    border-radius: var(--modal-radius, 12px);
+    border-radius: var(--modal-radius);
     padding: var(--modal-padding, 24px);
     max-width: var(--modal-max-width, 420px);
     width: 90%;

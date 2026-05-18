@@ -13,10 +13,14 @@
 
 import type { Editor } from '@tiptap/core';
 import { complete } from '@api/ai';
+import { ApiRequestError } from '@api/client';
 import { getIsConfigured, getConfig, loadConfig } from '@stores/aiConfig.svelte';
 import { openPromptModal } from '@stores/aiPromptModal.svelte';
 import { showToast } from '@stores/toast.svelte';
 import { requestOpenSettings } from '@stores/settings.svelte';
+import { setAiSlashLoading } from '@stores/aiSlashLoading.svelte';
+
+export { getAiSlashLoading } from '@stores/aiSlashLoading.svelte';
 
 /** System prompts for each AI slash command */
 export const SYSTEM_PROMPTS: Record<string, string> = {
@@ -27,16 +31,8 @@ export const SYSTEM_PROMPTS: Record<string, string> = {
   translate: 'Translate the following text. The user will specify the target language. Return only the translated text.',
 };
 
-/** Loading state for AI slash commands */
-let isLoading = false;
-
 /** The placeholder text inserted while AI is thinking */
 const AI_THINKING_PLACEHOLDER = '✨ Thinking…';
-
-/** Get whether an AI command is currently in progress */
-export function getAiSlashLoading(): boolean {
-  return isLoading;
-}
 
 /**
  * Insert a "✨ Thinking…" placeholder at the current selection.
@@ -127,7 +123,7 @@ async function completeAI(
   const config = getConfig();
   const model = config?.model || undefined;
 
-  isLoading = true;
+  setAiSlashLoading(true);
   insertThinkingPlaceholder(editor);
 
   try {
@@ -149,19 +145,23 @@ async function completeAI(
     editor.chain().focus().insertContent(content).run();
   } catch (e) {
     removeThinkingPlaceholder(editor);
-    const errorMessage = e instanceof Error ? e.message : 'AI completion failed';
-    if (errorMessage.includes('not configured')) {
-      showToast('AI is not configured. Open Settings → AI to set up a provider.');
-      requestOpenSettings('ai');
-    } else if (errorMessage.includes('timed out') || errorMessage.includes('abort')) {
-      showToast('AI request timed out. Try again or use a smaller model.');
-    } else if (errorMessage.includes('not found')) {
-      showToast('Model not found. It may need to be pulled first.');
+    if (e instanceof ApiRequestError) {
+      if (e.status === 400) {
+        showToast('AI is not configured. Open Settings → AI to set up a provider.');
+        requestOpenSettings('ai');
+      } else if (e.status === 504) {
+        showToast('AI request timed out. Try again or use a smaller model.');
+      } else if (e.status === 404) {
+        showToast('Model not found. It may need to be pulled first.');
+      } else {
+        showToast(`AI error: ${e.body?.error ?? e.message}`);
+      }
     } else {
+      const errorMessage = e instanceof Error ? e.message : 'AI completion failed';
       showToast(`AI error: ${errorMessage}`);
     }
   } finally {
-    isLoading = false;
+    setAiSlashLoading(false);
   }
 }
 
@@ -249,5 +249,5 @@ export async function aiTranslateAction(editor: Editor): Promise<void> {
 
 /** Reset store state (for test isolation) */
 export function resetAiSlashStore(): void {
-  isLoading = false;
+  setAiSlashLoading(false);
 }

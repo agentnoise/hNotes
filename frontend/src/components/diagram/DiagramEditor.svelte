@@ -194,7 +194,7 @@
   .dg-tool {
     padding: 4px 10px;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     cursor: pointer;

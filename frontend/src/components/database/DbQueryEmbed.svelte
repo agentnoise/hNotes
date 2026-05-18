@@ -217,7 +217,7 @@
   .dbquery-embed {
     margin: 1em 0;
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: var(--color-surface-primary, #ffffff);
     overflow: hidden;
   }
@@ -254,7 +254,7 @@
 
   .dbquery-embed__badge {
     padding: 0.05rem 0.4rem;
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
     background: var(--color-surface-tertiary, #f3f4f6);
     color: var(--color-text-tertiary, #9ca3af);
     font-size: 0.7rem;

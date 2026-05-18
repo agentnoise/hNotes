@@ -199,7 +199,7 @@
     margin-bottom: 20px;
     background: var(--color-danger-light, #fef2f2);
     border: 1px solid var(--color-border-danger, #fca5a5);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     text-align: left;
   }
 
@@ -240,7 +240,7 @@
     color: var(--color-text-inverse, #ffffff);
     background: var(--color-interactive, #3b82f6);
     border: none;
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     cursor: pointer;
     transition: background 0.15s ease, transform 0.1s ease;
   }
@@ -285,7 +285,7 @@
     color: var(--color-text-tertiary, #9ca3af);
     background: var(--color-surface-secondary, #f9fafb);
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     text-align: left;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -307,7 +307,7 @@
     color: var(--color-text-primary, #374151);
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     outline: none;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
     box-sizing: border-box;
@@ -335,7 +335,7 @@
     color: var(--color-text-inverse, #ffffff);
     background: var(--color-primary, #6366f1);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: background 0.15s ease;
   }

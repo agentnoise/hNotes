@@ -195,8 +195,6 @@ async function flushSavedNote(path: string, content: string, modifiedTime: numbe
 export function startEditing(path: string, content: string, modifiedTime: number | null): void {
   cancelAutoSave();
 
-  cancelAutoSave();
-
   editingPath = path;
   editorContent = content;
   modified = modifiedTime;
@@ -333,7 +331,7 @@ export async function saveNote(): Promise<boolean> {
   }
 
   try {
-    const result = await updateNote(savedPath, data, workspaceRoot || undefined);
+    const result = await updateNote(savedPath, data, editingWorkspaceRoot || undefined);
 
     if (editingPath === savedPath) {
       modified = result.modified;

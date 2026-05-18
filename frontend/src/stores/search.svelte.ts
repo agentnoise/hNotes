@@ -36,6 +36,9 @@ let selectedIndex = $state(-1);
 /** Debounce timer handle */
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Request version counter — incremented on each setQuery to discard stale responses */
+let searchVersion = 0;
+
 // --- Getters ---
 
 /** Get the current search query */
@@ -99,7 +102,7 @@ export function selectResult(result: SearchResult): void {
 }
 
 /** Execute a search immediately (debounced version calls this) */
-async function executeSearch(searchQuery: string): Promise<void> {
+async function executeSearch(searchQuery: string, version: number): Promise<void> {
   if (!searchQuery.trim()) {
     results = [];
     error = null;
@@ -115,12 +118,14 @@ async function executeSearch(searchQuery: string): Promise<void> {
     const workspace = getActiveWorkspace();
     const root = workspace?.root_path ?? undefined;
     const response = await searchNotes(searchQuery.trim(), root);
+    // Discard stale responses — a newer query may have been issued
+    if (version !== searchVersion) return;
     results = response.results;
   } catch (err: unknown) {
+    if (version !== searchVersion) return;
     if (err instanceof Error && 'status' in err) {
       const apiError = err as { status: number; body?: { error?: string } | null; message: string };
       if (apiError.status === 400) {
-        // Empty query — shouldn't happen because we trim, but handle gracefully
         error = 'Please enter a search query.';
         results = [];
       } else {
@@ -132,7 +137,9 @@ async function executeSearch(searchQuery: string): Promise<void> {
       results = [];
     }
   } finally {
-    loading = false;
+    if (version === searchVersion) {
+      loading = false;
+    }
   }
 }
 
@@ -141,6 +148,7 @@ async function executeSearch(searchQuery: string): Promise<void> {
 export function setQuery(newQuery: string): void {
   query = newQuery;
   selectedIndex = -1;
+  searchVersion++;
 
   // Clear previous debounce timer
   if (debounceTimer) {
@@ -157,7 +165,7 @@ export function setQuery(newQuery: string): void {
 
   // Debounce: wait 300ms before sending the request
   debounceTimer = setTimeout(() => {
-    executeSearch(newQuery);
+    executeSearch(newQuery, searchVersion);
   }, DEBOUNCE_MS);
 }
 
@@ -188,6 +196,7 @@ export function resetStore(): void {
   error = null;
   isOpen = false;
   selectedIndex = -1;
+  searchVersion = 0;
   if (debounceTimer) {
     clearTimeout(debounceTimer);
     debounceTimer = null;

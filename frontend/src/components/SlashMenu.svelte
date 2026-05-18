@@ -89,7 +89,7 @@
     role="listbox"
     aria-label="Slash commands"
     aria-activedescendant={selectedIndex >= 0 ? `slash-menu-item-${selectedIndex}` : undefined}
-    style="position: fixed; left: {menuX}px; top: {menuY}px; z-index: 50;"
+    style="position: fixed; left: {menuX}px; top: {menuY}px; z-index: var(--z-index-dropdown);"
   >
     <div class="slash-menu__items">
       {#each items as item, index}
@@ -118,7 +118,7 @@
     class="slash-menu slash-menu--empty"
     role="listbox"
     aria-label="Slash commands"
-    style="position: fixed; left: {menuX}px; top: {menuY}px; z-index: 50;"
+    style="position: fixed; left: {menuX}px; top: {menuY}px; z-index: var(--z-index-dropdown);"
   >
     <div class="slash-menu__empty">No matching commands</div>
   </div>
@@ -128,7 +128,7 @@
   .slash-menu {
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-primary, #e5e7eb);
-    border-radius: 8px;
+    border-radius: var(--border-radius-lg);
     box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1));
     max-height: 320px;
     min-width: 240px;
@@ -149,7 +149,7 @@
     gap: 10px;
     padding: 6px 10px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     background: transparent;
     color: var(--color-text-primary, #374151);
     cursor: pointer;
@@ -176,7 +176,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: var(--color-surface-tertiary, #f3f4f6);
     font-size: 14px;
     font-weight: 600;

@@ -10,6 +10,7 @@ use std::io;
 use std::path::Path;
 
 use super::extractor::extract_tags;
+use crate::storage::helpers::prefix_path_for_index;
 
 /// Recursively collects all `.md` files in a directory, reading their content.
 ///
@@ -19,49 +20,22 @@ use super::extractor::extract_tags;
 /// Used by API handlers to batch-read directory contents for tag re-indexing.
 pub fn collect_md_contents(dir_path: &Path, root_dir: &Path) -> io::Result<Vec<(String, String)>> {
     let mut results = Vec::new();
-    walk_dir_for_md(dir_path, root_dir, &mut results)?;
+    crate::storage::helpers::walk_md_files(dir_path, root_dir, |path, relative, _metadata| {
+        let relative_path = relative.to_string_lossy().into_owned();
+        match fs::read_to_string(path) {
+            Ok(content) => {
+                results.push((relative_path, content));
+            }
+            Err(e) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %e,
+                    "Failed to read markdown file for tag re-indexing"
+                );
+            }
+        }
+    })?;
     Ok(results)
-}
-
-/// Recursive helper for `collect_md_contents`.
-fn walk_dir_for_md(
-    current_dir: &Path,
-    root_dir: &Path,
-    results: &mut Vec<(String, String)>,
-) -> io::Result<()> {
-    let entries = fs::read_dir(current_dir)?;
-    for entry in entries {
-        let entry = entry?;
-        let path = entry.path();
-
-        // Skip hidden directories and files
-        if let Some(name) = path.file_name() {
-            if name.to_string_lossy().starts_with('.') {
-                continue;
-            }
-        }
-
-        if path.is_dir() {
-            walk_dir_for_md(&path, root_dir, results)?;
-        } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
-            if let Ok(relative) = path.strip_prefix(root_dir) {
-                let relative_path = relative.to_string_lossy().into_owned();
-                match fs::read_to_string(&path) {
-                    Ok(content) => {
-                        results.push((relative_path, content));
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            path = %path.display(),
-                            error = %e,
-                            "Failed to read markdown file for tag re-indexing"
-                        );
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 /// In-memory tag index mapping tag names to sets of note paths.
@@ -111,15 +85,15 @@ impl TagIndex {
             if !root.exists() {
                 continue;
             }
-            let contents = collect_md_contents(root, root)?;
+            // Canonicalize the root before walking so that strip_prefix works
+            // correctly when the root is a relative path (e.g., "./data") but
+            // read_dir returns absolute paths. This matches the canonicalization
+            // done in storage/crud.rs walk_md_files.
+            let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+            let contents = collect_md_contents(&canonical_root, &canonical_root)?;
             for (relative_path, content) in contents {
                 let indexed_path = if *is_absolute {
-                    let root_str = root.to_string_lossy();
-                    if root_str.ends_with('/') {
-                        format!("{}{}", root_str, relative_path)
-                    } else {
-                        format!("{}/{}", root_str, relative_path)
-                    }
+                    prefix_path_for_index(root, &relative_path)
                 } else {
                     relative_path
                 };

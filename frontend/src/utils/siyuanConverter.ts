@@ -23,6 +23,7 @@ import {
 } from './siyuanTree';
 import { convertSiyuanAvToHnotesdb } from './siyuanDb';
 import { isImageAsset, getAssetTargetPath, sanitizeTitleForFilename } from './siyuanAssets';
+import { guessMimeType } from './mimeTypes';
 import { initSqlJsOnce } from './siyuanDb';
 
 export interface SiyuanConversionResult {
@@ -239,7 +240,7 @@ export async function convertSiyuanZip(
     const assetData = rawAsset.buffer.slice(rawAsset.byteOffset, rawAsset.byteOffset + rawAsset.byteLength) as ArrayBuffer;
 
     const assetFile = new File([assetData], fullPath, {
-      type: guessImageMimeType(assetPath),
+      type: guessMimeType(assetPath),
     });
     resultFiles.push(assetFile);
     assetCount++;
@@ -390,12 +391,3 @@ function findAvViewType(
   return null;
 }
 
-function guessImageMimeType(path: string): string {
-  const lower = path.toLowerCase();
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.gif')) return 'image/gif';
-  if (lower.endsWith('.svg')) return 'image/svg+xml';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  return 'application/octet-stream';
-}

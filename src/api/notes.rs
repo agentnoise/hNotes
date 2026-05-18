@@ -71,32 +71,8 @@ pub struct UpdateNoteResponse {
 /// Rejects empty paths, whitespace-only paths, paths containing `..`
 /// traversal components, and paths containing null bytes.
 pub fn validate_path(path: &str) -> Result<(), AppError> {
-    if path.is_empty() || path.trim().is_empty() {
-        return Err(AppError::user(
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "Path cannot be empty"),
-            "Path cannot be empty".to_string(),
-        ));
-    }
-    // Defense-in-depth: reject path traversal at the API layer.
-    if path.split('/').any(|s| s == "..") || path.split('\\').any(|s| s == "..") {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "invalid path: traversal not allowed",
-            ),
-            "invalid path: traversal not allowed".to_string(),
-        ));
-    }
-    if path.contains('\0') {
-        return Err(AppError::user(
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Path cannot contain null bytes",
-            ),
-            "Path cannot contain null bytes".to_string(),
-        ));
-    }
-    Ok(())
+    crate::storage::path_util::validate_user_path(path, false)
+        .map_err(|e| { let msg = e.to_string(); AppError::user(e, msg) })
 }
 
 /// Validates note content for basic sanity.
@@ -228,7 +204,7 @@ pub async fn get_note(
 
     let response = response_builder
         .body(Body::from(content_bytes))
-        .expect("response builder with valid status and headers cannot fail");
+        .map_err(|e| AppError::new(std::io::Error::other(format!("Failed to build response: {}", e))))?;
 
     Ok(response)
 }
@@ -349,6 +325,11 @@ pub async fn update_note(
 }
 
 /// DELETE /api/v1/notes/*path - Move a note to trash.
+///
+/// Returns 200 with a `TrashEntry` body (rather than 204 No Content) so the
+/// frontend can offer one-click undo. Standard REST convention prefers 204
+/// for deletions, but this endpoint intentionally returns the deleted item's
+/// metadata to support the trash-restore workflow.
 ///
 /// Supports workspace scoping via `?root=` query parameter.
 pub async fn delete_note(

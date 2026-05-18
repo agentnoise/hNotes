@@ -63,87 +63,87 @@ impl StorageEngine {
                 continue;
             }
 
-            if entry.path().is_dir() {
-                let children = self.build_tree(&path, canonical_base, icons)?;
-                let relative_path = self.relative_path_from(&path, canonical_base);
-
-                // Check for overview note: .<dirname>.md inside the directory.
-                // Uses path construction rather than iteration — the dot-file filter
-                // above hides it from children, but we still detect it here explicitly.
-                let overview_path = {
-                    let dir_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                    let ov_name = overview_note_name(dir_name);
-                    let overview_file = path.join(&ov_name);
-                    if overview_file.exists() {
-                        Some(format!("{}/{}", relative_path, ov_name))
-                    } else {
-                        None
-                    }
-                };
-
-                // Read directory metadata for modified/created times
-                let (modified, created) = fs::metadata(&path)
-                    .map(|m| {
-                        let mod_time = m.modified().ok().and_then(system_time_to_epoch);
-                        let cre_time = m.created().ok().and_then(system_time_to_epoch);
-                        (mod_time, cre_time)
-                    })
-                    .unwrap_or((None, None));
-
-                let icon = icons.get(&relative_path).cloned();
-
-                nodes.push(FileNode {
-                    name: file_name,
-                    path: relative_path,
-                    is_dir: true,
-                    children: Some(children),
-                    modified,
-                    created,
-                    size: None, // Directories don't have a meaningful size
-                    overview_path,
-                    is_database: false,
-                    is_whiteboard: false,
-                    is_diagram: false,
-                    icon,
-                });
-            } else {
-                let ext = path.extension().and_then(|s| s.to_str());
-                if ext == Some("md")
-                    || ext == Some("hnotesdb")
-                    || ext == Some("whiteboard")
-                    || ext == Some("diagram")
-                {
+            if let Ok(file_type) = entry.file_type() {
+                if file_type.is_symlink() {
+                    continue;
+                }
+                if file_type.is_dir() {
+                    let children = self.build_tree(&path, canonical_base, icons)?;
                     let relative_path = self.relative_path_from(&path, canonical_base);
-                    let is_database = ext == Some("hnotesdb");
-                    let is_whiteboard = ext == Some("whiteboard");
-                    let is_diagram = ext == Some("diagram");
 
-                    // Read file metadata for modified/created times and size
-                    let (modified, created, size) = fs::metadata(&path)
+                    let overview_path = {
+                        let dir_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                        let ov_name = overview_note_name(dir_name);
+                        let overview_file = path.join(&ov_name);
+                        if overview_file.exists() {
+                            Some(format!("{}/{}", relative_path, ov_name))
+                        } else {
+                            None
+                        }
+                    };
+
+                    let (modified, created) = fs::metadata(&path)
                         .map(|m| {
                             let mod_time = m.modified().ok().and_then(system_time_to_epoch);
                             let cre_time = m.created().ok().and_then(system_time_to_epoch);
-                            let file_size = Some(m.len());
-                            (mod_time, cre_time, file_size)
+                            (mod_time, cre_time)
                         })
-                        .unwrap_or((None, None, None));
+                        .unwrap_or((None, None));
 
                     let icon = icons.get(&relative_path).cloned();
 
                     nodes.push(FileNode {
                         name: file_name,
                         path: relative_path,
-                        is_dir: false,
-                        children: None,
+                        is_dir: true,
+                        children: Some(children),
                         modified,
                         created,
-                        size,
-                        overview_path: None, // Files never have overview_path
-                        is_database,
-                        is_whiteboard,
-                        is_diagram,
+                        size: None,
+                        overview_path,
+                        is_database: false,
+                        is_whiteboard: false,
+                        is_diagram: false,
                         icon,
                     });
+                } else {
+                    let ext = path.extension().and_then(|s| s.to_str());
+                    if ext == Some("md")
+                        || ext == Some("hnotesdb")
+                        || ext == Some("whiteboard")
+                        || ext == Some("diagram")
+                    {
+                        let relative_path = self.relative_path_from(&path, canonical_base);
+                        let is_database = ext == Some("hnotesdb");
+                        let is_whiteboard = ext == Some("whiteboard");
+                        let is_diagram = ext == Some("diagram");
+
+                        let (modified, created, size) = fs::metadata(&path)
+                            .map(|m| {
+                                let mod_time = m.modified().ok().and_then(system_time_to_epoch);
+                                let cre_time = m.created().ok().and_then(system_time_to_epoch);
+                                let file_size = Some(m.len());
+                                (mod_time, cre_time, file_size)
+                            })
+                            .unwrap_or((None, None, None));
+
+                        let icon = icons.get(&relative_path).cloned();
+
+                        nodes.push(FileNode {
+                            name: file_name,
+                            path: relative_path,
+                            is_dir: false,
+                            children: None,
+                            modified,
+                            created,
+                            size,
+                            overview_path: None,
+                            is_database,
+                            is_whiteboard,
+                            is_diagram,
+                            icon,
+                        });
+                    }
                 }
             }
         }

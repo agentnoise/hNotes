@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ApiRequestError } from '@api/client';
 
 // Mock the API client module
-vi.mock('@api/client', () => ({
-  getDatabase: vi.fn(),
-  updateDatabase: vi.fn(),
-  createRow: vi.fn(),
-  updateRow: vi.fn(),
-  deleteRow: vi.fn(),
-}));
+vi.mock('@api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@api/client')>();
+  return {
+    getDatabase: vi.fn(),
+    updateDatabase: vi.fn(),
+    createRow: vi.fn(),
+    updateRow: vi.fn(),
+    deleteRow: vi.fn(),
+    ApiRequestError: actual.ApiRequestError,
+  };
+});
 
 import {
   getDatabase,
@@ -98,7 +103,7 @@ describe('database store', () => {
     });
 
     it('handles 404 errors', async () => {
-      const error = Object.assign(new Error('Not found'), { status: 404 });
+      const error = new ApiRequestError(404, { error: 'Not found' });
       vi.mocked(getDatabase).mockRejectedValueOnce(error);
       await loadDatabase('missing-db');
       expect(getError()).toBe('Database not found');

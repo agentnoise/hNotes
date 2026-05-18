@@ -131,7 +131,7 @@ pub fn parse_frontmatter(content: &str) -> Frontmatter {
 /// Returns `None` if no valid frontmatter block is present. Mirrors the
 /// JS-side `findFrontmatterBounds` semantics, including stripping leading
 /// whitespace before the opening `---`.
-fn find_frontmatter_bounds(content: &str) -> Option<(usize, usize, usize)> {
+pub fn find_frontmatter_bounds(content: &str) -> Option<(usize, usize, usize)> {
     let trimmed_start = content.len() - content.trim_start().len();
     let rest = &content[trimmed_start..];
     if !rest.starts_with("---") {
@@ -143,11 +143,31 @@ fn find_frontmatter_bounds(content: &str) -> Option<(usize, usize, usize)> {
     let yaml_start = after_dashes + nl_after_opening + 1;
 
     // Locate the closing `---` line.
+    // First, check for the empty-frontmatter case: the content right after the
+    // opening delimiter's newline starts with `---` (e.g. "---\n---\nBody").
+    if content[yaml_start..].starts_with("---") {
+        let close_idx = yaml_start;
+        let after_close = close_idx + 3;
+        let next = content.as_bytes().get(after_close).copied();
+        if next.is_none() || next == Some(b'\n') || next == Some(b'\r') {
+            let body_start = match next {
+                Some(b'\r') if content.as_bytes().get(after_close + 1) == Some(&b'\n') => {
+                    after_close + 2
+                }
+                Some(b'\n') => after_close + 1,
+                None => content.len(),
+                _ => after_close + 1,
+            };
+            return Some((yaml_start, close_idx, body_start));
+        }
+    }
+
+    // General case: search for `\n---` as the closing delimiter.
     let mut search_pos = yaml_start;
     loop {
         let rel_idx = content[search_pos..].find("\n---")?;
         let close_idx = search_pos + rel_idx + 1; // point at the '-'
-        // The closing `---` must terminate the line (end-of-string, \n, or \r).
+                                                  // The closing `---` must terminate the line (end-of-string, \n, or \r).
         let after_close = close_idx + 3;
         let next = content.as_bytes().get(after_close).copied();
         if next.is_none() || next == Some(b'\n') || next == Some(b'\r') {
@@ -681,5 +701,47 @@ mod tests {
         let raw = parse_frontmatter_raw(&out);
         assert_eq!(raw.get("priority").map(String::as_str), Some("high"));
         assert_eq!(raw.get("title").map(String::as_str), Some("Hello"));
+    }
+
+    // --- find_frontmatter_bounds -----------------------------------------------
+
+    #[test]
+    fn find_bounds_normal_frontmatter() {
+        let content = "---\nbanner: img.jpg\n---\nBody text";
+        let (yaml_start, yaml_end, body_start) = find_frontmatter_bounds(content).unwrap();
+        assert_eq!(&content[yaml_start..yaml_end], "banner: img.jpg\n");
+        assert_eq!(&content[body_start..], "Body text");
+    }
+
+    #[test]
+    fn find_bounds_empty_frontmatter() {
+        // Empty frontmatter: opening --- immediately followed by closing ---
+        let content = "---\n---\nBody text";
+        let (yaml_start, yaml_end, body_start) = find_frontmatter_bounds(content).unwrap();
+        // yaml_start == yaml_end means zero-length YAML block
+        assert_eq!(yaml_start, yaml_end);
+        assert_eq!(&content[body_start..], "Body text");
+    }
+
+    #[test]
+    fn find_bounds_no_frontmatter() {
+        assert!(find_frontmatter_bounds("Just a plain note").is_none());
+    }
+
+    #[test]
+    fn find_bounds_crlf_frontmatter() {
+        let content = "---\r\ntags: [rust]\r\n---\r\nHello CRLF";
+        let (yaml_start, yaml_end, body_start) = find_frontmatter_bounds(content).unwrap();
+        assert_eq!(content[yaml_start..yaml_end].trim(), "tags: [rust]");
+        assert_eq!(&content[body_start..], "Hello CRLF");
+    }
+
+    #[test]
+    fn find_bounds_empty_frontmatter_crlf() {
+        // Empty frontmatter with CRLF line endings
+        let content = "---\r\n---\r\nBody CRLF";
+        let (yaml_start, yaml_end, body_start) = find_frontmatter_bounds(content).unwrap();
+        assert_eq!(yaml_start, yaml_end);
+        assert_eq!(&content[body_start..], "Body CRLF");
     }
 }

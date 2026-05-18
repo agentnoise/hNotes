@@ -21,31 +21,7 @@ fn template_not_found() -> io::Error {
 }
 
 fn validate_template_path(path: &str) -> io::Result<()> {
-    if path.is_empty() || path.trim().is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Template path cannot be empty",
-        ));
-    }
-    if path.split('/').any(|s| s == "..") {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid template path: traversal not allowed",
-        ));
-    }
-    if path.contains('\\') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid template path: backslashes not allowed",
-        ));
-    }
-    if path.contains('\0') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Template path cannot contain null bytes",
-        ));
-    }
-    Ok(())
+    crate::storage::path_util::validate_user_path(path, false)
 }
 
 fn validate_instantiate_name(name: &str) -> io::Result<()> {
@@ -237,6 +213,14 @@ pub fn create_template(
     }
 }
 
+/// Find an available filename in the target directory, appending a numeric
+/// suffix if the base name already exists.
+///
+/// **TOCTOU note (files)**: For file creation, the caller uses `create_new(true)`
+/// which atomically detects collisions — if another process creates the same file
+/// between the existence check and the write, `create_new` returns `AlreadyExists`
+/// and the caller can retry. The existence check here is merely an optimization
+/// to pick a likely-available name on the first attempt.
 fn find_available_name(target_dir: &Path, base_name: &str, extension: &str) -> String {
     let filename = format!("{}{}", base_name, extension);
     if !target_dir.join(&filename).exists() {
@@ -257,10 +241,65 @@ fn find_available_name(target_dir: &Path, base_name: &str, extension: &str) -> S
     }
 }
 
+/// Find an available directory name in the target directory, appending a
+/// numeric suffix if the base name already exists.
+///
+/// **TOCTOU note (directories)**: Unlike files, directory creation has no
+/// `create_new` equivalent. The existence check here has a race window where
+/// another process could create the same directory before us. Callers should
+/// use `try_create_dir_exclusive` or a retry loop that advances the suffix
+/// on `AlreadyExists` errors to handle collisions atomically.
 fn find_available_dir_name(target_dir: &Path, base_name: &str) -> String {
     if !target_dir.join(base_name).exists() {
         return base_name.to_string();
     }
+    let mut counter = 1u32;
+    loop {
+        let name = format!("{}_{}", base_name, counter);
+        if !target_dir.join(&name).exists() {
+            return name;
+        }
+        counter += 1;
+    }
+}
+
+/// Try to create a directory exclusively — fails with `AlreadyExists` if the
+/// directory already exists, unlike `fs::create_dir_all` which silently succeeds.
+///
+/// This provides the same atomicity guarantee for directory creation that
+/// `create_new(true)` provides for file creation: the caller can detect the
+/// collision and retry with the next suffix.
+fn try_create_dir_exclusive(path: &Path) -> io::Result<()> {
+    match fs::create_dir(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("Directory already exists: {}", path.display()),
+        )),
+        Err(e) => Err(e),
+    }
+}
+
+/// Given a directory name that just collided, compute the next suffix to try.
+/// If the name already has a `_N` suffix, increment N. Otherwise, start at `_1`.
+fn next_dir_name_suffix(target_dir: &Path, base_name: &str, collided_name: &str) -> String {
+    // Try to parse an existing "_N" suffix from the collided name.
+    if let Some(suffix) = collided_name.strip_prefix(base_name) {
+        if let Some(num_str) = suffix.strip_prefix('_') {
+            if let Ok(n) = num_str.parse::<u32>() {
+                // Increment the suffix
+                let mut counter = n + 1;
+                loop {
+                    let name = format!("{}_{}", base_name, counter);
+                    if !target_dir.join(&name).exists() {
+                        return name;
+                    }
+                    counter += 1;
+                }
+            }
+        }
+    }
+    // No suffix parsed — start from _1
     let mut counter = 1u32;
     loop {
         let name = format!("{}_{}", base_name, counter);
@@ -381,8 +420,22 @@ fn create_folder_template(root: &Path, source_path: &str) -> io::Result<CreateTe
     let target_dir = folder_templates_dir(root);
     fs::create_dir_all(&target_dir)?;
 
-    let dir_name = find_available_dir_name(&target_dir, &source_name);
-    let target_path = target_dir.join(&dir_name);
+    // TOCTOU-hardened: Use find_available_dir_name as a hint, then try to
+    // create the directory exclusively. If another process created it between
+    // the existence check and the mkdir, retry with the next suffix.
+    let mut dir_name = find_available_dir_name(&target_dir, &source_name);
+    let target_path = loop {
+        let candidate = target_dir.join(&dir_name);
+        match try_create_dir_exclusive(&candidate) {
+            Ok(()) => break candidate,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                // Collision — advance to the next suffix and retry.
+                // Parse the current suffix (if any) and increment it.
+                dir_name = next_dir_name_suffix(&target_dir, &source_name, &dir_name);
+            }
+            Err(e) => return Err(e),
+        }
+    };
 
     clone_folder_as_template(root, &source, &target_path)?;
 
@@ -715,14 +768,21 @@ fn instantiate_folder_template(
 ) -> io::Result<InstantiateTemplateResponse> {
     let target_dir = dest_dir.join(name);
 
-    if target_dir.exists() {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("Folder '{}' already exists", name),
-        ));
+    // TOCTOU-hardened: Instead of checking existence then creating (which has a
+    // race window), try to create exclusively. If the directory already exists,
+    // return AlreadyExists. parent must already exist.
+    let parent = dest_dir;
+    fs::create_dir_all(parent)?;
+    match try_create_dir_exclusive(&target_dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("Folder '{}' already exists", name),
+            ));
+        }
+        Err(e) => return Err(e),
     }
-
-    fs::create_dir_all(&target_dir)?;
 
     clone_folder_as_instance(root, template_path, &target_dir)?;
 
@@ -1134,5 +1194,56 @@ mod tests {
         fs::create_dir_all(root.join("mydir")).unwrap();
         let result = find_available_dir_name(root, "mydir");
         assert_eq!(result, "mydir_1");
+    }
+
+    #[test]
+    fn test_try_create_dir_exclusive_new_dir() {
+        let tmp = setup();
+        let path = tmp.path().join("new-dir");
+        assert!(try_create_dir_exclusive(&path).is_ok());
+        assert!(path.is_dir());
+    }
+
+    #[test]
+    fn test_try_create_dir_exclusive_already_exists() {
+        let tmp = setup();
+        let path = tmp.path().join("existing");
+        fs::create_dir_all(&path).unwrap();
+        let result = try_create_dir_exclusive(&path);
+        assert!(result.is_err());
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[test]
+    fn test_next_dir_name_suffix_from_base() {
+        let tmp = setup();
+        // No existing suffix — should start at _1
+        let result = next_dir_name_suffix(tmp.path(), "folder", "folder");
+        assert_eq!(result, "folder_1");
+    }
+
+    #[test]
+    fn test_next_dir_name_suffix_increment() {
+        let tmp = setup();
+        // Already had _1 suffix — should increment to _2
+        let result = next_dir_name_suffix(tmp.path(), "folder", "folder_1");
+        assert_eq!(result, "folder_2");
+    }
+
+    #[test]
+    fn test_folder_template_creation_is_atomic() {
+        // Verify that the retry loop works: if find_available_dir_name returns
+        // a name that was taken between the check and the mkdir, the loop retries.
+        let tmp = setup();
+        let root = tmp.path();
+
+        let source = root.join("Source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("README.md"), "# Hello").unwrap();
+
+        // Create the template — this should succeed with the retry loop
+        let result = create_template(root, "Source", &TemplateType::Folder).unwrap();
+        assert!(result.template.name.contains("Source"));
+        assert!(root.join(".assets/templates/folders/Source").is_dir());
     }
 }

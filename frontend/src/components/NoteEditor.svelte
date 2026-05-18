@@ -554,7 +554,7 @@
     font-size: 0.75rem;
     white-space: nowrap;
     padding: 0.15rem 0.5rem;
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
   }
 
   .note-editor__status--loading {
@@ -586,7 +586,7 @@
   .note-editor__btn {
     padding: 0.2rem 0.5rem;
     border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     background: var(--color-surface-primary, #ffffff);
     color: var(--color-text-primary, #374151);
     font-size: 0.7rem;
@@ -650,7 +650,7 @@
   .note-editor__content :global(.ProseMirror pre) {
     margin: 0 0 1em;
     padding: 0.85em 1em;
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     overflow-x: auto;
     background: var(--color-code-background, #282c34);
     color: var(--color-code-text, #1f2937);
@@ -673,7 +673,7 @@
     font-size: 0.875em;
     padding: 0.2em 0.4em;
     background: var(--color-surface-tertiary, #f3f4f6);
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
     color: var(--color-danger, #dc2626);
   }
 
@@ -737,7 +737,7 @@
     font-size: 0.85rem;
     background: var(--color-surface-tertiary, #f3f4f6);
     padding: 0.15rem 0.4rem;
-    border-radius: 3px;
+    border-radius: var(--border-radius-sm);
     color: var(--color-danger, #dc2626);
   }
 
@@ -767,7 +767,7 @@
     text-decoration: underline;
     cursor: pointer;
     background: var(--color-primary-ghost, rgba(99, 102, 241, 0.08));
-    border-radius: 2px;
+    border-radius: var(--border-radius-sm);
     padding: 0 2px;
   }
 

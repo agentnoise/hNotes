@@ -2,7 +2,6 @@ use super::blocking;
 use super::error::AppError;
 use super::helpers::resolve_effective_root;
 use super::state::AppState;
-use crate::tags::TagIndex;
 use crate::templates::storage;
 use crate::templates::{
     CreateTemplateRequest, InstantiateTemplateRequest, InstantiateTemplateResponse,
@@ -51,7 +50,7 @@ pub async fn delete_template(
 ) -> Result<axum::http::StatusCode, AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     blocking(move || storage::delete_template(&effective_root, &path)).await??;
-    Ok(axum::http::StatusCode::OK)
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 pub async fn instantiate_template(
@@ -76,27 +75,56 @@ pub async fn instantiate_template(
 
     let created_path = result.path.clone();
 
+    // Post-instantiation index updates: these are synchronous filesystem reads
+    // that must run on the blocking thread pool to avoid stalling the async runtime.
     if created_path.ends_with(".md") {
-        if let Ok(content) = std::fs::read_to_string(root_for_index.join(&created_path)) {
+        let root_clone = root_for_index.clone();
+        let path_clone = created_path.clone();
+        let content = blocking(move || {
+            std::fs::read_to_string(root_clone.join(&path_clone))
+        }).await?.ok();
+
+        if let Some(content) = content {
             let mut index = state.tag_index.write().await;
             index.update_note(&created_path, &content);
             drop(index);
             state.search_index.update_note(&created_path, &content);
         }
-    } else if std::fs::metadata(root_for_index.join(&created_path))
-        .map(|m| m.is_dir())
-        .unwrap_or(false)
-    {
-        let mut index = state.tag_index.write().await;
-        scan_dir_for_tags(&root_for_index, &created_path, &mut index);
-        drop(index);
-        scan_dir_for_search(&root_for_index, &created_path, &state.search_index);
+    } else {
+        let root_clone = root_for_index.clone();
+        let path_clone = created_path.clone();
+        let is_dir = blocking(move || {
+            std::fs::metadata(root_clone.join(&path_clone))
+                .map(|m| m.is_dir())
+                .unwrap_or(false)
+        }).await?;
+
+        if is_dir {
+            // scan_dir_for_tags and scan_dir_for_search do synchronous
+            // read_dir/read_to_string calls, so they must run in blocking().
+            let root_clone = root_for_index.clone();
+            let path_clone = created_path.clone();
+            let tag_results = blocking(move || {
+                let mut results = Vec::new();
+                collect_md_entries(&root_clone, &path_clone, &mut results);
+                results
+            }).await?;
+
+            for (rel_path, content) in &tag_results {
+                state.tag_index.write().await.update_note(rel_path, content);
+            }
+            for (rel_path, content) in &tag_results {
+                state.search_index.update_note(rel_path, content);
+            }
+        }
     }
 
     Ok((StatusCode::CREATED, Json(result)))
 }
 
-fn scan_dir_for_tags(root: &std::path::Path, dir_path: &str, index: &mut TagIndex) {
+/// Recursively collect `.md` file entries (relative_path, content) under a directory.
+/// Skips dot-prefixed entries. Designed to be called within a `blocking()` closure.
+fn collect_md_entries(root: &std::path::Path, dir_path: &str, results: &mut Vec<(String, String)>) {
     let Ok(entries) = std::fs::read_dir(root.join(dir_path)) else {
         return;
     };
@@ -106,45 +134,20 @@ fn scan_dir_for_tags(root: &std::path::Path, dir_path: &str, index: &mut TagInde
         if name_str.starts_with('.') {
             continue;
         }
+        let file_type = match entry.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
         let sub_path = if dir_path.is_empty() {
             name_str.to_string()
         } else {
             format!("{}/{}", dir_path, name_str)
         };
-        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-            scan_dir_for_tags(root, &sub_path, index);
+        if file_type.is_dir() {
+            collect_md_entries(root, &sub_path, results);
         } else if name_str.ends_with(".md") {
             if let Ok(content) = std::fs::read_to_string(entry.path()) {
-                index.update_note(&sub_path, &content);
-            }
-        }
-    }
-}
-
-fn scan_dir_for_search(
-    root: &std::path::Path,
-    dir_path: &str,
-    search_index: &crate::search::SearchIndex,
-) {
-    let Ok(entries) = std::fs::read_dir(root.join(dir_path)) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str.starts_with('.') {
-            continue;
-        }
-        let sub_path = if dir_path.is_empty() {
-            name_str.to_string()
-        } else {
-            format!("{}/{}", dir_path, name_str)
-        };
-        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-            scan_dir_for_search(root, &sub_path, search_index);
-        } else if name_str.ends_with(".md") {
-            if let Ok(content) = std::fs::read_to_string(entry.path()) {
-                search_index.update_note(&sub_path, &content);
+                results.push((sub_path, content));
             }
         }
     }

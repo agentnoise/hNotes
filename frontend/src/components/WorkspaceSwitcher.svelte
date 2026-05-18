@@ -231,7 +231,7 @@
     border: none;
     cursor: pointer;
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: var(--border-radius-sm);
     font-size: 14px;
     font-weight: 600;
     color: var(--color-text-primary, #374151);
@@ -285,13 +285,13 @@
     margin-top: 4px;
     background: var(--color-surface-primary, #ffffff);
     border: 1px solid var(--color-border-menu, #ddd);
-    border-radius: 6px;
+    border-radius: var(--border-radius-md);
     box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
     padding: 4px 0;
     min-width: 160px;
     max-height: 240px;
     overflow-y: auto;
-    z-index: 999;
+    z-index: var(--z-index-overlay);
     list-style: none;
     margin: 0;
   }
