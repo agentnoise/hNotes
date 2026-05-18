@@ -5,8 +5,11 @@
     isLoading,
     getError,
     refreshTree,
+    getCurrentRootPath,
+    deleteNode,
   } from '@stores/fileTree.svelte';
-  import { clearMultiSelection } from '@stores/multiSelect.svelte';
+  import { clearMultiSelection, getMultiSelectedPaths, getMultiSelectionCount } from '@stores/multiSelect.svelte';
+  import { getSelectedPath } from '@stores/selectedNote.svelte';
   import {
     getIsOpen as getCreateModalOpen,
     getType as getCreateModalType,
@@ -37,10 +40,12 @@
   import { createDiagram } from '@stores/diagram.svelte';
   import { navigateToWhiteboard, navigateToDiagram } from '@stores/router.svelte';
   import ImportModal from '@components/ImportModal.svelte';
+  import ConfirmModal from '@components/ConfirmModal.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
   import { extractMarkdownFiles, listZipEntries } from '@utils/zipExtractor';
   import { detectSiyuanExport, convertSiyuanZip, debugConversionResult } from '@utils/siyuanConverter';
-  import { exportWorkspace } from '@api/client';
+  import { exportWorkspace, batchTrash } from '@api/client';
+  import { restoreItem } from '@stores/trash.svelte';
   import { getIsImporting } from '@stores/import.svelte';
 
   let showNewMenu = $state(false);
@@ -84,8 +89,6 @@
   $effect(() => {
     function handleKeydown(e: KeyboardEvent): void {
       if (e.key === 'Escape') {
-        // Don't clear if a modal, context menu, or input is active —
-        // those handlers should manage their own Escape behavior
         const activeEl = document.activeElement;
         const isInputFocused = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
         const isModalOpen = document.querySelector('.modal-overlay, .context-menu-overlay, [role="dialog"]');
@@ -93,10 +96,87 @@
 
         clearMultiSelection();
       }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const activeEl = document.activeElement;
+        const isInputFocused = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+        const isEditorFocused = activeEl?.closest?.('[contenteditable="true"]');
+        const isModalOpen = document.querySelector('.modal-overlay, .context-menu-overlay, [role="dialog"]');
+        if (isInputFocused || isEditorFocused || isModalOpen) return;
+
+        const multiCount = getMultiSelectionCount();
+        if (multiCount > 1) {
+          e.preventDefault();
+          handleDeleteKeyMulti();
+        } else {
+          const selectedPath = getSelectedPath();
+          if (selectedPath) {
+            e.preventDefault();
+            handleDeleteKeySingle(selectedPath);
+          }
+        }
+      }
     }
     window.addEventListener('keydown', handleKeydown);
     return () => window.removeEventListener('keydown', handleKeydown);
   });
+
+  let deleteKeyTargetPath = $state<string | null>(null);
+  let confirmDeleteKeyOpen = $state(false);
+  let confirmDeleteKeyMultiOpen = $state(false);
+
+  function handleDeleteKeySingle(path: string): void {
+    deleteKeyTargetPath = path;
+    confirmDeleteKeyOpen = true;
+  }
+
+  function handleDeleteKeyMulti(): void {
+    confirmDeleteKeyMultiOpen = true;
+  }
+
+  async function handleConfirmDeleteKey(): Promise<void> {
+    confirmDeleteKeyOpen = false;
+    if (!deleteKeyTargetPath) return;
+    const path = deleteKeyTargetPath;
+    deleteKeyTargetPath = null;
+    try {
+      const trashId = await deleteNode(path);
+      if (trashId) {
+        showToast('Item deleted.', async () => {
+          await restoreItem(trashId);
+        });
+      }
+    } catch (err) {
+      console.error('Delete failed:', err);
+    }
+  }
+
+  function handleCancelDeleteKey(): void {
+    confirmDeleteKeyOpen = false;
+    deleteKeyTargetPath = null;
+  }
+
+  async function handleConfirmDeleteKeyMulti(): Promise<void> {
+    confirmDeleteKeyMultiOpen = false;
+    const paths = getMultiSelectedPaths();
+    if (paths.length === 0) return;
+    try {
+      const root = getCurrentRootPath() || undefined;
+      const result = await batchTrash(paths, root);
+      clearMultiSelection();
+      await refreshTree();
+      if (result.failed.length > 0) {
+        showToast(`${result.failed.length} of ${paths.length} item(s) failed to trash.`);
+      }
+    } catch (err) {
+      showToast('Failed to trash selected items.');
+      console.error('Batch trash failed:', err);
+    }
+  }
+
+  function handleCancelDeleteKeyMulti(): void {
+    confirmDeleteKeyMultiOpen = false;
+  }
 
   function openSettings(): void {
     settingsModalOpen = true;
@@ -363,6 +443,26 @@
 
 <SettingsModal isOpen={settingsModalOpen} onClose={closeSettings} />
 <ImportModal />
+
+<ConfirmModal
+  isOpen={confirmDeleteKeyOpen}
+  title="Delete Item?"
+  message="The selected item will be moved to trash."
+  onConfirm={handleConfirmDeleteKey}
+  onCancel={handleCancelDeleteKey}
+  confirmLabel="Delete"
+  destructive={true}
+/>
+
+<ConfirmModal
+  isOpen={confirmDeleteKeyMultiOpen}
+  title="Delete {getMultiSelectionCount()} Items?"
+  message="{getMultiSelectionCount()} selected items will be moved to trash."
+  onConfirm={handleConfirmDeleteKeyMulti}
+  onCancel={handleCancelDeleteKeyMulti}
+  confirmLabel="Delete All"
+  destructive={true}
+/>
 
 <style>
   .file-tree {

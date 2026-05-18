@@ -103,6 +103,8 @@
   as="div"
   class="image-wrapper image-align-{alignment}"
   data-selected={showControls ? 'true' : undefined}
+  draggable="true"
+  data-drag-handle
 >
   <div class="image-frame" bind:this={wrapperEl} style="width:{width}">
     {#if resolvedSrc}

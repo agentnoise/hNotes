@@ -12,6 +12,7 @@
     getDragSourcePath,
     setDragSourcePath,
     refreshTree,
+    getCurrentRootPath,
   } from '@stores/fileTree.svelte';
   import { createWhiteboard } from '@stores/whiteboard.svelte';
   import { createDiagram } from '@stores/diagram.svelte';
@@ -26,7 +27,9 @@
     selectRange,
     flattenTree,
     getMultiSelectionCount,
+    getMultiSelectedPaths,
   } from '@stores/multiSelect.svelte';
+  import { batchTrash } from '@api/client';
   import { showToast } from '@stores/toast.svelte';
   import { restoreItem } from '@stores/trash.svelte';
   import { startImport } from '@stores/import.svelte';
@@ -77,6 +80,7 @@
 
   // Delete confirmation modal state
   let confirmDeleteOpen = $state(false);
+  let confirmMultiDeleteOpen = $state(false);
 
   let isFolder = $derived(node.is_dir);
   let isDatabase = $derived(!!node.is_database);
@@ -315,7 +319,14 @@
   }
 
   function handleDelete(): void {
-    confirmDeleteOpen = true;
+    const multiCount = getMultiSelectionCount();
+    if (multiCount > 1 && isMultiSelected(node.path)) {
+      confirmMultiDeleteOpen = true;
+      confirmDeleteOpen = false;
+    } else {
+      confirmDeleteOpen = true;
+      confirmMultiDeleteOpen = false;
+    }
     contextMenu = null;
     showAddMenu = false;
   }
@@ -376,6 +387,11 @@
   /** Handle confirm delete from modal */
   function handleConfirmDelete(): void {
     confirmDeleteOpen = false;
+    const multiCount = getMultiSelectionCount();
+    if (multiCount > 1 && isMultiSelected(node.path)) {
+      handleConfirmMultiDelete();
+      return;
+    }
     const itemName = node.is_dir ? node.name : displayName;
     deleteNode(node.path).then((trashId) => {
       if (trashId) {
@@ -386,6 +402,28 @@
     }).catch((err: unknown) => {
       console.error('Delete operation failed:', err);
     });
+  }
+
+  async function handleConfirmMultiDelete(): Promise<void> {
+    confirmMultiDeleteOpen = false;
+    const paths = getMultiSelectedPaths();
+    if (paths.length === 0) return;
+    try {
+      const root = getCurrentRootPath() || undefined;
+      const result = await batchTrash(paths, root);
+      clearMultiSelection();
+      await refreshTree();
+      if (result.failed.length > 0) {
+        showToast(`${result.failed.length} of ${paths.length} item(s) failed to trash.`);
+      }
+    } catch (err) {
+      showToast('Failed to trash selected items.');
+      console.error('Batch trash failed:', err);
+    }
+  }
+
+  function handleCancelMultiDelete(): void {
+    confirmMultiDeleteOpen = false;
   }
 
   /** Handle cancel delete from modal */
@@ -884,6 +922,16 @@
   onConfirm={handleConfirmDelete}
   onCancel={handleCancelDelete}
   confirmLabel="Delete"
+  destructive={true}
+/>
+
+<ConfirmModal
+  isOpen={confirmMultiDeleteOpen}
+  title="Delete {getMultiSelectionCount()} Items?"
+  message="{getMultiSelectionCount()} selected items will be moved to trash."
+  onConfirm={handleConfirmMultiDelete}
+  onCancel={handleCancelMultiDelete}
+  confirmLabel="Delete All"
   destructive={true}
 />
 

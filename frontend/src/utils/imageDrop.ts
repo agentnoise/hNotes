@@ -28,9 +28,13 @@ export const ImageDrop = Extension.create({
         props: {
           handleDrop(view, event) {
             const dt = event.dataTransfer;
-            // Internal file-tree drags carry text/plain — leave them to
-            // the file tree's own move handling.
-            if (!dt || !isExternalFileDrag(dt)) return false;
+            if (!dt) return false;
+            // Internal editor node drags (e.g. reordering an image block)
+            // are handled by ProseMirror's built-in drop handler —
+            // never intercept those.
+            const dragging = (view as unknown as { dragging?: unknown }).dragging;
+            if (dragging) return false;
+            if (!isExternalFileDrag(dt)) return false;
             const files = extractImageFiles(dt);
             if (files.length === 0) return false;
             event.preventDefault();
