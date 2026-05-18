@@ -15,6 +15,7 @@
   import AttributesModal from '@components/AttributesModal.svelte';
   import ImagePicker from '@components/ImagePicker.svelte';
   import { getIsOpen as getImagePickerOpen } from '@stores/imagePicker.svelte';
+  import ImageUploadIndicator from '@components/ImageUploadIndicator.svelte';
   import { setBannerPath } from '@utils/frontmatter';
   import {
     getEditingPath,
@@ -495,6 +496,7 @@
     editor={editor}
     workspaceRoot={workspaceRootForBanner}
   />
+  <ImageUploadIndicator />
   <PromptModal
     isOpen={getAIPromptOpen()}
     title={getAIPromptTitle()}
