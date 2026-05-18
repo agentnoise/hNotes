@@ -302,7 +302,7 @@
 - **Safety**: All path parameters are validated via `validate_path()` (rejects `..`, null bytes, absolute paths). `batch_update_tags` skips non-markdown files. Tool descriptions include guidance on how to use tags and attributes, their YAML format, and common patterns.
 - **Search/tag index updates**: After any tool modifies a note's content (tags, attributes), the search index and tag index are updated incrementally, matching the behavior of the existing `update_note` API endpoint.
 
-### 25. Whiteboard (Freeform Canvas) 📋
+### 25. Whiteboard (Freeform Canvas) ✅
 
 - A `.whiteboard` file is a first-class workspace object that appears in the file tree alongside notes, databases, and diagrams. It holds a freeform drawing canvas powered by **Fabric.js** — a framework-agnostic vanilla canvas library used imperatively from Svelte (no React, no external editor app).
 - **Capabilities**: freehand pen drawing, basic shapes (rectangle, ellipse, line/arrow), editable text boxes, image placement, multi-select, and move/resize/rotate of objects — all from Fabric.js built-ins. No custom canvas engine is built.
@@ -312,7 +312,7 @@
 - **Auto-save**: changes are debounced (1s) and written atomically. A dirty indicator shows unsaved state. The editor follows the active hnotes theme (light/dark).
 - `.whiteboard` files are skipped by the markdown search indexer (they are JSON, not prose).
 
-### 26. Diagram Editor (Node-Based) 📋
+### 26. Diagram Editor (Node-Based) ✅
 
 - A `.diagram` file is a first-class workspace object that appears in the file tree alongside notes, databases, and whiteboards. It holds a node/edge diagram powered by **Svelte Flow** (`@xyflow/svelte`) — a native Svelte library (no React).
 - **Capabilities**: add nodes (text/sticky/shape cards with in-node editable labels), connect them with edges/arrows, pan/zoom an infinite canvas, plus minimap and canvas controls — all from Svelte Flow built-ins. Suited to flowcharts and architecture diagrams.
@@ -331,4 +331,4 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1 (MVP)    | ✅ Shipped                                                                                                                                                                                                                                  |
 | Phase 2 (Middle) | ✅ Complete — workspaces ✅, themes ✅, modals ✅, folder overviews ✅, multi-select ✅, banner images ✅, OS file picker ✅, dot file hiding ✅, tag overhaul ✅, attributes modal ✅, folder import ✅                                    |
-| Phase 3 (Full)   | ✅ Complete — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, AI tool loop ✅, AI tag/attr tools ✅, whiteboard 📋, diagram 📋, in-note images 📋 |
+| Phase 3 (Full)   | ✅ Complete — search ✅, import/export ✅ (SiYuan converter ✅), drag-and-drop ✅, databases ✅, custom icons ✅, templates ✅, creation slash commands ✅, AI ✅, AI tool loop ✅, AI tag/attr tools ✅, whiteboard ✅, diagram ✅, in-note images 📋 |
