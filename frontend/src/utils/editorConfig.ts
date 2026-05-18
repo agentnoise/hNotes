@@ -22,6 +22,7 @@ import { WikilinkMark } from '@utils/wikilinkMark';
 import { WikilinkExtension } from '@utils/wikilinkExtension';
 import { SlashCommandExtension } from '@utils/slashCommandExtension';
 import { DbqueryAwareCodeBlock } from '@utils/dbqueryNodeExtension';
+import { ImageNode } from '@utils/imageNode';
 
 /** Shared lowlight instance for syntax highlighting in code blocks */
 const lowlight = createLowlight(common);
@@ -78,6 +79,7 @@ export function getHnotesExtensions() {
     TableCell,
     TableHeader,
     WikilinkMark,
+    ImageNode,
     SlashCommandExtension,
     WikilinkExtension,
   ];
