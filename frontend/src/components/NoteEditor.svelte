@@ -403,31 +403,6 @@
 </script>
 
 <div class="note-editor">
-  <div class="note-editor__header">
-    <span class="note-editor__path">{editingPath ?? selectedPath ?? ''}</span>
-    <div class="note-editor__actions">
-      {#if loading}
-        <span class="note-editor__status note-editor__status--loading" aria-live="polite">Loading…</span>
-      {:else if saveStatus === 'conflict'}
-        <span class="note-editor__status note-editor__status--conflict" role="alert" aria-live="assertive" title={saveError}>⚠ Conflict</span>
-        <button class="note-editor__btn note-editor__btn--overwrite" onclick={handleOverwrite} title="Force overwrite (ignore server changes)">
-          Overwrite
-        </button>
-        <button class="note-editor__btn note-editor__btn--reload" onclick={handleReload} title="Reload from server (discard local changes)">
-          Reload
-        </button>
-      {:else if saveStatus === 'saving'}
-        <span class="note-editor__status note-editor__status--saving" aria-live="polite">Saving…</span>
-      {:else if saveStatus === 'unsaved'}
-        <span class="note-editor__status note-editor__status--unsaved" aria-live="polite">● Unsaved</span>
-      {:else if saveStatus === 'saved'}
-        <span class="note-editor__status note-editor__status--saved" aria-live="polite">✓ Saved</span>
-      {:else}
-        <span class="note-editor__modified">Modified {modifiedText}</span>
-      {/if}
-    </div>
-  </div>
-
   {#if loading}
     <div class="note-editor__loading">
       <div class="note-editor__spinner"></div>
@@ -448,6 +423,25 @@
     <div class="note-editor__toolbar">
       <EditorToolbar {editor} banner={currentBanner} onSetBanner={handleSetBanner} />
       <TagsEditor />
+      <div class="note-editor__actions">
+        {#if saveStatus === 'conflict'}
+          <span class="note-editor__status note-editor__status--conflict" role="alert" aria-live="assertive" title={saveError}>⚠ Conflict</span>
+          <button class="note-editor__btn note-editor__btn--overwrite" onclick={handleOverwrite} title="Force overwrite (ignore server changes)">
+            Overwrite
+          </button>
+          <button class="note-editor__btn note-editor__btn--reload" onclick={handleReload} title="Reload from server (discard local changes)">
+            Reload
+          </button>
+        {:else if saveStatus === 'saving'}
+          <span class="note-editor__status note-editor__status--saving" aria-live="polite">Saving…</span>
+        {:else if saveStatus === 'unsaved'}
+          <span class="note-editor__status note-editor__status--unsaved" aria-live="polite">● Unsaved</span>
+        {:else if saveStatus === 'saved'}
+          <span class="note-editor__status note-editor__status--saved" aria-live="polite">✓ Saved</span>
+        {:else if modifiedText}
+          <span class="note-editor__modified">Modified {modifiedText}</span>
+        {/if}
+      </div>
     </div>
     <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
     <div class="note-editor__content" onclick={handleEditorWikilinkClick}>
@@ -516,31 +510,13 @@
     overflow: hidden;
   }
 
-  /* Header with path and save status */
-  .note-editor__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.5rem 1.5rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
-    flex-shrink: 0;
-  }
-
-  .note-editor__path {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    color: var(--color-text-secondary, #6b7280);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .note-editor__actions {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     flex-shrink: 0;
+    margin-left: auto;
+    padding-left: 0.5rem;
   }
 
   .note-editor__modified {

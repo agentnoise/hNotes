@@ -6,10 +6,8 @@ import {
   getOpenTabs,
   getActiveTab,
   isOpen,
-  tabKind,
   TAB_TRASH,
   restoreTabs,
-  persistTabs,
   resetStore,
 } from './tabs.svelte';
 

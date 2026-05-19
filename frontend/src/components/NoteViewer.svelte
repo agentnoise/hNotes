@@ -8,7 +8,6 @@
     getCurrentPath,
   } from '@stores/noteViewer.svelte';
   import { isEditing, startEditing } from '@stores/noteEditor.svelte';
-  import { formatRelativeTime } from '@utils/format';
   import { renderMarkdown } from '@utils/markdown';
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
   import { scanBacklinks, clearBacklinks } from '@stores/backlinks.svelte';
@@ -32,9 +31,6 @@
   const renderedHtml = $derived(
     content ? renderMarkdown(content, getCurrentRootPath() || undefined) : '',
   );
-
-  // Formatted last-modified string
-  const modifiedText = $derived(formatRelativeTime(modified));
 
   // Container for the rendered markdown body. Used to find dbquery placeholders
   // post-render and mount Svelte components into them.
@@ -149,15 +145,6 @@
         {/if}
       </div>
     {:else if currentPath}
-      <div class="note-viewer__header">
-        <span class="note-viewer__path">{currentPath ?? ''}</span>
-        <div class="note-viewer__header-actions">
-          <span class="note-viewer__modified">Modified {modifiedText}</span>
-          <button class="note-viewer__edit-btn" onclick={handleEdit} title="Edit note (Ctrl+E)">
-            ✏️ Edit
-          </button>
-        </div>
-      </div>
       {#if content}
         <div
           class="note-viewer__content prose"
@@ -198,56 +185,10 @@
     overflow: hidden;
   }
 
-  /* Header with path and modified time */
-  .note-viewer__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.5rem 1.5rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
-    flex-shrink: 0;
-  }
-
-  .note-viewer__path {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    color: var(--color-text-secondary, #6b7280);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .note-viewer__header-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    flex-shrink: 0;
-  }
-
   .note-viewer__modified {
     font-size: 0.75rem;
     color: var(--color-text-tertiary, #9ca3af);
     white-space: nowrap;
-  }
-
-  .note-viewer__edit-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.3rem 0.75rem;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: var(--border-radius-sm);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
-    font-size: 0.8rem;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .note-viewer__edit-btn:hover {
-    background: var(--color-surface-tertiary, #f3f4f6);
-    border-color: var(--color-border-disabled, #9ca3af);
   }
 
   /* Scrollable content area */

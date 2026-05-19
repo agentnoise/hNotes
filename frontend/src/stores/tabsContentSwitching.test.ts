@@ -57,11 +57,11 @@ describe('tab-aware content switching logic', () => {
       expect(getActiveTab()).toBe('notes/first.md');
     });
 
-    it('switching moves the tab to rightmost position (MRU)', () => {
+    it('switching does not reorder the tab list', () => {
       openTab('notes/a.md');
       openTab('notes/b.md');
       switchTab('notes/a.md');
-      expect(getOpenTabs()).toEqual(['notes/b.md', 'notes/a.md']);
+      expect(getOpenTabs()).toEqual(['notes/a.md', 'notes/b.md']);
     });
   });
 

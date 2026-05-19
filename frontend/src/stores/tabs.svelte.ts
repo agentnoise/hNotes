@@ -59,18 +59,19 @@ export function isOpen(path: string): boolean {
 
 /**
  * Open a tab or switch to it if already open.
- * - If path is already open, move it to the rightmost position (MRU reorder).
- * - If path is new and at the tab limit, evict the leftmost tab first.
+ * - If path is already open, just switch to it (no reorder).
+ * - If path is new, append to the right and set as active.
+ * - If at the tab limit, evict the leftmost tab first.
  * - Always sets the activeTab to the given path.
  */
 export function openTab(path: string): void {
   const idx = openTabs.indexOf(path);
-  if (idx !== -1) {
-    openTabs.splice(idx, 1);
-  } else if (openTabs.length >= MAX_TABS) {
-    openTabs.shift();
+  if (idx === -1) {
+    if (openTabs.length >= MAX_TABS) {
+      openTabs.shift();
+    }
+    openTabs.push(path);
   }
-  openTabs.push(path);
   activeTab = path;
   schedulePersistTabs();
 }
@@ -104,14 +105,12 @@ export function closeTab(path: string): void {
 
 /**
  * Switch to a tab that is already open.
- * - If path is in openTabs, move it to the rightmost position and set as active.
+ * - If path is in openTabs, set it as active (no reorder).
  * - If path is not in openTabs, this is equivalent to openTab(path).
  */
 export function switchTab(path: string): void {
   const idx = openTabs.indexOf(path);
   if (idx !== -1) {
-    openTabs.splice(idx, 1);
-    openTabs.push(path);
     activeTab = path;
   } else {
     openTab(path);

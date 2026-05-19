@@ -530,25 +530,23 @@
       <p>{error}</p>
     </div>
   {:else if schema && data}
-    <!-- Header -->
-    <div class="db-header">
-      <div class="db-header-left">
-        {#if editingName}
-          <input
-            class="db-name-input db-name-input--editing"
-            type="text"
-            bind:value={editNameValue}
-            onkeydown={handleNameKeydown}
-            onblur={handleBlurSaveName}
-          />
-        {:else}
-          <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-          <h2 class="db-name" onclick={handleStartEditName} title="Click to rename">
-            {schema.name}
-          </h2>
-        {/if}
-      </div>
-      <div class="db-header-right">
+    <!-- Toolbar -->
+    <div class="db-toolbar">
+      {#if editingName}
+        <input
+          class="db-name-input db-name-input--editing"
+          type="text"
+          bind:value={editNameValue}
+          onkeydown={handleNameKeydown}
+          onblur={handleBlurSaveName}
+        />
+      {:else}
+        <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+        <span class="db-name" onclick={handleStartEditName} title="Click to rename">
+          {schema.name}
+        </span>
+      {/if}
+      <div class="db-toolbar-actions">
         <div class="db-view-switcher">
           <button
             class="db-view-tab"
@@ -870,11 +868,10 @@
     overflow: hidden;
   }
 
-  /* Header */
-  .db-header {
+  /* Toolbar */
+  .db-toolbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     padding: 8px 16px;
     border-bottom: 1px solid var(--color-db-border, #d1d5db);
     background: var(--color-surface-secondary, #f9fafb);
@@ -883,21 +880,16 @@
     flex-wrap: wrap;
   }
 
-  .db-header-left {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .db-header-right {
+  .db-toolbar-actions {
     display: flex;
     align-items: center;
     gap: 12px;
+    margin-left: auto;
   }
 
   .db-name {
     margin: 0;
-    font-size: 1.2rem;
+    font-size: 1rem;
     font-weight: 600;
     color: var(--color-db-header-text, #111827);
     cursor: pointer;

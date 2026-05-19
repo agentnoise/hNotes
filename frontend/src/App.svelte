@@ -20,13 +20,14 @@
   const loadDiagramEditor = () =>
     import('@components/diagram/DiagramEditor.svelte');
   import TabBar from '@components/TabBar.svelte';
-  import { clearSelection } from '@stores/selectedNote.svelte';
+  import { setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
   import { switchNote, flushAutoSave } from '@stores/noteEditor.svelte';
   import { untrack, onMount } from 'svelte';
   import { initTheme } from '@stores/theme.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getSidebarWidth, setSidebarWidth, getMinWidth, getMaxWidth } from '@stores/sidebarWidth.svelte';
+  import { isSidebarCollapsed, toggleSidebar } from '@stores/sidebar.svelte';
   import { getChatPanelWidth, setChatPanelWidth, getChatPanelMinWidth, getChatPanelMaxWidth } from '@stores/chatPanelWidth.svelte';
   import { openSearch, closeSearch, getIsOpen as isSearchOpen } from '@stores/search.svelte';
   import { getIsOpen as isChatOpen } from '@stores/aiChatPanel.svelte';
@@ -69,6 +70,7 @@
   let isResizing = $state(false);
   let isChatResizing = $state(false);
   let sidebarWidth = $derived(getSidebarWidth());
+  let sidebarCollapsed = $derived(isSidebarCollapsed());
   let chatPanelWidth = $derived(getChatPanelWidth());
 
   function startResize(event: MouseEvent): void {
@@ -154,6 +156,7 @@
     if (kind === 'note') {
       if (active !== lastLoadedPath) {
         lastLoadedPath = active;
+        setSelectedPath(active);
         loadNote(active);
         untrack(() => {
           if (isRouterInitialized()) {
@@ -256,11 +259,14 @@
       if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
         event.preventDefault();
         if (isSearchOpen()) {
-          // Already open — close it
           closeSearch();
         } else {
           openSearch();
         }
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key === 'b') {
+        event.preventDefault();
+        toggleSidebar();
       }
     }
     window.addEventListener('keydown', handleGlobalKeydown);
@@ -304,24 +310,36 @@
 </script>
 
 <div class="app-layout">
-  <aside class="sidebar" style="width: {sidebarWidth}px; min-width: {getMinWidth()}px; max-width: {getMaxWidth()}px;">
-    <div class="sidebar-top">
-      <FileTree />
-      <TagsPanel />
-    </div>
-    <div class="sidebar-bottom">
-      <button
-        class="nav-btn"
-        class:active={activeTabKind === 'trash'}
-        onclick={activeTabKind === 'trash' ? handleBackToNotes : handleOpenTrash}
-        title={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
-        aria-label={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
-      >
-        {activeTabKind === 'trash' ? '📝 Notes' : '🗑️ Trash'}
-      </button>
+  <aside class="sidebar" class:collapsed={sidebarCollapsed} style="width: {sidebarCollapsed ? 0 : sidebarWidth}px; min-width: {sidebarCollapsed ? 0 : getMinWidth()}px; max-width: {sidebarCollapsed ? 0 : getMaxWidth()}px;">
+    <div class="sidebar-inner">
+      <div class="sidebar-header">
+        <span class="sidebar-title">hnotes</span>
+        <button class="collapse-btn" onclick={toggleSidebar} title="Collapse sidebar (Ctrl+B)" aria-label="Collapse sidebar">≪</button>
+      </div>
+      <div class="sidebar-top">
+        <FileTree />
+        <TagsPanel />
+      </div>
+      <div class="sidebar-bottom">
+        <button
+          class="nav-btn"
+          class:active={activeTabKind === 'trash'}
+          onclick={activeTabKind === 'trash' ? handleBackToNotes : handleOpenTrash}
+          title={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
+          aria-label={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
+        >
+          {activeTabKind === 'trash' ? '📝 Notes' : '🗑️ Trash'}
+        </button>
+      </div>
     </div>
   </aside>
+  {#if !sidebarCollapsed}
   <div class="resize-handle" class:active={isResizing} role="separator" aria-orientation="vertical" onmousedown={startResize}></div>
+  {:else}
+  <div class="sidebar-collapsed-strip">
+    <button class="expand-btn" onclick={toggleSidebar} title="Expand sidebar (Ctrl+B)" aria-label="Expand sidebar">≫</button>
+  </div>
+  {/if}
   <div class="main-area">
     <TabBar />
     <main class="content">
@@ -391,6 +409,77 @@
     height: 100vh;
     overflow: hidden;
     background: var(--color-surface-sidebar, #fafafa);
+    transition: width 200ms ease-out, min-width 200ms ease-out;
+  }
+
+  .sidebar.collapsed {
+    border-right: none;
+  }
+
+  .sidebar-inner {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 200px;
+    overflow: hidden;
+  }
+
+  .sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    flex-shrink: 0;
+  }
+
+  .sidebar-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-primary, #374151);
+  }
+
+  .collapse-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+    padding: 4px 6px;
+    border-radius: var(--border-radius-sm, 4px);
+    color: var(--color-text-secondary, #6b7280);
+    line-height: 1;
+  }
+
+  .collapse-btn:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    color: var(--color-text-primary, #374151);
+  }
+
+  .sidebar-collapsed-strip {
+    width: 36px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 8px;
+    background: var(--color-surface-sidebar, #fafafa);
+    border-right: 1px solid var(--color-border-primary, #e5e7eb);
+    z-index: var(--z-index-base);
+  }
+
+  .expand-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+    padding: 4px 6px;
+    border-radius: var(--border-radius-sm, 4px);
+    color: var(--color-text-secondary, #6b7280);
+    line-height: 1;
+  }
+
+  .expand-btn:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    color: var(--color-text-primary, #374151);
   }
 
   .resize-handle {

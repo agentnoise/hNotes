@@ -41,9 +41,6 @@
   const dirty = $derived(isDirty());
   const error = $derived(getError());
 
-  const displayName = $derived(
-    (path.split('/').pop() ?? path).replace(/\.whiteboard$/, ''),
-  );
 
   function cssVar(name: string, fallback: string): string {
     const v = getComputedStyle(document.documentElement)
@@ -218,21 +215,6 @@
 </script>
 
 <div class="wb-root">
-  <header class="wb-header">
-    <div class="wb-header-left">
-      <span class="wb-title">🎨 {displayName}</span>
-    </div>
-    <div class="wb-header-right">
-      {#if saving}
-        <span class="wb-status">Saving…</span>
-      {:else if dirty}
-        <span class="wb-status wb-status-dirty">Unsaved changes</span>
-      {:else}
-        <span class="wb-status">Saved</span>
-      {/if}
-    </div>
-  </header>
-
   {#if loading}
     <div class="wb-message">Loading whiteboard…</div>
   {:else if error}
@@ -247,6 +229,15 @@
       <button class="wb-tool" onclick={() => applyTool('ellipse')} title="Ellipse">◯ Ellipse</button>
       <button class="wb-tool" onclick={() => applyTool('text')} title="Text">T Text</button>
       <button class="wb-tool wb-tool-danger" onclick={deleteSelected} title="Delete selected">🗑️ Delete</button>
+      <span class="wb-status-sep">
+        {#if saving}
+          <span class="wb-status">Saving…</span>
+        {:else if dirty}
+          <span class="wb-status wb-status-dirty">Unsaved changes</span>
+        {:else}
+          <span class="wb-status">Saved</span>
+        {/if}
+      </span>
     </div>
     <div class="wb-canvas-wrap" bind:this={wrapEl}>
       <canvas bind:this={canvasEl}></canvas>
@@ -261,28 +252,17 @@
     height: 100%;
     width: 100%;
   }
-  .wb-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
-  }
-  .wb-header-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .wb-title {
-    font-weight: 600;
-  }
   .wb-status {
     font-size: 12px;
     color: var(--color-text-secondary, #6b7280);
   }
   .wb-status-dirty {
     color: var(--color-warning, #d97706);
+  }
+  .wb-status-sep {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
   }
   .wb-btn,
   .wb-tool {

@@ -47,13 +47,13 @@ describe('tabs store', () => {
       expect(getActiveTab()).toBe('notes/c.md');
     });
 
-    it('with duplicate path moves it to the right end (MRU reorder)', () => {
+    it('with duplicate path keeps it in place and makes it active', () => {
       openTab('notes/a.md');
       openTab('notes/b.md');
       openTab('notes/c.md');
-      // Re-open 'a' — should move to the right end
+      // Re-open 'a' — should stay in place, just become active
       openTab('notes/a.md');
-      expect(getOpenTabs()).toEqual(['notes/b.md', 'notes/c.md', 'notes/a.md']);
+      expect(getOpenTabs()).toEqual(['notes/a.md', 'notes/b.md', 'notes/c.md']);
       expect(getActiveTab()).toBe('notes/a.md');
     });
 
@@ -74,17 +74,16 @@ describe('tabs store', () => {
       expect(getActiveTab()).toBe('notes/extra.md');
     });
 
-    it('enforces limit correctly when re-opening existing tab that causes other tabs to shift', () => {
+    it('re-opening existing tab at max does not evict or reorder', () => {
       // Open 10 tabs
       for (let i = 0; i < 10; i++) {
         openTab(`notes/note${i}.md`);
       }
-      // Re-open note0 — should move it from leftmost to rightmost, no eviction needed
+      // Re-open note0 — should stay in place, no eviction needed
       openTab('notes/note0.md');
       expect(getOpenTabs()).toHaveLength(10);
-      expect(getOpenTabs()[9]).toBe('notes/note0.md');
-      // note1 through note9 remain, note0 moved to end
-      expect(getOpenTabs()[0]).toBe('notes/note1.md');
+      expect(getOpenTabs()[0]).toBe('notes/note0.md');
+      expect(getActiveTab()).toBe('notes/note0.md');
     });
 
     it('evicts leftmost when max tabs reached and new tab is added', () => {
@@ -104,17 +103,12 @@ describe('tabs store', () => {
       openTab('notes/a.md');
       openTab('notes/b.md');
       openTab('notes/c.md');
-      // Active is c, close b's neighbor logic: let's make b active then close it
+      // c is active; switch to b
       switchTab('notes/b.md');
       expect(getActiveTab()).toBe('notes/b.md');
-      expect(getOpenTabs()).toEqual(['notes/a.md', 'notes/c.md', 'notes/b.md']);
+      expect(getOpenTabs()).toEqual(['notes/a.md', 'notes/b.md', 'notes/c.md']);
       closeTab('notes/b.md');
-      // Right neighbor in the list after removal: was c at index 2, after removal
-      // tabs are [a, c], so b was at index 2, now index 2 doesn't exist,
-      // so it falls back to left neighbor (c at index 1 after removal? no)
-      // Let me think: before close, openTabs = [a, c, b], activeTab = b
-      // idx of b = 2. After splice, openTabs = [a, c]. idx=2 >= length=2,
-      // so falls back to openTabs[1] = c
+      // b was at index 1; after removal, right neighbor is c at index 1
       expect(getActiveTab()).toBe('notes/c.md');
       expect(getOpenTabs()).toEqual(['notes/a.md', 'notes/c.md']);
     });
@@ -156,7 +150,7 @@ describe('tabs store', () => {
       switchTab('notes/a.md');
       closeTab('notes/b.md');
       expect(getActiveTab()).toBe('notes/a.md');
-      expect(getOpenTabs()).toEqual(['notes/c.md', 'notes/a.md']);
+      expect(getOpenTabs()).toEqual(['notes/a.md', 'notes/c.md']);
     });
 
     it('closing a tab that is not open does nothing', () => {
@@ -168,13 +162,13 @@ describe('tabs store', () => {
   });
 
   describe('switchTab', () => {
-    it('moves an existing tab to the right end and makes it active', () => {
+    it('makes an existing tab active without reordering', () => {
       openTab('notes/a.md');
       openTab('notes/b.md');
       openTab('notes/c.md');
       // a is at left; switch to it
       switchTab('notes/a.md');
-      expect(getOpenTabs()).toEqual(['notes/b.md', 'notes/c.md', 'notes/a.md']);
+      expect(getOpenTabs()).toEqual(['notes/a.md', 'notes/b.md', 'notes/c.md']);
       expect(getActiveTab()).toBe('notes/a.md');
     });
 
@@ -185,10 +179,10 @@ describe('tabs store', () => {
       expect(getActiveTab()).toBe('notes/b.md');
     });
 
-    it('switching to the already active tab keeps it at the right end', () => {
+    it('switching to the already active tab is a no-op', () => {
       openTab('notes/a.md');
       openTab('notes/b.md');
-      // b is already active and at right end
+      // b is already active
       switchTab('notes/b.md');
       expect(getOpenTabs()).toEqual(['notes/a.md', 'notes/b.md']);
       expect(getActiveTab()).toBe('notes/b.md');
