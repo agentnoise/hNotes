@@ -367,6 +367,17 @@ export interface CreateDiagramResponse {
   path: string;
 }
 
+/** Diagram node data — stored in node.data on Svelte Flow nodes.
+ *  `kind` discriminator: undefined/default = rect, other values = specific shapes.
+ *  All fields besides `label` are optional for backward compatibility. */
+export interface DiagramNodeData extends Record<string, unknown> {
+  label: string;
+  kind?: 'rect' | 'circle' | 'triangle' | 'sticky' | 'image';
+  fill?: string;
+  borderColor?: string;
+  src?: string;
+}
+
 /** Diagram document JSON ({"kind":"diagram","nodes":[],"edges":[],"viewport":{}}).
  *  Kept loose — the frontend hands nodes/edges straight to Svelte Flow.
  *  The `kind` discriminator provides a basic sanity check on load. */
