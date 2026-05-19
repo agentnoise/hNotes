@@ -600,5 +600,66 @@ describe('theme store', () => {
 
       expect(mockUpdateWorkspace).not.toHaveBeenCalled();
     });
+
+    describe('restoreWorkspaceTheme edge cases (29C)', () => {
+      const ocean = {
+        id: 't1',
+        name: 'Ocean',
+        light: { '--color-bg': '#e0f7fa' },
+        dark: { '--color-bg': '#006064' },
+      };
+
+      beforeEach(() => {
+        mockSetActiveTheme.mockResolvedValue({ theme_id: null, mode: 'light' as const });
+        setScope('per-workspace');
+      });
+
+      it('applies a valid custom theme + mode from workspace settings', async () => {
+        mockListThemes.mockResolvedValueOnce([
+          { id: 't1', name: 'Ocean', light_count: 1, dark_count: 1 },
+        ]);
+        mockGetTheme.mockResolvedValueOnce(ocean);
+        await loadThemes();
+
+        restoreWorkspaceTheme(makeWorkspace({ theme_mode: 'light', theme_id: 't1' }));
+
+        expect(getCurrentMode()).toBe('light');
+        expect(getCurrentThemeId()).toBe('t1');
+        expect(setPropertyMock).toHaveBeenCalledWith('--color-bg', '#e0f7fa');
+      });
+
+      it('mode set but no theme_id: clears a custom theme inherited from the previous workspace', async () => {
+        mockListThemes.mockResolvedValueOnce([
+          { id: 't1', name: 'Ocean', light_count: 1, dark_count: 1 },
+        ]);
+        mockGetTheme.mockResolvedValueOnce(ocean);
+        await loadThemes();
+        await selectTheme('t1');
+        expect(getCurrentThemeId()).toBe('t1');
+
+        restoreWorkspaceTheme(makeWorkspace({ theme_mode: 'dark' }));
+
+        expect(getCurrentMode()).toBe('dark');
+        expect(getCurrentThemeId()).toBeNull();
+      });
+
+      it('theme_id referencing a deleted/unknown theme falls back to the mode with no custom overrides', () => {
+        restoreWorkspaceTheme(makeWorkspace({ theme_mode: 'dark', theme_id: 'ghost' }));
+
+        expect(getCurrentMode()).toBe('dark');
+        expect(getCurrentThemeId()).toBeNull();
+      });
+
+      it('global scope: workspace switch does NOT change the theme (no-op)', () => {
+        setScope('global');
+        setMode('peaches');
+
+        restoreWorkspaceTheme(makeWorkspace({ theme_mode: 'dark', theme_id: 't1' }));
+
+        expect(getCurrentMode()).toBe('peaches');
+        expect(getCurrentThemeId()).toBeNull();
+        expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+      });
+    });
   });
 });

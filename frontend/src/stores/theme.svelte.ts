@@ -169,11 +169,18 @@ function shouldPersistToWorkspace(): boolean {
 
 /**
  * Apply a workspace's saved theme preference (per-workspace scope only).
- * Reads `settings.theme_mode` and `settings.theme_id` from the workspace
- * and applies them via setMode()/selectTheme(). If neither key is present
- * the global theme is kept (no-op). No-op entirely when scope is 'global'
- * or there is no workspace, so existing behavior is unchanged until the
- * user opts into per-workspace theming.
+ * Reads `settings.theme_mode` and `settings.theme_id` and applies them
+ * synchronously via setMode()/selectTheme(). Edge cases:
+ *  - Neither key present (incl. workspaces from the global-scope era):
+ *    keep the global theme (no-op).
+ *  - `theme_mode` set, `theme_id` absent: apply the mode and clear any
+ *    custom theme inherited from the previously active workspace.
+ *  - `theme_id` is `''`: explicit built-in default.
+ *  - `theme_id` references a deleted/unknown custom theme: fall back to
+ *    the restored mode with no custom overrides.
+ * No-op entirely when scope is 'global' or there is no workspace, so
+ * existing behavior is unchanged until the user opts into per-workspace
+ * theming.
  */
 export function restoreWorkspaceTheme(workspace: Workspace | null): void {
   if (themeScope !== 'per-workspace' || !workspace) return;
@@ -187,11 +194,31 @@ export function restoreWorkspaceTheme(workspace: Workspace | null): void {
 
   isRestoring = true;
   try {
+    // setMode() is synchronous and sets the `data-theme` attribute (and
+    // any custom-theme CSS vars) immediately, so the themed UI is in
+    // place before the workspace's tree/tabs render — no flash. The
+    // selectTheme() calls below also apply their CSS synchronously; only
+    // their backend active-theme write is awaited (floated here).
     if (savedMode !== undefined && isValidMode(savedMode)) {
       setMode(savedMode);
     }
+
     if (savedThemeId !== undefined) {
-      void selectTheme(savedThemeId === '' ? null : savedThemeId);
+      if (savedThemeId === '') {
+        // Explicit "use the built-in default" preference.
+        void selectTheme(null);
+      } else if (getCustomThemes().some((t) => t.id === savedThemeId)) {
+        void selectTheme(savedThemeId);
+      } else {
+        // theme_id references a custom theme that no longer exists
+        // (deleted, or this workspace's themes not yet loaded) — fall
+        // back to the restored mode with no custom overrides.
+        void selectTheme(null);
+      }
+    } else if (savedMode !== undefined && currentThemeId !== null) {
+      // A mode was recorded but no theme_id: ensure a custom theme from
+      // the previously active workspace does not bleed through.
+      void selectTheme(null);
     }
   } finally {
     isRestoring = false;
