@@ -205,6 +205,26 @@ export async function initWorkspaces(): Promise<void> {
 }
 
 /**
+ * Replace the active workspace's settings in the in-memory list.
+ *
+ * The workspace list is NOT refetched on a plain workspace switch, so a
+ * settings change persisted out-of-band (e.g. per-workspace theme via
+ * `apiUpdateWorkspace`) would otherwise leave `getActiveWorkspace()` —
+ * and the next `applyWorkspaceChange()` / `restoreWorkspaceTheme()` —
+ * reading stale settings within the same session. Callers persist to the
+ * backend themselves; this only keeps the local cache consistent.
+ *
+ * Reassigns the array element (rather than mutating in place) so Svelte
+ * `$state` reactivity and `getActiveWorkspace()`'s `.find()` observe it.
+ */
+export function syncActiveWorkspaceSettings(settings: Record<string, string>): void {
+  if (!activeWorkspaceId) return;
+  const idx = workspaces.findIndex((ws) => ws.id === activeWorkspaceId);
+  if (idx === -1) return;
+  workspaces[idx] = { ...workspaces[idx], settings: { ...settings } };
+}
+
+/**
  * Set the active workspace by ID.
  * Validates that the ID exists in the workspace list before updating.
  * Updates reactive state, persists to localStorage, pushes to backend,

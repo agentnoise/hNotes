@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.19.7
+**Current Version**: v0.21.3
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,7 +26,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, CreateWhiteboardModal, CreateDiagramModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, TabBar, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded), `diagram/RectNode`, `diagram/CircleNode`, `diagram/TriangleNode`, `diagram/StickyNode`, `diagram/ImageNode` |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, CreateWhiteboardModal, CreateDiagramModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, TabBar, IconPacksSection, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded), `diagram/RectNode`, `diagram/CircleNode`, `diagram/TriangleNode`, `diagram/StickyNode`, `diagram/ImageNode` |
 | `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, createWhiteboardModal, createDiagramModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram, diagramEdit, tabs, sidebar |
 | `src/api/` | Backend API client functions (`client.ts`, `ai.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
@@ -112,7 +112,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **Toast**: `Toast.svelte` renders ephemeral notifications with auto-dismiss and undo callback support.
 - **Trash**: `TrashView.svelte` displays trashed items with restore/empty actions; shows undo toast on delete.
 - **Import/Export**: `ImportModal.svelte` displays progress and results for import operations. `import.svelte.ts` store manages state (progress, imported/failed lists, error). `startImport(files, targetPath, root?, allowAllFiles?)` sends files to the backend import endpoint; when `allowAllFiles` is true (SiYuan import), skips the `.md` filter to include `.hnotesdb` and image assets. `filePicker.ts` provides `openFilePicker` (file/directory picker via `<input>`), `isExternalFileDrag` (detect external vs internal drag), `readFilesFromDataTransfer` (recursive directory traversal via `webkitGetAsEntry`), and `filterMarkdownFiles` (.md filter). `zipExtractor.ts` provides `extractMarkdownFiles` (extract .md files from ZIP), `extractAllFiles` (all non-hidden files), `listZipEntries` (entry names only). `siyuanConverter.ts` orchestrates SiYuan export ZIP conversion: `detectSiyuanExport()` identifies SiYuan exports, `convertSiyuanZip()` converts `.sy` notes → markdown, `storage/av/*.json` → `.hnotesdb` SQLite, `assets/` images → `.assets/images/`. `siyuanTree.ts` renders `.sy` JSON content trees to Markdown. `siyuanDb.ts` converts SiYuan Attribute View JSON to `.hnotesdb` SQLite (uses `sql.js`). `siyuanAssets.ts` rewrites asset paths and filters image files. FileTree "+" menu and folder context menus offer "Import Files" / "Import Folder" / "Import from ZIP" / "Export as ZIP". Note context menu offers "Export Note" (raw .md download). Folder ➕ menu also offers "Export as ZIP". `exportWorkspace(root?, path?)` exports a workspace or folder as a ZIP blob. `exportNote(path, root?)` exports a single note as raw markdown text.
-- **Custom Icons**: `EmojiPicker.svelte` renders a fixed-position emoji picker popover with search, group tabs, and a "Remove icon" footer. Receives `x`/`y` coordinates for positioning (from `getBoundingClientRect()`), `currentIcon`, `onSelect`, `onClose` props. Click-outside handled via `<svelte:window onclick={onClose}>` with `stopPropagation` on the picker. `icons.svelte.ts` store provides `setIconForPath` and `removeIconForPath` actions that call the backend API and refresh the tree — no local `iconsMap` state. `FileNode.icon` from the tree API is the canonical source. `emojiSets.svelte.ts` store loads emoji sets on demand and provides `getEmojiSetSummaries`/`getFullEmojiSet` getters.
+- **Custom Icons**: `EmojiPicker.svelte` renders a fixed-position emoji picker popover with search, group tabs, and a "Remove icon" footer. Receives `x`/`y` coordinates for positioning (from `getBoundingClientRect()`), `currentIcon`, `onSelect`, `onClose` props. Click-outside handled via `<svelte:window onclick={onClose}>` with `stopPropagation` on the picker. `icons.svelte.ts` store provides `setIconForPath` and `removeIconForPath` actions that call the backend API and refresh the tree — no local `iconsMap` state. `FileNode.icon` from the tree API is the canonical source. `emojiSets.svelte.ts` store loads emoji sets on demand and provides `getEmojiSetSummaries`/`getFullEmojiSet`/`refreshEmojiSets` getters. Emoji pack import: `@utils/emojiPackImport.ts` validates JSON shape (`id`, `name`, `groups`) and imports from file or URL. EmojiPicker footer has ⊕ button that opens import panel with "Import from File" and "Import from URL" options.
 - **Drag-and-drop import**: External file drops use `webkitGetAsEntry()` API to recursively read directories. The `DataTransfer.files` list alone does NOT enumerate folder contents — only the folder entry itself. `FileWithPath` interface annotates files with `_relativePath` to preserve directory structure. Internal drags use `text/plain` data to distinguish from external drags (`Files` type without `text/plain`). External drops show green indicator (`.drag-over-external` CSS class) and a "Drop files to import" overlay.
 
 ## Test Setup
@@ -164,6 +164,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/api/themes.test.ts` | Theme API client tests |
 | `src/stores/icons.test.ts` | Icons store tests (setIcon, removeIcon, null icon) |
 | `src/stores/emojiSets.test.ts` | Emoji sets store tests (load, summaries, full set) |
+| `src/utils/emojiPackImport.test.ts` | Emoji pack import validation tests (30 tests) |
 | `src/api/batch.test.ts` | Batch API client tests |
 | `src/stores/multiSelect.test.ts` | Multi-select store tests |
 | `src/stores/settings.test.ts` | Settings store tests |
@@ -226,7 +227,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/import.svelte.ts` | `startImport`, `dismissResults`, `resetStore`, `getIsImporting`, `getImportProgress`, `getImported`, `getFailed`, `getImportError`, `getShowResults` |
 | `@stores/database.svelte.ts` | `getCurrentSchema`, `getCurrentData`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadDatabase`, `createDatabase`, `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `resetStore`, `getDbRevision`, `bumpDbRevision` |
 | `@stores/icons.svelte.ts` | `setIconForPath`, `removeIconForPath`, `resetIconsStore` — actions only; `FileNode.icon` from tree API is canonical source |
-| `@stores/emojiSets.svelte.ts` | `loadEmojiSets`, `getEmojiSetSummaries`, `getFullEmojiSet`, `isEmojiSetsLoaded`, `resetEmojiSetsStore` |
+| `@stores/emojiSets.svelte.ts` | `loadEmojiSets`, `getEmojiSetSummaries`, `getFullEmojiSet`, `isEmojiSetsLoaded`, `refreshEmojiSets`, `resetEmojiSetsStore` |
 | `@stores/aiConfig.svelte.ts` | `getConfig`, `getAvailableModels`, `getIsLoading`, `getError`, `getIsConfigured`, `loadConfig`, `saveConfig`, `fetchModels`, `saveAndFetchModels`, `testConnection`, `clearError`, `resetStore` |
 | `@stores/aiChat.svelte.ts` | `getConversations`, `getActiveConversationId`, `getMessages`, `getIsStreaming`, `getStreamingContent`, `getContextNotes`, `getError`, `loadConversations`, `createNewConversation`, `selectConversation`, `deleteConversationById`, `sendMessage`, `cancelStreaming`, `addContextNote`, `removeContextNote`, `clearContextNotes`, `clearError`, `resetStore` |
 | `@stores/aiChatPanel.svelte.ts` | `getIsOpen`, `toggleChatPanel`, `openChatPanel`, `closeChatPanel`, `resetStore` |
@@ -276,6 +277,7 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (27 entries; includes `database`, `new-note`, `new-folder`, `dbquery`, `whiteboard`, `diagram`, and the 5 AI commands), `filterSlashCommands` |
 | `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent`, `getMarkdownFromEditor`, `getHnotesExtensions` |
 | `@utils/dbqueryNodeExtension.ts` | `DbqueryAwareCodeBlock` — extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) for `dbquery` fenced code blocks. Same node type as code blocks, so markdown round-trips unchanged via `tiptap-markdown`. |
+| `@utils/emojiPackImport.ts` | `validateEmojiSetJson`, `importFromFile`, `importFromUrl`, `checkIdConflict` — validates and imports emoji pack JSON from file or URL |
 
 ### Tab System & Sidebar
 

@@ -19,7 +19,7 @@ import {
   setActiveTheme,
 } from '@api/themes';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
-import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
+import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspaceStore.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes-theme-mode';
@@ -157,6 +157,10 @@ function persistThemeToWorkspace(): void {
     theme_mode: currentMode,
     theme_id: currentThemeId ?? '',
   };
+  // Keep the in-memory workspace list in sync first — a plain workspace
+  // switch does not refetch, so without this the next restore would read
+  // stale settings and the per-workspace theme would never apply.
+  syncActiveWorkspaceSettings(updatedSettings);
   apiUpdateWorkspace(ws.id, { settings: updatedSettings }).catch((err: unknown) => {
     console.warn('[theme] Failed to persist theme to workspace:', err);
   });

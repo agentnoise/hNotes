@@ -61,6 +61,12 @@
       component: () => import('@components/AppearanceSection.svelte'),
     });
     registerSection({
+      id: 'icon-packs',
+      label: 'Icon Packs',
+      icon: '📦',
+      component: () => import('@components/IconPacksSection.svelte'),
+    });
+    registerSection({
       id: 'workspaces',
       label: 'Workspaces',
       icon: '📁',

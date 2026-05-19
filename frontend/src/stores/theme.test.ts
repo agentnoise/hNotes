@@ -35,6 +35,7 @@ vi.mock('@api/workspace', () => ({
 }));
 vi.mock('@stores/workspaceStore.svelte', () => ({
   getActiveWorkspace: vi.fn(),
+  syncActiveWorkspaceSettings: vi.fn(),
 }));
 
 import {
@@ -45,7 +46,7 @@ import {
   setActiveTheme,
 } from '@api/themes';
 import { updateWorkspace } from '@api/workspace';
-import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
+import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspaceStore.svelte';
 
 const mockListThemes = vi.mocked(listThemes);
 const mockGetTheme = vi.mocked(getTheme);
@@ -54,6 +55,7 @@ const mockDeleteTheme = vi.mocked(deleteTheme);
 const mockSetActiveTheme = vi.mocked(setActiveTheme);
 const mockUpdateWorkspace = vi.mocked(updateWorkspace);
 const mockGetActiveWorkspace = vi.mocked(getActiveWorkspace);
+const mockSyncActiveWorkspaceSettings = vi.mocked(syncActiveWorkspaceSettings);
 
 /** Build a Workspace fixture with the given settings bag. */
 function makeWorkspace(settings: Record<string, string> = {}): Workspace {
@@ -557,6 +559,22 @@ describe('theme store', () => {
 
       expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
         settings: { sidebar_collapsed: 'true', theme_mode: 'dark', theme_id: '' },
+      });
+    });
+
+    it('per-workspace setMode() syncs the in-memory workspace settings (stale-cache bug regression)', () => {
+      // Regression: without this the workspace list is never refreshed on a
+      // plain switch, so restoreWorkspaceTheme() reads stale settings and the
+      // per-workspace theme silently applies globally.
+      setScope('per-workspace');
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace({ sidebar_collapsed: 'true' }));
+
+      setMode('dark');
+
+      expect(mockSyncActiveWorkspaceSettings).toHaveBeenCalledWith({
+        sidebar_collapsed: 'true',
+        theme_mode: 'dark',
+        theme_id: '',
       });
     });
 

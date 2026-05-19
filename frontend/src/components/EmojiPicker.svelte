@@ -7,8 +7,12 @@
    *  - onSelect: callback when an emoji is chosen (null = remove icon)
    *  - onClose: callback when the picker should close
    */
-  import { getEmojiSetSummaries, getFullEmojiSet, loadEmojiSets } from '@stores/emojiSets.svelte';
+  import { getEmojiSetSummaries, getFullEmojiSet, loadEmojiSets, refreshEmojiSets } from '@stores/emojiSets.svelte';
   import type { EmojiGroup, EmojiSet } from '@app-types/index';
+  import { importFromFile, importFromUrl, checkIdConflict } from '@utils/emojiPackImport';
+  import { createEmojiSet } from '@api/client';
+  import { getCurrentRootPath } from '@stores/fileTree.svelte';
+  import { showToast } from '@stores/toast.svelte';
 
   let { currentIcon = null as string | null, x, y, onSelect, onClose }: {
     currentIcon?: string | null;
@@ -21,6 +25,10 @@
   let searchQuery = $state('');
   let activeSetId = $state('default');
   let activeSet = $state<EmojiSet | null>(null);
+  let showImportPanel = $state(false);
+  let showUrlInput = $state(false);
+  let importUrl = $state('');
+  let importing = $state(false);
 
   $effect(() => {
     loadEmojiSets();
@@ -36,11 +44,15 @@
     if (!activeSet) return [];
     if (!searchQuery.trim()) return activeSet.groups;
     const q = searchQuery.trim().toLowerCase();
+    const isDefault = activeSetId === 'default';
     return activeSet.groups.map((group: EmojiGroup) => ({
       ...group,
       emoji: group.emoji.filter((e: string) => {
-        const name = emojiNameMap[e] ?? '';
-        return e.includes(q) || name.includes(q);
+        if (isDefault) {
+          const name = emojiNameMap[e] ?? '';
+          return e.includes(q) || name.includes(q);
+        }
+        return e.includes(q);
       }),
     })).filter((group: EmojiGroup & { emoji: string[] }) => group.emoji.length > 0);
   });
@@ -93,6 +105,9 @@
   };
 
   let summaries = $derived(getEmojiSetSummaries());
+  let defaultSummary = $derived(summaries.find((s) => s.id === 'default'));
+  let customSummaries = $derived(summaries.filter((s) => s.id !== 'default'));
+  let fileInput: HTMLInputElement;
 
   function handleSelect(emoji: string) {
     onSelect(emoji);
@@ -104,7 +119,64 @@
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
+      if (showImportPanel || showUrlInput) {
+        showImportPanel = false;
+        showUrlInput = false;
+        return;
+      }
       onClose();
+    }
+  }
+
+  function handleImportFileClick() {
+    fileInput.click();
+  }
+
+  async function handleFileSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = '';
+    await doImport(() => importFromFile(file));
+  }
+
+  function toggleUrlInput() {
+    showUrlInput = !showUrlInput;
+    if (showUrlInput) importUrl = '';
+  }
+
+  async function handleUrlImport() {
+    if (!importUrl.trim()) return;
+    const url = importUrl.trim();
+    await doImport(() => importFromUrl(url));
+  }
+
+  async function doImport(validate: () => Promise<{ valid: boolean; data?: unknown; error?: string }>) {
+    if (importing) return;
+    importing = true;
+    try {
+      const result = await validate();
+      if (!result.valid) {
+        showToast(result.error ?? 'Invalid emoji pack');
+        return;
+      }
+      const conflict = checkIdConflict((result.data as { id: string }).id, summaries);
+      if (conflict) {
+        showToast(conflict);
+        return;
+      }
+      const root = getCurrentRootPath() || undefined;
+      await createEmojiSet(result.data as import('@app-types/index').CreateEmojiSetRequest, root);
+      await refreshEmojiSets();
+      activeSetId = (result.data as { id: string }).id;
+      showImportPanel = false;
+      showUrlInput = false;
+      showToast('Imported emoji pack successfully');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Import failed';
+      showToast(`Import failed: ${msg}`);
+    } finally {
+      importing = false;
     }
   }
 </script>
@@ -130,15 +202,27 @@
 
   {#if summaries.length > 1}
     <div class="emoji-set-tabs">
-      {#each summaries as summary}
+      {#if defaultSummary}
         <button
           class="emoji-set-tab"
-          class:active={activeSetId === summary.id}
-          onclick={() => { activeSetId = summary.id; searchQuery = ''; }}
+          class:active={activeSetId === defaultSummary.id}
+          onclick={() => { activeSetId = defaultSummary.id; searchQuery = ''; }}
         >
-          {summary.name}
+          Default
         </button>
-      {/each}
+      {/if}
+      {#if customSummaries.length > 0}
+        <span class="emoji-set-section-label">Custom</span>
+        {#each customSummaries as summary}
+          <button
+            class="emoji-set-tab"
+            class:active={activeSetId === summary.id}
+            onclick={() => { activeSetId = summary.id; searchQuery = ''; }}
+          >
+            {summary.name.length > 20 ? summary.name.slice(0, 17) + '...' : summary.name}
+          </button>
+        {/each}
+      {/if}
     </div>
   {/if}
 
@@ -167,14 +251,58 @@
   </div>
 
   <div class="emoji-picker-footer">
-    {#if currentIcon}
-      <button class="emoji-remove-btn" onclick={handleRemove}>
-        Remove icon
+    <div class="emoji-footer-row">
+      {#if currentIcon}
+        <button class="emoji-remove-btn" onclick={handleRemove}>
+          Remove icon
+        </button>
+      {:else}
+        <span class="emoji-hint">Click an emoji to set it as the icon</span>
+      {/if}
+      <button
+        class="emoji-import-btn"
+        class:emoji-import-active={showImportPanel}
+        onclick={() => { showImportPanel = !showImportPanel; showUrlInput = false; }}
+        disabled={importing}
+        title="Import emoji pack"
+      >
+        {importing ? '...' : '⊕'}
       </button>
-    {:else}
-      <span class="emoji-hint">Click an emoji to set it as the icon</span>
+    </div>
+    {#if showImportPanel}
+      <div class="emoji-import-panel">
+        <button class="emoji-import-file-btn" onclick={handleImportFileClick} disabled={importing}>
+          Import from File
+        </button>
+        <button class="emoji-import-url-toggle" onclick={toggleUrlInput} disabled={importing}>
+          {showUrlInput ? 'Hide URL input' : 'Import from URL'}
+        </button>
+        {#if showUrlInput}
+          <div class="emoji-import-url-row">
+            <input
+              class="emoji-import-url-input"
+              type="text"
+              placeholder="https://example.com/pack.json"
+              bind:value={importUrl}
+              onkeydown={(e) => { if (e.key === 'Enter') handleUrlImport(); }}
+              disabled={importing}
+            />
+            <button class="emoji-import-url-submit" onclick={handleUrlImport} disabled={importing || !importUrl.trim()}>
+              Go
+            </button>
+          </div>
+        {/if}
+      </div>
     {/if}
   </div>
+
+  <input
+    bind:this={fileInput}
+    class="emoji-file-input"
+    type="file"
+    accept=".json"
+    onchange={handleFileSelected}
+  />
 </div>
 
 <style>
@@ -245,6 +373,27 @@
     background: var(--color-surface-hover);
   }
 
+  .emoji-set-section-label {
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+    font-size: 10px;
+    color: var(--color-text-tertiary);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+
+  .emoji-set-section-label::before {
+    content: '';
+    display: inline-block;
+    width: 1px;
+    height: 14px;
+    background: var(--color-border-secondary);
+    margin-right: 4px;
+  }
+
   .emoji-picker-body {
     flex: 1;
     overflow-y: auto;
@@ -310,8 +459,13 @@
     padding: 8px;
     border-top: 1px solid var(--color-border-primary);
     display: flex;
+    flex-direction: column;
+  }
+
+  .emoji-footer-row {
+    display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: space-between;
   }
 
   .emoji-remove-btn {
@@ -332,5 +486,120 @@
   .emoji-hint {
     font-size: 11px;
     color: var(--color-text-tertiary);
+  }
+
+  .emoji-import-btn {
+    padding: 2px 6px;
+    font-size: 14px;
+    line-height: 1;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-sm);
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+  }
+
+  .emoji-import-btn:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .emoji-import-active {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+
+  .emoji-import-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emoji-import-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border-secondary);
+  }
+
+  .emoji-import-file-btn {
+    padding: 4px 8px;
+    font-size: 11px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-sm);
+    background: var(--color-surface-secondary);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+  }
+
+  .emoji-import-file-btn:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .emoji-import-file-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emoji-import-url-toggle {
+    padding: 4px 8px;
+    font-size: 11px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-sm);
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+  }
+
+  .emoji-import-url-toggle:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .emoji-import-url-toggle:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emoji-import-url-row {
+    display: flex;
+    gap: 4px;
+  }
+
+  .emoji-import-url-input {
+    flex: 1;
+    padding: 4px 6px;
+    font-size: 11px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-sm);
+    background: var(--color-surface-secondary);
+    color: var(--color-text-primary);
+    outline: none;
+  }
+
+  .emoji-import-url-input:focus {
+    border-color: var(--color-primary);
+  }
+
+  .emoji-import-url-input:disabled {
+    opacity: 0.5;
+  }
+
+  .emoji-import-url-submit {
+    padding: 4px 8px;
+    font-size: 11px;
+    border: 1px solid var(--color-primary);
+    border-radius: var(--border-radius-sm);
+    background: var(--color-primary);
+    color: var(--color-text-inverse);
+    cursor: pointer;
+  }
+
+  .emoji-import-url-submit:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emoji-file-input {
+    display: none;
   }
 </style>

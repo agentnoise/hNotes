@@ -52,6 +52,12 @@ export function isEmojiSetsLoaded(): boolean {
   return loaded;
 }
 
+/** Clear cache and reload summaries from the backend (use after creating/deleting packs) */
+export async function refreshEmojiSets(): Promise<void> {
+  setsCache = {};
+  await loadEmojiSets();
+}
+
 /** Reset store state (for testing) */
 export function resetEmojiSetsStore(): void {
   summaries = [];

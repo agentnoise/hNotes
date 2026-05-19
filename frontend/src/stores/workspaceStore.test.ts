@@ -11,6 +11,7 @@ import {
   createWorkspace,
   updateWorkspace,
   deleteWorkspace,
+  syncActiveWorkspaceSettings,
   resetStore,
 } from './workspaceStore.svelte';
 
@@ -1141,6 +1142,46 @@ describe('workspaceStore', () => {
       mockApiDeleteWorkspace.mockRejectedValueOnce(new ApiRequestError(404, { error: 'Workspace not found' }));
 
       await expect(deleteWorkspace('ws-missing')).rejects.toThrow(ApiRequestError);
+    });
+  });
+
+  describe('syncActiveWorkspaceSettings', () => {
+    async function initWithActive(): Promise<void> {
+      mockFetchWorkspaces.mockResolvedValueOnce(sampleWorkspaces);
+      mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });
+      await initWorkspaces();
+    }
+
+    it('replaces the active workspace settings in the in-memory list', async () => {
+      await initWithActive();
+      expect(getActiveWorkspace()?.settings).toEqual({ theme: 'dark' });
+
+      // Ignore unrelated init-time API traffic (sidebar flush in
+      // applyWorkspaceChange); assert only what sync itself does.
+      mockApiUpdateWorkspace.mockClear();
+      syncActiveWorkspaceSettings({ theme_mode: 'midnight-mint', theme_id: '' });
+
+      expect(getActiveWorkspace()?.settings).toEqual({
+        theme_mode: 'midnight-mint',
+        theme_id: '',
+      });
+      // Pure local cache update — the caller owns the backend write.
+      expect(mockApiUpdateWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('only touches the active workspace, leaving others untouched', async () => {
+      await initWithActive();
+
+      syncActiveWorkspaceSettings({ theme_mode: 'dark' });
+
+      const ws2 = getWorkspaces().find((w) => w.id === 'ws-2');
+      expect(ws2?.settings).toEqual({});
+    });
+
+    it('is a no-op when there is no active workspace', () => {
+      expect(getActiveWorkspace()).toBeNull();
+      expect(() => syncActiveWorkspaceSettings({ theme_mode: 'dark' })).not.toThrow();
+      expect(getActiveWorkspace()).toBeNull();
     });
   });
 });
