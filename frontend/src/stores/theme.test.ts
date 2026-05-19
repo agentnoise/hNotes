@@ -16,6 +16,7 @@ import {
   getScope,
   setScope,
   restoreWorkspaceTheme,
+  BUILT_IN_THEMES,
 } from './theme.svelte';
 
 // Mock the themes API module
@@ -660,6 +661,126 @@ describe('theme store', () => {
         expect(getCurrentThemeId()).toBeNull();
         expect(mockUpdateWorkspace).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('theme scope — full coverage (29D)', () => {
+    const ocean = {
+      id: 't1',
+      name: 'Ocean',
+      light: { '--color-bg': '#e0f7fa' },
+      dark: { '--color-bg': '#006064' },
+    };
+
+    beforeEach(() => {
+      mockUpdateWorkspace.mockResolvedValue(makeWorkspace());
+      mockGetActiveWorkspace.mockReturnValue(null);
+      mockSetActiveTheme.mockResolvedValue({ theme_id: null, mode: 'light' as const });
+    });
+
+    it('scope round-trips global → per-workspace → global', () => {
+      expect(getScope()).toBe('global');
+
+      setScope('per-workspace');
+      expect(getScope()).toBe('per-workspace');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith(
+        'hnotes-theme-scope',
+        'per-workspace',
+      );
+
+      setScope('global');
+      expect(getScope()).toBe('global');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-scope', 'global');
+    });
+
+    it('per-workspace → global: theme stays put and future changes are global-only', () => {
+      setScope('per-workspace');
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
+      setMode('dark');
+      expect(mockUpdateWorkspace).toHaveBeenCalled();
+
+      // Toggling scope must not itself change the visible theme
+      setScope('global');
+      expect(getCurrentMode()).toBe('dark');
+
+      mockUpdateWorkspace.mockClear();
+      setMode('peaches');
+      expect(getCurrentMode()).toBe('peaches');
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('global → per-workspace: opting in snapshots the current theme to the workspace', () => {
+      // Global scope: a normal theme change does not touch the workspace
+      setMode('dark');
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
+      // Mirrors AppearanceSection.selectScope('per-workspace')
+      setScope('per-workspace');
+      setMode(getCurrentMode());
+
+      expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
+        settings: { theme_mode: 'dark', theme_id: '' },
+      });
+    });
+
+    it('custom theme per-workspace: workspace stores both theme_mode and theme_id', async () => {
+      mockListThemes.mockResolvedValueOnce([
+        { id: 't1', name: 'Ocean', light_count: 1, dark_count: 1 },
+      ]);
+      mockGetTheme.mockResolvedValueOnce(ocean);
+      await loadThemes();
+
+      setScope('per-workspace');
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
+      setMode('dark');
+      await selectTheme('t1');
+
+      expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
+        settings: { theme_mode: 'dark', theme_id: 't1' },
+      });
+    });
+
+    it('rapid workspace switches apply synchronously with last-switch-wins (no stale state)', () => {
+      setScope('per-workspace');
+
+      restoreWorkspaceTheme(makeWorkspace({ theme_mode: 'dark' }));
+      expect(getCurrentMode()).toBe('dark');
+      restoreWorkspaceTheme(makeWorkspace({ theme_mode: 'peaches' }));
+      expect(getCurrentMode()).toBe('peaches');
+      restoreWorkspaceTheme(makeWorkspace({ theme_mode: 'light', theme_id: '' }));
+
+      // Final state reflects only the last switch — applied synchronously,
+      // no await, no flicker/stale theme id.
+      expect(getCurrentMode()).toBe('light');
+      expect(getCurrentThemeId()).toBeNull();
+    });
+
+    it('regression: all 5 built-in themes work in global mode without touching workspace settings', () => {
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
+
+      for (const { value } of BUILT_IN_THEMES) {
+        setMode(value);
+        expect(getCurrentMode()).toBe(value);
+        expect(setAttributeMock).toHaveBeenCalledWith('data-theme', value);
+      }
+
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('regression: custom themes still work in global mode without touching workspace settings', async () => {
+      mockListThemes.mockResolvedValueOnce([
+        { id: 't1', name: 'Ocean', light_count: 1, dark_count: 1 },
+      ]);
+      mockGetTheme.mockResolvedValueOnce(ocean);
+      await loadThemes();
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
+
+      await selectTheme('t1');
+
+      expect(getCurrentThemeId()).toBe('t1');
+      expect(setPropertyMock).toHaveBeenCalledWith('--color-bg', '#e0f7fa');
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
     });
   });
 });

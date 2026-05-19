@@ -90,4 +90,4 @@ A tab bar above the editor area showing all open items (notes, databases, whiteb
 | Phase 1 (MVP)    | ✅ Shipped                          |
 | Phase 2 (Middle) | ✅ Complete                         |
 | Phase 3 (Full)   | ✅ Complete                         |
-| Phase 5 (This)   | ✅ Complete (§31 Tabs, §32 Sidebar) |
+| Phase 5 (This)   | ✅ Complete (§28 Diagram, §29 Theme Scope, §31 Tabs, §32 Sidebar) |
