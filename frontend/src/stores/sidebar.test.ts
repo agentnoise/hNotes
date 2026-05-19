@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import {
   isSidebarCollapsed,
   toggleSidebar,
   collapseSidebar,
   expandSidebar,
   restoreSidebarState,
+  flushSidebarState,
   resetStore,
 } from './sidebar.svelte';
 
@@ -100,16 +101,60 @@ describe('sidebar store', () => {
     });
   });
 
-  describe('persistence', () => {
-    it('calls API to persist when toggling', async () => {
+  describe('persistence with debouncing', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('debounces rapid toggles into a single API call', async () => {
       const { updateWorkspace } = await import('@api/workspace');
       const { getActiveWorkspace } = await import('@stores/workspaceStore.svelte');
       vi.mocked(getActiveWorkspace).mockReturnValue({ id: 'ws-1', settings: {} } as any);
+
       toggleSidebar();
-      await vi.waitFor(() => {
-        expect(updateWorkspace).toHaveBeenCalledWith('ws-1', {
-          settings: { sidebar_collapsed: 'true' },
-        });
+      toggleSidebar();
+      expect(updateWorkspace).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(600);
+
+      expect(updateWorkspace).toHaveBeenCalledTimes(1);
+      vi.mocked(getActiveWorkspace).mockReturnValue(null);
+    });
+
+    it('flushSidebarState persists immediately and cancels debounce', async () => {
+      const { updateWorkspace } = await import('@api/workspace');
+      const { getActiveWorkspace } = await import('@stores/workspaceStore.svelte');
+      vi.mocked(getActiveWorkspace).mockReturnValue({ id: 'ws-2', settings: {} } as any);
+
+      collapseSidebar();
+      expect(updateWorkspace).not.toHaveBeenCalled();
+
+      await flushSidebarState();
+
+      expect(updateWorkspace).toHaveBeenCalledWith('ws-2', {
+        settings: { sidebar_collapsed: 'true' },
+      });
+
+      await vi.advanceTimersByTimeAsync(600);
+      expect(updateWorkspace).toHaveBeenCalledTimes(1);
+      vi.mocked(getActiveWorkspace).mockReturnValue(null);
+    });
+  });
+
+  describe('flushSidebarState', () => {
+    it('persists immediately without debounce', async () => {
+      const { updateWorkspace } = await import('@api/workspace');
+      const { getActiveWorkspace } = await import('@stores/workspaceStore.svelte');
+      vi.mocked(getActiveWorkspace).mockReturnValue({ id: 'ws-3', settings: {} } as any);
+
+      collapseSidebar();
+      await flushSidebarState();
+
+      expect(updateWorkspace).toHaveBeenCalledWith('ws-3', {
+        settings: { sidebar_collapsed: 'true' },
       });
       vi.mocked(getActiveWorkspace).mockReturnValue(null);
     });
@@ -118,8 +163,10 @@ describe('sidebar store', () => {
       const { updateWorkspace } = await import('@api/workspace');
       const { getActiveWorkspace } = await import('@stores/workspaceStore.svelte');
       vi.mocked(getActiveWorkspace).mockReturnValue(null);
-      toggleSidebar();
-      await new Promise((r) => setTimeout(r, 50));
+
+      collapseSidebar();
+      await flushSidebarState();
+
       expect(updateWorkspace).not.toHaveBeenCalled();
     });
   });

@@ -63,6 +63,7 @@
   ) as 'light' | 'dark';
 
   function serialize(): string {
+    if (!ready) return '';
     return JSON.stringify({
       kind: 'diagram',
       version: 1,
@@ -88,6 +89,7 @@
   }
 
   function addImageNode(src: string): void {
+    if (!src.startsWith('.assets/')) return;
     nodeSeq += 1;
     const offset = 40 + (nodes.length % 8) * 30;
     nodes = [

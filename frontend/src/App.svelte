@@ -366,7 +366,9 @@
         <div class="empty-state"><p>Failed to load the diagram editor.</p></div>
       {/await}
     {:else if activeTabKind === 'note' && activeTab}
-      <NoteEditor />
+      {#key activeTab}
+        <NoteEditor />
+      {/key}
     {:else}
       <div class="empty-state">
         <h1>hnotes</h1>

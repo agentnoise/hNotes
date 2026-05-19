@@ -8,13 +8,7 @@
     tabKind,
   } from '@stores/tabs.svelte';
 
-  const KIND_ICONS: Record<string, string> = {
-    note: '📄',
-    database: '🗃️',
-    whiteboard: '🎨',
-    diagram: '🔀',
-    trash: '🗑️',
-  };
+  import { KIND_ICONS } from '@constants/tabKinds';
 
   function getTabIcon(path: string): string {
     return KIND_ICONS[tabKind(path)] ?? '📄';
@@ -32,20 +26,45 @@
     }
   }
 
+  function handleTabKeydown(event: KeyboardEvent): void {
+    const tabElements = document.querySelectorAll('[role="tab"][tabindex]');
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      const focused = document.activeElement;
+      const tabs = Array.from(tabElements);
+      const idx = tabs.indexOf(focused as Element);
+      if (idx === -1) return;
+      const next = event.key === 'ArrowRight'
+        ? tabs[(idx + 1) % tabs.length]
+        : tabs[(idx - 1 + tabs.length) % tabs.length];
+      (next as HTMLElement).focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      const first = tabElements[0] as HTMLElement;
+      first?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      const last = tabElements[tabElements.length - 1] as HTMLElement;
+      last?.focus();
+    }
+  }
+
   let tabs = $derived(getOpenTabs());
   let active = $derived(getActiveTab());
 </script>
 
 {#if tabs.length > 0}
-  <div class="tab-bar" role="tablist">
+  <div class="tab-bar" role="tablist" aria-label="Open tabs">
     {#each tabs as tabPath (tabPath)}
       <button
         class="tab"
         class:active={tabPath === active}
         role="tab"
         aria-selected={tabPath === active}
+        tabindex={tabPath === active ? 0 : -1}
         title={tabName(tabPath)}
         onclick={() => switchTab(tabPath)}
+        onkeyup={(e) => handleTabKeydown(e)}
         onmouseup={(e) => handleMiddleClick(e, tabPath)}
       >
         <span class="tab-icon">{getTabIcon(tabPath)}</span>
@@ -53,8 +72,10 @@
         <span
           class="tab-close"
           role="button"
+          tabindex="-1"
           aria-label="Close tab"
           onclick={(e) => handleClose(e, tabPath)}
+          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClose(e as unknown as MouseEvent, tabPath); } }}
         >&times;</span>
       </button>
     {/each}

@@ -25,7 +25,8 @@
       "@components/*": ["src/components/*"],
       "@stores/*": ["src/stores/*"],
       "@app-types/*": ["src/types/*"],
-      "@utils/*": ["src/utils/*"]
+      "@utils/*": ["src/utils/*"],
+      "@constants/*": ["src/constants/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.svelte"],

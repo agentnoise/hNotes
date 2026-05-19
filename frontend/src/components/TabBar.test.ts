@@ -23,18 +23,11 @@ import {
   TAB_TRASH,
   resetStore,
 } from '@stores/tabs.svelte';
+import { KIND_ICONS } from '@constants/tabKinds';
 
 beforeEach(() => {
   resetStore();
 });
-
-const KIND_ICONS: Record<string, string> = {
-  note: '📄',
-  database: '🗃️',
-  whiteboard: '🎨',
-  diagram: '🔀',
-  trash: '🗑️',
-};
 
 describe('TabBar component logic', () => {
   describe('tabKind', () => {

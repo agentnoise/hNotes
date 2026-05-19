@@ -1,22 +1,38 @@
 <script lang="ts">
-  import { Handle, Position } from '@xyflow/svelte';
+  import { Handle, Position, useSvelteFlow } from '@xyflow/svelte';
   import type { NodeProps, Node } from '@xyflow/svelte';
+  import { sanitizeCssColor } from '@utils/cssSafety';
   import type { DiagramNodeData } from '@app-types/index';
-  import { getEditingNodeId, stopEditing } from '@stores/diagramEdit.svelte';
+  import { handleNodeKeydown, commitNodeEdit, shouldEnterEditing } from '@utils/nodeEditing';
   import { getAssetUrl } from '@utils/assetUrls';
   import { getWorkspaceRoot } from '@stores/diagram.svelte';
   import DiagramNodeToolbar from './DiagramNodeToolbar.svelte';
 
   type ImageNodeType = Node<DiagramNodeData>;
   let { id, data }: NodeProps<ImageNodeType> = $props();
+  const { updateNodeData } = useSvelteFlow();
 
   let imgError = $state(false);
+  let editing = $state(false);
+  let editText = $state('');
 
   $effect(() => {
-    if (getEditingNodeId() === id) {
-      stopEditing();
+    const { shouldEdit, label } = shouldEnterEditing(id, editing, data);
+    if (shouldEdit) {
+      editText = label;
+      editing = true;
     }
   });
+
+  function startEdit(): void {
+    editText = data.label;
+    editing = true;
+  }
+
+  function commitEdit(): void {
+    const committed = commitNodeEdit(editing, editText, data, id, updateNodeData);
+    if (committed) editing = false;
+  }
 
   function handleImgError(): void {
     imgError = true;
@@ -37,9 +53,9 @@
 <DiagramNodeToolbar {id} {data} />
 <div
   class="dg-node dg-node-image"
-  style="background-color: {data.fill || 'var(--color-surface-primary, #ffffff)'}; border-color: {data.borderColor || 'var(--color-border-primary, #e5e7eb)'}"
+  style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary, #ffffff)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}"
 >
-  {#if data.src && !imgError}
+  {#if data.src && data.src.startsWith('.assets/') && !imgError}
     <img
       class="dg-node-img"
       src={getAssetUrl(data.src, getWorkspaceRoot())}
@@ -53,8 +69,16 @@
       <span class="dg-node-placeholder-text">{imgError ? 'Image not found' : 'No image'}</span>
     </div>
   {/if}
-  {#if data.label}
-    <span class="dg-node-caption">{data.label}</span>
+  {#if editing}
+    <input
+      class="dg-node-input dg-node-caption-input"
+      type="text"
+      bind:value={editText}
+      onblur={commitEdit}
+      onkeydown={(e) => handleNodeKeydown(e, editing, commitEdit)}
+    />
+  {:else if data.label}
+    <span class="dg-node-caption" ondblclick={startEdit}>{data.label}</span>
   {/if}
 </div>
 
@@ -110,5 +134,11 @@
     color: var(--color-text-primary, #374151);
     user-select: none;
     word-break: break-word;
+    cursor: text;
+  }
+
+  .dg-node-caption-input {
+    text-align: center;
+    padding: 4px 6px 2px;
   }
 </style>

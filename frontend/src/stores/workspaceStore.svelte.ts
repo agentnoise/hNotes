@@ -32,7 +32,7 @@ import { setWorkspaceRoot as setDiagramWorkspaceRoot } from './diagram.svelte';
 import { setWorkspaceRoot as setTemplateWorkspaceRoot, fetchTemplates } from './templates.svelte';
 import { setWorkspaceRoot as setTrashWorkspaceRoot } from './trash.svelte';
 import { persistTabs, restoreTabs } from './tabs.svelte';
-import { restoreSidebarState } from './sidebar.svelte';
+import { flushSidebarState, restoreSidebarState } from './sidebar.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
@@ -81,6 +81,7 @@ export function isInitialized(): boolean {
  * the note selection, and triggers a tree reload.
  */
 function applyWorkspaceChange(workspace: Workspace | null, skipTabRestore = false): void {
+  flushSidebarState();
   const rootPath = workspace ? workspace.root_path : '';
   setCurrentRootPath(rootPath);
   setViewerWorkspaceRoot(rootPath);

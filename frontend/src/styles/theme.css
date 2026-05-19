@@ -1505,3 +1505,22 @@
 .note-editor__content tr:nth-child(even) td {
   background: var(--color-table-row-alt, #f9fafb);
 }
+
+.dg-node-label {
+  user-select: none;
+  color: var(--color-text-primary, #374151);
+  word-break: break-word;
+}
+
+.dg-node-input {
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid var(--color-primary, #6366f1);
+  border-radius: var(--border-radius-sm, 4px);
+  background: var(--color-surface-primary, #ffffff);
+  color: var(--color-text-primary, #374151);
+  font-size: 13px;
+  font-family: inherit;
+  text-align: center;
+  outline: none;
+}

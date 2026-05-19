@@ -1,8 +1,9 @@
 <script lang="ts">
   import { Handle, Position, useSvelteFlow } from '@xyflow/svelte';
   import type { NodeProps, Node } from '@xyflow/svelte';
+  import { sanitizeCssColor } from '@utils/cssSafety';
+  import { handleNodeKeydown, commitNodeEdit, shouldEnterEditing } from '@utils/nodeEditing';
   import type { DiagramNodeData } from '@app-types/index';
-  import { getEditingNodeId, stopEditing } from '@stores/diagramEdit.svelte';
   import DiagramNodeToolbar from './DiagramNodeToolbar.svelte';
 
   type RectNodeType = Node<DiagramNodeData>;
@@ -13,8 +14,9 @@
   let editText = $state('');
 
   $effect(() => {
-    if (getEditingNodeId() === id && !editing) {
-      editText = data.label;
+    const { shouldEdit, label } = shouldEnterEditing(id, editing, data);
+    if (shouldEdit) {
+      editText = label;
       editing = true;
     }
   });
@@ -25,33 +27,15 @@
   }
 
   function commitEdit(): void {
-    if (!editing) return;
-    editing = false;
-    stopEditing();
-    const trimmed = editText.trim();
-    if (trimmed && trimmed !== data.label) {
-      updateNodeData(id, { label: trimmed });
-    }
-  }
-
-  function handleKeydown(e: KeyboardEvent): void {
-    if (!editing) return;
-    if (e.key === 'Escape') {
-      editing = false;
-      stopEditing();
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      commitEdit();
-    }
+    const committed = commitNodeEdit(editing, editText, data, id, updateNodeData);
+    if (committed) editing = false;
   }
 </script>
-
-<svelte:window onkeydown={handleKeydown} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="dg-node dg-node-rect"
-  style="background-color: {data.fill || 'var(--color-surface-primary, #ffffff)'}; border-color: {data.borderColor || 'var(--color-border-primary, #e5e7eb)'}"
+  style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary, #ffffff)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}"
   ondblclick={startEdit}
 >
   <Handle type="target" position={Position.Top} />
@@ -63,7 +47,7 @@
       type="text"
       bind:value={editText}
       onblur={commitEdit}
-      onkeydown={handleKeydown}
+      onkeydown={(e) => handleNodeKeydown(e, editing, commitEdit)}
     />
   {:else}
     <span class="dg-node-label">{data.label}</span>
@@ -86,23 +70,7 @@
     cursor: default;
   }
 
-  .dg-node-label {
-    user-select: none;
-    color: var(--color-text-primary, #374151);
-    word-break: break-word;
-  }
-
   .dg-node-input {
-    width: 100%;
     min-width: 60px;
-    padding: 2px 4px;
-    border: 1px solid var(--color-primary, #6366f1);
-    border-radius: var(--border-radius-sm, 4px);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
-    font-size: 13px;
-    font-family: inherit;
-    text-align: center;
-    outline: none;
   }
 </style>

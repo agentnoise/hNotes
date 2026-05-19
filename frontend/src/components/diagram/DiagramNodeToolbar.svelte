@@ -1,8 +1,13 @@
 <script lang="ts">
   import { NodeToolbar, Position } from '@xyflow/svelte';
   import { useSvelteFlow } from '@xyflow/svelte';
+  import { sanitizeCssColor } from '@utils/cssSafety';
+  import { isValidCssColor } from '@utils/cssSafety';
   import type { DiagramNodeData } from '@app-types/index';
 
+  // Color palette for diagram node fill/border pickers.
+  // These are diagram-specific data values (not theme tokens) because
+  // they are stored in diagram JSON and must round-trip reliably.
   const PALETTE = [
     '#ffffff',
     '#e5e7eb',
@@ -35,12 +40,12 @@
   }
 
   function setFill(color: string | undefined): void {
-    updateNodeData(id, { fill: color });
+    updateNodeData(id, { fill: color && isValidCssColor(color) ? color : undefined });
     showFillPicker = false;
   }
 
   function setBorderColor(color: string | undefined): void {
-    updateNodeData(id, { borderColor: color });
+    updateNodeData(id, { borderColor: color && isValidCssColor(color) ? color : undefined });
     showBorderPicker = false;
   }
 
@@ -61,11 +66,11 @@
     <div class="dg-toolbar-divider"></div>
     <div class="dg-toolbar-section">
       <button class="dg-color-btn-wrapper" onclick={() => { showBorderPicker = false; showFillPicker = !showFillPicker; }} title="Fill color">
-        <span class="dg-color-swatch" style="background-color: {data.fill || 'transparent'}"></span>
+        <span class="dg-color-swatch" style="background-color: {sanitizeCssColor(data.fill, 'transparent')}"></span>
         <span class="dg-color-label">Fill</span>
       </button>
       <button class="dg-color-btn-wrapper" onclick={() => { showFillPicker = false; showBorderPicker = !showBorderPicker; }} title="Border color">
-        <span class="dg-color-swatch" style="background-color: {data.borderColor || 'transparent'}; border: 2px solid var(--color-border-primary, #e5e7eb)"></span>
+        <span class="dg-color-swatch" style="background-color: {sanitizeCssColor(data.borderColor, 'transparent')}; border: 2px solid var(--color-border-primary, #e5e7eb)"></span>
         <span class="dg-color-label">Border</span>
       </button>
     </div>
