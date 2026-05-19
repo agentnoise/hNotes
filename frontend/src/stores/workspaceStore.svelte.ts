@@ -33,6 +33,7 @@ import { setWorkspaceRoot as setTemplateWorkspaceRoot, fetchTemplates } from './
 import { setWorkspaceRoot as setTrashWorkspaceRoot } from './trash.svelte';
 import { persistTabs, restoreTabs } from './tabs.svelte';
 import { flushSidebarState, restoreSidebarState } from './sidebar.svelte';
+import { restoreWorkspaceTheme } from './theme.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
@@ -78,7 +79,8 @@ export function isInitialized(): boolean {
 /**
  * Apply workspace-scoping effects when the active workspace changes.
  * Updates the file tree root, note stores' workspace root, clears
- * the note selection, and triggers a tree reload.
+ * the note selection, applies the workspace's saved theme (when theme
+ * scope is per-workspace), and triggers a tree reload.
  */
 function applyWorkspaceChange(workspace: Workspace | null, skipTabRestore = false): void {
   flushSidebarState();
@@ -93,6 +95,12 @@ function applyWorkspaceChange(workspace: Workspace | null, skipTabRestore = fals
   setTemplateWorkspaceRoot(rootPath);
   setTrashWorkspaceRoot(rootPath);
   clearSelection();
+
+  // Apply this workspace's saved theme (per-workspace scope only).
+  // Runs after flushSidebarState() above and before the file tree loads
+  // so the themed UI is in place before the heavier tree render; a no-op
+  // under the default 'global' scope.
+  restoreWorkspaceTheme(workspace);
 
   if (workspace) {
     loadTree(rootPath || undefined).catch((err: unknown) => {

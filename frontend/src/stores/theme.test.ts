@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { Workspace } from '@app-types/index';
 import {
   getCurrentMode,
   toggleMode,
@@ -12,6 +13,9 @@ import {
   selectTheme,
   saveCustomTheme,
   deleteCustomTheme,
+  getScope,
+  setScope,
+  restoreWorkspaceTheme,
 } from './theme.svelte';
 
 // Mock the themes API module
@@ -24,6 +28,14 @@ vi.mock('@api/themes', () => ({
   setActiveTheme: vi.fn(),
 }));
 
+// Mock the workspace API + store (theme store writes per-workspace prefs here)
+vi.mock('@api/workspace', () => ({
+  updateWorkspace: vi.fn(),
+}));
+vi.mock('@stores/workspaceStore.svelte', () => ({
+  getActiveWorkspace: vi.fn(),
+}));
+
 import {
   listThemes,
   getTheme,
@@ -31,12 +43,27 @@ import {
   deleteTheme,
   setActiveTheme,
 } from '@api/themes';
+import { updateWorkspace } from '@api/workspace';
+import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
 
 const mockListThemes = vi.mocked(listThemes);
 const mockGetTheme = vi.mocked(getTheme);
 const mockCreateTheme = vi.mocked(createTheme);
 const mockDeleteTheme = vi.mocked(deleteTheme);
 const mockSetActiveTheme = vi.mocked(setActiveTheme);
+const mockUpdateWorkspace = vi.mocked(updateWorkspace);
+const mockGetActiveWorkspace = vi.mocked(getActiveWorkspace);
+
+/** Build a Workspace fixture with the given settings bag. */
+function makeWorkspace(settings: Record<string, string> = {}): Workspace {
+  return {
+    id: 'ws-1',
+    name: 'Test',
+    root_path: '/tmp/test',
+    settings,
+    created_at: 0,
+  };
+}
 
 // Mock localStorage
 const localStorageStore: Record<string, string> = {};
@@ -499,6 +526,79 @@ describe('theme store', () => {
 
       expect(getCurrentMode()).toBe('dark');
       expect(setPropertyMock).toHaveBeenCalledWith('--color-bg', '#006064');
+    });
+  });
+
+  describe('theme scope (per-workspace)', () => {
+    beforeEach(() => {
+      // Re-establish implementations cleared by the outer vi.clearAllMocks()
+      mockUpdateWorkspace.mockResolvedValue(makeWorkspace());
+      mockGetActiveWorkspace.mockReturnValue(null);
+    });
+
+    it('defaults to "global" and persists scope toggle to localStorage', () => {
+      expect(getScope()).toBe('global');
+
+      setScope('per-workspace');
+
+      expect(getScope()).toBe('per-workspace');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith(
+        'hnotes-theme-scope',
+        'per-workspace',
+      );
+    });
+
+    it('per-workspace setMode() saves theme_mode to workspace settings', () => {
+      setScope('per-workspace');
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace({ sidebar_collapsed: 'true' }));
+
+      setMode('dark');
+
+      expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
+        settings: { sidebar_collapsed: 'true', theme_mode: 'dark', theme_id: '' },
+      });
+    });
+
+    it('per-workspace selectTheme() saves theme_id to workspace settings', async () => {
+      setScope('per-workspace');
+      setMode('light');
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
+
+      await selectTheme('t1');
+
+      expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
+        settings: { theme_mode: 'light', theme_id: 't1' },
+      });
+    });
+
+    it('restoreWorkspaceTheme() applies the workspace mode on switch without re-persisting', () => {
+      setScope('per-workspace');
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace({ theme_mode: 'dark' }));
+
+      restoreWorkspaceTheme(makeWorkspace({ theme_mode: 'dark' }));
+
+      expect(getCurrentMode()).toBe('dark');
+      // The restore guard must suppress the write-back loop
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('workspace with no saved theme_mode inherits the global theme (no-op)', () => {
+      setMode('peaches'); // global theme in effect
+      setScope('per-workspace');
+
+      restoreWorkspaceTheme(makeWorkspace({ sidebar_collapsed: 'false' }));
+
+      expect(getCurrentMode()).toBe('peaches');
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('global scope: setMode() does NOT write to workspace settings', () => {
+      // scope stays at the default 'global'
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
+
+      setMode('dark');
+
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
     });
   });
 });

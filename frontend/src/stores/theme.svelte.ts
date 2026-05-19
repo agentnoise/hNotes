@@ -8,7 +8,7 @@
  * Custom themes fetched from backend and applied via CSS custom properties.
  */
 
-import type { CustomTheme } from '@app-types/index';
+import type { CustomTheme, Workspace } from '@app-types/index';
 import {
   listThemes,
   getTheme,
@@ -18,12 +18,28 @@ import {
   getActiveTheme,
   setActiveTheme,
 } from '@api/themes';
+import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
+import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes-theme-mode';
+const SCOPE_STORAGE_KEY = 'hnotes-theme-scope';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
 export type ThemeMode = 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
+
+/**
+ * Whether theme preferences are shared across all workspaces ('global')
+ * or remembered separately per workspace ('per-workspace').
+ */
+export type ThemeScope = 'global' | 'per-workspace';
+
+const VALID_SCOPES: ThemeScope[] = ['global', 'per-workspace'];
+
+/** Check if a string is a valid ThemeScope */
+function isValidScope(value: string): value is ThemeScope {
+  return VALID_SCOPES.includes(value as ThemeScope);
+}
 
 export const BUILT_IN_THEMES: { value: ThemeMode; label: string }[] = [
   { value: 'light', label: 'Light' },
@@ -46,6 +62,16 @@ function isBuiltinOnlyMode(mode: ThemeMode): boolean {
 }
 let currentMode = $state<ThemeMode>('light');
 
+/** Whether theme changes are shared globally or scoped per-workspace */
+let themeScope = $state<ThemeScope>('global');
+
+/**
+ * Guard set while restoreWorkspaceTheme() is applying a workspace's saved
+ * theme. Suppresses the per-workspace write-back in setMode()/selectTheme()
+ * so restoring a workspace's theme does not redundantly re-persist it.
+ */
+let isRestoring = false;
+
 /** Currently active custom theme id (null = built-in default) */
 let currentThemeId = $state<string | null>(null);
 
@@ -65,6 +91,22 @@ let systemPrefMediaQuery: MediaQueryList | null = null;
 /** Get the current theme mode */
 export function getCurrentMode(): ThemeMode {
   return currentMode;
+}
+
+/** Get the current theme scope ('global' | 'per-workspace') */
+export function getScope(): ThemeScope {
+  return themeScope;
+}
+
+/**
+ * Set the theme scope and persist it to localStorage.
+ * Switching to 'per-workspace' does not retroactively write the current
+ * theme to the active workspace; that happens on the next theme change
+ * or workspace switch.
+ */
+export function setScope(scope: ThemeScope): void {
+  themeScope = scope;
+  safeSetItem(SCOPE_STORAGE_KEY, scope);
 }
 
 /** Get the currently active custom theme id (null = default) */
@@ -100,11 +142,73 @@ export async function loadThemes(): Promise<void> {
 }
 
 /**
+ * Persist the current theme mode and custom-theme id to the active
+ * workspace's settings bag (per-workspace scope only). Fire-and-forget;
+ * a null custom theme is stored as an empty string so an explicit
+ * "use the built-in default" preference can be distinguished from
+ * "no per-workspace preference set". No-op when there is no active
+ * workspace (e.g. during early app init).
+ */
+function persistThemeToWorkspace(): void {
+  const ws = getActiveWorkspace();
+  if (!ws) return;
+  const updatedSettings = {
+    ...ws.settings,
+    theme_mode: currentMode,
+    theme_id: currentThemeId ?? '',
+  };
+  apiUpdateWorkspace(ws.id, { settings: updatedSettings }).catch((err: unknown) => {
+    console.warn('[theme] Failed to persist theme to workspace:', err);
+  });
+}
+
+/** Whether the per-workspace write-back should run for the current change. */
+function shouldPersistToWorkspace(): boolean {
+  return themeScope === 'per-workspace' && !isRestoring;
+}
+
+/**
+ * Apply a workspace's saved theme preference (per-workspace scope only).
+ * Reads `settings.theme_mode` and `settings.theme_id` from the workspace
+ * and applies them via setMode()/selectTheme(). If neither key is present
+ * the global theme is kept (no-op). No-op entirely when scope is 'global'
+ * or there is no workspace, so existing behavior is unchanged until the
+ * user opts into per-workspace theming.
+ */
+export function restoreWorkspaceTheme(workspace: Workspace | null): void {
+  if (themeScope !== 'per-workspace' || !workspace) return;
+
+  const savedMode = workspace.settings.theme_mode;
+  const savedThemeId = workspace.settings.theme_id;
+  if (savedMode === undefined && savedThemeId === undefined) {
+    // No per-workspace preference saved — inherit the global theme.
+    return;
+  }
+
+  isRestoring = true;
+  try {
+    if (savedMode !== undefined && isValidMode(savedMode)) {
+      setMode(savedMode);
+    }
+    if (savedThemeId !== undefined) {
+      void selectTheme(savedThemeId === '' ? null : savedThemeId);
+    }
+  } finally {
+    isRestoring = false;
+  }
+}
+
+/**
  * Select a theme by id (null = built-in default).
  * Applies the theme immediately and persists to backend.
+ * When scope is 'per-workspace', also records the selection in the
+ * active workspace's settings.
  */
 export async function selectTheme(id: string | null): Promise<void> {
   currentThemeId = id;
+  if (shouldPersistToWorkspace()) {
+    persistThemeToWorkspace();
+  }
   if (id === null) {
     // Revert to built-in default: remove all custom CSS overrides
     revertToDefault();
@@ -204,6 +308,12 @@ export async function initTheme(): Promise<void> {
   if (initialized) return;
   initialized = true;
 
+  // Restore the persisted scope (defaults to 'global' if unset/invalid)
+  const storedScope = safeGetItem(SCOPE_STORAGE_KEY);
+  if (isValidScope(storedScope ?? '')) {
+    themeScope = storedScope as ThemeScope;
+  }
+
   // Priority: localStorage > prefers-color-scheme > default 'light'
   const stored = safeGetItem(STORAGE_KEY);
   if (isValidMode(stored ?? '')) {
@@ -278,6 +388,8 @@ export function toggleMode(): void {
  * When switching to 'peaches', reverts any custom theme (custom themes only
  * provide light/dark variants, not peaches). For light/dark, re-applies
  * custom theme properties if one is active.
+ * When scope is 'per-workspace', also records the mode in the active
+ * workspace's settings.
  */
 export function setMode(mode: ThemeMode): void {
   currentMode = mode;
@@ -292,6 +404,10 @@ export function setMode(mode: ThemeMode): void {
       applyCustomTheme(theme);
     }
   }
+
+  if (shouldPersistToWorkspace()) {
+    persistThemeToWorkspace();
+  }
 }
 
 /** Reset store state (for test isolation) */
@@ -302,6 +418,8 @@ export function resetStore(): void {
   systemPrefHandler = null;
   systemPrefMediaQuery = null;
   currentMode = 'light';
+  themeScope = 'global';
+  isRestoring = false;
   currentThemeId = null;
   customThemes = [];
   loadingThemes = false;

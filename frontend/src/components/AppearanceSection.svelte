@@ -19,8 +19,11 @@
     saveCustomTheme,
     deleteCustomTheme,
     updateCustomTheme,
+    getScope,
+    setScope,
     BUILT_IN_THEMES,
   } from '@stores/theme.svelte';
+  import type { ThemeScope } from '@stores/theme.svelte';
   import type { CustomTheme } from '@app-types/index';
   import { THEME_PROPERTIES, getThemePropertyDefaults } from '@utils/themeProperties';
   import ConfirmModal from './ConfirmModal.svelte';
@@ -31,6 +34,12 @@
   const currentThemeId = $derived(getCurrentThemeId());
   const customThemes = $derived(getCustomThemes());
   const loadingThemes = $derived(isLoadingThemes());
+  const currentScope = $derived(getScope());
+
+  const SCOPE_OPTIONS: { value: ThemeScope; label: string; hint: string }[] = [
+    { value: 'global', label: 'Global', hint: 'Same theme everywhere' },
+    { value: 'per-workspace', label: 'Per-workspace', hint: 'Each workspace has its own theme' },
+  ];
 
   // UI state
   let showEditor = $state(false);
@@ -207,6 +216,20 @@
     }
   }
 
+  function selectScope(scope: ThemeScope): void {
+    if (scope === currentScope) return;
+    setScope(scope);
+    if (scope === 'per-workspace') {
+      // Immediately snapshot the current theme as this workspace's
+      // preference. setMode() is scope-aware (29A) and now persists
+      // theme_mode + theme_id to the active workspace's settings.
+      setMode(getCurrentMode());
+    }
+    // Switching to 'global' intentionally leaves any saved per-workspace
+    // theme keys in place so they remain as fallbacks if the user later
+    // re-enables per-workspace scope.
+  }
+
   function updateLightValue(name: string, value: string): void {
     lightValues = { ...lightValues, [name]: value };
   }
@@ -279,6 +302,31 @@
       {/each}
     </div>
   </div>
+
+  <!-- Theme Scope (Goal 29B) -->
+  <div class="theme-picker-row">
+    <span class="theme-label" id="theme-scope-label">Theme scope</span>
+    <div class="scope-toggle" role="group" aria-labelledby="theme-scope-label">
+      {#each SCOPE_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="scope-option"
+          class:active={currentScope === opt.value}
+          aria-pressed={currentScope === opt.value}
+          onclick={() => selectScope(opt.value)}
+        >
+          <span class="scope-option-label">{opt.label}</span>
+          <span class="scope-option-hint">{opt.hint}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+  {#if currentScope === 'per-workspace'}
+    <p class="scope-helper">
+      Changing the theme only affects the current workspace. Switching
+      workspaces will apply that workspace's theme.
+    </p>
+  {/if}
 
   <!-- Theme Selector Dropdown -->
   <div class="theme-selector-row">
@@ -554,6 +602,55 @@
 
   .theme-option.active .theme-option-label {
     color: var(--color-interactive, #3b82f6);
+  }
+
+  /* Theme scope toggle (Goal 29B) */
+  .scope-toggle {
+    display: flex;
+    gap: 8px;
+    flex: 1;
+  }
+
+  .scope-option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    flex: 1;
+    padding: 8px 12px;
+    border: 2px solid var(--color-border-primary, #e5e7eb);
+    border-radius: var(--border-radius-lg);
+    background: var(--color-surface-primary, #ffffff);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .scope-option:hover {
+    border-color: var(--color-interactive, #3b82f6);
+  }
+
+  .scope-option.active {
+    border-color: var(--color-interactive, #3b82f6);
+    background: var(--color-surface-active, #eff6ff);
+  }
+
+  .scope-option-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-primary, #374151);
+  }
+
+  .scope-option-hint {
+    font-size: 11px;
+    color: var(--color-text-secondary, #6b7280);
+  }
+
+  .scope-helper {
+    margin: -12px 0 20px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--color-text-tertiary, #9ca3af);
   }
 
   .section-heading {
