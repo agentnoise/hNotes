@@ -5,6 +5,7 @@
     switchTab,
     closeTab,
     tabName,
+    tabKind,
   } from '@stores/tabs.svelte';
 
   const KIND_ICONS: Record<string, string> = {
@@ -12,18 +13,11 @@
     database: '🗃️',
     whiteboard: '🎨',
     diagram: '🔀',
+    trash: '🗑️',
   };
 
-  function getTabKind(path: string): string {
-    const lower = path.toLowerCase();
-    if (lower.endsWith('.hnotesdb')) return 'database';
-    if (lower.endsWith('.whiteboard')) return 'whiteboard';
-    if (lower.endsWith('.diagram')) return 'diagram';
-    return 'note';
-  }
-
   function getTabIcon(path: string): string {
-    return KIND_ICONS[getTabKind(path)] ?? '📄';
+    return KIND_ICONS[tabKind(path)] ?? '📄';
   }
 
   function handleClose(event: MouseEvent, path: string): void {

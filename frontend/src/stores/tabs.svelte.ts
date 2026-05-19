@@ -10,6 +10,19 @@
 /** Maximum number of open tabs */
 export const MAX_TABS = 10;
 
+/** Sentinel path for the trash view tab */
+export const TAB_TRASH = '__trash__';
+
+/** Determine the kind of a tab from its path */
+export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'diagram' | 'trash' {
+  if (path === TAB_TRASH) return 'trash';
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.hnotesdb')) return 'database';
+  if (lower.endsWith('.whiteboard')) return 'whiteboard';
+  if (lower.endsWith('.diagram')) return 'diagram';
+  return 'note';
+}
+
 /** Ordered list of open tab paths (leftmost = oldest) */
 let openTabs = $state<string[]>([]);
 
@@ -100,6 +113,7 @@ export function switchTab(path: string): void {
  *  takes the final path segment, and truncates to 24 characters with ellipsis
  *  if the name exceeds that limit. */
 export function tabName(path: string): string {
+  if (path === TAB_TRASH) return 'Trash';
   // Strip known extensions
   const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|diagram)$/i, '');
   // Take the final segment

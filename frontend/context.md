@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.18.7
+**Current Version**: v0.18.8
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -231,7 +231,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/chatPanelWidth.svelte.ts` | `getChatPanelWidth`, `setChatPanelWidth`, `getChatPanelMinWidth`, `getChatPanelMaxWidth` |
 | `@stores/whiteboard.svelte.ts` | `loadWhiteboard`, `createWhiteboard`, `scheduleSave`, `flushSave`, `clearWhiteboard`, `getCurrentData`, `getCurrentPath`, `isLoading`, `isSaving`, `isDirty`, `getError`, `getWorkspaceRoot`, `setWorkspaceRoot`, `resetStore` (debounced 1s auto-save) |
 | `@stores/diagram.svelte.ts` | Same surface as `whiteboard.svelte.ts` (`loadDiagram`, `createDiagram`, `scheduleSave`, `flushSave`, `clearDiagram`, …) — Svelte Flow `{nodes,edges,viewport}` |
-| `@stores/tabs.svelte.ts` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `MAX_TABS`, `resetStore` |
+| `@stores/tabs.svelte.ts` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `tabKind`, `MAX_TABS`, `TAB_TRASH`, `resetStore` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 

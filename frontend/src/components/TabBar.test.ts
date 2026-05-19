@@ -19,6 +19,8 @@ import {
   getActiveTab,
   isOpen,
   tabName,
+  tabKind,
+  TAB_TRASH,
   resetStore,
 } from '@stores/tabs.svelte';
 
@@ -26,67 +28,68 @@ beforeEach(() => {
   resetStore();
 });
 
-function getTabKind(path: string): string {
-  const lower = path.toLowerCase();
-  if (lower.endsWith('.hnotesdb')) return 'database';
-  if (lower.endsWith('.whiteboard')) return 'whiteboard';
-  if (lower.endsWith('.diagram')) return 'diagram';
-  return 'note';
-}
-
 const KIND_ICONS: Record<string, string> = {
   note: '📄',
   database: '🗃️',
   whiteboard: '🎨',
   diagram: '🔀',
+  trash: '🗑️',
 };
 
 describe('TabBar component logic', () => {
   describe('tabKind', () => {
     it('identifies notes by .md extension', () => {
-      expect(getTabKind('notes/hello.md')).toBe('note');
-      expect(getTabKind('folder/my note.md')).toBe('note');
+      expect(tabKind('notes/hello.md')).toBe('note');
+      expect(tabKind('folder/my note.md')).toBe('note');
     });
 
     it('identifies databases by .hnotesdb extension', () => {
-      expect(getTabKind('projects/tracker.hnotesdb')).toBe('database');
+      expect(tabKind('projects/tracker.hnotesdb')).toBe('database');
     });
 
     it('identifies whiteboards by .whiteboard extension', () => {
-      expect(getTabKind('projects/ideas.whiteboard')).toBe('whiteboard');
+      expect(tabKind('projects/ideas.whiteboard')).toBe('whiteboard');
     });
 
     it('identifies diagrams by .diagram extension', () => {
-      expect(getTabKind('projects/flow.diagram')).toBe('diagram');
+      expect(tabKind('projects/flow.diagram')).toBe('diagram');
+    });
+
+    it('identifies trash by sentinel path', () => {
+      expect(tabKind(TAB_TRASH)).toBe('trash');
     });
 
     it('defaults to note for unknown extensions', () => {
-      expect(getTabKind('unknown.txt')).toBe('note');
+      expect(tabKind('unknown.txt')).toBe('note');
     });
 
     it('is case-insensitive for extensions', () => {
-      expect(getTabKind('notes/hello.MD')).toBe('note');
-      expect(getTabKind('projects/tracker.HNotesDB')).toBe('database');
-      expect(getTabKind('projects/flow.Diagram')).toBe('diagram');
-      expect(getTabKind('projects/ideas.Whiteboard')).toBe('whiteboard');
+      expect(tabKind('notes/hello.MD')).toBe('note');
+      expect(tabKind('projects/tracker.HNotesDB')).toBe('database');
+      expect(tabKind('projects/flow.Diagram')).toBe('diagram');
+      expect(tabKind('projects/ideas.Whiteboard')).toBe('whiteboard');
     });
   });
 
   describe('KIND_ICONS mapping', () => {
     it('maps note to 📄', () => {
-      expect(KIND_ICONS[getTabKind('notes/hello.md')]).toBe('📄');
+      expect(KIND_ICONS[tabKind('notes/hello.md')]).toBe('📄');
     });
 
     it('maps database to 🗃️', () => {
-      expect(KIND_ICONS[getTabKind('projects/tracker.hnotesdb')]).toBe('🗃️');
+      expect(KIND_ICONS[tabKind('projects/tracker.hnotesdb')]).toBe('🗃️');
     });
 
     it('maps whiteboard to 🎨', () => {
-      expect(KIND_ICONS[getTabKind('projects/ideas.whiteboard')]).toBe('🎨');
+      expect(KIND_ICONS[tabKind('projects/ideas.whiteboard')]).toBe('🎨');
     });
 
     it('maps diagram to 🔀', () => {
-      expect(KIND_ICONS[getTabKind('projects/flow.diagram')]).toBe('🔀');
+      expect(KIND_ICONS[tabKind('projects/flow.diagram')]).toBe('🔀');
+    });
+
+    it('maps trash to 🗑️', () => {
+      expect(KIND_ICONS[tabKind(TAB_TRASH)]).toBe('🗑️');
     });
   });
 
@@ -105,6 +108,10 @@ describe('TabBar component logic', () => {
 
     it('shows diagram name without .diagram extension', () => {
       expect(tabName('projects/flow.diagram')).toBe('flow');
+    });
+
+    it('shows trash name for trash sentinel', () => {
+      expect(tabName(TAB_TRASH)).toBe('Trash');
     });
 
     it('truncates long names at 24 chars', () => {
@@ -170,6 +177,21 @@ describe('TabBar component logic', () => {
     it('openTabs is empty initially', () => {
       expect(getOpenTabs()).toEqual([]);
       expect(getActiveTab()).toBeNull();
+    });
+  });
+
+  describe('trash tab', () => {
+    it('can open trash as a tab', () => {
+      openTab(TAB_TRASH);
+      expect(getActiveTab()).toBe(TAB_TRASH);
+      expect(getOpenTabs()).toContain(TAB_TRASH);
+    });
+
+    it('can close trash tab', () => {
+      openTab(TAB_TRASH);
+      closeTab(TAB_TRASH);
+      expect(getActiveTab()).toBeNull();
+      expect(getOpenTabs()).toEqual([]);
     });
   });
 

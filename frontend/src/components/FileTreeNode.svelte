@@ -14,7 +14,7 @@
     refreshTree,
     getCurrentRootPath,
   } from '@stores/fileTree.svelte';
-  import { isSelected, setSelectedPath } from '@stores/selectedNote.svelte';
+  import { isSelected } from '@stores/selectedNote.svelte';
   import {
     isMultiSelected,
     toggleInSelection,
@@ -53,7 +53,8 @@
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
   import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
-  import { navigateToDatabase, navigateToWhiteboard, navigateToDiagram, getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentDiagramPath } from '@stores/router.svelte';
+  import { getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentDiagramPath } from '@stores/router.svelte';
+  import { openTab as openTabStore, getActiveTab } from '@stores/tabs.svelte';
   import { createTemplateFromItem, getError } from '@stores/templates.svelte';
   import { setIconForPath } from '@stores/icons.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
@@ -88,7 +89,9 @@
   let isDiagram = $derived(!!node.is_diagram);
   let expanded = $derived(isExpanded(node.path));
   let selected = $derived(!node.is_dir && (() => {
-    if (isSelected(node.path)) return true;
+    const active = getActiveTab();
+    if (!active) return false;
+    if (active === node.path) return true;
     const view = getCurrentView();
     if (isDatabase && view === 'database') {
       const dbPath = node.path.replace(/\.hnotesdb$/, '');
@@ -160,18 +163,9 @@
       toggleExpanded(node.path);
       // Open (or auto-create) the folder's overview note
       ensureOverviewNote(node);
-    } else if (isDatabase) {
-      // Navigate to database viewer — strip .hnotesdb extension for the path
-      const dbPath = node.path.replace(/\.hnotesdb$/, '');
-      navigateToDatabase(dbPath);
-    } else if (isWhiteboard) {
-      // Navigate to whiteboard editor — path keeps the .whiteboard extension
-      navigateToWhiteboard(node.path);
-    } else if (isDiagram) {
-      // Navigate to diagram editor — path keeps the .diagram extension
-      navigateToDiagram(node.path);
     } else {
-      setSelectedPath(node.path);
+      // Open item as a tab — openTab handles the navigation
+      openTabStore(node.path);
     }
   }
 
@@ -258,16 +252,14 @@
       }
       if (success) {
         if (isDatabase) {
-          // Navigate to the database at its new path (without .hnotesdb extension)
-          navigateToDatabase(newPath.replace(/\.hnotesdb$/, ''));
+          // Open the database at its new path as a tab
+          openTabStore(newPath);
         } else if (isWhiteboard) {
-          // Navigate to the whiteboard at its new path (keeps .whiteboard extension)
-          navigateToWhiteboard(newPath);
+          openTabStore(newPath);
         } else if (isDiagram) {
-          // Navigate to the diagram at its new path (keeps .diagram extension)
-          navigateToDiagram(newPath);
+          openTabStore(newPath);
         } else {
-          setSelectedPath(newPath);
+          openTabStore(newPath);
         }
       }
     } else {
@@ -655,7 +647,7 @@
     const wasSelected = isSelected(sourcePath);
     const success = await moveNode(sourcePath, targetPath);
     if (success && wasSelected) {
-      setSelectedPath(targetPath);
+      openTabStore(targetPath);
     }
   }
 
@@ -710,8 +702,8 @@
 
   function handleAddDatabase(): void {
     openCreateDatabaseModal((response) => {
-      // Navigate to the newly created database
-      navigateToDatabase(response.path);
+      // Open the newly created database as a tab
+      openTabStore(response.path + '.hnotesdb');
     }, node.path);
     showAddMenu = false;
   }

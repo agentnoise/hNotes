@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   MAX_TABS,
+  TAB_TRASH,
   getOpenTabs,
   getActiveTab,
   isOpen,
@@ -8,6 +9,7 @@ import {
   closeTab,
   switchTab,
   tabName,
+  tabKind,
   resetStore,
 } from './tabs.svelte';
 
@@ -298,6 +300,46 @@ describe('tabs store', () => {
       // a should be at the right end
       expect(getOpenTabs()).toEqual(['notes/b.md', 'notes/a.md']);
       expect(getActiveTab()).toBe('notes/a.md');
+    });
+  });
+
+  describe('tabKind', () => {
+    it('returns note for .md paths', () => {
+      expect(tabKind('notes/hello.md')).toBe('note');
+    });
+
+    it('returns database for .hnotesdb paths', () => {
+      expect(tabKind('projects/tracker.hnotesdb')).toBe('database');
+    });
+
+    it('returns whiteboard for .whiteboard paths', () => {
+      expect(tabKind('projects/ideas.whiteboard')).toBe('whiteboard');
+    });
+
+    it('returns diagram for .diagram paths', () => {
+      expect(tabKind('projects/flow.diagram')).toBe('diagram');
+    });
+
+    it('returns trash for the trash sentinel', () => {
+      expect(tabKind(TAB_TRASH)).toBe('trash');
+    });
+
+    it('defaults to note for unknown extensions', () => {
+      expect(tabKind('file.txt')).toBe('note');
+    });
+  });
+
+  describe('trash tab', () => {
+    it('TAB_TRASH sentinel is "__trash__"', () => {
+      expect(TAB_TRASH).toBe('__trash__');
+    });
+
+    it('can open and close trash tab', () => {
+      openTab(TAB_TRASH);
+      expect(getActiveTab()).toBe(TAB_TRASH);
+      expect(isOpen(TAB_TRASH)).toBe(true);
+      closeTab(TAB_TRASH);
+      expect(getActiveTab()).toBeNull();
     });
   });
 });

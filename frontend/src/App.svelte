@@ -20,9 +20,9 @@
   const loadDiagramEditor = () =>
     import('@components/diagram/DiagramEditor.svelte');
   import TabBar from '@components/TabBar.svelte';
-  import { getSelectedPath, setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
+  import { clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
-  import { switchNote } from '@stores/noteEditor.svelte';
+  import { switchNote, flushAutoSave } from '@stores/noteEditor.svelte';
   import { untrack, onMount } from 'svelte';
   import { initTheme } from '@stores/theme.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
@@ -31,6 +31,14 @@
   import { openSearch, closeSearch, getIsOpen as isSearchOpen } from '@stores/search.svelte';
   import { getIsOpen as isChatOpen } from '@stores/aiChatPanel.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
+  import {
+    getActiveTab,
+    getOpenTabs,
+    openTab,
+    closeTab,
+    tabKind,
+    TAB_TRASH,
+  } from '@stores/tabs.svelte';
   import {
     initRouter,
     destroyRouter,
@@ -44,7 +52,9 @@
     getCurrentDiagramPath,
     isRouterInitialized,
     navigateToTrash,
-    navigateToNotes,
+    navigateToDatabase,
+    navigateToWhiteboard,
+    navigateToDiagram,
   } from '@stores/router.svelte';
 
   // Track the last path that was loaded to prevent $effect infinite loop.
@@ -52,6 +62,9 @@
   // execution changes. loadNote() sets loading=true and clears content, which
   // are reactive state changes that would cause the $effect to re-run infinitely.
   let lastLoadedPath = $state<string | null>(null);
+
+  // Track the previous active tab so we can detect tab switches
+  let previousActiveTab = $state<string | null>(null);
 
   let isResizing = $state(false);
   let isChatResizing = $state(false);
@@ -101,63 +114,104 @@
     window.addEventListener('mouseup', onMouseUp);
   }
 
-  // Current view derived from router
-  let currentView = $derived(getRouterView());
+  // Current active tab from tabs store
+  let activeTab = $derived(getActiveTab());
+  let activeTabKind = $derived(activeTab ? tabKind(activeTab) : null);
 
-  // Current database path derived from router
+  // Database/whiteboard/diagram paths derived from active tab
   let currentDatabasePath = $derived(getCurrentDatabasePath());
-
-  // Current whiteboard path derived from router (includes .whiteboard ext)
   let currentWhiteboardPath = $derived(getCurrentWhiteboardPath());
-
-  // Current diagram path derived from router (includes .diagram ext)
   let currentDiagramPath = $derived(getCurrentDiagramPath());
 
-  // When selectedPath changes, load the note and update the browser URL.
-  // navigateToPath() skips pushState if the URL already matches the target,
-  // so browser back/forward (popstate) won't create duplicate history entries.
-  // Note: Scroll position saving is handled by NoteEditor.svelte via a continuous
-  // scroll event listener — no need to save here (the editor DOM may be destroyed
-  // by the time this $effect runs, making scrollTop unreliable).
+  // When activeTab changes, load the appropriate content and update the router.
+  // Flush auto-save before switching away from a note to prevent data loss.
   $effect(() => {
-    const path = getSelectedPath();
-    if (path && path !== lastLoadedPath) {
-      lastLoadedPath = path;
-      loadNote(path);
-      // Update browser URL — only after router is initialized to avoid
-      // clobbering deep link URLs before onMount can read them
-      untrack(() => {
-        if (isRouterInitialized()) {
-          navigateToPath(path);
-        }
-      });
-    } else if (!path) {
-      // Selection cleared — switch away from current note (flushes unsaved changes)
+    const active = getActiveTab();
+    if (active === previousActiveTab) return;
+
+    const prev = previousActiveTab;
+    previousActiveTab = active;
+
+    if (!active) {
+      // No active tab — clear viewer and switch away from note
       untrack(() => {
         switchNote();
       });
       lastLoadedPath = null;
       clearViewer();
-      // Only update URL if router is initialized (avoid clobbering deep link)
-      // and only if we're in notes view (don't clobber /trash URL)
+      return;
+    }
+
+    const kind = tabKind(active);
+
+    // Flush auto-save when leaving a note tab
+    if (prev && tabKind(prev) === 'note') {
       untrack(() => {
-        if (isRouterInitialized() && getRouterView() === 'notes') {
-          navigateToPath(null);
-        }
+        flushAutoSave();
       });
+    }
+
+    if (kind === 'note') {
+      if (active !== lastLoadedPath) {
+        lastLoadedPath = active;
+        loadNote(active);
+        untrack(() => {
+          if (isRouterInitialized()) {
+            navigateToPath(active);
+          }
+        });
+      }
+    } else if (kind === 'database') {
+      const dbPath = active.replace(/\.hnotesdb$/i, '');
+      untrack(() => {
+        clearSelection();
+        navigateToDatabase(dbPath);
+      });
+      lastLoadedPath = null;
+    } else if (kind === 'whiteboard') {
+      untrack(() => {
+        clearSelection();
+        navigateToWhiteboard(active);
+      });
+      lastLoadedPath = null;
+    } else if (kind === 'diagram') {
+      untrack(() => {
+        clearSelection();
+        navigateToDiagram(active);
+      });
+      lastLoadedPath = null;
+    } else if (kind === 'trash') {
+      untrack(() => {
+        clearSelection();
+        navigateToTrash();
+      });
+      lastLoadedPath = null;
     }
   });
 
   /** Navigate to the trash view */
   function handleOpenTrash(): void {
-    clearSelection();
-    navigateToTrash();
+    openTab(TAB_TRASH);
   }
 
   /** Navigate back to notes view */
   function handleBackToNotes(): void {
-    clearSelection();
-    navigateToNotes();
+    // Switch to the last open note tab, or clear to empty state
+    const active = getActiveTab();
+    if (active && tabKind(active) === 'note') {
+      // Already on a note tab — do nothing
+      return;
+    }
+    // Find the most recent note tab
+    const tabs = getOpenTabs();
+    const noteTab = [...tabs].reverse().find((t) => tabKind(t) === 'note');
+    if (noteTab) {
+      openTab(noteTab);
+    }
+    // If no note tabs, close the trash tab and let the empty state show
+    if (active && tabKind(active) === 'trash') {
+      closeTab(TAB_TRASH);
+    }
   }
 
   // Initialize router on mount — parse initial URL for deep link support
@@ -170,25 +224,30 @@
       console.warn('[App] Failed to initialize theme or workspaces:', err);
     });
     initRouter();
-    // If the URL has a note path (deep link), select it (triggers $effect above)
+    // If the URL has a note path (deep link), open it as a tab.
     // Use replacePath instead of navigateToPath to avoid creating a duplicate
     // history entry for the initial deep link load.
     const initialPath = getRouterPath();
     const initialView = getRouterView();
     if (initialView === 'trash') {
-      // Deep link to /trash — no note selection needed
-      clearSelection();
+      openTab(TAB_TRASH);
     } else if (initialView === 'database') {
-      // Deep link to /databases/:id — no note selection needed
-      clearSelection();
+      const dbPath = getCurrentDatabasePath();
+      if (dbPath) {
+        openTab(dbPath + '.hnotesdb');
+      }
     } else if (initialView === 'whiteboard') {
-      // Deep link to /whiteboards/:path — no note selection needed
-      clearSelection();
+      const wbPath = getCurrentWhiteboardPath();
+      if (wbPath) {
+        openTab(wbPath);
+      }
     } else if (initialView === 'diagram') {
-      // Deep link to /diagrams/:path — no note selection needed
-      clearSelection();
+      const dgPath = getCurrentDiagramPath();
+      if (dgPath) {
+        openTab(dgPath);
+      }
     } else if (initialPath) {
-      setSelectedPath(initialPath);
+      openTab(initialPath);
       replacePath(initialPath);
     }
 
@@ -209,23 +268,30 @@
     // Register popstate callback for browser back/forward navigation.
     // navigateToPath() will skip pushState because the URL already changed.
     onPopstate((path) => {
-      // Check if we navigated to/from trash view
+      // Map browser back/forward to tab switches
       const view = getRouterView();
       if (view === 'trash') {
-        clearSelection();
+        openTab(TAB_TRASH);
       } else if (view === 'database') {
-        // Database view — no note selection needed
-        clearSelection();
+        const dbPath = getCurrentDatabasePath();
+        if (dbPath) {
+          openTab(dbPath + '.hnotesdb');
+        }
       } else if (view === 'whiteboard') {
-        // Whiteboard view — no note selection needed
-        clearSelection();
+        const wbPath = getCurrentWhiteboardPath();
+        if (wbPath) {
+          openTab(wbPath);
+        }
       } else if (view === 'diagram') {
-        // Diagram view — no note selection needed
-        clearSelection();
+        const dgPath = getCurrentDiagramPath();
+        if (dgPath) {
+          openTab(dgPath);
+        }
       } else if (path) {
-        setSelectedPath(path);
+        openTab(path);
       } else {
-        setSelectedPath(null);
+        // Navigated to root — no tab to open, clear active
+        closeTab(getActiveTab() ?? '');
       }
     });
 
@@ -246,12 +312,12 @@
     <div class="sidebar-bottom">
       <button
         class="nav-btn"
-        class:active={currentView === 'trash'}
-        onclick={currentView === 'trash' ? handleBackToNotes : handleOpenTrash}
-        title={currentView === 'trash' ? 'Back to notes' : 'Open trash'}
-        aria-label={currentView === 'trash' ? 'Back to notes' : 'Open trash'}
+        class:active={activeTabKind === 'trash'}
+        onclick={activeTabKind === 'trash' ? handleBackToNotes : handleOpenTrash}
+        title={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
+        aria-label={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
       >
-        {currentView === 'trash' ? '📝 Notes' : '🗑️ Trash'}
+        {activeTabKind === 'trash' ? '📝 Notes' : '🗑️ Trash'}
       </button>
     </div>
   </aside>
@@ -261,11 +327,11 @@
     <main class="content">
     {#if getWorkspaces().length === 0}
       <EmptyWorkspaceCTA />
-    {:else if currentView === 'trash'}
+    {:else if activeTabKind === 'trash'}
       <TrashView />
-    {:else if currentView === 'database' && currentDatabasePath}
+    {:else if activeTabKind === 'database' && currentDatabasePath}
       <DatabaseViewer databaseId={currentDatabasePath} />
-    {:else if currentView === 'whiteboard' && currentWhiteboardPath}
+    {:else if activeTabKind === 'whiteboard' && currentWhiteboardPath}
       {#await loadWhiteboardEditor() then { default: WhiteboardEditor }}
         {#key currentWhiteboardPath}
           <WhiteboardEditor path={currentWhiteboardPath} />
@@ -273,7 +339,7 @@
       {:catch}
         <div class="empty-state"><p>Failed to load the whiteboard editor.</p></div>
       {/await}
-    {:else if currentView === 'diagram' && currentDiagramPath}
+    {:else if activeTabKind === 'diagram' && currentDiagramPath}
       {#await loadDiagramEditor() then { default: DiagramEditor }}
         {#key currentDiagramPath}
           <DiagramEditor path={currentDiagramPath} />
@@ -281,7 +347,7 @@
       {:catch}
         <div class="empty-state"><p>Failed to load the diagram editor.</p></div>
       {/await}
-    {:else if getSelectedPath()}
+    {:else if activeTabKind === 'note' && activeTab}
       <NoteEditor />
     {:else}
       <div class="empty-state">
