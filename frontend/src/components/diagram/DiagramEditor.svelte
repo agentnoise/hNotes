@@ -82,10 +82,6 @@
     ];
   }
 
-  function goBack(): void {
-    window.history.back();
-  }
-
   onMount(() => {
     let disposed = false;
     (async () => {
@@ -125,7 +121,6 @@
 <div class="dg-root">
   <header class="dg-header">
     <div class="dg-header-left">
-      <button class="dg-btn" onclick={goBack} title="Back">← Back</button>
       <span class="dg-title">🔀 {displayName}</span>
     </div>
     <div class="dg-header-right">

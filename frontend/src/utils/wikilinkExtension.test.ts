@@ -60,7 +60,7 @@ describe('wikilinkExtension', () => {
 
   describe('wikilink items callback', () => {
     const mockCallback = (query: string): WikilinkItem[] => {
-      return [{ name: query, path: `${query}.md` }];
+      return [{ name: query, path: `${query}.md`, kind: 'note' }];
     };
 
     it('returns null initially', () => {
@@ -83,7 +83,7 @@ describe('wikilinkExtension', () => {
       const cb = getWikilinkItemsCallback();
       expect(cb).not.toBeNull();
       const result = cb!('test');
-      expect(result).toEqual([{ name: 'test', path: 'test.md' }]);
+      expect(result).toEqual([{ name: 'test', path: 'test.md', kind: 'note' }]);
     });
   });
 

@@ -15,6 +15,8 @@
 /** Current view type */
 export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'diagram';
 
+import { clearSelection } from '@stores/selectedNote.svelte';
+
 /** Current note path derived from the browser URL (null = root/empty state or trash view) */
 let currentPath = $state<string | null>(null);
 
@@ -195,13 +197,14 @@ export function navigateToTrash(): void {
   currentDatabasePath = null;
   currentWhiteboardPath = null;
   currentDiagramPath = null;
+  clearSelection();
 }
 
 /** Navigate to a database view.
- *  dbPath is the file path without .hnotesdb extension, e.g. "projects/tracker". */
+ *  dbPath is the file path without .hnotesdb extension, e.g. "projects/tracker".
+ *  Clears the note selection so the tree doesn't show a stale highlight. */
 export function navigateToDatabase(dbPath: string): void {
   if (currentView === 'database' && currentDatabasePath === dbPath) {
-    // Already at this database view
     return;
   }
   const urlPath = dbPath.split('/').map(encodeURIComponent).join('/');
@@ -211,14 +214,15 @@ export function navigateToDatabase(dbPath: string): void {
   currentDatabasePath = dbPath;
   currentWhiteboardPath = null;
   currentDiagramPath = null;
+  clearSelection();
 }
 
 /** Navigate to a whiteboard view.
  *  wbPath is the full file path INCLUDING the .whiteboard extension,
- *  e.g. "projects/ideas.whiteboard". */
+ *  e.g. "projects/ideas.whiteboard".
+ *  Clears the note selection so the tree doesn't show a stale highlight. */
 export function navigateToWhiteboard(wbPath: string): void {
   if (currentView === 'whiteboard' && currentWhiteboardPath === wbPath) {
-    // Already at this whiteboard view
     return;
   }
   const urlPath = wbPath.split('/').map(encodeURIComponent).join('/');
@@ -228,14 +232,15 @@ export function navigateToWhiteboard(wbPath: string): void {
   currentDatabasePath = null;
   currentWhiteboardPath = wbPath;
   currentDiagramPath = null;
+  clearSelection();
 }
 
 /** Navigate to a diagram view.
  *  dgPath is the full file path INCLUDING the .diagram extension,
- *  e.g. "projects/flow.diagram". */
+ *  e.g. "projects/flow.diagram".
+ *  Clears the note selection so the tree doesn't show a stale highlight. */
 export function navigateToDiagram(dgPath: string): void {
   if (currentView === 'diagram' && currentDiagramPath === dgPath) {
-    // Already at this diagram view
     return;
   }
   const urlPath = dgPath.split('/').map(encodeURIComponent).join('/');
@@ -245,6 +250,7 @@ export function navigateToDiagram(dgPath: string): void {
   currentDatabasePath = null;
   currentWhiteboardPath = null;
   currentDiagramPath = dgPath;
+  clearSelection();
 }
 
 /** Replace the current history entry (used for initial load or redirects) */

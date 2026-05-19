@@ -35,14 +35,18 @@ import { PluginKey } from '@tiptap/pm/state';
 /** Plugin key for the wikilink suggestion plugin */
 export const WIKILINK_PLUGIN_KEY = new PluginKey('wikilink');
 
+export type WikilinkItemKind = 'note' | 'database' | 'whiteboard' | 'diagram';
+
 /**
  * Wikilink autocomplete item — represents a note that can be linked.
  */
 export interface WikilinkItem {
-  /** Display name (without .md extension) */
+  /** Display name (without extension) */
   name: string;
   /** Full file path (e.g., "folder/note.md") */
   path: string;
+  /** File type for icon differentiation */
+  kind: WikilinkItemKind;
 }
 
 /**

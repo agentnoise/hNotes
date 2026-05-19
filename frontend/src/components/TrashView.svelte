@@ -28,7 +28,17 @@
   function getItemIcon(item: TrashEntry): string {
     if (item.is_dir) return '📁';
     if (item.original_path.endsWith('.hnotesdb')) return '🗃️';
+    if (item.original_path.endsWith('.whiteboard')) return '🎨';
+    if (item.original_path.endsWith('.diagram')) return '🔀';
     return '📄';
+  }
+
+  function getItemKind(item: TrashEntry): string {
+    if (item.is_dir) return 'Folder';
+    if (item.original_path.endsWith('.hnotesdb')) return 'Database';
+    if (item.original_path.endsWith('.whiteboard')) return 'Whiteboard';
+    if (item.original_path.endsWith('.diagram')) return 'Diagram';
+    return 'File';
   }
 
   /** Toggle custom path input for an item */
@@ -154,7 +164,7 @@
               <div class="item-details">
                 <span class="item-path">{item.original_path}</span>
                 <span class="item-meta">
-                   {item.is_dir ? 'Folder' : item.original_path.endsWith('.hnotesdb') ? 'Database' : 'File'} · Deleted {formatRelativeTimeISO(item.deleted_at)}
+                   {getItemKind(item)} · Deleted {formatRelativeTimeISO(item.deleted_at)}
                 </span>
               </div>
             </div>

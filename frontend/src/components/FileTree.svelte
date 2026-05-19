@@ -36,9 +36,8 @@
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
-  import { createWhiteboard } from '@stores/whiteboard.svelte';
-  import { createDiagram } from '@stores/diagram.svelte';
-  import { navigateToWhiteboard, navigateToDiagram } from '@stores/router.svelte';
+  import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
+  import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
   import ImportModal from '@components/ImportModal.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
@@ -215,23 +214,13 @@
   /** Create a new whiteboard at the workspace root */
   function handleNewWhiteboard(): void {
     showNewMenu = false;
-    void (async () => {
-      const res = await createWhiteboard(undefined, undefined);
-      if (!res) return;
-      await refreshTree();
-      navigateToWhiteboard(res.path);
-    })();
+    openCreateWhiteboardModal(undefined);
   }
 
   /** Create a new diagram at the workspace root */
   function handleNewDiagram(): void {
     showNewMenu = false;
-    void (async () => {
-      const res = await createDiagram(undefined, undefined);
-      if (!res) return;
-      await refreshTree();
-      navigateToDiagram(res.path);
-    })();
+    openCreateDiagramModal(undefined);
   }
 
   /** Click on non-node areas of the tree content clears multi-selection.

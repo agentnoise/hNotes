@@ -152,13 +152,15 @@ export function resetStore(): void {
 }
 
 /**
- * Collect all note file paths from the tree recursively.
+ * Collect all markdown note file paths from the tree recursively.
+ * Only scans .md files — databases, whiteboards, and diagrams
+ * don't contain wikilink syntax in their content.
  */
 function collectNotePaths(nodes: FileNode[]): string[] {
   const paths: string[] = [];
   function collect(nodeList: FileNode[]): void {
     for (const node of nodeList) {
-      if (!node.is_dir) {
+      if (!node.is_dir && node.path.endsWith('.md')) {
         paths.push(node.path);
       }
       if (node.is_dir && node.children) {

@@ -14,8 +14,6 @@
     refreshTree,
     getCurrentRootPath,
   } from '@stores/fileTree.svelte';
-  import { createWhiteboard } from '@stores/whiteboard.svelte';
-  import { createDiagram } from '@stores/diagram.svelte';
   import { isSelected, setSelectedPath } from '@stores/selectedNote.svelte';
   import {
     isMultiSelected,
@@ -38,7 +36,6 @@
   import { extractMarkdownFiles } from '@utils/zipExtractor';
   import { exportWorkspace, exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
-  import { navigateToDatabase, navigateToWhiteboard, navigateToDiagram } from '@stores/router.svelte';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
@@ -54,6 +51,9 @@
   } from '@stores/createItemModal.svelte';
   import { openAttributesModal } from '@stores/attributesModal.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
+  import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
+  import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
+  import { navigateToDatabase, navigateToWhiteboard, navigateToDiagram, getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentDiagramPath } from '@stores/router.svelte';
   import { createTemplateFromItem, getError } from '@stores/templates.svelte';
   import { setIconForPath } from '@stores/icons.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
@@ -87,7 +87,21 @@
   let isWhiteboard = $derived(!!node.is_whiteboard);
   let isDiagram = $derived(!!node.is_diagram);
   let expanded = $derived(isExpanded(node.path));
-  let selected = $derived(!node.is_dir && !isDatabase && !isWhiteboard && !isDiagram && isSelected(node.path));
+  let selected = $derived(!node.is_dir && (() => {
+    if (isSelected(node.path)) return true;
+    const view = getCurrentView();
+    if (isDatabase && view === 'database') {
+      const dbPath = node.path.replace(/\.hnotesdb$/, '');
+      return getCurrentDatabasePath() === dbPath;
+    }
+    if (isWhiteboard && view === 'whiteboard') {
+      return getCurrentWhiteboardPath() === node.path;
+    }
+    if (isDiagram && view === 'diagram') {
+      return getCurrentDiagramPath() === node.path;
+    }
+    return false;
+  })());
   let multiSelected = $derived(isMultiSelected(node.path));
   let displayName = $derived(
     node.is_dir
@@ -704,23 +718,12 @@
 
   function handleAddWhiteboard(): void {
     showAddMenu = false;
-    void (async () => {
-      const res = await createWhiteboard(undefined, node.path);
-      if (!res) return;
-      // Refresh so the new node appears in the tree (and wikilinks resolve).
-      await refreshTree();
-      navigateToWhiteboard(res.path);
-    })();
+    openCreateWhiteboardModal(node.path);
   }
 
   function handleAddDiagram(): void {
     showAddMenu = false;
-    void (async () => {
-      const res = await createDiagram(undefined, node.path);
-      if (!res) return;
-      await refreshTree();
-      navigateToDiagram(res.path);
-    })();
+    openCreateDiagramModal(node.path);
   }
 
   function handleCreateItem(name: string): void {

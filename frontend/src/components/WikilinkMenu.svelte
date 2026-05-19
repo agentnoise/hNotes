@@ -9,6 +9,17 @@
     closeMenu,
   } from '@stores/wikilinkMenu.svelte';
 
+  const KIND_ICONS: Record<string, string> = {
+    note: '📄',
+    database: '🗃️',
+    whiteboard: '🎨',
+    diagram: '🔀',
+  };
+
+  function getItemIcon(kind: string): string {
+    return KIND_ICONS[kind] ?? '📄';
+  }
+
   let menuX = $state(0);
   let menuY = $state(0);
   let positionCalculated = $state(false);
@@ -87,7 +98,7 @@
   <div
     class="wikilink-menu"
     role="listbox"
-    aria-label="Link to note"
+    aria-label="Link to item"
     aria-activedescendant={selectedIndex >= 0 ? `wikilink-menu-item-${selectedIndex}` : undefined}
     style="position: fixed; left: {menuX}px; top: {menuY}px; z-index: var(--z-index-dropdown);"
   >
@@ -102,7 +113,7 @@
           onmouseenter={() => setSelectedIndex(index)}
           onclick={() => executeByIndex(index)}
         >
-          <span class="wikilink-menu__item-icon">📄</span>
+          <span class="wikilink-menu__item-icon">{getItemIcon(item.kind)}</span>
           <span class="wikilink-menu__item-text">
             <span class="wikilink-menu__item-label">{item.name}</span>
             <span class="wikilink-menu__item-desc">{item.path}</span>
@@ -117,10 +128,10 @@
   <div
     class="wikilink-menu wikilink-menu--empty"
     role="listbox"
-    aria-label="Link to note"
+    aria-label="Link to item"
     style="position: fixed; left: {menuX}px; top: {menuY}px; z-index: var(--z-index-dropdown);"
   >
-    <div class="wikilink-menu__empty">No matching notes</div>
+    <div class="wikilink-menu__empty">No matching items</div>
   </div>
 {/if}
 

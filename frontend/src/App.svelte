@@ -8,6 +8,8 @@
   import SearchPanel from '@components/SearchPanel.svelte';
   import DatabaseViewer from '@components/database/DatabaseViewer.svelte';
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
+  import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
+  import CreateDiagramModal from '@components/CreateDiagramModal.svelte';
   // WhiteboardEditor pulls in Fabric.js (~heavy); load it lazily so it
   // stays out of the initial bundle and is only fetched when a whiteboard
   // is opened.
@@ -294,6 +296,8 @@
   <Toast />
   <SearchPanel />
   <CreateDatabaseModal />
+  <CreateWhiteboardModal />
+  <CreateDiagramModal />
 </div>
 
 <style>

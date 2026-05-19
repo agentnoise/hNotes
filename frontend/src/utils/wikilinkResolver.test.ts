@@ -12,6 +12,7 @@ import {
   filterNoteNames,
   extractWikilinks,
   getNoteNameFromPath,
+  fileNodeKind,
 } from '@utils/wikilinkResolver';
 import type { FileNode } from '@app-types/index';
 
@@ -37,6 +38,18 @@ describe('wikilinkResolver', () => {
       expect(noteNameFromPath('note.txt')).toBe('note.txt');
     });
 
+    it('strips .hnotesdb extension', () => {
+      expect(noteNameFromPath('MyDB.hnotesdb')).toBe('MyDB');
+    });
+
+    it('strips .whiteboard extension', () => {
+      expect(noteNameFromPath('Canvas.whiteboard')).toBe('Canvas');
+    });
+
+    it('strips .diagram extension', () => {
+      expect(noteNameFromPath('Flow.diagram')).toBe('Flow');
+    });
+
     it('handles path without extension', () => {
       expect(noteNameFromPath('folder/readme')).toBe('readme');
     });
@@ -45,6 +58,32 @@ describe('wikilinkResolver', () => {
   describe('getNoteNameFromPath', () => {
     it('delegates to noteNameFromPath', () => {
       expect(getNoteNameFromPath('folder/My Note.md')).toBe('My Note');
+    });
+  });
+
+  describe('fileNodeKind', () => {
+    it('returns "database" for is_database node', () => {
+      expect(fileNodeKind({ name: 'db.hnotesdb', path: 'db.hnotesdb', is_dir: false, children: null, is_database: true })).toBe('database');
+    });
+
+    it('returns "whiteboard" for is_whiteboard node', () => {
+      expect(fileNodeKind({ name: 'wb.whiteboard', path: 'wb.whiteboard', is_dir: false, children: null, is_whiteboard: true })).toBe('whiteboard');
+    });
+
+    it('returns "diagram" for is_diagram node', () => {
+      expect(fileNodeKind({ name: 'flow.diagram', path: 'flow.diagram', is_dir: false, children: null, is_diagram: true })).toBe('diagram');
+    });
+
+    it('returns "note" for regular file node', () => {
+      expect(fileNodeKind({ name: 'note.md', path: 'note.md', is_dir: false, children: null })).toBe('note');
+    });
+
+    it('returns "note" when flags are false', () => {
+      expect(fileNodeKind({ name: 'note.md', path: 'note.md', is_dir: false, children: null, is_database: false, is_whiteboard: false, is_diagram: false })).toBe('note');
+    });
+
+    it('prioritizes database over whiteboard (unlikely but tested)', () => {
+      expect(fileNodeKind({ name: 'db.hnotesdb', path: 'db.hnotesdb', is_dir: false, children: null, is_database: true, is_whiteboard: true })).toBe('database');
     });
   });
 
@@ -127,8 +166,8 @@ describe('wikilinkResolver', () => {
       ];
       const names = getAllNoteNames(tree);
       expect(names).toEqual([
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
       ]);
     });
 
@@ -144,7 +183,7 @@ describe('wikilinkResolver', () => {
         },
       ];
       const names = getAllNoteNames(tree);
-      expect(names).toEqual([{ name: 'note', path: 'folder/note.md' }]);
+      expect(names).toEqual([{ name: 'note', path: 'folder/note.md', kind: 'note' }]);
     });
 
     it('skips folders', () => {
@@ -153,19 +192,35 @@ describe('wikilinkResolver', () => {
         { name: 'A.md', path: 'A.md', is_dir: false, children: null },
       ];
       const names = getAllNoteNames(tree);
-      expect(names).toEqual([{ name: 'A', path: 'A.md' }]);
+      expect(names).toEqual([{ name: 'A', path: 'A.md', kind: 'note' }]);
     });
 
     it('returns empty for empty tree', () => {
       expect(getAllNoteNames([])).toEqual([]);
     });
+
+    it('includes databases, whiteboards, and diagrams with correct kind', () => {
+      const tree: FileNode[] = [
+        { name: 'Note.md', path: 'Note.md', is_dir: false, children: null },
+        { name: 'MyDB.hnotesdb', path: 'MyDB.hnotesdb', is_dir: false, children: null, is_database: true },
+        { name: 'Canvas.whiteboard', path: 'Canvas.whiteboard', is_dir: false, children: null, is_whiteboard: true },
+        { name: 'Flow.diagram', path: 'Flow.diagram', is_dir: false, children: null, is_diagram: true },
+      ];
+      const names = getAllNoteNames(tree);
+      expect(names).toEqual([
+        { name: 'Note', path: 'Note.md', kind: 'note' },
+        { name: 'MyDB', path: 'MyDB.hnotesdb', kind: 'database' },
+        { name: 'Canvas', path: 'Canvas.whiteboard', kind: 'whiteboard' },
+        { name: 'Flow', path: 'Flow.diagram', kind: 'diagram' },
+      ]);
+    });
   });
 
   describe('filterNoteNames', () => {
     const notes = [
-      { name: 'README', path: 'README.md' },
-      { name: 'Guide', path: 'docs/Guide.md' },
-      { name: 'API Reference', path: 'docs/API Reference.md' },
+      { name: 'README', path: 'README.md', kind: 'note' as const },
+      { name: 'Guide', path: 'docs/Guide.md', kind: 'note' as const },
+      { name: 'API Reference', path: 'docs/API Reference.md', kind: 'note' as const },
     ];
 
     it('returns all notes for empty query', () => {

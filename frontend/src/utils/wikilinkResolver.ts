@@ -127,17 +127,29 @@ function findNodeByFolderPath(
 }
 
 /**
- * Get all note names (without .md extension) from the file tree.
- * Used for the wikilink autocomplete dropdown.
+ * Determine the kind of a file node for wikilink icon differentiation.
  */
-export function getAllNoteNames(tree: FileNode[]): { name: string; path: string }[] {
-  const results: { name: string; path: string }[] = [];
+export function fileNodeKind(node: FileNode): 'note' | 'database' | 'whiteboard' | 'diagram' {
+  if (node.is_database) return 'database';
+  if (node.is_whiteboard) return 'whiteboard';
+  if (node.is_diagram) return 'diagram';
+  return 'note';
+}
+
+/**
+ * Get all note names (without extension) from the file tree.
+ * Used for the wikilink autocomplete dropdown.
+ * Includes file kind for icon differentiation in the menu.
+ */
+export function getAllNoteNames(tree: FileNode[]): { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' | 'diagram' }[] {
+  const results: { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' | 'diagram' }[] = [];
   function collect(nodes: FileNode[]): void {
     for (const node of nodes) {
       if (!node.is_dir) {
         results.push({
           name: noteNameFromPath(node.path),
           path: node.path,
+          kind: fileNodeKind(node),
         });
       }
       if (node.is_dir && node.children) {
@@ -154,9 +166,9 @@ export function getAllNoteNames(tree: FileNode[]): { name: string; path: string 
  * Case-insensitive substring matching.
  */
 export function filterNoteNames(
-  notes: { name: string; path: string }[],
+  notes: { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' | 'diagram' }[],
   query: string,
-): { name: string; path: string }[] {
+): { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' | 'diagram' }[] {
   if (!query) return notes;
   const lowerQuery = query.toLowerCase();
   return notes.filter(

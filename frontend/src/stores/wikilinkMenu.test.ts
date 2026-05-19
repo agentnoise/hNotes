@@ -48,8 +48,8 @@ describe('wikilinkMenu store', () => {
   describe('openMenu', () => {
     it('opens the menu with items', () => {
       const items: WikilinkItem[] = [
-        { name: 'Note A', path: 'Note A.md' },
-        { name: 'Note B', path: 'Note B.md' },
+        { name: 'Note A', path: 'Note A.md', kind: 'note' },
+        { name: 'Note B', path: 'Note B.md', kind: 'note' },
       ];
       const callback = () => {};
       openMenu(items, callback, null);
@@ -62,12 +62,12 @@ describe('wikilinkMenu store', () => {
   describe('updateItems', () => {
     it('updates the items list', () => {
       const initialItems: WikilinkItem[] = [
-        { name: 'A', path: 'A.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
       ];
       openMenu(initialItems, () => {}, null);
       const newItems: WikilinkItem[] = [
-        { name: 'B', path: 'B.md' },
-        { name: 'C', path: 'C.md' },
+        { name: 'B', path: 'B.md', kind: 'note' },
+        { name: 'C', path: 'C.md', kind: 'note' },
       ];
       updateItems(newItems);
       expect(getItems()).toEqual(newItems);
@@ -75,19 +75,19 @@ describe('wikilinkMenu store', () => {
 
     it('resets selected index if it exceeds list length', () => {
       const initialItems: WikilinkItem[] = [
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
       ];
       openMenu(initialItems, () => {}, null);
       setSelectedIndex(1);
-      updateItems([{ name: 'C', path: 'C.md' }]);
+      updateItems([{ name: 'C', path: 'C.md', kind: 'note' }]);
       expect(getSelectedIndex()).toBe(0);
     });
   });
 
   describe('closeMenu', () => {
     it('closes the menu and clears state', () => {
-      openMenu([{ name: 'A', path: 'A.md' }], () => {}, null);
+      openMenu([{ name: 'A', path: 'A.md', kind: 'note' }], () => {}, null);
       closeMenu();
       expect(getIsOpen()).toBe(false);
       expect(getItems()).toEqual([]);
@@ -97,9 +97,9 @@ describe('wikilinkMenu store', () => {
 
   describe('selectUp / selectDown', () => {
     const items: WikilinkItem[] = [
-      { name: 'A', path: 'A.md' },
-      { name: 'B', path: 'B.md' },
-      { name: 'C', path: 'C.md' },
+      { name: 'A', path: 'A.md', kind: 'note' },
+      { name: 'B', path: 'B.md', kind: 'note' },
+      { name: 'C', path: 'C.md', kind: 'note' },
     ];
 
     beforeEach(() => {
@@ -139,25 +139,25 @@ describe('wikilinkMenu store', () => {
     it('executeSelected calls callback with selected item and closes', () => {
       let executedItem: WikilinkItem | null = null;
       const items: WikilinkItem[] = [
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
       ];
       openMenu(items, (item) => { executedItem = item; }, null);
       setSelectedIndex(1);
       executeSelected();
-      expect(executedItem).toEqual({ name: 'B', path: 'B.md' });
+      expect(executedItem).toEqual({ name: 'B', path: 'B.md', kind: 'note' });
       expect(getIsOpen()).toBe(false);
     });
 
     it('executeByIndex calls callback with item at index', () => {
       let executedItem: WikilinkItem | null = null;
       const items: WikilinkItem[] = [
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
       ];
       openMenu(items, (item) => { executedItem = item; }, null);
       executeByIndex(0);
-      expect(executedItem).toEqual({ name: 'A', path: 'A.md' });
+      expect(executedItem).toEqual({ name: 'A', path: 'A.md', kind: 'note' });
       expect(getIsOpen()).toBe(false);
     });
 
@@ -172,21 +172,21 @@ describe('wikilinkMenu store', () => {
   describe('setSelectedIndex', () => {
     it('sets the selected index within bounds', () => {
       openMenu([
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
       ], () => {}, null);
       setSelectedIndex(1);
       expect(getSelectedIndex()).toBe(1);
     });
 
     it('ignores negative index', () => {
-      openMenu([{ name: 'A', path: 'A.md' }], () => {}, null);
+      openMenu([{ name: 'A', path: 'A.md', kind: 'note' }], () => {}, null);
       setSelectedIndex(-1);
       expect(getSelectedIndex()).toBe(0);
     });
 
     it('ignores out-of-bounds index', () => {
-      openMenu([{ name: 'A', path: 'A.md' }], () => {}, null);
+      openMenu([{ name: 'A', path: 'A.md', kind: 'note' }], () => {}, null);
       setSelectedIndex(5);
       expect(getSelectedIndex()).toBe(0);
     });
@@ -194,7 +194,7 @@ describe('wikilinkMenu store', () => {
 
   describe('resetStore', () => {
     it('resets all state to initial values', () => {
-      openMenu([{ name: 'A', path: 'A.md' }], () => {}, null);
+      openMenu([{ name: 'A', path: 'A.md', kind: 'note' }], () => {}, null);
       setSelectedIndex(0);
       resetStore();
       expect(getIsOpen()).toBe(false);
@@ -207,9 +207,9 @@ describe('wikilinkMenu store', () => {
   describe('updateCommand', () => {
     it('updates the command callback without resetting selectedIndex or items', () => {
       const items: WikilinkItem[] = [
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
-        { name: 'C', path: 'C.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
+        { name: 'C', path: 'C.md', kind: 'note' },
       ];
       openMenu(items, () => {}, null);
       setSelectedIndex(1);
@@ -225,7 +225,7 @@ describe('wikilinkMenu store', () => {
 
     it('updates the decoration node', () => {
       const node1 = document.createElement('span');
-      openMenu([{ name: 'A', path: 'A.md' }], () => {}, node1);
+      openMenu([{ name: 'A', path: 'A.md', kind: 'note' }], () => {}, node1);
       expect(getDecorationNode()).toBe(node1);
 
       const node2 = document.createElement('div');
@@ -236,8 +236,8 @@ describe('wikilinkMenu store', () => {
     it('uses the updated callback for executeSelected', () => {
       const executed: WikilinkItem[] = [];
       const items: WikilinkItem[] = [
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
       ];
 
       // Open with no-op callback
@@ -266,9 +266,9 @@ describe('wikilinkMenu store', () => {
 
     it('simulates ArrowDown key: calls selectDown when menu is open', () => {
       const items: WikilinkItem[] = [
-        { name: 'Note A', path: 'Note A.md' },
-        { name: 'Note B', path: 'Note B.md' },
-        { name: 'Note C', path: 'Note C.md' },
+        { name: 'Note A', path: 'Note A.md', kind: 'note' },
+        { name: 'Note B', path: 'Note B.md', kind: 'note' },
+        { name: 'Note C', path: 'Note C.md', kind: 'note' },
       ];
       openMenu(items, () => {}, null);
 
@@ -281,8 +281,8 @@ describe('wikilinkMenu store', () => {
 
     it('simulates ArrowUp key: calls selectUp when menu is open', () => {
       const items: WikilinkItem[] = [
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
       ];
       openMenu(items, () => {}, null);
 
@@ -294,8 +294,8 @@ describe('wikilinkMenu store', () => {
     it('simulates Enter key: calls executeSelected when menu is open', () => {
       const executed: WikilinkItem[] = [];
       const items: WikilinkItem[] = [
-        { name: 'A', path: 'A.md' },
-        { name: 'B', path: 'B.md' },
+        { name: 'A', path: 'A.md', kind: 'note' },
+        { name: 'B', path: 'B.md', kind: 'note' },
       ];
       openMenu(items, (item) => { executed.push(item); }, null);
 
@@ -307,7 +307,7 @@ describe('wikilinkMenu store', () => {
     });
 
     it('simulates Escape key: calls closeMenu when menu is open', () => {
-      const items: WikilinkItem[] = [{ name: 'A', path: 'A.md' }];
+      const items: WikilinkItem[] = [{ name: 'A', path: 'A.md', kind: 'note' }];
       openMenu(items, () => {}, null);
       expect(getIsOpen()).toBe(true);
 
@@ -330,9 +330,9 @@ describe('wikilinkMenu store', () => {
     it('full keyboard flow: open, navigate, execute', () => {
       const executed: WikilinkItem[] = [];
       const items: WikilinkItem[] = [
-        { name: 'Note A', path: 'Note A.md' },
-        { name: 'Note B', path: 'Note B.md' },
-        { name: 'Note C', path: 'Note C.md' },
+        { name: 'Note A', path: 'Note A.md', kind: 'note' },
+        { name: 'Note B', path: 'Note B.md', kind: 'note' },
+        { name: 'Note C', path: 'Note C.md', kind: 'note' },
       ];
       openMenu(items, (item) => { executed.push(item); }, null);
 

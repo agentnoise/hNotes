@@ -155,10 +155,6 @@
     fitCanvasToWrap();
   }
 
-  function goBack(): void {
-    window.history.back();
-  }
-
   onMount(() => {
     let disposed = false;
 
@@ -224,7 +220,6 @@
 <div class="wb-root">
   <header class="wb-header">
     <div class="wb-header-left">
-      <button class="wb-btn" onclick={goBack} title="Back">← Back</button>
       <span class="wb-title">🎨 {displayName}</span>
     </div>
     <div class="wb-header-right">

@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.17.6
+**Current Version**: v0.18.5
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,8 +26,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded) |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, CreateWhiteboardModal, CreateDiagramModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded) |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, createWhiteboardModal, createDiagramModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram |
 | `src/api/` | Backend API client functions (`client.ts`, `ai.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, aiSlashCommands, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb, siyuanConverter |
@@ -48,8 +48,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Store files**: `*.svelte.ts` suffix.
 - **Exports**: getter functions + sync/async action functions. `$state` is never exported directly.
 - **Auto-save**: `noteEditor.svelte.ts` implements debounced auto-save (1s) with OCC via `expected_modified` timestamp. Save status tracked via `SaveStatus` type (`'idle' | 'unsaved' | 'saving' | 'saved' | 'conflict'`). `flushAutoSave()` for immediate save on note switch.
-- **Wikilinks**: `@utils/wikilinkExtension.ts` provides TipTap `[[` autocomplete. `@utils/wikilinkResolver.ts` resolves targets to file paths. `wikilinkMenu.svelte.ts` manages menu state. `WikilinkMenu.svelte` renders floating autocomplete.
-- **Backlinks**: `backlinks.svelte.ts` scans notes for incoming `[[wikilink]]` references. `BacklinksPanel.svelte` displays backlinks.
+- **Wikilinks**: `@utils/wikilinkExtension.ts` provides TipTap `[[` autocomplete. `@utils/wikilinkResolver.ts` resolves targets to file paths (supports notes, databases, whiteboards, diagrams). `WikilinkItem` includes a `kind` field (`'note' | 'database' | 'whiteboard' | 'diagram'`) for per-type icon display. `wikilinkMenu.svelte.ts` manages menu state. `WikilinkMenu.svelte` renders floating autocomplete with type-specific icons.
+- **Backlinks**: `backlinks.svelte.ts` scans markdown notes (`.md` only) for incoming `[[wikilink]]` references. Non-markdown files (databases, whiteboards, diagrams) are skipped. `BacklinksPanel.svelte` displays backlinks.
 - **Tags**: `tags.svelte.ts` manages tag state (list, selected tag, tag notes) with `?root=` workspace scoping. Tags are frontmatter-only (extracted from YAML `tags:` field, not inline `#tag`). `TagsPanel.svelte` displays tag badges with counts. Tag panel is collapsible and collapsed by default.
 - **Trash**: `trash.svelte.ts` manages trash list, restore, empty operations. `TrashView.svelte` displays trash items with undo toast.
 - **Toast**: `toast.svelte.ts` manages ephemeral toast notifications (auto-dismiss, undo callback support). `Toast.svelte` renders toast stack.
@@ -215,7 +215,9 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/multiSelect.svelte.ts` | `getLastClickedPath`, `isMultiSelected`, `addToSelection`, `removeFromSelection`, `toggleInSelection`, `clearMultiSelection`, `getMultiSelectedPaths`, `getMultiSelectionCount`, `flattenTree`, `selectRange` |
 | `@stores/settings.svelte.ts` | `getRegistry`, `getActiveSection`, `requestOpenSettings`, `registerSection`, `setActiveSection` |
 | `@stores/workspaceStore.svelte.ts` | `getWorkspaces`, `getActiveWorkspaceId`, `getActiveWorkspace`, `initWorkspaces`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
-| `@stores/createItemModal.svelte.ts` | `getIsOpen`, `getType`, `getParentPath`, `openCreateItemModal`, `closeCreateItemModal`, `confirmCreateItem` |
+| `@stores/createItemModal.svelte.ts` | `getIsOpen`, `getType`, `getParentPath`, `openCreateItemModal` (accepts optional callback), `closeCreateItemModal`, `confirmCreateItem`, `setSelectedTemplate`, `resetStore` |
+| `@stores/createWhiteboardModal.svelte.ts` | `getIsOpen`, `getParentPath`, `openCreateWhiteboardModal` (accepts optional callback), `closeCreateWhiteboardModal`, `confirmCreateWhiteboard`, `resetStore` |
+| `@stores/createDiagramModal.svelte.ts` | `getIsOpen`, `getParentPath`, `openCreateDiagramModal` (accepts optional callback), `closeCreateDiagramModal`, `confirmCreateDiagram`, `resetStore` |
 | `@stores/wikilinkCreate.svelte.ts` | `getIsOpen`, `getTargetName`, `openWikilinkCreate`, `resolveWikilinkClick`, `handleConfirmCreate`, `handleCancelCreate` |
 | `@stores/tagsEditor.svelte.ts` | `getIsOpen`, `openTagsEditor`, `closeTagsEditor`, `toggleTagsEditor`, `resetStore` |
 | `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
@@ -262,11 +264,11 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | `@utils/filePicker.ts` | `openFilePicker`, `isExternalFileDrag`, `readFilesFromDataTransfer`, `filterMarkdownFiles`, `triggerBlobDownload`, `FileWithPath` |
 | `@utils/imageFiles.ts` | `extractImageFiles`, `SUPPORTED_IMAGE_MIME` |
 | `@utils/zipExtractor.ts` | `extractMarkdownFiles`, `extractAllFiles`, `listZipEntries` |
-| `@utils/wikilinkResolver.ts` | `resolveWikilink`, `getAllNoteNames`, `filterNoteNames`, `extractWikilinks`, `noteNameFromPath`, `getNoteNameFromPath` |
-| `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type |
+| `@utils/wikilinkResolver.ts` | `resolveWikilink`, `getAllNoteNames`, `filterNoteNames`, `extractWikilinks`, `noteNameFromPath`, `getNoteNameFromPath`, `fileNodeKind` |
+| `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type, `WikilinkItemKind` type |
 | `@utils/wikilinkMark.ts` | wikilink mark spec |
 | `@utils/slashCommandExtension.ts` | `SlashCommand` extension |
-| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (26 entries; includes `database`, `dbquery`, `whiteboard`, `diagram`, and the 5 AI commands), `filterSlashCommands` |
+| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (27 entries; includes `database`, `new-note`, `new-folder`, `dbquery`, `whiteboard`, `diagram`, and the 5 AI commands), `filterSlashCommands` |
 | `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent`, `getMarkdownFromEditor`, `getHnotesExtensions` |
 | `@utils/dbqueryNodeExtension.ts` | `DbqueryAwareCodeBlock` — extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) for `dbquery` fenced code blocks. Same node type as code blocks, so markdown round-trips unchanged via `tiptap-markdown`. |
 

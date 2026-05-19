@@ -285,5 +285,26 @@ describe('backlinks store', () => {
       expect(calledPaths).toContain('notes/a.md');
       expect(calledPaths).not.toContain('notes/sub/b.md');
     });
+
+    it('skips non-markdown files (database, whiteboard, diagram)', async () => {
+      const mixedTree: FileNode[] = [
+        { path: 'note.md', name: 'note.md', is_dir: false, children: null },
+        { path: 'db.hnotesdb', name: 'db.hnotesdb', is_dir: false, children: null, is_database: true },
+        { path: 'canvas.whiteboard', name: 'canvas.whiteboard', is_dir: false, children: null, is_whiteboard: true },
+        { path: 'flow.diagram', name: 'flow.diagram', is_dir: false, children: null, is_diagram: true },
+      ];
+
+      mockGetTree.mockReturnValue(mixedTree);
+      mockGetNote.mockResolvedValue({ content: '' });
+      mockExtractWikilinks.mockReturnValue([]);
+
+      await scanBacklinks('note.md');
+
+      // Only note.md and target should be considered; non-markdown files should not be scanned
+      const calledPaths = mockGetNote.mock.calls.map((call: string[]) => call[0]);
+      expect(calledPaths).not.toContain('db.hnotesdb');
+      expect(calledPaths).not.toContain('canvas.whiteboard');
+      expect(calledPaths).not.toContain('flow.diagram');
+    });
   });
 });

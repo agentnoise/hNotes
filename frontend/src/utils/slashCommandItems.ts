@@ -11,11 +11,10 @@ import { openTagsEditor } from '@stores/tagsEditor.svelte';
 import { openAttributesModal } from '@stores/attributesModal.svelte';
 import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 import { openCreateItemModal } from '@stores/createItemModal.svelte';
-import { navigateToDatabase, navigateToWhiteboard, navigateToDiagram } from '@stores/router.svelte';
+import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
+import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
+import { navigateToDatabase } from '@stores/router.svelte';
 import { getSelectedPath } from '@stores/selectedNote.svelte';
-import { createWhiteboard } from '@stores/whiteboard.svelte';
-import { createDiagram } from '@stores/diagram.svelte';
-import { refreshTree } from '@stores/fileTree.svelte';
 import { openImagePicker } from '@stores/imagePicker.svelte';
 import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
 
@@ -222,25 +221,9 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
       const folderPath = notePath?.includes('/')
         ? notePath.substring(0, notePath.lastIndexOf('/'))
         : undefined;
-      // Name from the current note (e.g. "ideas.md" → "ideas-whiteboard").
-      const noteBase = notePath
-        ? (notePath.split('/').pop() ?? '').replace(/\.md$/, '')
-        : '';
-      const name = noteBase ? `${noteBase}-whiteboard` : 'Untitled Whiteboard';
-      void (async () => {
-        const res = await createWhiteboard(name, folderPath);
-        if (!res) return;
-        // Refresh the file tree so the new .whiteboard node is present —
-        // this is what makes it visible in the tree AND lets the wikilink
-        // resolver (which searches the in-memory tree) find it on click.
-        await refreshTree();
-        const linkName = (res.path.split('/').pop() ?? '').replace(
-          /\.whiteboard$/,
-          '',
-        );
-        editor.chain().focus().insertContent(`[[${linkName}]]`).run();
-        navigateToWhiteboard(res.path);
-      })();
+      openCreateWhiteboardModal(folderPath, (whiteboardName: string) => {
+        editor.chain().focus().insertContent(`[[${whiteboardName}]]`).run();
+      });
     },
   },
   {
@@ -254,24 +237,9 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
       const folderPath = notePath?.includes('/')
         ? notePath.substring(0, notePath.lastIndexOf('/'))
         : undefined;
-      const noteBase = notePath
-        ? (notePath.split('/').pop() ?? '').replace(/\.md$/, '')
-        : '';
-      const name = noteBase ? `${noteBase}-diagram` : 'Untitled Diagram';
-      void (async () => {
-        const res = await createDiagram(name, folderPath);
-        if (!res) return;
-        // Refresh the file tree so the new .diagram node is present —
-        // this makes it visible in the tree AND lets the wikilink
-        // resolver (which searches the in-memory tree) find it on click.
-        await refreshTree();
-        const linkName = (res.path.split('/').pop() ?? '').replace(
-          /\.diagram$/,
-          '',
-        );
-        editor.chain().focus().insertContent(`[[${linkName}]]`).run();
-        navigateToDiagram(res.path);
-      })();
+      openCreateDiagramModal(folderPath, (diagramName: string) => {
+        editor.chain().focus().insertContent(`[[${diagramName}]]`).run();
+      });
     },
   },
   {
@@ -286,7 +254,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   },
   {
     label: 'New Note',
-    description: 'Create a note in the same folder',
+    description: 'Create a note in the same folder and insert a link',
     icon: '📄',
     id: 'new-note',
     action: ({ editor, range }) => {
@@ -295,7 +263,9 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
       const folderPath = notePath?.includes('/')
         ? notePath.substring(0, notePath.lastIndexOf('/'))
         : null;
-      openCreateItemModal('note', folderPath);
+      openCreateItemModal('note', folderPath, (noteName: string) => {
+        editor.chain().focus().insertContent(`[[${noteName}]]`).run();
+      });
     },
   },
   {
