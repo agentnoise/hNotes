@@ -19,6 +19,7 @@
   // fetched when a diagram is opened.
   const loadDiagramEditor = () =>
     import('@components/diagram/DiagramEditor.svelte');
+  import TabBar from '@components/TabBar.svelte';
   import { getSelectedPath, setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
   import { switchNote } from '@stores/noteEditor.svelte';
@@ -255,7 +256,9 @@
     </div>
   </aside>
   <div class="resize-handle" class:active={isResizing} role="separator" aria-orientation="vertical" onmousedown={startResize}></div>
-  <main class="content">
+  <div class="main-area">
+    <TabBar />
+    <main class="content">
     {#if getWorkspaces().length === 0}
       <EmptyWorkspaceCTA />
     {:else if currentView === 'trash'}
@@ -287,6 +290,7 @@
       </div>
     {/if}
   </main>
+  </div>
   {#if isChatOpen()}
     <div class="resize-handle chat-resize-handle" class:active={isChatResizing} role="separator" aria-orientation="vertical" onmousedown={startChatResize}></div>
     <aside class="chat-panel" style="width: {chatPanelWidth}px; min-width: {getChatPanelMinWidth()}px; max-width: {getChatPanelMaxWidth()}px;">
@@ -393,12 +397,21 @@
     border-color: var(--color-border-active, #bfdbfe);
   }
 
+  .main-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+  }
+
   .content {
     flex: 1;
     display: flex;
     flex-direction: column;
     background: var(--color-surface-primary, #ffffff);
     min-width: 0;
+    overflow: auto;
   }
 
   .empty-state {

@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.18.5
+**Current Version**: v0.18.7
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,8 +26,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, CreateWhiteboardModal, CreateDiagramModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded) |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, createWhiteboardModal, createDiagramModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, CreateWhiteboardModal, CreateDiagramModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, TabBar, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded) |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, createWhiteboardModal, createDiagramModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram, tabs |
 | `src/api/` | Backend API client functions (`client.ts`, `ai.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, aiSlashCommands, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb, siyuanConverter |
@@ -231,6 +231,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/chatPanelWidth.svelte.ts` | `getChatPanelWidth`, `setChatPanelWidth`, `getChatPanelMinWidth`, `getChatPanelMaxWidth` |
 | `@stores/whiteboard.svelte.ts` | `loadWhiteboard`, `createWhiteboard`, `scheduleSave`, `flushSave`, `clearWhiteboard`, `getCurrentData`, `getCurrentPath`, `isLoading`, `isSaving`, `isDirty`, `getError`, `getWorkspaceRoot`, `setWorkspaceRoot`, `resetStore` (debounced 1s auto-save) |
 | `@stores/diagram.svelte.ts` | Same surface as `whiteboard.svelte.ts` (`loadDiagram`, `createDiagram`, `scheduleSave`, `flushSave`, `clearDiagram`, …) — Svelte Flow `{nodes,edges,viewport}` |
+| `@stores/tabs.svelte.ts` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `MAX_TABS`, `resetStore` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 
