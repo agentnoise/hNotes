@@ -2,11 +2,11 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.19.9** (backend) / **v0.17.3** (frontend). Phases 1, 2, and 3 complete.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.21.0** (backend) / **v0.19.6** (frontend). Phases 1, 2, and 3 complete.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
-**Shipped (Phase 3):** Full-text search (Tantivy), import/export (markdown/ZIP, SiYuan converter), drag-and-drop enhancements, custom icons + emoji sets, templates, creation slash commands, in-note databases (per-file SQLite `.hnotesdb` with `dbquery` embeds), AI integration (Ollama provider, streaming chat, multi-step tool loop, tag/attribute tools), **whiteboard** (freeform Fabric.js canvas, `.whiteboard`), **diagram** (Svelte Flow node/edge editor, `.diagram`).
+**Shipped (Phase 3):** Full-text search (Tantivy), import/export (markdown/ZIP, SiYuan converter), drag-and-drop enhancements, custom icons + emoji sets, templates, creation slash commands, in-note databases (per-file SQLite `.hnotesdb` with `dbquery` embeds), AI integration (Ollama provider, streaming chat, multi-step tool loop, tag/attribute tools), **whiteboard** (freeform Fabric.js canvas, `.whiteboard`), **diagram** (Svelte Flow node/edge editor with custom nodes — rect, circle, triangle, sticky, image — inline editing, shape toolbar, color palette, image nodes via asset picker, `.diagram`).
 
 **Not yet implemented:** In-note images (planned); mindmap mode (future — a constrained layout reusing the `.diagram` format).
 
@@ -85,4 +85,4 @@ Config files are summarized in the context files above. Do not re-read them for 
 
 ---
 
-_Last updated: 2026-05-16. If you find this file stale, flag it to the user — do not silently work around it._
+_Last updated: 2026-05-19. If you find this file stale, flag it to the user — do not silently work around it._

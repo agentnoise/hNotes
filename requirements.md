@@ -14,7 +14,7 @@ The diagram editor uses Svelte Flow (`@xyflow/svelte`) for node/edge diagrams st
 - **Node color options**: Each node supports a fill color and a border color, stored in node data as `{ fill?: string, borderColor?: string }`. A 12-color preset palette is provided (matching the theme's color tokens where possible), plus a custom color picker input for hex values. Color controls appear in the node toolbar on selection.
 - **Node toolbar**: A small floating toolbar appears above a selected node with: shape selector (rect/circle/triangle/sticky), fill color swatch, border color swatch, delete button. The toolbar uses the existing `--z-index-dropdown` token.
 - **Edge improvements**: No changes to edge type or styling in this phase — edges remain Svelte Flow defaults. Future: edge type selector (bezier, step, straight) and edge labels.
-- **Serialization**: All new node data (shape, colors, image src) must round-trip through the `scheduleSave`/`loadDiagram` cycle. The `kind` discriminator on node data continues to enable future node types. Default rectangle nodes have `kind: undefined` (backward-compatible); new types use `kind: "circle" | "triangle" | "sticky" | "image"`.
+- **Serialization**: All new node data (shape, colors, image src) must round-trip through the `scheduleSave`/`loadDiagram` cycle. The `kind` discriminator on node data continues to enable future node types. Default rectangle nodes have `kind: "rect"` (loaded with `kind || 'rect'` for backward compatibility with older diagrams that stored no `kind`); new types use `kind: "circle" | "triangle" | "sticky" | "image"`.
 
 **Backend**: No new endpoints. Image upload uses the existing `POST /api/v1/assets/upload` endpoint. Diagram content remains opaque JSON to the backend — validation only checks `kind: "diagram"` and parseability.
 
@@ -46,7 +46,7 @@ The backend already supports full CRUD for emoji sets (§20). This goal adds fro
 
 A tab bar above the editor area showing all open items (notes, databases, whiteboards, diagrams). This replaces the single-view model with persistent multi-tab navigation.
 
-- **Tab bar position**: Immediately above the editor content area, spanning the full width. The tab bar contains a scrollable row of tabs left-to-right, with the most recently used tab on the right.
+- **Tab bar position**: Immediately above the editor content area, spanning the full width. The tab bar contains a scrollable row of tabs left-to-right in the order they were opened (no MRU reordering on switch).
 - **Opening behavior**:
   - Clicking any item in the file tree opens it in a new tab at the right end.
   - If the item is already open in a tab, clicking it switches to that tab (no duplicate tabs).
@@ -70,7 +70,7 @@ A tab bar above the editor area showing all open items (notes, databases, whiteb
   - The store enforces the 10-tab limit by evicting the leftmost tab.
 - **Router integration**: Switching tabs updates the browser URL and router state (e.g., switching to a database tab navigates to `/databases/:id`). Back/forward browser navigation switches tabs.
 - **Auto-save**: Switching away from a note tab triggers `flushAutoSave()` before loading the new tab's content. Switching back to a note tab calls `loadNote()`. Databases, whiteboards, and diagrams load/save via their respective stores.
-- **Not in scope for v1**: Drag-to-reorder tabs, split-pane/tile views, pinned tabs, tab groups.
+- **Not in scope for v1**: Drag-to-reorder tabs, split-pane/tile views, pinned tabs, tab groups. Content headers (note path, whiteboard/diagram/database titles) are removed — save status and controls are shown inline in toolbars instead.
 
 ### 32. Collapsible File Tree Sidebar
 
@@ -85,9 +85,9 @@ A tab bar above the editor area showing all open items (notes, databases, whiteb
 
 ## Status Summary
 
-| Phase            | Status                    |
-| ---------------- | ------------------------- |
-| Phase 1 (MVP)    | ✅ Shipped                |
-| Phase 2 (Middle) | ✅ Complete               |
-| Phase 3 (Full)   | ✅ Complete               |
-| Phase 5 (This)   | 🔄 In Progress (§31 Tabs) |
+| Phase            | Status                              |
+| ---------------- | ----------------------------------- |
+| Phase 1 (MVP)    | ✅ Shipped                          |
+| Phase 2 (Middle) | ✅ Complete                         |
+| Phase 3 (Full)   | ✅ Complete                         |
+| Phase 5 (This)   | ✅ Complete (§31 Tabs, §32 Sidebar) |

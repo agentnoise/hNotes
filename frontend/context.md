@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.18.9
+**Current Version**: v0.19.6
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -26,8 +26,8 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, CreateWhiteboardModal, CreateDiagramModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, TabBar, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded) |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, createWhiteboardModal, createDiagramModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram, tabs |
+| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, DatabasesList, CreateDatabaseModal, CreateWhiteboardModal, CreateDiagramModal, DbQueryEmbed, DbQueryNodeView, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, TabBar, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded), `diagram/RectNode`, `diagram/CircleNode`, `diagram/TriangleNode`, `diagram/StickyNode`, `diagram/ImageNode` |
+| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, createWhiteboardModal, createDiagramModal, databasesList, icons, emojiSets, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram, diagramEdit, tabs, sidebar |
 | `src/api/` | Backend API client functions (`client.ts`, `ai.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
 | `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, aiSlashCommands, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb, siyuanConverter |
@@ -56,7 +56,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Theme**: `theme.svelte.ts` manages the active mode across 5 built-in themes (`light`, `dark`, `peaches`, `midnight-mint`, `ancient-bronze`) + custom themes, persists to `localStorage`, reads `prefers-color-scheme`. `ThemeToggle.svelte` / `AppearanceSection.svelte` switch themes. The FOUC script in `index.html` validates the persisted mode against the known set.
 - **Slash Menu**: `slashMenu.svelte.ts` manages slash command menu state (including `updateCommand` for range updates). `SlashMenu.svelte` renders command palette with its own scoped CSS for item layout. `@utils/slashCommandExtension.ts` provides TipTap `/` trigger with lazy renderer resolution (reads `renderer` at call time, not at initialization).
 - **Router**: `router.svelte.ts` implements custom History API-based SPA router (replaces `svelte-routing`). URL pattern `/notes/:path*`. Supports deep links, browser back/forward, cursor/scroll position preservation. `AppView` = `notes | trash | database | whiteboard | diagram`. Path-based views: `/databases/<path>` (`navigateToDatabase`, strips `.hnotesdb`), `/whiteboards/<path>` (`navigateToWhiteboard`, keeps `.whiteboard`), `/diagrams/<path>` (`navigateToDiagram`, keeps `.diagram`).
-- **Whiteboard / Diagram**: `whiteboard.svelte.ts` and `diagram.svelte.ts` mirror each other — `loadX`/`createX`, debounced 1s auto-save via `scheduleSave(serialized)` + `flushSave()` on unmount, `isDirty`/`isSaving`/`error`, `?root=` scoping. Editors are lazy-loaded in `App.svelte` via `{#await import(...)}` so Fabric.js / @xyflow/svelte stay out of the initial bundle. `WhiteboardEditor.svelte` mounts Fabric imperatively in `onMount`/`onDestroy` (no React). `DiagramEditor.svelte` uses `<SvelteFlow bind:nodes bind:edges>` (native Svelte 5; `$state.raw` arrays) with `Background`/`Controls`/`MiniMap` and theme-reactive `colorMode`.
+- **Whiteboard / Diagram**: `whiteboard.svelte.ts` and `diagram.svelte.ts` mirror each other — `loadX`/`createX`, debounced 1s auto-save via `scheduleSave(serialized)` + `flushSave()` on unmount, `isDirty`/`isSaving`/`error`, `?root=` scoping. Editors are lazy-loaded in `App.svelte` via `{#await import(...)}` so Fabric.js / @xyflow/svelte stay out of the initial bundle. `WhiteboardEditor.svelte` mounts Fabric imperatively in `onMount`/`onDestroy` (no React). `DiagramEditor.svelte` uses `<SvelteFlow bind:nodes bind:edges>` (native Svelte 5; `$state.raw` arrays) with `Background`/`Controls`/`MiniMap` and theme-reactive `colorMode`. Custom node components: `RectNode` (default), `CircleNode`, `TriangleNode`, `StickyNode`, `ImageNode` — registered via `nodeTypes` prop. Inline text editing via double-click or Enter key, managed through `diagramEdit.svelte.ts` store. `onMount` load maps `data.kind` to `node.type` for backward compatibility.
 - **Database**: `database.svelte.ts` manages database schema, data, view state, and CRUD operations (load, addRow, deleteRowById, addColumn, deleteColumn, updateColumn, updateCell, updateDatabaseName). Workspace-scoped via `?root=`. `DatabaseViewer.svelte` renders table view with inline cell editing, column context menus, add column/row. Cell editor components in `src/components/database/CellEditor*.svelte` for each ColumnType. `loadDatabase` uses a generation counter to guard against stale responses. `clearDatabase()` is called when `DatabaseViewer` unmounts. `updateColumn` only supports rename; passing `type` or `options` throws an error. Context menu clamped to viewport bounds. `getCellValue` returns `defaultCellValue(column.type)` for null/undefined cells. **Per-path revision counter** (`getDbRevision(path)` / `bumpDbRevision(path)`) bumps on every successful `updateCell`/`addRow`/`deleteRowById`/`reorderRowsByIds`; `DbQueryEmbed` subscribes via `$effect` so concurrent edits to the same `.hnotesdb` invalidate cached query results across all mounted embeds.
 - **Database query embeds**: ` ```dbquery ` fenced code blocks render as live SQL results via a TipTap node view. `DbqueryAwareCodeBlock` (in `@utils/dbqueryNodeExtension.ts`) extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) that always shows the SQL source as an editable `<pre><code>` plus `DbQueryEmbed.svelte` directly below. The embed parses a `-- @from <path>` SQL-comment directive (`parseDbqueryFence` in `@utils/markdown.ts`), calls `queryDatabase(path, sql, root?)` (`@api/client`), and renders results in a small table. When the backend marks the result `editable` and a column resolves to a real `col_id`, the matching `CellEditor*` is mounted inline; saves go through `updateCell` (which bumps the per-path revision). Underscore-prefixed columns (`_row_id`, `_created_at`, `_updated_at`, `_position`) are hidden by default; alias them to surface (`SELECT _created_at AS Created`).
 - **Cross-store calls**: stores import from other stores (e.g., `fileTree.svelte.ts` calls `setSelectedPath()`, `tags.svelte.ts` calls `refreshFileTree()`).
@@ -188,6 +188,8 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `src/stores/diagram.test.ts` | Diagram store tests (load, create, debounced save, dirty) |
 | `src/components/AssetBrowser.test.ts` | Asset browser component logic tests (9 tests) |
 | `src/components/AssetPickerModal.test.ts` | Asset picker modal component logic tests (34 tests) |
+| `src/components/diagram/ImageNode.test.ts` | Image node data schema and serialization tests (12 tests) |
+| `src/components/diagram/diagram-color-serialization.test.ts` | Diagram color serialization round-trip and backward compat tests (16 tests) |
 - **Run all tests**: `npm test` (=`vitest run`)
 - **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
 - **Watch mode**: `npm run test:watch` (=`vitest`)
@@ -231,7 +233,9 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | `@stores/chatPanelWidth.svelte.ts` | `getChatPanelWidth`, `setChatPanelWidth`, `getChatPanelMinWidth`, `getChatPanelMaxWidth` |
 | `@stores/whiteboard.svelte.ts` | `loadWhiteboard`, `createWhiteboard`, `scheduleSave`, `flushSave`, `clearWhiteboard`, `getCurrentData`, `getCurrentPath`, `isLoading`, `isSaving`, `isDirty`, `getError`, `getWorkspaceRoot`, `setWorkspaceRoot`, `resetStore` (debounced 1s auto-save) |
 | `@stores/diagram.svelte.ts` | Same surface as `whiteboard.svelte.ts` (`loadDiagram`, `createDiagram`, `scheduleSave`, `flushSave`, `clearDiagram`, …) — Svelte Flow `{nodes,edges,viewport}` |
+| `@stores/diagramEdit.svelte.ts` | `startEditing(nodeId)`, `stopEditing()`, `getEditingNodeId()` — tracks which diagram node is in inline-edit mode for Enter key and double-click editing |
 | `@stores/tabs.svelte.ts` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `tabKind`, `persistTabs`, `restoreTabs`, `MAX_TABS`, `TAB_TRASH`, `resetStore` |
+| `@stores/sidebar.svelte.ts` | `isSidebarCollapsed`, `toggleSidebar`, `collapseSidebar`, `expandSidebar`, `restoreSidebarState`, `resetStore` |
 
 ### Slash/Wikilink Menu Keyboard Navigation
 
@@ -273,6 +277,16 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 | `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent`, `getMarkdownFromEditor`, `getHnotesExtensions` |
 | `@utils/dbqueryNodeExtension.ts` | `DbqueryAwareCodeBlock` — extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) for `dbquery` fenced code blocks. Same node type as code blocks, so markdown round-trips unchanged via `tiptap-markdown`. |
 
+### Tab System & Sidebar
+
+- **Tab model**: `openTab(path)` adds a new tab at the right end if not already open; switches to it if already open. No MRU reordering — tabs stay in the order they were opened.
+- **`TabBar.svelte`**: Horizontal scrollable tab bar between sidebar and content. Type icons from `fileNodeKind()`. Close via × button or middle-click. Active tab styled with `--color-surface-active`.
+- **Content switching**: `App.svelte` renders content based on `activeTab`/`tabKind()` from tabs store, not router state. `$effect` watches `activeTab`, flushes auto-save on leave, loads content, updates router URL.
+- **Persistence**: `open_tabs`/`active_tab` saved to workspace via `PUT /workspaces/:id` with 500ms debounce. `restoreTabs()` filters stale paths. `TAB_TRASH = '__trash__'` sentinel for trash tab.
+- **Collapsible sidebar**: `sidebar.svelte.ts` store manages collapsed state. `Cmd/Ctrl+B` toggles. Persisted as `sidebar_collapsed` workspace setting. Transition: 200ms ease-out on width.
+- **Headers removed**: NoteEditor, NoteViewer, WhiteboardEditor, DiagramEditor, and DatabaseViewer no longer render title/path headers. Save status moved to toolbars; database name/edit controls moved to `db-toolbar` row.
+- **Diagram custom nodes**: 5 node types (rect, circle, triangle, sticky, image) rendered via custom Svelte components. `DiagramNodeData` interface defines `label`, `kind?`, `fill?`, `borderColor?`, `src?`. Node `type` maps from `data.kind` on load (backward compatible — `undefined` = rect). Toolbar provides shape buttons (Rect, Circle, Triangle, Sticky, Image). Double-click or Enter on selected node triggers inline text editing via `diagramEdit.svelte.ts` store. Image nodes display uploaded images via `getAssetUrl(data.src, workspaceRoot)`, with placeholder for missing/broken images. Image nodes created through AssetPickerModal integration in the toolbar. Theme-aware default colors: all nodes use `var(--color-surface-primary)` for fill and `var(--color-border-primary)` for border; sticky notes use `var(--color-sticky-bg, #fef9c3)` which darkens per theme. Backward compatible: old diagrams with only `data: { label }` render as rectangles with theme defaults.
+
 ## Dev Server
 
 - **Port**: 5173
@@ -281,4 +295,4 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-05-16. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-05-19. If you find this file stale, flag it to the user — do not silently work around it.*
