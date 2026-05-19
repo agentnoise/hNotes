@@ -21,6 +21,14 @@ pub struct Workspace {
     pub settings: HashMap<String, String>,
     /// Creation timestamp as Unix epoch seconds.
     pub created_at: u64,
+    /// Ordered list of open tab paths (relative to workspace root).
+    /// Absent in older data — defaults to None.
+    #[serde(default)]
+    pub open_tabs: Option<Vec<String>>,
+    /// Currently active tab path (relative to workspace root).
+    /// Absent in older data — defaults to None.
+    #[serde(default)]
+    pub active_tab: Option<String>,
 }
 
 /// Container for all persisted workspaces and the active workspace preference.

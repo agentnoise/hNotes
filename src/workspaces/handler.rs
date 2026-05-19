@@ -9,6 +9,29 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Custom deserializer that distinguishes between a missing field, an explicit
+/// null, and a present value. This is the "nullable if present" pattern:
+/// - Field absent from JSON → `None` (don't change)
+/// - Field present as `null` → `Some(None)` (clear the value)
+/// - Field present with a value → `Some(Some(value))`
+mod nullable_option {
+    use serde::de::Deserializer;
+    use serde::Deserialize;
+
+    pub fn deserialize<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+    where
+        D: Deserializer<'de>,
+        T: Deserialize<'de>,
+    {
+        // Use Option<T> as the deserialization hint: when the field is present
+        // and the value is `null`, serde deserializes it as `None`. When the
+        // field is present with a real value, it becomes `Some(value)`. We wrap
+        // that in another `Some` to distinguish from the absent-field case.
+        let opt = Option::<T>::deserialize(deserializer)?;
+        Ok(Some(opt))
+    }
+}
+
 /// Request body for creating a new workspace.
 #[derive(Debug, Deserialize)]
 pub struct CreateWorkspaceRequest {
@@ -18,11 +41,24 @@ pub struct CreateWorkspaceRequest {
 }
 
 /// Request body for updating an existing workspace (partial).
+///
+/// `open_tabs` and `active_tab` use the double-Option pattern:
+/// - `Some(Some(value))` → set the field to the given value
+/// - `Some(None)` → explicitly set the field to null (clear it)
+/// - `None` → don't change the field (omit from request)
 #[derive(Debug, Deserialize)]
 pub struct UpdateWorkspaceRequest {
     pub name: Option<String>,
     pub root_path: Option<String>,
     pub settings: Option<HashMap<String, String>>,
+    /// Set tab paths. `Some(Some([...]))` replaces tabs, `Some(None)` clears them,
+    /// `None` (field omitted) leaves them unchanged.
+    #[serde(default, deserialize_with = "nullable_option::deserialize")]
+    pub open_tabs: Option<Option<Vec<String>>>,
+    /// Set active tab. `Some(Some("path"))` sets it, `Some(None)` clears it,
+    /// `None` (field omitted) leaves it unchanged.
+    #[serde(default, deserialize_with = "nullable_option::deserialize")]
+    pub active_tab: Option<Option<String>>,
 }
 
 /// Request body for setting the active workspace.
@@ -39,6 +75,8 @@ pub struct WorkspaceResponse {
     pub root_path: String,
     pub settings: HashMap<String, String>,
     pub created_at: u64,
+    pub open_tabs: Option<Vec<String>>,
+    pub active_tab: Option<String>,
 }
 
 /// Active workspace response.
@@ -214,6 +252,8 @@ fn workspace_to_response(w: &Workspace) -> WorkspaceResponse {
         root_path: w.root_path.clone(),
         settings: w.settings.clone(),
         created_at: w.created_at,
+        open_tabs: w.open_tabs.clone(),
+        active_tab: w.active_tab.clone(),
     }
 }
 
@@ -277,6 +317,8 @@ pub async fn create_workspace(
         root_path: body.root_path.trim().to_string(),
         settings: body.settings.unwrap_or_default(),
         created_at: now,
+        open_tabs: None,
+        active_tab: None,
     };
 
     state
@@ -324,6 +366,13 @@ pub async fn update_workspace(
             }
             if let Some(settings) = body.settings {
                 workspace.settings = settings;
+            }
+            // Double-Option pattern: Some(Some(val)) = set, Some(None) = clear, None = skip
+            if let Some(open_tabs) = body.open_tabs {
+                workspace.open_tabs = open_tabs;
+            }
+            if let Some(active_tab) = body.active_tab {
+                workspace.active_tab = active_tab;
             }
         })
         .await

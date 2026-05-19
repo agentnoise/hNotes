@@ -2070,6 +2070,8 @@ async fn test_workspace_loads_existing_config() {
         root_path: "/existing".to_string(),
         settings: HashMap::new(),
         created_at: 12345,
+        open_tabs: None,
+        active_tab: None,
     };
     let existing_config = WorkspacesConfig {
         workspaces: vec![existing_workspace],
@@ -2127,7 +2129,328 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+// ─── Workspace Tab Store Tests ──────────────────────────────────────────
+
+#[tokio::test]
+async fn test_create_workspace_returns_null_tabs_by_default() {
+    let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "tab_default");
+    let body = serde_json::json!({
+        "name": "TabDefault",
+        "root_path": root
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(created["open_tabs"], serde_json::Value::Null);
+    assert_eq!(created["active_tab"], serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn test_update_workspace_set_tabs() {
+    let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "tab_set");
+    let body = serde_json::json!({
+        "name": "TabSet",
+        "root_path": root
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap();
+
+    // Set open_tabs and active_tab
+    let update = serde_json::json!({
+        "open_tabs": ["notes/todo.md", "notes/project.md"],
+        "active_tab": "notes/todo.md"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let updated: serde_json::Value = body_json(resp.into_body()).await;
+    let tabs = updated["open_tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), 2);
+    assert_eq!(tabs[0], "notes/todo.md");
+    assert_eq!(tabs[1], "notes/project.md");
+    assert_eq!(updated["active_tab"], "notes/todo.md");
+
+    // Verify GET workspace returns the stored tabs
+    let req = Request::builder()
+        .uri("/api/v1/workspaces")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<serde_json::Value> = body_json(resp.into_body()).await;
+    let ws = list.iter().find(|w| w["id"] == id).unwrap();
+    assert_eq!(ws["active_tab"], "notes/todo.md");
+    let ws_tabs = ws["open_tabs"].as_array().unwrap();
+    assert_eq!(ws_tabs.len(), 2);
+}
+
+#[tokio::test]
+async fn test_update_workspace_partial_tab_update() {
+    let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "tab_partial");
+    let body = serde_json::json!({
+        "name": "TabPartial",
+        "root_path": root
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap();
+
+    // Set both open_tabs and active_tab
+    let update = serde_json::json!({
+        "open_tabs": ["a.md", "b.md"],
+        "active_tab": "a.md"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Update only active_tab — open_tabs should remain unchanged
+    let update = serde_json::json!({
+        "active_tab": "b.md"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let updated: serde_json::Value = body_json(resp.into_body()).await;
+    // open_tabs should still be ["a.md", "b.md"]
+    let tabs = updated["open_tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), 2);
+    assert_eq!(updated["active_tab"], "b.md");
+}
+
+#[tokio::test]
+async fn test_update_workspace_clear_tab_to_null() {
+    let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "tab_clear");
+    let body = serde_json::json!({
+        "name": "TabClear",
+        "root_path": root
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap();
+
+    // Set active_tab to a value
+    let update = serde_json::json!({
+        "open_tabs": ["x.md"],
+        "active_tab": "x.md"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Clear active_tab by setting it to null explicitly
+    let update = serde_json::json!({
+        "active_tab": null
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let updated: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(updated["active_tab"], serde_json::Value::Null);
+    // open_tabs should still be ["x.md"]
+    let tabs = updated["open_tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), 1);
+}
+
+#[tokio::test]
+async fn test_update_workspace_clear_open_tabs_to_null() {
+    let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "tab_clear_all");
+    let body = serde_json::json!({
+        "name": "TabClearAll",
+        "root_path": root
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap();
+
+    // Set both fields
+    let update = serde_json::json!({
+        "open_tabs": ["a.md", "b.md"],
+        "active_tab": "a.md"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Clear open_tabs by setting to null — should also implicitly clear active_tab
+    // (frontend will handle this logic, but backend allows it)
+    let update = serde_json::json!({
+        "open_tabs": null
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let updated: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(updated["open_tabs"], serde_json::Value::Null);
+    // active_tab should still be "a.md" (only open_tabs was cleared)
+    assert_eq!(updated["active_tab"], "a.md");
+}
+
+#[tokio::test]
+async fn test_workspace_tab_persistence_across_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
+    let theme_manager = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let state = crate::api::state::AppState::new(
+        storage.clone(),
+        tag_index.clone(),
+        search_index.clone(),
+        theme_manager.clone(),
+        workspace_manager.clone(),
+        ai_manager,
+    );
+    let app = crate::api::router(state);
+
+    let root = workspace_root(&tmp, "tab_persist");
+    let body = serde_json::json!({
+        "name": "TabPersist",
+        "root_path": root
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap().to_string();
+
+    // Set open_tabs and active_tab
+    let update = serde_json::json!({
+        "open_tabs": ["docs/readme.md", "notes/ideas.md", "draft.md"],
+        "active_tab": "notes/ideas.md"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Simulate restart: reload WorkspaceManager from disk
+    let restarted = WorkspaceManager::new(tmp.path().to_path_buf()).await;
+    let config = restarted.config().await;
+    assert_eq!(config.workspaces.len(), 1);
+    let ws = &config.workspaces[0];
+    assert_eq!(ws.id, id);
+    assert_eq!(ws.open_tabs.as_ref().unwrap().len(), 3);
+    assert_eq!(ws.open_tabs.as_ref().unwrap()[0], "docs/readme.md");
+    assert_eq!(ws.active_tab.as_deref(), Some("notes/ideas.md"));
+}
+
+#[tokio::test]
+async fn test_workspace_backward_compat_deserializes_without_tabs() {
+    // Test that existing workspace JSON without open_tabs/active_tab deserializes
+    // correctly (both fields default to None).
+    let tmp = tempfile::tempdir().unwrap();
+
+    // Write a workspace config without open_tabs/active_tab fields
+    let existing_config = serde_json::json!({
+        "workspaces": [{
+            "id": "legacy-id",
+            "name": "Legacy",
+            "root_path": tmp.path().to_string_lossy(),
+            "settings": {},
+            "created_at": 99999
+        }],
+        "active_workspace_id": null
+    });
+    let config_path = tmp.path().join(".workspaces.json");
+    std::fs::write(&config_path, serde_json::to_string_pretty(&existing_config).unwrap()).unwrap();
+
+    let manager = WorkspaceManager::new(tmp.path().to_path_buf()).await;
+    let config = manager.config().await;
+    assert_eq!(config.workspaces.len(), 1);
+    assert_eq!(config.workspaces[0].name, "Legacy");
+    assert!(config.workspaces[0].open_tabs.is_none());
+    assert!(config.workspaces[0].active_tab.is_none());
 }
 
 // ─── Folder Overview Notes ───────────────────────────────────────────
@@ -4385,6 +4708,8 @@ async fn test_search_returns_relative_paths_with_workspace_root() {
                 root_path: ws_root.to_string_lossy().into_owned(),
                 settings: HashMap::new(),
                 created_at: 0,
+                open_tabs: None,
+                active_tab: None,
             }],
             active_workspace_id: Some("ws-1".to_string()),
         },

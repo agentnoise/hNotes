@@ -1,5 +1,5 @@
 **Consolidated from**: workspace_api.md, workspace_switcher.md, workspace_settings_section.md, workspace_integration.md
-**Last updated**: 2026-05-01
+**Last updated**: 2026-05-18
 
 # Workspace System
 
@@ -36,12 +36,14 @@ Returns all workspaces as a JSON array.
     "name": "Personal",
     "root_path": "/Documents",
     "settings": { "theme": "dark" },
-    "created_at": 1713945600
+    "created_at": 1713945600,
+    "open_tabs": null,
+    "active_tab": null
   }
 ]
 ```
 
-Returns an empty array `[]` when no workspaces exist.
+The `open_tabs` and `active_tab` fields are `null` by default for newly created workspaces. When set, `open_tabs` is an array of note paths (relative to the workspace root) and `active_tab` is a single note path. Returns an empty array `[]` when no workspaces exist.
 
 #### Create Workspace
 
@@ -69,7 +71,9 @@ The `settings` field is optional and defaults to an empty object.
   "name": "Personal",
   "root_path": "/Documents",
   "settings": { "theme": "dark" },
-  "created_at": 1713945600
+  "created_at": 1713945600,
+  "open_tabs": null,
+  "active_tab": null
 }
 ```
 
@@ -82,18 +86,23 @@ The `settings` field is optional and defaults to an empty object.
 
 `PUT /api/v1/workspaces/{id}`
 
-Partially updates an existing workspace. Any of `name`, `root_path`, or `settings` may be provided.
+Partially updates an existing workspace. Any of `name`, `root_path`, `settings`, `open_tabs`, or `active_tab` may be provided. Only provided fields are updated; omitted fields are left unchanged.
 
 **Request Body**:
 
 ```json
 {
   "name": "Renamed Workspace",
-  "settings": { "theme": "light", "font": "serif" }
+  "settings": { "theme": "light", "font": "serif" },
+  "open_tabs": ["notes/todo.md", "notes/project.md"],
+  "active_tab": "notes/todo.md"
 }
 ```
 
-All fields are optional; only provided fields are updated.
+**Clearing fields to null**: To explicitly clear `open_tabs` or `active_tab`, send the field with a `null` value. This is different from omitting the field entirely, which leaves it unchanged:
+
+- `{"active_tab": null}` — clears the active tab (sets to null)
+- `{}` (omitting `active_tab`) — leaves active tab unchanged
 
 **Response** `200 OK`:
 
@@ -103,7 +112,9 @@ All fields are optional; only provided fields are updated.
   "name": "Renamed Workspace",
   "root_path": "/Documents",
   "settings": { "theme": "light", "font": "serif" },
-  "created_at": 1713945600
+  "created_at": 1713945600,
+  "open_tabs": ["notes/todo.md", "notes/project.md"],
+  "active_tab": "notes/todo.md"
 }
 ```
 
@@ -175,14 +186,16 @@ Workspaces and the active preference are stored in `data/.workspaces.json`:
       "name": "Personal",
       "root_path": "/Documents",
       "settings": { "theme": "dark" },
-      "created_at": 1713945600
+      "created_at": 1713945600,
+      "open_tabs": ["notes/readme.md", "projects/ideas.md"],
+      "active_tab": "notes/readme.md"
     }
   ],
   "active_workspace_id": "a1b2c3d4-..."
 }
 ```
 
-Data persists across server restarts. If the file does not exist on startup, an empty configuration is used.
+The `open_tabs` and `active_tab` fields are optional in the persisted JSON. Workspaces created before this feature was added will not have these fields in the JSON file; they default to `null` on deserialization. Data persists across server restarts. If the file does not exist on startup, an empty configuration is used.
 
 ### Auto-Provisioning (Removed in v0.11.0)
 
@@ -198,6 +211,9 @@ Auto-provisioning of a default workspace was removed. The server starts with zer
 - The `created_at` field is a Unix epoch timestamp (seconds) set at creation time.
 - The `id` field is a UUID v4 generated at creation time.
 - The `settings` field is a free-form `HashMap<String, String>` for workspace-specific preferences like theme selection.
+- The `open_tabs` field (`Option<Vec<String>>`) stores an ordered list of open note paths relative to the workspace root, for tab persistence across sessions. Defaults to `null` when not set. Backward-compatible: workspaces in older JSON without this field deserialize with `null`.
+- The `active_tab` field (`Option<String>`) stores the path of the currently active tab relative to the workspace root. Defaults to `null` when not set. Backward-compatible with older workspace JSON.
+- The `open_tabs` and `active_tab` update API uses the double-Option pattern (`Option<Option<T>>`) with a custom `nullable_option` deserializer. This allows three distinct states: field absent from request (no change), field present with a value (set), field present as `null` (clear/explicitly set to null).
 
 ---
 
@@ -214,16 +230,20 @@ interface Workspace {
   root_path: string;
   settings: Record<string, string>;
   created_at: number;
+  open_tabs: string[] | null;
+  active_tab: string | null;
 }
 ```
 
-| Field        | Type                   | Description                                           |
-| ------------ | ---------------------- | ----------------------------------------------------- |
-| `id`         | string                 | Unique workspace identifier (UUID)                    |
-| `name`       | string                 | Human-readable workspace name (displayed in switcher) |
-| `root_path`  | string                 | Root directory path for the workspace's notes         |
-| `settings`   | Record<string, string> | Workspace-specific settings (reserved for future use) |
-| `created_at` | number                 | Unix timestamp of workspace creation                  |
+| Field        | Type                   | Description                                                             |
+| ------------ | ---------------------- | ----------------------------------------------------------------------- |
+| `id`         | string                 | Unique workspace identifier (UUID)                                      |
+| `name`       | string                 | Human-readable workspace name (displayed in switcher)                   |
+| `root_path`  | string                 | Root directory path for the workspace's notes                           |
+| `settings`   | Record<string, string> | Workspace-specific settings (reserved for future use)                   |
+| `created_at` | number                 | Unix timestamp of workspace creation                                    |
+| `open_tabs`  | string[] \| null       | Ordered list of open tab paths (relative to root), or null if not set   |
+| `active_tab` | string \| null         | Path of the currently active tab (relative to root), or null if not set |
 
 #### ActiveWorkspace
 
@@ -702,3 +722,13 @@ P2-040 added 9 additional tests: `saveNote`/`forceOverwrite`/`reloadNote` worksp
 
 - **[P1-001]** AppError now preserves safe user-facing messages for 4xx responses. Handler validation messages (e.g., "Workspace name cannot be empty", "Theme not found", "Tag name cannot be empty") are passed through to the response body verbatim when provided via `AppError::user()`. 5xx errors always use generic messages. Backward-compatible: existing code paths using `AppError::new()` or `From<io::Error>` continue to use sanitized generic messages.
 - **[P2-002]** All clippy warnings with `-D warnings` resolved: added `#[allow(dead_code)]` to `ThemeManager::from_config` (matching `WorkspaceManager::from_config`), replaced `io::Error::new(ErrorKind::Other, ...)` with `io::Error::other(...)`, fixed `&PathBuf` → `&Path`, `&*guard` → `&guard`, `or_insert_with(HashSet::new)` → `or_default()`, `map_or(false, ...)` → `is_some_and(...)`, `collapsible_if`, and `collapsible_str_replace`.
+
+### v0.21.0 — Tab Store & Workspace Schema (Goal 5A)
+
+- Added `open_tabs` (`Option<Vec<String>>`) and `active_tab` (`Option<String>`) fields to the `Workspace` struct for tab persistence across sessions.
+- Both fields default to `null` for backward compatibility — existing `.workspaces.json` files without these fields deserialize correctly via `#[serde(default)]`.
+- `CreateWorkspaceRequest` returns `open_tabs: null` and `active_tab: null` by default.
+- `UpdateWorkspaceRequest` supports the double-Option pattern for `open_tabs` and `active_tab`: field absent = no change, field present with value = set, field present as `null` = clear.
+- Custom `nullable_option` deserializer in `workspaces/handler.rs` correctly distinguishes between JSON `null` and absent fields for the `Option<Option<T>>` pattern.
+- `WorkspaceResponse` includes `open_tabs` and `active_tab` in all workspace API responses.
+- 7 new integration tests covering: default null on creation, setting tabs, partial updates, explicit null clearing, persistence across restarts, and backward compatibility with legacy JSON.
