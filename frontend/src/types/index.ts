@@ -153,6 +153,8 @@ export interface Workspace {
   name: string;
   root_path: string;
   settings: Record<string, string>;
+  open_tabs?: string[] | null;
+  active_tab?: string | null;
   created_at: number;
 }
 
@@ -168,6 +170,8 @@ export interface UpdateWorkspaceRequest {
   name?: string;
   root_path?: string;
   settings?: Record<string, string>;
+  open_tabs?: string[] | null;
+  active_tab?: string | null;
 }
 
 /** Active workspace preference returned by GET /workspaces/active */

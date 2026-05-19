@@ -7,6 +7,7 @@
 import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
 import type { FileNode } from '@app-types/index';
 import { setSelectedPath, isSelected, clearSelection } from './selectedNote.svelte';
+import { isOpen as isTabOpen, closeTab } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
@@ -265,6 +266,10 @@ export async function deleteNode(path: string): Promise<string | null> {
     // which makes it appear as if the parent folder was also deleted.
     if (isSelected(path)) {
       clearSelection();
+    }
+    // Close the tab if the deleted file is open
+    if (isTabOpen(path)) {
+      closeTab(path);
     }
     // Refresh tree
     await refreshTree();

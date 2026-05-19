@@ -31,6 +31,7 @@ import { setWorkspaceRoot as setWhiteboardWorkspaceRoot } from './whiteboard.sve
 import { setWorkspaceRoot as setDiagramWorkspaceRoot } from './diagram.svelte';
 import { setWorkspaceRoot as setTemplateWorkspaceRoot, fetchTemplates } from './templates.svelte';
 import { setWorkspaceRoot as setTrashWorkspaceRoot } from './trash.svelte';
+import { persistTabs, restoreTabs } from './tabs.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
@@ -78,7 +79,7 @@ export function isInitialized(): boolean {
  * Updates the file tree root, note stores' workspace root, clears
  * the note selection, and triggers a tree reload.
  */
-function applyWorkspaceChange(workspace: Workspace | null): void {
+function applyWorkspaceChange(workspace: Workspace | null, skipTabRestore = false): void {
   const rootPath = workspace ? workspace.root_path : '';
   setCurrentRootPath(rootPath);
   setViewerWorkspaceRoot(rootPath);
@@ -89,28 +90,28 @@ function applyWorkspaceChange(workspace: Workspace | null): void {
   setDiagramWorkspaceRoot(rootPath);
   setTemplateWorkspaceRoot(rootPath);
   setTrashWorkspaceRoot(rootPath);
-  // Clear the currently selected note (prevents stale loads during switch)
   clearSelection();
 
   if (workspace) {
-    // Trigger tree reload scoped to the new workspace root
     loadTree(rootPath || undefined).catch((err: unknown) => {
       console.warn('[workspaceStore] Failed to reload tree after workspace change:', err);
     });
-    // Refresh tags for the new workspace scope
     refreshTags().catch((err: unknown) => {
       console.warn('[workspaceStore] Failed to refresh tags after workspace change:', err);
     });
-    // Refresh templates for the new workspace scope
     fetchTemplates().catch((err: unknown) => {
       console.warn('[workspaceStore] Failed to refresh templates after workspace change:', err);
     });
+    if (!skipTabRestore) {
+      restoreTabs(workspace.open_tabs, workspace.active_tab);
+    }
   } else {
-    // No workspace — clear the tree. The backend returns empty for unscoped
-    // requests, but we skip the network round-trip and clear locally.
     loadTree().catch((err: unknown) => {
       console.warn('[workspaceStore] Failed to clear tree after workspace change:', err);
     });
+    if (!skipTabRestore) {
+      restoreTabs(null, null);
+    }
   }
 }
 
@@ -203,9 +204,10 @@ export async function setActiveWorkspace(id: string): Promise<void> {
     console.warn('[workspaceStore] setActiveWorkspace called with unknown ID:', id);
     return;
   }
+  // Save tabs for the current workspace before switching
+  await persistTabs();
   activeWorkspaceId = id;
   safeSetItem(STORAGE_KEY, id);
-  // Apply workspace scoping to file tree and note stores
   applyWorkspaceChange(getActiveWorkspace());
   try {
     await pushActiveWorkspace(id);

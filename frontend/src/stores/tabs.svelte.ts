@@ -5,13 +5,23 @@
  * openTabs is ordered left-to-right where leftmost = oldest (least recently used).
  * When a tab is opened or switched, it moves to the rightmost (MRU) position.
  * When the tab limit is reached, the leftmost (oldest) tab is evicted.
+ *
+ * Persistence: tab state (open_tabs, active_tab) is saved per-workspace via
+ * debounced writes to PUT /api/v1/workspaces/:id. On workspace switch, the
+ * current tabs are saved and the new workspace's tabs are restored.
  */
+
+import { getActiveWorkspaceId } from './workspaceStore.svelte';
+import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
 
 /** Maximum number of open tabs */
 export const MAX_TABS = 10;
 
 /** Sentinel path for the trash view tab */
 export const TAB_TRASH = '__trash__';
+
+/** Debounce delay for tab state persistence (ms) */
+const PERSIST_DEBOUNCE_MS = 500;
 
 /** Determine the kind of a tab from its path */
 export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'diagram' | 'trash' {
@@ -28,6 +38,9 @@ let openTabs = $state<string[]>([]);
 
 /** Path of the currently active tab (null when nothing is active) */
 let activeTab = $state<string | null>(null);
+
+/** Timer handle for debounced persistence */
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Get the current list of open tab paths */
 export function getOpenTabs(): string[] {
@@ -51,16 +64,15 @@ export function isOpen(path: string): boolean {
  * - Always sets the activeTab to the given path.
  */
 export function openTab(path: string): void {
-  // If already open, remove from current position so we can re-insert at right
   const idx = openTabs.indexOf(path);
   if (idx !== -1) {
     openTabs.splice(idx, 1);
   } else if (openTabs.length >= MAX_TABS) {
-    // Evict leftmost (oldest) tab
     openTabs.shift();
   }
   openTabs.push(path);
   activeTab = path;
+  schedulePersistTabs();
 }
 
 /**
@@ -72,24 +84,22 @@ export function openTab(path: string): void {
  */
 export function closeTab(path: string): void {
   const idx = openTabs.indexOf(path);
-  if (idx === -1) return; // path not open, nothing to do
+  if (idx === -1) return;
 
   const wasActive = activeTab === path;
 
-  // Remove the tab
   openTabs.splice(idx, 1);
 
   if (wasActive) {
     if (openTabs.length === 0) {
       activeTab = null;
     } else if (idx < openTabs.length) {
-      // Right neighbor exists (same index now points to the tab that was right)
       activeTab = openTabs[idx];
     } else {
-      // No right neighbor — fall back to left neighbor
       activeTab = openTabs[idx - 1];
     }
   }
+  schedulePersistTabs();
 }
 
 /**
@@ -105,7 +115,9 @@ export function switchTab(path: string): void {
     activeTab = path;
   } else {
     openTab(path);
+    return;
   }
+  schedulePersistTabs();
 }
 
 /** Extract a display name from a tab path.
@@ -126,8 +138,77 @@ export function tabName(path: string): string {
   return name;
 }
 
+/** Debounced save: writes tab state to the active workspace after PERSIST_DEBOUNCE_MS */
+function schedulePersistTabs(): void {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+  }
+  persistTimer = setTimeout(() => {
+    persistTabs();
+  }, PERSIST_DEBOUNCE_MS);
+}
+
+/** Immediately persist tab state to the active workspace (used before workspace switch) */
+export async function persistTabs(): Promise<void> {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  const wsId = getActiveWorkspaceId();
+  if (!wsId) return;
+  try {
+    await apiUpdateWorkspace(wsId, {
+      open_tabs: openTabs.length > 0 ? [...openTabs] : null,
+      active_tab: activeTab,
+    });
+  } catch (err) {
+    console.warn('[tabs] Failed to persist tab state:', err);
+  }
+}
+
+/**
+ * Restore tab state from a workspace.
+ * Called after workspace load/switch.
+ * Stale tabs (files that no longer exist) are silently removed.
+ *
+ * @param tabs - The open_tabs array from the workspace, or null
+ * @param active - The active_tab from the workspace, or null
+ * @param existingPaths - Set of file paths that currently exist in the tree (for stale detection)
+ */
+export function restoreTabs(tabs: string[] | null | undefined, active: string | null | undefined, existingPaths?: Set<string>): void {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (!tabs || tabs.length === 0) {
+    openTabs = [];
+    activeTab = null;
+    return;
+  }
+  // Filter out stale tabs (paths that no longer exist)
+  let filtered: string[];
+  if (existingPaths) {
+    filtered = tabs.filter((t) => t === TAB_TRASH || existingPaths.has(t));
+    if (filtered.length !== tabs.length) {
+      // Stale tabs detected — schedule a persist to clean up the server state
+      setTimeout(() => {
+        persistTabs();
+      }, 100);
+    }
+  } else {
+    filtered = [...tabs];
+  }
+  openTabs = filtered;
+  // Only set activeTab if it's in the filtered list
+  activeTab = active && filtered.includes(active) ? active : (filtered.length > 0 ? filtered[filtered.length - 1] : null);
+}
+
 /** Reset store state (for testing) */
 export function resetStore(): void {
   openTabs = [];
   activeTab = null;
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   openTab,
   closeTab,
@@ -7,7 +7,6 @@ import {
   getActiveTab,
   isOpen,
   tabKind,
-  tabName,
   TAB_TRASH,
   resetStore,
 } from '@stores/tabs.svelte';
