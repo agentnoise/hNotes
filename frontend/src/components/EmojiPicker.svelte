@@ -22,6 +22,21 @@
     onClose: () => void;
   } = $props();
 
+  let pickerEl: HTMLDivElement | undefined = $state();
+
+  let clampedX = $derived(() => {
+    if (!pickerEl) return x;
+    const vw = window.innerWidth;
+    const w = pickerEl.offsetWidth || 320;
+    return Math.min(x, vw - w - 8);
+  });
+  let clampedY = $derived(() => {
+    if (!pickerEl) return y;
+    const vh = window.innerHeight;
+    const h = pickerEl.offsetHeight || 380;
+    return Math.min(y, vh - h - 8);
+  });
+
   let searchQuery = $state('');
   let activeSetId = $state('default');
   let activeSet = $state<EmojiSet | null>(null);
@@ -59,49 +74,109 @@
 
   // Static emoji→name map for search. In v2 this could come from enriched emoji-set data.
   const emojiNameMap: Record<string, string> = {
+    // Objects
     '📁': 'file folder', '📂': 'open folder', '📄': 'page', '📝': 'memo',
     '🎯': 'target', '💡': 'idea', '💼': 'briefcase', '📌': 'pin', '📎': 'paperclip',
-    '🔨': 'hammer', '🔧': 'wrench', '🔒': 'lock', '🔑': 'key', '💾': 'floppy',
-    '💻': 'laptop', '📱': 'phone', '📊': 'chart', '📈': 'trending', '🗓️': 'calendar',
-    '📋': 'clipboard', '🗂️': 'card index', '📰': 'newspaper', '📕': 'book',
-    '📗': 'green book', '📘': 'blue book', '📙': 'orange book', '📓': 'notebook',
-    '📔': 'notebook decorated', '📒': 'ledger', '🔖': 'bookmark', '🏷️': 'label',
-    '✏️': 'pencil', '🖊️': 'pen', '🖍️': 'crayon', '📐': 'triangular ruler',
-    '📏': 'ruler', '✂️': 'scissors', '🗃️': 'card file',
+    '🔗': 'link', '📑': 'bookmark tabs', '📜': 'scroll', '🔎': 'magnifying glass',
+    '🗑️': 'wastebasket',
+    '🔨': 'hammer', '🔧': 'wrench', '🔒': 'lock', '🔑': 'key', '🗝️': 'old key',
+    '💾': 'floppy', '💻': 'laptop', '📱': 'phone', '📊': 'chart', '📈': 'trending',
+    '🗓️': 'calendar', '📋': 'clipboard', '🗂️': 'card index', '📰': 'newspaper',
+    '📕': 'book', '📗': 'green book', '📘': 'blue book', '📙': 'orange book',
+    '📓': 'notebook', '📔': 'notebook decorated', '📒': 'ledger', '🔖': 'bookmark',
+    '🏷️': 'label', '✏️': 'pencil', '🖊️': 'pen', '🖍️': 'crayon',
+    '📐': 'triangular ruler', '📏': 'ruler', '✂️': 'scissors', '🗃️': 'card file',
+    '📦': 'package', '📭': 'closed mailbox', '📪': 'closed mailbox lowered',
+    '📮': 'postbox', '🛡️': 'shield', '⚒️': 'hammer and pick', '🛠️': 'hammer and wrench',
+    '🪛': 'screwdriver', '💊': 'pill', '🩹': 'adhesive bandage',
+    '🪞': 'mirror', '🪜': 'ladder', '🧯': 'fire extinguisher',
+    // People
     '👤': 'person', '👥': 'people', '👨': 'man', '👩': 'woman', '👶': 'baby',
     '🧑': 'person', '🧑‍💻': 'technologist', '🧑‍🏫': 'teacher', '🧑‍⚕️': 'health worker',
     '🧑‍🔬': 'scientist', '🧑‍🎨': 'artist', '🧑‍🚀': 'astronaut', '🧑‍✈️': 'pilot',
     '🦸': 'superhero', '🦹': 'supervillain', '👼': 'angel', '🎅': 'santa', '🤶': 'mrs claus',
     '🧑‍🎄': 'merry christmas',
+    '👍': 'thumbs up', '👎': 'thumbs down', '👏': 'clapping', '🤝': 'handshake',
+    '✌️': 'victory', '🤞': 'crossed fingers', '👌': 'ok', '✊': 'fist', '👊': 'punch',
+    '💪': 'flexed biceps', '🙌': 'raising hands', '🤲': 'palms up', '🫶': 'heart hands',
+    '🤙': 'call me', '🤘': 'rock', '🤌': 'pinched fingers', '🤚': 'raised back of hand',
+    '👋': 'wave', '✋': 'raised hand', '🖐️': 'spread hand',
+    // Nature
     '🌱': 'seedling', '🌿': 'herb', '🍀': 'clover', '🌳': 'deciduous tree',
-    '🌴': 'palm tree', '🌻': 'sunflower', '🌸': 'cherry blossom', '🌺': 'hibiscus',
-    '🍁': 'maple leaf', '🍂': 'fallen leaf', '🌈': 'rainbow', '☀️': 'sun',
-    '🌙': 'moon', '⭐': 'star', '🔥': 'fire', '💧': 'droplet', '❄️': 'snowflake',
-    '🌊': 'wave', '🏔️': 'mountain', '🌋': 'volcano',
+    '🌴': 'palm tree', '🌵': 'cactus', '🌾': 'sheaf of rice', '🌷': 'tulip',
+    '🌹': 'rose', '🌻': 'sunflower', '🌸': 'cherry blossom', '🌺': 'hibiscus',
+    '🪻': 'hyacinth', '🍁': 'maple leaf', '🍂': 'fallen leaf', '🍄': 'mushroom',
+    '🪨': 'rock', '🌈': 'rainbow', '☀️': 'sun', '🌙': 'moon', '⭐': 'star',
+    '🔥': 'fire', '💧': 'droplet', '❄️': 'snowflake', '🌊': 'wave',
+    '🌧️': 'rain', '⛈️': 'thunderstorm', '🌩️': 'lightning', '🌫️': 'fog',
+    '🏔️': 'mountain', '🌋': 'volcano', '🐝': 'bee', '🐞': 'ladybug',
+    '🐛': 'bug', '🦋': 'butterfly', '🐌': 'snail',
+    // Travel
     '🏠': 'house', '🏡': 'house garden', '🏢': 'office', '🏗️': 'construction',
     '⛪': 'church', '🕌': 'mosque', '🏰': 'castle', '🗽': 'statue of liberty',
     '🎡': 'ferris wheel', '🎢': 'roller coaster', '✈️': 'airplane', '🚀': 'rocket',
     '🚁': 'helicopter', '🚂': 'locomotive', '🚗': 'car', '🚕': 'taxi', '🚌': 'bus',
-    '🚎': 'trolleybus', '⛵': 'sailboat', '🗺️': 'world map',
+    '🚎': 'trolleybus', '🚲': 'bicycle', '🛵': 'motor scooter', '🏍️': 'motorcycle',
+    '⛵': 'sailboat', '🗺️': 'world map', '🛫': 'airplane departure',
+    '🧳': 'luggage', '⛺': 'tent', '🏞️': 'national park',
+    '🏖️': 'beach', '🏝️': 'island', '🛳️': 'ship',
+    // Food
     '🍎': 'red apple', '🍊': 'tangerine', '🍋': 'lemon', '🍌': 'banana',
     '🍉': 'watermelon', '🍇': 'grapes', '🍓': 'strawberry', '🫐': 'blueberries',
-    '🍒': 'cherries', '🥑': 'avocado', '☕': 'coffee', '🍵': 'teacup',
-    '🧃': 'juice box', '🍺': 'beer', '🍽️': 'fork knife plate', '🥗': 'green salad',
+    '🍒': 'cherries', '🥑': 'avocado', '🥝': 'kiwi', '🥥': 'coconut',
+    '🌶️': 'hot pepper', '🥕': 'carrot', '🥔': 'potato', '🌽': 'corn',
+    '🥦': 'broccoli', '🧄': 'garlic', '🧅': 'onion', '🫒': 'olive', '🫑': 'bell pepper',
+    '☕': 'coffee', '🍵': 'teacup', '🧃': 'juice box', '🥤': 'cup with straw',
+    '🍷': 'wine', '🍺': 'beer', '🍽️': 'fork knife plate', '🥗': 'green salad',
     '🍕': 'pizza', '🍔': 'hamburger', '🌮': 'taco', '🍣': 'sushi',
+    '🥐': 'croissant', '🥨': 'pretzel', '🧁': 'cupcake', '🍰': 'shortcake',
+    '🍩': 'doughnut', '🍪': 'cookie', '🍫': 'chocolate',
+    // Symbols
     '❤️': 'red heart', '🧡': 'orange heart', '💛': 'yellow heart', '💚': 'green heart',
     '💙': 'blue heart', '💜': 'purple heart', '🖤': 'black heart', '🤍': 'white heart',
+    '🤎': 'brown heart', '💔': 'broken heart',
     '✅': 'check mark', '❌': 'cross mark', '⚠️': 'warning', '♻️': 'recycling',
-    '🔴': 'red circle', '🟢': 'green circle', '🔵': 'blue circle', '🏆': 'trophy',
-    '🎖️': 'medal', '💯': 'hundred', '🔝': 'top',
+    '🔴': 'red circle', '🟢': 'green circle', '🔵': 'blue circle',
+    '🟡': 'yellow circle', '🟠': 'orange circle', '🟣': 'purple circle',
+     '🏆': 'trophy', '🎖️': 'medal', '💯': 'hundred', '🔝': 'top',
+    '➡️': 'right arrow', '⬅️': 'left arrow', '⬆️': 'up arrow', '⬇️': 'down arrow',
+    '↔️': 'left right arrow', '↕️': 'up down arrow',
+    '🔄': 'counterclockwise', '🔀': 'shuffle', '🔁': 'repeat', '🔂': 'repeat single',
+    '🔃': 'clockwise', '🆗': 'ok', '🆕': 'new', '🆓': 'free',
+    '🈳': 'vacant', '🈹': 'discount', '🈴': 'passing',
+    '🔢': 'numbers', '🔤': 'abc', '🔠': 'capitals', '🔣': 'symbols', '💠': 'diamond dot',
+    '🏁': 'checkered flag', '🚩': 'triangular flag', '⛳': 'golf',
+    // Activities
     '⚽': 'soccer', '🏀': 'basketball', '🏈': 'football', '⚾': 'baseball',
-    '🎾': 'tennis', '🏐': 'volleyball', '🎮': 'game', '🎲': 'dice', '🧩': 'puzzle',
-    '🎨': 'art', '🎭': 'performing arts', '🎵': 'musical note', '🎶': 'notes',
-    '🎤': 'microphone', '🎸': 'guitar', '🎹': 'piano', '🥁': 'drum', '🎬': 'clapper',
-    '🏋️': 'weightlifter',
+    '🎾': 'tennis', '🏐': 'volleyball', '🎮': 'game', '🎲': 'dice',
+    '🧩': 'puzzle', '🎨': 'art', '🎭': 'performing arts', '🎵': 'musical note',
+    '🎶': 'notes', '🎤': 'microphone', '🎸': 'guitar', '🎹': 'piano', '🥁': 'drum',
+    '🎬': 'clapper', '🏃': 'runner', '🧘': 'yoga',
+    '🚴': 'biking', '🏄': 'surfing', '🤽': 'water polo', '⛹️': 'bouncing ball',
+    '🏊': 'swimming', '🏏': 'cricket', '🏑': 'field hockey', '🏸': 'badminton',
+    '🥊': 'boxing', '🤺': 'fencing', '⛷️': 'skiing', '🏕️': 'camping',
+    '🎪': 'circus tent', '🎠': 'carousel',
+    '🎇': 'sparkler', '🎆': 'fireworks', '🎣': 'fishing',
+    // Animals
     '🐶': 'dog', '🐱': 'cat', '🐭': 'mouse', '🐹': 'hamster', '🐰': 'rabbit',
     '🦊': 'fox', '🐻': 'bear', '🐼': 'panda', '🐨': 'koala', '🐯': 'tiger',
     '🦁': 'lion', '🐮': 'cow', '🐷': 'pig', '🐸': 'frog', '🐵': 'monkey',
-    '🐔': 'chicken', '🐧': 'penguin', '🐦': 'bird', '🦅': 'eagle', '🦋': 'butterfly',
+     '🐔': 'chicken', '🐧': 'penguin', '🐦': 'bird', '🦅': 'eagle',
+    '🐘': 'elephant', '🦒': 'giraffe', '🐴': 'horse', '🐑': 'sheep', '🦄': 'unicorn',
+    '🐢': 'turtle', '🦉': 'owl', '🐙': 'octopus', '🦈': 'shark',
+    // Tech
+    '🖥️': 'desktop', '⌨️': 'keyboard', '🖱️': 'mouse',
+    '📷': 'camera', '🎥': 'movie camera', '📺': 'television',
+    '📻': 'radio', '📡': 'satellite antenna', '🔌': 'plug', '🔋': 'battery',
+    '💿': 'optical disc', '📀': 'dvd',
+    '🔦': 'flashlight', '📟': 'pager', '🖨️': 'printer', '🕹️': 'joystick',
+    '🧮': 'abacus', '🎙️': 'studio mic', '🔈': 'speaker low', '🔊': 'speaker loud',
+    '🔇': 'muted speaker', '📶': 'signal bars',
+    // Arrows
+    '↗️': 'up right arrow', '↘️': 'down right arrow', '↙️': 'down left arrow',
+    '↖️': 'up left arrow',
+    '🔍': 'magnifying glass left',
+    '▶️': 'play', '⏸️': 'pause', '⏹️': 'stop',
   };
 
   let summaries = $derived(getEmojiSetSummaries());
@@ -185,8 +260,9 @@
 <svelte:window onkeydown={handleKeydown} onclick={onClose} />
 
 <div
+  bind:this={pickerEl}
   class="emoji-picker"
-  style="left: {x}px; top: {y}px"
+  style="left: {clampedX()}px; top: {clampedY()}px"
   onclick={(e) => e.stopPropagation()}
   onkeydown={(e) => e.stopPropagation()}
 >
@@ -327,6 +403,7 @@
 
   .emoji-search {
     width: 100%;
+    box-sizing: border-box;
     padding: 6px 8px;
     font-size: 13px;
     border: 1px solid var(--color-border-primary);

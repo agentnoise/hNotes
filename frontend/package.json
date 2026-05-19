@@ -1,7 +1,7 @@
 {
   "name": "hnotes-frontend",
   "private": true,
-  "version": "0.21.3",
+  "version": "0.21.5",
   "type": "module",
   "scripts": {
     "dev": "vite",

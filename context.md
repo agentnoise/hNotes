@@ -2,13 +2,15 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.21.0** (backend) / **v0.19.7** (frontend). Phases 1, 2, and 3 complete.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.21.1** (backend) / **v0.21.5** (frontend). Phases 1, 2, and 3 complete.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
 **Shipped (Phase 3):** Full-text search (Tantivy), import/export (markdown/ZIP, SiYuan converter), drag-and-drop enhancements, custom icons + emoji sets, templates, creation slash commands, in-note databases (per-file SQLite `.hnotesdb` with `dbquery` embeds), AI integration (Ollama provider, streaming chat, multi-step tool loop, tag/attribute tools), **whiteboard** (freeform Fabric.js canvas, `.whiteboard`), **diagram** (Svelte Flow node/edge editor with custom nodes — rect, circle, triangle, sticky, image — inline editing, shape toolbar, color palette, image nodes via asset picker, `.diagram`).
 
-**Not yet implemented:** In-note images (planned); mindmap mode (future — a constrained layout reusing the `.diagram` format).
+**Shipped (Phase 5):** Enhanced diagram editor (§28), theme scope — global vs. per-workspace (§29), custom icon pack import with file/URL import, custom pack tabs, pack management in Settings, import validation with ID conflict checks (§30A–30D), expanded default emoji set — ~425 emojis in 11 groups (§30E), editor tabs (§31 — Goal 31 tab system, not icon system), collapsible file tree sidebar (§32).
+
+**Not yet implemented:** In-note images (planned); mindmap mode (future — a constrained layout reusing the `.diagram` format); extended icon system with SVG/PNG + ZIP import (Goal 31 in icon plan).
 
 ## Tech Stack
 

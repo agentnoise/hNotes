@@ -67,4 +67,4 @@ pub const DEFAULT_EMOJI_SET_ID: &str = "default";
 /// Format version for the built-in default emoji set. Incremented when the
 /// code-defined default set changes so that `ensure_default_emoji_set` can
 /// overwrite a stale on-disk copy.
-pub const DEFAULT_EMOJI_SET_FORMAT_VERSION: u32 = 2;
+pub const DEFAULT_EMOJI_SET_FORMAT_VERSION: u32 = 3;
