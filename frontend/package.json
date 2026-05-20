@@ -1,7 +1,7 @@
 {
   "name": "hnotes-frontend",
   "private": true,
-  "version": "0.23.0",
+  "version": "0.23.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -58,6 +58,7 @@
     "chart.js": "^4.5.1",
     "chartjs-chart-matrix": "^3.0.4",
     "chartjs-chart-treemap": "^3.1.0",
+    "chartjs-plugin-datalabels": "^2.2.0",
     "dompurify": "^3.3.3",
     "fabric": "^7.3.1",
     "fflate": "^0.8.2",

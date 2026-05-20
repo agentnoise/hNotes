@@ -59,11 +59,22 @@
       const Chart = ChartMod.Chart;
       Chart.register(...ChartMod.registerables);
 
+      // Inline slice labels (pie only). Plugin is registered globally and
+      // gated per-chart via the `datalabels` options block in buildChartData.
+      const DataLabelsMod = await import('chartjs-plugin-datalabels');
+      Chart.register(DataLabelsMod.default);
+
+      // Matrix (heatmap) and treemap controllers/elements are not auto-registered
+      // by their side-effect imports — the module exports them by name and we
+      // must hand them to Chart.register, or new Chart() throws
+      // "<type> is not a registered controller".
       if (chartType === 'heatmap') {
-        await import('chartjs-chart-matrix');
+        const MatrixMod = await import('chartjs-chart-matrix');
+        Chart.register(MatrixMod.MatrixController, MatrixMod.MatrixElement);
       }
       if (chartType === 'treemap') {
-        await import('chartjs-chart-treemap');
+        const TreemapMod = await import('chartjs-chart-treemap');
+        Chart.register(TreemapMod.TreemapController, TreemapMod.TreemapElement);
       }
 
       destroyChart();
@@ -104,6 +115,8 @@
       maintainAspectRatio: false,
       plugins: {
         legend: { labels: { color: theme.text } },
+        // Default: datalabels off. Per-chart blocks below opt in (pie).
+        datalabels: { display: false },
       },
     };
 
@@ -114,6 +127,28 @@
 
     const withScales = { ...baseOptions, scales: scaleOptions };
 
+    const pieDatalabels = {
+      color: '#ffffff',
+      font: { weight: 'bold', size: 12 },
+      textStrokeColor: 'rgba(0,0,0,0.6)',
+      textStrokeWidth: 2,
+      formatter: (value: number, ctx: { chart: { data: { datasets: { data: number[] }[] } } }) => {
+        const data = ctx.chart.data.datasets[0].data;
+        const total = data.reduce((a, b) => a + (Number(b) || 0), 0);
+        if (total === 0) return '';
+        const pct = (value / total) * 100;
+        return pct < 3 ? '' : `${pct.toFixed(1)}%`;
+      },
+    };
+
+    const pieOptions = {
+      ...baseOptions,
+      plugins: {
+        ...(baseOptions.plugins as Record<string, unknown>),
+        datalabels: pieDatalabels,
+      },
+    };
+
     switch (vizType) {
       case 'bar':
         return { type: 'bar', data: { labels, datasets: [{ label: yLabel, data: values }] }, options: withScales };
@@ -122,7 +157,7 @@
       case 'area':
         return { type: 'line', data: { labels, datasets: [{ label: yLabel, data: values, fill: true, tension: 0.3 }] }, options: withScales };
       case 'pie':
-        return { type: 'pie', data: { labels, datasets: [{ data: values }] }, options: baseOptions };
+        return { type: 'pie', data: { labels, datasets: [{ data: values }] }, options: pieOptions };
       case 'scatter':
         return {
           type: 'scatter',
