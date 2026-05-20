@@ -135,6 +135,11 @@ pub fn router(state: AppState) -> Router {
         .route("/ai/chat", post(ai::chat))
         .route("/ai/complete", post(ai::complete))
         .route("/system/pick-directory", post(system::pick_directory))
+        .route("/auth/status", get(auth::auth_status))
+        .route("/auth/setup", post(auth::setup_pincode))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/change-pincode", post(auth::change_pincode))
         .route("/api-keys", get(api_keys::list_api_keys).post(api_keys::create_api_key))
         .route("/api-keys/:id", delete(api_keys::delete_api_key))
         .route("/plugins", get(plugins::list_plugins).post(plugins::upload_plugin))
@@ -148,7 +153,7 @@ pub fn router(state: AppState) -> Router {
         .layer(axum::middleware::from_fn(auth::permission_guard))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            auth::api_key_middleware,
+            auth::auth_middleware,
         ))
         .with_state(state);
 

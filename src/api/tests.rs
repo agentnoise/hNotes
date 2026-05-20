@@ -23,6 +23,70 @@ fn test_plugin_runtime() -> Arc<PluginRuntime> {
     Arc::new(PluginRuntime::new().expect("plugin runtime should init"))
 }
 
+/// Shared admin API key used by the test infrastructure. Generated once
+/// per test run; written into each test app's `.api_keys.json` by
+/// `ensure_test_admin_key()`. Injected onto requests by the layer
+/// `with_test_admin_auth()` registers.
+///
+/// This replaces the previous IP-based localhost bypass that tests
+/// relied on. The bypass was removed from production code because any
+/// reverse proxy (Vite, nginx, Caddy) lets unauthenticated traffic
+/// inherit the proxy's loopback peer IP. Tests now authenticate
+/// explicitly the same way external clients do — via a Bearer key.
+static TEST_ADMIN_RAW_KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn test_admin_raw_key() -> &'static str {
+    TEST_ADMIN_RAW_KEY.get_or_init(|| {
+        let (raw, _hash, _prefix) = crate::auth::generate_api_key();
+        raw
+    })
+}
+
+/// Ensure the shared test admin key exists in `<root>/.api_keys.json`.
+/// Idempotent — safe to call multiple times against the same root.
+fn ensure_test_admin_key(root: &std::path::Path) {
+    use crate::auth;
+    let raw = test_admin_raw_key();
+    let key_hash = auth::hash_key(raw);
+    let mut config = auth::load_api_keys(root).unwrap_or_default();
+    if config.keys.iter().any(|k| k.key_hash == key_hash) {
+        return;
+    }
+    config.keys.push(auth::ApiKey {
+        id: "test-admin".to_string(),
+        label: "Test Admin (auto-injected)".to_string(),
+        key_hash,
+        key_prefix: raw.chars().take(4).collect(),
+        permissions: vec![auth::Permission::Admin],
+        created_at: chrono::Utc::now(),
+        expires_at: None,
+    });
+    auth::save_api_keys(root, &config).expect("write test admin key");
+}
+
+/// Wrap a test router with a layer that injects an admin Bearer header
+/// when the request doesn't already carry one. Tests that explicitly set
+/// `Authorization` (e.g. to test wrong-key or read-only-key behavior)
+/// override the auto-injection — the layer only fills in the absence.
+fn with_test_admin_auth(router: axum::Router) -> axum::Router {
+    router.layer(axum::middleware::from_fn(inject_admin_bearer_if_absent))
+}
+
+async fn inject_admin_bearer_if_absent(
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if !req
+        .headers()
+        .contains_key(axum::http::header::AUTHORIZATION)
+    {
+        let bearer = format!("Bearer {}", test_admin_raw_key());
+        if let Ok(v) = bearer.parse() {
+            req.headers_mut().insert(axum::http::header::AUTHORIZATION, v);
+        }
+    }
+    next.run(req).await
+}
 
 /// Builds a test app with a temporary data directory and empty tag index.
 fn test_app() -> (axum::Router, tempfile::TempDir) {
@@ -39,8 +103,9 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime());
-    let app = crate::api::router(state);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
     (app, tmp)
 }
 
@@ -74,10 +139,13 @@ fn test_app_with_state() -> (
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
+        720,
+        5,
+        30,
     );
-    let app = crate::api::router(state);
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
     (
         app,
         tmp,
@@ -98,10 +166,12 @@ fn fresh_router(
     theme_manager: ThemeManager,
     workspace_manager: WorkspaceManager,
 ) -> axum::Router {
+    let root = storage.root_dir.clone();
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime());
-    crate::api::router(state)
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
+    ensure_test_admin_key(&root);
+    with_test_admin_auth(crate::api::router(state))
 }
 
 /// Helper to collect the response body as bytes.
@@ -1296,10 +1366,13 @@ async fn test_theme_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
+        720,
+        5,
+        30,
     );
-    let app = crate::api::router(state);
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
 
     let body = serde_json::json!({
         "name": "Persisted",
@@ -1956,10 +2029,13 @@ async fn test_workspace_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
+        720,
+        5,
+        30,
     );
-    let app = crate::api::router(state);
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
 
     let root = workspace_root(&tmp, "persist");
     let body = serde_json::json!({
@@ -2122,10 +2198,13 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
+        720,
+        5,
+        30,
     );
-    let app = crate::api::router(state);
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
 
     let req = Request::builder()
         .uri("/api/v1/workspaces")
@@ -2147,7 +2226,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
 
 #[tokio::test]
 async fn test_permission_guard_read_key_cannot_write() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_read_key(tmp.path());
 
     let req = Request::builder()
@@ -2169,7 +2248,7 @@ async fn test_permission_guard_read_key_cannot_write() {
 
 #[tokio::test]
 async fn test_permission_guard_read_key_can_read() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_read_key(tmp.path());
 
     let req = Request::builder()
@@ -2182,14 +2261,18 @@ async fn test_permission_guard_read_key_can_read() {
 }
 
 #[tokio::test]
-async fn test_permission_guard_no_key_allows_all() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+async fn test_unauthenticated_request_rejected() {
+    // Auth is always required. A request with no session cookie, no Bearer
+    // key, and no /auth/* exemption is 401 regardless of peer IP — there is
+    // no longer a localhost bypass, since any reverse proxy makes the peer
+    // appear loopback while the real client is anywhere on the Internet.
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/health")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
 // ─── Workspace Tab Store Tests ──────────────────────────────────────────
@@ -2441,10 +2524,13 @@ async fn test_workspace_tab_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
+        720,
+        5,
+        30,
     );
-    let app = crate::api::router(state);
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
 
     let root = workspace_root(&tmp, "tab_persist");
     let body = serde_json::json!({
@@ -7681,7 +7767,7 @@ async fn test_diagram_move_does_not_pollute_search_index() {
     );
 }
 
-fn test_app_with_api_keys(enabled: bool) -> (axum::Router, tempfile::TempDir) {
+fn test_app_with_api_keys() -> (axum::Router, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
@@ -7695,8 +7781,11 @@ fn test_app_with_api_keys(enabled: bool) -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
-        storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, enabled, test_plugin_runtime(),
+        storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(),
+        720, 5, 30,
     );
+    // Tests in this group exercise the auth middleware directly; they
+    // manage credentials per-request. Do NOT auto-inject admin auth here.
     let app = crate::api::router(state);
     (app, tmp)
 }
@@ -7738,21 +7827,37 @@ fn create_read_key(root: &std::path::Path) -> (String, String) {
 }
 
 #[tokio::test]
-async fn test_api_keys_disabled_rejects_management() {
-    let (app, _tmp) = test_app_with_api_keys(false);
+async fn test_unauthenticated_api_keys_request_rejected() {
+    // No localhost bypass — `/api-keys` requires auth like every other
+    // non-/auth/* endpoint.
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/api-keys")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
-async fn test_api_key_middleware_no_header_passes() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+async fn test_unauthenticated_from_remote_rejected() {
+    // With ConnectInfo showing a non-loopback address, unauthenticated requests are rejected
+    let (app, _tmp) = test_app_with_api_keys();
+    let remote_addr: std::net::SocketAddr = "192.168.1.100:12345".parse().unwrap();
     let req = Request::builder()
-        .uri("/api/v1/health")
+        .uri("/api/v1/api-keys")
+        .extension(axum::extract::ConnectInfo(remote_addr))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_auth_path_always_accessible() {
+    let (app, _tmp) = test_app_with_api_keys();
+    let req = Request::builder()
+        .uri("/api/v1/auth/status")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -7761,7 +7866,7 @@ async fn test_api_key_middleware_no_header_passes() {
 
 #[tokio::test]
 async fn test_api_key_middleware_valid_key_passes() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_admin_key(tmp.path());
     let req = Request::builder()
         .uri("/api/v1/health")
@@ -7774,7 +7879,7 @@ async fn test_api_key_middleware_valid_key_passes() {
 
 #[tokio::test]
 async fn test_api_key_middleware_invalid_key_rejected() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/health")
         .header("Authorization", "Bearer invalid-key-value")
@@ -7786,7 +7891,7 @@ async fn test_api_key_middleware_invalid_key_rejected() {
 
 #[tokio::test]
 async fn test_api_key_middleware_malformed_header_rejected() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/health")
         .header("Authorization", "Basic not-a-bearer-token")
@@ -7798,7 +7903,7 @@ async fn test_api_key_middleware_malformed_header_rejected() {
 
 #[tokio::test]
 async fn test_list_api_keys_requires_admin() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_read_key(tmp.path());
     let req = Request::builder()
         .uri("/api/v1/api-keys")
@@ -7810,8 +7915,23 @@ async fn test_list_api_keys_requires_admin() {
 }
 
 #[tokio::test]
+async fn test_api_keys_listing_requires_auth() {
+    // Listing keys requires auth (was previously testing the now-removed
+    // ConnectInfo bypass; kept as a positive guard against regression).
+    let (app, tmp) = test_app_with_api_keys();
+    let (_id, raw_key) = create_admin_key(tmp.path());
+    let req = Request::builder()
+        .uri("/api/v1/api-keys")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn test_create_and_list_api_keys() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_admin_key(tmp.path());
 
     let create_req = Request::builder()
@@ -7849,7 +7969,7 @@ async fn test_create_and_list_api_keys() {
 
 #[tokio::test]
 async fn test_delete_api_key() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (admin_id, raw_key) = create_admin_key(tmp.path());
 
     let delete_req = Request::builder()
@@ -7864,7 +7984,7 @@ async fn test_delete_api_key() {
 
 #[tokio::test]
 async fn test_delete_nonexistent_api_key() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_admin_key(tmp.path());
     let fake_id = uuid::Uuid::new_v4().to_string();
     let delete_req = Request::builder()
@@ -8133,4 +8253,227 @@ async fn test_plugins_invalid_id() {
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// ── Auth endpoint tests ──
+
+#[tokio::test]
+async fn test_auth_status_no_pincode() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/auth/status")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["pincode_set"], false);
+}
+
+#[tokio::test]
+async fn test_auth_setup_pincode() {
+    let (app, tmp) = test_app();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/setup")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"1234"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let set_cookie = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(set_cookie.starts_with("hnotes_session="));
+    assert!(set_cookie.contains("HttpOnly"));
+    assert!(set_cookie.contains("SameSite=Lax"));
+
+    assert!(crate::auth::has_pincode_set(tmp.path()));
+}
+
+#[tokio::test]
+async fn test_auth_setup_twice_fails() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/setup")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"5678"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_auth_login_correct_pin() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"1234","remember":false}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let set_cookie = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["ok"], true);
+
+    assert!(set_cookie.starts_with("hnotes_session="));
+}
+
+#[tokio::test]
+async fn test_auth_login_wrong_pin() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"9999"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_auth_login_no_pincode_set() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"1234"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_auth_login_remember_me() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"1234","remember":true}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let set_cookie = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(set_cookie.contains("Max-Age=2592000"));
+}
+
+#[tokio::test]
+async fn test_auth_logout() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let session = crate::auth::create_session(false, 720);
+    let token = session.token.clone();
+    crate::auth::add_session(session, tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/logout")
+        .header("Cookie", format!("hnotes_session={}", token))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let set_cookie = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(set_cookie.contains("Max-Age=0"));
+}
+
+#[tokio::test]
+async fn test_auth_change_pincode() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let session = crate::auth::create_session(false, 720);
+    let token = session.token.clone();
+    crate::auth::add_session(session, tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/change-pincode")
+        .header("Content-Type", "application/json")
+        .header("Cookie", format!("hnotes_session={}", token))
+        .body(Body::from(r#"{"current_pin":"1234","new_pin":"5678"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    assert!(crate::auth::verify_pincode("5678", tmp.path()).unwrap());
+    assert!(!crate::auth::verify_pincode("1234", tmp.path()).unwrap());
+}
+
+#[tokio::test]
+async fn test_auth_change_pincode_wrong_current() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let session = crate::auth::create_session(false, 720);
+    let token = session.token.clone();
+    crate::auth::add_session(session, tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/change-pincode")
+        .header("Content-Type", "application/json")
+        .header("Cookie", format!("hnotes_session={}", token))
+        .body(Body::from(r#"{"current_pin":"9999","new_pin":"5678"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_auth_status_after_setup() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .uri("/api/v1/auth/status")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["pincode_set"], true);
 }

@@ -3,7 +3,7 @@
 > Phases 1–3 archived in `requirements-archive/requirements-phase1-2-3.md`.
 > Phase 5 archived in `requirements-archive/requirements-phase5.md`.
 
-## Phase 6: Dataviz, Mindmap, External API, Plugin System
+## Phase 6: Dataviz, Mindmap, External API, Plugin System, Pincode Auth
 
 ### 33. Dataviz — Chart Embeds for Databases
 
@@ -157,14 +157,46 @@ A hybrid plugin system with server-side WASM sandboxing and client-side JS modul
 - **State**: `plugins.svelte.ts` store manages plugin list reactively (fetch, install, enable/disable, remove, settings CRUD).
 - **Error states**: Invalid ZIP → toast "Invalid plugin archive". Manifest validation fails → toast with specific error. WASM load failure → plugin shows `Error` badge with expandable error details. Missing client JS → plugin works server-side only, no UI hooks.
 
+### 37. Pincode Authentication
+
+Replace the current no-auth-by-default API with pincode-based user authentication. All endpoints require either a valid session cookie (from pincode login) or a valid API key Bearer token, except requests from localhost which bypass auth.
+
+- **Pincode**: 4-digit numeric code, set during first-run setup. Hashed with Argon2id (random 16-byte salt). Stored in `<data_dir>/.pincode.json`. Cannot be disabled — auth is always active once set.
+- **First-run flow**: On first launch (no `.pincode.json` exists), the frontend shows a full-page "Create your pincode" overlay. User sets a 4-digit PIN → confirms → session created → proceeds to workspace selection.
+- **Lock screen**: When `pincode_set === true` and no valid session cookie, the frontend shows a full-page lock screen overlay with a masked 4-digit pincode input. "Remember me for 30 days" checkbox creates a persistent session cookie; without it, the session expires when the browser closes.
+- **Session management**: `POST /api/v1/auth/login` with `{ pin, remember }` returns `{ ok: true }` and sets an HttpOnly `hnotes_session` cookie. Sessions are stored server-side in `<data_dir>/.sessions.json`. Remember-me sessions expire after 30 days; session-only cookies have no server-side expiry (cleaned up on load).
+- **Auth endpoints** (all accessible without authentication):
+  - `GET /api/v1/auth/status` → `{ pincode_set: bool }` — tells UI whether setup or login is needed
+  - `POST /api/v1/auth/setup` → `{ pin: "1234" }` — creates initial pincode (400 if already set), returns session cookie
+  - `POST /api/v1/auth/login` → `{ pin: "1234", remember?: bool }` — verifies pincode, returns session cookie (401 on wrong pin)
+  - `POST /api/v1/auth/logout` — clears session cookie, removes session from store
+  - `POST /api/v1/auth/change-pincode` → `{ current_pin: "...", new_pin: "..." }` — verifies current, sets new
+- **Localhost bypass**: Requests from `127.0.0.1` or `::1` pass through without authentication. This mirrors local-only access patterns (the app runs on localhost for personal use; auth protects against network access).
+- **Rate limiting**: Login and setup endpoints track failed attempts per IP in-memory. After 5 failures, the IP is locked out for 30 seconds. Configurable via `rate_limit_max_attempts` and `rate_limit_lockout_seconds` in `config.yaml`.
+- **Middleware flow** (applied to all `/api/v1/*` routes):
+  1. Auth endpoint paths (`/auth/*`) → always pass through
+  2. Localhost request (`127.0.0.1`/`::1`) → pass through with admin permissions
+  3. Valid session cookie → `AuthInfo { source: Session, permissions: [Admin] }`
+  4. Valid Bearer token → `AuthInfo { source: ApiKey, permissions: [from key] }`
+  5. Otherwise → 401 with `WWW-Authenticate: Bearer realm="hnotes"`
+- **API key integration**: Existing API key system (§35) continues to work for external integrations. Session auth users have admin permissions; API key auth users have their configured permissions. The `check_admin_or_respond` handler in `api_keys.rs` requires `AuthInfo` (restored to reject unauthenticated requests).
+- **Configuration changes**: `api_keys_enabled` and `security_level` fields removed from `config.yaml`. New fields: `session_max_age_hours` (default: 720), `rate_limit_max_attempts` (default: 5), `rate_limit_lockout_seconds` (default: 30).
+- **Technology**: `argon2` crate for PIN hashing (Argon2id with high iteration count suitable for short PINs). `ring::rand::SystemRandom` for session token generation (32 bytes hex). `axum::extract::CookieJar` for cookie handling. In-memory `HashMap<IpAddr, (u32, Instant)>` for rate limiting (no external dependency).
+- **Frontend**:
+  - `LockScreen.svelte` — full-page overlay with pincode input (4 masked digits, auto-advance, shake animation on error), "Remember me" checkbox, rate-limit countdown display
+  - `PincodeSetup.svelte` — full-page overlay for first-run: create PIN, confirm PIN, proceed to workspace
+  - `auth.svelte.ts` store — reactive state (`pincodeSet`, `authenticated`, `loading`), auth API calls, 401 interceptor
+  - `client.ts` — `credentials: 'same-origin'` on all fetch calls, global 401 handler triggers lock screen
+  - Settings — "Security" section with "Change Pincode" inline form (no disable option)
+
 ---
 
 ## Status Summary
 
-| Phase            | Status      |
-| ---------------- | ----------- |
-| Phase 1 (MVP)    | ✅ Shipped  |
-| Phase 2 (Middle) | ✅ Complete |
-| Phase 3 (Full)   | ✅ Complete |
-| Phase 5          | ✅ Complete |
-| Phase 6 (This)   | 📋 Planning |
+| Phase            | Status         |
+| ---------------- | -------------- |
+| Phase 1 (MVP)    | ✅ Shipped     |
+| Phase 2 (Middle) | ✅ Complete    |
+| Phase 3 (Full)   | ✅ Complete    |
+| Phase 5          | ✅ Complete    |
+| Phase 6 (This)   | 🔄 In Progress |

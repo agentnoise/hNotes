@@ -26,6 +26,15 @@
   import { untrack, onMount } from 'svelte';
   import { initTheme } from '@stores/theme.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
+  import {
+    checkAuthStatus,
+    getPincodeSet,
+    getAuthenticated,
+    isLoading as isAuthLoading,
+    markSessionValid,
+  } from '@stores/auth.svelte';
+  import LockScreen from '@components/LockScreen.svelte';
+  import PincodeSetup from '@components/PincodeSetup.svelte';
   import { getSidebarWidth, setSidebarWidth, getMinWidth, getMaxWidth } from '@stores/sidebarWidth.svelte';
   import { isSidebarCollapsed, toggleSidebar } from '@stores/sidebar.svelte';
   import { getChatPanelWidth, setChatPanelWidth, getChatPanelMinWidth, getChatPanelMaxWidth } from '@stores/chatPanelWidth.svelte';
@@ -217,19 +226,14 @@
     }
   }
 
-  // Initialize router on mount — parse initial URL for deep link support
-  // and register popstate callback for browser back/forward buttons.
-  onMount(() => {
-    // Initialize theme from localStorage or prefers-color-scheme,
-    // then initialize workspaces (loads list, determines active workspace,
-    // triggers tree reload scoped to workspace root)
-    initTheme().then(() => initWorkspaces()).catch((err: unknown) => {
-      console.warn('[App] Failed to initialize theme or workspaces:', err);
-    });
-    initRouter();
-    // If the URL has a note path (deep link), open it as a tab.
-    // Use replacePath instead of navigateToPath to avoid creating a duplicate
-    // history entry for the initial deep link load.
+  // True once the authenticated initial-data fetch has succeeded at least
+  // once. Stays true across mid-session re-locks so the editor / tab state
+  // is preserved while the LockScreen overlays on top — re-logging in does
+  // not unmount the app.
+  let appInitialized = $state(false);
+
+  /** Run the existing initial deep-link logic once we have workspace data. */
+  function handleInitialDeepLink(): void {
     const initialPath = getRouterPath();
     const initialView = getRouterView();
     if (initialView === 'trash') {
@@ -253,6 +257,63 @@
       openTab(initialPath);
       replacePath(initialPath);
     }
+  }
+
+  /**
+   * Probe whether the current session is valid by attempting the workspace
+   * fetch. Called once during mount (in case a remember-me cookie is still
+   * good) and again when `authenticated` flips true after an explicit
+   * login / setup — guarded by `appInitialized` so post-login this is a
+   * no-op when the mount probe already succeeded.
+   *
+   * On success we call `markSessionValid()` so users with a valid cookie
+   * never see the LockScreen on a reload. On 401 the global interceptor
+   * in @api/client has already flipped `authenticated` to false; the
+   * LockScreen will mount automatically.
+   */
+  async function probeSession(): Promise<void> {
+    if (appInitialized) return;
+    try {
+      await initWorkspaces();
+      // Set `appInitialized` BEFORE `markSessionValid()` so the
+      // `authenticated → true` effect below sees the guard already
+      // flipped and won't schedule a duplicate probe.
+      appInitialized = true;
+      markSessionValid();
+      handleInitialDeepLink();
+    } catch (err) {
+      console.warn('[App] Initial workspace probe failed:', err);
+    }
+  }
+
+  // After explicit login or first-run setup, run the deferred app init.
+  // The auth store flips `authenticated` true → this effect fires once.
+  $effect(() => {
+    if (getAuthenticated() && !appInitialized) {
+      void probeSession();
+    }
+  });
+
+  // Initialize router on mount — parse initial URL for deep link support
+  // and register popstate callback for browser back/forward buttons.
+  onMount(() => {
+    // Theme + router init don't require auth and need to run before any
+    // UI renders to avoid FOUC.
+    initTheme().catch((err: unknown) => {
+      console.warn('[App] initTheme failed:', err);
+    });
+    initRouter();
+
+    // Now check auth state. If a pincode is set we probe with the workspace
+    // fetch; if it succeeds the user had a valid cookie and proceeds
+    // straight to the app, otherwise the LockScreen mounts. If no pincode
+    // is set the PincodeSetup overlay mounts and the probe is deferred to
+    // the $effect above (fires when `authenticated` flips after setup).
+    checkAuthStatus().then(() => {
+      if (getPincodeSet() === true) {
+        void probeSession();
+      }
+    });
 
     // Register global keyboard shortcut: Ctrl+K / Cmd+K to open search
     function handleGlobalKeydown(event: KeyboardEvent): void {
@@ -309,6 +370,7 @@
 
 </script>
 
+{#if appInitialized}
 <div class="app-layout">
   <aside class="sidebar" class:collapsed={sidebarCollapsed} style="width: {sidebarCollapsed ? 0 : sidebarWidth}px; min-width: {sidebarCollapsed ? 0 : getMinWidth()}px; max-width: {sidebarCollapsed ? 0 : getMaxWidth()}px;">
     <div class="sidebar-inner">
@@ -389,6 +451,15 @@
   <CreateWhiteboardModal />
   <CreateDiagramModal />
 </div>
+{/if}
+
+<!-- Auth overlays: full-page, render on top of the main app (or in place
+     of it before initialization). The conditions never overlap. -->
+{#if !isAuthLoading() && getPincodeSet() === false}
+  <PincodeSetup />
+{:else if !isAuthLoading() && getPincodeSet() === true && !getAuthenticated()}
+  <LockScreen />
+{/if}
 
 <style>
   :global(body) {

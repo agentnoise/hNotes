@@ -1,6 +1,15 @@
 // hnotes-frontend API client
 // Typed fetch functions for all backend endpoints
 // Uses Vite dev proxy — no full URL needed, just /api/v1/...
+//
+// All requests carry `credentials: 'same-origin'` so the `hnotes_session`
+// HttpOnly cookie round-trips. A 401 anywhere outside the /auth/* endpoints
+// is treated as "session expired" and drops the user to the lock screen via
+// `triggerLockScreen()` on the auth store; /auth/login + /auth/change-pincode
+// 401s are intentional "wrong pin" responses that the calling component
+// surfaces locally instead.
+
+import { triggerLockScreen } from '@stores/auth.svelte';
 
 import type {
   FileNode,
@@ -57,6 +66,11 @@ import type {
   ListPluginsResponse,
   PluginDetailResponse,
   PluginSummary,
+  AuthStatusResponse,
+  LoginRequest,
+  SetupPincodeRequest,
+  ChangePincodeRequest,
+  AuthResponse,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -75,7 +89,20 @@ class ApiRequestError extends Error {
   }
 }
 
-async function handleErrorResponse(response: Response): Promise<never> {
+/** True for /auth/* endpoint paths whose 401s carry "wrong pin / wrong current
+ *  pin" semantics rather than "session expired". These must NOT trigger the
+ *  global lock screen — the calling form surfaces the error itself. */
+function isAuthEndpoint(url: string): boolean {
+  return url.includes(`${API_BASE}/auth/`);
+}
+
+async function handleErrorResponse(response: Response, url: string): Promise<never> {
+  // Global session-expiry handler. Any 401 from a non-/auth/* endpoint means
+  // the session cookie is missing or invalid → flip the auth store so the
+  // LockScreen overlay appears and the request's caller still sees the error.
+  if (response.status === 401 && !isAuthEndpoint(url)) {
+    triggerLockScreen();
+  }
   let errorBody: ApiError | null = null;
   try {
     errorBody = await response.json();
@@ -94,7 +121,11 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      ...options,
+      signal: controller.signal,
+    });
     clearTimeout(timeoutId);
     return response;
   } catch (error) {
@@ -118,7 +149,7 @@ export async function request<T>(
   });
 
   if (!response.ok) {
-    return handleErrorResponse(response);
+    return handleErrorResponse(response, url);
   }
 
   // Handle 204 No Content
@@ -143,7 +174,7 @@ async function requestText(
   const response = await fetchWithTimeout(url, options);
 
   if (!response.ok) {
-    return handleErrorResponse(response);
+    return handleErrorResponse(response, url);
   }
 
   return response.text();
@@ -162,7 +193,7 @@ async function requestStream(
   });
 
   if (!response.ok) {
-    return handleErrorResponse(response);
+    return handleErrorResponse(response, url);
   }
 
   const content = await response.text();
@@ -390,7 +421,7 @@ export async function uploadAsset(
   });
 
   if (!response.ok) {
-    return handleErrorResponse(response);
+    return handleErrorResponse(response, url);
   }
 
   return response.json() as Promise<AssetUploadResponse>;
@@ -466,7 +497,7 @@ export async function importNotes(
   });
 
   if (!response.ok) {
-    return handleErrorResponse(response);
+    return handleErrorResponse(response, url);
   }
 
   return response.json() as Promise<ImportResponse>;
@@ -495,7 +526,7 @@ export async function exportWorkspace(root?: string, path?: string): Promise<Blo
   });
 
   if (!response.ok) {
-    return handleErrorResponse(response);
+    return handleErrorResponse(response, url);
   }
 
   return response.blob();
@@ -519,7 +550,7 @@ export async function exportNote(path: string, root?: string): Promise<string> {
   });
 
   if (!response.ok) {
-    return handleErrorResponse(response);
+    return handleErrorResponse(response, url);
   }
 
   return response.text();
@@ -959,6 +990,53 @@ export async function deleteApiKey(id: string, root?: string): Promise<void> {
 }
 
 // ============================================================
+// Auth (pincode + session)
+// ============================================================
+
+/** Get auth status — whether a pincode has been set on this server.
+ *  Always accessible (no auth required). */
+export async function getAuthStatus(): Promise<AuthStatusResponse> {
+  return request<AuthStatusResponse>('/auth/status');
+}
+
+/** Set the initial pincode on first run. Fails with 400 if already set.
+ *  On success the response sets an `hnotes_session` HttpOnly cookie. */
+export async function setupPincode(pin: string): Promise<AuthResponse> {
+  const body: SetupPincodeRequest = { pin };
+  return request<AuthResponse>('/auth/setup', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** Verify a pincode and start a session. 401 on wrong pin.
+ *  `remember` extends the session cookie to `session_max_age_hours`
+ *  (default 30 days). */
+export async function login(pin: string, remember: boolean = false): Promise<AuthResponse> {
+  const body: LoginRequest = { pin, remember };
+  return request<AuthResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** End the current session — clears the cookie server-side and on the client. */
+export async function logout(): Promise<AuthResponse> {
+  return request<AuthResponse>('/auth/logout', {
+    method: 'POST',
+  });
+}
+
+/** Change the pincode. Requires the current pincode and a valid session. */
+export async function changePincode(currentPin: string, newPin: string): Promise<AuthResponse> {
+  const body: ChangePincodeRequest = { current_pin: currentPin, new_pin: newPin };
+  return request<AuthResponse>('/auth/change-pincode', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+// ============================================================
 // Plugins
 // ============================================================
 
@@ -988,7 +1066,7 @@ export async function uploadPlugin(file: File, root?: string): Promise<PluginSum
   });
 
   if (!response.ok) {
-    return handleErrorResponse(response);
+    return handleErrorResponse(response, url);
   }
 
   return response.json() as Promise<PluginSummary>;

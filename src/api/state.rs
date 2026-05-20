@@ -20,8 +20,10 @@ pub struct AppState {
     pub theme_manager: ThemeManager,
     pub workspace_manager: WorkspaceManager,
     pub ai_manager: AiManager,
-    pub api_keys_enabled: bool,
     pub plugin_runtime: Arc<PluginRuntime>,
+    pub session_max_age_hours: u64,
+    #[allow(dead_code)]
+    pub rate_limiter: crate::api::auth::RateLimiter,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -33,8 +35,10 @@ impl AppState {
         theme_manager: ThemeManager,
         workspace_manager: WorkspaceManager,
         ai_manager: AiManager,
-        api_keys_enabled: bool,
         plugin_runtime: Arc<PluginRuntime>,
+        session_max_age_hours: u64,
+        rate_limit_max_attempts: u32,
+        rate_limit_lockout_seconds: u64,
     ) -> Self {
         Self {
             storage,
@@ -43,8 +47,12 @@ impl AppState {
             theme_manager,
             workspace_manager,
             ai_manager,
-            api_keys_enabled,
             plugin_runtime,
+            session_max_age_hours,
+            rate_limiter: crate::api::auth::RateLimiter::with_config(
+                rate_limit_max_attempts,
+                rate_limit_lockout_seconds,
+            ),
         }
     }
 

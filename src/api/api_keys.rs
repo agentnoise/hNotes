@@ -44,17 +44,17 @@ pub struct ListApiKeysResponse {
     pub keys: Vec<ApiKeySummary>,
 }
 
-fn forbidden_json(msg: &str) -> axum::response::Response {
+fn unauthorized_json(msg: &str) -> axum::response::Response {
     (
-        StatusCode::FORBIDDEN,
+        StatusCode::UNAUTHORIZED,
         axum::Json(serde_json::json!({ "error": msg })),
     )
         .into_response()
 }
 
-fn unauthorized_json(msg: &str) -> axum::response::Response {
+fn forbidden_json(msg: &str) -> axum::response::Response {
     (
-        StatusCode::UNAUTHORIZED,
+        StatusCode::FORBIDDEN,
         axum::Json(serde_json::json!({ "error": msg })),
     )
         .into_response()
@@ -77,6 +77,8 @@ fn check_admin_or_respond(auth: &Option<AuthInfo>) -> Result<(), axum::response:
             Err(forbidden_json("Admin permission required"))
         }
     } else {
+        // Unauthenticated requests are blocked by the auth middleware.
+        // If we reach here, something is misconfigured.
         Err(unauthorized_json("Authentication required"))
     }
 }
@@ -85,10 +87,6 @@ pub async fn list_api_keys(
     State(state): State<AppState>,
     auth: Option<Extension<AuthInfo>>,
 ) -> axum::response::Response {
-    if !state.api_keys_enabled {
-        return forbidden_json("API keys are not enabled");
-    }
-
     if let Err(resp) = check_admin_or_respond(&auth.map(|e| e.0)) {
         return resp;
     }
@@ -123,10 +121,6 @@ pub async fn create_api_key(
     auth: Option<Extension<AuthInfo>>,
     axum::Json(req): axum::Json<CreateApiKeyRequest>,
 ) -> axum::response::Response {
-    if !state.api_keys_enabled {
-        return forbidden_json("API keys are not enabled");
-    }
-
     if let Err(resp) = check_admin_or_respond(&auth.map(|e| e.0)) {
         return resp;
     }
@@ -178,10 +172,6 @@ pub async fn delete_api_key(
     auth: Option<Extension<AuthInfo>>,
     axum::extract::Path(key_id): axum::extract::Path<String>,
 ) -> axum::response::Response {
-    if !state.api_keys_enabled {
-        return forbidden_json("API keys are not enabled");
-    }
-
     if let Err(resp) = check_admin_or_respond(&auth.map(|e| e.0)) {
         return resp;
     }
