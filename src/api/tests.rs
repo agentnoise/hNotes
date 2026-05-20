@@ -7810,6 +7810,17 @@ async fn test_list_api_keys_requires_admin() {
 }
 
 #[tokio::test]
+async fn test_api_keys_unauthenticated_allowed() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/api-keys")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn test_create_and_list_api_keys() {
     let (app, tmp) = test_app_with_api_keys(true);
     let (_id, raw_key) = create_admin_key(tmp.path());

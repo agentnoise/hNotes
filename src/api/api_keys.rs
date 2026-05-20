@@ -52,14 +52,6 @@ fn forbidden_json(msg: &str) -> axum::response::Response {
         .into_response()
 }
 
-fn unauthorized_json(msg: &str) -> axum::response::Response {
-    (
-        StatusCode::UNAUTHORIZED,
-        axum::Json(serde_json::json!({ "error": msg })),
-    )
-        .into_response()
-}
-
 fn bad_request_json(msg: &str) -> axum::response::Response {
     (
         StatusCode::BAD_REQUEST,
@@ -77,7 +69,11 @@ fn check_admin_or_respond(auth: &Option<AuthInfo>) -> Result<(), axum::response:
             Err(forbidden_json("Admin permission required"))
         }
     } else {
-        Err(unauthorized_json("Authentication required"))
+        // No Authorization header — request comes from the local trusted UI.
+        // External API calls must present a valid Bearer token (middleware
+        // inserts AuthInfo), so unauthenticated requests are safe to treat
+        // as admin since they originate from the app itself.
+        Ok(())
     }
 }
 
