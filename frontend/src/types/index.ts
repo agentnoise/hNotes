@@ -464,6 +464,17 @@ export interface DbQueryResponse {
   injected_row_id: boolean;
 }
 
+/** Supported dataviz chart types */
+export type DatavizChartType = 'bar' | 'line' | 'pie' | 'scatter' | 'area' | 'table' | 'heatmap' | 'treemap';
+
+/** Configuration parsed from a `dataviz` fenced code block */
+export interface DatavizConfig {
+  chart: DatavizChartType;
+  x: string;
+  y: string;
+  [key: string]: string;
+}
+
 /** Returns true if a file path is a .hnotesdb database file */
 export function isHnotesdb(path: string): boolean {
   return path.endsWith('.hnotesdb');

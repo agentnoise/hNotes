@@ -18,6 +18,7 @@ import DOMPurify from 'dompurify';
 import { encodeWikilinkPath } from './wikilinkMark';
 import { stripFrontmatter } from './frontmatter';
 import { getAssetUrl } from './assetUrls';
+import { parseDatavizFence } from './datavizConfig';
 
 /** Workspace root for the current renderMarkdown() call, read by the
  *  image renderer to resolve workspace-relative asset paths. Set
@@ -135,6 +136,22 @@ const marked = new Marked({
           `data-dbquery-sql="${escapeHtml(sql)}"></div>`
         );
       }
+      if (langKey === 'dataviz') {
+        const { path, config, error } = parseDatavizFence(text);
+        if (!path || !config) {
+          return (
+            `<div class="dataviz-embed dataviz-embed--placeholder dataviz-embed--invalid">` +
+            `${escapeHtml(error ?? 'Unknown dataviz error')}` +
+            `</div>`
+          );
+        }
+        return (
+          `<div class="dataviz-embed-placeholder" ` +
+          `data-dataviz-embed="" ` +
+          `data-dataviz-path="${escapeHtml(path)}" ` +
+          `data-dataviz-config="${escapeHtml(JSON.stringify(config))}"></div>`
+        );
+      }
 
       const language = lang && hljs.getLanguage(lang) ? lang : 'plaintext';
       const highlighted = hljs.highlight(text, { language }).value;
@@ -188,13 +205,16 @@ export function renderMarkdown(markdown: string, root?: string): string {
   return DOMPurify.sanitize(rawHtml, {
     USE_PROFILES: { html: true },
     // Allow hljs class names on code blocks, wikilink class + attribute,
-    // and the dbquery-embed placeholder data-attrs.
+    // and the dbquery-embed/dataviz-embed placeholder data-attrs.
     ALLOWED_ATTR: [
       'class',
       'data-wikilink',
       'data-dbquery-embed',
       'data-dbquery-path',
       'data-dbquery-sql',
+      'data-dataviz-embed',
+      'data-dataviz-path',
+      'data-dataviz-config',
       'href',
       'target',
       'rel',
@@ -203,7 +223,7 @@ export function renderMarkdown(markdown: string, root?: string): string {
       'title',
       'loading',
     ],
-    ADD_ATTR: ['data-wikilink', 'data-dbquery-embed', 'data-dbquery-path', 'data-dbquery-sql'],
+    ADD_ATTR: ['data-wikilink', 'data-dbquery-embed', 'data-dbquery-path', 'data-dbquery-sql', 'data-dataviz-embed', 'data-dataviz-path', 'data-dataviz-config'],
   });
 }
 

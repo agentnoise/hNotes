@@ -302,6 +302,25 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    label: 'Data Viz',
+    description: 'Embed a chart visualization from a database',
+    icon: '📊',
+    id: 'dataviz',
+    action: ({ editor, range }) => {
+      const template = '-- @from path/to/database\nchart: bar\nx: Column1\ny: Count';
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'dataviz' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
+  {
     label: 'Ask AI',
     description: 'Ask a question about selected text',
     icon: '❓',

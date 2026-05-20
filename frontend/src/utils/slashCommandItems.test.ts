@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 27 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(27);
+    it('contains 28 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(28);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -27,7 +27,7 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('codeBlock');
     });
 
-    it('includes additional commands: Numbered List, Blockquote, Horizontal Rule, Task List, Table, Date, Tags, Attributes, Database, New Note, New Folder, Database Query', () => {
+    it('includes additional commands: Numbered List, Blockquote, Horizontal Rule, Task List, Table, Date, Tags, Attributes, Database, New Note, New Folder, Database Query, Data Viz', () => {
       const ids = SLASH_COMMANDS.map((c) => c.id);
       expect(ids).toContain('numberedList');
       expect(ids).toContain('blockquote');
@@ -44,6 +44,7 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('new-note');
       expect(ids).toContain('new-folder');
       expect(ids).toContain('dbquery');
+      expect(ids).toContain('dataviz');
     });
 
     it('includes a New Whiteboard command with the 🎨 icon', () => {
@@ -179,6 +180,20 @@ describe('slashCommandItems', () => {
       expect(result.length).toBeGreaterThanOrEqual(1);
       const ids = result.map((c) => c.id);
       expect(ids).toContain('tags');
+    });
+
+    it('partial match works: "data viz" matches Data Viz', () => {
+      const result = filterSlashCommands('data viz');
+      expect(result.length).toBeGreaterThanOrEqual(1);
+      const ids = result.map((c) => c.id);
+      expect(ids).toContain('dataviz');
+    });
+
+    it('partial match works: "chart" matches Data Viz via description', () => {
+      const result = filterSlashCommands('chart');
+      expect(result.length).toBeGreaterThanOrEqual(1);
+      const ids = result.map((c) => c.id);
+      expect(ids).toContain('dataviz');
     });
   });
 });
