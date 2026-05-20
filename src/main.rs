@@ -270,7 +270,17 @@ async fn main() {
         }
     };
 
-    if let Err(e) = axum::serve(listener, app).await {
+    // `into_make_service_with_connect_info::<SocketAddr>()` is required for
+    // the auth middleware to see the peer IP — without it, ConnectInfo is
+    // never populated and the localhost bypass cannot identify localhost.
+    // (Pre-fix, this combined with a fail-open default in auth_middleware
+    // left every endpoint unauthenticated.)
+    if let Err(e) = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    {
         error!("Server error occurred: {}", e);
         std::process::exit(1);
     }

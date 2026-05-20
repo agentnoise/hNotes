@@ -469,21 +469,19 @@ pub async fn auth_middleware(
             None => unauthorized_response("Invalid API key"),
         }
     } else {
-        // No auth credentials provided — check localhost bypass
-        if let Some(connect_info) = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>() {
-            let ip = connect_info.0.ip();
-            if ip.is_loopback() {
-                let info = AuthInfo {
-                    key_id: String::new(),
-                    permissions: vec![Permission::Admin],
-                    source: AuthSource::Localhost,
-                };
-                let mut req = req;
-                req.extensions_mut().insert(info);
-                return next.run(req).await;
-            }
-        } else {
-            // No ConnectInfo — treat as trusted (test mode or single-user local deployment)
+        // No auth credentials provided — only the localhost bypass remains.
+        // DEFAULT DENY: if ConnectInfo is absent we cannot verify the peer
+        // is local, so we must reject. The previous "no ConnectInfo → trust
+        // as Admin" branch was a fail-open hole that rendered the entire
+        // API unauthenticated whenever `axum::serve` wasn't wired with
+        // `into_make_service_with_connect_info` (which is the default).
+        let is_loopback = req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|ci| ci.0.ip().is_loopback())
+            .unwrap_or(false);
+
+        if is_loopback {
             let info = AuthInfo {
                 key_id: String::new(),
                 permissions: vec![Permission::Admin],
@@ -494,7 +492,6 @@ pub async fn auth_middleware(
             return next.run(req).await;
         }
 
-        // Not localhost and no auth credentials — reject
         unauthorized_response("Authentication required")
     }
 }

@@ -23,6 +23,40 @@ fn test_plugin_runtime() -> Arc<PluginRuntime> {
     Arc::new(PluginRuntime::new().expect("plugin runtime should init"))
 }
 
+/// Wrap a test router with a layer that injects loopback `ConnectInfo` for
+/// any request that doesn't already carry one.
+///
+/// The auth middleware's localhost bypass only fires when the peer IP is a
+/// loopback address, and `tower::ServiceExt::oneshot` (used by every test
+/// in this file) does not go through a real TCP listener — so requests
+/// reach the router without any `ConnectInfo` extension. Pre-fix, the
+/// middleware fell back to a fail-open "treat absent ConnectInfo as Admin"
+/// default; that hole has been closed. Tests now simulate "request from
+/// localhost" via this layer instead.
+///
+/// Tests that explicitly want a non-loopback peer (e.g.
+/// `test_unauthenticated_from_remote_rejected`) set their own
+/// `ConnectInfo` on the request — this layer skips when one is already
+/// present so those tests still work.
+fn with_test_connect_info(router: axum::Router) -> axum::Router {
+    router.layer(axum::middleware::from_fn(inject_loopback_if_absent))
+}
+
+async fn inject_loopback_if_absent(
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use std::net::SocketAddr;
+    if req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<SocketAddr>>()
+        .is_none()
+    {
+        let addr: SocketAddr = "127.0.0.1:12345".parse().unwrap();
+        req.extensions_mut().insert(axum::extract::ConnectInfo(addr));
+    }
+    next.run(req).await
+}
 
 /// Builds a test app with a temporary data directory and empty tag index.
 fn test_app() -> (axum::Router, tempfile::TempDir) {
@@ -40,7 +74,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
         crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
-    let app = crate::api::router(state);
+    let app = with_test_connect_info(crate::api::router(state));
     (app, tmp)
 }
 
@@ -79,7 +113,7 @@ fn test_app_with_state() -> (
         5,
         30,
     );
-    let app = crate::api::router(state);
+    let app = with_test_connect_info(crate::api::router(state));
     (
         app,
         tmp,
@@ -103,7 +137,7 @@ fn fresh_router(
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
         crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
-    crate::api::router(state)
+    with_test_connect_info(crate::api::router(state))
 }
 
 /// Helper to collect the response body as bytes.
@@ -1303,7 +1337,7 @@ async fn test_theme_persistence_across_restart() {
         5,
         30,
     );
-    let app = crate::api::router(state);
+    let app = with_test_connect_info(crate::api::router(state));
 
     let body = serde_json::json!({
         "name": "Persisted",
@@ -1965,7 +1999,7 @@ async fn test_workspace_persistence_across_restart() {
         5,
         30,
     );
-    let app = crate::api::router(state);
+    let app = with_test_connect_info(crate::api::router(state));
 
     let root = workspace_root(&tmp, "persist");
     let body = serde_json::json!({
@@ -2133,7 +2167,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         5,
         30,
     );
-    let app = crate::api::router(state);
+    let app = with_test_connect_info(crate::api::router(state));
 
     let req = Request::builder()
         .uri("/api/v1/workspaces")
@@ -2454,7 +2488,7 @@ async fn test_workspace_tab_persistence_across_restart() {
         5,
         30,
     );
-    let app = crate::api::router(state);
+    let app = with_test_connect_info(crate::api::router(state));
 
     let root = workspace_root(&tmp, "tab_persist");
     let body = serde_json::json!({
@@ -7708,7 +7742,7 @@ fn test_app_with_api_keys() -> (axum::Router, tempfile::TempDir) {
         storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(),
         720, 5, 30,
     );
-    let app = crate::api::router(state);
+    let app = with_test_connect_info(crate::api::router(state));
     (app, tmp)
 }
 
