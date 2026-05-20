@@ -26,7 +26,9 @@ vi.mock('@api/themes', () => ({
   createTheme: vi.fn(),
   updateTheme: vi.fn(),
   deleteTheme: vi.fn(),
+  getActiveTheme: vi.fn(),
   setActiveTheme: vi.fn(),
+  setActiveThemeScope: vi.fn(),
 }));
 
 // Mock the workspace API + store (theme store writes per-workspace prefs here)
@@ -44,6 +46,7 @@ import {
   createTheme,
   deleteTheme,
   setActiveTheme,
+  setActiveThemeScope,
 } from '@api/themes';
 import { updateWorkspace } from '@api/workspace';
 import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspaceStore.svelte';
@@ -53,6 +56,7 @@ const mockGetTheme = vi.mocked(getTheme);
 const mockCreateTheme = vi.mocked(createTheme);
 const mockDeleteTheme = vi.mocked(deleteTheme);
 const mockSetActiveTheme = vi.mocked(setActiveTheme);
+const mockSetActiveThemeScope = vi.mocked(setActiveThemeScope);
 const mockUpdateWorkspace = vi.mocked(updateWorkspace);
 const mockGetActiveWorkspace = vi.mocked(getActiveWorkspace);
 const mockSyncActiveWorkspaceSettings = vi.mocked(syncActiveWorkspaceSettings);
@@ -423,7 +427,7 @@ describe('theme store', () => {
 
   describe('selectTheme', () => {
     it('selects default theme (null) and clears custom properties', async () => {
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' as const });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' as const, scope: 'global' as const });
       await selectTheme(null);
       expect(getCurrentThemeId()).toBeNull();
       expect(mockSetActiveTheme).toHaveBeenCalledWith({ theme_id: null, mode: 'light' as const });
@@ -441,7 +445,7 @@ describe('theme store', () => {
       await loadThemes();
 
       setMode('light');
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const, scope: 'global' as const });
       await selectTheme('t1');
 
       expect(getCurrentThemeId()).toBe('t1');
@@ -485,12 +489,12 @@ describe('theme store', () => {
       await loadThemes();
 
       setMode('light');
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const, scope: 'global' as const });
       await selectTheme('t1');
       expect(getCurrentThemeId()).toBe('t1');
 
       mockDeleteTheme.mockResolvedValueOnce(undefined);
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' as const });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: null, mode: 'light' as const, scope: 'global' as const });
       mockListThemes.mockResolvedValueOnce([]);
       await deleteCustomTheme('t1');
 
@@ -521,7 +525,7 @@ describe('theme store', () => {
       await loadThemes();
 
       setMode('light');
-      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const });
+      mockSetActiveTheme.mockResolvedValueOnce({ theme_id: 't1', mode: 'light' as const, scope: 'global' as const });
       await selectTheme('t1');
 
       setPropertyMock.mockClear();
@@ -537,18 +541,22 @@ describe('theme store', () => {
       // Re-establish implementations cleared by the outer vi.clearAllMocks()
       mockUpdateWorkspace.mockResolvedValue(makeWorkspace());
       mockGetActiveWorkspace.mockReturnValue(null);
+      // setScope fires the backend write through this; vi.fn() returns
+      // undefined by default, so .catch() would throw synchronously.
+      mockSetActiveThemeScope.mockResolvedValue({
+        theme_id: null,
+        mode: 'light' as const,
+        scope: 'per-workspace' as const,
+      });
     });
 
-    it('defaults to "global" and persists scope toggle to localStorage', () => {
+    it('defaults to "global" and persists scope toggle to the backend', () => {
       expect(getScope()).toBe('global');
 
       setScope('per-workspace');
 
       expect(getScope()).toBe('per-workspace');
-      expect(localStorageMock.setItem).toHaveBeenCalledWith(
-        'hnotes-theme-scope',
-        'per-workspace',
-      );
+      expect(mockSetActiveThemeScope).toHaveBeenCalledWith('per-workspace');
     });
 
     it('per-workspace setMode() saves theme_mode to workspace settings', () => {
@@ -629,7 +637,7 @@ describe('theme store', () => {
       };
 
       beforeEach(() => {
-        mockSetActiveTheme.mockResolvedValue({ theme_id: null, mode: 'light' as const });
+        mockSetActiveTheme.mockResolvedValue({ theme_id: null, mode: 'light' as const, scope: 'global' as const });
         setScope('per-workspace');
       });
 
@@ -693,7 +701,12 @@ describe('theme store', () => {
     beforeEach(() => {
       mockUpdateWorkspace.mockResolvedValue(makeWorkspace());
       mockGetActiveWorkspace.mockReturnValue(null);
-      mockSetActiveTheme.mockResolvedValue({ theme_id: null, mode: 'light' as const });
+      mockSetActiveTheme.mockResolvedValue({ theme_id: null, mode: 'light' as const, scope: 'global' as const });
+      mockSetActiveThemeScope.mockResolvedValue({
+        theme_id: null,
+        mode: 'light' as const,
+        scope: 'global' as const,
+      });
     });
 
     it('scope round-trips global → per-workspace → global', () => {
@@ -701,14 +714,11 @@ describe('theme store', () => {
 
       setScope('per-workspace');
       expect(getScope()).toBe('per-workspace');
-      expect(localStorageMock.setItem).toHaveBeenCalledWith(
-        'hnotes-theme-scope',
-        'per-workspace',
-      );
+      expect(mockSetActiveThemeScope).toHaveBeenCalledWith('per-workspace');
 
       setScope('global');
       expect(getScope()).toBe('global');
-      expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-scope', 'global');
+      expect(mockSetActiveThemeScope).toHaveBeenCalledWith('global');
     });
 
     it('per-workspace → global: theme stays put and future changes are global-only', () => {

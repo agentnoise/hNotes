@@ -33,6 +33,17 @@ pub struct ActiveTheme {
     pub theme_id: Option<String>,
     /// Active mode: "light" or "dark".
     pub mode: String,
+    /// Theme scope: "global" (one theme everywhere) or "per-workspace"
+    /// (each workspace has its own theme/mode in its settings map).
+    /// Persisted server-side so the toggle is honored across machines.
+    /// `serde(default)` keeps existing active_theme.json files (which
+    /// pre-date this field) loadable.
+    #[serde(default = "default_scope")]
+    pub scope: String,
+}
+
+fn default_scope() -> String {
+    "global".to_string()
 }
 
 impl Default for ActiveTheme {
@@ -40,6 +51,7 @@ impl Default for ActiveTheme {
         Self {
             theme_id: None,
             mode: "light".to_string(),
+            scope: default_scope(),
         }
     }
 }

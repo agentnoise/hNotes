@@ -53,3 +53,15 @@ export async function setActiveTheme(data: SetActiveThemeRequest): Promise<Activ
     body: JSON.stringify(data),
   });
 }
+
+/** Set the theme scope ("global" or "per-workspace") server-side so the
+ *  setting is honored across machines. Returns the full updated
+ *  ActiveTheme so the caller can mirror state if needed. */
+export async function setActiveThemeScope(
+  scope: 'global' | 'per-workspace',
+): Promise<ActiveTheme> {
+  return request<ActiveTheme>('/themes/scope', {
+    method: 'PUT',
+    body: JSON.stringify({ scope }),
+  });
+}

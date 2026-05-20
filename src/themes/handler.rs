@@ -49,6 +49,7 @@ pub struct ThemeResponse {
 pub struct ActiveThemeResponse {
     pub theme_id: Option<String>,
     pub mode: String,
+    pub scope: String,
 }
 
 /// Request body for setting the active theme.
@@ -56,6 +57,12 @@ pub struct ActiveThemeResponse {
 pub struct SetActiveThemeRequest {
     pub theme_id: Option<String>,
     pub mode: String,
+}
+
+/// Request body for setting just the theme scope.
+#[derive(Debug, Deserialize)]
+pub struct SetActiveScopeRequest {
+    pub scope: String,
 }
 
 /// Validates theme name and CSS properties for create/update.
@@ -278,9 +285,10 @@ pub async fn delete_theme(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// GET /api/v1/themes/active — Get the currently active theme and mode.
+/// GET /api/v1/themes/active — Get the currently active theme, mode, and scope.
 ///
-/// Returns `{theme_id, mode}` where `theme_id` is null for the built-in default.
+/// Returns `{theme_id, mode, scope}` where `theme_id` is null for the
+/// built-in default. `scope` is "global" or "per-workspace".
 pub async fn get_active_theme(
     State(state): State<AppState>,
 ) -> Result<Json<ActiveThemeResponse>, AppError> {
@@ -288,6 +296,7 @@ pub async fn get_active_theme(
     Ok(Json(ActiveThemeResponse {
         theme_id: active.theme_id,
         mode: active.mode,
+        scope: active.scope,
     }))
 }
 
@@ -295,6 +304,7 @@ pub async fn get_active_theme(
 ///
 /// Body: `{theme_id: string | null, mode: "light" | "dark" | "peaches"}`.
 /// Persists the selection to disk. Validates that theme_id exists if provided.
+/// The current scope is preserved (use PUT /themes/scope to change it).
 pub async fn set_active_theme(
     State(state): State<AppState>,
     Json(body): Json<SetActiveThemeRequest>,
@@ -321,13 +331,48 @@ pub async fn set_active_theme(
         }
     }
 
+    // Preserve the existing scope — this endpoint changes theme_id/mode only.
+    // Changing scope goes through PUT /themes/scope.
+    let current_scope = state.theme_manager.active().await.scope;
     let active = ActiveTheme {
         theme_id: body.theme_id,
         mode,
+        scope: current_scope,
     };
     state.theme_manager.save_active(active.clone()).await?;
     Ok(Json(ActiveThemeResponse {
         theme_id: active.theme_id,
         mode: active.mode,
+        scope: active.scope,
+    }))
+}
+
+/// PUT /api/v1/themes/scope — Set the theme scope ("global" or "per-workspace").
+///
+/// Body: `{scope: "global" | "per-workspace"}`. Persists alongside the active
+/// theme so the toggle is honored across machines (previously stored only in
+/// localStorage, which broke multi-machine consistency).
+pub async fn set_active_theme_scope(
+    State(state): State<AppState>,
+    Json(body): Json<SetActiveScopeRequest>,
+) -> Result<Json<ActiveThemeResponse>, AppError> {
+    let scope = body.scope.trim().to_lowercase();
+    if scope != "global" && scope != "per-workspace" {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Scope must be 'global' or 'per-workspace'",
+            ),
+            "Scope must be 'global' or 'per-workspace'".to_string(),
+        ));
+    }
+
+    let mut active = state.theme_manager.active().await;
+    active.scope = scope;
+    state.theme_manager.save_active(active.clone()).await?;
+    Ok(Json(ActiveThemeResponse {
+        theme_id: active.theme_id,
+        mode: active.mode,
+        scope: active.scope,
     }))
 }

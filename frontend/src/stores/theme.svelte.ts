@@ -17,13 +17,13 @@ import {
   deleteTheme,
   getActiveTheme,
   setActiveTheme,
+  setActiveThemeScope,
 } from '@api/themes';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
 import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspaceStore.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes-theme-mode';
-const SCOPE_STORAGE_KEY = 'hnotes-theme-scope';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
 export type ThemeMode = 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
@@ -99,14 +99,29 @@ export function getScope(): ThemeScope {
 }
 
 /**
- * Set the theme scope and persist it to localStorage.
+ * Set the theme scope and persist it server-side via PUT /themes/scope.
+ *
+ * Optimistic: the local state flips immediately so the UI is responsive;
+ * the backend write is fire-and-forget. On API failure we log and revert
+ * — the next reload would pick up the unchanged server state anyway, but
+ * mid-session consistency matters too.
+ *
  * Switching to 'per-workspace' does not retroactively write the current
  * theme to the active workspace; that happens on the next theme change
  * or workspace switch.
+ *
+ * Previously persisted to localStorage, which meant the toggle was
+ * client-only — different machines hitting the same backend would each
+ * read their own localStorage and default back to 'global'.
  */
 export function setScope(scope: ThemeScope): void {
+  if (themeScope === scope) return;
+  const previous = themeScope;
   themeScope = scope;
-  safeSetItem(SCOPE_STORAGE_KEY, scope);
+  setActiveThemeScope(scope).catch((err: unknown) => {
+    console.warn('[theme] Failed to persist scope to backend:', err);
+    themeScope = previous;
+  });
 }
 
 /** Get the currently active custom theme id (null = default) */
@@ -339,13 +354,9 @@ export async function initTheme(): Promise<void> {
   if (initialized) return;
   initialized = true;
 
-  // Restore the persisted scope (defaults to 'global' if unset/invalid)
-  const storedScope = safeGetItem(SCOPE_STORAGE_KEY);
-  if (isValidScope(storedScope ?? '')) {
-    themeScope = storedScope as ThemeScope;
-  }
-
-  // Priority: localStorage > prefers-color-scheme > default 'light'
+  // Theme mode priority: localStorage > prefers-color-scheme > default 'light'.
+  // Mode stays in localStorage because we want per-device flexibility (a user
+  // on a phone may prefer dark while their laptop is light).
   const stored = safeGetItem(STORAGE_KEY);
   if (isValidMode(stored ?? '')) {
     setMode(stored as ThemeMode);
@@ -358,9 +369,16 @@ export async function initTheme(): Promise<void> {
     setMode('light');
   }
 
-  // Fetch active theme from backend and apply if custom
+  // Fetch active theme + scope from backend and apply.
+  //
+  // Scope is server-side so the toggle is shared across machines; without
+  // this, machine B would read its own empty localStorage and default
+  // to 'global' even though machine A set 'per-workspace'.
   try {
     const active = await getActiveTheme();
+    if (isValidScope(active.scope)) {
+      themeScope = active.scope;
+    }
     if (active.theme_id) {
       currentThemeId = active.theme_id;
       await loadThemes();

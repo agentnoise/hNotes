@@ -85,6 +85,7 @@ pub fn router(state: AppState) -> Router {
         .route("/themes", post(themes::create_theme))
         .route("/themes/active", get(themes::get_active_theme))
         .route("/themes/active", put(themes::set_active_theme))
+        .route("/themes/scope", put(themes::set_active_theme_scope))
         .route("/themes/:id", get(themes::get_theme))
         .route("/themes/:id", put(themes::update_theme))
         .route("/themes/:id", delete(themes::delete_theme))

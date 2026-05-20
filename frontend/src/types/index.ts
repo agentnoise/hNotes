@@ -125,6 +125,9 @@ export interface ThemeSummary {
 export interface ActiveTheme {
   theme_id: string | null;
   mode: 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
+  /** Theme scope — controls whether themes apply globally or per-workspace.
+   *  Persisted server-side so the toggle round-trips across machines. */
+  scope: 'global' | 'per-workspace';
 }
 
 /** Request body for creating a theme */
