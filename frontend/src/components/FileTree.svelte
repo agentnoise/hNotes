@@ -67,6 +67,12 @@
       component: () => import('@components/IconPacksSection.svelte'),
     });
     registerSection({
+      id: 'api-keys',
+      label: 'API Keys',
+      icon: '🔑',
+      component: () => import('@components/ApiKeysSection.svelte'),
+    });
+    registerSection({
       id: 'workspaces',
       label: 'Workspaces',
       icon: '📁',

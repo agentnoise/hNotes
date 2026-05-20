@@ -29,6 +29,8 @@ pub mod trash;
 pub mod whiteboards;
 pub mod workspaces;
 pub mod ai;
+pub mod api_keys;
+pub mod auth;
 
 // Re-export shared security helpers for convenient access from handler modules
 #[allow(unused_imports)]
@@ -132,9 +134,16 @@ pub fn router(state: AppState) -> Router {
         .route("/ai/chat", post(ai::chat))
         .route("/ai/complete", post(ai::complete))
         .route("/system/pick-directory", post(system::pick_directory))
+        .route("/api-keys", get(api_keys::list_api_keys).post(api_keys::create_api_key))
+        .route("/api-keys/:id", delete(api_keys::delete_api_key))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_SIZE as usize))
+        .layer(axum::middleware::from_fn(auth::permission_guard))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::api_key_middleware,
+        ))
         .with_state(state);
 
     // Backward-compatible redirects from /api/... to /api/v1/...

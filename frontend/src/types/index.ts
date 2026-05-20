@@ -715,3 +715,29 @@ export interface CompletionResponseApi {
   content: string;
   token_count?: { prompt?: number; completion?: number };
 }
+
+export type ApiKeyPermission = 'read' | 'write' | 'admin';
+
+export interface ApiKeySummary {
+  id: string;
+  label: string;
+  key_prefix: string;
+  permissions: ApiKeyPermission[];
+  created_at: string;
+  expires_at?: string | null;
+}
+
+export interface ListApiKeysResponse {
+  keys: ApiKeySummary[];
+}
+
+export interface CreateApiKeyRequest {
+  label: string;
+  permissions: ApiKeyPermission[];
+  expires_at?: string | null;
+}
+
+export interface CreateApiKeyResponse {
+  id: string;
+  key: string;
+}

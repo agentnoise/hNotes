@@ -34,7 +34,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true);
     let app = crate::api::router(state);
     (app, tmp)
 }
@@ -69,6 +69,7 @@ fn test_app_with_state() -> (
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
     );
     let app = crate::api::router(state);
     (
@@ -93,7 +94,7 @@ fn fresh_router(
 ) -> axum::Router {
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true);
     crate::api::router(state)
 }
 
@@ -1289,6 +1290,7 @@ async fn test_theme_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
     );
     let app = crate::api::router(state);
 
@@ -1947,6 +1949,7 @@ async fn test_workspace_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
     );
     let app = crate::api::router(state);
 
@@ -2111,6 +2114,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
     );
     let app = crate::api::router(state);
 
@@ -2129,7 +2133,54 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_permission_guard_read_key_cannot_write() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_read_key(tmp.path());
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "path": "test-note",
+                "content": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn test_permission_guard_read_key_can_read() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_read_key(tmp.path());
+
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_permission_guard_no_key_allows_all() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 // ─── Workspace Tab Store Tests ──────────────────────────────────────────
@@ -2381,6 +2432,7 @@ async fn test_workspace_tab_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
     );
     let app = crate::api::router(state);
 
@@ -7617,4 +7669,200 @@ async fn test_diagram_move_does_not_pollute_search_index() {
         "diagram content leaked into the search index: {:?}",
         results
     );
+}
+
+fn test_app_with_api_keys(enabled: bool) -> (axum::Router, tempfile::TempDir) {
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
+    let theme_manager = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let state = crate::api::state::AppState::new(
+        storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, enabled,
+    );
+    let app = crate::api::router(state);
+    (app, tmp)
+}
+
+fn create_admin_key(root: &std::path::Path) -> (String, String) {
+    use crate::auth;
+    let mut config = auth::load_api_keys(root).unwrap();
+    let (raw_key, key_hash, key_prefix) = auth::generate_api_key();
+    let id = uuid::Uuid::new_v4().to_string();
+    config.keys.push(auth::ApiKey {
+        id: id.clone(),
+        label: "Test Admin Key".to_string(),
+        key_hash,
+        key_prefix,
+        permissions: vec![auth::Permission::Admin],
+        created_at: chrono::Utc::now(),
+        expires_at: None,
+    });
+    auth::save_api_keys(root, &config).unwrap();
+    (id, raw_key)
+}
+
+fn create_read_key(root: &std::path::Path) -> (String, String) {
+    use crate::auth;
+    let mut config = auth::load_api_keys(root).unwrap();
+    let (raw_key, key_hash, key_prefix) = auth::generate_api_key();
+    let id = uuid::Uuid::new_v4().to_string();
+    config.keys.push(auth::ApiKey {
+        id: id.clone(),
+        label: "Test Read Key".to_string(),
+        key_hash,
+        key_prefix,
+        permissions: vec![auth::Permission::Read],
+        created_at: chrono::Utc::now(),
+        expires_at: None,
+    });
+    auth::save_api_keys(root, &config).unwrap();
+    (id, raw_key)
+}
+
+#[tokio::test]
+async fn test_api_keys_disabled_rejects_management() {
+    let (app, _tmp) = test_app_with_api_keys(false);
+    let req = Request::builder()
+        .uri("/api/v1/api-keys")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn test_api_key_middleware_no_header_passes() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_api_key_middleware_valid_key_passes() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_admin_key(tmp.path());
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_api_key_middleware_invalid_key_rejected() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .header("Authorization", "Bearer invalid-key-value")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_api_key_middleware_malformed_header_rejected() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .header("Authorization", "Basic not-a-bearer-token")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_list_api_keys_requires_admin() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_read_key(tmp.path());
+    let req = Request::builder()
+        .uri("/api/v1/api-keys")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn test_create_and_list_api_keys() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_admin_key(tmp.path());
+
+    let create_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/api-keys")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "label": "My New Key",
+                "permissions": ["read"]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let resp = app.clone().oneshot(create_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let create_json: serde_json::Value =
+        serde_json::from_str(&body_string(resp.into_body()).await).unwrap();
+    assert!(create_json["id"].is_string());
+    assert!(create_json["key"].is_string());
+
+    let list_req = Request::builder()
+        .uri("/api/v1/api-keys")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(list_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list_json: serde_json::Value =
+        serde_json::from_str(&body_string(resp.into_body()).await).unwrap();
+    let keys = list_json["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 2);
+}
+
+#[tokio::test]
+async fn test_delete_api_key() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (admin_id, raw_key) = create_admin_key(tmp.path());
+
+    let delete_req = Request::builder()
+        .method(Method::DELETE)
+        .uri(&format!("/api/v1/api-keys/{}", admin_id))
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(delete_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn test_delete_nonexistent_api_key() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_admin_key(tmp.path());
+    let fake_id = uuid::Uuid::new_v4().to_string();
+    let delete_req = Request::builder()
+        .method(Method::DELETE)
+        .uri(&format!("/api/v1/api-keys/{}", fake_id))
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(delete_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }

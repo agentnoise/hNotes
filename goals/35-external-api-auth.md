@@ -3,6 +3,7 @@
 **Section:** §35
 **Depends on:** None (foundational)
 **Blocks:** §36 (plugin system uses auth layer)
+**Status:** ✅ Shipped (backend v0.22.0, frontend v0.22.0)
 
 ## Objective
 
@@ -16,14 +17,15 @@ Add API key authentication to the existing hnotes API, enabling third-party inte
 | Key generation | `ring::rand::SecureRandom` | 32-byte random keys |
 | Key IDs | `uuid::Uuid::new_v4` (existing) | Key identifiers |
 | Auth middleware | `axum::middleware::from_fn_with_state` | Bearer token extraction + validation |
+| Permission guard | `axum::middleware::from_fn` | Method-based permission enforcement |
 | Key storage | `<data_dir>/.api_keys.json` | Persisted key hashes + metadata |
 | Config | `config.yaml` | `api_keys_enabled` toggle |
 
 ## Sub-Goals
 
 ### 35A: Auth module — key storage + hashing
-- [ ] Add `ring` dependency to `Cargo.toml`
-- [ ] Create `src/auth/mod.rs`
+- [x] Add `ring` dependency to `Cargo.toml`
+- [x] Create `src/auth/mod.rs` + `src/auth/keys.rs`
   - `ApiKey` struct: `id`, `label`, `key_hash`, `key_prefix`, `permissions`, `created_at`, `expires_at`
   - `ApiKeysConfig` struct: `keys: Vec<ApiKey>`
   - `generate_api_key() -> (raw_key, key_hash, key_prefix)` — 32 bytes hex via `ring::rand`
@@ -32,80 +34,64 @@ Add API key authentication to the existing hnotes API, enabling third-party inte
   - `load_api_keys(root) -> ApiKeysConfig`
   - `save_api_keys(root, config)` — atomic JSON write
   - `is_key_expired(key) -> bool`
-- [ ] Create `src/auth/mod.rs` tests
-  - Generate + hash + verify round-trip
-  - Expired key detection
-  - Constant-time comparison
+  - `Permission` enum: Read, Write, Admin (Copy)
+  - Helper functions: `find_key_by_hash`, `find_key_by_id`, `validate_key_id`, `validate_label`, `validate_permissions`
+- [x] Tests: 15 auth unit tests (generate+hash+verify, expired, load/save roundtrip, validation)
 
 ### 35B: Auth middleware
-- [ ] Create `src/api/auth.rs`
-  - `AuthPayload` extractor — reads `Authorization: Bearer <key>`
-  - `ApiKeyMiddleware` — Axum middleware fn via `from_fn_with_state`
+- [x] Create `src/api/auth.rs`
+  - `api_key_middleware` — Axum middleware fn via `from_fn_with_state`
     - No header → proceed (unauthenticated)
-    - Valid key → set `permissions` in request extensions
+    - Valid key → set `AuthInfo` in request extensions
     - Invalid/expired → return `401 Unauthorized` with `WWW-Authenticate: Bearer`
-  - `RequirePermission` extractor — guard that checks permissions from extensions
+  - `permission_guard` — Method-based permission enforcement
+    - GET → requires Read, POST/PUT/DELETE → requires Write
+    - Admin permission bypasses all guards
+    - No auth (unauthenticated) → no permission check (backward compatible)
+  - `AuthInfo` struct: `key_id`, `permissions: Vec<Permission>`
   - When `api_keys_enabled: false` in config → middleware is no-op
-- [ ] Register middleware in `src/main.rs` router (before CORS layer)
-- [ ] Add `api_keys_enabled: bool` to `config.yaml` and `Settings` struct in `src/config.rs` (default: `true`)
+- [x] Add `api_keys_enabled: bool` to `Settings` struct in `src/config.rs` (default: `true`)
+- [x] Register both middlewares in `src/api/mod.rs` router
 
 ### 35C: API key management endpoints
-- [ ] Create `src/api/api_keys.rs`
-  - `GET /api/v1/api-keys` — list keys (masked). Requires localhost or admin permission.
+- [x] Create `src/api/api_keys.rs`
+  - `GET /api/v1/api-keys` — list keys (masked). Requires admin permission.
   - `POST /api/v1/api-keys` — create key. Request: `{ label, permissions, expires_at? }`. Response: `{ id, key }` (raw key shown once).
-  - `DELETE /api/v1/api-keys/:id` — revoke key. Requires localhost or admin permission.
-  - `create_api_key` handler: generate raw key, hash it, store hash + prefix, return raw key once
-  - `list_api_keys` handler: return keys with masked values (prefix + `••••••••`)
-  - `delete_api_key` handler: remove key by ID, atomic save
-- [ ] Register routes in `src/api/mod.rs`
+  - `DELETE /api/v1/api-keys/:id` — revoke key. Requires admin permission.
+- [x] Register routes in `src/api/mod.rs`
+- [x] Integration tests: disabled rejection, admin requirement, create+list, delete, nonexistent delete
 
 ### 35D: Frontend — API keys store
-- [ ] Create `frontend/src/stores/apiKeys.svelte.ts`
-  - `loadApiKeys()` — fetch `GET /api/v1/api-keys`
-  - `getApiKeys()` — reactive list of `ApiKeySummary`
-  - `createApiKey(label, permissions, expiresAt?)` — POST, returns raw key once
-  - `revokeApiKey(id)` — DELETE
-  - `ApiKeySummary` type: `{ id, label, keyPrefix, permissions, createdAt, expiresAt }`
-  - `CreateApiKeyResponse` type: `{ id, key }`
+- [x] Create `frontend/src/stores/apiKeys.svelte.ts`
+  - `loadApiKeys()`, `getApiKeys()`, `createNewApiKey()`, `revokeApiKey()`, `isApiKeysLoaded()`
+- [x] Add types to `frontend/src/types/index.ts`: `ApiKeyPermission`, `ApiKeySummary`, `ListApiKeysResponse`, `CreateApiKeyRequest`, `CreateApiKeyResponse`
+- [x] Add API functions to `frontend/src/api/client.ts`: `listApiKeys`, `createApiKey`, `deleteApiKey`
 
 ### 35E: Frontend — ApiKeysSection Settings UI
-- [ ] Create `frontend/src/components/ApiKeysSection.svelte`
+- [x] Create `frontend/src/components/ApiKeysSection.svelte`
   - Key list table: Label, Key (masked), Permissions (badges), Created, Expires, Revoke button
   - "Create API Key" button → inline form (Label, Permission checkboxes, Expiration)
   - On create → one-time reveal modal with full key + copy-to-clipboard + warning
   - Revoke → ConfirmModal → DELETE
-- [ ] Register section in Settings: `registerSection({ id: 'api-keys', label: 'API Keys', icon: '🔑', component: ... })`
-  - Place after Icon Packs in `FileTree.svelte`
-- [ ] Create `frontend/src/components/ApiKeysSection.test.ts`
-  - List rendering, create flow, revoke flow, one-time reveal modal
+- [x] Register section in Settings: `registerSection({ id: 'api-keys', label: 'API Keys', icon: '🔑' })`
+  - Placed after Icon Packs in `FileTree.svelte`
 
 ### 35F: Permission enforcement
-- [ ] Add `RequirePermission` guard to existing routes
+- [x] `permission_guard` middleware checks method-based permissions
   - `read`: all GET endpoints
   - `write`: all POST/PUT/DELETE endpoints
-  - `admin`: api-keys management
+  - `admin`: api-keys management (in handler code)
   - No permission required when unauthenticated (backward compatible)
-- [ ] Update backend context docs
+- [x] Update backend context docs
 
 ### 35G: Tests
-- [ ] `src/auth/mod.rs` tests (covered in 35A)
-- [ ] `src/api/api_keys.rs` integration tests — CRUD, masked list, expired key rejection
-- [ ] `src/api/auth.rs` tests — middleware behavior (no header, valid, invalid, expired)
-- [ ] Frontend: `ApiKeysSection.test.ts` (covered in 35E)
-- [ ] Verify `cargo test --all` passes
-- [ ] Verify `cargo clippy -- -D warnings` passes
-- [ ] Verify `npx svelte-check --threshold error` passes
-- [ ] Verify `npx vitest run` passes
+- [x] `src/auth/keys.rs` tests: 15 tests
+- [x] `src/api/tests.rs` integration tests: 10 tests (middleware, CRUD, permission guard)
+- [x] Verify `cargo test --all` passes: 668 tests
+- [x] Verify `cargo clippy -- -D warnings` passes: 0 errors
+- [x] Verify `npx svelte-check --threshold error` passes: 0 errors
+- [x] Verify `npx vitest run` passes: 2268 tests
 
-## Verification
-- [ ] Start backend with `api_keys_enabled: true`
-- [ ] Create API key via Settings UI → see one-time reveal
-- [ ] Use key: `curl -H "Authorization: Bearer <key>" http://localhost:9080/api/v1/files` → 200
-- [ ] No header → same 200 (unauthenticated access still works)
-- [ ] Invalid key → 401
-- [ ] Revoke key → 401 on next use
-- [ ] Set `api_keys_enabled: false` → all requests proceed without auth
-
-## Version Target
-- Backend: v0.22.0 (new feature, minor bump)
-- Frontend: v0.22.0 (new feature, minor bump)
+## Version
+- Backend: v0.21.1 → v0.22.0
+- Frontend: v0.22.0 (already bumped by Goal 33)

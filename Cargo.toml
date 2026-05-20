@@ -1,6 +1,6 @@
 [package]
 name = "hnotes-backend"
-version = "0.21.1"
+version = "0.22.0"
 edition = "2021"
 
 [dependencies]
@@ -28,6 +28,7 @@ futures = "0.3"
 tokio-stream = "0.1"
 eventsource-stream = "0.2"
 async-stream = "0.3"
+ring = "0.17"
 
 [dev-dependencies]
 tokio-test = "0.4"

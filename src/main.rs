@@ -1,5 +1,6 @@
 mod ai;
 mod api;
+mod auth;
 mod config;
 mod databases;
 mod frontmatter;
@@ -193,7 +194,7 @@ async fn main() {
     let ai_manager = crate::ai::AiManager::new(settings.data_dir.clone()).await;
 
     // Create AppState with storage engine, tag index, theme manager, workspace manager, and AI manager
-    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
+    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, settings.api_keys_enabled);
 
     // CORS layer: config-driven origins.
     // If cors_origins is empty or contains "*", allow all origins (development mode).

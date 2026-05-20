@@ -36,6 +36,10 @@ pub struct StorageEngine {
 }
 
 impl StorageEngine {
+    pub fn root_dir(&self) -> &std::path::Path {
+        &self.root_dir
+    }
+
     /// Creates a new StorageEngine, ensuring the root directory exists.
     pub fn new(root_dir: PathBuf) -> Self {
         if !root_dir.exists() {
