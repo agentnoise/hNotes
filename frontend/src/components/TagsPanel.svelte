@@ -9,7 +9,7 @@
     clearTagSelection,
     fetchTags,
   } from '@stores/tags.svelte';
-  import { setSelectedPath } from '@stores/selectedNote.svelte';
+  import { openTab } from '@stores/tabs.svelte';
   import { safeGetItem, safeSetItem } from '@utils/storage';
   import { onMount } from 'svelte';
 
@@ -57,9 +57,15 @@
     }
   }
 
-  /** Handle clicking a note in the tag results */
+  /** Handle clicking a note in the tag results.
+   *
+   *  Opens the note as a tab — the activeTab→loadNote effect in App.svelte
+   *  takes care of fetching the content and wiring up the editor. Calling
+   *  `setSelectedPath()` alone only updates the tree highlight; the editor
+   *  then sits on "Preparing editor…" forever because nothing kicked off
+   *  the fetch. Mirrors FileTreeNode's note-click behavior. */
   function handleNoteClick(path: string): void {
-    setSelectedPath(path);
+    openTab(path);
   }
 
   /** Handle clearing the tag selection */
