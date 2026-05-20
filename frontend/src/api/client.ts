@@ -57,6 +57,11 @@ import type {
   ListPluginsResponse,
   PluginDetailResponse,
   PluginSummary,
+  AuthStatusResponse,
+  LoginRequest,
+  SetupPincodeRequest,
+  ChangePincodeRequest,
+  AuthResponse,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -955,6 +960,53 @@ export async function deleteApiKey(id: string, root?: string): Promise<void> {
   const query = root ? `?root=${encodeURIComponent(root)}` : '';
   return request<void>(`/api-keys/${encodeURIComponent(id)}${query}`, {
     method: 'DELETE',
+  });
+}
+
+// ============================================================
+// Auth (pincode + session)
+// ============================================================
+
+/** Get auth status — whether a pincode has been set on this server.
+ *  Always accessible (no auth required). */
+export async function getAuthStatus(): Promise<AuthStatusResponse> {
+  return request<AuthStatusResponse>('/auth/status');
+}
+
+/** Set the initial pincode on first run. Fails with 400 if already set.
+ *  On success the response sets an `hnotes_session` HttpOnly cookie. */
+export async function setupPincode(pin: string): Promise<AuthResponse> {
+  const body: SetupPincodeRequest = { pin };
+  return request<AuthResponse>('/auth/setup', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** Verify a pincode and start a session. 401 on wrong pin.
+ *  `remember` extends the session cookie to `session_max_age_hours`
+ *  (default 30 days). */
+export async function login(pin: string, remember: boolean = false): Promise<AuthResponse> {
+  const body: LoginRequest = { pin, remember };
+  return request<AuthResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** End the current session — clears the cookie server-side and on the client. */
+export async function logout(): Promise<AuthResponse> {
+  return request<AuthResponse>('/auth/logout', {
+    method: 'POST',
+  });
+}
+
+/** Change the pincode. Requires the current pincode and a valid session. */
+export async function changePincode(currentPin: string, newPin: string): Promise<AuthResponse> {
+  const body: ChangePincodeRequest = { current_pin: currentPin, new_pin: newPin };
+  return request<AuthResponse>('/auth/change-pincode', {
+    method: 'POST',
+    body: JSON.stringify(body),
   });
 }
 

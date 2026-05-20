@@ -769,3 +769,30 @@ export interface PluginDetailResponse {
   has_client: boolean;
   settings: Record<string, string>;
 }
+
+// ── Auth (pincode + session) ──
+
+export interface AuthStatusResponse {
+  pincode_set: boolean;
+}
+
+export interface SetupPincodeRequest {
+  pin: string;
+}
+
+export interface LoginRequest {
+  pin: string;
+  remember?: boolean;
+}
+
+export interface ChangePincodeRequest {
+  current_pin: string;
+  new_pin: string;
+}
+
+/** Response envelope returned by /auth/setup, /auth/login, /auth/logout,
+ *  and /auth/change-pincode. The backend always returns { ok: true } on
+ *  success; failure paths surface as ApiRequestError. */
+export interface AuthResponse {
+  ok: boolean;
+}
