@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  formatSelectOptionsForBackend,
   mapColumnType,
   type SiyuanColumnKey,
   type SiyuanValue,
@@ -165,6 +166,46 @@ describe('siyuanDb', () => {
         relation: { blockIDs: ['20250721-abc'], contents: [] },
       };
       expect(val.relation?.blockIDs).toHaveLength(1);
+    });
+  });
+
+  // Regression for the SiYuan import bug where Select column options were
+  // serialized as `[{"name":"..."}]` (objects) instead of plain strings.
+  // The backend's ColumnDef reads `options: Vec<String>` via
+  // `serde_json::from_str` and silently falls back to an empty Vec when
+  // the JSON shape doesn't match — so every imported Select column lost
+  // its options and the kanban view collapsed every row into
+  // "Uncategorized".
+  describe('formatSelectOptionsForBackend', () => {
+    it('serializes options as a JSON array of plain strings', () => {
+      const out = formatSelectOptionsForBackend([
+        { name: 'Todo', color: '1' },
+        { name: 'Done', color: '2' },
+      ]);
+      const parsed = JSON.parse(out) as unknown[];
+      expect(Array.isArray(parsed)).toBe(true);
+      for (const opt of parsed) {
+        expect(typeof opt).toBe('string');
+      }
+      expect(parsed).toEqual(['Todo', 'Done']);
+    });
+
+    it('returns "[]" when options is undefined', () => {
+      expect(formatSelectOptionsForBackend(undefined)).toBe('[]');
+    });
+
+    it('returns "[]" when options is an empty array', () => {
+      expect(formatSelectOptionsForBackend([])).toBe('[]');
+    });
+
+    it('drops the SiYuan color metadata (backend has no color field)', () => {
+      const out = formatSelectOptionsForBackend([
+        { name: 'urgent', color: '7', desc: 'red' },
+      ]);
+      // No `{name, color, desc}` objects — just the strings.
+      expect(out).toBe('["urgent"]');
+      expect(out).not.toContain('color');
+      expect(out).not.toContain('desc');
     });
   });
 });

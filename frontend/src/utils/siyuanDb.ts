@@ -40,6 +40,24 @@ export async function initSqlJsOnce(): Promise<void> {
   sqlJsInitialized = true;
 }
 
+/**
+ * Format SiYuan AV select/multi_select options for the `options` column in
+ * `_hnotesdb_columns`.
+ *
+ * Backend's `ColumnDef.options` is `Vec<String>`; an array of strings is the
+ * canonical wire shape. SiYuan stores options as `{name, color}` objects, so
+ * we project to the name string. Previously this serialized `{name}`-wrapped
+ * objects, which the backend silently parsed as an empty Vec — every
+ * imported Select column lost its options and kanban grouping collapsed
+ * every row into "Uncategorized".
+ */
+export function formatSelectOptionsForBackend(
+  options: SiyuanSelectOption[] | undefined,
+): string {
+  if (!options) return '[]';
+  return JSON.stringify(options.map((o) => o.name));
+}
+
 /** Get the initialized sql.js module (throws if not initialized). */
 export function getSqlJs(): { Database: new (data?: ArrayLike<number>) => import('sql.js').Database } {
   if (!sqlJsModule) throw new Error('sql.js not initialized — call initSqlJsOnce() first');
@@ -165,9 +183,7 @@ export async function convertSiyuanAvToHnotesdb(
       const colId = `col_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
       colIdMap.set(col.id, colId);
 
-      const options = col.options
-        ? JSON.stringify(col.options.map((o) => ({ name: o.name })))
-        : '[]';
+      const options = formatSelectOptionsForBackend(col.options);
 
       hnotesColumns.push({
         id: colId,
