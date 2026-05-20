@@ -1,0 +1,79 @@
+<script lang="ts">
+  /**
+   * CodeBlockNodeView — TipTap node view for fenced code blocks.
+   *
+   * Mounted by the extended `CodeBlockLowlight` extension for every code
+   * block in the editor. When `node.attrs.language` is `dbquery` or
+   * `dataviz`, the source stays editable in place (a `<pre><code>`
+   * ProseMirror content host) and a live embed is rendered directly
+   * below it, kept in sync with whatever the user types.
+   *
+   * For all other languages the node view degrades to a plain
+   * `<pre><code>` shape so the lowlight ProseMirror plugin can still
+   * apply its inline decorations.
+   */
+  import { NodeViewWrapper, NodeViewContent } from 'svelte-tiptap';
+  import type { NodeViewProps } from '@tiptap/core';
+
+  import DbQueryEmbed from './DbQueryEmbed.svelte';
+  import DatavizEmbed from '@components/dataviz/DatavizEmbed.svelte';
+  import { parseDbqueryFence } from '@utils/markdown';
+  import { parseDatavizFence } from '@utils/datavizConfig';
+
+  const { node }: NodeViewProps = $props();
+
+  const language = $derived((node.attrs.language ?? '') as string);
+  const isDbquery = $derived(language === 'dbquery');
+  const isDataviz = $derived(language === 'dataviz');
+  const textSource = $derived(node.textContent);
+
+  const dbqueryParsed = $derived(isDbquery ? parseDbqueryFence(textSource) : null);
+  const datavizParsed = $derived(isDataviz ? parseDatavizFence(textSource) : null);
+</script>
+
+<NodeViewWrapper as="div" class="code-block-node-view" data-language={language}>
+  <pre class="code-block-node-view__source" data-language={language}><NodeViewContent as="code" /></pre>
+
+  {#if isDbquery && dbqueryParsed && dbqueryParsed.path}
+    <DbQueryEmbed path={dbqueryParsed.path} sql={dbqueryParsed.sql} />
+  {:else if isDbquery && dbqueryParsed && dbqueryParsed.path == null}
+    <div class="code-block-node-view__error" role="alert">
+      <strong>dbquery error:</strong>
+      Missing <code>-- @from &lt;path&gt;</code> directive.
+    </div>
+  {:else if isDataviz && datavizParsed && datavizParsed.config}
+    <DatavizEmbed path={datavizParsed.path!} config={datavizParsed.config} />
+  {:else if isDataviz && datavizParsed && datavizParsed.error}
+    <div class="code-block-node-view__error" role="alert">
+      <strong>dataviz error:</strong> {datavizParsed.error}
+    </div>
+  {/if}
+</NodeViewWrapper>
+
+<style>
+  .code-block-node-view {
+    position: relative;
+  }
+
+  .code-block-node-view__source {
+    margin: 0 0 0.5em;
+    padding: 0.85em 1em;
+    border-radius: var(--border-radius-md);
+    overflow-x: auto;
+    background: var(--color-code-background, #282c34);
+    color: var(--color-code-text, #1f2937);
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .code-block-node-view__error {
+    margin: 1em 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--color-danger, #dc2626);
+    border-radius: var(--border-radius-md);
+    background: var(--color-danger-light, #fef2f2);
+    color: var(--color-danger, #dc2626);
+    font-size: 0.85rem;
+  }
+</style>

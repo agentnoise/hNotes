@@ -15,6 +15,8 @@
   import BacklinksPanel from '@components/BacklinksPanel.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import DbQueryEmbed from '@components/database/DbQueryEmbed.svelte';
+  import DatavizEmbed from '@components/dataviz/DatavizEmbed.svelte';
+  import type { DatavizConfig } from '@app-types/index';
 
   // Import highlight.js dark theme CSS
   import 'highlight.js/styles/atom-one-dark.css';
@@ -52,19 +54,38 @@
     mountedEmbeds = [];
   }
 
-  function hydrateDbqueryEmbeds(): void {
+  function hydrateEmbeds(): void {
     unmountAllEmbeds();
     if (!contentEl) return;
-    const placeholders = contentEl.querySelectorAll<HTMLElement>('[data-dbquery-embed]');
-    placeholders.forEach((el) => {
+
+    const dbqueryPlaceholders = contentEl.querySelectorAll<HTMLElement>('[data-dbquery-embed]');
+    dbqueryPlaceholders.forEach((el) => {
       const path = el.getAttribute('data-dbquery-path');
       const sql = el.getAttribute('data-dbquery-sql');
       if (!path || !sql) return;
-      // Clear the placeholder content (in case of re-render); mount() appends.
       el.innerHTML = '';
       const inst = mount(DbQueryEmbed, {
         target: el,
         props: { path, sql },
+      });
+      mountedEmbeds.push(inst);
+    });
+
+    const datavizPlaceholders = contentEl.querySelectorAll<HTMLElement>('[data-dataviz-embed]');
+    datavizPlaceholders.forEach((el) => {
+      const path = el.getAttribute('data-dataviz-path');
+      const configJson = el.getAttribute('data-dataviz-config');
+      if (!path || !configJson) return;
+      let config: DatavizConfig;
+      try {
+        config = JSON.parse(configJson) as DatavizConfig;
+      } catch {
+        return;
+      }
+      el.innerHTML = '';
+      const inst = mount(DatavizEmbed, {
+        target: el,
+        props: { path, config },
       });
       mountedEmbeds.push(inst);
     });
@@ -74,7 +95,7 @@
   // DOM update because `contentEl` is bound to the same render pass.
   $effect(() => {
     void renderedHtml;
-    queueMicrotask(hydrateDbqueryEmbeds);
+    queueMicrotask(hydrateEmbeds);
   });
 
   // Scan for backlinks when the current note changes

@@ -1,23 +1,26 @@
 /**
- * `DbqueryAwareCodeBlock` — extends `CodeBlockLowlight` with a Svelte node
- * view that swaps `dbquery` fenced blocks for a live `DbQueryEmbed` when the
- * block is not currently being edited.
+ * `CodeBlockWithEmbeds` — extends `CodeBlockLowlight` with a Svelte node
+ * view that swaps `dbquery` and `dataviz` fenced blocks for live embeds
+ * when the block is not currently being edited.
  *
- * Non-`dbquery` languages still render through the standard `<pre><code>`
+ * Non-embed languages still render through the standard `<pre><code>`
  * shape, so the lowlight ProseMirror decorations the parent extension
  * registers via `addProseMirrorPlugins` continue to apply unchanged.
  *
  * Markdown round-tripping is unaffected because we keep the same node type
  * (`codeBlock`); `tiptap-markdown` serializes it to ` ```dbquery\n…\n``` `
- * exactly as before.
+ * or ` ```dataviz\n…\n``` ` exactly as before.
  */
 
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { SvelteNodeViewRenderer } from 'svelte-tiptap';
-import DbQueryNodeView from '@components/database/DbQueryNodeView.svelte';
+import CodeBlockNodeView from '@components/database/CodeBlockNodeView.svelte';
 
-export const DbqueryAwareCodeBlock = CodeBlockLowlight.extend({
+export const CodeBlockWithEmbeds = CodeBlockLowlight.extend({
   addNodeView() {
-    return SvelteNodeViewRenderer(DbQueryNodeView);
+    return SvelteNodeViewRenderer(CodeBlockNodeView);
   },
 });
+
+/** @deprecated Use CodeBlockWithEmbeds — old name kept for transition */
+export const DbqueryAwareCodeBlock = CodeBlockWithEmbeds;

@@ -302,6 +302,25 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    label: 'Data Viz',
+    description: 'Embed a chart visualization from a database',
+    icon: '📊',
+    id: 'dataviz',
+    action: ({ editor, range }) => {
+      const template = '-- @from path/to/database\nchart: bar\nx: Column1\ny: Count';
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'dataviz' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
+  {
     label: 'Ask AI',
     description: 'Ask a question about selected text',
     icon: '❓',
@@ -353,17 +372,40 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   },
 ];
 
+const pluginCommands = new Map<string, SlashCommandItem[]>();
+
+export function registerPluginSlashCommands(
+  pluginId: string,
+  commands: SlashCommandItem[],
+): void {
+  pluginCommands.set(pluginId, commands);
+}
+
+export function unregisterPluginSlashCommands(pluginId: string): void {
+  pluginCommands.delete(pluginId);
+}
+
+export function getPluginSlashCommands(): SlashCommandItem[] {
+  const result: SlashCommandItem[] = [];
+  for (const commands of pluginCommands.values()) {
+    result.push(...commands);
+  }
+  return result;
+}
+
 /**
  * Filter slash command items by query string.
  * Matches against both label and description, case-insensitive.
+ * Includes both built-in and plugin-registered commands.
  *
  * @param query - The text typed after the `/` trigger
  * @returns Filtered list of matching commands
  */
 export function filterSlashCommands(query: string): SlashCommandItem[] {
+  const allCommands = [...SLASH_COMMANDS, ...getPluginSlashCommands()];
   const q = query.toLowerCase();
-  if (!q) return SLASH_COMMANDS;
-  return SLASH_COMMANDS.filter(
+  if (!q) return allCommands;
+  return allCommands.filter(
     (item) =>
       item.label.toLowerCase().includes(q) ||
       item.description.toLowerCase().includes(q),

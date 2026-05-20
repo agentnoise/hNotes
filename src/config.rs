@@ -10,6 +10,12 @@ pub struct Settings {
     pub cors_origins: Vec<String>,
     pub log_level: String,
     pub log_format: String,
+    #[serde(default = "default_true")]
+    pub api_keys_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Settings {
@@ -21,6 +27,7 @@ impl Settings {
             .set_default("cors_origins", Vec::<String>::new())?
             .set_default("log_level", "info")?
             .set_default("log_format", "pretty")?
+            .set_default("api_keys_enabled", true)?
             .add_source(config::File::with_name("config").required(false))
             .add_source(Environment::with_prefix("HNOTES"))
             .build()?

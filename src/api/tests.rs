@@ -1,4 +1,5 @@
 use crate::ai::AiManager;
+use crate::plugins::PluginRuntime;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
@@ -13,10 +14,14 @@ use http_body_util::BodyExt;
 use percent_encoding::utf8_percent_encode;
 use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower::util::ServiceExt;
+
+fn test_plugin_runtime() -> Arc<PluginRuntime> {
+    Arc::new(PluginRuntime::new().expect("plugin runtime should init"))
+}
 
 
 /// Builds a test app with a temporary data directory and empty tag index.
@@ -34,7 +39,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime());
     let app = crate::api::router(state);
     (app, tmp)
 }
@@ -69,6 +74,8 @@ fn test_app_with_state() -> (
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
+        test_plugin_runtime(),
     );
     let app = crate::api::router(state);
     (
@@ -93,7 +100,7 @@ fn fresh_router(
 ) -> axum::Router {
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime());
     crate::api::router(state)
 }
 
@@ -1289,6 +1296,8 @@ async fn test_theme_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
+        test_plugin_runtime(),
     );
     let app = crate::api::router(state);
 
@@ -1947,6 +1956,8 @@ async fn test_workspace_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
+        test_plugin_runtime(),
     );
     let app = crate::api::router(state);
 
@@ -2111,6 +2122,8 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
+        test_plugin_runtime(),
     );
     let app = crate::api::router(state);
 
@@ -2129,7 +2142,54 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_permission_guard_read_key_cannot_write() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_read_key(tmp.path());
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "path": "test-note",
+                "content": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn test_permission_guard_read_key_can_read() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_read_key(tmp.path());
+
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_permission_guard_no_key_allows_all() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 // ─── Workspace Tab Store Tests ──────────────────────────────────────────
@@ -2381,6 +2441,8 @@ async fn test_workspace_tab_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
+        true,
+        test_plugin_runtime(),
     );
     let app = crate::api::router(state);
 
@@ -7617,4 +7679,458 @@ async fn test_diagram_move_does_not_pollute_search_index() {
         "diagram content leaked into the search index: {:?}",
         results
     );
+}
+
+fn test_app_with_api_keys(enabled: bool) -> (axum::Router, tempfile::TempDir) {
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = Arc::new(RwLock::new(TagIndex::new()));
+    let search_index = Arc::new(SearchIndex::new());
+    let theme_manager = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let state = crate::api::state::AppState::new(
+        storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, enabled, test_plugin_runtime(),
+    );
+    let app = crate::api::router(state);
+    (app, tmp)
+}
+
+fn create_admin_key(root: &std::path::Path) -> (String, String) {
+    use crate::auth;
+    let mut config = auth::load_api_keys(root).unwrap();
+    let (raw_key, key_hash, key_prefix) = auth::generate_api_key();
+    let id = uuid::Uuid::new_v4().to_string();
+    config.keys.push(auth::ApiKey {
+        id: id.clone(),
+        label: "Test Admin Key".to_string(),
+        key_hash,
+        key_prefix,
+        permissions: vec![auth::Permission::Admin],
+        created_at: chrono::Utc::now(),
+        expires_at: None,
+    });
+    auth::save_api_keys(root, &config).unwrap();
+    (id, raw_key)
+}
+
+fn create_read_key(root: &std::path::Path) -> (String, String) {
+    use crate::auth;
+    let mut config = auth::load_api_keys(root).unwrap();
+    let (raw_key, key_hash, key_prefix) = auth::generate_api_key();
+    let id = uuid::Uuid::new_v4().to_string();
+    config.keys.push(auth::ApiKey {
+        id: id.clone(),
+        label: "Test Read Key".to_string(),
+        key_hash,
+        key_prefix,
+        permissions: vec![auth::Permission::Read],
+        created_at: chrono::Utc::now(),
+        expires_at: None,
+    });
+    auth::save_api_keys(root, &config).unwrap();
+    (id, raw_key)
+}
+
+#[tokio::test]
+async fn test_api_keys_disabled_rejects_management() {
+    let (app, _tmp) = test_app_with_api_keys(false);
+    let req = Request::builder()
+        .uri("/api/v1/api-keys")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn test_api_key_middleware_no_header_passes() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_api_key_middleware_valid_key_passes() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_admin_key(tmp.path());
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_api_key_middleware_invalid_key_rejected() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .header("Authorization", "Bearer invalid-key-value")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_api_key_middleware_malformed_header_rejected() {
+    let (app, _tmp) = test_app_with_api_keys(true);
+    let req = Request::builder()
+        .uri("/api/v1/health")
+        .header("Authorization", "Basic not-a-bearer-token")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_list_api_keys_requires_admin() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_read_key(tmp.path());
+    let req = Request::builder()
+        .uri("/api/v1/api-keys")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn test_create_and_list_api_keys() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_admin_key(tmp.path());
+
+    let create_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/api-keys")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "label": "My New Key",
+                "permissions": ["read"]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let resp = app.clone().oneshot(create_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let create_json: serde_json::Value =
+        serde_json::from_str(&body_string(resp.into_body()).await).unwrap();
+    assert!(create_json["id"].is_string());
+    assert!(create_json["key"].is_string());
+
+    let list_req = Request::builder()
+        .uri("/api/v1/api-keys")
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(list_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list_json: serde_json::Value =
+        serde_json::from_str(&body_string(resp.into_body()).await).unwrap();
+    let keys = list_json["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 2);
+}
+
+#[tokio::test]
+async fn test_delete_api_key() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (admin_id, raw_key) = create_admin_key(tmp.path());
+
+    let delete_req = Request::builder()
+        .method(Method::DELETE)
+        .uri(&format!("/api/v1/api-keys/{}", admin_id))
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(delete_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn test_delete_nonexistent_api_key() {
+    let (app, tmp) = test_app_with_api_keys(true);
+    let (_id, raw_key) = create_admin_key(tmp.path());
+    let fake_id = uuid::Uuid::new_v4().to_string();
+    let delete_req = Request::builder()
+        .method(Method::DELETE)
+        .uri(&format!("/api/v1/api-keys/{}", fake_id))
+        .header("Authorization", format!("Bearer {}", raw_key))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(delete_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+fn create_test_plugin_zip(id: &str, name: &str, version: &str) -> Vec<u8> {
+    let manifest = serde_json::json!({
+        "id": id,
+        "name": name,
+        "version": version,
+        "description": "A test plugin"
+    });
+    let manifest_json = serde_json::to_string_pretty(&manifest).unwrap();
+    let buf = std::io::Cursor::new(Vec::new());
+    let mut writer = zip::ZipWriter::new(buf);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored);
+    writer.start_file("manifest.json", options).unwrap();
+    writer.write_all(manifest_json.as_bytes()).unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+fn build_multipart_body(boundary: &str, field_name: &str, filename: &str, content_type: &str, data: &[u8]) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(format!("Content-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\n", field_name, filename).as_bytes());
+    body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", content_type).as_bytes());
+    body.extend_from_slice(data);
+    body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+    body
+}
+
+#[tokio::test]
+async fn test_plugins_list_empty() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/plugins")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp.into_body()).await;
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(data["plugins"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_plugins_upload_and_list() {
+    let (app, _tmp) = test_app();
+    let zip_bytes = create_test_plugin_zip("test-plugin", "Test Plugin", "1.0.0");
+    let body_data = build_multipart_body("----Boundary", "file", "test-plugin.zip", "application/zip", &zip_bytes);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header("Content-Type", "multipart/form-data; boundary=----Boundary")
+        .body(Body::from(body_data))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let body = body_bytes(resp.into_body()).await;
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(data["id"], "test-plugin");
+}
+
+#[tokio::test]
+async fn test_plugins_upload_and_get_detail() {
+    let (app, _tmp) = test_app();
+    let zip_bytes = create_test_plugin_zip("detail-plugin", "Detail Plugin", "2.0.0");
+    let body_data = build_multipart_body("----Boundary", "file", "detail.zip", "application/zip", &zip_bytes);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header("Content-Type", "multipart/form-data; boundary=----Boundary")
+        .body(Body::from(body_data))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let req = Request::builder()
+        .uri("/api/v1/plugins/detail-plugin")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp.into_body()).await;
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(data["id"], "detail-plugin");
+    assert_eq!(data["name"], "Detail Plugin");
+    assert_eq!(data["version"], "2.0.0");
+    assert!(!data["enabled"].as_bool().unwrap());
+}
+
+#[tokio::test]
+async fn test_plugins_enable_disable() {
+    let (app, _tmp) = test_app();
+    let zip_bytes = create_test_plugin_zip("toggle-plugin", "Toggle Plugin", "1.0.0");
+    let body_data = build_multipart_body("----Boundary", "file", "toggle.zip", "application/zip", &zip_bytes);
+
+    let upload_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header("Content-Type", "multipart/form-data; boundary=----Boundary")
+        .body(Body::from(body_data))
+        .unwrap();
+    let resp = app.clone().oneshot(upload_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let enable_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/plugins/toggle-plugin/enable")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(enable_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp.into_body()).await;
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(data["enabled"].as_bool().unwrap());
+
+    let disable_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/plugins/toggle-plugin/disable")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(disable_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp.into_body()).await;
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(!data["enabled"].as_bool().unwrap());
+}
+
+#[tokio::test]
+async fn test_plugins_settings_crud() {
+    let (app, _tmp) = test_app();
+    let zip_bytes = create_test_plugin_zip("settings-plugin", "Settings Plugin", "1.0.0");
+    let body_data = build_multipart_body("----Boundary", "file", "settings.zip", "application/zip", &zip_bytes);
+
+    let upload_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header("Content-Type", "multipart/form-data; boundary=----Boundary")
+        .body(Body::from(body_data))
+        .unwrap();
+    let resp = app.clone().oneshot(upload_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let get_settings_req = Request::builder()
+        .uri("/api/v1/plugins/settings-plugin/settings")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(get_settings_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp.into_body()).await;
+    let settings: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(settings.as_object().unwrap().is_empty());
+
+    let update_settings = serde_json::json!({"settings": {"api_url": "https://example.com"}});
+    let put_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/plugins/settings-plugin/settings")
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_settings).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(put_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let get_settings_req = Request::builder()
+        .uri("/api/v1/plugins/settings-plugin/settings")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(get_settings_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp.into_body()).await;
+    let settings: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(settings["api_url"], "https://example.com");
+}
+
+#[tokio::test]
+async fn test_plugins_delete() {
+    let (app, _tmp) = test_app();
+    let zip_bytes = create_test_plugin_zip("delete-plugin", "Delete Plugin", "1.0.0");
+    let body_data = build_multipart_body("----Boundary", "file", "delete.zip", "application/zip", &zip_bytes);
+
+    let upload_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header("Content-Type", "multipart/form-data; boundary=----Boundary")
+        .body(Body::from(body_data))
+        .unwrap();
+    let resp = app.clone().oneshot(upload_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let delete_req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/plugins/delete-plugin")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(delete_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    let list_req = Request::builder()
+        .uri("/api/v1/plugins")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(list_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp.into_body()).await;
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let plugins = data["plugins"].as_array().unwrap();
+    assert!(plugins.iter().all(|p| p["id"] != "delete-plugin"));
+}
+
+#[tokio::test]
+async fn test_plugins_upload_duplicate() {
+    let (app, _tmp) = test_app();
+    let zip_bytes = create_test_plugin_zip("dupe-plugin", "Dupe Plugin", "1.0.0");
+    let body_data = build_multipart_body("----Boundary", "file", "dupe.zip", "application/zip", &zip_bytes);
+
+    let upload_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header("Content-Type", "multipart/form-data; boundary=----Boundary")
+        .body(Body::from(body_data))
+        .unwrap();
+    let resp = app.clone().oneshot(upload_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let zip_bytes2 = create_test_plugin_zip("dupe-plugin", "Dupe Plugin", "1.1.0");
+    let body_data2 = build_multipart_body("----Boundary2", "file", "dupe2.zip", "application/zip", &zip_bytes2);
+    let upload_req2 = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header("Content-Type", "multipart/form-data; boundary=----Boundary2")
+        .body(Body::from(body_data2))
+        .unwrap();
+    let resp = app.oneshot(upload_req2).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn test_plugins_get_nonexistent() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/plugins/nonexistent")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_plugins_invalid_id() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/plugins/bad%20id")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }

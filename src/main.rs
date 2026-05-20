@@ -1,10 +1,12 @@
 mod ai;
 mod api;
+mod auth;
 mod config;
 mod databases;
 mod frontmatter;
 mod icons;
 mod logging;
+mod plugins;
 mod search;
 mod storage;
 mod tags;
@@ -192,8 +194,14 @@ async fn main() {
     info!("Initializing AI manager...");
     let ai_manager = crate::ai::AiManager::new(settings.data_dir.clone()).await;
 
-    // Create AppState with storage engine, tag index, theme manager, workspace manager, and AI manager
-    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager);
+    // Initialize plugin runtime
+    info!("Initializing plugin runtime...");
+    let plugin_runtime = crate::plugins::PluginRuntime::new()
+        .expect("Failed to initialize WASM plugin runtime");
+    let plugin_runtime = std::sync::Arc::new(plugin_runtime);
+
+    // Create AppState with storage engine, tag index, theme manager, workspace manager, AI manager, and plugin runtime
+    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, settings.api_keys_enabled, plugin_runtime);
 
     // CORS layer: config-driven origins.
     // If cors_origins is empty or contains "*", allow all origins (development mode).

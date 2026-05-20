@@ -1,4 +1,7 @@
 use crate::ai::AiManager;
+#[allow(unused_imports)]
+use crate::auth::{self, ApiKeysConfig};
+use crate::plugins::PluginRuntime;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
@@ -9,15 +12,6 @@ use tokio::sync::RwLock;
 
 use super::error::AppError;
 
-/// Shared application state passed to all Axum handlers.
-///
-/// Contains the storage engine for file operations, the tag index
-/// for efficient tag-based queries, the search index for full-text
-/// search, the theme manager for custom theme persistence, the
-/// workspace manager for workspace CRUD and active preference,
-/// and the AI manager for AI configuration and conversation persistence.
-/// Uses tokio's async RwLock for the tag and search indexes since
-/// reads happen in async handlers.
 #[derive(Clone)]
 pub struct AppState {
     pub storage: Arc<StorageEngine>,
@@ -26,10 +20,12 @@ pub struct AppState {
     pub theme_manager: ThemeManager,
     pub workspace_manager: WorkspaceManager,
     pub ai_manager: AiManager,
+    pub api_keys_enabled: bool,
+    pub plugin_runtime: Arc<PluginRuntime>,
 }
 
+#[allow(clippy::too_many_arguments)]
 impl AppState {
-    /// Creates a new AppState with the given storage engine, tag index, search index, theme manager, workspace manager, and AI manager.
     pub fn new(
         storage: Arc<StorageEngine>,
         tag_index: Arc<RwLock<TagIndex>>,
@@ -37,6 +33,8 @@ impl AppState {
         theme_manager: ThemeManager,
         workspace_manager: WorkspaceManager,
         ai_manager: AiManager,
+        api_keys_enabled: bool,
+        plugin_runtime: Arc<PluginRuntime>,
     ) -> Self {
         Self {
             storage,
@@ -45,7 +43,15 @@ impl AppState {
             theme_manager,
             workspace_manager,
             ai_manager,
+            api_keys_enabled,
+            plugin_runtime,
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn load_api_keys(&self) -> Result<ApiKeysConfig, std::io::Error> {
+        let root = self.storage.root_dir();
+        auth::load_api_keys(root)
     }
 }
 

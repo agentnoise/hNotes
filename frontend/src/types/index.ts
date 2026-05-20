@@ -464,6 +464,17 @@ export interface DbQueryResponse {
   injected_row_id: boolean;
 }
 
+/** Supported dataviz chart types */
+export type DatavizChartType = 'bar' | 'line' | 'pie' | 'scatter' | 'area' | 'table' | 'heatmap' | 'treemap';
+
+/** Configuration parsed from a `dataviz` fenced code block */
+export interface DatavizConfig {
+  chart: DatavizChartType;
+  x: string;
+  y: string;
+  [key: string]: string;
+}
+
 /** Returns true if a file path is a .hnotesdb database file */
 export function isHnotesdb(path: string): boolean {
   return path.endsWith('.hnotesdb');
@@ -703,4 +714,58 @@ export interface CompletionRequestApi {
 export interface CompletionResponseApi {
   content: string;
   token_count?: { prompt?: number; completion?: number };
+}
+
+export type ApiKeyPermission = 'read' | 'write' | 'admin';
+
+export interface ApiKeySummary {
+  id: string;
+  label: string;
+  key_prefix: string;
+  permissions: ApiKeyPermission[];
+  created_at: string;
+  expires_at?: string | null;
+}
+
+export interface ListApiKeysResponse {
+  keys: ApiKeySummary[];
+}
+
+export interface CreateApiKeyRequest {
+  label: string;
+  permissions: ApiKeyPermission[];
+  expires_at?: string | null;
+}
+
+export interface CreateApiKeyResponse {
+  id: string;
+  key: string;
+}
+
+export interface PluginSummary {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  enabled: boolean;
+  status: 'enabled' | 'disabled' | string;
+  has_server: boolean;
+  has_client: boolean;
+}
+
+export interface ListPluginsResponse {
+  plugins: PluginSummary[];
+}
+
+export interface PluginDetailResponse {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  permissions: string[];
+  enabled: boolean;
+  status: string;
+  has_server: boolean;
+  has_client: boolean;
+  settings: Record<string, string>;
 }

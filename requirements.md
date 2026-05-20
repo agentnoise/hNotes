@@ -1,7 +1,163 @@
-# hnotes — Requirements
+# hnotes — Requirements (Phase 6)
 
-> Phases 1–3 are archived in `requirements-archive/requirements-phase1-2-3.md`.
-> Phase 5 is archived in `requirements-archive/requirements-phase5.md`.
+> Phases 1–3 archived in `requirements-archive/requirements-phase1-2-3.md`.
+> Phase 5 archived in `requirements-archive/requirements-phase5.md`.
+
+## Phase 6: Dataviz, Mindmap, External API, Plugin System
+
+### 33. Dataviz — Chart Embeds for Databases
+
+Inline chart visualization embedded in notes, querying `.hnotesdb` databases and rendering results as charts.
+
+- **Fenced code block syntax**: A `dataviz` language tag in a code block specifies a chart configuration:
+  ````markdown
+  ```dataviz
+  -- @from projects/tracker
+  chart: bar
+  x: Status
+  y: Count
+  ```
+  ````
+- **`-- @from <path>` directive**: Identical to `dbquery` — specifies which database to query. Configuration lines after `@from` use YAML-like key-value pairs.
+- **Chart types**: `bar`, `line`, `pie`, `scatter`, `area`, `table`, `heatmap`, `treemap`
+- **Auto-SQL generation**: Frontend generates a SQL `SELECT` from the chart config and sends it to the existing `POST /api/v1/databases/:path/query` endpoint. For `y: Count`, the SQL includes `GROUP BY`. For `table`, renders raw data (equivalent to a simple `dbquery`). No backend changes needed.
+- **Rendering**: Each chart type renders as an interactive SVG/Canvas. Charts are read-only — no cell editing (use `dbquery` for editing).
+- **TipTap integration**: `DatavizAwareCodeBlock` extension detects `language === 'dataviz'` and renders a `<DatavizEmbed>` below the editable code. `parseDatavizFence()` extracts path and config.
+- **NoteViewer hydration**: `dataviz` blocks produce `<div data-dataviz-embed data-dataviz-path="..." data-dataviz-config="...">` placeholders, hydrated by `hydrateDatavizEmbeds()`.
+- **Revision tracking**: Dataviz embeds subscribe to `dbRevisions[path]` and re-fetch data when the underlying database changes.
+- **Error states**: Missing `@from`, invalid chart type, query errors, and empty results all display inline error messages.
+
+**Technology**: Chart.js (MIT) for all 8 chart types. Heatmap via `chartjs-chart-matrix` plugin, treemap via `chartjs-chart-treemap` plugin. ~70KB gzipped with tree-shaking. Svelte integration via thin reactive wrapper component. No custom SVG/Canvas rendering.
+
+### 34. Workspace Mindmap
+
+A radial mindmap view of the workspace file tree enriched with backlink cross-links, always available via a toolbar button — not a file type.
+
+- **Toolbar button**: A mindmap icon in the main toolbar opens the mindmap in a modal overlay. Shows the active workspace.
+- **Radial layout**: Root node (workspace name) in the center. Top-level folders radiate outward. Files leaf from their parent folder. Backlinks appear as dashed cross-link edges between file nodes.
+- **Node content**: Each file/folder node shows the file's custom icon (emoji) and a truncated name. Click a node to open that file. Double-click a folder to expand/collapse its children.
+- **Backlink edges**: Files that link to each other via wikilinks have dashed connector edges, derived from the existing backlink index. Drawn in a lighter color to distinguish from tree edges.
+- **Svelte Flow rendering**: Uses `@xyflow/svelte` (same as diagram editor). `MindmapLayout` utility computes radial positions. Custom `MindmapNode` component for compact icon+label rendering.
+- **Auto-generated**: Derived from file tree + backlink index. No manual editing, no `.mindmap` file. Re-computed on open (or when tree changes while open). Ephemeral state — closed overlay discards it.
+- **Interactivity**: Pan and zoom (Svelte Flow defaults). Collapse/expand subtrees. Hover to highlight backlink connections. Double-click to open file.
+
+### 35. External API with Authentication
+
+Expose the existing hnotes API with optional API key authentication for third-party integrations.
+
+- **API key authentication**: New Axum middleware validates `Authorization: Bearer <key>` header. If present and valid, request proceeds with attached permissions. If absent, request proceeds as unauthenticated (current local behavior preserved). If present but invalid, returns `401 Unauthorized`.
+- **API key storage**: `<data_dir>/.api_keys.json`. Each key has: `id` (UUID), `label` (user-provided name), `key_hash` (SHA-256 of raw key), `key_prefix` (first 4 chars for display), `permissions` (array of scopes: `"read"`, `"write"`, `"admin"`), `created_at` (Unix timestamp), `expires_at` (optional Unix timestamp).
+- **Key management endpoints** (require localhost origin or admin-scope API key):
+  - `GET /api/v1/api-keys` — list keys (masked: only first 4 chars visible)
+  - `POST /api/v1/api-keys` — create key (returns full key once, then stored as hash only)
+  - `DELETE /api/v1/api-keys/:id` — revoke key
+- **Key hashing**: Raw keys are 32 bytes hex-encoded (64 chars). Stored as SHA-256 hashes. Lookup uses `ring::constant_time::verify_hashes_are_equal`. No plain-text storage after creation.
+- **Middleware behavior**: No header → proceed normal. Valid key → attach permissions to request via Axum extensions. Invalid key → `401` with `WWW-Authenticate: Bearer`.
+- **Permission enforcement**: Route guards check permissions from key. `read` permits GET. `write` permits POST/PUT/DELETE. `admin` permits all + key management.
+- **CORS interaction**: `Authorization` header already whitelisted. When CORS is `*`, credentials are not sent — third-party browser integrations must configure explicit origins.
+- **Configuration**: `config.yaml` gains `api_keys_enabled: bool` (default: `true`). When `false`, auth middleware is no-op.
+- **Not in scope for v1**: Rate limiting, OAuth2, JWT tokens.
+
+**Technology**: `ring` crate for SHA-256 hashing + constant-time comparison + secure random. `uuid::Uuid::new_v4()` (already a dependency) for key IDs. Auth middleware via `axum::middleware::from_fn_with_state`.
+
+**Settings UI — ApiKeysSection.svelte**:
+
+- Registered in Settings sidebar with icon `🔑`, label "API Keys", placed after Icon Packs.
+- **Key list**: Table showing Label, Key (masked, e.g. `a1b2••••••••`), Permissions (badges: `read`/`write`/`admin`), Created (relative timestamp), Expires (date or "Never"), Actions (Revoke button with ConfirmModal).
+- **Create key flow**: "Create API Key" button opens inline form — Label (required), Permissions checkboxes (`read` default, `write`, `admin`), Expiration (optional date picker or "No expiration"). On submit → `POST /api/v1/api-keys` → one-time reveal modal shows full key with copy-to-clipboard button and warning: "Copy this key now. It will not be shown again." Dismissed via "I've saved this key" confirmation button.
+- **Revoke key**: Each key row has a "Revoke" button → ConfirmModal → `DELETE /api/v1/api-keys/:id`.
+- **State**: `apiKeys.svelte.ts` store manages key list reactively (fetch on mount, create, revoke).
+
+### 36. Plugin System
+
+A hybrid plugin system with server-side WASM sandboxing and client-side JS module hooks.
+
+- **Plugin manifest** (`manifest.json`):
+  ```json
+  {
+    "id": "com.example.my-plugin",
+    "name": "My Plugin",
+    "version": "1.0.0",
+    "description": "Does something useful",
+    "permissions": ["read:notes", "write:notes"],
+    "server": "server/index.wasm",
+    "client": "client/index.js",
+    "settings": [
+      {
+        "key": "apiKey",
+        "label": "API Key",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+  ```
+- **Plugin storage**: `<data_dir>/.plugins/<plugin-id>/`. Manifest + WASM binary + client JS module, uploaded as ZIP.
+- **Permission model**: Declared in manifest, prompted on install. Pattern: `<action>:<resource>` (e.g. `read:notes`, `write:databases`). Enforced by WASM runtime host functions.
+- **Server-side (WASM)**:
+  - `.wasm` binary runs in Wasmtime sandbox (no filesystem/network access except through host functions).
+  - **Host functions**: `hnotes_read_note`, `hnotes_write_note`, `hnotes_query_database`, `hnotes_list_files`, `hnotes_http_fetch` (opt-in permission).
+  - **Custom endpoints**: `GET|POST|PUT|DELETE /api/v1/plugins/<plugin-id>/<path>` routes to plugin's `handle_request` WASM export.
+  - **Data transform hooks**: `transform_note(path, content)` and `transform_dbquery_result(path, result)` for processing content on read/write.
+- **Client-side (JS modules)**:
+  - ES module (`client/index.js`) exports hook functions:
+    - `registerSettingsPanel(container)` — add a section to Settings modal
+    - `registerEditorToolbar(buttons)` — add buttons to note editor toolbar
+    - `registerSidebarPanel(panel)` — add a sidebar panel
+    - `registerSlashCommands()` — return array of `SlashCommandItem`-shaped objects to add to the slash menu
+  - Runs in main browser context (v1; iframe sandboxing is future work).
+  - **Plugin slash commands**: Commands get IDs prefixed with `plugin:<plugin-id>:` to avoid collisions. On disable, commands are removed by filtering on the prefix. Commands can call their own WASM endpoints for server-side logic.
+  - Accesses data through the hnotes API (potentially with API key auth).
+  - **Slash command hook example**:
+    ```js
+    export function registerSlashCommands() {
+      return [
+        {
+          label: "Summarize Thread",
+          description: "Summarize the current note using AI",
+          icon: "🧵",
+          id: "summarize-thread",
+          action: async ({ editor, range }) => {
+            const content = editor.getJSON();
+            const res = await fetch(
+              "/api/v1/plugins/com.example.thread-ai/summarize",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ content }),
+              },
+            );
+            const { summary } = await res.json();
+            editor
+              .chain()
+              .focus()
+              .deleteRange(range)
+              .insertContent(summary)
+              .run();
+          },
+        },
+      ];
+    }
+    ```
+- **Plugin endpoints**:
+  - `POST /api/v1/plugins/upload` — upload ZIP, install plugin
+  - `GET /api/v1/plugins` — list installed plugins with status
+  - `PUT /api/v1/plugins/<id>/enable` — enable plugin (loads WASM + client)
+  - `PUT /api/v1/plugins/<id>/disable` — disable plugin (unloads, keeps files)
+  - `DELETE /api/v1/plugins/<id>` — remove plugin entirely
+  - `GET/PUT /api/v1/plugins/<id>/settings` — read/update plugin settings
+- **V1 scope**: Plugin loader, manifest format, WASM runtime scaffolding, host function surface, client-side hook registration points (settings panel, editor toolbar, sidebar panel, slash commands), custom endpoint routing. Real-world plugins and iframe sandboxing are future work.
+
+**Settings UI — PluginsSection.svelte**:
+
+- Registered in Settings sidebar with icon `🧩`, label "Plugins", placed after API Keys.
+- **Plugin list**: Each plugin card shows: name, version, description (from manifest), status badge (`Enabled` green / `Disabled` gray / `Error` red), permissions as badges (`read:notes`, `write:databases`, etc.), action buttons (Enable/Disable toggle, Settings gear if manifest declares settings, Remove with ConfirmModal).
+- **Install flow**: "Install Plugin" button opens file picker (`.zip` filter). ZIP uploaded to `POST /api/v1/plugins/upload`. Backend validates manifest, extracts WASM + client JS, stores in `.plugins/<id>/`. Plugin appears as "Disabled". User clicks Enable → `PUT /api/v1/plugins/<id>/enable` → WASM loaded, client module dynamically imported and hooks registered.
+- **Plugin settings**: If manifest declares `settings`, a gear icon on the card expands an inline settings panel. For v1, settings are key-value pairs persisted via `GET/PUT /api/v1/plugins/<id>/settings`. Client JS hook `registerSettingsPanel(container)` can render custom UI into the settings area.
+- **State**: `plugins.svelte.ts` store manages plugin list reactively (fetch, install, enable/disable, remove, settings CRUD).
+- **Error states**: Invalid ZIP → toast "Invalid plugin archive". Manifest validation fails → toast with specific error. WASM load failure → plugin shows `Error` badge with expandable error details. Missing client JS → plugin works server-side only, no UI hooks.
+
+---
 
 ## Status Summary
 
@@ -11,8 +167,4 @@
 | Phase 2 (Middle) | ✅ Complete |
 | Phase 3 (Full)   | ✅ Complete |
 | Phase 5          | ✅ Complete |
-| Phase 6 (TBD)    | 📋 Planning |
-
----
-
-Phase 6 requirements are pending. See `.opencode/plans/extended-icon-system.md` for planned Goal 31 (Extended Icon System with SVG/PNG + ZIP Import).
+| Phase 6 (This)   | 📋 Planning |

@@ -51,6 +51,12 @@ import type {
   EmojiSet,
   CreateEmojiSetRequest,
   UpdateEmojiSetRequest,
+  ListApiKeysResponse,
+  CreateApiKeyRequest,
+  CreateApiKeyResponse,
+  ListPluginsResponse,
+  PluginDetailResponse,
+  PluginSummary,
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
@@ -919,5 +925,114 @@ export async function deleteEmojiSet(id: string, root?: string): Promise<void> {
   const query = root ? `?root=${encodeURIComponent(root)}` : '';
   return request<void>(`/emoji-sets/${encodeURIComponent(id)}${query}`, {
     method: 'DELETE',
+  });
+}
+
+// ============================================================
+// API Keys
+// ============================================================
+
+/** List all API keys (masked). Requires admin permission. */
+export async function listApiKeys(root?: string): Promise<ListApiKeysResponse> {
+  const url = root ? `/api-keys?root=${encodeURIComponent(root)}` : '/api-keys';
+  return request<ListApiKeysResponse>(url);
+}
+
+/** Create a new API key. The raw key is returned once and cannot be retrieved again. */
+export async function createApiKey(
+  data: CreateApiKeyRequest,
+  root?: string,
+): Promise<CreateApiKeyResponse> {
+  const url = root ? `/api-keys?root=${encodeURIComponent(root)}` : '/api-keys';
+  return request<CreateApiKeyResponse>(url, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+/** Revoke (delete) an API key by ID. Requires admin permission. */
+export async function deleteApiKey(id: string, root?: string): Promise<void> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<void>(`/api-keys/${encodeURIComponent(id)}${query}`, {
+    method: 'DELETE',
+  });
+}
+
+// ============================================================
+// Plugins
+// ============================================================
+
+/** List all installed plugins with status. */
+export async function listPlugins(root?: string): Promise<ListPluginsResponse> {
+  const url = root ? `/plugins?root=${encodeURIComponent(root)}` : '/plugins';
+  return request<ListPluginsResponse>(url);
+}
+
+/** Get detailed info about a specific plugin including settings. */
+export async function getPluginDetail(pluginId: string, root?: string): Promise<PluginDetailResponse> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<PluginDetailResponse>(`/plugins/${encodeURIComponent(pluginId)}${query}`);
+}
+
+/** Upload a plugin ZIP file for installation. */
+export async function uploadPlugin(file: File, root?: string): Promise<PluginSummary> {
+  const path = root ? `/plugins?root=${encodeURIComponent(root)}` : '/plugins';
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const url = `${API_BASE}${path}`;
+  const response = await fetchWithTimeout(url, {
+    method: 'POST',
+    body: formData,
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    return handleErrorResponse(response);
+  }
+
+  return response.json() as Promise<PluginSummary>;
+}
+
+/** Enable a plugin (loads WASM if present). */
+export async function enablePlugin(pluginId: string, root?: string): Promise<PluginSummary> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<PluginSummary>(`/plugins/${encodeURIComponent(pluginId)}/enable${query}`, {
+    method: 'PUT',
+  });
+}
+
+/** Disable a plugin (unloads WASM). */
+export async function disablePlugin(pluginId: string, root?: string): Promise<PluginSummary> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<PluginSummary>(`/plugins/${encodeURIComponent(pluginId)}/disable${query}`, {
+    method: 'PUT',
+  });
+}
+
+/** Remove (delete) a plugin by ID. */
+export async function deletePlugin(pluginId: string, root?: string): Promise<void> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<void>(`/plugins/${encodeURIComponent(pluginId)}${query}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Get plugin settings. */
+export async function getPluginSettings(pluginId: string, root?: string): Promise<Record<string, string>> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<Record<string, string>>(`/plugins/${encodeURIComponent(pluginId)}/settings${query}`);
+}
+
+/** Update plugin settings. */
+export async function updatePluginSettings(
+  pluginId: string,
+  settings: Record<string, string>,
+  root?: string,
+): Promise<void> {
+  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  return request<void>(`/plugins/${encodeURIComponent(pluginId)}/settings${query}`, {
+    method: 'PUT',
+    body: JSON.stringify({ settings }),
   });
 }
