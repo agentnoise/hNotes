@@ -17,6 +17,7 @@
    * the single source of truth for "which entry attempt is this".
    */
   import { onMount } from 'svelte';
+  import { isPinComplete } from '@utils/pincodeInput';
 
   interface Props {
     /** Number of digit boxes. Default 4. */
@@ -61,9 +62,8 @@
   }
 
   function fireIfComplete(): void {
-    const value = digits.join('');
-    if (value.length === length && !value.includes('')) {
-      onComplete(value);
+    if (isPinComplete(digits)) {
+      onComplete(digits.join(''));
     }
   }
 
