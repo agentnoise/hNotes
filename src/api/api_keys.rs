@@ -44,6 +44,14 @@ pub struct ListApiKeysResponse {
     pub keys: Vec<ApiKeySummary>,
 }
 
+fn unauthorized_json(msg: &str) -> axum::response::Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        axum::Json(serde_json::json!({ "error": msg })),
+    )
+        .into_response()
+}
+
 fn forbidden_json(msg: &str) -> axum::response::Response {
     (
         StatusCode::FORBIDDEN,
@@ -69,11 +77,9 @@ fn check_admin_or_respond(auth: &Option<AuthInfo>) -> Result<(), axum::response:
             Err(forbidden_json("Admin permission required"))
         }
     } else {
-        // No Authorization header — request comes from the local trusted UI.
-        // External API calls must present a valid Bearer token (middleware
-        // inserts AuthInfo), so unauthenticated requests are safe to treat
-        // as admin since they originate from the app itself.
-        Ok(())
+        // Unauthenticated requests are blocked by the auth middleware.
+        // If we reach here, something is misconfigured.
+        Err(unauthorized_json("Authentication required"))
     }
 }
 
@@ -81,10 +87,6 @@ pub async fn list_api_keys(
     State(state): State<AppState>,
     auth: Option<Extension<AuthInfo>>,
 ) -> axum::response::Response {
-    if !state.api_keys_enabled {
-        return forbidden_json("API keys are not enabled");
-    }
-
     if let Err(resp) = check_admin_or_respond(&auth.map(|e| e.0)) {
         return resp;
     }
@@ -119,10 +121,6 @@ pub async fn create_api_key(
     auth: Option<Extension<AuthInfo>>,
     axum::Json(req): axum::Json<CreateApiKeyRequest>,
 ) -> axum::response::Response {
-    if !state.api_keys_enabled {
-        return forbidden_json("API keys are not enabled");
-    }
-
     if let Err(resp) = check_admin_or_respond(&auth.map(|e| e.0)) {
         return resp;
     }
@@ -174,10 +172,6 @@ pub async fn delete_api_key(
     auth: Option<Extension<AuthInfo>>,
     axum::extract::Path(key_id): axum::extract::Path<String>,
 ) -> axum::response::Response {
-    if !state.api_keys_enabled {
-        return forbidden_json("API keys are not enabled");
-    }
-
     if let Err(resp) = check_admin_or_respond(&auth.map(|e| e.0)) {
         return resp;
     }

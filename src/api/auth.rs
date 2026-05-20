@@ -18,18 +18,27 @@ use std::time::Instant;
 
 // ── AuthInfo (carried in request extensions by middleware) ──
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthSource {
+    Session,
+    ApiKey,
+    Localhost,
+}
+
 #[derive(Clone)]
 #[allow(dead_code)]
 pub struct AuthInfo {
-    #[allow(dead_code)]
     pub key_id: String,
+    #[allow(dead_code)]
     pub permissions: Vec<Permission>,
+    #[allow(dead_code)]
+    pub source: AuthSource,
 }
 
 // ── Rate limiter ──
-
-const DEFAULT_RATE_LIMIT_MAX_ATTEMPTS: u32 = 5;
-const DEFAULT_RATE_LIMIT_LOCKOUT_SECS: u64 = 30;
+//
+// Limits per IP are configured at construction time (see Settings in
+// src/config.rs: rate_limit_max_attempts, rate_limit_lockout_seconds).
 
 struct RateLimitEntry {
     attempts: u32,
@@ -45,11 +54,11 @@ pub struct RateLimiter {
 }
 
 impl RateLimiter {
-    pub fn new() -> Self {
+    pub fn with_config(max_attempts: u32, lockout_secs: u64) -> Self {
         Self {
             entries: Arc::new(Mutex::new(HashMap::new())),
-            max_attempts: DEFAULT_RATE_LIMIT_MAX_ATTEMPTS,
-            lockout_secs: DEFAULT_RATE_LIMIT_LOCKOUT_SECS,
+            max_attempts,
+            lockout_secs,
         }
     }
 
@@ -378,60 +387,115 @@ fn extract_session_token(headers: &axum::http::HeaderMap) -> Option<String> {
     None
 }
 
-// ── Middleware (existing) ──
+// ── Middleware ──
 
-pub async fn api_key_middleware(
+pub async fn auth_middleware(
     axum::extract::State(state): axum::extract::State<AppState>,
     req: Request,
     next: Next,
 ) -> Response {
-    if !state.api_keys_enabled {
+    let path = req.uri().path();
+
+    // Auth endpoints are always accessible (no auth needed for login/setup/status)
+    if path.starts_with("/api/v1/auth/") {
         return next.run(req).await;
     }
 
+    // Check session cookie first
+    if let Some(token) = extract_session_token(req.headers()) {
+        let root = state.storage.root_dir().to_path_buf();
+        match blocking(move || {
+            let config = auth::load_sessions(&root)?;
+            Ok::<bool, io::Error>(auth::is_valid_session(&token, &config))
+        })
+        .await
+        {
+            Ok(Ok(true)) => {
+                let info = AuthInfo {
+                    key_id: String::new(),
+                    permissions: vec![Permission::Admin],
+                    source: AuthSource::Session,
+                };
+                let mut req = req;
+                req.extensions_mut().insert(info);
+                return next.run(req).await;
+            }
+            _ => {
+                // Invalid session cookie — fall through to check Bearer/localhost
+            }
+        }
+    }
+
+    // Check Authorization: Bearer <key> header
     let auth_header = req
         .headers()
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
 
-    match auth_header {
-        None => next.run(req).await,
-        Some(header_val) => {
-            let raw_key = match extract_bearer_token(header_val) {
-                Some(key) => key,
-                None => {
-                    return unauthorized_response("Invalid Authorization header format");
-                }
-            };
-
-            let key_hash = auth::hash_key(raw_key);
-
-            let keys_config = {
-                let root = state.storage.root_dir();
-                match auth::load_api_keys(root) {
-                    Ok(config) => config,
-                    Err(_) => {
-                        return unauthorized_response("API key storage error");
-                    }
-                }
-            };
-
-            match auth::find_key_by_hash(&keys_config.keys, &key_hash) {
-                Some(key) => {
-                    if auth::is_key_expired(key) {
-                        return unauthorized_response("API key has expired");
-                    }
-                    let info = AuthInfo {
-                        key_id: key.id.clone(),
-                        permissions: key.permissions.clone(),
-                    };
-                    let mut req = req;
-                    req.extensions_mut().insert(info);
-                    next.run(req).await
-                }
-                None => unauthorized_response("Invalid API key"),
+    if let Some(header_val) = auth_header {
+        let raw_key = match extract_bearer_token(header_val) {
+            Some(key) => key,
+            None => {
+                return unauthorized_response("Invalid Authorization header format");
             }
+        };
+
+        let key_hash = auth::hash_key(raw_key);
+
+        let keys_config = {
+            let root = state.storage.root_dir().to_path_buf();
+            match auth::load_api_keys(&root) {
+                Ok(config) => config,
+                Err(_) => {
+                    return unauthorized_response("API key storage error");
+                }
+            }
+        };
+
+        match auth::find_key_by_hash(&keys_config.keys, &key_hash) {
+            Some(key) => {
+                if auth::is_key_expired(key) {
+                    return unauthorized_response("API key has expired");
+                }
+                let info = AuthInfo {
+                    key_id: key.id.clone(),
+                    permissions: key.permissions.clone(),
+                    source: AuthSource::ApiKey,
+                };
+                let mut req = req;
+                req.extensions_mut().insert(info);
+                next.run(req).await
+            }
+            None => unauthorized_response("Invalid API key"),
         }
+    } else {
+        // No auth credentials provided — check localhost bypass
+        if let Some(connect_info) = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>() {
+            let ip = connect_info.0.ip();
+            if ip.is_loopback() {
+                let info = AuthInfo {
+                    key_id: String::new(),
+                    permissions: vec![Permission::Admin],
+                    source: AuthSource::Localhost,
+                };
+                let mut req = req;
+                req.extensions_mut().insert(info);
+                return next.run(req).await;
+            }
+        } else {
+            // No ConnectInfo — treat as trusted (test mode or single-user local deployment)
+            let info = AuthInfo {
+                key_id: String::new(),
+                permissions: vec![Permission::Admin],
+                source: AuthSource::Localhost,
+            };
+            let mut req = req;
+            req.extensions_mut().insert(info);
+            return next.run(req).await;
+        }
+
+        // Not localhost and no auth credentials — reject
+        unauthorized_response("Authentication required")
     }
 }
 

@@ -39,7 +39,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime(), 720);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
     let app = crate::api::router(state);
     (app, tmp)
 }
@@ -74,9 +74,10 @@ fn test_app_with_state() -> (
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
         720,
+        5,
+        30,
     );
     let app = crate::api::router(state);
     (
@@ -101,7 +102,7 @@ fn fresh_router(
 ) -> axum::Router {
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime(), 720);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
     crate::api::router(state)
 }
 
@@ -1297,9 +1298,10 @@ async fn test_theme_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
         720,
+        5,
+        30,
     );
     let app = crate::api::router(state);
 
@@ -1958,9 +1960,10 @@ async fn test_workspace_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
         720,
+        5,
+        30,
     );
     let app = crate::api::router(state);
 
@@ -2125,9 +2128,10 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
         720,
+        5,
+        30,
     );
     let app = crate::api::router(state);
 
@@ -2151,7 +2155,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
 
 #[tokio::test]
 async fn test_permission_guard_read_key_cannot_write() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_read_key(tmp.path());
 
     let req = Request::builder()
@@ -2173,7 +2177,7 @@ async fn test_permission_guard_read_key_cannot_write() {
 
 #[tokio::test]
 async fn test_permission_guard_read_key_can_read() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_read_key(tmp.path());
 
     let req = Request::builder()
@@ -2187,7 +2191,7 @@ async fn test_permission_guard_read_key_can_read() {
 
 #[tokio::test]
 async fn test_permission_guard_no_key_allows_all() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/health")
         .body(Body::empty())
@@ -2445,9 +2449,10 @@ async fn test_workspace_tab_persistence_across_restart() {
         theme_manager.clone(),
         workspace_manager.clone(),
         ai_manager,
-        true,
         test_plugin_runtime(),
         720,
+        5,
+        30,
     );
     let app = crate::api::router(state);
 
@@ -7686,7 +7691,7 @@ async fn test_diagram_move_does_not_pollute_search_index() {
     );
 }
 
-fn test_app_with_api_keys(enabled: bool) -> (axum::Router, tempfile::TempDir) {
+fn test_app_with_api_keys() -> (axum::Router, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
     let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
     let tag_index = Arc::new(RwLock::new(TagIndex::new()));
@@ -7700,8 +7705,8 @@ fn test_app_with_api_keys(enabled: bool) -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
-        storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, enabled, test_plugin_runtime(),
-        720,
+        storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(),
+        720, 5, 30,
     );
     let app = crate::api::router(state);
     (app, tmp)
@@ -7744,21 +7749,36 @@ fn create_read_key(root: &std::path::Path) -> (String, String) {
 }
 
 #[tokio::test]
-async fn test_api_keys_disabled_rejects_management() {
-    let (app, _tmp) = test_app_with_api_keys(false);
+async fn test_unauthenticated_without_connect_info_passes() {
+    // Without ConnectInfo (test mode), requests are treated as localhost and pass through
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/api-keys")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 #[tokio::test]
-async fn test_api_key_middleware_no_header_passes() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+async fn test_unauthenticated_from_remote_rejected() {
+    // With ConnectInfo showing a non-loopback address, unauthenticated requests are rejected
+    let (app, _tmp) = test_app_with_api_keys();
+    let remote_addr: std::net::SocketAddr = "192.168.1.100:12345".parse().unwrap();
     let req = Request::builder()
-        .uri("/api/v1/health")
+        .uri("/api/v1/api-keys")
+        .extension(axum::extract::ConnectInfo(remote_addr))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_auth_path_always_accessible() {
+    let (app, _tmp) = test_app_with_api_keys();
+    let req = Request::builder()
+        .uri("/api/v1/auth/status")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -7767,7 +7787,7 @@ async fn test_api_key_middleware_no_header_passes() {
 
 #[tokio::test]
 async fn test_api_key_middleware_valid_key_passes() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_admin_key(tmp.path());
     let req = Request::builder()
         .uri("/api/v1/health")
@@ -7780,7 +7800,7 @@ async fn test_api_key_middleware_valid_key_passes() {
 
 #[tokio::test]
 async fn test_api_key_middleware_invalid_key_rejected() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/health")
         .header("Authorization", "Bearer invalid-key-value")
@@ -7792,7 +7812,7 @@ async fn test_api_key_middleware_invalid_key_rejected() {
 
 #[tokio::test]
 async fn test_api_key_middleware_malformed_header_rejected() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/health")
         .header("Authorization", "Basic not-a-bearer-token")
@@ -7804,7 +7824,7 @@ async fn test_api_key_middleware_malformed_header_rejected() {
 
 #[tokio::test]
 async fn test_list_api_keys_requires_admin() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_read_key(tmp.path());
     let req = Request::builder()
         .uri("/api/v1/api-keys")
@@ -7816,8 +7836,9 @@ async fn test_list_api_keys_requires_admin() {
 }
 
 #[tokio::test]
-async fn test_api_keys_unauthenticated_allowed() {
-    let (app, _tmp) = test_app_with_api_keys(true);
+async fn test_api_keys_without_connect_info_passes() {
+    // Without ConnectInfo (test mode), requests are treated as localhost with admin access
+    let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/api-keys")
         .body(Body::empty())
@@ -7828,7 +7849,7 @@ async fn test_api_keys_unauthenticated_allowed() {
 
 #[tokio::test]
 async fn test_create_and_list_api_keys() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_admin_key(tmp.path());
 
     let create_req = Request::builder()
@@ -7866,7 +7887,7 @@ async fn test_create_and_list_api_keys() {
 
 #[tokio::test]
 async fn test_delete_api_key() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (admin_id, raw_key) = create_admin_key(tmp.path());
 
     let delete_req = Request::builder()
@@ -7881,7 +7902,7 @@ async fn test_delete_api_key() {
 
 #[tokio::test]
 async fn test_delete_nonexistent_api_key() {
-    let (app, tmp) = test_app_with_api_keys(true);
+    let (app, tmp) = test_app_with_api_keys();
     let (_id, raw_key) = create_admin_key(tmp.path());
     let fake_id = uuid::Uuid::new_v4().to_string();
     let delete_req = Request::builder()

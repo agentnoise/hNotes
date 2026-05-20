@@ -153,7 +153,7 @@ pub fn router(state: AppState) -> Router {
         .layer(axum::middleware::from_fn(auth::permission_guard))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            auth::api_key_middleware,
+            auth::auth_middleware,
         ))
         .with_state(state);
 
