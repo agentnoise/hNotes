@@ -1,6 +1,7 @@
 use crate::ai::AiManager;
 #[allow(unused_imports)]
 use crate::auth::{self, ApiKeysConfig};
+use crate::plugins::PluginRuntime;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
 use crate::tags::TagIndex;
@@ -20,8 +21,10 @@ pub struct AppState {
     pub workspace_manager: WorkspaceManager,
     pub ai_manager: AiManager,
     pub api_keys_enabled: bool,
+    pub plugin_runtime: Arc<PluginRuntime>,
 }
 
+#[allow(clippy::too_many_arguments)]
 impl AppState {
     pub fn new(
         storage: Arc<StorageEngine>,
@@ -31,6 +34,7 @@ impl AppState {
         workspace_manager: WorkspaceManager,
         ai_manager: AiManager,
         api_keys_enabled: bool,
+        plugin_runtime: Arc<PluginRuntime>,
     ) -> Self {
         Self {
             storage,
@@ -40,6 +44,7 @@ impl AppState {
             workspace_manager,
             ai_manager,
             api_keys_enabled,
+            plugin_runtime,
         }
     }
 

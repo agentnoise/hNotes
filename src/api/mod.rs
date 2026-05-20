@@ -31,6 +31,7 @@ pub mod workspaces;
 pub mod ai;
 pub mod api_keys;
 pub mod auth;
+pub mod plugins;
 
 // Re-export shared security helpers for convenient access from handler modules
 #[allow(unused_imports)]
@@ -136,6 +137,11 @@ pub fn router(state: AppState) -> Router {
         .route("/system/pick-directory", post(system::pick_directory))
         .route("/api-keys", get(api_keys::list_api_keys).post(api_keys::create_api_key))
         .route("/api-keys/:id", delete(api_keys::delete_api_key))
+        .route("/plugins", get(plugins::list_plugins).post(plugins::upload_plugin))
+        .route("/plugins/:id", get(plugins::get_plugin_detail).delete(plugins::delete_plugin))
+        .route("/plugins/:id/enable", put(plugins::enable_plugin))
+        .route("/plugins/:id/disable", put(plugins::disable_plugin))
+        .route("/plugins/:id/settings", get(plugins::get_plugin_settings).put(plugins::update_plugin_settings))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_SIZE as usize))

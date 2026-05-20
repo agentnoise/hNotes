@@ -7,7 +7,7 @@
    * Calls `queryDatabase` with SQL generated from the chart config
    * and renders a ChartRenderer component.
    */
-  import { queryDatabase } from '@api/client';
+  import { getDatabase, queryDatabase } from '@api/client';
   import { getDbRevision, getWorkspaceRoot } from '@stores/database.svelte';
   import type { DbQueryResponse, DatavizConfig } from '@app-types/index';
   import { generateDatavizSQL } from '@utils/datavizConfig';
@@ -24,8 +24,6 @@
   let error = $state<string | null>(null);
   let loading = $state(true);
 
-  const sql = $derived(generateDatavizSQL(config));
-
   $effect(() => {
     const rev = getDbRevision(path);
     void rev;
@@ -36,7 +34,15 @@
     loading = true;
     error = null;
     try {
-      result = await queryDatabase(path, sql, getWorkspaceRoot() || undefined);
+      const root = getWorkspaceRoot() || undefined;
+      const db = await getDatabase(path, root);
+      const map = new Map<string, string>();
+      for (const col of db.schema.columns) {
+        map.set(col.name, col.id);
+      }
+
+      const generatedSql = generateDatavizSQL(config, map);
+      result = await queryDatabase(path, generatedSql, root);
     } catch (err) {
       result = null;
       error = err instanceof Error ? err.message : 'Query failed';

@@ -2,7 +2,7 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.21.1** (backend) / **v0.22.0** (frontend). Phases 1, 2, 3, and 5 complete.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.23.0** (backend) / **v0.23.0** (frontend). Phases 1, 2, 3, and 5 complete.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
@@ -10,7 +10,9 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 
 **Shipped (Phase 5):** Enhanced diagram editor (§28), theme scope — global vs. per-workspace (§29), custom icon pack import with file/URL import, custom pack tabs, pack management in Settings, import validation with ID conflict checks (§30A–30D), expanded default emoji set — ~425 emojis in 11 groups (§30E), editor tabs (§31 — Goal 31 tab system, not icon system), collapsible file tree sidebar (§32).
 
-**Not yet implemented:** In-note images (planned); mindmap mode (§34, planned); dataviz charts (§33, planned); external API + auth (§35, planned); plugin system (§36, planned).
+**Not yet implemented:** In-note images (planned); mindmap mode (§34, planned).
+
+**In progress:** Dataviz charts (§33, shipped); External API auth (§35, shipped); Plugin system (§36, in progress).
 
 ## Tech Stack
 

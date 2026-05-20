@@ -73,6 +73,12 @@
       component: () => import('@components/ApiKeysSection.svelte'),
     });
     registerSection({
+      id: 'plugins',
+      label: 'Plugins',
+      icon: '🧩',
+      component: () => import('@components/PluginsSection.svelte'),
+    });
+    registerSection({
       id: 'workspaces',
       label: 'Workspaces',
       icon: '📁',

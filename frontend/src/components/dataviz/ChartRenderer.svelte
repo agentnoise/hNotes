@@ -19,6 +19,7 @@
   let canvasEl: HTMLCanvasElement | undefined = $state();
   let chartInstance: any | null = $state(null);
   let tableContainer: HTMLDivElement | undefined = $state();
+  let renderError = $state<string | null>(null);
 
   $effect(() => {
     if (chartType === 'table') {
@@ -46,33 +47,43 @@
   }
 
   async function renderChart(): Promise<void> {
+    renderError = null;
     const canvas = canvasEl;
     if (!canvas) return;
 
-    const ChartMod = await import('chart.js');
-    const Chart = ChartMod.Chart;
+    try {
+      // Chart.js v4 is tree-shakable: importing `chart.js` gives only the core
+      // class — controllers/elements/scales/plugins must be registered, or
+      // `new Chart()` throws "<type> is not a registered controller".
+      const ChartMod = await import('chart.js');
+      const Chart = ChartMod.Chart;
+      Chart.register(...ChartMod.registerables);
 
-    if (chartType === 'heatmap') {
-      await import('chartjs-chart-matrix');
+      if (chartType === 'heatmap') {
+        await import('chartjs-chart-matrix');
+      }
+      if (chartType === 'treemap') {
+        await import('chartjs-chart-treemap');
+      }
+
+      destroyChart();
+
+      const theme = getThemeColors();
+      const columns = data.columns.filter((c) => !c.name.startsWith('_'));
+      const rows = data.rows;
+
+      const chartTypeStr = chartType === 'area' ? 'line' : chartType === 'heatmap' ? 'matrix' : chartType;
+      const config = buildChartData(chartType, chartTypeStr, columns, rows, theme);
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      chartInstance = new (Chart as any)(ctx, config);
+    } catch (err) {
+      renderError = err instanceof Error ? err.message : 'Chart render failed';
+      console.error('[ChartRenderer] Failed to render chart:', err);
     }
-    if (chartType === 'treemap') {
-      await import('chartjs-chart-treemap');
-    }
-
-    destroyChart();
-
-    const theme = getThemeColors();
-    const columns = data.columns.filter((c) => !c.name.startsWith('_'));
-    const rows = data.rows;
-
-    const chartTypeStr = chartType === 'area' ? 'line' : chartType === 'heatmap' ? 'matrix' : chartType;
-    const config = buildChartData(chartType, chartTypeStr, columns, rows, theme);
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    chartInstance = new (Chart as any)(ctx, config);
   }
 
   function buildChartData(
@@ -196,6 +207,11 @@
 {:else}
   <div class="dataviz-chart-container">
     <canvas bind:this={canvasEl}></canvas>
+    {#if renderError}
+      <div class="dataviz-render-error" role="alert">
+        <strong>chart render failed:</strong> {renderError}
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -204,6 +220,20 @@
     position: relative;
     width: 100%;
     height: 280px;
+  }
+
+  .dataviz-render-error {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 12px;
+    color: var(--color-danger, #dc2626);
+    font-size: 13px;
+    text-align: center;
+    background: var(--color-surface-secondary, #f9fafb);
+    border-radius: var(--border-radius-sm, 4px);
   }
 
   .dataviz-table-container :global(table) {

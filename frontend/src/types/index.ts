@@ -741,3 +741,31 @@ export interface CreateApiKeyResponse {
   id: string;
   key: string;
 }
+
+export interface PluginSummary {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  enabled: boolean;
+  status: 'enabled' | 'disabled' | string;
+  has_server: boolean;
+  has_client: boolean;
+}
+
+export interface ListPluginsResponse {
+  plugins: PluginSummary[];
+}
+
+export interface PluginDetailResponse {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  permissions: string[];
+  enabled: boolean;
+  status: string;
+  has_server: boolean;
+  has_client: boolean;
+  settings: Record<string, string>;
+}

@@ -1,0 +1,138 @@
+/**
+ * Client-side plugin loader and lifecycle manager.
+ *
+ * Loads plugin client JS modules via dynamic import(),
+ * tracks registered hooks, and provides cleanup on unload.
+ */
+
+import { getPlugins, loadPlugins } from '@stores/plugins.svelte';
+import type { SlashCommandItem } from '@utils/slashCommandItems';
+import {
+  registerPluginSlashCommands,
+  unregisterPluginSlashCommands,
+} from '@utils/slashCommandItems';
+
+export interface PluginHooks {
+  slashCommands?: SlashCommandItem[];
+  settingsPanel?: (container: HTMLElement) => void;
+  cleanup?: () => void;
+}
+
+interface LoadedPlugin {
+  pluginId: string;
+  hooks: PluginHooks;
+  module: unknown;
+}
+
+const loadedPlugins = new Map<string, LoadedPlugin>();
+
+export function getLoadedPlugins(): Map<string, LoadedPlugin> {
+  return loadedPlugins;
+}
+
+export async function loadPluginClient(pluginId: string, clientJsPath: string): Promise<boolean> {
+  if (loadedPlugins.has(pluginId)) {
+    return true;
+  }
+
+  try {
+    const apiBase = '/api/v1/plugins';
+    const encodedId = encodeURIComponent(pluginId);
+    const encodedPath = encodeURIComponent(clientJsPath);
+    const moduleUrl = `${apiBase}/${encodedId}/client/${encodedPath}`;
+
+    const module = await import(/* @vite-ignore */ moduleUrl);
+
+    const hooks: PluginHooks = {};
+
+    if (typeof module.registerSlashCommands === 'function') {
+      const commands = module.registerSlashCommands() as SlashCommandItem[];
+      if (Array.isArray(commands)) {
+        const prefixed = commands.map((cmd) => ({
+          ...cmd,
+          id: `plugin:${pluginId}:${cmd.id}`,
+          label: cmd.label,
+          description: cmd.description || '',
+          icon: cmd.icon || '🧩',
+        }));
+        hooks.slashCommands = prefixed;
+        registerPluginSlashCommands(pluginId, prefixed);
+      }
+    }
+
+    if (typeof module.registerSettingsPanel === 'function') {
+      hooks.settingsPanel = module.registerSettingsPanel as (container: HTMLElement) => void;
+    }
+
+    if (typeof module.cleanup === 'function') {
+      hooks.cleanup = module.cleanup as () => void;
+    }
+
+    loadedPlugins.set(pluginId, { pluginId, hooks, module });
+    return true;
+  } catch (err) {
+    console.error(`Failed to load plugin client for '${pluginId}':`, err);
+    return false;
+  }
+}
+
+export function unloadPluginClient(pluginId: string): void {
+  const loaded = loadedPlugins.get(pluginId);
+  if (!loaded) return;
+
+  if (loaded.hooks.cleanup) {
+    try {
+      loaded.hooks.cleanup();
+    } catch (err) {
+      console.error(`Plugin '${pluginId}' cleanup failed:`, err);
+    }
+  }
+
+  unregisterPluginSlashCommands(pluginId);
+  loadedPlugins.delete(pluginId);
+}
+
+export async function syncPluginClients(): Promise<void> {
+  await loadPlugins();
+
+  const plugins = getPlugins();
+  const activeIds = new Set<string>();
+
+  for (const plugin of plugins) {
+    if (plugin.enabled && plugin.has_client && plugin.status === 'enabled') {
+      if (!loadedPlugins.has(plugin.id)) {
+        const manifest = await getPluginManifest(plugin.id);
+        if (manifest?.client?.js) {
+          await loadPluginClient(plugin.id, manifest.client.js);
+        }
+      }
+      activeIds.add(plugin.id);
+    }
+  }
+
+  for (const [id] of loadedPlugins) {
+    if (!activeIds.has(id)) {
+      unloadPluginClient(id);
+    }
+  }
+}
+
+async function getPluginManifest(
+  pluginId: string,
+): Promise<{ client?: { js: string; slash_commands?: Array<{ id: string; label: string; description?: string }> } } | null> {
+  try {
+    const apiBase = '/api/v1/plugins';
+    const encodedId = encodeURIComponent(pluginId);
+    const root = localStorage.getItem('hnotes_root') || '';
+    const query = root ? `?root=${encodeURIComponent(root)}` : '';
+    const response = await fetch(`${apiBase}/${encodedId}${query}`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+export function isPluginLoaded(pluginId: string): boolean {
+  return loadedPlugins.has(pluginId);
+}

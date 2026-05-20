@@ -90,6 +90,11 @@ export function parseDatavizFence(body: string): {
 /**
  * Generate a SQL SELECT statement from a dataviz config.
  *
+ * `columns` maps user-facing column display names (e.g. "Name") to
+ * their SQLite column IDs (e.g. "col_a1b2c3d4"). When provided,
+ * user-facing names in `config.x` and `config.y` are translated to
+ * the real column IDs so the query can run against the `data` table.
+ *
  * - Aggregation (y is "Count", "Avg", "Sum", "Min", "Max"):
  *   `SELECT {x}, {agg}({y_col}) AS {y} FROM data GROUP BY {x}`
  * - Scatter/heatmap (two numeric columns):
@@ -98,22 +103,42 @@ export function parseDatavizFence(body: string): {
  * - All others (bar, line, pie, area, treemap) with non-aggregate y:
  *   `SELECT {x}, {y} FROM data`
  */
-export function generateDatavizSQL(config: DatavizConfig): string {
+export function generateDatavizSQL(
+  config: DatavizConfig,
+  columns?: Map<string, string>,
+): string {
   if (config.chart === 'table') {
     return 'SELECT * FROM data';
   }
 
   const yLower = config.y.toLowerCase();
   const isAggregation = AGGREGATION_Y_VALUES.includes(yLower);
-  const xCol = escapeColumnRef(config.x);
+  const xCol = resolveColumnRef(config.x, columns);
 
   if (isAggregation) {
     const aggFunc = yLower.toUpperCase();
     return `SELECT ${xCol}, ${aggFunc}(*) AS ${quoteIdent(config.y)} FROM data GROUP BY ${xCol}`;
   }
 
-  const yCol = escapeColumnRef(config.y);
+  const yCol = resolveColumnRef(config.y, columns);
   return `SELECT ${xCol}, ${yCol} FROM data`;
+}
+
+/**
+ * Resolve a user-facing column name to its SQLite column ID.
+ *
+ * If `columns` is provided and the name matches a display name in the
+ * map, return the `col_<uuid>` value. Otherwise, fall back to the name
+ * as-is (with standard SQL escaping for special characters).
+ */
+function resolveColumnRef(name: string, columns?: Map<string, string>): string {
+  if (columns) {
+    const colId = columns.get(name);
+    if (colId) {
+      return colId;
+    }
+  }
+  return escapeColumnRef(name);
 }
 
 /**

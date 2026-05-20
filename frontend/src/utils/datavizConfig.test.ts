@@ -172,4 +172,53 @@ describe('generateDatavizSQL', () => {
     expect(sqlLower).toBe('SELECT A, COUNT(*) AS count FROM data GROUP BY A');
     expect(sqlUpper).toBe('SELECT A, COUNT(*) AS Count FROM data GROUP BY A');
   });
+
+  describe('column name resolution', () => {
+    it('resolves display names to col_<uuid> column IDs', () => {
+      const columns = new Map([
+        ['Name', 'col_abc123'],
+        ['Status', 'col_def456'],
+      ]);
+      const sql = generateDatavizSQL({ chart: 'pie', x: 'Name', y: 'Status' }, columns);
+      expect(sql).toBe('SELECT col_abc123, col_def456 FROM data');
+    });
+
+    it('resolves x column with aggregation', () => {
+      const columns = new Map([
+        ['Name', 'col_abc123'],
+      ]);
+      const sql = generateDatavizSQL({ chart: 'bar', x: 'Name', y: 'Count' }, columns);
+      expect(sql).toBe('SELECT col_abc123, COUNT(*) AS Count FROM data GROUP BY col_abc123');
+    });
+
+    it('falls back to escaped name when column not in map', () => {
+      const columns = new Map([
+        ['Name', 'col_abc123'],
+      ]);
+      const sql = generateDatavizSQL({ chart: 'bar', x: 'Name', y: 'Unknown' }, columns);
+      expect(sql).toBe('SELECT col_abc123, Unknown FROM data');
+    });
+
+    it('falls back to escaped name when no columns map provided', () => {
+      const sql = generateDatavizSQL({ chart: 'bar', x: 'Name', y: 'Status' });
+      expect(sql).toBe('SELECT Name, Status FROM data');
+    });
+
+    it('resolves both columns for scatter chart', () => {
+      const columns = new Map([
+        ['Lat', 'col_x1'],
+        ['Lng', 'col_y2'],
+      ]);
+      const sql = generateDatavizSQL({ chart: 'scatter', x: 'Lat', y: 'Lng' }, columns);
+      expect(sql).toBe('SELECT col_x1, col_y2 FROM data');
+    });
+
+    it('table chart ignores columns map', () => {
+      const columns = new Map([
+        ['Name', 'col_abc123'],
+      ]);
+      const sql = generateDatavizSQL({ chart: 'table', x: 'Name', y: 'anything' }, columns);
+      expect(sql).toBe('SELECT * FROM data');
+    });
+  });
 });
