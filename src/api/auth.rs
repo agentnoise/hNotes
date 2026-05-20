@@ -22,7 +22,6 @@ use std::time::Instant;
 pub enum AuthSource {
     Session,
     ApiKey,
-    Localhost,
 }
 
 #[derive(Clone)]
@@ -396,8 +395,13 @@ pub async fn auth_middleware(
 ) -> Response {
     let path = req.uri().path();
 
-    // Auth endpoints are always accessible (no auth needed for login/setup/status)
-    if path.starts_with("/api/v1/auth/") {
+    // Auth endpoints are always accessible (no auth needed for login/setup/status).
+    // The middleware is attached to the `/api/v1` nested router, and Axum strips
+    // the nest prefix before inner middleware sees the path — so we match the
+    // post-strip path `/auth/`, not `/api/v1/auth/`. The previous prefix check
+    // never matched any real request; /auth/* worked only because it fell
+    // through to the (now-removed) localhost bypass.
+    if path.starts_with("/auth/") {
         return next.run(req).await;
     }
 
@@ -469,29 +473,16 @@ pub async fn auth_middleware(
             None => unauthorized_response("Invalid API key"),
         }
     } else {
-        // No auth credentials provided — only the localhost bypass remains.
-        // DEFAULT DENY: if ConnectInfo is absent we cannot verify the peer
-        // is local, so we must reject. The previous "no ConnectInfo → trust
-        // as Admin" branch was a fail-open hole that rendered the entire
-        // API unauthenticated whenever `axum::serve` wasn't wired with
-        // `into_make_service_with_connect_info` (which is the default).
-        let is_loopback = req
-            .extensions()
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-            .map(|ci| ci.0.ip().is_loopback())
-            .unwrap_or(false);
-
-        if is_loopback {
-            let info = AuthInfo {
-                key_id: String::new(),
-                permissions: vec![Permission::Admin],
-                source: AuthSource::Localhost,
-            };
-            let mut req = req;
-            req.extensions_mut().insert(info);
-            return next.run(req).await;
-        }
-
+        // No session cookie, no Bearer key, no /auth/* exemption — reject.
+        //
+        // The previous IP-based localhost bypass was removed because any
+        // reverse proxy (Vite dev server, nginx, Caddy, Cloudflare) makes
+        // the backend see the proxy's IP as the peer, not the real client.
+        // Trusting "loopback" then granted Admin to whoever the proxy was
+        // forwarding for — including unauthenticated LAN/Internet callers.
+        // Auth is now required regardless of peer IP: the in-app frontend
+        // carries a session cookie after pincode login, external clients
+        // carry a Bearer API key. ConnectInfo is unused.
         unauthorized_response("Authentication required")
     }
 }

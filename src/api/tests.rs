@@ -23,37 +23,67 @@ fn test_plugin_runtime() -> Arc<PluginRuntime> {
     Arc::new(PluginRuntime::new().expect("plugin runtime should init"))
 }
 
-/// Wrap a test router with a layer that injects loopback `ConnectInfo` for
-/// any request that doesn't already carry one.
+/// Shared admin API key used by the test infrastructure. Generated once
+/// per test run; written into each test app's `.api_keys.json` by
+/// `ensure_test_admin_key()`. Injected onto requests by the layer
+/// `with_test_admin_auth()` registers.
 ///
-/// The auth middleware's localhost bypass only fires when the peer IP is a
-/// loopback address, and `tower::ServiceExt::oneshot` (used by every test
-/// in this file) does not go through a real TCP listener — so requests
-/// reach the router without any `ConnectInfo` extension. Pre-fix, the
-/// middleware fell back to a fail-open "treat absent ConnectInfo as Admin"
-/// default; that hole has been closed. Tests now simulate "request from
-/// localhost" via this layer instead.
-///
-/// Tests that explicitly want a non-loopback peer (e.g.
-/// `test_unauthenticated_from_remote_rejected`) set their own
-/// `ConnectInfo` on the request — this layer skips when one is already
-/// present so those tests still work.
-fn with_test_connect_info(router: axum::Router) -> axum::Router {
-    router.layer(axum::middleware::from_fn(inject_loopback_if_absent))
+/// This replaces the previous IP-based localhost bypass that tests
+/// relied on. The bypass was removed from production code because any
+/// reverse proxy (Vite, nginx, Caddy) lets unauthenticated traffic
+/// inherit the proxy's loopback peer IP. Tests now authenticate
+/// explicitly the same way external clients do — via a Bearer key.
+static TEST_ADMIN_RAW_KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn test_admin_raw_key() -> &'static str {
+    TEST_ADMIN_RAW_KEY.get_or_init(|| {
+        let (raw, _hash, _prefix) = crate::auth::generate_api_key();
+        raw
+    })
 }
 
-async fn inject_loopback_if_absent(
+/// Ensure the shared test admin key exists in `<root>/.api_keys.json`.
+/// Idempotent — safe to call multiple times against the same root.
+fn ensure_test_admin_key(root: &std::path::Path) {
+    use crate::auth;
+    let raw = test_admin_raw_key();
+    let key_hash = auth::hash_key(raw);
+    let mut config = auth::load_api_keys(root).unwrap_or_default();
+    if config.keys.iter().any(|k| k.key_hash == key_hash) {
+        return;
+    }
+    config.keys.push(auth::ApiKey {
+        id: "test-admin".to_string(),
+        label: "Test Admin (auto-injected)".to_string(),
+        key_hash,
+        key_prefix: raw.chars().take(4).collect(),
+        permissions: vec![auth::Permission::Admin],
+        created_at: chrono::Utc::now(),
+        expires_at: None,
+    });
+    auth::save_api_keys(root, &config).expect("write test admin key");
+}
+
+/// Wrap a test router with a layer that injects an admin Bearer header
+/// when the request doesn't already carry one. Tests that explicitly set
+/// `Authorization` (e.g. to test wrong-key or read-only-key behavior)
+/// override the auto-injection — the layer only fills in the absence.
+fn with_test_admin_auth(router: axum::Router) -> axum::Router {
+    router.layer(axum::middleware::from_fn(inject_admin_bearer_if_absent))
+}
+
+async fn inject_admin_bearer_if_absent(
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    use std::net::SocketAddr;
-    if req
-        .extensions()
-        .get::<axum::extract::ConnectInfo<SocketAddr>>()
-        .is_none()
+    if !req
+        .headers()
+        .contains_key(axum::http::header::AUTHORIZATION)
     {
-        let addr: SocketAddr = "127.0.0.1:12345".parse().unwrap();
-        req.extensions_mut().insert(axum::extract::ConnectInfo(addr));
+        let bearer = format!("Bearer {}", test_admin_raw_key());
+        if let Ok(v) = bearer.parse() {
+            req.headers_mut().insert(axum::http::header::AUTHORIZATION, v);
+        }
     }
     next.run(req).await
 }
@@ -74,7 +104,8 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
         crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
-    let app = with_test_connect_info(crate::api::router(state));
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
     (app, tmp)
 }
 
@@ -113,7 +144,8 @@ fn test_app_with_state() -> (
         5,
         30,
     );
-    let app = with_test_connect_info(crate::api::router(state));
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
     (
         app,
         tmp,
@@ -134,10 +166,12 @@ fn fresh_router(
     theme_manager: ThemeManager,
     workspace_manager: WorkspaceManager,
 ) -> axum::Router {
+    let root = storage.root_dir.clone();
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
         crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
-    with_test_connect_info(crate::api::router(state))
+    ensure_test_admin_key(&root);
+    with_test_admin_auth(crate::api::router(state))
 }
 
 /// Helper to collect the response body as bytes.
@@ -1337,7 +1371,8 @@ async fn test_theme_persistence_across_restart() {
         5,
         30,
     );
-    let app = with_test_connect_info(crate::api::router(state));
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
 
     let body = serde_json::json!({
         "name": "Persisted",
@@ -1999,7 +2034,8 @@ async fn test_workspace_persistence_across_restart() {
         5,
         30,
     );
-    let app = with_test_connect_info(crate::api::router(state));
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
 
     let root = workspace_root(&tmp, "persist");
     let body = serde_json::json!({
@@ -2167,7 +2203,8 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         5,
         30,
     );
-    let app = with_test_connect_info(crate::api::router(state));
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
 
     let req = Request::builder()
         .uri("/api/v1/workspaces")
@@ -2224,14 +2261,18 @@ async fn test_permission_guard_read_key_can_read() {
 }
 
 #[tokio::test]
-async fn test_permission_guard_no_key_allows_all() {
+async fn test_unauthenticated_request_rejected() {
+    // Auth is always required. A request with no session cookie, no Bearer
+    // key, and no /auth/* exemption is 401 regardless of peer IP — there is
+    // no longer a localhost bypass, since any reverse proxy makes the peer
+    // appear loopback while the real client is anywhere on the Internet.
     let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/health")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
 // ─── Workspace Tab Store Tests ──────────────────────────────────────────
@@ -2488,7 +2529,8 @@ async fn test_workspace_tab_persistence_across_restart() {
         5,
         30,
     );
-    let app = with_test_connect_info(crate::api::router(state));
+    ensure_test_admin_key(tmp.path());
+    let app = with_test_admin_auth(crate::api::router(state));
 
     let root = workspace_root(&tmp, "tab_persist");
     let body = serde_json::json!({
@@ -7742,7 +7784,9 @@ fn test_app_with_api_keys() -> (axum::Router, tempfile::TempDir) {
         storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(),
         720, 5, 30,
     );
-    let app = with_test_connect_info(crate::api::router(state));
+    // Tests in this group exercise the auth middleware directly; they
+    // manage credentials per-request. Do NOT auto-inject admin auth here.
+    let app = crate::api::router(state);
     (app, tmp)
 }
 
@@ -7783,15 +7827,16 @@ fn create_read_key(root: &std::path::Path) -> (String, String) {
 }
 
 #[tokio::test]
-async fn test_unauthenticated_without_connect_info_passes() {
-    // Without ConnectInfo (test mode), requests are treated as localhost and pass through
+async fn test_unauthenticated_api_keys_request_rejected() {
+    // No localhost bypass — `/api-keys` requires auth like every other
+    // non-/auth/* endpoint.
     let (app, _tmp) = test_app_with_api_keys();
     let req = Request::builder()
         .uri("/api/v1/api-keys")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -7870,11 +7915,14 @@ async fn test_list_api_keys_requires_admin() {
 }
 
 #[tokio::test]
-async fn test_api_keys_without_connect_info_passes() {
-    // Without ConnectInfo (test mode), requests are treated as localhost with admin access
-    let (app, _tmp) = test_app_with_api_keys();
+async fn test_api_keys_listing_requires_auth() {
+    // Listing keys requires auth (was previously testing the now-removed
+    // ConnectInfo bypass; kept as a positive guard against regression).
+    let (app, tmp) = test_app_with_api_keys();
+    let (_id, raw_key) = create_admin_key(tmp.path());
     let req = Request::builder()
         .uri("/api/v1/api-keys")
+        .header("Authorization", format!("Bearer {}", raw_key))
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
