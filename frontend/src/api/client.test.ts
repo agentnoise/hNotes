@@ -1425,3 +1425,67 @@ describe('instantiateTemplate', () => {
     expect(url).toContain('root=%2Fwork');
   });
 });
+
+// ============================================================
+// Auth guard (37H — credentials + global 401 interceptor)
+// ============================================================
+
+import { login as apiLogin, changePincode as apiChangePincode } from './client';
+import {
+  getAuthenticated,
+  markSessionValid,
+  resetStore as resetAuthStore,
+} from '@stores/auth.svelte';
+
+describe('auth guard (37H)', () => {
+  beforeEach(() => {
+    resetAuthStore();
+  });
+
+  it('sends credentials: same-origin on every request', async () => {
+    mockFetchResponse(200, []);
+    await getFileTree();
+    const opts = vi.mocked(fetch).mock.calls[0][1] as RequestInit;
+    expect(opts.credentials).toBe('same-origin');
+  });
+
+  it('triggers lock screen on 401 from a normal endpoint', async () => {
+    markSessionValid();
+    expect(getAuthenticated()).toBe(true);
+    mockFetchResponse(401, { error: 'Authentication required' });
+    await expect(getFileTree()).rejects.toThrow(ApiRequestError);
+    expect(getAuthenticated()).toBe(false);
+  });
+
+  it('does NOT trigger lock screen on 401 from /auth/login (wrong pin)', async () => {
+    markSessionValid();
+    expect(getAuthenticated()).toBe(true);
+    mockFetchResponse(401, { error: 'Invalid pincode' });
+    await expect(apiLogin('0000', false)).rejects.toThrow(ApiRequestError);
+    // Wrong pin during login must not log the user out — they're still typing.
+    expect(getAuthenticated()).toBe(true);
+  });
+
+  it('does NOT trigger lock screen on 401 from /auth/change-pincode', async () => {
+    markSessionValid();
+    expect(getAuthenticated()).toBe(true);
+    mockFetchResponse(401, { error: 'Current pincode is incorrect' });
+    await expect(apiChangePincode('0000', '5678')).rejects.toThrow(ApiRequestError);
+    // The Settings form surfaces the error itself; don't kick the user out.
+    expect(getAuthenticated()).toBe(true);
+  });
+
+  it('leaves authenticated unchanged on a 200 from a normal endpoint', async () => {
+    markSessionValid();
+    mockFetchResponse(200, []);
+    await getFileTree();
+    expect(getAuthenticated()).toBe(true);
+  });
+
+  it('leaves authenticated unchanged on a non-401 error from a normal endpoint', async () => {
+    markSessionValid();
+    mockFetchResponse(500, { error: 'boom' });
+    await expect(getFileTree()).rejects.toThrow(ApiRequestError);
+    expect(getAuthenticated()).toBe(true);
+  });
+});
