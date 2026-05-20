@@ -39,7 +39,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime());
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime(), 720);
     let app = crate::api::router(state);
     (app, tmp)
 }
@@ -76,6 +76,7 @@ fn test_app_with_state() -> (
         ai_manager,
         true,
         test_plugin_runtime(),
+        720,
     );
     let app = crate::api::router(state);
     (
@@ -100,7 +101,7 @@ fn fresh_router(
 ) -> axum::Router {
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime());
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, true, test_plugin_runtime(), 720);
     crate::api::router(state)
 }
 
@@ -1298,6 +1299,7 @@ async fn test_theme_persistence_across_restart() {
         ai_manager,
         true,
         test_plugin_runtime(),
+        720,
     );
     let app = crate::api::router(state);
 
@@ -1958,6 +1960,7 @@ async fn test_workspace_persistence_across_restart() {
         ai_manager,
         true,
         test_plugin_runtime(),
+        720,
     );
     let app = crate::api::router(state);
 
@@ -2124,6 +2127,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         ai_manager,
         true,
         test_plugin_runtime(),
+        720,
     );
     let app = crate::api::router(state);
 
@@ -2443,6 +2447,7 @@ async fn test_workspace_tab_persistence_across_restart() {
         ai_manager,
         true,
         test_plugin_runtime(),
+        720,
     );
     let app = crate::api::router(state);
 
@@ -7696,6 +7701,7 @@ fn test_app_with_api_keys(enabled: bool) -> (axum::Router, tempfile::TempDir) {
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
         storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, enabled, test_plugin_runtime(),
+        720,
     );
     let app = crate::api::router(state);
     (app, tmp)
@@ -8144,4 +8150,227 @@ async fn test_plugins_invalid_id() {
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// ── Auth endpoint tests ──
+
+#[tokio::test]
+async fn test_auth_status_no_pincode() {
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/auth/status")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["pincode_set"], false);
+}
+
+#[tokio::test]
+async fn test_auth_setup_pincode() {
+    let (app, tmp) = test_app();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/setup")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"1234"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let set_cookie = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(set_cookie.starts_with("hnotes_session="));
+    assert!(set_cookie.contains("HttpOnly"));
+    assert!(set_cookie.contains("SameSite=Lax"));
+
+    assert!(crate::auth::has_pincode_set(tmp.path()));
+}
+
+#[tokio::test]
+async fn test_auth_setup_twice_fails() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/setup")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"5678"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_auth_login_correct_pin() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"1234","remember":false}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let set_cookie = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["ok"], true);
+
+    assert!(set_cookie.starts_with("hnotes_session="));
+}
+
+#[tokio::test]
+async fn test_auth_login_wrong_pin() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"9999"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_auth_login_no_pincode_set() {
+    let (app, _tmp) = test_app();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"1234"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_auth_login_remember_me() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"pin":"1234","remember":true}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let set_cookie = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(set_cookie.contains("Max-Age=2592000"));
+}
+
+#[tokio::test]
+async fn test_auth_logout() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let session = crate::auth::create_session(false, 720);
+    let token = session.token.clone();
+    crate::auth::add_session(session, tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/logout")
+        .header("Cookie", format!("hnotes_session={}", token))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let set_cookie = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(set_cookie.contains("Max-Age=0"));
+}
+
+#[tokio::test]
+async fn test_auth_change_pincode() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let session = crate::auth::create_session(false, 720);
+    let token = session.token.clone();
+    crate::auth::add_session(session, tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/change-pincode")
+        .header("Content-Type", "application/json")
+        .header("Cookie", format!("hnotes_session={}", token))
+        .body(Body::from(r#"{"current_pin":"1234","new_pin":"5678"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    assert!(crate::auth::verify_pincode("5678", tmp.path()).unwrap());
+    assert!(!crate::auth::verify_pincode("1234", tmp.path()).unwrap());
+}
+
+#[tokio::test]
+async fn test_auth_change_pincode_wrong_current() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let session = crate::auth::create_session(false, 720);
+    let token = session.token.clone();
+    crate::auth::add_session(session, tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/change-pincode")
+        .header("Content-Type", "application/json")
+        .header("Cookie", format!("hnotes_session={}", token))
+        .body(Body::from(r#"{"current_pin":"9999","new_pin":"5678"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_auth_status_after_setup() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .uri("/api/v1/auth/status")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["pincode_set"], true);
 }

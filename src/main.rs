@@ -201,7 +201,7 @@ async fn main() {
     let plugin_runtime = std::sync::Arc::new(plugin_runtime);
 
     // Create AppState with storage engine, tag index, theme manager, workspace manager, AI manager, and plugin runtime
-    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, settings.api_keys_enabled, plugin_runtime);
+    let state = api::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, settings.api_keys_enabled, plugin_runtime, 720);
 
     // CORS layer: config-driven origins.
     // If cors_origins is empty or contains "*", allow all origins (development mode).
