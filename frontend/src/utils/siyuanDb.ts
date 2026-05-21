@@ -58,6 +58,36 @@ export function formatSelectOptionsForBackend(
   return JSON.stringify(options.map((o) => o.name));
 }
 
+/**
+ * Decode a SiYuan AV date value to an ISO 8601 string for the hnotes Date
+ * column. SiYuan stores dates as `{content: <unix-ms>, isNotEmpty, ...}`
+ * objects (the previous extractor read `value.date` as a plain number and
+ * silently dropped every date because `new Date({...})` is Invalid Date).
+ *
+ * Returns null when:
+ *   - the value is undefined/null,
+ *   - the date is explicitly empty (`isNotEmpty === false`),
+ *   - `content` is missing or non-finite,
+ *   - the resulting Date is invalid.
+ *
+ * The legacy `number` shape is also accepted, so any non-SiYuan caller or
+ * older data doesn't break.
+ */
+export function extractSiyuanDate(raw: SiyuanValue['date']): string | null {
+  if (raw == null) return null;
+  let ms: number | undefined;
+  if (typeof raw === 'number') {
+    ms = raw;
+  } else if (typeof raw === 'object') {
+    if (raw.isNotEmpty === false) return null;
+    if (typeof raw.content === 'number') ms = raw.content;
+  }
+  if (ms === undefined || !Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
 /** Get the initialized sql.js module (throws if not initialized). */
 export function getSqlJs(): { Database: new (data?: ArrayLike<number>) => import('sql.js').Database } {
   if (!sqlJsModule) throw new Error('sql.js not initialized — call initSqlJsOnce() first');
@@ -96,7 +126,21 @@ export interface SiyuanValue {
   mSelect?: { content: string; color?: string }[];
   number?: number | null;
   checkbox?: boolean;
-  date?: number;
+  /** SiYuan date cell shape. `content` is Unix ms. `isNotEmpty` distinguishes
+   *  a cleared cell (false) from one set to the epoch. `content2` /
+   *  `hasEndDate` describe an optional range end; hnotes' single-date column
+   *  ignores them. Legacy `number` form is tolerated for safety. */
+  date?:
+    | number
+    | {
+        content?: number;
+        isNotEmpty?: boolean;
+        hasEndDate?: boolean;
+        content2?: number;
+        isNotEmpty2?: boolean;
+        isNotTime?: boolean;
+        formattedContent?: string;
+      };
   url?: { content?: string } | string;
   text?: { content?: string } | string;
   relation?: { blockIDs?: string[]; contents?: unknown[] };
@@ -341,13 +385,8 @@ function extractCellValue(
     case 'checkbox':
       if (value.checkbox != null) return value.checkbox ? '1' : '0';
       return '0';
-    case 'date': {
-      if (value.date != null) {
-        const d = new Date(value.date);
-        if (!isNaN(d.getTime())) return d.toISOString();
-      }
-      return null;
-    }
+    case 'date':
+      return extractSiyuanDate(value.date);
     case 'url':
       if (typeof value.url === 'string') return value.url;
       if (typeof value.url === 'object' && value.url?.content) return value.url.content;

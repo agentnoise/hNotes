@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  extractSiyuanDate,
   formatSelectOptionsForBackend,
   mapColumnType,
   type SiyuanColumnKey,
@@ -206,6 +207,53 @@ describe('siyuanDb', () => {
       expect(out).toBe('["urgent"]');
       expect(out).not.toContain('color');
       expect(out).not.toContain('desc');
+    });
+  });
+
+  // Regression for the SiYuan import bug where every Date cell was dropped
+  // silently. The extractor read `value.date` as a plain number, but SiYuan
+  // actually stores `{content: <unix-ms>, isNotEmpty, ...}`. `new Date({...})`
+  // is Invalid Date → returned null → no date was ever written to the
+  // imported .hnotesdb.
+  describe('extractSiyuanDate', () => {
+    it('reads the unix-ms timestamp from the object shape SiYuan exports', () => {
+      // From Projects.sy.zip / Task AV / "Due Date" column:
+      //   "date": { "content": 1755234000000, "isNotEmpty": true, ... }
+      const iso = extractSiyuanDate({
+        content: 1755234000000,
+        isNotEmpty: true,
+        hasEndDate: false,
+        isNotTime: true,
+      });
+      expect(iso).toBe(new Date(1755234000000).toISOString());
+    });
+
+    it('returns null when isNotEmpty is false (explicit cleared cell)', () => {
+      expect(
+        extractSiyuanDate({
+          content: 1755234000000,
+          isNotEmpty: false,
+        }),
+      ).toBeNull();
+    });
+
+    it('returns null when content is missing', () => {
+      expect(extractSiyuanDate({ isNotEmpty: true })).toBeNull();
+    });
+
+    it('returns null on null/undefined input', () => {
+      expect(extractSiyuanDate(null as unknown as SiyuanValue['date'])).toBeNull();
+      expect(extractSiyuanDate(undefined)).toBeNull();
+    });
+
+    it('tolerates the legacy number form for forward-compat', () => {
+      const iso = extractSiyuanDate(1755234000000);
+      expect(iso).toBe(new Date(1755234000000).toISOString());
+    });
+
+    it('returns null on non-finite content (NaN, Infinity)', () => {
+      expect(extractSiyuanDate({ content: NaN })).toBeNull();
+      expect(extractSiyuanDate({ content: Infinity })).toBeNull();
     });
   });
 });
