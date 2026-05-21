@@ -19,31 +19,114 @@ end-to-end.
 ## Build
 
 ```
-cd test-plugin
-python3 build.py
+# From the repo root, compile WAT → WASM:
+cargo run --example build_test_plugin_wasm
+
+# Then zip the plugin:
+cd test-plugin && python3 build.py
 ```
 
-Produces `test-plugin/server/index.wasm` and `test-plugin/hnotes-test-plugin.zip`.
-The script has no dependencies — Python stdlib only.
+Produces `test-plugin/hnotes-test-plugin.zip`. To modify what the plugin
+does on the server side, edit `test-plugin/server/index.wat` and rerun
+`cargo run --example build_test_plugin_wasm`.
 
-## Install & test in the app
+## Install & smoke-test in the app
 
 1. Open hnotes → Settings → Plugins.
 2. Click **Install Plugin** and pick `hnotes-test-plugin.zip`.
-3. The plugin appears as **Disabled**. Confirm:
-   - Name `hnotes Test Plugin`, version `1.0.0`, description visible.
-   - 4 permission badges shown.
-4. Click **Enable**. Backend logs `Plugin 'hnotes-test-plugin' WASM loaded with 2 permitted endpoints`. Status flips to **Enabled**.
-5. Open the **gear** icon (settings) on the card. The custom
-   `registerSettingsPanel(container)` UI renders:
-   - Greeting (string), Stamp count (number), Use exclamation marks
-     (boolean), Output mode (select). Default values come from
-     `manifest.settings[].default`.
-   - **Save** writes via `PUT /api/v1/plugins/hnotes-test-plugin/settings`.
-     Reload-from-server confirms persistence.
-6. Click **Disable** → WASM unloads, status flips back to **Disabled**.
-7. Click **Remove** → the plugin folder under `<data_dir>/.plugins/` is
-   deleted.
+3. The plugin appears as **Disabled**. Confirm: name `hnotes Test
+   Plugin`, version `1.0.0`, description visible, 4 permission badges.
+4. Click **Enable**. Backend logs
+   `Plugin 'hnotes-test-plugin' WASM loaded with 2 permitted endpoints`.
+   Status flips to **Enabled**.
+5. Reload the app so `syncPluginClients()` runs on mount.
+
+### Slash commands (client JS hooks)
+
+Open any note, type `/`. Three new entries should appear with the
+`plugin:hnotes-test-plugin:*` id prefix:
+
+- 🧪 **Test: stamp** — inserts `[hnotes-test-plugin <ISO timestamp>]`
+- 🆔 **Test: UUID** — inserts a random UUID
+- 🦆 **Test: duck** — inserts a 🦆 / 🐤 / 🐣 / 🐥 emoji
+
+### Settings panel (custom UI hook)
+
+Click the ⚙️ gear on the plugin card. The custom
+`registerSettingsPanel(container)` UI renders: Greeting (string),
+Stamp count (number), Use exclamation marks (boolean), Output mode
+(select). Edit + Save → `PUT /api/v1/plugins/hnotes-test-plugin/settings`.
+Click "Reload from server" → values round-trip from disk.
+
+### Server host functions (WASM I/O)
+
+`handle_request` calls **`hnotes_write_note`**, **`hnotes_read_note`**,
+and **`hnotes_list_files`** in sequence on every dispatch. From the
+browser DevTools console (or curl, see below):
+
+```js
+const resp = await fetch('/api/v1/plugins/hnotes-test-plugin/ping', { method: 'POST' });
+const body = await resp.text();
+console.log(resp.status, body.split('\n').length, 'paths');
+```
+
+Expectations:
+
+- `resp.status` → **200**
+- `body` → newline-separated list of workspace files, e.g.
+  ```
+  README.md
+  projects/Trinity 6.2/Task.hnotesdb
+  …
+  ```
+- After the call, **two new files appear in your workspace**:
+  - `plugin-marker.md` — content `hnotes-test-plugin marker`
+    (proves `hnotes_write_note` worked)
+  - `plugin-readback.md` — same content as `plugin-marker.md`
+    (proves `hnotes_read_note` returned the right bytes — the plugin
+    reads the marker back, then writes those bytes to the readback file)
+
+If you call the endpoint with the plugin **disabled** you'll get **409**
+(plugin not loaded). If you remove a permission from the manifest and
+re-install, the corresponding host fn returns `-3` and that side-effect
+file simply doesn't appear.
+
+#### Equivalent curl (with a session cookie)
+
+```bash
+# Grab the cookie from your browser's DevTools (Application → Cookies),
+# or via /auth/login first:
+COOKIE='hnotes_session=<your-token>'
+curl -s -X POST -b "$COOKIE" \
+  http://localhost:9080/api/v1/plugins/hnotes-test-plugin/ping
+# → newline-separated workspace file paths
+```
+
+Then confirm the side-effects:
+```bash
+ls ~/Documents/MyNotes/plugin-marker.md ~/Documents/MyNotes/plugin-readback.md
+diff ~/Documents/MyNotes/plugin-marker.md ~/Documents/MyNotes/plugin-readback.md
+# → no output (files identical) means read_note returned exactly what
+#   write_note wrote.
+```
+
+### What's still demoed only by automated tests
+
+Two host functions don't fit in the live plugin without external
+fixtures, so they're covered by the backend test suite instead:
+
+- **`hnotes_query_database`** — needs a known `.hnotesdb` path and SQL
+  to be portable. See `runtime.rs` for the implementation; it reuses
+  the same SELECT analyzer + read-only authorizer as the
+  `/databases/:path/query` REST endpoint.
+- **`hnotes_http_fetch`** — would need a known public URL to demo.
+  The SSRF guard (`is_url_allowed`) is unit-tested with 12 URLs
+  covering loopback, RFC 1918, link-local, `.local`/`.localhost`,
+  non-http(s) schemes, and the public-OK path.
+
+Click **Disable** → WASM unloads, status flips back to **Disabled**.
+Click **Remove** → the plugin folder under `<data_dir>/.plugins/` is
+deleted.
 
 ## What works end-to-end vs. what's a stub
 
