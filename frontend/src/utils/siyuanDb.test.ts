@@ -1,7 +1,13 @@
-import { describe, it, expect } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { describe, it, expect, beforeAll } from 'vitest';
 import {
+  __initSqlJsForTesting,
+  convertSiyuanAvToHnotesdb,
   extractSiyuanDate,
+  extractSiyuanNumber,
   formatSelectOptionsForBackend,
+  getSqlJs,
   mapColumnType,
   type SiyuanColumnKey,
   type SiyuanValue,
@@ -276,6 +282,139 @@ describe('siyuanDb', () => {
     it('returns null on non-finite content (NaN, Infinity)', () => {
       expect(extractSiyuanDate({ content: NaN })).toBeNull();
       expect(extractSiyuanDate({ content: Infinity })).toBeNull();
+    });
+  });
+
+  // Regression for the SiYuan import bug where Number cells stored
+  // "[object Object]" because the extractor did `String(value.number)`
+  // and `value.number` is actually `{content, isNotEmpty, format, ...}`.
+  describe('extractSiyuanNumber', () => {
+    it('reads the numeric content from the object shape SiYuan exports', () => {
+      // From Projects.sy.zip / Print Status Tracking / "Duration Minutes":
+      //   "number": { "content": 12.9, "isNotEmpty": true, "format": "", ... }
+      expect(
+        extractSiyuanNumber({
+          content: 12.9,
+          isNotEmpty: true,
+          format: '',
+          formattedContent: '12.9',
+        }),
+      ).toBe(12.9);
+    });
+
+    it('preserves decimal precision', () => {
+      expect(extractSiyuanNumber({ content: 1.78, isNotEmpty: true })).toBe(1.78);
+      expect(extractSiyuanNumber({ content: 1.75, isNotEmpty: true })).toBe(1.75);
+    });
+
+    it('preserves integers', () => {
+      expect(extractSiyuanNumber({ content: 42, isNotEmpty: true })).toBe(42);
+      expect(extractSiyuanNumber({ content: 0, isNotEmpty: true })).toBe(0);
+    });
+
+    it('preserves negative numbers', () => {
+      expect(extractSiyuanNumber({ content: -3.14, isNotEmpty: true })).toBe(-3.14);
+    });
+
+    it('returns null when isNotEmpty is false (cleared cell)', () => {
+      expect(
+        extractSiyuanNumber({ content: 12.9, isNotEmpty: false }),
+      ).toBeNull();
+    });
+
+    it('returns null when content is missing', () => {
+      expect(extractSiyuanNumber({ isNotEmpty: true })).toBeNull();
+    });
+
+    it('returns null on null/undefined input', () => {
+      expect(extractSiyuanNumber(null)).toBeNull();
+      expect(extractSiyuanNumber(undefined)).toBeNull();
+    });
+
+    it('tolerates the legacy plain-number shape for forward-compat', () => {
+      expect(extractSiyuanNumber(12.9)).toBe(12.9);
+    });
+
+    it('returns null on non-finite content (NaN, Infinity)', () => {
+      expect(extractSiyuanNumber({ content: NaN })).toBeNull();
+      expect(extractSiyuanNumber({ content: Infinity })).toBeNull();
+    });
+  });
+
+  // End-to-end check: build an AV with a Number column, run the converter,
+  // open the resulting SQLite, and confirm the column has REAL affinity
+  // and stores the value as an actual number (not "[object Object]" TEXT).
+  describe('convertSiyuanAvToHnotesdb (Number column round-trip)', () => {
+    beforeAll(async () => {
+      // sql.js's browser bundle (which vitest picks via the `browser`
+      // resolve condition) can't fetch its wasm under jsdom — pass the
+      // bytes directly via the test-only init hook.
+      const wasm = fs.readFileSync(
+        path.resolve(__dirname, '../../node_modules/sql.js/dist/sql-wasm.wasm'),
+      );
+      await __initSqlJsForTesting(new Uint8Array(wasm));
+    });
+
+    it('stores Number cells in a REAL column with full decimal precision', async () => {
+      const avObject = {
+        spec: 4,
+        id: 'av-number-test',
+        name: 'Prints',
+        keyValues: [
+          {
+            key: {
+              id: 'col-num',
+              name: 'Duration Minutes',
+              type: 'number',
+            },
+            values: [
+              {
+                id: 'v1',
+                keyID: 'col-num',
+                blockID: 'row-a',
+                type: 'number',
+                number: { content: 12.9, isNotEmpty: true, format: '', formattedContent: '12.9' },
+              },
+              {
+                id: 'v2',
+                keyID: 'col-num',
+                blockID: 'row-b',
+                type: 'number',
+                number: { content: 1.75, isNotEmpty: true, format: '', formattedContent: '1.75' },
+              },
+            ],
+          },
+        ],
+      };
+
+      const result = await convertSiyuanAvToHnotesdb(avObject, 'table', new Map());
+      const db = new (getSqlJs()).Database(result.data);
+      try {
+        // Column should be REAL affinity (matches backend's
+        // sqlite_affinity for ColumnType::Number).
+        const colRow = db.exec(
+          "SELECT id FROM _hnotesdb_columns WHERE type='number'",
+        )[0]?.values[0];
+        const colId = String(colRow?.[0]);
+        expect(colId).toBeTruthy();
+
+        // Cell value must be stored as REAL with the right magnitude, not
+        // as "[object Object]" text.
+        const cells = db.exec(
+          `SELECT _row_id, "${colId}", typeof("${colId}") FROM data ORDER BY _row_id`,
+        )[0]?.values ?? [];
+        expect(cells).toHaveLength(2);
+        for (const [, value, type] of cells) {
+          expect(type).toBe('real');
+          expect(typeof value).toBe('number');
+        }
+        // Specific values round-trip with no precision loss.
+        const byRow = new Map(cells.map((r) => [String(r[0]), Number(r[1])]));
+        expect(byRow.get('row-a')).toBe(12.9);
+        expect(byRow.get('row-b')).toBe(1.75);
+      } finally {
+        db.close();
+      }
     });
   });
 });

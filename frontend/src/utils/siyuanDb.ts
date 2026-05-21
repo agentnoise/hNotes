@@ -41,6 +41,23 @@ export async function initSqlJsOnce(): Promise<void> {
 }
 
 /**
+ * Test-only — pre-initialize sql.js with a caller-supplied wasm buffer so
+ * Node test environments bypass the browser fetch path. The browser bundle
+ * (picked by vitest via the `browser` resolve condition) tries to fetch the
+ * wasm by URL, which jsdom can't satisfy. Passing `wasmBinary` skips fetch.
+ *
+ * Do NOT call from production code. After this resolves, subsequent
+ * `initSqlJsOnce()` calls no-op because `sqlJsInitialized` is set.
+ */
+export async function __initSqlJsForTesting(wasmBinary: Uint8Array): Promise<void> {
+  if (sqlJsInitialized) return;
+  sqlJsModule = await initSqlJs({
+    wasmBinary,
+  } as Parameters<typeof initSqlJs>[0]);
+  sqlJsInitialized = true;
+}
+
+/**
  * Format SiYuan AV select/multi_select options for the `options` column in
  * `_hnotesdb_columns`.
  *
@@ -97,6 +114,35 @@ export function extractSiyuanDate(raw: SiyuanValue['date']): string | null {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * Decode a SiYuan AV number value to a JS `number` for the hnotes Number
+ * column. SiYuan stores numbers as `{content: 12.9, isNotEmpty: true,
+ * format, formattedContent}` objects — the previous extractor did
+ * `String(value.number)` which produced the literal `"[object Object]"`
+ * (and on top of that the converter created the column as TEXT, so even
+ * a correct string would have been filtered out by the frontend's
+ * `typeof === 'number'` editor check).
+ *
+ * Returns null when:
+ *   - the value is undefined/null,
+ *   - the cell is explicitly empty (`isNotEmpty === false`),
+ *   - `content` is missing or not a finite number.
+ *
+ * The legacy plain-number shape is accepted for safety.
+ */
+export function extractSiyuanNumber(raw: SiyuanValue['number']): number | null {
+  if (raw == null) return null;
+  let n: number | undefined;
+  if (typeof raw === 'number') {
+    n = raw;
+  } else if (typeof raw === 'object') {
+    if (raw.isNotEmpty === false) return null;
+    if (typeof raw.content === 'number') n = raw.content;
+  }
+  if (n === undefined || !Number.isFinite(n)) return null;
+  return n;
+}
+
 /** Get the initialized sql.js module (throws if not initialized). */
 export function getSqlJs(): { Database: new (data?: ArrayLike<number>) => import('sql.js').Database } {
   if (!sqlJsModule) throw new Error('sql.js not initialized — call initSqlJsOnce() first');
@@ -133,7 +179,18 @@ export interface SiyuanValue {
   updatedAt?: number;
   block?: { id: string; content: string; created?: number; updated?: number };
   mSelect?: { content: string; color?: string }[];
-  number?: number | null;
+  /** SiYuan number cell shape. `content` is the numeric value (may be a
+   *  decimal). `isNotEmpty=false` means the cell was explicitly cleared.
+   *  The legacy `number` shape (plain number) is tolerated for safety. */
+  number?:
+    | number
+    | null
+    | {
+        content?: number;
+        isNotEmpty?: boolean;
+        format?: string;
+        formattedContent?: string;
+      };
   checkbox?: boolean;
   /** SiYuan date cell shape. `content` is Unix ms. `isNotEmpty` distinguishes
    *  a cleared cell (false) from one set to the epoch. `content2` /
@@ -253,16 +310,21 @@ export async function convertSiyuanAvToHnotesdb(
       );
     }
 
+    // Match the backend's SQLite affinity per column type. Previously every
+    // column was TEXT, so the backend's decode_cell for Number columns took
+    // the string fallback and the frontend's `typeof === 'number'` editor
+    // check filtered the value out as blank. Backend: number→REAL,
+    // checkbox→INTEGER, everything else→TEXT (see src/databases/sqlite.rs
+    // sqlite_affinity).
+    //
+    // The old code also added dead `<col_id>_num`/`<col_id>_chk` shadow
+    // columns that were never written or read — removed.
     for (const col of hnotesColumns) {
-      db.run(`ALTER TABLE data ADD COLUMN "${col.id}" TEXT`, []);
-    }
-
-    for (const col of hnotesColumns) {
-      if (col.type === 'number') {
-        db.run(`ALTER TABLE data ADD COLUMN "${col.id}_num" REAL`, []);
-      } else if (col.type === 'checkbox') {
-        db.run(`ALTER TABLE data ADD COLUMN "${col.id}_chk" INTEGER`, []);
-      }
+      const affinity =
+        col.type === 'number' ? 'REAL'
+        : col.type === 'checkbox' ? 'INTEGER'
+        : 'TEXT';
+      db.run(`ALTER TABLE data ADD COLUMN "${col.id}" ${affinity}`, []);
     }
 
     const rowIds = new Set<string>();
@@ -362,7 +424,7 @@ function extractCellValue(
   value: SiyuanValue,
   hnotesType: string,
   blockRefs: Map<string, string>,
-): string | null {
+): string | number | null {
   switch (hnotesType) {
     case 'text':
     case 'note_link': {
@@ -389,8 +451,7 @@ function extractCellValue(
       }
       return '[]';
     case 'number':
-      if (value.number != null) return String(value.number);
-      return null;
+      return extractSiyuanNumber(value.number);
     case 'checkbox':
       if (value.checkbox != null) return value.checkbox ? '1' : '0';
       return '0';
