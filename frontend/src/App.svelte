@@ -33,6 +33,7 @@
     isLoading as isAuthLoading,
     markSessionValid,
   } from '@stores/auth.svelte';
+  import { syncPluginClients } from '@utils/pluginLoader';
   import LockScreen from '@components/LockScreen.svelte';
   import PincodeSetup from '@components/PincodeSetup.svelte';
   import { getSidebarWidth, setSidebarWidth, getMinWidth, getMaxWidth } from '@stores/sidebarWidth.svelte';
@@ -281,6 +282,12 @@
       appInitialized = true;
       markSessionValid();
       handleInitialDeepLink();
+      // Load client JS for any enabled plugins so their slash commands and
+      // settings panels are available without requiring a toggle. Failures
+      // are non-fatal — the app works without plugins.
+      void syncPluginClients().catch((err: unknown) => {
+        console.warn('[App] Initial plugin sync failed:', err);
+      });
     } catch (err) {
       console.warn('[App] Initial workspace probe failed:', err);
     }

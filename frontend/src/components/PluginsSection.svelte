@@ -1,13 +1,27 @@
 <script lang="ts">
   import { getPlugins, loadPlugins, installPlugin, togglePlugin, removePlugin } from '@stores/plugins.svelte';
   import { showToast } from '@stores/toast.svelte';
+  import { syncPluginClients } from '@utils/pluginLoader';
   import ConfirmModal from './ConfirmModal.svelte';
 
   const plugins = $derived(getPlugins());
 
   $effect(() => {
     loadPlugins();
+    void syncPluginClients();
   });
+
+  /** Toggle a plugin enabled/disabled and re-sync the client JS loader so
+   *  slash commands / settings panels are added (enable) or removed
+   *  (disable) without requiring a page reload. */
+  async function handleToggle(id: string, enabled: boolean): Promise<void> {
+    try {
+      await togglePlugin(id, enabled);
+      await syncPluginClients();
+    } catch (err) {
+      showToast(`Failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+    }
+  }
 
   let installing = $state(false);
   let installError = $state('');
@@ -42,6 +56,10 @@
   async function handleRemove() {
     try {
       await removePlugin(revokeId);
+      // Drop any in-memory hooks (slash commands etc.) from the now-gone
+      // plugin; new state is "no plugins of this id" so syncPluginClients
+      // will unload it.
+      await syncPluginClients();
       showToast('Plugin removed');
     } catch (err) {
       showToast(`Failed to remove: ${err instanceof Error ? err.message : 'unknown error'}`);
@@ -119,7 +137,7 @@
             <button
               class="btn-sm toggle-btn"
               class:enabled={plugin.enabled}
-              onclick={() => togglePlugin(plugin.id, !plugin.enabled)}
+              onclick={() => handleToggle(plugin.id, !plugin.enabled)}
             >
               {plugin.enabled ? 'Disable' : 'Enable'}
             </button>

@@ -171,18 +171,22 @@ export function registerSettingsPanel(container) {
 
   async function save() {
     setStatus('Saving…');
+    const settings = readForm();
     try {
       const res = await fetch(SETTINGS_URL, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(readForm()),
+        // Backend's UpdateSettingsRequest expects { settings: {...} } —
+        // a bare {key: value} body would be rejected as 400.
+        body: JSON.stringify({ settings }),
       });
       if (!res.ok) {
         setStatus(`Save failed (${res.status})`, 'error');
         return;
       }
-      const data = await res.json().catch(() => null);
-      applySettings(data ?? readForm());
+      // The PUT response is { status: "ok" }, so reload from server to
+      // pick up the canonical state.
+      await load();
       setStatus('✓ Saved.');
     } catch (e) {
       setStatus(`Save error: ${e}`, 'error');
