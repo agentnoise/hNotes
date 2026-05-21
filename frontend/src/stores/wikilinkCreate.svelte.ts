@@ -14,7 +14,6 @@ import { openTab } from '@stores/tabs.svelte';
 import { createNewNote } from '@stores/fileTree.svelte';
 import { resolveWikilink } from '@utils/wikilinkResolver';
 import { showToast } from '@stores/toast.svelte';
-import { navigateToDatabase, navigateToWhiteboard, navigateToDiagram } from '@stores/router.svelte';
 
 let isOpen = $state(false);
 let targetName = $state('');
@@ -39,19 +38,13 @@ export function resolveWikilinkClick(wikilinkTarget: string): boolean {
   const resolution = resolveWikilink(wikilinkTarget, tree);
 
   if (resolution && resolution.exists) {
-    if (resolution.path.endsWith('.hnotesdb')) {
-      navigateToDatabase(resolution.path.replace(/\.hnotesdb$/, ''));
-    } else if (resolution.path.endsWith('.whiteboard')) {
-      navigateToWhiteboard(resolution.path);
-    } else if (resolution.path.endsWith('.diagram')) {
-      navigateToDiagram(resolution.path);
-    } else {
-      // openTab() — not setSelectedPath() — so the activeTab→loadNote
-      // effect in App.svelte fires and the editor actually fetches the
-      // content. setSelectedPath alone only updates the tree highlight
-      // and the editor sits on "Preparing editor…" forever.
-      openTab(resolution.path);
-    }
+    // One path for all kinds: openTab() with the full path including its
+    // extension (.hnotesdb / .whiteboard / .diagram, or none for notes).
+    // App.svelte's activeTab → tabKind dispatch then calls the right
+    // navigateTo*() and loads content. Calling navigateToDatabase etc.
+    // directly here only pushed the URL and never opened a tab, so
+    // wikilinks to databases/whiteboards/diagrams appeared to do nothing.
+    openTab(resolution.path);
     return true;
   }
 
