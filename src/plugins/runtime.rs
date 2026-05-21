@@ -341,4 +341,19 @@ mod tests {
         let cloned = state.clone();
         assert_eq!(cloned.plugin_id, "test");
     }
+
+    #[test]
+    fn test_load_test_plugin_wasm() {
+        // One-shot: verify the hand-rolled WASM that ships with
+        // test-plugin/server/index.wasm passes wasmtime's binary validator
+        // and exposes the symbols the runtime expects.
+        let wasm = include_bytes!("../../test-plugin/server/index.wasm");
+        let mut config = wasmtime::Config::new();
+        config.consume_fuel(true);
+        let engine = wasmtime::Engine::new(&config).unwrap();
+        let module = wasmtime::Module::from_binary(&engine, wasm).expect("test plugin wasm should validate");
+        let exports: Vec<String> = module.exports().map(|e| e.name().to_string()).collect();
+        assert!(exports.contains(&"memory".to_string()));
+        assert!(exports.contains(&"handle_request".to_string()));
+    }
 }

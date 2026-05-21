@@ -38,7 +38,14 @@ export async function loadPluginClient(pluginId: string, clientJsPath: string): 
   try {
     const apiBase = '/api/v1/plugins';
     const encodedId = encodeURIComponent(pluginId);
-    const encodedPath = encodeURIComponent(clientJsPath);
+    // Encode each path segment individually so `/` stays literal in the URL.
+    // The backend route is `/plugins/:id/client/*filename`, so the rest of
+    // the URL after `/client/` is the plugin-relative path to the JS file
+    // (typically `client/index.js`).
+    const encodedPath = clientJsPath
+      .split('/')
+      .map(encodeURIComponent)
+      .join('/');
     const moduleUrl = `${apiBase}/${encodedId}/client/${encodedPath}`;
 
     const module = await import(/* @vite-ignore */ moduleUrl);

@@ -3,12 +3,14 @@ use crate::api::state::blocking;
 use crate::api::AppState;
 use crate::plugins::{self, InstalledPlugin, PluginServerConfig, PluginStatus};
 use axum::{
+    body::Bytes,
     extract::{Multipart, State},
-    http::StatusCode,
+    http::{Method, StatusCode},
     response::IntoResponse,
 };
 use serde::Serialize;
 use std::collections::HashMap;
+use std::io;
 
 #[derive(Debug, Serialize)]
 pub struct PluginSummary {
@@ -343,6 +345,151 @@ pub async fn update_plugin_settings(
         Ok(Ok(())) => (StatusCode::OK, axum::Json(serde_json::json!({ "status": "ok" }))).into_response(),
         Ok(Err(e)) => AppError::new(e).into_response(),
         Err(e) => e.into_response(),
+    }
+}
+
+/// GET /api/v1/plugins/:id/client/*filename
+///
+/// Serves the plugin's client JS module so the frontend's pluginLoader
+/// can `import()` it. Only the file declared by `manifest.client.js` is
+/// served — anything else is 404. Path is canonicalized under the
+/// plugin's directory to defeat traversal (`..`, absolute paths).
+pub async fn serve_plugin_client(
+    State(state): State<AppState>,
+    axum::extract::Path((plugin_id, filename)): axum::extract::Path<(String, String)>,
+) -> axum::response::Response {
+    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
+        return bad_request_json(&e);
+    }
+
+    let pid = plugin_id.clone();
+    let storage = state.storage.clone();
+    let result = blocking(move || -> io::Result<Option<Vec<u8>>> {
+        let root = storage.root_dir();
+        let plugin = match plugins::get_plugin(root, &pid)? {
+            Some(p) => p,
+            None => return Ok(None),
+        };
+        let declared = match plugin.manifest.client.as_ref() {
+            Some(c) => c.js.clone(),
+            None => {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "Plugin has no client",
+                ));
+            }
+        };
+        // Only the manifest's declared client file may be fetched. Plugins
+        // can't expose arbitrary in-zip files this way.
+        if declared != filename {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "File is not the declared client module",
+            ));
+        }
+        let plugin_dir = root.join(plugins::PLUGINS_DIR).join(&pid);
+        let safe = crate::storage::PathUtil::sanitize_path(&plugin_dir, &filename)?;
+        let bytes = std::fs::read(&safe)?;
+        Ok(Some(bytes))
+    })
+    .await;
+
+    match result {
+        Ok(Ok(Some(bytes))) => (
+            StatusCode::OK,
+            [
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "text/javascript; charset=utf-8",
+                ),
+                (axum::http::header::CACHE_CONTROL, "no-store"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Ok(Ok(None)) => not_found_json("Plugin not found"),
+        Ok(Err(e)) if e.kind() == io::ErrorKind::NotFound => not_found_json(&e.to_string()),
+        Ok(Err(e)) => AppError::new(e).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+/// ANY /api/v1/plugins/:id/*endpoint_path
+///
+/// Dispatch an HTTP request to the plugin's WASM `handle_request` export.
+/// The endpoint segment must appear in the manifest's `server.endpoints`
+/// allowlist — undeclared paths 404. The plugin must be enabled (i.e.
+/// loaded into the runtime), and the response body from the WASM is
+/// returned verbatim as `application/json` (plugin's choice of payload).
+///
+/// Reserved paths (`enable`, `disable`, `settings`, `client`) never reach
+/// this handler because their literal routes win in axum's matcher.
+pub async fn dispatch_plugin_endpoint(
+    State(state): State<AppState>,
+    axum::extract::Path((plugin_id, endpoint_path)): axum::extract::Path<(String, String)>,
+    method: Method,
+    body: Bytes,
+) -> axum::response::Response {
+    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
+        return bad_request_json(&e);
+    }
+
+    let pid = plugin_id.clone();
+    let storage = state.storage.clone();
+    let result = blocking(move || -> io::Result<Option<InstalledPlugin>> {
+        let root = storage.root_dir();
+        plugins::get_plugin(root, &pid)
+    })
+    .await;
+
+    let plugin = match result {
+        Ok(Ok(Some(p))) => p,
+        Ok(Ok(None)) => return not_found_json("Plugin not found"),
+        Ok(Err(e)) => return AppError::new(e).into_response(),
+        Err(e) => return e.into_response(),
+    };
+
+    if !plugin.enabled {
+        return (
+            StatusCode::CONFLICT,
+            axum::Json(serde_json::json!({ "error": "Plugin is not enabled" })),
+        )
+            .into_response();
+    }
+    let server: &PluginServerConfig = match plugin.manifest.server.as_ref() {
+        Some(s) => s,
+        None => return not_found_json("Plugin has no server-side"),
+    };
+    if !server.endpoints.iter().any(|e| e == &endpoint_path) {
+        return not_found_json(&format!(
+            "Endpoint '{}' is not declared in manifest",
+            endpoint_path
+        ));
+    }
+
+    // Body is passed to the WASM as a UTF-8 string. Binary bodies are
+    // lossily decoded — plugins that need binary I/O will need a richer
+    // ABI than the current ptr-to-null-terminated-string return shape.
+    let body_str = String::from_utf8_lossy(&body).to_string();
+    let runtime = state.plugin_runtime.clone();
+    match runtime
+        .call_handle_request(&plugin_id, method.as_str(), &endpoint_path, &body_str)
+        .await
+    {
+        Ok(payload) => (
+            StatusCode::OK,
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "application/json; charset=utf-8",
+            )],
+            payload,
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(serde_json::json!({ "error": format!("Plugin call failed: {}", e) })),
+        )
+            .into_response(),
     }
 }
 

@@ -8477,3 +8477,261 @@ async fn test_auth_status_after_setup() {
         serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
     assert_eq!(body["pincode_set"], true);
 }
+
+// ─── Plugin routes (client JS + endpoint dispatch) ────────────────────
+
+/// Build an in-memory plugin ZIP for tests. Manifest at the root + the
+/// requested extra files at the given paths.
+fn build_plugin_zip(manifest: serde_json::Value, files: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let buf = std::io::Cursor::new(Vec::new());
+    let mut writer = zip::ZipWriter::new(buf);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    writer.start_file("manifest.json", options).unwrap();
+    writer
+        .write_all(serde_json::to_string(&manifest).unwrap().as_bytes())
+        .unwrap();
+    for (path, content) in files {
+        writer.start_file(*path, options).unwrap();
+        writer.write_all(content).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+/// Upload a plugin zip via the multipart endpoint.
+async fn upload_plugin(app: &axum::Router, zip_bytes: Vec<u8>) -> StatusCode {
+    let boundary = "----TestBoundary";
+    let mut body = Vec::new();
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"file\"; filename=\"plugin.zip\"\r\n",
+    );
+    body.extend_from_slice(b"Content-Type: application/zip\r\n\r\n");
+    body.extend_from_slice(&zip_bytes);
+    body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn test_serve_plugin_client_returns_js_when_declared() {
+    let (app, _tmp) = test_app();
+    let client_src = b"export function registerSlashCommands() { return []; }";
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "client-test",
+            "name": "Client Test",
+            "version": "1.0.0",
+            "client": { "js": "client/index.js", "slash_commands": [] }
+        }),
+        &[("client/index.js", client_src)],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    let req = Request::builder()
+        .uri("/api/v1/plugins/client-test/client/client/index.js")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let ct = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        ct.contains("javascript"),
+        "expected javascript content-type, got {}",
+        ct
+    );
+    let body = body_bytes(resp.into_body()).await;
+    assert_eq!(body, client_src);
+}
+
+#[tokio::test]
+async fn test_serve_plugin_client_404_for_undeclared_file() {
+    let (app, _tmp) = test_app();
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "client-test-2",
+            "name": "Client Test",
+            "version": "1.0.0",
+            "client": { "js": "client/index.js", "slash_commands": [] }
+        }),
+        &[
+            ("client/index.js", b"export const x = 1;"),
+            ("client/extra.js", b"export const y = 2;"),
+        ],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    // extra.js is in the zip but not declared in manifest — must 404.
+    let req = Request::builder()
+        .uri("/api/v1/plugins/client-test-2/client/client/extra.js")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_serve_plugin_client_rejects_path_traversal() {
+    let (app, _tmp) = test_app();
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "client-test-3",
+            "name": "Client Test",
+            "version": "1.0.0",
+            "client": { "js": "client/index.js", "slash_commands": [] }
+        }),
+        &[("client/index.js", b"export const x = 1;")],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    // Traversal — even if the manifest comparison fails first, this verifies
+    // the route rejects on either layer.
+    let req = Request::builder()
+        .uri("/api/v1/plugins/client-test-3/client/..%2F..%2Fetc%2Fpasswd")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert!(
+        resp.status() == StatusCode::NOT_FOUND || resp.status() == StatusCode::BAD_REQUEST,
+        "got {}",
+        resp.status()
+    );
+}
+
+#[tokio::test]
+async fn test_dispatch_endpoint_returns_404_when_not_declared() {
+    let (app, _tmp) = test_app();
+    let wasm = include_bytes!("../../test-plugin/server/index.wasm");
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "dispatch-test-1",
+            "name": "Dispatch Test",
+            "version": "1.0.0",
+            "server": { "wasm": "server/index.wasm", "endpoints": ["allowed"] }
+        }),
+        &[("server/index.wasm", wasm.as_slice())],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    // Enable so the runtime loads it.
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/plugins/dispatch-test-1/enable")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins/dispatch-test-1/forbidden")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_dispatch_endpoint_requires_enabled_plugin() {
+    let (app, _tmp) = test_app();
+    let wasm = include_bytes!("../../test-plugin/server/index.wasm");
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "dispatch-test-2",
+            "name": "Dispatch Test",
+            "version": "1.0.0",
+            "server": { "wasm": "server/index.wasm", "endpoints": ["ping"] }
+        }),
+        &[("server/index.wasm", wasm.as_slice())],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    // Plugin is installed but NOT enabled — dispatch must refuse.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins/dispatch-test-2/ping")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn test_dispatch_endpoint_calls_wasm_handle_request() {
+    let (app, _tmp) = test_app();
+    let wasm = include_bytes!("../../test-plugin/server/index.wasm");
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "dispatch-test-3",
+            "name": "Dispatch Test",
+            "version": "1.0.0",
+            "server": { "wasm": "server/index.wasm", "endpoints": ["ping", "echo"] }
+        }),
+        &[("server/index.wasm", wasm.as_slice())],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/plugins/dispatch-test-3/enable")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+
+    // Successful dispatch — the minimal test WASM returns ptr 0 → empty
+    // string. Important assertion: 200 OK + the JSON content-type, proving
+    // the route is wired and handle_request was actually called.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins/dispatch-test-3/ping")
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"hello":"world"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let ct = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(ct.contains("application/json"), "got {}", ct);
+}
+
+#[tokio::test]
+async fn test_dispatch_endpoint_specific_routes_take_precedence() {
+    // /plugins/:id/enable, /disable, /settings, and /client/... must still
+    // route to their dedicated handlers even though /*endpoint_path matches.
+    let (app, _tmp) = test_app();
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "precedence-test",
+            "name": "Precedence",
+            "version": "1.0.0",
+            "client": { "js": "client/index.js", "slash_commands": [] }
+        }),
+        &[("client/index.js", b"export {};")],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    // /settings → settings handler (200), not endpoint dispatch (would 404 —
+    // no manifest.server.endpoints declared).
+    let req = Request::builder()
+        .uri("/api/v1/plugins/precedence-test/settings")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}

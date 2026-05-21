@@ -148,6 +148,10 @@ pub fn router(state: AppState) -> Router {
         .route("/plugins/:id/enable", put(plugins::enable_plugin))
         .route("/plugins/:id/disable", put(plugins::disable_plugin))
         .route("/plugins/:id/settings", get(plugins::get_plugin_settings).put(plugins::update_plugin_settings))
+        // Plugin client-JS download and WASM endpoint dispatch. Literal
+        // routes above always win against these wildcards in axum's matcher.
+        .route("/plugins/:id/client/*filename", get(plugins::serve_plugin_client))
+        .route("/plugins/:id/*endpoint_path", axum::routing::any(plugins::dispatch_plugin_endpoint))
         // Set a body limit matching MAX_UPLOAD_SIZE for the upload endpoint.
         // Axum's default is 2 MB, which would reject most image uploads before the handler code runs.
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_SIZE as usize))

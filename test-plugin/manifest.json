@@ -1,0 +1,71 @@
+{
+  "id": "hnotes-test-plugin",
+  "name": "hnotes Test Plugin",
+  "version": "1.0.0",
+  "description": "Exercises every part of the plugin system — server WASM, client JS hooks, slash commands, settings of every supported type, and all four permissions.",
+  "permissions": [
+    "read_notes",
+    "write_notes",
+    "read_databases",
+    "http_fetch"
+  ],
+  "server": {
+    "wasm": "server/index.wasm",
+    "endpoints": [
+      "ping",
+      "echo"
+    ]
+  },
+  "client": {
+    "js": "client/index.js",
+    "slash_commands": [
+      {
+        "id": "stamp",
+        "label": "Test: stamp",
+        "description": "Insert a hnotes-test-plugin marker"
+      },
+      {
+        "id": "uuid",
+        "label": "Test: UUID",
+        "description": "Insert a random UUID"
+      },
+      {
+        "id": "duck",
+        "label": "Test: duck",
+        "description": "Insert a duck of the day"
+      }
+    ]
+  },
+  "settings": [
+    {
+      "key": "greeting",
+      "label": "Greeting",
+      "type": "string",
+      "required": true,
+      "default": "Hello"
+    },
+    {
+      "key": "count",
+      "label": "Stamp count",
+      "type": "number",
+      "default": 1
+    },
+    {
+      "key": "enabled",
+      "label": "Use exclamation marks",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "mode",
+      "label": "Output mode",
+      "type": "select",
+      "options": [
+        "plain",
+        "bold",
+        "italic"
+      ],
+      "default": "plain"
+    }
+  ]
+}
