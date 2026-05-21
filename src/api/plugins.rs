@@ -1,7 +1,7 @@
 use crate::api::error::AppError;
 use crate::api::state::blocking;
 use crate::api::AppState;
-use crate::plugins::{self, InstalledPlugin, PluginServerConfig, PluginStatus};
+use crate::plugins::{self, InstalledPlugin, PluginClientConfig, PluginServerConfig, PluginStatus};
 use axum::{
     body::Bytes,
     extract::{Multipart, State},
@@ -78,6 +78,17 @@ pub struct PluginDetailResponse {
     pub has_server: bool,
     pub has_client: bool,
     pub settings: HashMap<String, String>,
+    /// Server-side config (WASM path + declared endpoints). None when the
+    /// plugin has no server-side. Frontend pluginLoader doesn't currently
+    /// use this, but it's served alongside `client` for symmetry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<PluginServerConfig>,
+    /// Client-side config (JS module path + slash commands). The frontend's
+    /// `pluginLoader.syncPluginClients()` reads `client.js` to know which
+    /// file to import — without this field the loader can't find the
+    /// module and the plugin's slash commands never register.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client: Option<PluginClientConfig>,
 }
 
 pub async fn get_plugin_detail(
@@ -108,10 +119,10 @@ pub async fn get_plugin_detail(
                 _ => HashMap::new(),
             };
             let detail = PluginDetailResponse {
-                id: plugin.manifest.id,
-                name: plugin.manifest.name,
-                version: plugin.manifest.version,
-                description: plugin.manifest.description,
+                id: plugin.manifest.id.clone(),
+                name: plugin.manifest.name.clone(),
+                version: plugin.manifest.version.clone(),
+                description: plugin.manifest.description.clone(),
                 permissions: plugin.manifest.permissions.iter().map(|p| format!("{:?}", p).to_lowercase()).collect(),
                 enabled: plugin.enabled,
                 status: match &plugin.status {
@@ -122,6 +133,8 @@ pub async fn get_plugin_detail(
                 has_server: plugin.manifest.server.is_some(),
                 has_client: plugin.manifest.client.is_some(),
                 settings,
+                server: plugin.manifest.server.clone(),
+                client: plugin.manifest.client.clone(),
             };
             (StatusCode::OK, axum::Json(detail)).into_response()
         }

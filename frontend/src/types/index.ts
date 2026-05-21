@@ -771,6 +771,14 @@ export interface PluginDetailResponse {
   has_server: boolean;
   has_client: boolean;
   settings: Record<string, string>;
+  /** Server-side config — present when the plugin has a WASM module. */
+  server?: { wasm: string; endpoints?: string[] };
+  /** Client-side config — present when the plugin has a client JS module.
+   *  pluginLoader reads `client.js` to know which module to import(). */
+  client?: {
+    js: string;
+    slash_commands?: Array<{ id: string; label: string; description?: string }>;
+  };
 }
 
 // ── Auth (pincode + session) ──

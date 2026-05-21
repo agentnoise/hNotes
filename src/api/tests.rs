@@ -8735,3 +8735,40 @@ async fn test_dispatch_endpoint_specific_routes_take_precedence() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn test_get_plugin_detail_exposes_client_path() {
+    // Regression: PluginDetailResponse used to report only `has_client: bool`,
+    // so the frontend's pluginLoader couldn't learn the actual JS path and
+    // never imported the client module → slash commands never registered.
+    let (app, _tmp) = test_app();
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "detail-test",
+            "name": "Detail Test",
+            "version": "1.0.0",
+            "client": { "js": "client/index.js", "slash_commands": [
+                { "id": "hello", "label": "Hello", "description": "" }
+            ]},
+            "server": { "wasm": "server/index.wasm", "endpoints": ["ping"] }
+        }),
+        &[
+            ("client/index.js", b"export {};"),
+            ("server/index.wasm", include_bytes!("../../test-plugin/server/index.wasm").as_slice()),
+        ],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    let req = Request::builder()
+        .uri("/api/v1/plugins/detail-test")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["has_client"], true);
+    assert_eq!(body["client"]["js"], "client/index.js");
+    assert_eq!(body["server"]["wasm"], "server/index.wasm");
+    assert_eq!(body["server"]["endpoints"][0], "ping");
+}

@@ -6,6 +6,7 @@
  */
 
 import { getPlugins, loadPlugins } from '@stores/plugins.svelte';
+import type { PluginDetailResponse } from '@app-types/index';
 import type { SlashCommandItem } from '@utils/slashCommandItems';
 import {
   registerPluginSlashCommands,
@@ -126,7 +127,7 @@ export async function syncPluginClients(): Promise<void> {
 
 async function getPluginManifest(
   pluginId: string,
-): Promise<{ client?: { js: string; slash_commands?: Array<{ id: string; label: string; description?: string }> } } | null> {
+): Promise<PluginDetailResponse | null> {
   try {
     const apiBase = '/api/v1/plugins';
     const encodedId = encodeURIComponent(pluginId);
@@ -134,7 +135,7 @@ async function getPluginManifest(
     const query = root ? `?root=${encodeURIComponent(root)}` : '';
     const response = await fetch(`${apiBase}/${encodedId}${query}`, { cache: 'no-store' });
     if (!response.ok) return null;
-    return await response.json();
+    return (await response.json()) as PluginDetailResponse;
   } catch {
     return null;
   }
