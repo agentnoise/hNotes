@@ -11,7 +11,7 @@
 import { searchNotes } from '@api/client';
 import type { SearchResult } from '@app-types/index';
 import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
-import { setSelectedPath } from '@stores/selectedNote.svelte';
+import { openTab } from '@stores/tabs.svelte';
 
 const DEBOUNCE_MS = 300;
 
@@ -95,9 +95,11 @@ export function closeSearch(): void {
   }
 }
 
-/** Navigate to a search result (select the note in the editor) */
+/** Navigate to a search result. Opens it as a tab so the activeTab effect
+ *  in App.svelte fetches the content and mounts the editor; calling
+ *  setSelectedPath alone leaves the editor stuck on "Preparing editor…". */
 export function selectResult(result: SearchResult): void {
-  setSelectedPath(result.path);
+  openTab(result.path);
   closeSearch();
 }
 

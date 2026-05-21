@@ -6,17 +6,17 @@
  * - openSearch / closeSearch lifecycle
  * - Debounced setQuery (uses fake timers)
  * - Search result navigation (selectUp / selectDown / selectCurrent)
- * - selectResult triggers setSelectedPath and closes panel
+ * - selectResult opens the note as a tab and closes the panel
  * - Error handling for API errors
  * - resetStore for test isolation
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Use vi.hoisted to ensure mock functions are available when vi.mock factory runs
-const { mockSearchNotes, mockGetActiveWorkspace, mockSetSelectedPath } = vi.hoisted(() => ({
+const { mockSearchNotes, mockGetActiveWorkspace, mockOpenTab } = vi.hoisted(() => ({
   mockSearchNotes: vi.fn(),
   mockGetActiveWorkspace: vi.fn(),
-  mockSetSelectedPath: vi.fn(),
+  mockOpenTab: vi.fn(),
 }));
 
 vi.mock('@api/client', () => ({
@@ -27,8 +27,8 @@ vi.mock('@stores/workspaceStore.svelte', () => ({
   getActiveWorkspace: mockGetActiveWorkspace,
 }));
 
-vi.mock('@stores/selectedNote.svelte', () => ({
-  setSelectedPath: mockSetSelectedPath,
+vi.mock('@stores/tabs.svelte', () => ({
+  openTab: mockOpenTab,
 }));
 
 import {
@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mockSearchNotes.mockReset();
   mockGetActiveWorkspace.mockReturnValue(null);
-  mockSetSelectedPath.mockReset();
+  mockOpenTab.mockReset();
 });
 
 afterEach(() => {
@@ -343,13 +343,13 @@ describe('search store', () => {
         selectDown(); // 0
         selectCurrent();
 
-        expect(mockSetSelectedPath).toHaveBeenCalledWith('notes/note1.md');
+        expect(mockOpenTab).toHaveBeenCalledWith('notes/note1.md');
         expect(getIsOpen()).toBe(false);
       });
 
       it('does nothing when nothing is selected', () => {
         selectCurrent(); // selectedIndex = -1
-        expect(mockSetSelectedPath).not.toHaveBeenCalled();
+        expect(mockOpenTab).not.toHaveBeenCalled();
       });
     });
   });
@@ -366,7 +366,7 @@ describe('search store', () => {
       openSearch();
       selectResult(result);
 
-      expect(mockSetSelectedPath).toHaveBeenCalledWith('notes/test.md');
+      expect(mockOpenTab).toHaveBeenCalledWith('notes/test.md');
       expect(getIsOpen()).toBe(false);
       expect(getQuery()).toBe('');
       expect(getResults()).toEqual([]);

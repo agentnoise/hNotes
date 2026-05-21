@@ -4,7 +4,7 @@
     isScanning,
     getError,
   } from '@stores/backlinks.svelte';
-  import { navigateToPath } from '@stores/router.svelte';
+  import { openTab } from '@stores/tabs.svelte';
   import type { BacklinkEntry } from '@stores/backlinks.svelte';
 
   interface Props {
@@ -19,9 +19,11 @@
   const scanning = $derived(isScanning());
   const error = $derived(getError());
 
-  /** Navigate to a backlink target note */
+  /** Navigate to a backlink target note. openTab() triggers the
+   *  activeTab→loadNote effect in App.svelte; navigateToPath alone only
+   *  updates the URL and leaves the editor stuck on "Preparing editor…". */
   function navigateToBacklink(entry: BacklinkEntry): void {
-    navigateToPath(entry.path);
+    openTab(entry.path);
   }
 </script>
 

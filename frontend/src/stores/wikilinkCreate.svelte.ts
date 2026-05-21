@@ -10,7 +10,7 @@
  */
 
 import { getTree } from '@stores/fileTree.svelte';
-import { setSelectedPath } from '@stores/selectedNote.svelte';
+import { openTab } from '@stores/tabs.svelte';
 import { createNewNote } from '@stores/fileTree.svelte';
 import { resolveWikilink } from '@utils/wikilinkResolver';
 import { showToast } from '@stores/toast.svelte';
@@ -46,7 +46,11 @@ export function resolveWikilinkClick(wikilinkTarget: string): boolean {
     } else if (resolution.path.endsWith('.diagram')) {
       navigateToDiagram(resolution.path);
     } else {
-      setSelectedPath(resolution.path);
+      // openTab() — not setSelectedPath() — so the activeTab→loadNote
+      // effect in App.svelte fires and the editor actually fetches the
+      // content. setSelectedPath alone only updates the tree highlight
+      // and the editor sits on "Preparing editor…" forever.
+      openTab(resolution.path);
     }
     return true;
   }
@@ -61,7 +65,7 @@ export function handleConfirmCreate(): void {
   isOpen = false;
   createNewNote(null, name).then((newPath: string | null) => {
     if (newPath) {
-      setSelectedPath(newPath);
+      openTab(newPath);
     } else {
       showToast(`Failed to create note "${name}"`);
     }

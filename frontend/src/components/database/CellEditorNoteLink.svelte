@@ -6,7 +6,7 @@
    * Phase 2: just accepts a text path. Autocomplete/picker comes in Phase 3.
    */
   import type { ColumnDef } from '@app-types/index';
-  import { navigateToPath } from '@stores/router.svelte';
+  import { openTab } from '@stores/tabs.svelte';
 
   interface Props {
     value: unknown;
@@ -62,7 +62,10 @@
       if (trimmed.startsWith('/') || trimmed.includes('..')) {
         return; // Invalid path — don't navigate
       }
-      navigateToPath(trimmed);
+      // openTab() triggers the activeTab→loadNote effect in App.svelte.
+      // navigateToPath alone only updates the URL — the editor would
+      // sit on "Preparing editor…" forever.
+      openTab(trimmed);
     }
   }
 
