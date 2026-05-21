@@ -449,12 +449,25 @@ pub async fn serve_plugin_client(
 pub async fn dispatch_plugin_endpoint(
     State(state): State<AppState>,
     axum::extract::Path((plugin_id, endpoint_path)): axum::extract::Path<(String, String)>,
+    axum::extract::Query(query): axum::extract::Query<super::notes::NoteQuery>,
     method: Method,
     body: Bytes,
 ) -> axum::response::Response {
     if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
         return bad_request_json(&e);
     }
+
+    // Resolve the workspace root from `?root=` so the plugin's note/file/db
+    // host functions operate on the active workspace (where the user's notes
+    // live), not the global data dir. Falls back to data dir when no root is
+    // given.
+    let workspace_root = match super::helpers::resolve_effective_root(
+        &state.storage.root_dir,
+        &query.root,
+    ) {
+        Ok(r) => r,
+        Err(e) => return e.into_response(),
+    };
 
     let pid = plugin_id.clone();
     let storage = state.storage.clone();
@@ -494,10 +507,16 @@ pub async fn dispatch_plugin_endpoint(
     // ABI than the current ptr-to-null-terminated-string return shape.
     let body_str = String::from_utf8_lossy(&body).to_string();
     let runtime = state.plugin_runtime.clone();
-    let storage = Some(state.storage.clone());
     let http = Some(state.plugin_http_client.clone());
     match runtime
-        .call_handle_request(&plugin_id, method.as_str(), &endpoint_path, &body_str, storage, http)
+        .call_handle_request(
+            &plugin_id,
+            method.as_str(),
+            &endpoint_path,
+            &body_str,
+            Some(workspace_root),
+            http,
+        )
         .await
     {
         Ok(payload) => (

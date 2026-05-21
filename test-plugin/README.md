@@ -61,11 +61,22 @@ Click "Reload from server" → values round-trip from disk.
 ### Server host functions (WASM I/O)
 
 `handle_request` calls **`hnotes_write_note`**, **`hnotes_read_note`**,
-and **`hnotes_list_files`** in sequence on every dispatch. From the
-browser DevTools console (or curl, see below):
+and **`hnotes_list_files`** in sequence on every dispatch.
+
+> **Important: pass `?root=<your-workspace-path>`.** The host file
+> functions resolve paths against the workspace root you give them via
+> the `?root=` query param — exactly like `/api/v1/files` and
+> `/api/v1/notes`. Without `?root=`, they fall back to the backend's
+> `data_dir` (where `.plugins/`, `themes.json`, etc. live), so the
+> files would be created there and **not** appear in your note tree.
+> Use the absolute path of your active workspace, e.g.
+> `/home/max/Documents/MyNotes`.
+
+From the browser DevTools console (or curl, see below):
 
 ```js
-const resp = await fetch('/api/v1/plugins/hnotes-test-plugin/ping', { method: 'POST' });
+const root = encodeURIComponent('/home/max/Documents/MyNotes'); // ← your workspace path
+const resp = await fetch(`/api/v1/plugins/hnotes-test-plugin/ping?root=${root}`, { method: 'POST' });
 const body = await resp.text();
 console.log(resp.status, body.split('\n').length, 'paths');
 ```
@@ -79,7 +90,7 @@ Expectations:
   projects/Trinity 6.2/Task.hnotesdb
   …
   ```
-- After the call, **two new files appear in your workspace**:
+- After the call, **two new files appear in your workspace root**:
   - `plugin-marker.md` — content `hnotes-test-plugin marker`
     (proves `hnotes_write_note` worked)
   - `plugin-readback.md` — same content as `plugin-marker.md`
@@ -97,12 +108,13 @@ file simply doesn't appear.
 # Grab the cookie from your browser's DevTools (Application → Cookies),
 # or via /auth/login first:
 COOKIE='hnotes_session=<your-token>'
+ROOT=$(python3 -c "import urllib.parse;print(urllib.parse.quote('/home/max/Documents/MyNotes'))")
 curl -s -X POST -b "$COOKIE" \
-  http://localhost:9080/api/v1/plugins/hnotes-test-plugin/ping
+  "http://localhost:9080/api/v1/plugins/hnotes-test-plugin/ping?root=$ROOT"
 # → newline-separated workspace file paths
 ```
 
-Then confirm the side-effects:
+Then confirm the side-effects (in your workspace root):
 ```bash
 ls ~/Documents/MyNotes/plugin-marker.md ~/Documents/MyNotes/plugin-readback.md
 diff ~/Documents/MyNotes/plugin-marker.md ~/Documents/MyNotes/plugin-readback.md

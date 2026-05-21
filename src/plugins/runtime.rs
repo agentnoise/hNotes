@@ -25,9 +25,8 @@
 //!   - `hnotes_http_fetch(url_ptr, url_len, method_ptr, method_len, headers_ptr, headers_len, body_ptr, body_len, out_ptr, out_cap)`
 
 use super::manifest::{PluginPermission, PluginServerConfig};
-use crate::storage::StorageEngine;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use wasmtime::{Caller, Memory};
@@ -45,28 +44,19 @@ struct LoadedInstance {
     permissions: Vec<PluginPermission>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct HostState {
     pub permissions: Vec<PluginPermission>,
     #[allow(dead_code)]
     pub plugin_id: String,
-    /// Storage handle — host functions resolve notes / list files against
-    /// the workspace root.
-    pub storage: Option<Arc<StorageEngine>>,
+    /// Workspace root the plugin's note/file/database ops resolve against.
+    /// This is the *active workspace* root (from the request's `?root=`),
+    /// NOT the global data dir — so plugin writes land where the user's
+    /// notes live and show up in the tree. `None` disables file ops.
+    pub root: Option<PathBuf>,
     /// Blocking HTTP client for `hnotes_http_fetch`. Constructed once at
     /// AppState init.
     pub http: Option<Arc<reqwest::blocking::Client>>,
-}
-
-impl Default for HostState {
-    fn default() -> Self {
-        Self {
-            permissions: Vec::new(),
-            plugin_id: String::new(),
-            storage: None,
-            http: None,
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -180,7 +170,7 @@ impl PluginRuntime {
         method: &str,
         path: &str,
         body: &str,
-        storage: Option<Arc<StorageEngine>>,
+        root: Option<PathBuf>,
         http: Option<Arc<reqwest::blocking::Client>>,
     ) -> Result<String, RuntimeError> {
         let instances = self.instances.read().await;
@@ -191,7 +181,7 @@ impl PluginRuntime {
         let host_state = HostState {
             permissions: loaded.permissions.clone(),
             plugin_id: plugin_id.to_string(),
-            storage,
+            root,
             http,
         };
 
@@ -369,16 +359,15 @@ fn register_read_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Ru
                 if !caller.data().permissions.contains(&PluginPermission::ReadNotes) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
-                let storage = match caller.data().storage.clone() {
-                    Some(s) => s,
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
                     None => return RC_ERR_GENERIC,
                 };
                 let path = match read_str(&mut caller, path_ptr, path_len) {
                     Some(p) => p,
                     None => return RC_ERR_GENERIC,
                 };
-                let root = storage.root_dir();
-                let safe = match crate::storage::PathUtil::sanitize_path(root, &path) {
+                let safe = match crate::storage::PathUtil::sanitize_path(&root, &path) {
                     Ok(p) => p,
                     Err(_) => return RC_ERR_GENERIC,
                 };
@@ -407,8 +396,8 @@ fn register_write_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                 if !caller.data().permissions.contains(&PluginPermission::WriteNotes) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
-                let storage = match caller.data().storage.clone() {
-                    Some(s) => s,
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
                     None => return RC_ERR_GENERIC,
                 };
                 let path = match read_str(&mut caller, path_ptr, path_len) {
@@ -419,8 +408,7 @@ fn register_write_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                     Some(c) => c,
                     None => return RC_ERR_GENERIC,
                 };
-                let root = storage.root_dir();
-                let safe = match crate::storage::PathUtil::sanitize_path(root, &path) {
+                let safe = match crate::storage::PathUtil::sanitize_path(&root, &path) {
                     Ok(p) => p,
                     Err(_) => return RC_ERR_GENERIC,
                 };
@@ -453,15 +441,14 @@ fn register_list_files(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                 if !caller.data().permissions.contains(&PluginPermission::ReadNotes) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
-                let storage = match caller.data().storage.clone() {
-                    Some(s) => s,
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
                     None => return RC_ERR_GENERIC,
                 };
                 let prefix = match read_str(&mut caller, prefix_ptr, prefix_len) {
                     Some(p) => p,
                     None => return RC_ERR_GENERIC,
                 };
-                let root = storage.root_dir().to_path_buf();
                 let base = if prefix.is_empty() {
                     root.clone()
                 } else {
@@ -534,8 +521,8 @@ fn register_query_database(linker: &mut wasmtime::Linker<HostState>) -> Result<(
                 if !caller.data().permissions.contains(&PluginPermission::ReadDatabases) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
-                let storage = match caller.data().storage.clone() {
-                    Some(s) => s,
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
                     None => return RC_ERR_GENERIC,
                 };
                 let db_path = match read_str(&mut caller, path_ptr, path_len) {
@@ -550,8 +537,7 @@ fn register_query_database(linker: &mut wasmtime::Linker<HostState>) -> Result<(
                     Ok(a) => a,
                     Err(_) => return RC_ERR_GENERIC,
                 };
-                let root = storage.root_dir();
-                let rows = match crate::databases::storage::query_database(root, &db_path, &analyzed) {
+                let rows = match crate::databases::storage::query_database(&root, &db_path, &analyzed) {
                     Ok(r) => r,
                     Err(_) => return RC_ERR_GENERIC,
                 };
@@ -786,11 +772,9 @@ mod tests {
     /// it back through the existing handle_request return path.
     #[tokio::test]
     async fn test_host_fn_read_and_write_note_round_trip() {
-        use crate::storage::StorageEngine;
         let tmp = tempfile::tempdir().unwrap();
         // Seed a note on disk so hnotes_read_note has something to fetch.
         std::fs::write(tmp.path().join("hello.md"), "Hello plugin!").unwrap();
-        let storage = std::sync::Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
 
         // WASM module:
         // - Pre-loads "hello.md" at offset 0 and a placeholder for write content at offset 256
@@ -842,7 +826,7 @@ mod tests {
                 "GET",
                 "go",
                 "",
-                Some(storage.clone()),
+                Some(tmp.path().to_path_buf()),
                 None,
             )
             .await
@@ -862,10 +846,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_host_fn_read_note_rejected_without_permission() {
-        use crate::storage::StorageEngine;
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("a.md"), "x").unwrap();
-        let storage = std::sync::Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
 
         // The WASM stores the read-note return code at memory offset 256 and
         // returns 256. handle_request → string at 256 is the result of the
@@ -904,7 +886,7 @@ mod tests {
             .unwrap();
 
         let result = runtime
-            .call_handle_request("no-perms", "GET", "go", "", Some(storage), None)
+            .call_handle_request("no-perms", "GET", "go", "", Some(tmp.path().to_path_buf()), None)
             .await
             .expect("call_handle_request");
         assert_eq!(result, "denied");
