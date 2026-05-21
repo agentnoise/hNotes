@@ -216,16 +216,38 @@ describe('siyuanDb', () => {
   // is Invalid Date → returned null → no date was ever written to the
   // imported .hnotesdb.
   describe('extractSiyuanDate', () => {
-    it('reads the unix-ms timestamp from the object shape SiYuan exports', () => {
+    /** Build the expected YYYY-MM-DD from a unix-ms timestamp using local-tz
+     *  date parts. Mirrors the helper's implementation so the test is
+     *  deterministic across timezones (a hardcoded "2025-08-15" would
+     *  flake when the test machine sits in UTC+14 or further). */
+    function expectedYmd(ms: number): string {
+      const d = new Date(ms);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    it('returns YYYY-MM-DD from the object shape SiYuan exports', () => {
       // From Projects.sy.zip / Task AV / "Due Date" column:
       //   "date": { "content": 1755234000000, "isNotEmpty": true, ... }
-      const iso = extractSiyuanDate({
-        content: 1755234000000,
+      const ms = 1755234000000;
+      const out = extractSiyuanDate({
+        content: ms,
         isNotEmpty: true,
         hasEndDate: false,
         isNotTime: true,
       });
-      expect(iso).toBe(new Date(1755234000000).toISOString());
+      expect(out).toBe(expectedYmd(ms));
+    });
+
+    it('strips the time component (no T/Z/HH:mm in the output)', () => {
+      // hnotes Date cells use <input type="date"> and never display time.
+      const out = extractSiyuanDate({ content: 1755266400000, isNotEmpty: true });
+      expect(out).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(out).not.toContain('T');
+      expect(out).not.toContain('Z');
+      expect(out).not.toContain(':');
     });
 
     it('returns null when isNotEmpty is false (explicit cleared cell)', () => {
@@ -247,8 +269,8 @@ describe('siyuanDb', () => {
     });
 
     it('tolerates the legacy number form for forward-compat', () => {
-      const iso = extractSiyuanDate(1755234000000);
-      expect(iso).toBe(new Date(1755234000000).toISOString());
+      const ms = 1755234000000;
+      expect(extractSiyuanDate(ms)).toBe(expectedYmd(ms));
     });
 
     it('returns null on non-finite content (NaN, Infinity)', () => {

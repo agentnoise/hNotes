@@ -59,10 +59,16 @@ export function formatSelectOptionsForBackend(
 }
 
 /**
- * Decode a SiYuan AV date value to an ISO 8601 string for the hnotes Date
+ * Decode a SiYuan AV date value to a `YYYY-MM-DD` string for the hnotes Date
  * column. SiYuan stores dates as `{content: <unix-ms>, isNotEmpty, ...}`
- * objects (the previous extractor read `value.date` as a plain number and
- * silently dropped every date because `new Date({...})` is Invalid Date).
+ * objects; the previous extractor read `value.date` as a plain number and
+ * silently dropped every date (`new Date({...})` is Invalid Date).
+ *
+ * Returns `YYYY-MM-DD` using **local-timezone date parts** to match what
+ * `<input type="date">` (the native hnotes Date editor) produces. SiYuan
+ * picks dates in the user's local timezone, so reading local-date parts
+ * preserves the user's intent on re-import. Time-of-day is intentionally
+ * dropped — hnotes Date cells don't display or accept a time component.
  *
  * Returns null when:
  *   - the value is undefined/null,
@@ -85,7 +91,10 @@ export function extractSiyuanDate(raw: SiyuanValue['date']): string | null {
   if (ms === undefined || !Number.isFinite(ms)) return null;
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return null;
-  return d.toISOString();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 /** Get the initialized sql.js module (throws if not initialized). */
