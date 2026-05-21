@@ -3,7 +3,7 @@ pub mod runtime;
 pub mod storage;
 
 #[allow(unused_imports)]
-pub use manifest::{validate_manifest, validate_plugin_id, InstalledPlugin, PluginClientConfig, PluginManifest, PluginPermission, PluginServerConfig, PluginStatus};
+pub use manifest::{validate_manifest, validate_plugin_id, InstalledPlugin, PluginClientConfig, PluginManifest, PluginPermission, PluginServerConfig, PluginSettingDef, PluginSettingType, PluginStatus};
 #[allow(unused_imports)]
 pub use runtime::{HostState, PluginRuntime, RuntimeError};
 pub use storage::{

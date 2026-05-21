@@ -779,6 +779,22 @@ export interface PluginDetailResponse {
     js: string;
     slash_commands?: Array<{ id: string; label: string; description?: string }>;
   };
+  /** Setting *definitions* from the manifest. The Settings UI uses this to
+   *  render an auto-form when the plugin doesn't ship a custom panel. */
+  setting_defs?: PluginSettingDef[];
+}
+
+export type PluginSettingType = 'string' | 'number' | 'boolean' | 'select';
+
+export interface PluginSettingDef {
+  key: string;
+  label: string;
+  type: PluginSettingType;
+  required?: boolean;
+  /** Initial value if no stored setting exists. Boolean, number, or string. */
+  default?: string | number | boolean | null;
+  /** Choices for `type: "select"`. */
+  options?: string[];
 }
 
 // ── Auth (pincode + session) ──

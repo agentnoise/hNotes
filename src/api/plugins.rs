@@ -1,7 +1,9 @@
 use crate::api::error::AppError;
 use crate::api::state::blocking;
 use crate::api::AppState;
-use crate::plugins::{self, InstalledPlugin, PluginClientConfig, PluginServerConfig, PluginStatus};
+use crate::plugins::{
+    self, InstalledPlugin, PluginClientConfig, PluginServerConfig, PluginSettingDef, PluginStatus,
+};
 use axum::{
     body::Bytes,
     extract::{Multipart, State},
@@ -89,6 +91,12 @@ pub struct PluginDetailResponse {
     /// module and the plugin's slash commands never register.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client: Option<PluginClientConfig>,
+    /// Setting *definitions* from the manifest (key, label, type, required,
+    /// default, options[]). The Settings UI reads this to render an auto-
+    /// form when the plugin doesn't provide a custom `registerSettingsPanel`.
+    /// Distinct from `settings` above, which is the current key→value bag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setting_defs: Vec<PluginSettingDef>,
 }
 
 pub async fn get_plugin_detail(
@@ -135,6 +143,7 @@ pub async fn get_plugin_detail(
                 settings,
                 server: plugin.manifest.server.clone(),
                 client: plugin.manifest.client.clone(),
+                setting_defs: plugin.manifest.settings.clone(),
             };
             (StatusCode::OK, axum::Json(detail)).into_response()
         }

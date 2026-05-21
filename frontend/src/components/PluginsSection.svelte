@@ -1,7 +1,17 @@
 <script lang="ts">
-  import { getPlugins, loadPlugins, installPlugin, togglePlugin, removePlugin } from '@stores/plugins.svelte';
+  import {
+    getPlugins,
+    loadPlugins,
+    installPlugin,
+    togglePlugin,
+    removePlugin,
+    savePluginSettings,
+  } from '@stores/plugins.svelte';
   import { showToast } from '@stores/toast.svelte';
-  import { syncPluginClients } from '@utils/pluginLoader';
+  import { syncPluginClients, getPluginHooks } from '@utils/pluginLoader';
+  import { getPluginDetail } from '@api/client';
+  import { getCurrentRootPath } from '@stores/fileTree.svelte';
+  import type { PluginDetailResponse, PluginSettingDef } from '@app-types/index';
   import ConfirmModal from './ConfirmModal.svelte';
 
   const plugins = $derived(getPlugins());
@@ -18,6 +28,11 @@
     try {
       await togglePlugin(id, enabled);
       await syncPluginClients();
+      // Collapse settings if we just disabled this plugin — its hook is
+      // gone and the auto-form might be stale.
+      if (!enabled && expandedPluginId === id) {
+        expandedPluginId = null;
+      }
     } catch (err) {
       showToast(`Failed: ${err instanceof Error ? err.message : 'unknown error'}`);
     }
@@ -30,6 +45,20 @@
   let revokeId = $state('');
   let revokeName = $state('');
   let showRemoveConfirm = $state(false);
+
+  // ── Settings panel state ─────────────────────────────────────────────
+  /** Plugin id whose settings are currently expanded, or null if none. */
+  let expandedPluginId = $state<string | null>(null);
+  /** Detail (with setting_defs) of the currently expanded plugin. */
+  let expandedDetail = $state<PluginDetailResponse | null>(null);
+  /** Current form values keyed by setting key — strings for the wire format. */
+  let formValues = $state<Record<string, string>>({});
+  /** Loading flag for the inline settings area. */
+  let settingsLoading = $state(false);
+  /** Saving flag for the Save button. */
+  let settingsSaving = $state(false);
+  /** Container element for a plugin-supplied custom panel. */
+  let customPanelEl: HTMLDivElement | null = $state(null);
 
   async function handleFileSelect() {
     const file = fileInput.files?.[0];
@@ -60,6 +89,9 @@
       // plugin; new state is "no plugins of this id" so syncPluginClients
       // will unload it.
       await syncPluginClients();
+      if (expandedPluginId === revokeId) {
+        expandedPluginId = null;
+      }
       showToast('Plugin removed');
     } catch (err) {
       showToast(`Failed to remove: ${err instanceof Error ? err.message : 'unknown error'}`);
@@ -69,9 +101,130 @@
     revokeName = '';
   }
 
+  /** Toggle the inline settings panel for one plugin. Fetches the detail
+   *  (setting_defs + current settings) the first time the panel opens for
+   *  a given plugin id; subsequent toggles are local. */
+  async function toggleSettings(id: string): Promise<void> {
+    if (expandedPluginId === id) {
+      expandedPluginId = null;
+      expandedDetail = null;
+      return;
+    }
+    expandedPluginId = id;
+    expandedDetail = null;
+    formValues = {};
+    settingsLoading = true;
+    try {
+      const root = getCurrentRootPath() || undefined;
+      const detail = await getPluginDetail(id, root);
+      // detail.settings is the current key→value bag; merge with defaults
+      // from setting_defs so newly-installed plugins show their declared
+      // defaults before the user clicks Save for the first time.
+      const initial: Record<string, string> = {};
+      for (const def of detail.setting_defs ?? []) {
+        const stored = detail.settings?.[def.key];
+        if (stored !== undefined) {
+          initial[def.key] = stored;
+        } else if (def.default !== undefined && def.default !== null) {
+          initial[def.key] = String(def.default);
+        } else if (def.type === 'boolean') {
+          initial[def.key] = 'false';
+        } else {
+          initial[def.key] = '';
+        }
+      }
+      formValues = initial;
+      expandedDetail = detail;
+    } catch (err) {
+      showToast(`Failed to load settings: ${err instanceof Error ? err.message : 'unknown error'}`);
+      expandedPluginId = null;
+    } finally {
+      settingsLoading = false;
+    }
+  }
+
+  /** Mount the plugin's custom settings panel into the container. Plugins
+   *  that ship `registerSettingsPanel(container)` get full control over the
+   *  rendered UI — we just hand them the div. Cleared on collapse so a
+   *  re-open re-renders from scratch. */
+  $effect(() => {
+    const id = expandedPluginId;
+    const el = customPanelEl;
+    if (!id || !el) return;
+    const hooks = getPluginHooks(id);
+    if (!hooks?.settingsPanel) return;
+    el.innerHTML = '';
+    try {
+      hooks.settingsPanel(el);
+    } catch (err) {
+      el.textContent = `Settings panel error: ${err instanceof Error ? err.message : 'unknown error'}`;
+    }
+    return () => {
+      el.innerHTML = '';
+    };
+  });
+
+  function setFormValue(key: string, value: string): void {
+    formValues = { ...formValues, [key]: value };
+  }
+
+  function validateForm(defs: PluginSettingDef[]): string | null {
+    for (const def of defs) {
+      if (!def.required) continue;
+      const v = formValues[def.key];
+      if (v === undefined || v.trim() === '') {
+        return `"${def.label}" is required`;
+      }
+    }
+    return null;
+  }
+
+  async function saveSettings(): Promise<void> {
+    if (!expandedPluginId || !expandedDetail) return;
+    const defs = expandedDetail.setting_defs ?? [];
+    const err = validateForm(defs);
+    if (err) {
+      showToast(err);
+      return;
+    }
+    settingsSaving = true;
+    try {
+      await savePluginSettings(expandedPluginId, formValues);
+      // Re-fetch so the canonical values from the backend are mirrored
+      // into the form (covers any backend normalization).
+      const root = getCurrentRootPath() || undefined;
+      const fresh = await getPluginDetail(expandedPluginId, root);
+      const merged: Record<string, string> = {};
+      for (const def of fresh.setting_defs ?? []) {
+        merged[def.key] = fresh.settings?.[def.key] ?? formValues[def.key] ?? '';
+      }
+      formValues = merged;
+      expandedDetail = fresh;
+      showToast('Settings saved');
+    } catch (e) {
+      showToast(`Save failed: ${e instanceof Error ? e.message : 'unknown error'}`);
+    } finally {
+      settingsSaving = false;
+    }
+  }
+
   function formatStatus(status: string): string {
     return status.charAt(0).toUpperCase() + status.slice(1);
   }
+
+  /** Whether the expanded plugin has a custom settings panel hook. */
+  const expandedHasCustomPanel = $derived(
+    expandedPluginId !== null && Boolean(getPluginHooks(expandedPluginId)?.settingsPanel),
+  );
+
+  // To decide whether to render the gear icon, we need to know whether
+  // the plugin declares settings. The summary doesn't carry setting_defs,
+  // but the manifest declared `has_client`/`has_server` flags and we can
+  // optimistically show gear icons for plugins that are enabled with a
+  // client (because they may have a custom panel) OR show on any row and
+  // rely on the expand handler to display "no settings" if neither
+  // setting_defs nor a custom panel are available. The simpler approach
+  // is to show gear on every plugin and report nothing-to-configure inline.
 </script>
 
 <div class="plugins-section">
@@ -135,6 +288,14 @@
           <span class="col-client">{plugin.has_client ? '✓' : '—'}</span>
           <span class="col-actions">
             <button
+              class="btn-sm gear-btn"
+              class:active={expandedPluginId === plugin.id}
+              title="Settings"
+              aria-label="Settings"
+              aria-expanded={expandedPluginId === plugin.id}
+              onclick={() => toggleSettings(plugin.id)}
+            >⚙️</button>
+            <button
               class="btn-sm toggle-btn"
               class:enabled={plugin.enabled}
               onclick={() => handleToggle(plugin.id, !plugin.enabled)}
@@ -146,6 +307,68 @@
             </button>
           </span>
         </div>
+
+        {#if expandedPluginId === plugin.id}
+          <div class="settings-panel" role="region" aria-label="Plugin settings">
+            {#if settingsLoading}
+              <p class="settings-info">Loading settings…</p>
+            {:else if expandedHasCustomPanel}
+              <p class="settings-info settings-info--muted">
+                Settings rendered by the plugin's <code>registerSettingsPanel</code>.
+              </p>
+              <div bind:this={customPanelEl} class="settings-custom-panel"></div>
+            {:else if expandedDetail && (expandedDetail.setting_defs ?? []).length > 0}
+              <form class="settings-form" onsubmit={(e) => { e.preventDefault(); void saveSettings(); }}>
+                {#each expandedDetail.setting_defs ?? [] as def (def.key)}
+                  <label class="settings-field">
+                    <span class="settings-field-label">
+                      {def.label}
+                      {#if def.required}<span class="required" title="Required">*</span>{/if}
+                    </span>
+                    {#if def.type === 'boolean'}
+                      <input
+                        type="checkbox"
+                        checked={formValues[def.key] === 'true'}
+                        oninput={(e) => setFormValue(def.key, (e.currentTarget as HTMLInputElement).checked ? 'true' : 'false')}
+                      />
+                    {:else if def.type === 'select'}
+                      <select
+                        value={formValues[def.key] ?? ''}
+                        onchange={(e) => setFormValue(def.key, (e.currentTarget as HTMLSelectElement).value)}
+                      >
+                        {#each def.options ?? [] as opt}
+                          <option value={opt}>{opt}</option>
+                        {/each}
+                      </select>
+                    {:else if def.type === 'number'}
+                      <input
+                        type="number"
+                        value={formValues[def.key] ?? ''}
+                        oninput={(e) => setFormValue(def.key, (e.currentTarget as HTMLInputElement).value)}
+                      />
+                    {:else}
+                      <input
+                        type="text"
+                        value={formValues[def.key] ?? ''}
+                        oninput={(e) => setFormValue(def.key, (e.currentTarget as HTMLInputElement).value)}
+                      />
+                    {/if}
+                  </label>
+                {/each}
+                <div class="settings-form-actions">
+                  <button class="btn-confirm btn-sm" type="submit" disabled={settingsSaving}>
+                    {settingsSaving ? 'Saving…' : 'Save'}
+                  </button>
+                  <button class="btn-sm" type="button" onclick={() => toggleSettings(plugin.id)}>
+                    Close
+                  </button>
+                </div>
+              </form>
+            {:else}
+              <p class="settings-info">This plugin has no settings.</p>
+            {/if}
+          </div>
+        {/if}
       {/each}
     </div>
   {/if}
@@ -205,6 +428,21 @@
   .toggle-btn.enabled {
     background: color-mix(in srgb, var(--color-primary, #6366f1) 10%, transparent);
     color: var(--color-primary, #6366f1);
+    border-color: color-mix(in srgb, var(--color-primary, #6366f1) 30%, transparent);
+  }
+
+  .gear-btn {
+    background: var(--color-surface-secondary, #f9fafb);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 4px;
+    cursor: pointer;
+    padding: 0.25rem 0.4rem;
+    line-height: 1;
+    transition: background 0.15s;
+  }
+  .gear-btn:hover { background: var(--color-surface-hover, rgba(0, 0, 0, 0.05)); }
+  .gear-btn.active {
+    background: color-mix(in srgb, var(--color-primary, #6366f1) 12%, transparent);
     border-color: color-mix(in srgb, var(--color-primary, #6366f1) 30%, transparent);
   }
 
@@ -291,5 +529,77 @@
     display: flex;
     gap: 0.375rem;
     justify-content: flex-end;
+  }
+
+  .settings-panel {
+    grid-column: 1 / -1;
+    padding: 0.875rem 1rem;
+    background: var(--color-surface-secondary, #f9fafb);
+    border-top: 1px dashed var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+  }
+
+  .settings-info {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--color-text-secondary, #6b7280);
+  }
+  .settings-info--muted {
+    margin: 0 0 0.5rem 0;
+    font-size: 0.75rem;
+    color: var(--color-text-tertiary, #9ca3af);
+  }
+  .settings-info code {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    background: var(--color-surface-tertiary, #f3f4f6);
+    padding: 0.0625rem 0.25rem;
+    border-radius: 3px;
+  }
+
+  .settings-custom-panel {
+    background: var(--color-surface-primary, #fff);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 6px;
+    padding: 0.875rem;
+  }
+
+  .settings-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    max-width: 480px;
+  }
+
+  .settings-field {
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    gap: 0.625rem;
+    align-items: center;
+    font-size: 0.8125rem;
+  }
+  .settings-field-label {
+    color: var(--color-text-secondary, #6b7280);
+  }
+  .settings-field input[type='text'],
+  .settings-field input[type='number'],
+  .settings-field select {
+    padding: 0.3125rem 0.5rem;
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border-radius: 4px;
+    font-size: 0.8125rem;
+    background: var(--color-surface-primary, #ffffff);
+    color: var(--color-text-primary, #374151);
+  }
+  .required {
+    color: var(--color-danger, #dc2626);
+    margin-left: 0.25rem;
+  }
+
+  .settings-form-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.25rem;
   }
 </style>

@@ -31,6 +31,13 @@ export function getLoadedPlugins(): Map<string, LoadedPlugin> {
   return loadedPlugins;
 }
 
+/** Get the captured hooks for a loaded plugin, or null if it isn't loaded.
+ *  Used by the Settings UI to discover whether a plugin shipped a custom
+ *  `registerSettingsPanel` and call it with a container element. */
+export function getPluginHooks(pluginId: string): PluginHooks | null {
+  return loadedPlugins.get(pluginId)?.hooks ?? null;
+}
+
 export async function loadPluginClient(pluginId: string, clientJsPath: string): Promise<boolean> {
   if (loadedPlugins.has(pluginId)) {
     return true;
