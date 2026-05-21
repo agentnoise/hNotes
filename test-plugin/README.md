@@ -47,20 +47,40 @@ The script has no dependencies — Python stdlib only.
 
 ## What works end-to-end vs. what's a stub
 
-The plugin system has two halves implemented today and two halves stubbed:
+As of backend v0.24.9, **every part of §36 is wired** end-to-end:
+install / list / enable / disable / delete, settings GET+PUT, client-JS
+serving, WASM endpoint dispatch via `handle_request`, and all five host
+functions under the `hnotes` namespace.
 
-| ✅ Working                                                          | ⚠️ Stubbed / not wired                                                                                                                       |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Install / list / get / delete via `/api/v1/plugins[/...]`           | The plugin's **custom endpoints** (`/api/v1/plugins/<id>/<path>`) — no route is mounted in `src/api/mod.rs`. The WASM `handle_request` is loaded but unreachable from HTTP. |
-| Enable / disable + WASM compile via Wasmtime                        | Host functions (`hnotes_read_note`, `hnotes_write_note`, `hnotes_list_files`, `hnotes_query_database`, `hnotes_http_fetch`) currently only check permissions and return 0/-1; no real I/O. |
-| Settings GET/PUT round-trip; values persist in `.plugins/<id>/settings.json` | The **client JS fetch route** (`/api/v1/plugins/<id>/client/...`) used by `frontend/src/utils/pluginLoader.ts` is also not mounted, so the slash commands declared in this plugin won't actually load in the UI until that route exists. |
-| Manifest validation, ZIP processing, permission-badge rendering     |                                                                                                                                              |
+### Host function ABI
 
-So this plugin is comprehensive against the **manifest**, **install
-lifecycle**, **settings**, and **WASM compile** parts of the system —
-everything in §36 that has a route in `mod.rs`. Once the two missing
-routes are added, the slash commands and `ping`/`echo` endpoints
-declared here will start working without any further plugin changes.
+All host functions read and write UTF-8 byte slices in the plugin's
+linear memory. The plugin allocates buffers; the host never calls back
+into a plugin-exported `alloc`.
+
+Return-code convention:
+
+- **Write ops** (`hnotes_write_note`): `0` on success, `-1` on error,
+  `-3` if permission denied.
+- **Read ops** (`hnotes_read_note`, `hnotes_list_files`,
+  `hnotes_query_database`, `hnotes_http_fetch`): bytes written to the
+  result buffer (`>= 0`); `-1` on error; `-2` if the buffer was too
+  small; `-3` if permission denied.
+
+Signatures (all params `i32`, all results `i32`):
+
+```
+hnotes_read_note     (path_ptr, path_len, out_ptr, out_cap)
+hnotes_write_note    (path_ptr, path_len, content_ptr, content_len)
+hnotes_list_files    (prefix_ptr, prefix_len, out_ptr, out_cap)
+hnotes_query_database(path_ptr, path_len, sql_ptr, sql_len, out_ptr, out_cap)
+hnotes_http_fetch    (url_ptr, url_len, method_ptr, method_len,
+                      headers_ptr, headers_len, body_ptr, body_len,
+                      out_ptr, out_cap)
+```
+
+`hnotes_http_fetch` refuses loopback / RFC 1918 / `.localhost` /
+`.local` URLs and non-http(s) schemes — built-in SSRF guard.
 
 ## File layout inside the ZIP
 

@@ -494,8 +494,10 @@ pub async fn dispatch_plugin_endpoint(
     // ABI than the current ptr-to-null-terminated-string return shape.
     let body_str = String::from_utf8_lossy(&body).to_string();
     let runtime = state.plugin_runtime.clone();
+    let storage = Some(state.storage.clone());
+    let http = Some(state.plugin_http_client.clone());
     match runtime
-        .call_handle_request(&plugin_id, method.as_str(), &endpoint_path, &body_str)
+        .call_handle_request(&plugin_id, method.as_str(), &endpoint_path, &body_str, storage, http)
         .await
     {
         Ok(payload) => (

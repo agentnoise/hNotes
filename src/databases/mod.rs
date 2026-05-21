@@ -9,6 +9,8 @@ pub mod query;
 pub mod sqlite;
 pub mod storage;
 
+pub use query::analyze_select;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Map as JsonMap;
 

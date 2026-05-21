@@ -1,6 +1,6 @@
 [package]
 name = "hnotes-backend"
-version = "0.24.8"
+version = "0.24.9"
 edition = "2021"
 
 [dependencies]
@@ -22,7 +22,8 @@ rfd = "0.15"
 zip = "2"
 rusqlite = { version = "0.39.0", features = ["bundled", "hooks"] }
 sqlparser = "0.62.0"
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.12", features = ["json", "stream", "blocking"] }
+url = "2"
 async-trait = "0.1"
 futures = "0.3"
 tokio-stream = "0.1"
@@ -38,3 +39,5 @@ tempfile = "3.10"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 http = "1.0"
+# Textual-to-binary WASM assembler for plugin host-function tests.
+wat = "1"
