@@ -26,6 +26,7 @@
   import TabBar from '@components/TabBar.svelte';
   import { setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
+  import { pathExists, refreshTree } from '@stores/fileTree.svelte';
   import { switchNote, flushAutoSave } from '@stores/noteEditor.svelte';
   import { untrack, onMount } from 'svelte';
   import { initTheme } from '@stores/theme.svelte';
@@ -238,31 +239,56 @@
   // not unmount the app.
   let appInitialized = $state(false);
 
-  /** Run the existing initial deep-link logic once we have workspace data. */
-  function handleInitialDeepLink(): void {
-    const initialPath = getRouterPath();
-    const initialView = getRouterView();
-    if (initialView === 'trash') {
-      openTab(TAB_TRASH);
-    } else if (initialView === 'database') {
+  /** Resolve the tab path the current URL points at, or null for the root URL.
+   *  `validate` is false for the trash view (a virtual tab, not a real file). */
+  function deepLinkTab(): { tab: string; validate: boolean } | null {
+    const view = getRouterView();
+    if (view === 'trash') return { tab: TAB_TRASH, validate: false };
+    if (view === 'database') {
       const dbPath = getCurrentDatabasePath();
-      if (dbPath) {
-        openTab(dbPath + '.hnotesdb');
-      }
-    } else if (initialView === 'whiteboard') {
-      const wbPath = getCurrentWhiteboardPath();
-      if (wbPath) {
-        openTab(wbPath);
-      }
-    } else if (initialView === 'diagram') {
-      const dgPath = getCurrentDiagramPath();
-      if (dgPath) {
-        openTab(dgPath);
-      }
-    } else if (initialPath) {
-      openTab(initialPath);
-      replacePath(initialPath);
+      return dbPath ? { tab: dbPath + '.hnotesdb', validate: true } : null;
     }
+    if (view === 'whiteboard') {
+      const wbPath = getCurrentWhiteboardPath();
+      return wbPath ? { tab: wbPath, validate: true } : null;
+    }
+    if (view === 'diagram') {
+      const dgPath = getCurrentDiagramPath();
+      return dgPath ? { tab: dgPath, validate: true } : null;
+    }
+    const notePath = getRouterPath();
+    return notePath ? { tab: notePath, validate: true } : null;
+  }
+
+  /**
+   * Open the tab named by the initial URL — but only if it actually exists in
+   * the active workspace.
+   *
+   * The URL encodes a path but NOT which workspace it belongs to. On reload the
+   * active workspace is restored from the saved preference, which may not be the
+   * workspace the URL path lives in (and the path may have since been renamed or
+   * deleted). Opening it blindly loads it against the active workspace's root and
+   * 404s — "not found" — until the user reselects. So we validate the path
+   * against the active workspace's loaded tree first; if it isn't there we leave
+   * whatever the workspace restored (its saved active tab) in place. `restoreTabs`
+   * + the activeTab→loadNote effect have already loaded and URL-synced that tab.
+   */
+  async function handleInitialDeepLink(): Promise<void> {
+    const target = deepLinkTab();
+    if (!target) return;
+    if (!target.validate) {
+      openTab(target.tab);
+      return;
+    }
+    // Ensure the active workspace's tree is loaded before checking existence.
+    await refreshTree();
+    if (pathExists(target.tab)) {
+      openTab(target.tab);
+      if (getRouterView() === 'notes') replacePath(target.tab);
+    }
+    // Otherwise: the URL points outside the active workspace (or at a stale
+    // path). Do nothing — the restored active tab stands, and the activeTab
+    // effect keeps the URL aligned with it.
   }
 
   /**
@@ -289,7 +315,11 @@
     }
     appInitialized = true;
     markSessionValid();
-    handleInitialDeepLink();
+    // Reveal the app immediately (restored tabs are already loading); reconcile
+    // the URL deep link against the active workspace once its tree is loaded.
+    void handleInitialDeepLink().catch((err: unknown) => {
+      console.warn('[App] Initial deep-link reconcile failed:', err);
+    });
     // Load client JS for any enabled plugins so their slash commands and
     // settings panels are available without requiring a toggle. Failures
     // are non-fatal — the app works without plugins.
