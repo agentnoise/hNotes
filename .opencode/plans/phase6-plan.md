@@ -23,14 +23,15 @@ Full requirements are in `requirements.md`.
 - Chart.js + `chartjs-chart-matrix` (heatmap) + `chartjs-chart-treemap` (treemap) as dependencies
 - No backend changes — reuses existing `POST /api/v1/databases/:path/query`
 
-### §34 Workspace Mindmap
+### §34 Workspace Mindmap — ✅ Implemented (frontend v0.23.22)
 
-- New component `MindmapOverlay.svelte` — modal overlay with Svelte Flow canvas
-- New component `MindmapNode.svelte` — compact node with icon + truncated name
-- New utility `mindmapLayout.ts` — radial layout algorithm computing node positions
-- New store `mindmap.svelte.ts` — derives data from file tree + backlink index
-- Toolbar button in main UI to open/close the overlay
-- No backend changes — uses existing file tree + backlink data
+- New component `MindmapOverlay.svelte` — full-screen overlay with Svelte Flow canvas (Background/Controls/MiniMap), Escape/backdrop close, hover-highlight of backlink edges
+- New component `MindmapNode.svelte` — compact node with icon + truncated name; folders toggle collapse on double-click (Svelte Flow has no node-dblclick event, so handled in the node)
+- New utility `mindmapLayout.ts` — wedge-based radial layout + graph builders (`buildMindmapGraph`, `buildBacklinkEdges`, `computeRadialLayout`, `nodeIconFor`); 18 unit tests
+- New store `mindmap.svelte.ts` — open/close, ephemeral collapsed set, async backlink scan (loads each note once — no global index exists), hovered-node tracking
+- Toolbar button (🧠 Mindmap) in the sidebar-bottom; overlay lazy-loaded
+- Single-click a note opens it via `openTab()` (routes DBs/whiteboards/diagrams correctly) and closes the overlay
+- No backend changes — uses existing file tree + per-note wikilink resolution
 
 ### §35 External API with Authentication
 

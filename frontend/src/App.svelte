@@ -19,6 +19,10 @@
   // fetched when a diagram is opened.
   const loadDiagramEditor = () =>
     import('@components/diagram/DiagramEditor.svelte');
+  // MindmapOverlay also pulls in @xyflow/svelte; lazy-load it so it's only
+  // fetched when the user opens the mindmap.
+  const loadMindmapOverlay = () =>
+    import('@components/mindmap/MindmapOverlay.svelte');
   import TabBar from '@components/TabBar.svelte';
   import { setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
@@ -40,6 +44,7 @@
   import { isSidebarCollapsed, toggleSidebar } from '@stores/sidebar.svelte';
   import { getChatPanelWidth, setChatPanelWidth, getChatPanelMinWidth, getChatPanelMaxWidth } from '@stores/chatPanelWidth.svelte';
   import { openSearch, closeSearch, getIsOpen as isSearchOpen } from '@stores/search.svelte';
+  import { openMindmap, isOpen as isMindmapOpen } from '@stores/mindmap.svelte';
   import { getIsOpen as isChatOpen } from '@stores/aiChatPanel.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import {
@@ -392,6 +397,15 @@
       <div class="sidebar-bottom">
         <button
           class="nav-btn"
+          onclick={openMindmap}
+          disabled={getWorkspaces().length === 0}
+          title="Open workspace mindmap"
+          aria-label="Open workspace mindmap"
+        >
+          🧠 Mindmap
+        </button>
+        <button
+          class="nav-btn"
           class:active={activeTabKind === 'trash'}
           onclick={activeTabKind === 'trash' ? handleBackToNotes : handleOpenTrash}
           title={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
@@ -457,6 +471,11 @@
   <CreateDatabaseModal />
   <CreateWhiteboardModal />
   <CreateDiagramModal />
+  {#if isMindmapOpen()}
+    {#await loadMindmapOverlay() then { default: MindmapOverlay }}
+      <MindmapOverlay />
+    {/await}
+  {/if}
 </div>
 {/if}
 
