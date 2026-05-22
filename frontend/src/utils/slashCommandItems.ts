@@ -15,7 +15,10 @@ import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte'
 import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
 import { navigateToDatabase } from '@stores/router.svelte';
 import { getSelectedPath } from '@stores/selectedNote.svelte';
+import { getTree } from '@stores/fileTree.svelte';
+import { showToast } from '@stores/toast.svelte';
 import { openImagePicker } from '@stores/imagePicker.svelte';
+import { resolveDirectoryContext, buildDirectoryContent } from '@utils/directoryTree';
 import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
 
 /** A single slash command item */
@@ -280,6 +283,28 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
         ? notePath.substring(0, notePath.lastIndexOf('/'))
         : null;
       openCreateItemModal('folder', folderPath);
+    },
+  },
+  {
+    label: 'Directory',
+    description: 'Insert a wikilink tree of this folder’s contents',
+    icon: '🗂️',
+    id: 'directory',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      // The folder is whatever contains the note being edited — a folder
+      // overview note resolves to its own folder's contents.
+      const ctx = resolveDirectoryContext(getSelectedPath(), getTree());
+      const built = ctx
+        ? buildDirectoryContent(ctx.children)
+        : { content: null, count: 0 };
+      if (!built.content) {
+        // No children — don't fail silently; tell the user why nothing appeared.
+        const where = ctx?.folderName ? `“${ctx.folderName}”` : 'This folder';
+        showToast(`${where} has no sub-items to list`);
+        return;
+      }
+      editor.chain().focus().insertContent(built.content).run();
     },
   },
   {

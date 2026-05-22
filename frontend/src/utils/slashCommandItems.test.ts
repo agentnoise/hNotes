@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 28 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(28);
+    it('contains 29 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(29);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -45,6 +45,14 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('new-folder');
       expect(ids).toContain('dbquery');
       expect(ids).toContain('dataviz');
+    });
+
+    it('includes a Directory command with the 🗂️ icon', () => {
+      const dir = SLASH_COMMANDS.find((c) => c.id === 'directory');
+      expect(dir).toBeDefined();
+      expect(dir?.label).toBe('Directory');
+      expect(dir?.icon).toBe('🗂️');
+      expect(typeof dir?.action).toBe('function');
     });
 
     it('includes a New Whiteboard command with the 🎨 icon', () => {
