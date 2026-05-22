@@ -121,6 +121,10 @@ pub struct ChangePincodeRequest {
 #[derive(Serialize)]
 pub struct AuthStatusResponse {
     pub pincode_set: bool,
+    /// Whether the request carried a valid session cookie. Lets the frontend
+    /// decide on mount whether to load the app or show the lock screen,
+    /// without probing an authenticated endpoint (which races with login).
+    pub authenticated: bool,
 }
 
 #[derive(Serialize)]
@@ -134,12 +138,33 @@ const SESSION_COOKIE_NAME: &str = "hnotes_session";
 
 // ── Endpoint handlers ──
 
-pub async fn auth_status(State(state): State<AppState>) -> impl IntoResponse {
+pub async fn auth_status(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
     let root = state.storage.root_dir().to_path_buf();
+    let root2 = root.clone();
     let pincode_set = blocking(move || auth::has_pincode_set(&root))
         .await
         .unwrap_or(false);
-    Json(AuthStatusResponse { pincode_set })
+
+    // Validate the session cookie the same way the auth middleware does, so the
+    // frontend gets a definitive "are you logged in?" answer on mount.
+    let authenticated = match extract_session_token(&headers) {
+        Some(token) => blocking(move || {
+            let config = auth::load_sessions(&root2)?;
+            Ok::<bool, io::Error>(auth::is_valid_session(&token, &config))
+        })
+        .await
+        .map(|r| r.unwrap_or(false))
+        .unwrap_or(false),
+        None => false,
+    };
+
+    Json(AuthStatusResponse {
+        pincode_set,
+        authenticated,
+    })
 }
 
 pub async fn setup_pincode(

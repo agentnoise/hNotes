@@ -266,43 +266,46 @@
   }
 
   /**
-   * Probe whether the current session is valid by attempting the workspace
-   * fetch. Called once during mount (in case a remember-me cookie is still
-   * good) and again when `authenticated` flips true after an explicit
-   * login / setup — guarded by `appInitialized` so post-login this is a
-   * no-op when the mount probe already succeeded.
+   * Load workspaces and finish app initialization. Only ever runs once the
+   * session is known to be authenticated (the mount-time `/auth/status` check
+   * or an explicit login / setup), so it never fetches workspaces while
+   * unauthenticated — that earlier "probe" raced with login and could bounce
+   * the user back to the lock screen via a late 401.
    *
-   * On success we call `markSessionValid()` so users with a valid cookie
-   * never see the LockScreen on a reload. On 401 the global interceptor
-   * in @api/client has already flipped `authenticated` to false; the
-   * LockScreen will mount automatically.
+   * Only flips `appInitialized` (which reveals the app) when the workspace
+   * fetch actually succeeds. On failure the app stays uninitialized and the
+   * caller's auth state decides whether the LockScreen shows.
    */
-  async function probeSession(): Promise<void> {
+  async function loadAppData(): Promise<void> {
     if (appInitialized) return;
-    try {
-      await initWorkspaces();
-      // Set `appInitialized` BEFORE `markSessionValid()` so the
-      // `authenticated → true` effect below sees the guard already
-      // flipped and won't schedule a duplicate probe.
-      appInitialized = true;
-      markSessionValid();
-      handleInitialDeepLink();
-      // Load client JS for any enabled plugins so their slash commands and
-      // settings panels are available without requiring a toggle. Failures
-      // are non-fatal — the app works without plugins.
-      void syncPluginClients().catch((err: unknown) => {
-        console.warn('[App] Initial plugin sync failed:', err);
-      });
-    } catch (err) {
-      console.warn('[App] Initial workspace probe failed:', err);
+    const ok = await initWorkspaces();
+    if (!ok) {
+      // Workspace fetch failed (e.g. the session is no longer valid). The 401
+      // interceptor has already flipped `authenticated` false, so the
+      // LockScreen mounts; leave `appInitialized` false so a later successful
+      // auth retries this.
+      console.warn('[App] Workspace load failed; deferring app init.');
+      return;
     }
+    appInitialized = true;
+    markSessionValid();
+    handleInitialDeepLink();
+    // Load client JS for any enabled plugins so their slash commands and
+    // settings panels are available without requiring a toggle. Failures
+    // are non-fatal — the app works without plugins.
+    void syncPluginClients().catch((err: unknown) => {
+      console.warn('[App] Initial plugin sync failed:', err);
+    });
   }
 
-  // After explicit login or first-run setup, run the deferred app init.
-  // The auth store flips `authenticated` true → this effect fires once.
+  // Whenever the session is authenticated and the app hasn't initialized yet,
+  // load workspaces. This fires for: a valid session detected on mount
+  // (checkAuthStatus sets `authenticated` from /auth/status), and after an
+  // explicit login or first-run setup flips `authenticated` true. The
+  // `appInitialized` guard keeps it to a single run.
   $effect(() => {
     if (getAuthenticated() && !appInitialized) {
-      void probeSession();
+      void loadAppData();
     }
   });
 
@@ -316,16 +319,14 @@
     });
     initRouter();
 
-    // Now check auth state. If a pincode is set we probe with the workspace
-    // fetch; if it succeeds the user had a valid cookie and proceeds
-    // straight to the app, otherwise the LockScreen mounts. If no pincode
-    // is set the PincodeSetup overlay mounts and the probe is deferred to
-    // the $effect above (fires when `authenticated` flips after setup).
-    checkAuthStatus().then(() => {
-      if (getPincodeSet() === true) {
-        void probeSession();
-      }
-    });
+    // Check auth state. /auth/status reports both whether a pincode is set
+    // and whether this request's session cookie is valid. The $effect above
+    // reacts to `authenticated`: a valid session (e.g. remember-me) loads the
+    // app straight away; otherwise the LockScreen or PincodeSetup overlay
+    // mounts and the app loads once the user authenticates. We deliberately
+    // do NOT fetch workspaces here while unauthenticated — that probe raced
+    // with login.
+    void checkAuthStatus();
 
     // Register global keyboard shortcut: Ctrl+K / Cmd+K to open search
     function handleGlobalKeydown(event: KeyboardEvent): void {

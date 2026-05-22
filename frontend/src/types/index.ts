@@ -801,6 +801,9 @@ export interface PluginSettingDef {
 
 export interface AuthStatusResponse {
   pincode_set: boolean;
+  /** Whether the request's session cookie is currently valid. Optional for
+   *  backward compatibility with older backends (treated as false). */
+  authenticated?: boolean;
 }
 
 export interface SetupPincodeRequest {

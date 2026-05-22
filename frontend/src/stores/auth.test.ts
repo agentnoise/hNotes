@@ -87,10 +87,22 @@ describe('auth store', () => {
       expect(getPincodeSet()).toBeNull();
     });
 
-    it('does not change authenticated', async () => {
+    it('stays unauthenticated when the status omits authenticated (older backend)', async () => {
       mockGetAuthStatus.mockResolvedValue({ pincode_set: true });
       await checkAuthStatus();
       expect(getAuthenticated()).toBe(false);
+    });
+
+    it('stays unauthenticated when authenticated is false', async () => {
+      mockGetAuthStatus.mockResolvedValue({ pincode_set: true, authenticated: false });
+      await checkAuthStatus();
+      expect(getAuthenticated()).toBe(false);
+    });
+
+    it('marks authenticated when the status reports a valid session', async () => {
+      mockGetAuthStatus.mockResolvedValue({ pincode_set: true, authenticated: true });
+      await checkAuthStatus();
+      expect(getAuthenticated()).toBe(true);
     });
   });
 

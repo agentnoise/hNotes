@@ -57,12 +57,18 @@ export function isRateLimited(): boolean {
   return rateLimitedUntil !== null && rateLimitedUntil > Date.now();
 }
 
-/** GET /auth/status — updates `pincodeSet`. Safe to call on mount. */
+/** GET /auth/status — updates `pincodeSet` and `authenticated`. Safe to call
+ *  on mount. The backend reports whether the current session cookie is valid,
+ *  so the app can decide between loading workspaces and showing the lock
+ *  screen without an authenticated probe request (which used to race with
+ *  login). A valid session here also means a remember-me user skips the lock
+ *  screen on reload. */
 export async function checkAuthStatus(): Promise<void> {
   loading = true;
   try {
     const status = await getAuthStatus();
     pincodeSet = status.pincode_set;
+    authenticated = status.authenticated === true;
   } catch (err) {
     console.warn('[auth] checkAuthStatus failed:', err);
   } finally {

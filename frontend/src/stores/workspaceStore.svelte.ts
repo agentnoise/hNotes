@@ -133,9 +133,14 @@ function applyWorkspaceChange(workspace: Workspace | null, skipTabRestore = fals
  *   1. Backend active workspace preference (GET /workspaces/active)
  *   2. localStorage fallback (hnotes:active_workspace) — validated against workspace list
  *   3. First workspace in the fetched list
+ *
+ * Returns `true` when the workspace list was fetched successfully (the app can
+ * proceed), or `false` when the fetch failed — e.g. the session is invalid, in
+ * which case the caller should leave the app uninitialized and let the lock
+ * screen show. Never throws.
  */
-export async function initWorkspaces(): Promise<void> {
-  if (initialized) return;
+export async function initWorkspaces(): Promise<boolean> {
+  if (initialized) return true;
   loading = true;
 
   try {
@@ -153,7 +158,7 @@ export async function initWorkspaces(): Promise<void> {
         safeSetItem(STORAGE_KEY, active.workspace_id);
         // Apply workspace scoping to file tree and note stores
         applyWorkspaceChange(getActiveWorkspace());
-        return;
+        return true;
       }
     } catch (err) {
       // 404 means no active preference is set — fall through to localStorage
@@ -176,7 +181,7 @@ export async function initWorkspaces(): Promise<void> {
       }
       // Apply workspace scoping to file tree and note stores
       applyWorkspaceChange(getActiveWorkspace());
-      return;
+      return true;
     }
 
     // Fall back to first workspace in the list
@@ -196,9 +201,11 @@ export async function initWorkspaces(): Promise<void> {
       // No workspaces configured — clear scoping and show CTA
       applyWorkspaceChange(null);
     }
+    return true;
   } catch (err) {
     console.warn('[workspaceStore] Failed to initialize workspaces:', err);
     // Do NOT set initialized=true — allow retry on next call
+    return false;
   } finally {
     loading = false;
   }

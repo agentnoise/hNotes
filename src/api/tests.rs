@@ -8269,6 +8269,48 @@ async fn test_auth_status_no_pincode() {
     let body: serde_json::Value =
         serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
     assert_eq!(body["pincode_set"], false);
+    // No session cookie → not authenticated.
+    assert_eq!(body["authenticated"], false);
+}
+
+#[tokio::test]
+async fn test_auth_status_authenticated_with_valid_session() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let session = crate::auth::create_session(false, 720);
+    let token = session.token.clone();
+    crate::auth::add_session(session, tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .uri("/api/v1/auth/status")
+        .header("Cookie", format!("hnotes_session={}", token))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["pincode_set"], true);
+    assert_eq!(body["authenticated"], true);
+}
+
+#[tokio::test]
+async fn test_auth_status_unauthenticated_with_bogus_session() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let req = Request::builder()
+        .uri("/api/v1/auth/status")
+        .header("Cookie", "hnotes_session=not-a-real-token")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    assert_eq!(body["pincode_set"], true);
+    assert_eq!(body["authenticated"], false);
 }
 
 #[tokio::test]
