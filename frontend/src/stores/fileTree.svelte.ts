@@ -6,8 +6,8 @@
 
 import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
 import type { FileNode } from '@app-types/index';
-import { setSelectedPath, isSelected, clearSelection } from './selectedNote.svelte';
-import { isOpen as isTabOpen, closeTab } from './tabs.svelte';
+import { isSelected, clearSelection } from './selectedNote.svelte';
+import { isOpen as isTabOpen, closeTab, openTab } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
@@ -154,9 +154,12 @@ export async function createNewNote(
     if (parentPath) {
       expandPath(parentPath);
     }
-    // Refresh tree and select new note using the locally-constructed path
+    // Refresh tree and open the new note in a tab. openTab() drives
+    // App.svelte's activeTab→loadNote effect, which both highlights the
+    // tree node (setSelectedPath) and loads the editor. Calling
+    // setSelectedPath alone only highlights — it never opens the editor.
     await refreshTree();
-    setSelectedPath(fullPath);
+    openTab(fullPath);
     refreshTags(); // Update tag index after create
     return fullPath;
   } catch (err: unknown) {
@@ -170,7 +173,7 @@ export async function createNewNote(
         await createNote({ path: fullPath, content: '' }, currentRootPath || undefined);
         if (parentPath) expandPath(parentPath);
         await refreshTree();
-        setSelectedPath(fullPath);
+        openTab(fullPath);
         refreshTags(); // Update tag index after create
         return fullPath;
       } catch {
@@ -213,14 +216,15 @@ export async function createNewFolder(
     await refreshTree();
     refreshTags(); // Update tag index after folder create
 
-    // Auto-open the new folder's overview note
+    // Auto-open the new folder's overview note in a tab (openTab drives
+    // the editor; setSelectedPath alone only highlights the tree).
     const newNode = findNodeByPath(fullPath);
     if (newNode?.is_dir && newNode.overview_path) {
-      setSelectedPath(newNode.overview_path);
+      openTab(newNode.overview_path);
     } else if (newNode?.is_dir) {
-      // Fallback: construct the expected overview path and select it
+      // Fallback: construct the expected overview path and open it
       const expectedOverviewPath = `${fullPath}/.${newNode.name}.md`;
-      setSelectedPath(expectedOverviewPath);
+      openTab(expectedOverviewPath);
     }
 
     return fullPath;
@@ -237,13 +241,13 @@ export async function createNewFolder(
         await refreshTree();
         refreshTags(); // Update tag index after folder create
 
-        // Auto-open the new folder's overview note
+        // Auto-open the new folder's overview note in a tab
         const newNode = findNodeByPath(fullPath);
         if (newNode?.is_dir && newNode.overview_path) {
-          setSelectedPath(newNode.overview_path);
+          openTab(newNode.overview_path);
         } else if (newNode?.is_dir) {
           const expectedOverviewPath = `${fullPath}/.${newNode.name}.md`;
-          setSelectedPath(expectedOverviewPath);
+          openTab(expectedOverviewPath);
         }
 
         return fullPath;
@@ -322,9 +326,9 @@ export function findNodeByPath(path: string): FileNode | null {
 export async function ensureOverviewNote(folderNode: FileNode): Promise<string | null> {
   if (!folderNode.is_dir) return null;
 
-  // If the folder already has an overview note, just select it
+  // If the folder already has an overview note, just open it
   if (folderNode.overview_path) {
-    setSelectedPath(folderNode.overview_path);
+    openTab(folderNode.overview_path);
     return folderNode.overview_path;
   }
 
@@ -342,7 +346,7 @@ export async function ensureOverviewNote(folderNode: FileNode): Promise<string |
     );
     // Refresh tree so it picks up the new overview_path on the folder node
     await refreshTree();
-    setSelectedPath(overviewPath);
+    openTab(overviewPath);
     return overviewPath;
   } catch (err) {
     // Creation failed (e.g., race condition) — graceful degradation

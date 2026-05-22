@@ -34,6 +34,14 @@ vi.mock('@stores/tags.svelte', () => ({
   refreshTags: vi.fn(() => Promise.resolve()),
 }));
 
+// Mock the tabs store (fileTree calls openTab to open new notes/overviews in
+// a tab, and isOpen/closeTab during delete)
+vi.mock('@stores/tabs.svelte', () => ({
+  openTab: vi.fn(),
+  isOpen: vi.fn(() => false),
+  closeTab: vi.fn(),
+}));
+
 import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
 import {
   getTree,
@@ -59,7 +67,8 @@ import {
   setDragSourcePath,
   resetStore,
 } from './fileTree.svelte';
-import { setSelectedPath, isSelected, clearSelection } from '@stores/selectedNote.svelte';
+import { isSelected, clearSelection } from '@stores/selectedNote.svelte';
+import { openTab } from '@stores/tabs.svelte';
 
 const mockFileTree: FileNode[] = [
   {
@@ -295,12 +304,12 @@ describe('fileTree store', () => {
 
     it('selects the new note after creation using locally-constructed path', async () => {
       await createNewNote(null, 'test');
-      expect(setSelectedPath).toHaveBeenCalledWith('test.md');
+      expect(openTab).toHaveBeenCalledWith('test.md');
     });
 
     it('selects the new note in subfolder using locally-constructed path', async () => {
       await createNewNote('notes', 'sub-note');
-      expect(setSelectedPath).toHaveBeenCalledWith('notes/sub-note.md');
+      expect(openTab).toHaveBeenCalledWith('notes/sub-note.md');
     });
 
     it('auto-expands parent folder', async () => {
@@ -378,7 +387,7 @@ describe('fileTree store', () => {
       vi.mocked(getFileTree).mockResolvedValue(refreshedTree);
 
       await createNewFolder(null, 'my-folder');
-      expect(setSelectedPath).toHaveBeenCalledWith('my-folder/.my-folder.md');
+      expect(openTab).toHaveBeenCalledWith('my-folder/.my-folder.md');
     });
 
     it('does not select overview path when folder node not found in refreshed tree', async () => {
@@ -391,7 +400,7 @@ describe('fileTree store', () => {
       await createNewFolder(null, 'my-folder');
       // The folder node is not found in the refreshed tree, so no overview
       // note is auto-selected. The folder is still created successfully.
-      expect(setSelectedPath).not.toHaveBeenCalledWith(expect.stringContaining('.my-folder.md'));
+      expect(openTab).not.toHaveBeenCalledWith(expect.stringContaining('.my-folder.md'));
     });
   });
 
@@ -745,7 +754,7 @@ describe('fileTree store', () => {
       const notesDir = findNodeByPath('notes')!;
       const result = await ensureOverviewNote(notesDir);
       expect(result).toBe('notes/.notes.md');
-      expect(setSelectedPath).toHaveBeenCalledWith('notes/.notes.md');
+      expect(openTab).toHaveBeenCalledWith('notes/.notes.md');
     });
 
     it('creates overview note when folder has null overview_path', async () => {
@@ -773,7 +782,7 @@ describe('fileTree store', () => {
         TEST_ROOT,
       );
       expect(result).toBe('projects/.projects.md');
-      expect(setSelectedPath).toHaveBeenCalledWith('projects/.projects.md');
+      expect(openTab).toHaveBeenCalledWith('projects/.projects.md');
     });
 
     it('creates overview note for root-level folder', async () => {
@@ -810,7 +819,7 @@ describe('fileTree store', () => {
 
       const result = await ensureOverviewNote(projectsDir);
       expect(result).toBeNull();
-      expect(setSelectedPath).not.toHaveBeenCalled();
+      expect(openTab).not.toHaveBeenCalled();
     });
 
     it('returns null for non-directory nodes', async () => {
@@ -818,7 +827,7 @@ describe('fileTree store', () => {
       const readme = findNodeByPath('readme.md')!;
       const result = await ensureOverviewNote(readme);
       expect(result).toBeNull();
-      expect(setSelectedPath).not.toHaveBeenCalled();
+      expect(openTab).not.toHaveBeenCalled();
     });
 
     it('passes workspace root path when creating overview note', async () => {
