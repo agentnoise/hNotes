@@ -1,6 +1,6 @@
 <script lang="ts">
   import { NodeToolbar, Position } from '@xyflow/svelte';
-  import { useSvelteFlow } from '@xyflow/svelte';
+  import { useSvelteFlow, useUpdateNodeInternals } from '@xyflow/svelte';
   import { sanitizeCssColor } from '@utils/cssSafety';
   import { isValidCssColor } from '@utils/cssSafety';
   import type { DiagramNodeData } from '@app-types/index';
@@ -30,6 +30,11 @@
 
   let { id, data }: Props = $props();
   const { updateNodeData, updateNode, deleteElements } = useSvelteFlow();
+  // Required after handle positions move — Svelte Flow caches each node's
+  // handle bounds for edge routing and won't re-measure on its own when a
+  // Handle's `position` prop changes. Without this, the dot moves visually
+  // but new connections still snap to the original side.
+  const updateNodeInternals = useUpdateNodeInternals();
 
   let showFillPicker = $state(false);
   let showBorderPicker = $state(false);
@@ -46,6 +51,9 @@
 
   function setOrientation(next: 'vertical' | 'horizontal'): void {
     updateNodeData(id, { orientation: next });
+    // Flush the cached handle bounds so subsequent connections (and any
+    // edges already attached) align to the new side.
+    updateNodeInternals(id);
   }
 
   function setFill(color: string | undefined): void {
