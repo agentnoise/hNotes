@@ -41,8 +41,25 @@
   style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary, #ffffff)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}"
   ondblclick={startEdit}
 >
-  <Handle id="target" type="target" position={positions.target} />
-  <Handle id="source" type="source" position={positions.source} />
+  <!--
+    Each visible side has a source and a target handle sharing the same id
+    ("in" on the orientation-primary target side, "out" on the source side).
+    The shared id is what makes Loose-mode connections render: Svelte Flow's
+    edge renderer looks up the connection's sourceHandle in source-bounds
+    only, even in Loose mode, so the connection's chosen handle-id must
+    exist in BOTH bounds lists. Overlapping pairs with the same id give us
+    that without changing where the dot appears.
+    DOM order matters: targets render first (lower z-order), sources second
+    so the click on the visible dot lands on the source handle and drag
+    direction matches the resulting edge direction. The pair ordering also
+    makes source-bounds[0] = the "out" handle and target-bounds[0] = the
+    "in" handle, preserving how legacy edges (no sourceHandle/targetHandle
+    id) route through the orientation-primary positions.
+  -->
+  <Handle id="in" type="target" position={positions.target} />
+  <Handle id="out" type="target" position={positions.source} />
+  <Handle id="out" type="source" position={positions.source} />
+  <Handle id="in" type="source" position={positions.target} />
   <DiagramNodeToolbar {id} {data} />
   {#if editing}
     <input

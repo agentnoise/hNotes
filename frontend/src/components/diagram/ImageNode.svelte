@@ -51,8 +51,11 @@
   });
 </script>
 
-<Handle id="target" type="target" position={positions.target} />
-<Handle id="source" type="source" position={positions.source} />
+<!-- Overlapping source+target with shared ids per side — see RectNode for the rationale. -->
+<Handle id="in" type="target" position={positions.target} />
+<Handle id="out" type="target" position={positions.source} />
+<Handle id="out" type="source" position={positions.source} />
+<Handle id="in" type="source" position={positions.target} />
 <DiagramNodeToolbar {id} {data} />
 <div
   class="dg-node dg-node-image"
