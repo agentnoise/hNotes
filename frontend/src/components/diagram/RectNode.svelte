@@ -41,8 +41,8 @@
   style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary, #ffffff)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}"
   ondblclick={startEdit}
 >
-  <Handle type="target" position={positions.target} />
-  <Handle type="source" position={positions.source} />
+  <Handle id="target" type="target" position={positions.target} />
+  <Handle id="source" type="source" position={positions.source} />
   <DiagramNodeToolbar {id} {data} />
   {#if editing}
     <input

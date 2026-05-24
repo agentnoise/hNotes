@@ -51,8 +51,8 @@
   });
 </script>
 
-<Handle type="target" position={positions.target} />
-<Handle type="source" position={positions.source} />
+<Handle id="target" type="target" position={positions.target} />
+<Handle id="source" type="source" position={positions.source} />
 <DiagramNodeToolbar {id} {data} />
 <div
   class="dg-node dg-node-image"
