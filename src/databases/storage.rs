@@ -816,7 +816,16 @@ pub fn query_database(
     let col_lookup: HashMap<String, ColumnDef> =
         columns.iter().map(|c| (c.id.clone(), c.clone())).collect();
 
-    let mut stmt = conn.prepare(&analysis.sql).map_err(rusqlite_to_io)?;
+    // Resolve `[Name]` column references against this database's columns
+    // (display name → col_<uuid>). Bare `col_<uuid>` identifiers in the SQL
+    // are untouched, so existing queries keep working. Unknown `[Name]`s
+    // surface as a clear "Unknown column" error instead of an opaque SQLite
+    // "no such column: col_<uuid>".
+    let name_to_id = crate::databases::query::build_name_to_id(&columns);
+    let resolved_sql = crate::databases::query::resolve_sql(&analysis.sql, &name_to_id)
+        .map_err(|msg| io::Error::new(io::ErrorKind::InvalidInput, msg))?;
+
+    let mut stmt = conn.prepare(&resolved_sql).map_err(rusqlite_to_io)?;
     let count = stmt.column_count();
     let names: Vec<String> = (0..count)
         .map(|i| stmt.column_name(i).unwrap_or("").to_string())

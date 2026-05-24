@@ -13,9 +13,12 @@
 ///
 /// This is one layer of defense for read-only safety; the read-only SQLite
 /// connection + authorizer in `sqlite::open_db_readonly` is the second.
+use std::collections::HashMap;
+use std::ops::ControlFlow;
+
 use sqlparser::ast::{
-    Expr, GroupByExpr, ObjectName, ObjectNamePart, Query, SelectItem, SetExpr, Statement,
-    TableFactor,
+    Expr, GroupByExpr, Ident, ObjectName, ObjectNamePart, Query, SelectItem, SetExpr, Statement,
+    TableFactor, VisitMut, VisitorMut,
 };
 use sqlparser::dialect::SQLiteDialect;
 use sqlparser::parser::Parser;
@@ -255,6 +258,110 @@ fn projection_has_row_id_or_wildcard(proj: &[SelectItem]) -> bool {
     })
 }
 
+// =================================================================
+// Logical column resolution — `[Name]` → `col_<uuid>`
+// =================================================================
+
+/// Walk the AST of a parsed SELECT and rewrite square-bracket-quoted
+/// identifiers (`[Status]`) to the matching `col_<uuid>` from `name_to_id`.
+///
+/// hnotes databases store columns as opaque ids like `col_abc123`; the
+/// human-visible name (`"Status"`) lives in `_hnotesdb_columns`. Letting users
+/// write `[Status]` makes queries readable and — more importantly — portable
+/// across databases whose schemas are conceptually identical but whose column
+/// uuids differ (the multi-source `dbquery` case).
+///
+/// Resolution rules:
+/// * Only identifiers whose `quote_style` is `Some('[')` are touched. Bare
+///   identifiers (`col_xyz`, `_row_id`, `data`) are left as-is, so the legacy
+///   `col_<uuid>` syntax keeps working.
+/// * Only identifiers in **expression** positions (column references in
+///   projections, WHERE, ORDER BY, etc.) are visited via `VisitorMut::post_visit_expr`.
+///   Aliases (`AS [Foo]`) sit in a separate AST slot and are deliberately
+///   not rewritten, so `SELECT [Status] AS [Display]` works correctly.
+/// * Table names live in `TableFactor`, not `Expr`, so `[Name]` will never
+///   accidentally rewrite a table.
+///
+/// Returns the set of names that didn't resolve (deduped, in first-seen
+/// order). Callers decide whether to error or skip the database.
+pub fn resolve_logical_columns(
+    stmt: &mut Statement,
+    name_to_id: &HashMap<String, String>,
+) -> Vec<String> {
+    struct Resolver<'a> {
+        name_to_id: &'a HashMap<String, String>,
+        unresolved: Vec<String>,
+    }
+
+    fn resolve_ident(ident: &mut Ident, ctx: &mut Resolver<'_>) {
+        if ident.quote_style != Some('[') {
+            return;
+        }
+        if let Some(col_id) = ctx.name_to_id.get(&ident.value) {
+            ident.value = col_id.clone();
+            ident.quote_style = None;
+        } else if !ctx.unresolved.contains(&ident.value) {
+            ctx.unresolved.push(ident.value.clone());
+        }
+    }
+
+    impl<'a> VisitorMut for Resolver<'a> {
+        type Break = ();
+        fn post_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
+            match expr {
+                Expr::Identifier(ident) => resolve_ident(ident, self),
+                Expr::CompoundIdentifier(idents) => {
+                    for ident in idents.iter_mut() {
+                        resolve_ident(ident, self);
+                    }
+                }
+                _ => {}
+            }
+            ControlFlow::Continue(())
+        }
+    }
+
+    let mut resolver = Resolver {
+        name_to_id,
+        unresolved: Vec::new(),
+    };
+    let _ = stmt.visit(&mut resolver);
+    resolver.unresolved
+}
+
+/// Build a `display name → column id` lookup from a list of `ColumnDef`s.
+/// Convenience helper for callers that have read columns out of
+/// `_hnotesdb_columns` and want to feed `resolve_logical_columns`.
+pub fn build_name_to_id(columns: &[crate::databases::ColumnDef]) -> HashMap<String, String> {
+    columns
+        .iter()
+        .map(|c| (c.name.clone(), c.id.clone()))
+        .collect()
+}
+
+/// Parse a SQL string, run [`resolve_logical_columns`] against it, and emit
+/// the rewritten SQL.
+///
+/// On unresolved names returns an `Err` listing them (sorted, unique) — the
+/// embed-query handler uses this to surface a clear error pointing at the
+/// missing columns. On parse failure returns the parser error.
+pub fn resolve_sql(sql: &str, name_to_id: &HashMap<String, String>) -> Result<String, String> {
+    let stmts = Parser::parse_sql(&SQLiteDialect {}, sql)
+        .map_err(|e| format!("Failed to parse SQL: {}", e))?;
+    if stmts.is_empty() {
+        return Err("No SQL statement found".into());
+    }
+    let mut stmt = stmts.into_iter().next().unwrap();
+    let unresolved = resolve_logical_columns(&mut stmt, name_to_id);
+    if !unresolved.is_empty() {
+        return Err(format!(
+            "Unknown column(s) in [brackets]: {}",
+            unresolved.join(", ")
+        ));
+    }
+    Ok(stmt.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,5 +510,83 @@ mod tests {
         let abc_pos = lower.find("col_abc").unwrap();
         assert!(select_pos < row_pos);
         assert!(row_pos < abc_pos);
+    }
+
+    // -----------------------------------------------------------------
+    // Logical column resolution — `[Name]` → `col_<uuid>`
+    // -----------------------------------------------------------------
+
+    fn lookup() -> HashMap<String, String> {
+        let mut m = HashMap::new();
+        m.insert("Status".to_string(), "col_status".to_string());
+        m.insert("Title".to_string(), "col_title".to_string());
+        m.insert("Due Date".to_string(), "col_due".to_string());
+        m
+    }
+
+    fn resolve(sql: &str) -> Result<String, String> {
+        resolve_sql(sql, &lookup())
+    }
+
+    #[test]
+    fn resolves_bracketed_names_in_projection_and_where() {
+        let out = resolve("SELECT [Status], [Title] FROM data WHERE [Status] = 'To Do'").unwrap();
+        assert!(out.contains("col_status"));
+        assert!(out.contains("col_title"));
+        // The bare data table name is left alone.
+        assert!(out.to_lowercase().contains("from data"));
+        // No leftover brackets.
+        assert!(!out.contains("[Status]"));
+        assert!(!out.contains("[Title]"));
+    }
+
+    #[test]
+    fn resolves_names_with_spaces() {
+        let out = resolve("SELECT [Due Date] FROM data ORDER BY [Due Date]").unwrap();
+        assert!(out.contains("col_due"));
+        assert!(!out.contains("[Due Date]"));
+    }
+
+    #[test]
+    fn leaves_bare_col_uuid_alone() {
+        // Legacy syntax keeps working — bare identifiers aren't touched.
+        let out = resolve("SELECT col_status FROM data WHERE col_status = 'To Do'").unwrap();
+        assert!(out.contains("col_status"));
+    }
+
+    #[test]
+    fn does_not_rewrite_aliases() {
+        // The alias is a separate AST slot, not an Expr — must stay [Display].
+        let out = resolve("SELECT [Status] AS [Display] FROM data").unwrap();
+        assert!(out.contains("col_status"));
+        // Alias should survive as-is (it's the user's chosen output name).
+        assert!(out.contains("[Display]") || out.to_uppercase().contains("AS DISPLAY"));
+    }
+
+    #[test]
+    fn unknown_bracketed_name_returns_error() {
+        let err = resolve("SELECT [Nope] FROM data").unwrap_err();
+        assert!(err.contains("Nope"), "error must name the bad column: {}", err);
+    }
+
+    #[test]
+    fn error_lists_all_unresolved_names_deduped() {
+        let err = resolve("SELECT [A], [B], [A] FROM data WHERE [B] = 'x'").unwrap_err();
+        assert!(err.contains('A'));
+        assert!(err.contains('B'));
+        // "A" appears only once in the error despite appearing twice in SQL.
+        let a_count = err.matches('A').count();
+        assert_eq!(a_count, 1, "duplicates should be folded: {}", err);
+    }
+
+    #[test]
+    fn resolves_after_row_id_injection() {
+        // analyze_select injects _row_id for editable queries; the rewriter
+        // must cope with both the injected column and the user's [Name] refs.
+        let analyzed = analyze("SELECT [Status] FROM data WHERE [Status] = 'To Do'");
+        let out = resolve_sql(&analyzed.sql, &lookup()).unwrap();
+        assert!(out.contains("_row_id"));
+        assert!(out.contains("col_status"));
+        assert!(!out.contains("[Status]"));
     }
 }
