@@ -379,6 +379,11 @@ export interface DiagramNodeData extends Record<string, unknown> {
   fill?: string;
   borderColor?: string;
   src?: string;
+  /** Handle layout for this node. `'vertical'` (default) puts the target on
+   *  top and the source on the bottom; `'horizontal'` puts target on the
+   *  left and source on the right. Sticky notes ignore this — they have no
+   *  handles. */
+  orientation?: 'vertical' | 'horizontal';
 }
 
 /** Diagram document JSON ({"kind":"diagram","nodes":[],"edges":[],"viewport":{}}).

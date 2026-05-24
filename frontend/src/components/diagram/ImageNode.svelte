@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Handle, Position, useSvelteFlow } from '@xyflow/svelte';
+  import { Handle, useSvelteFlow } from '@xyflow/svelte';
   import type { NodeProps, Node } from '@xyflow/svelte';
   import { sanitizeCssColor } from '@utils/cssSafety';
   import type { DiagramNodeData } from '@app-types/index';
   import { handleNodeKeydown, commitNodeEdit, shouldEnterEditing } from '@utils/nodeEditing';
+  import { handlePositions, nodeOrientation } from '@utils/diagramOrientation';
   import { getAssetUrl } from '@utils/assetUrls';
   import { getWorkspaceRoot } from '@stores/diagram.svelte';
   import DiagramNodeToolbar from './DiagramNodeToolbar.svelte';
@@ -11,6 +12,8 @@
   type ImageNodeType = Node<DiagramNodeData>;
   let { id, data }: NodeProps<ImageNodeType> = $props();
   const { updateNodeData } = useSvelteFlow();
+
+  const positions = $derived(handlePositions(nodeOrientation(data)));
 
   let imgError = $state(false);
   let editing = $state(false);
@@ -48,8 +51,8 @@
   });
 </script>
 
-<Handle type="target" position={Position.Top} />
-<Handle type="source" position={Position.Bottom} />
+<Handle type="target" position={positions.target} />
+<Handle type="source" position={positions.source} />
 <DiagramNodeToolbar {id} {data} />
 <div
   class="dg-node dg-node-image"

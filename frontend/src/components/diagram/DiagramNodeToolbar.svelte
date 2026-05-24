@@ -34,9 +34,18 @@
   let showFillPicker = $state(false);
   let showBorderPicker = $state(false);
 
+  // Orientation only changes anything for nodes that have handles. Sticky
+  // notes don't, so the toggle is a no-op for them and we hide it below.
+  const orientation = $derived(data.orientation === 'horizontal' ? 'horizontal' : 'vertical');
+  const showOrientation = $derived(data.kind !== 'sticky');
+
   function setShape(kind: string): void {
     updateNodeData(id, { kind: kind as DiagramNodeData['kind'] });
     updateNode(id, { type: kind }, { replace: false });
+  }
+
+  function setOrientation(next: 'vertical' | 'horizontal'): void {
+    updateNodeData(id, { orientation: next });
   }
 
   function setFill(color: string | undefined): void {
@@ -63,6 +72,27 @@
       <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'sticky'} onclick={() => setShape('sticky')} title="Sticky note">🗒</button>
       <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'image'} onclick={() => setShape('image')} title="Image">🖼</button>
     </div>
+    {#if showOrientation}
+      <div class="dg-toolbar-divider"></div>
+      <div class="dg-toolbar-section" aria-label="Handle orientation">
+        <button
+          class="dg-shape-btn"
+          class:dg-shape-active={orientation === 'vertical'}
+          onclick={() => setOrientation('vertical')}
+          title="Vertical handles (top → bottom)"
+          aria-label="Vertical handles"
+          aria-pressed={orientation === 'vertical'}
+        >↕</button>
+        <button
+          class="dg-shape-btn"
+          class:dg-shape-active={orientation === 'horizontal'}
+          onclick={() => setOrientation('horizontal')}
+          title="Horizontal handles (left → right)"
+          aria-label="Horizontal handles"
+          aria-pressed={orientation === 'horizontal'}
+        >↔</button>
+      </div>
+    {/if}
     <div class="dg-toolbar-divider"></div>
     <div class="dg-toolbar-section">
       <button class="dg-color-btn-wrapper" onclick={() => { showBorderPicker = false; showFillPicker = !showFillPicker; }} title="Fill color">

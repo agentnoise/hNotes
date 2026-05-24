@@ -1,14 +1,17 @@
 <script lang="ts">
-  import { Handle, Position, useSvelteFlow } from '@xyflow/svelte';
+  import { Handle, useSvelteFlow } from '@xyflow/svelte';
   import type { NodeProps, Node } from '@xyflow/svelte';
   import { sanitizeCssColor } from '@utils/cssSafety';
   import { handleNodeKeydown, commitNodeEdit, shouldEnterEditing } from '@utils/nodeEditing';
+  import { handlePositions, nodeOrientation } from '@utils/diagramOrientation';
   import type { DiagramNodeData } from '@app-types/index';
   import DiagramNodeToolbar from './DiagramNodeToolbar.svelte';
 
   type RectNodeType = Node<DiagramNodeData>;
   let { id, data }: NodeProps<RectNodeType> = $props();
   const { updateNodeData } = useSvelteFlow();
+
+  const positions = $derived(handlePositions(nodeOrientation(data)));
 
   let editing = $state(false);
   let editText = $state('');
@@ -38,8 +41,8 @@
   style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary, #ffffff)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}"
   ondblclick={startEdit}
 >
-  <Handle type="target" position={Position.Top} />
-  <Handle type="source" position={Position.Bottom} />
+  <Handle type="target" position={positions.target} />
+  <Handle type="source" position={positions.source} />
   <DiagramNodeToolbar {id} {data} />
   {#if editing}
     <input
