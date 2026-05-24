@@ -41,19 +41,58 @@ function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Parsed shape of a `dbquery` fence body. */
+export interface DbqueryFence {
+  /** First `@from` entry (literal path or glob). Null when no `@from` was found.
+   *  Kept for backward compatibility with single-source call sites. */
+  path: string | null;
+  /** Every `@from` entry the user wrote, in order. Multi-source when len > 1,
+   *  or when the single entry contains a glob metacharacter. */
+  paths: string[];
+  /** True when at least one `@from` entry is a glob (contains `*`, `?`, `{`, or `[`).
+   *  The caller uses this to decide whether to take the multi-source server
+   *  path even for a single `@from` line. */
+  glob: boolean;
+  /** `@on-missing skip|error` directive (skip is the default; null means
+   *  "not specified" so the server applies its default). */
+  onMissing: 'skip' | 'error' | null;
+  /** The SQL body, untouched (directives are SQL comments, so they ride along). */
+  sql: string;
+}
+
 /**
- * Pull the database path out of a `dbquery` body. The user marks the target
- * with a leading SQL comment of the form `-- @from <path>` (or `-- @from: <path>`).
- * Returns `{path, sql}` where `sql` retains the directive line (SQLite ignores
- * SQL comments, so leaving it in keeps the round-trip transparent).
+ * Pull `@from` paths and the `@on-missing` policy out of a `dbquery` body.
  *
- * If no `@from` directive is found, `path` is null and the embed will render
- * an error explaining the missing directive.
+ * Supported directives (all are leading SQL comments — `--`):
+ * * `-- @from <path>` (repeatable; each line is one source) — literal path or
+ *   glob — single-segment star, recursive double-star, and brace alternation.
+ * * `-- @on-missing skip` (default) or `-- @on-missing error` — controls what
+ *   happens when a source DB doesn't have a `[Name]` column referenced by the
+ *   SQL. Only meaningful in multi-source mode.
+ *
+ * Returns every parsed `@from` entry in order. `path` is the first entry, kept
+ * for backwards compatibility with callers that still only handle one source.
+ * `glob` is true when any entry has a glob metacharacter (`*`, `?`, `{`, `[`).
  */
-export function parseDbqueryFence(body: string): { path: string | null; sql: string } {
-  const match = body.match(/^[\t ]*--[\t ]*@from\b\s*:?\s*(\S+)/m);
+export function parseDbqueryFence(body: string): DbqueryFence {
+  const fromRe = /^[\t ]*--[\t ]*@from\b\s*:?\s*(\S+)/gm;
+  const paths: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = fromRe.exec(body)) !== null) {
+    paths.push(m[1]);
+  }
+  const glob = paths.some((p) => /[*?{[]/.test(p));
+
+  const onMissingMatch = body.match(/^[\t ]*--[\t ]*@on-missing\b\s*:?\s*(skip|error)\b/im);
+  const onMissing: 'skip' | 'error' | null = onMissingMatch
+    ? (onMissingMatch[1].toLowerCase() as 'skip' | 'error')
+    : null;
+
   return {
-    path: match ? match[1] : null,
+    path: paths[0] ?? null,
+    paths,
+    glob,
+    onMissing,
     sql: body,
   };
 }
@@ -121,7 +160,7 @@ const marked = new Marked({
       // SQL stays valid SQLite.
       const langKey = (lang ?? '').trim().split(/\s+/)[0].toLowerCase();
       if (langKey === 'dbquery') {
-        const { path, sql } = parseDbqueryFence(text);
+        const { path, paths, onMissing, sql } = parseDbqueryFence(text);
         if (!path) {
           return (
             `<div class="dbquery-embed dbquery-embed--placeholder dbquery-embed--invalid">` +
@@ -129,11 +168,18 @@ const marked = new Marked({
             `</div>`
           );
         }
+        // Carry every `@from` entry through to the hydrated embed via a JSON
+        // attribute; single-source notes (`paths.length === 1`) keep the
+        // existing behavior, multi-source notes get routed through the
+        // multi-DB path on the server.
+        const pathsAttr = escapeHtml(JSON.stringify(paths));
+        const onMissingAttr = onMissing ? ` data-dbquery-on-missing="${escapeHtml(onMissing)}"` : '';
         return (
           `<div class="dbquery-embed-placeholder" ` +
           `data-dbquery-embed="" ` +
           `data-dbquery-path="${escapeHtml(path)}" ` +
-          `data-dbquery-sql="${escapeHtml(sql)}"></div>`
+          `data-dbquery-paths="${pathsAttr}" ` +
+          `data-dbquery-sql="${escapeHtml(sql)}"${onMissingAttr}></div>`
         );
       }
       if (langKey === 'dataviz') {
@@ -211,7 +257,9 @@ export function renderMarkdown(markdown: string, root?: string): string {
       'data-wikilink',
       'data-dbquery-embed',
       'data-dbquery-path',
+      'data-dbquery-paths',
       'data-dbquery-sql',
+      'data-dbquery-on-missing',
       'data-dataviz-embed',
       'data-dataviz-path',
       'data-dataviz-config',
@@ -223,7 +271,7 @@ export function renderMarkdown(markdown: string, root?: string): string {
       'title',
       'loading',
     ],
-    ADD_ATTR: ['data-wikilink', 'data-dbquery-embed', 'data-dbquery-path', 'data-dbquery-sql', 'data-dataviz-embed', 'data-dataviz-path', 'data-dataviz-config'],
+    ADD_ATTR: ['data-wikilink', 'data-dbquery-embed', 'data-dbquery-path', 'data-dbquery-paths', 'data-dbquery-sql', 'data-dbquery-on-missing', 'data-dataviz-embed', 'data-dataviz-path', 'data-dataviz-config'],
   });
 }
 

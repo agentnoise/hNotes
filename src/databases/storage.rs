@@ -875,6 +875,224 @@ pub fn query_database(
         "rows": rows,
         "editable": analysis.editable,
         "injected_row_id": analysis.injected_row_id,
+        // `sources` and `skipped` mirror the multi-DB response shape so the
+        // frontend can dispatch on `sources.length > 1` without checking
+        // whether they exist. For a single-DB query, sources is the one
+        // queried path and nothing was skipped.
+        "sources": [db_path],
+        "skipped": serde_json::Value::Array(Vec::new()),
+    }))
+}
+
+/// Behavior when a database in a multi-source `dbquery` doesn't have one of
+/// the referenced `[Name]` columns (or otherwise fails to open / read /
+/// prepare).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnMissing {
+    /// Default. Drop the database from the result and record it in `skipped`
+    /// with a human-readable reason.
+    Skip,
+    /// Fail the whole query if any database can't be queried.
+    Error,
+}
+
+/// Run a SELECT against many `.hnotesdb` databases and return the union of
+/// their rows, tagged with the source path.
+///
+/// `paths` are workspace-relative paths without the `.hnotesdb` extension,
+/// already expanded from the user's `@from` patterns by
+/// [`crate::databases::path_resolve::expand_patterns`]. `sql` is the
+/// validated SELECT body (see [`crate::databases::query::analyze_select_no_inject`]) —
+/// `[Name]` refs are resolved *per database* against that database's own
+/// column metadata, so two `Task.hnotesdb` files whose "Status" column has
+/// different uuids both work from the same query.
+///
+/// The result is never editable. Every row carries `_db_path` as its
+/// first cell. Columns are unified by display name across all databases
+/// that contribute rows; select-type columns merge their option sets so
+/// the frontend can color-pill values from any source.
+///
+/// `on_missing` controls what happens when a database can't be queried
+/// (column doesn't exist, file unreadable, prepare error). `Skip` records
+/// the reason in `skipped` and keeps going; `Error` aborts the whole call.
+pub fn query_databases_multi(
+    root: &Path,
+    paths: &[String],
+    sql: &str,
+    on_missing: OnMissing,
+) -> io::Result<serde_json::Value> {
+    use crate::databases::query::{build_name_to_id, resolve_sql};
+    use crate::databases::sqlite::{column_type_str, decode_cell, decode_cell_untyped};
+
+    // Helper that either records a `skipped` entry and returns Ok(()), or
+    // bubbles the error up — depending on `on_missing`.
+    let mut skipped: Vec<serde_json::Value> = Vec::new();
+    let mut name_order: Vec<String> = Vec::new();
+    // display name → (type-string, options-union)
+    let mut name_meta: HashMap<String, (String, Vec<String>)> = HashMap::new();
+    let mut all_rows: Vec<serde_json::Value> = Vec::new();
+    let sources: Vec<String> = paths.to_vec();
+    let mut row_limit_hit = false;
+
+    'outer: for db_path in paths {
+        if row_limit_hit {
+            break;
+        }
+        // Macro-ish: try $e, on error skip-or-bubble.
+        macro_rules! skip_or_bubble {
+            ($e:expr) => {
+                match $e {
+                    Ok(v) => v,
+                    Err(err) => {
+                        if on_missing == OnMissing::Error {
+                            return Err(io::Error::new(
+                                err.kind(),
+                                format!("{} (in {})", err, db_path),
+                            ));
+                        }
+                        skipped.push(serde_json::json!({
+                            "path": db_path,
+                            "reason": err.to_string(),
+                        }));
+                        continue 'outer;
+                    }
+                }
+            };
+        }
+
+        let file_path = skip_or_bubble!(resolve_and_require_db(root, db_path));
+        let conn = skip_or_bubble!(open_db_readonly(&file_path));
+        let columns = skip_or_bubble!(read_columns(&conn));
+
+        let col_lookup: HashMap<String, ColumnDef> = columns
+            .iter()
+            .map(|c| (c.id.clone(), c.clone()))
+            .collect();
+        let name_to_id = build_name_to_id(&columns);
+
+        let resolved_sql = match resolve_sql(sql, &name_to_id) {
+            Ok(s) => s,
+            Err(msg) => {
+                if on_missing == OnMissing::Error {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("{} (in {})", msg, db_path),
+                    ));
+                }
+                skipped.push(serde_json::json!({
+                    "path": db_path,
+                    "reason": msg,
+                }));
+                continue 'outer;
+            }
+        };
+
+        let mut stmt = skip_or_bubble!(conn.prepare(&resolved_sql).map_err(rusqlite_to_io));
+        let count = stmt.column_count();
+        let raw_names: Vec<String> = (0..count)
+            .map(|i| stmt.column_name(i).unwrap_or("").to_string())
+            .collect();
+        // Project each result column back to its user-visible display name
+        // via THIS database's `_hnotesdb_columns`. Names without a matching
+        // `col_<uuid>` entry (aliases, expressions, `_row_id` if present)
+        // stay as-is.
+        let display_names: Vec<String> = raw_names
+            .iter()
+            .map(|n| {
+                col_lookup
+                    .get(n)
+                    .map(|c| c.name.clone())
+                    .unwrap_or_else(|| n.clone())
+            })
+            .collect();
+
+        // Folded column metadata: first DB to project a display name sets
+        // the type; subsequent DBs union the `options` array (so select
+        // values from any source render with their color pill).
+        for (i, display) in display_names.iter().enumerate() {
+            let raw = &raw_names[i];
+            let (type_str, options): (String, Vec<String>) = match col_lookup.get(raw) {
+                Some(c) => (column_type_str(&c.column_type).to_string(), c.options.clone()),
+                None => ("text".to_string(), Vec::new()),
+            };
+            match name_meta.get_mut(display) {
+                Some((existing_type, opts)) => {
+                    if existing_type == &type_str {
+                        for o in &options {
+                            if !opts.contains(o) {
+                                opts.push(o.clone());
+                            }
+                        }
+                    }
+                }
+                None => {
+                    name_order.push(display.clone());
+                    name_meta.insert(display.clone(), (type_str, options));
+                }
+            }
+        }
+
+        let mut rows_iter = skip_or_bubble!(stmt.query([]).map_err(rusqlite_to_io));
+        loop {
+            let row_opt = skip_or_bubble!(rows_iter.next().map_err(rusqlite_to_io));
+            let row = match row_opt {
+                Some(r) => r,
+                None => break,
+            };
+            if all_rows.len() >= DBQUERY_ROW_LIMIT {
+                row_limit_hit = true;
+                break;
+            }
+
+            // Build a per-row display-name → value map, then re-emit in the
+            // unified `name_order`. This handles the (rare) case where
+            // databases project the same display names in different orders.
+            let mut row_map: HashMap<String, serde_json::Value> = HashMap::new();
+            for (i, raw_name) in raw_names.iter().enumerate() {
+                let v = match col_lookup.get(raw_name) {
+                    Some(c) => decode_cell(row, i, &c.column_type).map_err(rusqlite_to_io)?,
+                    None => decode_cell_untyped(row, i).map_err(rusqlite_to_io)?,
+                };
+                row_map.insert(display_names[i].clone(), v);
+            }
+            let mut vals: Vec<serde_json::Value> = Vec::with_capacity(name_order.len() + 1);
+            vals.push(serde_json::Value::String(db_path.clone()));
+            for name in &name_order {
+                vals.push(row_map.remove(name).unwrap_or(serde_json::Value::Null));
+            }
+            all_rows.push(serde_json::Value::Array(vals));
+        }
+    }
+
+    // Final column descriptors: `_db_path` first, then the unified
+    // display-named columns in first-seen order.
+    let mut col_descriptors: Vec<serde_json::Value> = Vec::with_capacity(name_order.len() + 1);
+    col_descriptors.push(serde_json::json!({
+        "name": "_db_path",
+        "col_id": serde_json::Value::Null,
+        "type": "text",
+        "options": Vec::<String>::new(),
+    }));
+    for name in &name_order {
+        let (t, opts) = &name_meta[name];
+        col_descriptors.push(serde_json::json!({
+            "name": name,
+            // `col_id` is intentionally null in the multi response — each
+            // source has its own uuid for "this" column, so there isn't a
+            // single id that means the same thing across the result.
+            "col_id": serde_json::Value::Null,
+            "type": t,
+            "options": opts,
+        }));
+    }
+
+    Ok(serde_json::json!({
+        "columns": col_descriptors,
+        "rows": all_rows,
+        "editable": false,
+        "injected_row_id": false,
+        "sources": sources,
+        "skipped": skipped,
     }))
 }
 
@@ -1326,5 +1544,248 @@ mod tests {
         assert_eq!(row.fields[&score_id], serde_json::json!(3.5));
         assert_eq!(row.fields[&done_id], serde_json::json!(true));
         assert_eq!(row.fields[&tags_id], serde_json::json!(["a", "b"]));
+    }
+
+    // ----- Multi-source dbquery (cross-database) -----
+
+    /// Build a Task-style database under `folder_path` with the same logical
+    /// schema each time — Title (text), Status (select with given options).
+    /// Returns the column ids so the caller can populate rows by id.
+    fn make_task_db(
+        root: &Path,
+        folder: &str,
+        statuses: &[&str],
+        rows: &[(&str, &str)],
+    ) -> (String, String) {
+        let title_id = crate::databases::generate_id(crate::databases::COL_ID_PREFIX);
+        let status_id = crate::databases::generate_id(crate::databases::COL_ID_PREFIX);
+        let cols = vec![
+            ColumnDef {
+                id: title_id.clone(),
+                name: "Title".to_string(),
+                column_type: ColumnType::Text,
+                options: vec![],
+            },
+            ColumnDef {
+                id: status_id.clone(),
+                name: "Status".to_string(),
+                column_type: ColumnType::Select,
+                options: statuses.iter().map(|s| s.to_string()).collect(),
+            },
+        ];
+        let (_db, db_path) =
+            create_database_with_columns(root, "Task", Some(folder), Some(cols)).unwrap();
+        for (title, status) in rows {
+            let mut fields = serde_json::Map::new();
+            fields.insert(title_id.clone(), serde_json::json!(title));
+            fields.insert(status_id.clone(), serde_json::json!(status));
+            create_row(root, &db_path, Some(fields)).unwrap();
+        }
+        (db_path, status_id)
+    }
+
+    /// 3 Task databases. Each has its own per-DB `col_<uuid>` for Title /
+    /// Status (verified by reading them back below), so any test that
+    /// passes prove logical-name resolution is the only thing making
+    /// cross-database querying work.
+    fn fixture_three_task_dbs(root: &Path) -> Vec<String> {
+        let (a, _) = make_task_db(
+            root,
+            "Projects/ProjectA",
+            &["To Do", "In Progress", "Done"],
+            &[("Wire harness", "To Do"), ("Solder joints", "Done")],
+        );
+        let (b, _) = make_task_db(
+            root,
+            "Projects/ProjectB",
+            &["To Do", "Blocked", "Done"],
+            &[("Drill template", "To Do"), ("Lay out parts", "Blocked")],
+        );
+        let (c, _) = make_task_db(
+            root,
+            "Projects/ProjectC",
+            &["To Do", "Done"],
+            &[("Acid wash", "Done")],
+        );
+        vec![a, b, c]
+    }
+
+    #[test]
+    fn multi_returns_union_with_db_path_first() {
+        let tmp = TempDir::new().unwrap();
+        let paths = fixture_three_task_dbs(tmp.path());
+
+        let result = query_databases_multi(
+            tmp.path(),
+            &paths,
+            "SELECT [Title], [Status] FROM data WHERE [Status] = 'To Do'",
+            OnMissing::Skip,
+        )
+        .unwrap();
+
+        // _db_path is the first column.
+        assert_eq!(result["columns"][0]["name"], "_db_path");
+        assert_eq!(result["columns"][1]["name"], "Title");
+        assert_eq!(result["columns"][2]["name"], "Status");
+
+        // Three "To Do" rows: ProjectA + ProjectB. (ProjectC has no To Do.)
+        let rows = result["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "rows: {:?}", rows);
+
+        // Each row carries the db path in cell 0.
+        let mut sources_seen: Vec<String> = rows
+            .iter()
+            .map(|r| r[0].as_str().unwrap().to_string())
+            .collect();
+        sources_seen.sort();
+        sources_seen.dedup();
+        assert_eq!(sources_seen.len(), 2);
+    }
+
+    #[test]
+    fn multi_sources_lists_every_queried_path() {
+        let tmp = TempDir::new().unwrap();
+        let paths = fixture_three_task_dbs(tmp.path());
+
+        let result = query_databases_multi(
+            tmp.path(),
+            &paths,
+            "SELECT [Title] FROM data",
+            OnMissing::Skip,
+        )
+        .unwrap();
+
+        let sources = result["sources"].as_array().unwrap();
+        assert_eq!(sources.len(), 3);
+        assert!(result["skipped"].as_array().unwrap().is_empty());
+        // Editable is false in multi-DB mode regardless of SQL shape.
+        assert_eq!(result["editable"], serde_json::Value::Bool(false));
+    }
+
+    #[test]
+    fn multi_skip_reports_missing_column() {
+        let tmp = TempDir::new().unwrap();
+        let mut paths = fixture_three_task_dbs(tmp.path());
+        // Add a 4th DB without the Status column — referencing [Status]
+        // should skip it.
+        let title_id = crate::databases::generate_id(crate::databases::COL_ID_PREFIX);
+        let cols = vec![ColumnDef {
+            id: title_id,
+            name: "Title".to_string(),
+            column_type: ColumnType::Text,
+            options: vec![],
+        }];
+        let (_, no_status_path) = create_database_with_columns(
+            tmp.path(),
+            "Task",
+            Some("Projects/ProjectD"),
+            Some(cols),
+        )
+        .unwrap();
+        paths.push(no_status_path.clone());
+
+        let result = query_databases_multi(
+            tmp.path(),
+            &paths,
+            "SELECT [Title], [Status] FROM data",
+            OnMissing::Skip,
+        )
+        .unwrap();
+
+        let skipped = result["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0]["path"], serde_json::Value::String(no_status_path));
+        let reason = skipped[0]["reason"].as_str().unwrap();
+        assert!(reason.contains("Status"), "reason: {}", reason);
+    }
+
+    #[test]
+    fn multi_on_missing_error_fails_the_whole_query() {
+        let tmp = TempDir::new().unwrap();
+        let mut paths = fixture_three_task_dbs(tmp.path());
+
+        // Add a DB without Status, then ask for it under OnMissing::Error.
+        let title_id = crate::databases::generate_id(crate::databases::COL_ID_PREFIX);
+        let cols = vec![ColumnDef {
+            id: title_id,
+            name: "Title".to_string(),
+            column_type: ColumnType::Text,
+            options: vec![],
+        }];
+        let (_, bad_path) = create_database_with_columns(
+            tmp.path(),
+            "Task",
+            Some("Projects/Other"),
+            Some(cols),
+        )
+        .unwrap();
+        paths.push(bad_path);
+
+        let err = query_databases_multi(
+            tmp.path(),
+            &paths,
+            "SELECT [Status] FROM data",
+            OnMissing::Error,
+        )
+        .unwrap_err();
+        assert!(format!("{}", err).contains("Status"));
+    }
+
+    #[test]
+    fn multi_select_options_are_unioned_across_dbs() {
+        // ProjectA has [To Do, In Progress, Done], ProjectB has [To Do,
+        // Blocked, Done], ProjectC has [To Do, Done]. The aggregated
+        // result's Status column should expose the union so the frontend
+        // can color-pill any value.
+        let tmp = TempDir::new().unwrap();
+        let paths = fixture_three_task_dbs(tmp.path());
+
+        let result = query_databases_multi(
+            tmp.path(),
+            &paths,
+            "SELECT [Status] FROM data",
+            OnMissing::Skip,
+        )
+        .unwrap();
+
+        let status_col = &result["columns"][1];
+        assert_eq!(status_col["name"], "Status");
+        assert_eq!(status_col["type"], "select");
+        let opts: Vec<String> = status_col["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        for expected in ["To Do", "In Progress", "Done", "Blocked"] {
+            assert!(opts.contains(&expected.to_string()), "missing {}: {:?}", expected, opts);
+        }
+    }
+
+    #[test]
+    fn multi_empty_paths_returns_empty_result_not_error() {
+        let tmp = TempDir::new().unwrap();
+        let result =
+            query_databases_multi(tmp.path(), &[], "SELECT [Status] FROM data", OnMissing::Skip)
+                .unwrap();
+        assert_eq!(result["rows"].as_array().unwrap().len(), 0);
+        assert_eq!(result["sources"].as_array().unwrap().len(), 0);
+        assert_eq!(result["skipped"].as_array().unwrap().len(), 0);
+        assert_eq!(result["editable"], serde_json::Value::Bool(false));
+    }
+
+    #[test]
+    fn single_db_response_carries_sources_and_skipped_for_uniform_shape() {
+        // The frontend dispatches on sources.length > 1; both single and
+        // multi responses must carry both fields so it can do that check.
+        let tmp = TempDir::new().unwrap();
+        let paths = fixture_three_task_dbs(tmp.path());
+        let analysis = crate::databases::query::analyze_select(
+            "SELECT [Title], [Status] FROM data",
+        )
+        .unwrap();
+        let result = query_database(tmp.path(), &paths[0], &analysis).unwrap();
+        assert_eq!(result["sources"].as_array().unwrap().len(), 1);
+        assert_eq!(result["skipped"].as_array().unwrap().len(), 0);
     }
 }

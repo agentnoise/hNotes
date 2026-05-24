@@ -25,9 +25,22 @@
   interface Props {
     path: string;
     sql: string;
+    /** Every `@from` entry from the fence (literals or globs). When non-empty
+     *  the query goes through the multi-source path on the server: the URL
+     *  `path` is just a positional anchor and the actual sources are these. */
+    paths?: string[];
+    /** `@on-missing skip|error` from the fence. Only used in multi mode. */
+    onMissing?: 'skip' | 'error';
   }
 
-  let { path, sql }: Props = $props();
+  let { path, sql, paths, onMissing }: Props = $props();
+
+  /** Multi-source mode when the user wrote multiple `@from` lines OR a single
+   *  one containing a glob metacharacter. The server still does the real
+   *  glob expansion — we just decide which call shape to send. */
+  const isMulti = $derived(
+    (paths?.length ?? 0) > 1 || (paths?.length === 1 && /[*?{[]/.test(paths[0])),
+  );
 
   let result = $state<DbQueryResponse | null>(null);
   let error = $state<string | null>(null);
@@ -44,7 +57,8 @@
     loading = true;
     error = null;
     try {
-      result = await queryDatabase(path, sql, getWorkspaceRoot() || undefined);
+      const opts = isMulti ? { from: paths, onMissing } : undefined;
+      result = await queryDatabase(path, sql, getWorkspaceRoot() || undefined, opts);
     } catch (err) {
       result = null;
       error = err instanceof Error ? err.message : 'Query failed';
@@ -84,9 +98,18 @@
     if (!result) return [];
     return result.columns
       .map((c, i) => ({ c, i }))
-      .filter(({ c }) => !c.name.startsWith('_'))
+      // Hide SQLite internals (`_row_id`, `_created_at`, etc.) — but always
+      // surface `_db_path` since it's the "which database did this row come
+      // from?" answer the multi-source view exists to provide.
+      .filter(({ c }) => c.name === '_db_path' || !c.name.startsWith('_'))
       .map(({ i }) => i);
   });
+
+  /** Header label for a result column. `_db_path` is shown as "Source" so
+   *  the user doesn't see an internal-looking name in a table they wrote. */
+  function columnHeader(name: string): string {
+    return name === '_db_path' ? 'Source' : name;
+  }
 
   function handleSave(rowIdx: number, colIdx: number, value: unknown): void {
     if (!result) return;
@@ -118,13 +141,25 @@
   {:else if result}
     {@const r = result}
     <div class="dbquery-embed__meta">
-      <span class="dbquery-embed__path">{path}</span>
+      {#if r.sources.length > 1}
+        <span class="dbquery-embed__path">{r.sources.length} sources</span>
+      {:else}
+        <span class="dbquery-embed__path">{r.sources[0] ?? path}</span>
+      {/if}
       {#if r.editable}
         <span class="dbquery-embed__badge dbquery-embed__badge--editable">editable</span>
       {:else}
         <span class="dbquery-embed__badge">read-only</span>
       {/if}
       <span class="dbquery-embed__count">{r.rows.length} row{r.rows.length === 1 ? '' : 's'}</span>
+      {#if r.skipped.length > 0}
+        <span
+          class="dbquery-embed__skipped"
+          title={r.skipped.map((s) => `${s.path}: ${s.reason}`).join('\n')}
+        >
+          {r.skipped.length} skipped
+        </span>
+      {/if}
     </div>
 
     {#if r.rows.length === 0}
@@ -135,7 +170,7 @@
           <thead>
             <tr>
               {#each visibleColumnIndices as ci (ci)}
-                <th>{r.columns[ci].name}</th>
+                <th>{columnHeader(r.columns[ci].name)}</th>
               {/each}
             </tr>
           </thead>
@@ -269,6 +304,15 @@
 
   .dbquery-embed__count {
     margin-left: auto;
+  }
+
+  .dbquery-embed__skipped {
+    padding: 0.05rem 0.4rem;
+    border-radius: 999px;
+    background: var(--color-warning-light, #fffbeb);
+    color: var(--color-warning, #d97706);
+    font-size: 0.75rem;
+    cursor: help;
   }
 
   .dbquery-embed__scroll {

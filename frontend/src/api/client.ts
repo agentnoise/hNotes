@@ -680,20 +680,33 @@ export async function reorderRows(
   });
 }
 
-/** Run an embed-style SQL query against a database. The backend validates the
- *  SQL is a single SELECT, decides whether the result is editable, and (for
- *  editable named-column projections) injects `_row_id` as the first column. */
+/* Run an embed-style SQL query against one or more databases.
+ *
+ *  - Single-source (default): pass dbPath only. The backend validates the
+ *    SQL is a single SELECT, decides whether the result is editable, and (for
+ *    editable named-column projections) injects _row_id as the first column.
+ *  - Multi-source: pass `from` with the user's at-from entries (literal paths
+ *    or globs). The backend expands them, runs the SQL against every match
+ *    (resolving bracketed names per database), and unions rows. Results are
+ *    never editable; rows carry _db_path as the first cell.
+ *
+ *  dbPath is still required by the URL (positional anchor — typically the
+ *  user's first at-from entry); it's ignored when `from` is non-empty. */
 export async function queryDatabase(
   dbPath: string,
   sql: string,
   root?: string,
+  opts?: { from?: string[]; onMissing?: 'skip' | 'error' },
 ): Promise<DbQueryResponse> {
   const url = root
     ? `${dbUrl(dbPath)}/query?root=${encodeURIComponent(root)}`
     : `${dbUrl(dbPath)}/query`;
+  const body: DbQueryRequest = { sql };
+  if (opts?.from && opts.from.length > 0) body.from = opts.from;
+  if (opts?.onMissing) body.on_missing = opts.onMissing;
   return request<DbQueryResponse>(url, {
     method: 'POST',
-    body: JSON.stringify({ sql } as DbQueryRequest),
+    body: JSON.stringify(body),
   });
 }
 

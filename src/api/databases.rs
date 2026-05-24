@@ -189,10 +189,30 @@ pub struct ReorderRowsRequest {
 }
 
 /// Request body for the embed-query endpoint.
+///
+/// Two modes:
+/// * Single-DB (the legacy shape) — only `sql` is provided. The database is
+///   taken from the URL path (`/api/v1/databases/<path>/query`).
+/// * Multi-source — `from` is a list of `@from` entries (literal paths or
+///   globs). The URL path is still required but is treated as a positional
+///   anchor (typically the first match the user typed); the actual sources
+///   are expanded from `from` server-side.
 #[derive(Debug, Deserialize)]
 pub struct DbQueryRequest {
     /// SQL — must be a single SELECT, validated by `databases::query::analyze_select`.
     pub sql: String,
+    /// Optional list of `@from` entries when this is a multi-source query.
+    /// Each entry is either a literal database path or a glob
+    /// (`Projects/*/Task`, `Projects/**/Task`, `Projects/{A,B}/Task`).
+    /// When empty or absent, the single-DB path is used.
+    #[serde(default)]
+    pub from: Vec<String>,
+    /// Behavior when a source database is missing a referenced `[Name]`
+    /// column (or otherwise can't be queried). `"skip"` (default) records
+    /// the database in `skipped` and continues; `"error"` aborts the whole
+    /// query. Ignored in single-DB mode.
+    #[serde(default)]
+    pub on_missing: Option<String>,
 }
 
 /// Parsed database path with optional sub-action.
@@ -708,7 +728,10 @@ pub async fn post_database_subpath(
             Ok((StatusCode::OK, Json(serde_json::json!({}))))
         }
         DatabasePathAction::Query { db_path } => {
-            // Run an embed dbquery against this database.
+            // Run an embed dbquery. If the request body's `from` list is
+            // populated, this is a multi-source query — expand patterns
+            // and union per-database results. Otherwise it's the existing
+            // single-DB editable embed.
             let bytes = axum::body::to_bytes(body, 10 * 1024 * 1024)
                 .await
                 .map_err(|e| {
@@ -720,6 +743,39 @@ pub async fn post_database_subpath(
                     "Invalid request body for query".to_string(),
                 )
             })?;
+
+            if !req.from.is_empty() {
+                // Multi-source path. The URL `db_path` is unused (typically
+                // the first match from the user's `@from` line).
+                let on_missing = match req.on_missing.as_deref() {
+                    Some("error") => crate::databases::storage::OnMissing::Error,
+                    _ => crate::databases::storage::OnMissing::Skip,
+                };
+                // Parse + validate the SQL (single SELECT) without injecting
+                // `_row_id` — multi results aren't editable.
+                let sql_validated = crate::databases::query::analyze_select_no_inject(&req.sql)
+                    .map_err(|msg| {
+                        AppError::user(
+                            std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.clone()),
+                            msg,
+                        )
+                    })?;
+                let from_patterns = req.from.clone();
+                let result = blocking(move || -> std::io::Result<serde_json::Value> {
+                    let paths = crate::databases::path_resolve::expand_patterns(
+                        &root_dir,
+                        &from_patterns,
+                    )?;
+                    crate::databases::storage::query_databases_multi(
+                        &root_dir,
+                        &paths,
+                        &sql_validated,
+                        on_missing,
+                    )
+                })
+                .await??;
+                return Ok((StatusCode::OK, Json(result)));
+            }
 
             // Validate + (when editable) inject _row_id before going to the blocking pool.
             // analyze_select returns user-facing error messages.

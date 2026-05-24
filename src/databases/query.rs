@@ -339,6 +339,27 @@ pub fn build_name_to_id(columns: &[crate::databases::ColumnDef]) -> HashMap<Stri
         .collect()
 }
 
+/// Parse + validate a SELECT for use in a multi-source `dbquery`. Same
+/// rules as `analyze_select` (single statement, must be a SELECT) but
+/// does *not* inject `_row_id` — multi-DB results are never editable and
+/// the per-DB resolution layer needs the user's original projection
+/// shape so each database's `[Name]` refs resolve identically.
+pub fn analyze_select_no_inject(input_sql: &str) -> Result<String, String> {
+    let stmts = Parser::parse_sql(&SQLiteDialect {}, input_sql)
+        .map_err(|e| format!("Failed to parse SQL: {}", e))?;
+    if stmts.is_empty() {
+        return Err("No SQL statement found".into());
+    }
+    if stmts.len() != 1 {
+        return Err("Only one SQL statement is allowed in a dbquery block".into());
+    }
+    let stmt = stmts.into_iter().next().unwrap();
+    if !matches!(&stmt, Statement::Query(_)) {
+        return Err("Only SELECT statements are allowed in a dbquery block".into());
+    }
+    Ok(stmt.to_string())
+}
+
 /// Parse a SQL string, run [`resolve_logical_columns`] against it, and emit
 /// the rewritten SQL.
 ///

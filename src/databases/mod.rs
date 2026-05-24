@@ -5,6 +5,7 @@
 /// tree citizens with a 🗃️ icon. The `HnotesDatabase` / `DatabaseSchema` /
 /// `DatabaseRow` types in this module are HTTP DTOs the storage layer projects
 /// SQLite state into; they are not serialized to disk.
+pub mod path_resolve;
 pub mod query;
 pub mod sqlite;
 pub mod storage;

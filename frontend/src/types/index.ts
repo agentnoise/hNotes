@@ -438,9 +438,18 @@ export interface ReorderRowsRequest {
   row_ids: string[];
 }
 
-/** Request body for POST /api/v1/databases/*path/query — embed dbquery */
+/** Request body for POST /api/v1/databases/*path/query — embed dbquery.
+ *  Single-source: omit `from`. Multi-source: `from` lists every `@from`
+ *  entry the user wrote (literals or globs); the server expands them and
+ *  unions rows across every matching database. `on_missing` controls what
+ *  happens when one of the matched databases doesn't have a referenced
+ *  `[Name]` column. */
 export interface DbQueryRequest {
   sql: string;
+  /** Multi-source `@from` entries. Empty/absent → single-source mode. */
+  from?: string[];
+  /** "skip" (default — drop the DB into `skipped`) or "error" (fail loudly). */
+  on_missing?: 'skip' | 'error';
 }
 
 /** A single result column descriptor returned by the embed query endpoint.
@@ -459,12 +468,19 @@ export interface DbQueryColumn {
 /** Response body for POST /api/v1/databases/*path/query.
  *  `editable` indicates the embedded view can offer inline cell edits.
  *  `injected_row_id` indicates `_row_id` was prepended to the projection by the
- *  backend (so the embed knows the first column is hidden plumbing). */
+ *  backend (so the embed knows the first column is hidden plumbing).
+ *  `sources` lists every database the query was actually run against (a
+ *  single path in single-source mode; many in multi-source mode). `skipped`
+ *  enumerates the matched databases that couldn't be queried — typically
+ *  because they didn't have a referenced `[Name]` column. The frontend
+ *  dispatches on `sources.length > 1` to render the source column. */
 export interface DbQueryResponse {
   columns: DbQueryColumn[];
   rows: unknown[][];
   editable: boolean;
   injected_row_id: boolean;
+  sources: string[];
+  skipped: { path: string; reason: string }[];
 }
 
 /** Supported dataviz chart types */

@@ -270,6 +270,41 @@ describe('markdown utility', () => {
       expect(parseDbqueryFence(body).path).toBeNull();
     });
 
+    it('parseDbqueryFence captures multiple @from lines in order', () => {
+      const body =
+        '-- @from Projects/ProjectA/Task\n-- @from Projects/ProjectB/Task\nSELECT [Status] FROM data';
+      const r = parseDbqueryFence(body);
+      expect(r.paths).toEqual(['Projects/ProjectA/Task', 'Projects/ProjectB/Task']);
+      expect(r.path).toBe('Projects/ProjectA/Task'); // first entry for legacy callers
+      expect(r.glob).toBe(false);
+    });
+
+    it('parseDbqueryFence flags glob metacharacters', () => {
+      const r = parseDbqueryFence('-- @from Projects/*/Task\nSELECT 1');
+      expect(r.paths).toEqual(['Projects/*/Task']);
+      expect(r.glob).toBe(true);
+    });
+
+    it('parseDbqueryFence parses @on-missing skip|error', () => {
+      const skip = parseDbqueryFence('-- @from a\n-- @on-missing skip\nSELECT 1');
+      expect(skip.onMissing).toBe('skip');
+      const err = parseDbqueryFence('-- @from a\n-- @on-missing error\nSELECT 1');
+      expect(err.onMissing).toBe('error');
+      const none = parseDbqueryFence('-- @from a\nSELECT 1');
+      expect(none.onMissing).toBeNull();
+    });
+
+    it('renderMarkdown carries paths + on-missing through to the placeholder', () => {
+      const md =
+        '```dbquery\n-- @from Projects/*/Task\n-- @on-missing skip\nSELECT [Status] FROM data\n```';
+      const html = renderMarkdown(md);
+      expect(html).toContain('data-dbquery-embed');
+      // paths list is a JSON-encoded attribute; the values are HTML-escaped.
+      expect(html).toContain('data-dbquery-paths');
+      expect(html).toContain('Projects/*/Task');
+      expect(html).toContain('data-dbquery-on-missing="skip"');
+    });
+
     it('renderMarkdown emits a placeholder for valid dbquery fences', () => {
       const md = '```dbquery\n-- @from projects/tracker\nSELECT * FROM data\n```';
       const html = renderMarkdown(md);

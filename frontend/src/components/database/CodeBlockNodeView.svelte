@@ -35,7 +35,12 @@
   <pre class="code-block-node-view__source" data-language={language}><NodeViewContent as="code" /></pre>
 
   {#if isDbquery && dbqueryParsed && dbqueryParsed.path}
-    <DbQueryEmbed path={dbqueryParsed.path} sql={dbqueryParsed.sql} />
+    <DbQueryEmbed
+      path={dbqueryParsed.path}
+      sql={dbqueryParsed.sql}
+      paths={dbqueryParsed.paths}
+      onMissing={dbqueryParsed.onMissing ?? undefined}
+    />
   {:else if isDbquery && dbqueryParsed && dbqueryParsed.path == null}
     <div class="code-block-node-view__error" role="alert">
       <strong>dbquery error:</strong>

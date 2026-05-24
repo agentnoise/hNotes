@@ -63,10 +63,29 @@
       const path = el.getAttribute('data-dbquery-path');
       const sql = el.getAttribute('data-dbquery-sql');
       if (!path || !sql) return;
+      // Multi-source fences carry the full `@from` list as JSON and an
+      // optional on-missing policy. Single-source notes have no
+      // `data-dbquery-paths` attribute (or it's a single-element array);
+      // the embed re-derives `isMulti` from the resulting `paths` prop.
+      const pathsAttr = el.getAttribute('data-dbquery-paths');
+      let paths: string[] | undefined;
+      if (pathsAttr) {
+        try {
+          const parsed: unknown = JSON.parse(pathsAttr);
+          if (Array.isArray(parsed) && parsed.every((p) => typeof p === 'string')) {
+            paths = parsed as string[];
+          }
+        } catch {
+          // Fall through — single-source mode based on `path` alone.
+        }
+      }
+      const onMissingAttr = el.getAttribute('data-dbquery-on-missing');
+      const onMissing =
+        onMissingAttr === 'skip' || onMissingAttr === 'error' ? onMissingAttr : undefined;
       el.innerHTML = '';
       const inst = mount(DbQueryEmbed, {
         target: el,
-        props: { path, sql },
+        props: { path, sql, paths, onMissing },
       });
       mountedEmbeds.push(inst);
     });
