@@ -27,41 +27,16 @@ export function nodeOrientation(data: DiagramNodeData): NodeOrientation {
   return data.orientation === 'horizontal' ? 'horizontal' : 'vertical';
 }
 
-/** All four handle positions a diagram node needs to render.
- *
- *  Each node has a *primary* target/source pair on the orientation axis and
- *  an *alt* pair on the perpendicular axis. The primaries are the
- *  emphasized visible handles. The alts stay subtle (CSS), but they exist
- *  in the DOM so the user can connect across orientations — e.g. drag from
- *  a horizontal node's right side to a vertical node's top — without
- *  having to drop precisely on the small primary dot at the far edge. */
-export interface NodeHandlePositions {
-  /** Where the orientation-primary target handle sits. */
-  primaryTarget: Position;
-  /** Where the orientation-primary source handle sits. */
-  primarySource: Position;
-  /** Off-axis target handle position — invisible at rest, lights up while
-   *  hovering the node or during a connection drag. */
-  altTarget: Position;
-  /** Off-axis source handle position. */
-  altSource: Position;
-}
-
-/** Map an orientation to the `{primaryTarget, primarySource, altTarget,
- *  altSource}` handle positions a node component should render. */
-export function handlePositions(orientation: NodeOrientation): NodeHandlePositions {
-  if (orientation === 'horizontal') {
-    return {
-      primaryTarget: Position.Left,
-      primarySource: Position.Right,
-      altTarget: Position.Top,
-      altSource: Position.Bottom,
-    };
-  }
-  return {
-    primaryTarget: Position.Top,
-    primarySource: Position.Bottom,
-    altTarget: Position.Left,
-    altSource: Position.Right,
-  };
+/** Map an orientation to the `{target, source}` handle positions a node
+ *  component should render. Cross-orientation connections still work
+ *  because the diagram runs in `ConnectionMode.Loose`, where any handle
+ *  can connect to any — there's no need for extra off-axis handles, which
+ *  only made hit testing ambiguous in practice. */
+export function handlePositions(orientation: NodeOrientation): {
+  target: Position;
+  source: Position;
+} {
+  return orientation === 'horizontal'
+    ? { target: Position.Left, source: Position.Right }
+    : { target: Position.Top, source: Position.Bottom };
 }
