@@ -5,6 +5,7 @@
     Background,
     Controls,
     MiniMap,
+    ConnectionMode,
     type Node,
     type Edge,
     type Viewport,
@@ -198,7 +199,25 @@
         </span>
       </div>
       <div class="dg-canvas-wrap">
-        <SvelteFlow bind:nodes bind:edges bind:viewport {colorMode} {nodeTypes} fitView>
+        <!--
+          Loose lets any handle connect to any. The default (Strict) only
+          allows source→target, which broke cross-orientation drags: a
+          horizontal node's left side is a target and a vertical node's
+          top is also a target, so target→target failed. Edge direction
+          still follows the FROM handle's type — drag from a source-typed
+          handle and the arrow points the way you dragged; drag from a
+          target-typed handle and you get an incoming edge, which is the
+          natural way to express "I want a connection arriving here."
+        -->
+        <SvelteFlow
+          bind:nodes
+          bind:edges
+          bind:viewport
+          {colorMode}
+          {nodeTypes}
+          fitView
+          connectionMode={ConnectionMode.Loose}
+        >
           <Background />
           <Controls />
           <MiniMap />
