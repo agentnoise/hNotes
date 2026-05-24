@@ -169,22 +169,6 @@
       saveCursorPosition(editingPath, editor.state.selection.from);
     }
   }
-  /** Handle clicks on wikilinks in the editor.
-   *  - Always prevents browser navigation (the <a href> is a proper SPA route).
-   *  - Single click navigates; cursor positioning is available by clicking elsewhere. */
-  function handleEditorWikilinkClick(event: MouseEvent): void {
-    if (!(event.target instanceof HTMLElement)) return;
-    const wikilinkEl = event.target.closest('[data-wikilink]');
-    if (!wikilinkEl) return;
-
-    event.preventDefault();
-
-    const wikilinkTarget = wikilinkEl.getAttribute('data-wikilink');
-    if (!wikilinkTarget) return;
-
-    resolveWikilinkClick(wikilinkTarget);
-  }
-
   /** Handle Ctrl+S — flush auto-save immediately */
   function handleKeydown(event: KeyboardEvent): void {
     if ((event.ctrlKey || event.metaKey) && event.key === 's') {
@@ -277,7 +261,11 @@
         const content = getContent() || '';
         startEditing(path, content, getViewerModified());
         // Pass body-only content (no frontmatter) to TipTap — frontmatter is stored separately
-        const newEditor = createHnotesEditor(getBodyContent(), handleContentChange) as Editor;
+        const newEditor = createHnotesEditor(
+          getBodyContent(),
+          handleContentChange,
+          resolveWikilinkClick,
+        ) as Editor;
         editor = newEditor;
 
         // Focus the editor, restore cursor position, then restore scroll position.
@@ -444,7 +432,7 @@
       </div>
     </div>
     <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
-    <div class="note-editor__content" onclick={handleEditorWikilinkClick}>
+    <div class="note-editor__content">
       <EditorContent {editor} />
     </div>
   {:else if selectedPath}
@@ -611,6 +599,15 @@
   .note-editor__content :global(.ProseMirror) {
     outline: none;
     min-height: 100%;
+  }
+
+  /* Links in the editor — show a pointer so it's obvious they're clickable.
+     contenteditable's default is the text I-beam, which makes both wikilinks
+     and [link](url) anchors look like plain text. Covers data-wikilink anchors
+     too since their hover styling lives in the viewer; here we just need the
+     cursor signal. */
+  .note-editor__content :global(.ProseMirror a) {
+    cursor: pointer;
   }
 
   .note-editor__content :global(.ProseMirror p.is-editor-empty:first-child::before) {

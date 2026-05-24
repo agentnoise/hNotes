@@ -54,6 +54,11 @@ export function getHnotesExtensions() {
     Strike,
     Underline,
     Link.configure({
+      // We do the navigation ourselves in handleDOMEvents.click (below) so
+      // we can route wikilinks to openTab and external links to a new browser
+      // tab from a single decision point. Letting the Link plugin also
+      // navigate caused wikilinks to be opened with window.open (they're
+      // <a> elements too, and the plugin's check is just target.closest('a')).
       openOnClick: false,
       autolink: true,
       HTMLAttributes: {
@@ -99,6 +104,7 @@ export function getHnotesExtensions() {
 export function createHnotesEditor(
   initialContent: string = '',
   onChange?: ContentChangeCallback,
+  onWikilinkClick?: (target: string) => void,
 ): Editor {
   const editor = new Editor({
     extensions: getHnotesExtensions(),
@@ -106,6 +112,43 @@ export function createHnotesEditor(
     editorProps: {
       attributes: {
         class: 'hnotes-editor',
+      },
+      // One handler for every clickable <a> in the editor.
+      //   - data-wikilink anchors → openTab in-app via onWikilinkClick.
+      //   - regular [link](url) anchors → window.open in a new browser tab.
+      //   - anything else → pass through (cursor positioning, etc.).
+      //
+      // We use handleDOMEvents.click rather than handleClickOn because the
+      // @tiptap/extension-link plugin's handleClick also matches every <a>
+      // (its check is just target.closest('a')); funneling both kinds through
+      // here keeps the routing decision in one place and avoids races where
+      // a wikilink would otherwise be window.open'd as if it were external.
+      handleDOMEvents: {
+        click: (_view, event) => {
+          if (!(event.target instanceof HTMLElement)) return false;
+
+          const wikilink = event.target.closest('[data-wikilink]');
+          if (wikilink && onWikilinkClick) {
+            const target = wikilink.getAttribute('data-wikilink');
+            if (target) {
+              event.preventDefault();
+              onWikilinkClick(target);
+              return true;
+            }
+          }
+
+          const anchor = event.target.closest('a[href]');
+          if (anchor instanceof HTMLAnchorElement && !anchor.hasAttribute('data-wikilink')) {
+            const href = anchor.getAttribute('href');
+            if (href) {
+              event.preventDefault();
+              window.open(href, '_blank', 'noopener,noreferrer');
+              return true;
+            }
+          }
+
+          return false;
+        },
       },
     },
     onUpdate: ({ editor: ed }: { editor: Editor }) => {
