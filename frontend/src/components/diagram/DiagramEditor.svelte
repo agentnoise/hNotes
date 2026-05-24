@@ -296,4 +296,27 @@
     min-height: 0;
     position: relative;
   }
+
+  /* Off-axis handles on every node are present in the DOM but hidden at
+     rest — they're the drop targets that make cross-orientation
+     connections possible. We light them up on three signals:
+       - the user hovers the node          → see what's connectable
+       - a connection drag is in flight    → see where you can drop
+       - this handle is the live drop target (connecting{to,from})
+     Svelte Flow toggles `connectionindicator` on every connectable
+     handle while a drag is active, so it doubles as the global signal. */
+  :global(.svelte-flow__handle.dg-alt-handle) {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    pointer-events: auto;
+  }
+  :global(.svelte-flow__node:hover .svelte-flow__handle.dg-alt-handle),
+  :global(.svelte-flow__handle.dg-alt-handle.connectionindicator),
+  :global(.svelte-flow__handle.dg-alt-handle.connectingto),
+  :global(.svelte-flow__handle.dg-alt-handle.connectingfrom) {
+    opacity: 0.6;
+  }
+  :global(.svelte-flow__handle.dg-alt-handle.connectingto) {
+    opacity: 1;
+  }
 </style>

@@ -31,17 +31,34 @@ describe('nodeOrientation', () => {
 });
 
 describe('handlePositions', () => {
-  it('vertical → target Top, source Bottom (top-to-bottom flow)', () => {
+  it('vertical → primary Top/Bottom, alt Left/Right', () => {
     expect(handlePositions('vertical')).toEqual({
-      target: Position.Top,
-      source: Position.Bottom,
+      primaryTarget: Position.Top,
+      primarySource: Position.Bottom,
+      altTarget: Position.Left,
+      altSource: Position.Right,
     });
   });
 
-  it('horizontal → target Left, source Right (left-to-right flow)', () => {
+  it('horizontal → primary Left/Right, alt Top/Bottom', () => {
     expect(handlePositions('horizontal')).toEqual({
-      target: Position.Left,
-      source: Position.Right,
+      primaryTarget: Position.Left,
+      primarySource: Position.Right,
+      altTarget: Position.Top,
+      altSource: Position.Bottom,
     });
+  });
+
+  it('alt positions live on the perpendicular axis to the primaries', () => {
+    // Connections across orientations need somewhere reachable to drop. The
+    // alts give every node a target + source on the off-axis so a drag from
+    // a horizontal source (Right) can land on a vertical node's left side,
+    // not just its top.
+    const v = handlePositions('vertical');
+    const h = handlePositions('horizontal');
+    expect([v.primaryTarget, v.primarySource]).not.toContain(v.altTarget);
+    expect([v.primaryTarget, v.primarySource]).not.toContain(v.altSource);
+    expect([h.primaryTarget, h.primarySource]).not.toContain(h.altTarget);
+    expect([h.primaryTarget, h.primarySource]).not.toContain(h.altSource);
   });
 });

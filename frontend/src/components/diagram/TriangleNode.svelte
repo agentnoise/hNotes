@@ -41,8 +41,10 @@
   style="--dg-fill: {sanitizeCssColor(data.fill, 'var(--color-surface-primary, #ffffff)')}; --dg-border: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}"
   ondblclick={startEdit}
 >
-  <Handle type="target" position={positions.target} />
-  <Handle type="source" position={positions.source} />
+  <Handle type="target" position={positions.primaryTarget} />
+  <Handle type="source" position={positions.primarySource} />
+  <Handle id="alt-target" type="target" position={positions.altTarget} class="dg-alt-handle" />
+  <Handle id="alt-source" type="source" position={positions.altSource} class="dg-alt-handle" />
   <DiagramNodeToolbar {id} {data} />
   {#if editing}
     <input
