@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.svelte-kit/
+
+# Test/dev artifacts
+coverage/
+.vite/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Git
+.git/
+.gitignore
+
+# OS
+.DS_Store
+Thumbs.db

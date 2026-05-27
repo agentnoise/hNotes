@@ -1,0 +1,35 @@
+# =============================================================================
+# hnotes-frontend Containerfile
+# Multi-stage: build the Svelte SPA, then serve it (and proxy /api/) via nginx.
+# =============================================================================
+
+# --- Stage 1: Build ---
+FROM docker.io/library/node:22-bookworm-slim AS builder
+
+WORKDIR /app
+
+# Install deps first so this layer caches when only source changes.
+# `npm ci` runs the postinstall hook which copies sql-wasm into public/,
+# so the directory must exist before `npm ci` runs.
+COPY package.json package-lock.json ./
+RUN mkdir -p public && npm ci
+
+# Copy the rest of the frontend and produce dist/
+COPY . .
+RUN npm run build
+
+# --- Stage 2: Runtime ---
+FROM docker.io/library/nginx:1.27-alpine
+
+LABEL org.opencontainers.image.title="hnotes-frontend" \
+      org.opencontainers.image.description="Svelte SPA for hnotes" \
+      org.opencontainers.image.vendor="hnotes" \
+      org.opencontainers.image.licenses="MIT"
+
+COPY --from=builder /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1
