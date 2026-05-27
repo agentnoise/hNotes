@@ -4095,40 +4095,193 @@ async fn test_file_tree_overview_path_still_set() {
     }
 }
 
-// ─── System: Pick Directory ─────────────────────────────────────────
+// ─── System: List Directory ─────────────────────────────────────────
 
-#[test]
-fn test_pick_directory_response_deserialization() {
-    use crate::api::system::PickDirectoryResponse;
+#[tokio::test]
+async fn test_list_directory_returns_entries() {
+    use crate::api::system::ListDirectoryResponse;
 
-    // Test null response (dialog cancelled)
-    let json = r#"{"path": null}"#;
-    let resp: PickDirectoryResponse = serde_json::from_str(json).unwrap();
-    assert!(resp.path.is_none());
+    let (app, tmp) = test_app();
+    // List a fresh subdir so we don't pick up test_app's bootstrap files
+    // (e.g. .api_keys.json) sitting in the temp root.
+    let root = tmp.path().canonicalize().unwrap().join("listing-root");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(root.join("alpha")).unwrap();
+    std::fs::create_dir(root.join("beta")).unwrap();
+    std::fs::write(root.join("z.txt"), b"hi").unwrap();
 
-    // Test populated response (dialog confirmed)
-    let json = r#"{"path": "/some/absolute/path"}"#;
-    let resp: PickDirectoryResponse = serde_json::from_str(json).unwrap();
-    assert_eq!(resp.path.unwrap(), "/some/absolute/path");
+    // Temp dir paths are slashes and alphanumerics; no URL encoding needed.
+    let uri = format!(
+        "/api/v1/system/list-directory?path={}",
+        root.to_str().unwrap()
+    );
+    let res = app
+        .oneshot(Request::builder().uri(&uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let body: ListDirectoryResponse = body_json(res.into_body()).await;
+    assert_eq!(body.path, root.to_string_lossy());
+    assert!(body.parent.is_some());
+
+    // Directories sort before files; alpha/beta then z.txt.
+    let names: Vec<&str> = body.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, vec!["alpha", "beta", "z.txt"]);
+    assert!(body.entries[0].is_dir);
+    assert!(body.entries[1].is_dir);
+    assert!(!body.entries[2].is_dir);
 }
 
-#[test]
-fn test_pick_directory_response_serialization() {
-    use crate::api::system::PickDirectoryResponse;
-
-    let resp = PickDirectoryResponse { path: None };
-    let json = serde_json::to_string(&resp).unwrap();
-    assert_eq!(json, r#"{"path":null}"#);
-
-    let resp = PickDirectoryResponse {
-        path: Some("/home/user/Notes".to_string()),
-    };
-    let json = serde_json::to_string(&resp).unwrap();
-    assert_eq!(json, r#"{"path":"/home/user/Notes"}"#);
+#[tokio::test]
+async fn test_list_directory_404_on_missing_path() {
+    let (app, _tmp) = test_app();
+    let uri = "/api/v1/system/list-directory?path=/this/does/not/exist/xyz123";
+    let res = app
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
-// NOTE: No integration test for the pick-directory endpoint — it opens
-// the OS native folder dialog via rfd, which requires a display server.
-// The serialization/deserialization tests above cover the response format.
+
+#[tokio::test]
+async fn test_list_directory_400_when_path_is_a_file() {
+    let (app, tmp) = test_app();
+    let file = tmp.path().join("not-a-dir.txt");
+    std::fs::write(&file, b"hello").unwrap();
+
+    let uri = format!(
+        "/api/v1/system/list-directory?path={}",
+        file.canonicalize().unwrap().to_str().unwrap()
+    );
+    let res = app
+        .oneshot(Request::builder().uri(&uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_create_directory_makes_a_new_folder() {
+    use crate::api::system::CreateDirectoryResponse;
+
+    let (app, tmp) = test_app();
+    let parent = tmp.path().canonicalize().unwrap().join("playground");
+    std::fs::create_dir(&parent).unwrap();
+
+    let body = serde_json::json!({ "parent": parent.to_str().unwrap(), "name": "new-folder" });
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/system/create-directory")
+                .header("Content-Type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let resp: CreateDirectoryResponse = body_json(res.into_body()).await;
+    assert!(resp.path.ends_with("/playground/new-folder"));
+    assert!(parent.join("new-folder").is_dir());
+}
+
+#[tokio::test]
+async fn test_create_directory_409_on_collision() {
+    let (app, tmp) = test_app();
+    let parent = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir(parent.join("already-here")).unwrap();
+
+    let body = serde_json::json!({ "parent": parent.to_str().unwrap(), "name": "already-here" });
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/system/create-directory")
+                .header("Content-Type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn test_create_directory_rejects_invalid_names() {
+    let (app, tmp) = test_app();
+    let parent = tmp.path().canonicalize().unwrap();
+    let bad_names = ["", "   ", "with/slash", "..", ".", "back\\slash"];
+
+    for name in bad_names {
+        let body = serde_json::json!({ "parent": parent.to_str().unwrap(), "name": name });
+        // oneshot consumes the router, so build a fresh request without
+        // reusing the previous app instance; clone-then-call pattern via
+        // tower::ServiceExt.
+        let app_clone = app.clone();
+        let res = app_clone
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/system/create-directory")
+                    .header("Content-Type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "name {:?} should have been rejected",
+            name
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_create_directory_404_on_missing_parent() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({ "parent": "/no/such/dir/xyz123", "name": "foo" });
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/system/create-directory")
+                .header("Content-Type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_list_directory_default_path_when_omitted() {
+    use crate::api::system::ListDirectoryResponse;
+
+    let (app, _tmp) = test_app();
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/system/list-directory")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    // The default is $HOME (or "/"). Either resolves to a directory on a
+    // typical CI runner, so we expect 200. If neither resolves we'd see 4xx;
+    // accept that too to keep the test environment-agnostic.
+    assert!(res.status().is_success() || res.status().is_client_error());
+    if res.status().is_success() {
+        let body: ListDirectoryResponse = body_json(res.into_body()).await;
+        assert!(body.path.starts_with('/'));
+    }
+}
 
 // ─── Import Tests ─────────────────────────────────────────────────────
 

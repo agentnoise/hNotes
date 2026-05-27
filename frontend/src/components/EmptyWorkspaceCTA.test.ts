@@ -7,7 +7,7 @@
  *
  * Tests cover:
  * - Rendering condition (when getWorkspaces().length === 0)
- * - pickDirectory flow (success + cancel)
+ * - listDirectory flow (success + error)
  * - Workspace name derivation from folder path
  * - createWorkspace flow (success + error)
  * - Loading state handling
@@ -26,7 +26,7 @@ import { ApiRequestError } from '@api/client';
 
 // Mock all API modules at import level
 vi.mock('@api/client', () => ({
-  pickDirectory: vi.fn(),
+  listDirectory: vi.fn(),
   request: vi.fn(),
   ApiRequestError: vi.fn(function (status: number, body: Record<string, string> | null, message?: string) {
     // @ts-expect-error - constructor mock
@@ -49,7 +49,7 @@ vi.mock('@api/workspace', () => ({
   deleteWorkspace: vi.fn(),
 }));
 
-import { pickDirectory } from '@api/client';
+import { listDirectory } from '@api/client';
 import {
   getWorkspaces as fetchWorkspaces,
   getActiveWorkspace as fetchActiveWorkspace,
@@ -57,7 +57,7 @@ import {
   createWorkspace as apiCreateWorkspace,
 } from '@api/workspace';
 
-const mockPickDirectory = vi.mocked(pickDirectory);
+const mockListDirectory = vi.mocked(listDirectory);
 const mockFetchWorkspaces = vi.mocked(fetchWorkspaces);
 const mockFetchActiveWorkspace = vi.mocked(fetchActiveWorkspace);
 const mockPushActiveWorkspace = vi.mocked(pushActiveWorkspace);
@@ -149,34 +149,32 @@ describe('EmptyWorkspaceCTA integration', () => {
     });
   });
 
-  describe('pickDirectory flow', () => {
-    it('pickDirectory returns a path, making name input visible', async () => {
-      const selectedPath = '/home/user/MyNotes';
-      mockPickDirectory.mockResolvedValueOnce(selectedPath);
+  describe('listDirectory flow', () => {
+    it('listDirectory returns entries the browser can render', async () => {
+      mockListDirectory.mockResolvedValueOnce({
+        path: '/home/user',
+        parent: '/home',
+        entries: [
+          { name: 'MyNotes', is_dir: true },
+          { name: 'todo.txt', is_dir: false },
+        ],
+      });
 
-      const result = await pickDirectory();
-      expect(result).toBe(selectedPath);
-      expect(mockPickDirectory).toHaveBeenCalledOnce();
+      const result = await listDirectory('/home/user');
+      expect(result.path).toBe('/home/user');
+      expect(result.entries.length).toBe(2);
+      expect(mockListDirectory).toHaveBeenCalledOnce();
     });
 
-    it('pickDirectory returns null when user cancels, state stays idle', async () => {
-      mockPickDirectory.mockResolvedValueOnce(null);
-
-      const result = await pickDirectory();
-      expect(result).toBeNull();
-      // Nothing should change — CTA stays visible
-      expect(mockApiCreateWorkspace).not.toHaveBeenCalled();
-    });
-
-    it('pickDirectory error is caught and showable to user', async () => {
-      const errorMsg = 'Dialog was cancelled by the user';
-      mockPickDirectory.mockRejectedValueOnce(
-        new ApiRequestError(500, { error: errorMsg })
+    it('listDirectory error is caught and showable to user', async () => {
+      const errorMsg = 'Resource not found';
+      mockListDirectory.mockRejectedValueOnce(
+        new ApiRequestError(404, { error: errorMsg })
       );
 
       let caughtError: string | null = null;
       try {
-        await pickDirectory();
+        await listDirectory('/nope');
       } catch (err) {
         if (err instanceof ApiRequestError) {
           caughtError = err.body?.error ?? err.message;

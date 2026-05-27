@@ -1,33 +1,170 @@
 use super::blocking;
 use super::error::AppError;
+use axum::extract::Query;
 use axum::Json;
 use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::{Path, PathBuf};
 
-/// Response for the directory picker endpoint.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct PickDirectoryResponse {
-    /// The selected directory path, or null if the user cancelled.
+/// Query params for GET /api/v1/system/list-directory.
+#[derive(Debug, Deserialize)]
+pub struct ListDirectoryQuery {
+    /// Absolute path of the directory to list. When omitted, defaults to
+    /// the backend process's HOME (or `/` if HOME isn't set in the env).
     pub path: Option<String>,
 }
 
-/// Default title for the native folder selection dialog.
-/// Can be parameterized in the future if reused for non-workspace purposes.
-const DEFAULT_DIALOG_TITLE: &str = "Select Workspace Folder";
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DirectoryEntry {
+    pub name: String,
+    pub is_dir: bool,
+}
 
-/// POST /api/v1/system/pick-directory
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ListDirectoryResponse {
+    /// Canonical absolute path of the directory that was listed.
+    pub path: String,
+    /// Parent directory, or null when the listed path is the filesystem root.
+    pub parent: Option<String>,
+    pub entries: Vec<DirectoryEntry>,
+}
+
+/// GET /api/v1/system/list-directory?path=/some/dir
 ///
-/// Opens the OS native folder selection dialog. Runs on a blocking thread
-/// since the dialog is a synchronous OS-level call. Returns the selected
-/// directory path as an absolute string, or `path: null` if the user
-/// cancelled the dialog.
-pub async fn pick_directory() -> Result<Json<PickDirectoryResponse>, AppError> {
-    let selected = blocking(move || {
-        rfd::FileDialog::new()
-            .set_title(DEFAULT_DIALOG_TITLE)
-            .pick_folder()
-            .map(|path| path.to_string_lossy().into_owned())
-    })
-    .await?;
+/// Returns the entries of a directory on the **backend's** filesystem so the
+/// browser can render a navigation UI. Replaces the legacy native folder
+/// picker, which only worked when backend and browser ran on the same machine.
+/// Auth is enforced by the router-level middleware; treat this endpoint as
+/// authenticated-user-only filesystem read access.
+pub async fn list_directory(
+    Query(q): Query<ListDirectoryQuery>,
+) -> Result<Json<ListDirectoryResponse>, AppError> {
+    let raw = q.path.unwrap_or_else(default_start_path);
+    let resp = blocking(move || list_inner(&raw)).await??;
+    Ok(Json(resp))
+}
 
-    Ok(Json(PickDirectoryResponse { path: selected }))
+fn default_start_path() -> String {
+    std::env::var("HOME").unwrap_or_else(|_| "/".to_string())
+}
+
+fn list_inner(raw: &str) -> io::Result<ListDirectoryResponse> {
+    let canon = std::fs::canonicalize(PathBuf::from(raw))?;
+    let meta = std::fs::metadata(&canon)?;
+    if !meta.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Not a directory",
+        ));
+    }
+
+    let mut entries: Vec<DirectoryEntry> = Vec::new();
+    let read = match std::fs::read_dir(&canon) {
+        Ok(r) => r,
+        Err(e) => return Err(e),
+    };
+    for entry in read.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_dir = entry
+            .file_type()
+            .map(|t| t.is_dir())
+            // Treat unknown file types as non-directory so they're not
+            // accidentally enterable.
+            .unwrap_or(false);
+        entries.push(DirectoryEntry { name, is_dir });
+    }
+
+    entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+    });
+
+    let canon_str = canon.to_string_lossy().into_owned();
+    let parent = canon.parent().map(|p| p.to_string_lossy().into_owned());
+
+    Ok(ListDirectoryResponse {
+        path: canon_str,
+        parent,
+        entries,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateDirectoryRequest {
+    pub parent: String,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateDirectoryResponse {
+    /// Canonical absolute path of the newly created directory.
+    pub path: String,
+}
+
+/// POST /api/v1/system/create-directory
+///
+/// Creates `<parent>/<name>` on the backend's filesystem. `name` must be a
+/// single path segment — slashes, `..`, and empty/whitespace are rejected so
+/// the request can't traverse outside the parent the caller chose. Auth is
+/// enforced by router-level middleware.
+pub async fn create_directory(
+    Json(req): Json<CreateDirectoryRequest>,
+) -> Result<Json<CreateDirectoryResponse>, AppError> {
+    let resp = blocking(move || create_inner(&req.parent, &req.name)).await??;
+    Ok(Json(resp))
+}
+
+fn validate_name(name: &str) -> io::Result<()> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Folder name cannot be empty",
+        ));
+    }
+    if trimmed.len() > 255 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Folder name is too long (max 255 characters)",
+        ));
+    }
+    if trimmed.contains('/') || trimmed.contains('\\') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Folder name cannot contain slashes",
+        ));
+    }
+    if trimmed == "." || trimmed == ".." {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Folder name cannot be '.' or '..'",
+        ));
+    }
+    if trimmed.contains('\0') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Folder name contains an invalid character",
+        ));
+    }
+    Ok(())
+}
+
+fn create_inner(parent: &str, name: &str) -> io::Result<CreateDirectoryResponse> {
+    validate_name(name)?;
+    let canon_parent = std::fs::canonicalize(PathBuf::from(parent))?;
+    if !canon_parent.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Parent is not a directory",
+        ));
+    }
+    let target: &Path = &canon_parent;
+    let new_path = target.join(name.trim());
+    // `create_dir` (not `_all`) so a typo doesn't silently create intermediate
+    // directories, and so we get AlreadyExists when the target collides.
+    std::fs::create_dir(&new_path)?;
+    Ok(CreateDirectoryResponse {
+        path: new_path.to_string_lossy().into_owned(),
+    })
 }

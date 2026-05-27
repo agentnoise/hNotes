@@ -12,7 +12,8 @@ import {
   emptyTrash,
   uploadAsset,
   listAssets,
-  pickDirectory,
+  listDirectory,
+  createDirectory,
   searchNotes,
   importNotes,
   exportWorkspace,
@@ -79,29 +80,62 @@ describe('healthCheck', () => {
 });
 
 // ============================================================
-// System — Directory Picker
+// System — Directory Listing
 // ============================================================
 
-describe('pickDirectory', () => {
-  it('returns the path string on success', async () => {
+describe('listDirectory', () => {
+  it('returns the directory listing on success', async () => {
+    const body = {
+      path: '/home/user',
+      parent: '/home',
+      entries: [
+        { name: 'Notes', is_dir: true },
+        { name: 'todo.txt', is_dir: false },
+      ],
+    };
+    mockFetchResponse(200, body);
+    const result = await listDirectory('/home/user');
+    expect(result).toEqual(body);
+    const call = vi.mocked(fetch).mock.calls[0]?.[0] as string;
+    expect(call).toContain('/system/list-directory?path=%2Fhome%2Fuser');
+  });
+
+  it('omits the path query when called with no argument', async () => {
+    mockFetchResponse(200, { path: '/', parent: null, entries: [] });
+    await listDirectory();
+    const call = vi.mocked(fetch).mock.calls[0]?.[0] as string;
+    expect(call).toContain('/system/list-directory');
+    expect(call).not.toContain('?path=');
+  });
+
+  it('throws ApiRequestError on 404 (path missing)', async () => {
+    mockFetchResponse(404, { error: 'Resource not found' });
+    await expect(listDirectory('/nope')).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('createDirectory', () => {
+  it('POSTs parent and name and returns the new path', async () => {
     mockFetchResponse(200, { path: '/home/user/MyNotes' });
-    const result = await pickDirectory();
-    expect(result).toBe('/home/user/MyNotes');
-    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('/system/pick-directory'),
-      expect.objectContaining({ method: 'POST' }),
+    const result = await createDirectory('/home/user', 'MyNotes');
+    expect(result.path).toBe('/home/user/MyNotes');
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(url).toContain('/system/create-directory');
+    expect((init as RequestInit | undefined)?.method).toBe('POST');
+    expect((init as RequestInit | undefined)?.body).toBe(
+      JSON.stringify({ parent: '/home/user', name: 'MyNotes' }),
     );
   });
 
-  it('returns null when path is null (user cancelled)', async () => {
-    mockFetchResponse(200, { path: null });
-    const result = await pickDirectory();
-    expect(result).toBeNull();
+  it('throws ApiRequestError on 409 (already exists)', async () => {
+    mockFetchResponse(409, { error: 'Resource already exists' });
+    await expect(createDirectory('/home/user', 'MyNotes')).rejects.toThrow(ApiRequestError);
   });
 
-  it('throws ApiRequestError on 500 server error', async () => {
-    mockFetchResponse(500, { error: 'Internal Server Error' });
-    await expect(pickDirectory()).rejects.toThrow(ApiRequestError);
+  it('throws ApiRequestError on 400 (invalid name)', async () => {
+    mockFetchResponse(400, { error: 'Folder name cannot contain slashes' });
+    await expect(createDirectory('/home/user', 'bad/name')).rejects.toThrow(ApiRequestError);
   });
 });
 

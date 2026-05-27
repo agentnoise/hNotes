@@ -5,9 +5,9 @@
 
 # --- Stage 1: Build ---
 # Pin Rust version for reproducible builds (m4)
-FROM docker.io/library/rust:1.85.0-bookworm AS builder
+FROM docker.io/library/rust:1.92-bookworm AS builder
 
-ARG VERSION=0.8.5
+ARG VERSION=0.24.15
 
 WORKDIR /usr/src/hnotes-backend
 

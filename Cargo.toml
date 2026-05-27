@@ -1,6 +1,6 @@
 [package]
 name = "hnotes-backend"
-version = "0.24.13"
+version = "0.24.15"
 edition = "2021"
 
 [dependencies]
@@ -18,7 +18,6 @@ chrono = { version = "0.4", features = ["serde"] }
 tower-http = { version = "0.5", features = ["trace", "cors"] }
 percent-encoding = "2"
 tantivy = "0.22"
-rfd = "0.15"
 zip = "2"
 rusqlite = { version = "0.39.0", features = ["bundled", "hooks"] }
 sqlparser = { version = "0.62.0", features = ["visitor"] }

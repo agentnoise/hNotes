@@ -29,7 +29,8 @@ import type {
   BatchMoveResponse,
   AssetUploadResponse,
   AssetListResponse,
-  PickDirectoryResponse,
+  ListDirectoryResponse,
+  CreateDirectoryResponse,
   SearchResponse,
   ImportResponse,
   HnotesDatabase,
@@ -224,13 +225,19 @@ export async function healthCheck(): Promise<string> {
 // System
 // ============================================================
 
-/** Open an OS-native directory picker dialog and return the selected path.
- *  Returns the absolute path to the chosen directory, or null if the user cancels. */
-export async function pickDirectory(): Promise<string | null> {
-  const response = await request<PickDirectoryResponse>('/system/pick-directory', {
+/** List the contents of a directory on the **backend's** filesystem.
+ *  When `path` is omitted, the backend defaults to its $HOME (or /). */
+export async function listDirectory(path?: string): Promise<ListDirectoryResponse> {
+  const qs = path ? `?path=${encodeURIComponent(path)}` : '';
+  return request<ListDirectoryResponse>(`/system/list-directory${qs}`);
+}
+
+/** Create a single-segment subdirectory inside `parent` on the backend. */
+export async function createDirectory(parent: string, name: string): Promise<CreateDirectoryResponse> {
+  return request<CreateDirectoryResponse>('/system/create-directory', {
     method: 'POST',
+    body: JSON.stringify({ parent, name }),
   });
-  return response.path;
 }
 
 // ============================================================

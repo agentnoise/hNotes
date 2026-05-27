@@ -221,10 +221,31 @@ export interface AssetListResponse {
   assets: AssetEntry[];
 }
 
-/** Response from POST /api/v1/system/pick-directory */
-export interface PickDirectoryResponse {
-  /** Absolute path to the selected directory, or null if the user cancelled */
-  path: string | null;
+/** Entry within a directory listing returned by /api/v1/system/list-directory */
+export interface DirectoryEntry {
+  name: string;
+  is_dir: boolean;
+}
+
+/** Response from GET /api/v1/system/list-directory */
+export interface ListDirectoryResponse {
+  /** Canonical absolute path that was listed */
+  path: string;
+  /** Parent directory, or null when at the filesystem root */
+  parent: string | null;
+  entries: DirectoryEntry[];
+}
+
+/** Request body for POST /api/v1/system/create-directory */
+export interface CreateDirectoryRequest {
+  parent: string;
+  name: string;
+}
+
+/** Response from POST /api/v1/system/create-directory */
+export interface CreateDirectoryResponse {
+  /** Canonical absolute path of the newly-created directory */
+  path: string;
 }
 
 /** Search result from GET /api/v1/search */

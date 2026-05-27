@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { pickDirectory, ApiRequestError } from '@api/client';
+  import { ApiRequestError } from '@api/client';
   import { createWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
+  import DirectoryBrowserModal from './DirectoryBrowserModal.svelte';
 
   interface Props {
     class?: string;
@@ -10,7 +11,7 @@
 
   /** Phase: 'idle' | 'picking' | 'naming' | 'creating' | 'error' */
   let phase = $state<'idle' | 'picking' | 'naming' | 'creating' | 'error'>('idle');
-  /** The selected directory path from the OS picker */
+  /** The selected directory path */
   let selectedPath = $state<string | null>(null);
   /** The auto-derived (and editable) workspace name */
   let workspaceName = $state('');
@@ -18,6 +19,8 @@
   let errorMessage = $state('');
   /** Whether the name input is currently visible (for transitions) */
   let showNameInput = $state(false);
+  /** Whether the directory browser modal is open */
+  let showDirectoryBrowser = $state(false);
 
   /** Extract folder name from an absolute path (e.g. "/home/user/MyNotes" → "MyNotes") */
   function folderNameFromPath(path: string): string {
@@ -27,30 +30,31 @@
     return lastSlash >= 0 ? trimmed.slice(lastSlash + 1) : trimmed;
   }
 
-  async function handleChooseFolder(): Promise<void> {
-    // Guard: only allow if workspaces are still empty.
-    // Prevents the dialog from opening during init races where the
-    // CTA briefly mounts before initWorkspaces() completes.
+  function handleChooseFolder(): void {
+    // Guard: only allow if workspaces are still empty. Prevents the dialog
+    // from opening during init races where the CTA briefly mounts before
+    // initWorkspaces() completes.
     if (getWorkspaces().length > 0) return;
     phase = 'picking';
-    try {
-      const path = await pickDirectory();
-      // Re-check after the async picker returns: workspaces may have
-      // been created between the pick and now (init race).
-      if (!path || getWorkspaces().length > 0) {
-        phase = 'idle';
-        return;
-      }
-      selectedPath = path;
-      workspaceName = folderNameFromPath(path);
-      showNameInput = true;
-      phase = 'naming';
-    } catch (err) {
-      // Silently ignore if workspaces now exist (init race resolved)
-      if (getWorkspaces().length > 0) { phase = 'idle'; return; }
-      errorMessage = err instanceof ApiRequestError ? (err.body?.error ?? err.message) : 'Failed to open directory picker';
-      phase = 'error';
+    showDirectoryBrowser = true;
+  }
+
+  function handleDirectorySelected(path: string): void {
+    showDirectoryBrowser = false;
+    // Re-check init race after the modal closes.
+    if (getWorkspaces().length > 0) {
+      phase = 'idle';
+      return;
     }
+    selectedPath = path;
+    workspaceName = folderNameFromPath(path);
+    showNameInput = true;
+    phase = 'naming';
+  }
+
+  function handleDirectoryCancel(): void {
+    showDirectoryBrowser = false;
+    if (phase === 'picking') phase = 'idle';
   }
 
   async function handleCreate(): Promise<void> {
@@ -62,7 +66,8 @@
       // On success, the CTA disappears because getWorkspaces().length is now > 0.
       // No need to manually reset state — the component will be unmounted.
     } catch (err) {
-      errorMessage = err instanceof ApiRequestError ? (err.body?.error ?? err.message) : 'Failed to create workspace';
+      errorMessage =
+        err instanceof ApiRequestError ? (err.body?.error ?? err.message) : 'Failed to create workspace';
       phase = 'error';
       showNameInput = true; // Keep input visible so user can retry
     }
@@ -114,7 +119,7 @@
       >
         {#if phase === 'picking'}
           <span class="spinner" aria-hidden="true"></span>
-          Opening picker...
+          Opening browser...
         {:else}
           Choose Folder...
         {/if}
@@ -153,6 +158,12 @@
     {/if}
   </div>
 </div>
+
+<DirectoryBrowserModal
+  isOpen={showDirectoryBrowser}
+  onSelect={handleDirectorySelected}
+  onCancel={handleDirectoryCancel}
+/>
 
 <style>
   .empty-workspace-cta {

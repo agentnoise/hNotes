@@ -1,0 +1,59 @@
+# =============================================================================
+# hnotes — podman/docker compose for local-server testing.
+#
+# Usage (podman):
+#   podman compose up -d --build
+#   podman compose logs -f
+#   podman compose down
+#
+# The frontend serves the SPA on host port 8080 and proxies /api/ to the
+# backend service on the internal compose network. Backend data is persisted
+# to ./data on the host.
+# =============================================================================
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Containerfile
+      args:
+        VERSION: "0.24.15"
+    image: hnotes-backend:0.24.15
+    container_name: hnotes-backend
+    restart: unless-stopped
+    environment:
+      HNOTES_PORT: "9080"
+      HNOTES_DATA_DIR: "/home/hnotes/data"
+      HNOTES_LOG_LEVEL: "info"
+      HNOTES_LOG_FORMAT: "json"
+      RUST_LOG: "hnotes_backend=info"
+    volumes:
+      # Bind-mount for easy backup/inspection. `:Z` relabels for SELinux hosts
+      # (Fedora/RHEL); it's a harmless no-op on Arch/Debian.
+      - ./data:/home/hnotes/data:Z
+    expose:
+      - "9080"
+    # Defined here (not in the Containerfile) because podman builds OCI images
+    # by default, which strip HEALTHCHECK. Compose-level healthchecks are
+    # honored regardless of image format.
+    healthcheck:
+      test: ["CMD", "hnotes-backend", "--health-check"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Containerfile
+    image: hnotes-frontend:0.24.2
+    container_name: hnotes-frontend
+    restart: unless-stopped
+    # Plain depends_on (no health condition) — some podman-compose versions
+    # don't fully support `condition: service_healthy`. nginx will 502 briefly
+    # if the first request lands before the backend is listening; harmless.
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"

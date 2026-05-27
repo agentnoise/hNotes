@@ -20,8 +20,8 @@
   } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { isWorkspaceCreateRequested, consumeWorkspaceCreateRequest } from '@stores/settings.svelte';
-  import { pickDirectory } from '@api/client';
   import ConfirmModal from './ConfirmModal.svelte';
+  import DirectoryBrowserModal from './DirectoryBrowserModal.svelte';
   import type { Workspace } from '@app-types/index';
 
   // Reactive derived values from store getters
@@ -39,6 +39,9 @@
   // Delete confirmation modal
   let showDeleteConfirm = $state(false);
   let deleteTarget = $state<Workspace | null>(null);
+
+  // Directory browser modal
+  let showDirectoryBrowser = $state(false);
 
   // Watch for workspace create request from WorkspaceSwitcher shortcut
   $effect(() => {
@@ -81,17 +84,15 @@
     formError = null;
   }
 
-  /** Open the OS directory picker and populate the root path field */
-  async function handlePickDirectory(): Promise<void> {
-    try {
-      const path = await pickDirectory();
-      if (path) {
-        formRootPath = path;
-        formError = null;
-      }
-    } catch (err) {
-      formError = err instanceof Error ? err.message : 'Failed to open directory picker';
-    }
+  /** Open the directory browser modal to choose a folder on the backend host. */
+  function handlePickDirectory(): void {
+    showDirectoryBrowser = true;
+  }
+
+  function handleDirectorySelected(path: string): void {
+    formRootPath = path;
+    formError = null;
+    showDirectoryBrowser = false;
   }
 
   /** Validate and submit the form */
@@ -251,15 +252,14 @@
             class="form-input"
             bind:value={formRootPath}
             placeholder="/home/user/MyNotes"
-            readonly={!!formRootPath}
           />
           <button
             class="choose-folder-btn"
             onclick={handlePickDirectory}
             type="button"
-          >Choose Folder...</button>
+          >Browse...</button>
         </div>
-        <span class="form-hint">Use the "Choose Folder" button to pick the notes directory. Must be an absolute path.</span>
+        <span class="form-hint">Type the absolute path or use "Browse" to navigate the server's filesystem.</span>
       </div>
 
       {#if formError}
@@ -289,6 +289,14 @@
   destructive={true}
   onConfirm={handleDeleteConfirm}
   onCancel={() => { showDeleteConfirm = false; deleteTarget = null; }}
+/>
+
+<!-- Directory Browser Modal -->
+<DirectoryBrowserModal
+  isOpen={showDirectoryBrowser}
+  initialPath={formRootPath || undefined}
+  onSelect={handleDirectorySelected}
+  onCancel={() => { showDirectoryBrowser = false; }}
 />
 
 <style>
