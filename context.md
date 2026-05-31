@@ -2,7 +2,7 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.23.0** (backend) / **v0.23.0** (frontend). Phases 1, 2, 3, and 5 complete.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. Currently at **v0.26.1** (backend) / **v0.25.1** (frontend). Phases 1, 2, 3, and 5 complete; Phase 6 in progress.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
@@ -10,15 +10,15 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 
 **Shipped (Phase 5):** Enhanced diagram editor (§28), theme scope — global vs. per-workspace (§29), custom icon pack import with file/URL import, custom pack tabs, pack management in Settings, import validation with ID conflict checks (§30A–30D), expanded default emoji set — ~425 emojis in 11 groups (§30E), editor tabs (§31 — Goal 31 tab system, not icon system), collapsible file tree sidebar (§32).
 
-**Not yet implemented:** In-note images (planned); mindmap mode (§34, planned).
+**Not yet implemented:** In-note images (planned); mindmap mode (§34, planned); whiteboard enhancements (§41, planned); deprecated frontend deps cleanup (§38, planned).
 
-**In progress:** Dataviz charts (§33, shipped); External API auth (§35, shipped); Plugin system (§36, in progress).
+**Phase 6 status:** Dataviz charts (§33, ✅ shipped); External API auth (§35, ✅ shipped); Plugin system foundation (§36, ✅ shipped); Pincode authentication (§37, ✅ shipped); Plugin runtime extensions — LAN fetch, DB writes, scheduling (§39, ✅ shipped); Moonraker print-history sync plugin (§40, ✅ shipped). AI integration also extended with an **Anthropic provider** alongside Ollama (api_key config field, container-runtime host whitelist for in-container LLM access).
 
 ## Tech Stack
 
 | Layer     | Technology                                                                                                                                                                                                   | Version                                     |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| Backend   | Rust (axum 0.7, tokio 1, tower-http 0.5, serde, chrono, uuid, config, rfd 0.15) + Tantivy 0.22 (search) + rusqlite 0.39 (`.hnotesdb`) + reqwest 0.12 (AI/Ollama) + Tag Index (in-memory HashMap, multi-root) | edition 2021                                |
+| Backend   | Rust (axum 0.7, tokio 1, tower-http 0.5, serde, chrono, uuid, config, rfd 0.15) + Tantivy 0.22 (search) + rusqlite 0.39 (`.hnotesdb`) + reqwest 0.12 blocking+async (AI: Ollama/Anthropic, plugin LAN fetch) + wasmtime 44 (plugin sandbox) + Tag Index (in-memory HashMap, multi-root) | edition 2021                                |
 | Frontend  | Svelte + TypeScript (Vite); Fabric.js 7 (whiteboard canvas), @xyflow/svelte 1 (diagram editor)                                                                                                               | Svelte 5, Vite 6, Vitest 3                  |
 | Storage   | Local filesystem (pure `.md` files, workspaces support arbitrary absolute paths)                                                                                                                             | —                                           |
 | Container | Podman (rootless), multi-stage build                                                                                                                                                                         | rust:1.85.0-bookworm → debian:bookworm-slim |
@@ -48,6 +48,8 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 ├── documentation/        # Feature/API docs (shipped features)
 ├── goals/                # Development goal files per phase (active + archived/)
 ├── critique/             # Code review outputs (active + archived/)
+├── moonraker-sync-plugin/ # Bundled hnotes plugin (§40): Moonraker → .hnotesdb sync
+├── test-plugin/          # Minimal hnotes plugin used by runtime tests
 ├── screenshots/          # UI screenshots for review
 ├── config.yaml           # Backend runtime config
 ├── Cargo.toml            # Backend manifest
@@ -89,4 +91,4 @@ Config files are summarized in the context files above. Do not re-read them for 
 
 ---
 
-_Last updated: 2026-05-19. If you find this file stale, flag it to the user — do not silently work around it._
+_Last updated: 2026-05-31. If you find this file stale, flag it to the user — do not silently work around it._

@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.23.0
+**Current Version**: v0.25.1
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -30,7 +30,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 | `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, createWhiteboardModal, createDiagramModal, databasesList, icons, emojiSets, apiKeys, plugins, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram, diagramEdit, tabs, sidebar |
 | `src/api/` | Backend API client functions (`client.ts`, `ai.ts`) |
 | `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
-| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, aiSlashCommands, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb, siyuanConverter |
+| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, aiSlashCommands, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb (uses `randomHexId(24)` via `crypto.getRandomValues` — `crypto.randomUUID` is gated to secure contexts and fails on plain-HTTP LAN deploys), siyuanConverter, pluginLoader (dynamic-import + hook registry for plugin client JS) |
 | `src/styles/` | CSS custom properties theme file (`theme.css`) + theme tests |
 | `src/routes/` | URL-based route components (not used — custom router in `@stores/router.svelte.ts`) |
 | `data/` | Test fixture data (currently empty) |
@@ -298,4 +298,4 @@ Table styles live in `theme.css` as standard CSS rules. `:global()` pseudo-class
 - **Mount target**: `<div id="app">` in `index.html`
 
 ---
-*Last updated: 2026-05-19. If you find this file stale, flag it to the user — do not silently work around it.*
+*Last updated: 2026-05-31. If you find this file stale, flag it to the user — do not silently work around it.*
