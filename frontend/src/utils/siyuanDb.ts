@@ -224,6 +224,17 @@ export interface ConvertedDatabase {
  * Map a SiYuan AV column type to an hnotes ColumnType.
  * Returns null for types that should be dropped (rollup).
  */
+// `crypto.randomUUID()` is gated behind secure contexts (https/localhost),
+// so it's undefined when hnotes is served over plain http on a LAN IP.
+// `crypto.getRandomValues` has no such restriction.
+function randomHexId(hexLen: number): string {
+  const bytes = new Uint8Array(Math.ceil(hexLen / 2));
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (const b of bytes) out += b.toString(16).padStart(2, '0');
+  return out.slice(0, hexLen);
+}
+
 export function mapColumnType(siyuanType: string): string | null {
   switch (siyuanType) {
     case 'block':
@@ -290,7 +301,7 @@ export async function convertSiyuanAvToHnotesdb(
       const hnotesType = mapColumnType(col.type);
       if (hnotesType === null) continue;
 
-      const colId = `col_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+      const colId = `col_${randomHexId(24)}`;
       colIdMap.set(col.id, colId);
 
       const options = formatSelectOptionsForBackend(col.options);
