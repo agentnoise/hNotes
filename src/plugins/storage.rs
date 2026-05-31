@@ -495,4 +495,37 @@ mod tests {
         let result = get_plugin(dir.path(), "bad id!");
         assert!(result.is_err());
     }
+
+    /// Smoke test: the moonraker-sync-plugin zip built in §40E installs
+    /// cleanly via the standard install_plugin path. Skipped if the zip
+    /// hasn't been built yet (running `python3 build.py` in the plugin dir
+    /// produces it).
+    #[test]
+    fn test_install_moonraker_sync_zip() {
+        let zip_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("moonraker-sync-plugin")
+            .join("moonraker-sync.zip");
+        if !zip_path.exists() {
+            eprintln!("skipping: build moonraker-sync.zip first with `python3 moonraker-sync-plugin/build.py`");
+            return;
+        }
+        let zip_bytes = std::fs::read(&zip_path).expect("read moonraker zip");
+        let dir = TempDir::new().unwrap();
+        let installed = install_plugin(dir.path(), &zip_bytes).expect("install");
+        assert_eq!(installed.manifest.id, "moonraker-sync");
+        assert_eq!(installed.manifest.name, "Moonraker Print Sync");
+
+        // Permissions include the two §39A additions and the WriteDatabases gate.
+        let perms = &installed.manifest.permissions;
+        assert!(perms.contains(&crate::plugins::PluginPermission::LocalHttpFetch));
+        assert!(perms.contains(&crate::plugins::PluginPermission::WriteDatabases));
+        assert!(perms.contains(&crate::plugins::PluginPermission::HttpFetch));
+
+        // Schedule field round-trips with the configured interval/endpoint.
+        let server = installed.manifest.server.as_ref().expect("server config");
+        let sched = server.schedule.as_ref().expect("schedule");
+        assert_eq!(sched.every_seconds, 60);
+        assert_eq!(sched.endpoint, "poll");
+        assert!(server.endpoints.contains(&"poll".to_string()));
+    }
 }

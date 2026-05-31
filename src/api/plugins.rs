@@ -244,10 +244,12 @@ pub async fn enable_plugin(
                         if let Some(ref server_config) = plugin.manifest.server {
                             let endpoints = server_config.endpoints.clone();
 
+                            let schedule = server_config.schedule.clone();
                             match runtime
                                 .load_plugin(&pid, &wasm_bytes, &PluginServerConfig {
                                     wasm: String::new(),
                                     endpoints,
+                                    schedule,
                                 }, &perms, &root_path)
                                 .await
                             {

@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+/// Minimum allowed scheduling interval in seconds. Floors a misconfigured
+/// manifest from accidentally hammering the host with sub-second polls. Real
+/// integrations (Moonraker, Home Assistant, etc.) poll at 30s+ intervals
+/// anyway. Tests bypass this floor by constructing the runtime with
+/// `PluginRuntime::new_with_min_interval`.
+pub const SCHEDULE_MIN_SECONDS: u64 = 30;
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginManifest {
@@ -22,7 +29,9 @@ pub enum PluginPermission {
     ReadNotes,
     WriteNotes,
     ReadDatabases,
+    WriteDatabases,
     HttpFetch,
+    LocalHttpFetch,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +39,18 @@ pub struct PluginServerConfig {
     pub wasm: String,
     #[serde(default)]
     pub endpoints: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<PluginScheduleConfig>,
+}
+
+/// Manifest-declared scheduled invocation. When set, the runtime spawns a
+/// tokio task on plugin enable that calls `handle_request` against the named
+/// endpoint every `every_seconds` seconds. The plugin's current settings JSON
+/// is passed as the request body each tick.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginScheduleConfig {
+    pub every_seconds: u64,
+    pub endpoint: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,6 +138,34 @@ pub fn validate_manifest(json: &serde_json::Value) -> Result<PluginManifest, Str
         if server.wasm.trim().is_empty() {
             return Err("'server.wasm' cannot be empty".to_string());
         }
+        if let Some(ref sched) = server.schedule {
+            if sched.every_seconds < SCHEDULE_MIN_SECONDS {
+                return Err(format!(
+                    "'server.schedule.every_seconds' must be >= {} (got {})",
+                    SCHEDULE_MIN_SECONDS, sched.every_seconds,
+                ));
+            }
+            if sched.endpoint.trim().is_empty() {
+                return Err("'server.schedule.endpoint' cannot be empty".to_string());
+            }
+            if !server.endpoints.iter().any(|e| e == &sched.endpoint) {
+                return Err(format!(
+                    "'server.schedule.endpoint' ({}) must appear in 'server.endpoints'",
+                    sched.endpoint,
+                ));
+            }
+        }
+    }
+
+    // LocalHttpFetch is a carve-out *on top of* HttpFetch (it relaxes the SSRF
+    // guard) — granting it without the underlying permission would be a config
+    // mistake. Reject early with a clear message rather than silently no-op.
+    if manifest.permissions.contains(&PluginPermission::LocalHttpFetch)
+        && !manifest.permissions.contains(&PluginPermission::HttpFetch)
+    {
+        return Err(
+            "'local_http_fetch' requires 'http_fetch' to also be granted".to_string(),
+        );
     }
 
     if let Some(ref client) = manifest.client {
@@ -283,5 +332,72 @@ mod tests {
         let mut json = valid_manifest_json();
         json["client"]["slash_commands"][0]["label"] = serde_json::Value::String("  ".to_string());
         assert!(validate_manifest(&json).is_err());
+    }
+
+    #[test]
+    fn test_write_databases_and_local_http_fetch_parse() {
+        let mut json = valid_manifest_json();
+        json["permissions"] = serde_json::json!([
+            "read_notes",
+            "write_notes",
+            "read_databases",
+            "write_databases",
+            "http_fetch",
+            "local_http_fetch"
+        ]);
+        let m = validate_manifest(&json).expect("manifest should validate");
+        assert!(m.permissions.contains(&PluginPermission::WriteDatabases));
+        assert!(m.permissions.contains(&PluginPermission::LocalHttpFetch));
+    }
+
+    #[test]
+    fn test_local_http_fetch_requires_http_fetch() {
+        let mut json = valid_manifest_json();
+        // local_http_fetch present, http_fetch absent → must reject.
+        json["permissions"] = serde_json::json!(["read_notes", "local_http_fetch"]);
+        let err = validate_manifest(&json).expect_err("must reject");
+        assert!(
+            err.contains("local_http_fetch") && err.contains("http_fetch"),
+            "error should explain the dependency: {err}"
+        );
+    }
+
+    #[test]
+    fn test_local_http_fetch_with_http_fetch_ok() {
+        let mut json = valid_manifest_json();
+        json["permissions"] = serde_json::json!(["http_fetch", "local_http_fetch"]);
+        assert!(validate_manifest(&json).is_ok());
+    }
+
+    #[test]
+    fn test_schedule_validation_endpoint_must_be_in_endpoints() {
+        let mut json = valid_manifest_json();
+        json["server"]["endpoints"] = serde_json::json!(["ping"]);
+        json["server"]["schedule"] =
+            serde_json::json!({ "every_seconds": 60, "endpoint": "poll" });
+        let err = validate_manifest(&json).expect_err("must reject");
+        assert!(err.contains("endpoint"), "error: {err}");
+    }
+
+    #[test]
+    fn test_schedule_validation_floor() {
+        let mut json = valid_manifest_json();
+        json["server"]["endpoints"] = serde_json::json!(["poll"]);
+        json["server"]["schedule"] =
+            serde_json::json!({ "every_seconds": 5, "endpoint": "poll" });
+        let err = validate_manifest(&json).expect_err("must reject < 30s");
+        assert!(err.contains("every_seconds"), "error: {err}");
+    }
+
+    #[test]
+    fn test_schedule_validation_ok() {
+        let mut json = valid_manifest_json();
+        json["server"]["endpoints"] = serde_json::json!(["poll"]);
+        json["server"]["schedule"] =
+            serde_json::json!({ "every_seconds": 60, "endpoint": "poll" });
+        let m = validate_manifest(&json).expect("ok");
+        let sched = m.server.as_ref().unwrap().schedule.as_ref().unwrap();
+        assert_eq!(sched.every_seconds, 60);
+        assert_eq!(sched.endpoint, "poll");
     }
 }

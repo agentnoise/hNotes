@@ -59,10 +59,7 @@ fn list_inner(raw: &str) -> io::Result<ListDirectoryResponse> {
     }
 
     let mut entries: Vec<DirectoryEntry> = Vec::new();
-    let read = match std::fs::read_dir(&canon) {
-        Ok(r) => r,
-        Err(e) => return Err(e),
-    };
+    let read = std::fs::read_dir(&canon)?;
     for entry in read.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let is_dir = entry

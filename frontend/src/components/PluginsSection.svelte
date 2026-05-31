@@ -212,6 +212,25 @@
     return status.charAt(0).toUpperCase() + status.slice(1);
   }
 
+  function permissionDescription(perm: string): string {
+    switch (perm) {
+      case 'read_notes':
+        return 'Reads notes and files in your workspace.';
+      case 'write_notes':
+        return 'Creates and modifies notes and files in your workspace.';
+      case 'read_databases':
+        return 'Reads rows from your .hnotesdb databases.';
+      case 'write_databases':
+        return 'Can create new databases and insert rows.';
+      case 'http_fetch':
+        return 'Makes outbound HTTP requests (public hosts only by default).';
+      case 'local_http_fetch':
+        return 'Bypasses the SSRF guard — can reach private network hosts like 192.168.x.x and localhost. Only install plugins you trust to talk to your LAN.';
+      default:
+        return perm;
+    }
+  }
+
   /** Whether the expanded plugin has a custom settings panel hook. */
   const expandedHasCustomPanel = $derived(
     expandedPluginId !== null && Boolean(getPluginHooks(expandedPluginId)?.settingsPanel),
@@ -310,6 +329,18 @@
 
         {#if expandedPluginId === plugin.id}
           <div class="settings-panel" role="region" aria-label="Plugin settings">
+            {#if expandedDetail && (expandedDetail.permissions ?? []).length > 0}
+              <div class="permissions-list" role="group" aria-label="Granted permissions">
+                <span class="permissions-label">Granted permissions:</span>
+                {#each expandedDetail.permissions as perm}
+                  <span
+                    class="perm-badge"
+                    class:perm-badge--warning={perm === 'local_http_fetch' || perm === 'write_databases'}
+                    title={permissionDescription(perm)}
+                  >{perm}</span>
+                {/each}
+              </div>
+            {/if}
             {#if settingsLoading}
               <p class="settings-info">Loading settings…</p>
             {:else if expandedHasCustomPanel}
@@ -537,6 +568,35 @@
     background: var(--color-surface-secondary, #f9fafb);
     border-top: 1px dashed var(--color-border-primary, #e5e7eb);
     border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+  }
+
+  .permissions-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    margin-bottom: 0.625rem;
+    font-size: 0.75rem;
+  }
+  .permissions-label {
+    color: var(--color-text-secondary, #6b7280);
+    margin-right: 0.125rem;
+  }
+  .perm-badge {
+    display: inline-block;
+    padding: 0.125rem 0.4375rem;
+    border-radius: 999px;
+    background: var(--color-surface-tertiary, #f3f4f6);
+    color: var(--color-text-secondary, #6b7280);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    cursor: help;
+  }
+  .perm-badge--warning {
+    background: var(--color-warning-light, #fffbeb);
+    color: var(--color-warning, #d97706);
+    border-color: var(--color-border-warning, #fbbf24);
   }
 
   .settings-info {

@@ -1,0 +1,4 @@
+# Cargo build artifacts for the wasm crate. The compiled `server/index.wasm`
+# (output of `python3 build.py`) IS checked in — committing the build target
+# isn't.
+server/target/

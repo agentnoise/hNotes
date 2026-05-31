@@ -24,24 +24,33 @@
 //!   - `hnotes_query_database(path_ptr, path_len, sql_ptr, sql_len, out_ptr, out_cap)`
 //!   - `hnotes_http_fetch(url_ptr, url_len, method_ptr, method_len, headers_ptr, headers_len, body_ptr, body_len, out_ptr, out_cap)`
 
-use super::manifest::{PluginPermission, PluginServerConfig};
+use super::manifest::{PluginPermission, PluginScheduleConfig, PluginServerConfig, SCHEDULE_MIN_SECONDS};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::RwLock;
+use tokio::task::JoinHandle;
 use wasmtime::{Caller, Memory};
 
 pub struct PluginRuntime {
     engine: wasmtime::Engine,
     instances: Arc<RwLock<HashMap<String, LoadedInstance>>>,
+    /// Floor on scheduler tick intervals. Defaults to
+    /// [`SCHEDULE_MIN_SECONDS`]; tests inject a shorter floor via
+    /// [`PluginRuntime::new_with_min_interval`].
+    min_interval: Duration,
 }
 
 struct LoadedInstance {
-    #[allow(dead_code)]
     instance_pre: wasmtime::InstancePre<HostState>,
     /// Permissions granted at install/enable time. Threaded into the
     /// HostState built per-call so host functions can enforce them.
     permissions: Vec<PluginPermission>,
+    /// Per-instance scheduler task. `Some` when the manifest declared a
+    /// `server.schedule` and the runtime spawned a polling loop. Aborted on
+    /// `unload_plugin` so reload/disable cleanly stops background work.
+    scheduler_handle: Option<JoinHandle<()>>,
 }
 
 #[derive(Clone, Default)]
@@ -57,6 +66,12 @@ pub struct HostState {
     /// Blocking HTTP client for `hnotes_http_fetch`. Constructed once at
     /// AppState init.
     pub http: Option<Arc<reqwest::blocking::Client>>,
+    /// Request body bytes — accessible to the plugin via
+    /// `hnotes_get_request_body`. Empty for plugins that don't need to read
+    /// per-call input. The scheduler passes the plugin's current settings
+    /// JSON here on every tick so the plugin sees live config without
+    /// needing a separate `get_setting` host fn.
+    pub body: Vec<u8>,
 }
 
 #[derive(Debug)]
@@ -92,6 +107,14 @@ const RC_ERR_PERMISSION_DENIED: i32 = -3;
 
 impl PluginRuntime {
     pub fn new() -> Result<Self, RuntimeError> {
+        Self::new_with_min_interval(Duration::from_secs(SCHEDULE_MIN_SECONDS))
+    }
+
+    /// Construct a runtime with a custom floor on scheduler tick intervals.
+    /// Production code uses [`Self::new`] (30s floor); tests pass a much
+    /// shorter floor (e.g. 100ms) to exercise the scheduler in seconds rather
+    /// than minutes.
+    pub fn new_with_min_interval(min_interval: Duration) -> Result<Self, RuntimeError> {
         let mut config = wasmtime::Config::new();
         config.consume_fuel(true);
         let engine = wasmtime::Engine::new(&config)
@@ -100,6 +123,7 @@ impl PluginRuntime {
         Ok(Self {
             engine,
             instances: Arc::new(RwLock::new(HashMap::new())),
+            min_interval,
         })
     }
 
@@ -109,16 +133,10 @@ impl PluginRuntime {
         wasm_bytes: &[u8],
         server_config: &PluginServerConfig,
         permissions: &[PluginPermission],
-        _root: &Path,
+        plugins_root: &Path,
     ) -> Result<(), RuntimeError> {
         let module = wasmtime::Module::from_binary(&self.engine, wasm_bytes)
             .map_err(|e| RuntimeError::LoadError(format!("Failed to compile WASM: {}", e)))?;
-
-        let _host_state = HostState {
-            permissions: permissions.to_vec(),
-            plugin_id: plugin_id.to_string(),
-            ..HostState::default()
-        };
 
         let mut linker = wasmtime::Linker::new(&self.engine);
         register_host_functions(&mut linker)?;
@@ -131,9 +149,24 @@ impl PluginRuntime {
             .instantiate_pre(&module)
             .map_err(|e| RuntimeError::InstantiateError(format!("Failed to pre-instantiate: {}", e)))?;
 
+        // Spawn the scheduler before inserting into the instances map — if it
+        // fails we want to bail without leaving a half-registered entry.
+        let scheduler_handle = server_config.schedule.clone().map(|schedule| {
+            spawn_scheduler(
+                self.engine.clone(),
+                instance_pre.clone(),
+                permissions.to_vec(),
+                plugin_id.to_string(),
+                plugins_root.to_path_buf(),
+                schedule,
+                self.min_interval,
+            )
+        });
+
         let loaded = LoadedInstance {
             instance_pre,
             permissions: permissions.to_vec(),
+            scheduler_handle,
         };
 
         let mut instances = self.instances.write().await;
@@ -149,7 +182,10 @@ impl PluginRuntime {
 
     pub async fn unload_plugin(&self, plugin_id: &str) -> Result<(), RuntimeError> {
         let mut instances = self.instances.write().await;
-        if instances.remove(plugin_id).is_some() {
+        if let Some(loaded) = instances.remove(plugin_id) {
+            if let Some(handle) = loaded.scheduler_handle {
+                handle.abort();
+            }
             tracing::info!("Plugin '{}' WASM unloaded", plugin_id);
             Ok(())
         } else {
@@ -173,85 +209,39 @@ impl PluginRuntime {
         root: Option<PathBuf>,
         http: Option<Arc<reqwest::blocking::Client>>,
     ) -> Result<String, RuntimeError> {
-        let instances = self.instances.read().await;
-        let loaded = instances.get(plugin_id).ok_or_else(|| {
-            RuntimeError::NotFound(format!("Plugin '{}' not loaded", plugin_id))
-        })?;
-
-        let host_state = HostState {
-            permissions: loaded.permissions.clone(),
-            plugin_id: plugin_id.to_string(),
-            root,
-            http,
+        let (instance_pre, permissions) = {
+            let instances = self.instances.read().await;
+            let loaded = instances.get(plugin_id).ok_or_else(|| {
+                RuntimeError::NotFound(format!("Plugin '{}' not loaded", plugin_id))
+            })?;
+            (loaded.instance_pre.clone(), loaded.permissions.clone())
         };
-
-        let mut store = wasmtime::Store::new(&self.engine, host_state);
-        store
-            .set_fuel(1_000_000)
-            .map_err(|e| RuntimeError::CallError(format!("Failed to set fuel: {}", e)))?;
-
-        let instance = loaded
-            .instance_pre
-            .instantiate(&mut store)
-            .map_err(|e| RuntimeError::InstantiateError(format!("Failed to instantiate: {}", e)))?;
-
-        let func = instance
-            .get_func(&mut store, "handle_request")
-            .ok_or_else(|| RuntimeError::CallError("Plugin has no handle_request export".to_string()))?;
-
-        let func_ty = func.ty(&store);
-        let param_tys = func_ty.params().collect::<Vec<_>>();
-        let result_tys = func_ty.results().collect::<Vec<_>>();
-
-        if param_tys.is_empty() && result_tys.len() == 1 && matches!(result_tys[0], wasmtime::ValType::I32) {
-            let mut results = vec![wasmtime::Val::I32(0)];
-            func.call(&mut store, &[], &mut results)
-                .map_err(|e| RuntimeError::CallError(format!("handle_request call failed: {}", e)))?;
-            let response_offset = match results[0] {
-                wasmtime::Val::I32(offset) => offset as usize,
-                _ => return Err(RuntimeError::CallError("Unexpected return type".to_string())),
-            };
-
-            let memory = instance
-                .get_memory(&mut store, "memory")
-                .ok_or_else(|| RuntimeError::CallError("No memory export".to_string()))?;
-
-            let data = memory.data(&store);
-            if response_offset < data.len() {
-                let mut end = response_offset;
-                while end < data.len() && data[end] != 0 {
-                    end += 1;
-                }
-                Ok(String::from_utf8_lossy(&data[response_offset..end]).to_string())
-            } else {
-                Err(RuntimeError::CallError("Response pointer out of bounds".to_string()))
-            }
-        } else {
-            let args = build_request_args(&func_ty, method, path, body);
-            let mut results = vec![wasmtime::Val::I32(0)];
-            func.call(&mut store, &args, &mut results)
-                .map_err(|e| RuntimeError::CallError(format!("handle_request call failed: {}", e)))?;
-
-            let result_offset = match results[0] {
-                wasmtime::Val::I32(offset) => offset as usize,
-                _ => return Err(RuntimeError::CallError("Unexpected return type".to_string())),
-            };
-
-            let memory = instance
-                .get_memory(&mut store, "memory")
-                .ok_or_else(|| RuntimeError::CallError("No memory export".to_string()))?;
-
-            let data = memory.data(&store);
-            if result_offset < data.len() {
-                let mut end = result_offset;
-                while end < data.len() && data[end] != 0 {
-                    end += 1;
-                }
-                Ok(String::from_utf8_lossy(&data[result_offset..end]).to_string())
-            } else {
-                Err(RuntimeError::CallError("Response pointer out of bounds".to_string()))
-            }
-        }
+        // Run on a blocking thread: `execute_handle_request` is fully
+        // synchronous (wasmtime + blocking HTTP), and dropping the
+        // `reqwest::blocking::Client` Arc on a tokio worker thread panics
+        // with "Cannot drop a runtime in a context where blocking is not
+        // allowed." The scheduler path already does this; the HTTP path
+        // needs to as well.
+        let engine = self.engine.clone();
+        let plugin_id = plugin_id.to_string();
+        let method = method.to_string();
+        let path = path.to_string();
+        let body = body.to_string();
+        tokio::task::spawn_blocking(move || {
+            execute_handle_request(
+                &engine,
+                &instance_pre,
+                &permissions,
+                &plugin_id,
+                &method,
+                &path,
+                &body,
+                root,
+                http,
+            )
+        })
+        .await
+        .map_err(|e| RuntimeError::CallError(format!("Plugin call task failed: {}", e)))?
     }
 
     #[allow(dead_code)]
@@ -332,16 +322,264 @@ fn write_bytes(
     bytes.len() as i32
 }
 
+// ── Scheduler ────────────────────────────────────────────────────────────
+
+/// Spawn the per-plugin scheduler task. It reads the plugin's settings from
+/// disk on every tick (so the user's edits take effect without a reload),
+/// resolves the reserved `workspace_root` setting into `HostState.root`, and
+/// invokes the configured endpoint via `execute_handle_request`. Errors are
+/// logged and swallowed — the loop survives them so a momentary failure
+/// (Moonraker down, etc.) doesn't kill the plugin.
+fn spawn_scheduler(
+    engine: wasmtime::Engine,
+    instance_pre: wasmtime::InstancePre<HostState>,
+    permissions: Vec<PluginPermission>,
+    plugin_id: String,
+    plugins_root: PathBuf,
+    schedule: PluginScheduleConfig,
+    min_interval: Duration,
+) -> JoinHandle<()> {
+    let interval = Duration::from_secs(schedule.every_seconds).max(min_interval);
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // First `tick().await` resolves immediately; consume it so the first
+        // *real* invocation waits one full interval. This matches the §39C
+        // design decision (no hot-restart hammer; gives the user a window to
+        // disable a misconfigured plugin before its first run).
+        ticker.tick().await;
+
+        // The plugin's blocking HTTP client is owned by the scheduler task.
+        // Construction must happen on a blocking thread because
+        // `reqwest::blocking::Client` spins up its own current-thread tokio
+        // runtime internally; building (and later dropping) that nested
+        // runtime from inside an async context panics with "Cannot drop a
+        // runtime in a context where blocking is not allowed."
+        let http: Arc<reqwest::blocking::Client> = match tokio::task::spawn_blocking(|| {
+            reqwest::blocking::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .build()
+        })
+        .await
+        {
+            Ok(Ok(c)) => Arc::new(c),
+            Ok(Err(e)) => {
+                tracing::warn!(
+                    "Scheduler {}: failed to build HTTP client ({}); falling back to default",
+                    plugin_id, e,
+                );
+                match tokio::task::spawn_blocking(reqwest::blocking::Client::new).await {
+                    Ok(c) => Arc::new(c),
+                    Err(_) => return,
+                }
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "Scheduler {}: HTTP client build task failed ({}); scheduler exiting",
+                    plugin_id, e,
+                );
+                return;
+            }
+        };
+
+        loop {
+            ticker.tick().await;
+
+            let settings = {
+                let plugins_root_for_task = plugins_root.clone();
+                let pid_for_task = plugin_id.clone();
+                match tokio::task::spawn_blocking(move || {
+                    crate::plugins::storage::load_plugin_settings(
+                        &plugins_root_for_task,
+                        &pid_for_task,
+                    )
+                })
+                .await
+                {
+                    Ok(Ok(s)) => s,
+                    Ok(Err(e)) => {
+                        tracing::warn!(
+                            "Scheduler {}: failed to load settings ({}); skipping tick",
+                            plugin_id, e,
+                        );
+                        continue;
+                    }
+                    Err(e) => {
+                        tracing::warn!(
+                            "Scheduler {}: settings load task failed ({}); skipping tick",
+                            plugin_id, e,
+                        );
+                        continue;
+                    }
+                }
+            };
+
+            let workspace_root = match settings.get("workspace_root") {
+                Some(s) if !s.trim().is_empty() => PathBuf::from(s),
+                _ => {
+                    tracing::warn!(
+                        "Scheduler {}: 'workspace_root' setting missing or empty; skipping tick",
+                        plugin_id,
+                    );
+                    continue;
+                }
+            };
+            if !workspace_root.is_dir() {
+                tracing::warn!(
+                    "Scheduler {}: workspace_root '{}' is not a directory; skipping tick",
+                    plugin_id, workspace_root.display(),
+                );
+                continue;
+            }
+
+            let settings_json =
+                serde_json::to_string(&settings).unwrap_or_else(|_| "{}".to_string());
+
+            let engine_c = engine.clone();
+            let pre_c = instance_pre.clone();
+            let perms_c = permissions.clone();
+            let pid_c = plugin_id.clone();
+            let endpoint_c = schedule.endpoint.clone();
+            let http_c = http.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                execute_handle_request(
+                    &engine_c,
+                    &pre_c,
+                    &perms_c,
+                    &pid_c,
+                    "POST",
+                    &endpoint_c,
+                    &settings_json,
+                    Some(workspace_root),
+                    Some(http_c),
+                )
+            })
+            .await;
+
+            match result {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => {
+                    tracing::warn!("Scheduler {} tick failed: {}", plugin_id, e);
+                }
+                Err(e) => {
+                    tracing::warn!("Scheduler {} blocking task failed: {}", plugin_id, e);
+                }
+            }
+        }
+    })
+}
+
+/// Run one invocation of the plugin's `handle_request` export. Extracted from
+/// [`PluginRuntime::call_handle_request`] so the scheduler can call it
+/// without needing a handle to the runtime.
+#[allow(clippy::too_many_arguments)]
+fn execute_handle_request(
+    engine: &wasmtime::Engine,
+    instance_pre: &wasmtime::InstancePre<HostState>,
+    permissions: &[PluginPermission],
+    plugin_id: &str,
+    method: &str,
+    path: &str,
+    body: &str,
+    root: Option<PathBuf>,
+    http: Option<Arc<reqwest::blocking::Client>>,
+) -> Result<String, RuntimeError> {
+    let host_state = HostState {
+        permissions: permissions.to_vec(),
+        plugin_id: plugin_id.to_string(),
+        root,
+        http,
+        body: body.as_bytes().to_vec(),
+    };
+
+    let mut store = wasmtime::Store::new(engine, host_state);
+    // Fuel guards against runaway loops, not from production workload sizing.
+    // 1 billion units comfortably covers a Moonraker sync tick: JSON parse +
+    // HTTP fetch + 50 SQLite INSERTs is on the order of tens of millions of
+    // wasm instructions. Lower limits surfaced as a trap with no useful
+    // diagnostic for the plugin author.
+    store
+        .set_fuel(1_000_000_000)
+        .map_err(|e| RuntimeError::CallError(format!("Failed to set fuel: {}", e)))?;
+
+    let instance = instance_pre
+        .instantiate(&mut store)
+        .map_err(|e| RuntimeError::InstantiateError(format!("Failed to instantiate: {}", e)))?;
+
+    let func = instance
+        .get_func(&mut store, "handle_request")
+        .ok_or_else(|| RuntimeError::CallError("Plugin has no handle_request export".to_string()))?;
+
+    let func_ty = func.ty(&store);
+    let param_tys = func_ty.params().collect::<Vec<_>>();
+    let result_tys = func_ty.results().collect::<Vec<_>>();
+
+    let result_offset = if param_tys.is_empty()
+        && result_tys.len() == 1
+        && matches!(result_tys[0], wasmtime::ValType::I32)
+    {
+        let mut results = vec![wasmtime::Val::I32(0)];
+        func.call(&mut store, &[], &mut results)
+            .map_err(|e| RuntimeError::CallError(format!("handle_request call failed: {:#}", e)))?;
+        match results[0] {
+            wasmtime::Val::I32(offset) => offset as usize,
+            _ => return Err(RuntimeError::CallError("Unexpected return type".to_string())),
+        }
+    } else {
+        let args = build_request_args(&func_ty, method, path, body);
+        let mut results = vec![wasmtime::Val::I32(0)];
+        func.call(&mut store, &args, &mut results)
+            .map_err(|e| RuntimeError::CallError(format!("handle_request call failed: {:#}", e)))?;
+        match results[0] {
+            wasmtime::Val::I32(offset) => offset as usize,
+            _ => return Err(RuntimeError::CallError("Unexpected return type".to_string())),
+        }
+    };
+
+    let memory = instance
+        .get_memory(&mut store, "memory")
+        .ok_or_else(|| RuntimeError::CallError("No memory export".to_string()))?;
+
+    let data = memory.data(&store);
+    if result_offset < data.len() {
+        let mut end = result_offset;
+        while end < data.len() && data[end] != 0 {
+            end += 1;
+        }
+        Ok(String::from_utf8_lossy(&data[result_offset..end]).to_string())
+    } else {
+        Err(RuntimeError::CallError("Response pointer out of bounds".to_string()))
+    }
+}
+
 // ── Host functions ───────────────────────────────────────────────────────
 
 fn register_host_functions(
     linker: &mut wasmtime::Linker<HostState>,
 ) -> Result<(), RuntimeError> {
+    register_get_request_body(linker)?;
     register_read_note(linker)?;
     register_write_note(linker)?;
     register_list_files(linker)?;
     register_query_database(linker)?;
+    register_database_exists(linker)?;
+    register_database_create(linker)?;
+    register_database_create_row(linker)?;
     register_http_fetch(linker)?;
+    Ok(())
+}
+
+fn register_get_request_body(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_get_request_body",
+            |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
+                let body = caller.data().body.clone();
+                write_bytes(&mut caller, out_ptr, out_cap, &body)
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_get_request_body: {}", e)))?;
     Ok(())
 }
 
@@ -552,6 +790,164 @@ fn register_query_database(linker: &mut wasmtime::Linker<HostState>) -> Result<(
     Ok(())
 }
 
+fn register_database_exists(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_database_exists",
+            |mut caller: Caller<'_, HostState>,
+             path_ptr: i32,
+             path_len: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
+                    None => return RC_ERR_GENERIC,
+                };
+                let path = match read_str(&mut caller, path_ptr, path_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let with_ext = crate::databases::storage::ensure_hnotesdb_ext(&path);
+                let safe = match crate::storage::PathUtil::sanitize_path(&root, &with_ext) {
+                    Ok(p) => p,
+                    Err(_) => return RC_ERR_GENERIC,
+                };
+                if safe.is_file() { 1 } else { 0 }
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_database_exists: {}", e)))?;
+    Ok(())
+}
+
+fn register_database_create(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_database_create",
+            |mut caller: Caller<'_, HostState>,
+             path_ptr: i32,
+             path_len: i32,
+             schema_ptr: i32,
+             schema_len: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
+                    None => return RC_ERR_GENERIC,
+                };
+                let path = match read_str(&mut caller, path_ptr, path_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let schema_json = match read_str(&mut caller, schema_ptr, schema_len) {
+                    Some(s) => s,
+                    None => return RC_ERR_GENERIC,
+                };
+                create_database_impl(&root, &path, &schema_json)
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_database_create: {}", e)))?;
+    Ok(())
+}
+
+/// Parse the schema JSON, split the requested path into (folder, name), refuse
+/// if the database already exists, then delegate to the storage layer's
+/// `create_database_with_columns`. We deliberately reject collisions instead of
+/// letting the storage layer silently rename to `-2`, `-3`, etc. — plugins
+/// expect deterministic paths and should call `database_exists` first.
+fn create_database_impl(root: &Path, path: &str, schema_json: &str) -> i32 {
+    use crate::databases::ColumnDef;
+
+    #[derive(serde::Deserialize)]
+    struct SchemaIn {
+        name: String,
+        columns: Vec<ColumnDef>,
+    }
+
+    let schema: SchemaIn = match serde_json::from_str(schema_json) {
+        Ok(s) => s,
+        Err(_) => return RC_ERR_GENERIC,
+    };
+
+    let path_no_ext = path
+        .strip_suffix(crate::databases::HNOTESDB_EXT)
+        .unwrap_or(path);
+    let (folder, file_name) = match path_no_ext.rsplit_once('/') {
+        Some((f, n)) => (Some(f), n),
+        None => (None, path_no_ext),
+    };
+    if file_name.is_empty() {
+        return RC_ERR_GENERIC;
+    }
+
+    // Refuse if the database is already on disk.
+    let with_ext = crate::databases::storage::ensure_hnotesdb_ext(path);
+    if let Ok(safe) = crate::storage::PathUtil::sanitize_path(root, &with_ext) {
+        if safe.exists() {
+            return RC_ERR_GENERIC;
+        }
+    }
+
+    match crate::databases::storage::create_database_with_columns(
+        root,
+        &schema.name,
+        folder,
+        Some(schema.columns),
+    ) {
+        Ok(_) => RC_OK_WRITE,
+        Err(_) => RC_ERR_GENERIC,
+    }
+}
+
+fn register_database_create_row(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_database_create_row",
+            |mut caller: Caller<'_, HostState>,
+             path_ptr: i32,
+             path_len: i32,
+             row_ptr: i32,
+             row_len: i32,
+             out_ptr: i32,
+             out_cap: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
+                    None => return RC_ERR_GENERIC,
+                };
+                let path = match read_str(&mut caller, path_ptr, path_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let row_json = match read_str(&mut caller, row_ptr, row_len) {
+                    Some(s) => s,
+                    None => return RC_ERR_GENERIC,
+                };
+                let fields: serde_json::Map<String, serde_json::Value> =
+                    match serde_json::from_str(&row_json) {
+                        Ok(v) => v,
+                        Err(_) => return RC_ERR_GENERIC,
+                    };
+                let row = match crate::databases::storage::create_row(&root, &path, Some(fields)) {
+                    Ok(r) => r,
+                    Err(_) => return RC_ERR_GENERIC,
+                };
+                write_bytes(&mut caller, out_ptr, out_cap, row.id.as_bytes())
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_database_create_row: {}", e)))?;
+    Ok(())
+}
+
 fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
     linker
         .func_wrap(
@@ -580,7 +976,7 @@ fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                     Some(s) => s,
                     None => return RC_ERR_GENERIC,
                 };
-                if !is_url_allowed(&url) {
+                if !is_url_allowed_with_perms(&url, &caller.data().permissions) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
                 let method = if method_len > 0 {
@@ -653,7 +1049,12 @@ fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
 ///
 /// DNS names that *resolve* to private/loopback addresses aren't blocked
 /// here — that's a TOCTOU mess we can address later by hooking the resolver.
-fn is_url_allowed(url: &str) -> bool {
+/// Permissions-aware variant. When `permissions` contains
+/// [`PluginPermission::LocalHttpFetch`], the host-class checks (loopback,
+/// private, link-local, `.local`, `.localhost`) are bypassed — but scheme
+/// and host-presence checks always apply. Pass `&[]` for the default
+/// strict guard.
+fn is_url_allowed_with_perms(url: &str, permissions: &[PluginPermission]) -> bool {
     let parsed = match url::Url::parse(url) {
         Ok(u) => u,
         Err(_) => return false,
@@ -665,6 +1066,9 @@ fn is_url_allowed(url: &str) -> bool {
         Some(h) => h,
         None => return false,
     };
+    if permissions.contains(&PluginPermission::LocalHttpFetch) {
+        return true;
+    }
     match host {
         url::Host::Ipv4(ip) => {
             if ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified() {
@@ -813,6 +1217,7 @@ mod tests {
         let server_cfg = PluginServerConfig {
             wasm: "module.wasm".to_string(),
             endpoints: vec!["go".to_string()],
+            schedule: None,
         };
         let perms = vec![PluginPermission::ReadNotes, PluginPermission::WriteNotes];
         runtime
@@ -875,6 +1280,7 @@ mod tests {
         let server_cfg = PluginServerConfig {
             wasm: "m.wasm".to_string(),
             endpoints: vec!["go".to_string()],
+            schedule: None,
         };
         // Load with NO permissions — hnotes_read_note must return -3 and not
         // touch the filesystem. The WASM doesn't trap and we get the literal
@@ -893,27 +1299,350 @@ mod tests {
     }
 
     #[test]
+    fn test_url_allowed_with_local_http_fetch_permission() {
+        let perms = vec![PluginPermission::HttpFetch, PluginPermission::LocalHttpFetch];
+
+        // Now permitted because the carve-out is granted.
+        assert!(is_url_allowed_with_perms("http://127.0.0.1:9080/api", &perms));
+        assert!(is_url_allowed_with_perms("http://localhost/foo", &perms));
+        assert!(is_url_allowed_with_perms("http://192.168.1.10/x", &perms));
+        assert!(is_url_allowed_with_perms("http://10.0.0.1/x", &perms));
+        assert!(is_url_allowed_with_perms("http://[::1]/x", &perms));
+        assert!(is_url_allowed_with_perms(
+            "http://host.containers.internal:11434",
+            &perms,
+        ));
+
+        // Scheme and host-presence still gate, even with the carve-out.
+        assert!(!is_url_allowed_with_perms("file:///etc/passwd", &perms));
+        assert!(!is_url_allowed_with_perms("ftp://example.com/", &perms));
+        assert!(!is_url_allowed_with_perms("not a url", &perms));
+
+        // Without LocalHttpFetch, the regular guard still rejects LAN.
+        let perms_no_local = vec![PluginPermission::HttpFetch];
+        assert!(!is_url_allowed_with_perms("http://192.168.1.10/x", &perms_no_local));
+        assert!(!is_url_allowed_with_perms("http://localhost/foo", &perms_no_local));
+        assert!(is_url_allowed_with_perms("https://example.com/foo", &perms_no_local));
+    }
+
+    #[test]
     fn test_url_allowed_rejects_loopback_and_private() {
+        let no_perms: &[PluginPermission] = &[];
         // http(s) on a public-looking host: OK
-        assert!(is_url_allowed("https://example.com/foo"));
-        assert!(is_url_allowed("http://example.com:8080/foo?x=1"));
+        assert!(is_url_allowed_with_perms("https://example.com/foo", no_perms));
+        assert!(is_url_allowed_with_perms("http://example.com:8080/foo?x=1", no_perms));
 
         // Loopback / private / localhost: refused
-        assert!(!is_url_allowed("http://127.0.0.1:9080/api"));
-        assert!(!is_url_allowed("http://localhost/foo"));
-        assert!(!is_url_allowed("http://192.168.1.10/x"));
-        assert!(!is_url_allowed("http://10.0.0.1/x"));
-        assert!(!is_url_allowed("http://172.16.0.1/x"));
-        assert!(!is_url_allowed("http://[::1]/x"));
-        assert!(!is_url_allowed("http://[fc00::1]/x"));
+        assert!(!is_url_allowed_with_perms("http://127.0.0.1:9080/api", no_perms));
+        assert!(!is_url_allowed_with_perms("http://localhost/foo", no_perms));
+        assert!(!is_url_allowed_with_perms("http://192.168.1.10/x", no_perms));
+        assert!(!is_url_allowed_with_perms("http://10.0.0.1/x", no_perms));
+        assert!(!is_url_allowed_with_perms("http://172.16.0.1/x", no_perms));
+        assert!(!is_url_allowed_with_perms("http://[::1]/x", no_perms));
+        assert!(!is_url_allowed_with_perms("http://[fc00::1]/x", no_perms));
 
         // Non-http(s): refused
-        assert!(!is_url_allowed("file:///etc/passwd"));
-        assert!(!is_url_allowed("ftp://example.com/"));
-        assert!(!is_url_allowed("not a url"));
+        assert!(!is_url_allowed_with_perms("file:///etc/passwd", no_perms));
+        assert!(!is_url_allowed_with_perms("ftp://example.com/", no_perms));
+        assert!(!is_url_allowed_with_perms("not a url", no_perms));
 
         // .local mDNS / *.localhost subdomains: refused (Chrome treats *.localhost as loopback)
-        assert!(!is_url_allowed("http://myhost.local/foo"));
-        assert!(!is_url_allowed("http://api.localhost/foo"));
+        assert!(!is_url_allowed_with_perms("http://myhost.local/foo", no_perms));
+        assert!(!is_url_allowed_with_perms("http://api.localhost/foo", no_perms));
+    }
+
+    /// End-to-end: a WASM module creates a database with two columns, then
+    /// inserts a row, then re-checks existence. We verify the database actually
+    /// landed on disk via the regular `databases::storage::get_database`.
+    #[tokio::test]
+    async fn test_host_fn_database_create_and_insert_row() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        // Memory layout:
+        //   offset 0:    db path "prints"                     (6 bytes)
+        //   offset 16:   schema JSON                          (varies)
+        //   offset 256:  row JSON                             (varies)
+        //   offset 512:  out buffer for create_row result_id  (cap 64)
+        //   offset 700:  status string "ok\0"
+        let schema_json = r#"{"name":"Prints","columns":[{"id":"col_file","name":"File","type":"text"},{"id":"col_dur","name":"Duration","type":"number"}]}"#;
+        let row_json = r#"{"col_file":"benchy.gcode","col_dur":42}"#;
+
+        let wat_src = format!(
+            r#"
+            (module
+              (import "hnotes" "hnotes_database_exists"
+                (func $exists (param i32 i32) (result i32)))
+              (import "hnotes" "hnotes_database_create"
+                (func $create (param i32 i32 i32 i32) (result i32)))
+              (import "hnotes" "hnotes_database_create_row"
+                (func $create_row (param i32 i32 i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0)   "prints")
+              (data (i32.const 16)  {schema:?})
+              (data (i32.const 256) {row:?})
+              (data (i32.const 700) "ok")
+              (func (export "handle_request") (result i32)
+                ;; create the database
+                (drop (call $create
+                  (i32.const 0) (i32.const 6)
+                  (i32.const 16) (i32.const {schema_len})))
+                ;; insert a row
+                (drop (call $create_row
+                  (i32.const 0) (i32.const 6)
+                  (i32.const 256) (i32.const {row_len})
+                  (i32.const 512) (i32.const 64)))
+                i32.const 700
+              )
+            )
+            "#,
+            schema = schema_json,
+            row = row_json,
+            schema_len = schema_json.len(),
+            row_len = row_json.len(),
+        );
+        let wasm = wat::parse_str(&wat_src).expect("WAT should compile");
+
+        let runtime = PluginRuntime::new().unwrap();
+        let server_cfg = PluginServerConfig {
+            wasm: "m.wasm".to_string(),
+            endpoints: vec!["go".to_string()],
+            schedule: None,
+        };
+        let perms = vec![PluginPermission::WriteDatabases];
+        runtime
+            .load_plugin("db-write-test", &wasm, &server_cfg, &perms, tmp.path())
+            .await
+            .expect("load_plugin");
+
+        let result = runtime
+            .call_handle_request(
+                "db-write-test",
+                "GET",
+                "go",
+                "",
+                Some(tmp.path().to_path_buf()),
+                None,
+            )
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "ok");
+
+        // Database file landed on disk.
+        let db_file = tmp.path().join("prints.hnotesdb");
+        assert!(db_file.is_file(), "expected prints.hnotesdb to be created");
+
+        // Schema + row visible via the storage layer's read path.
+        let db = crate::databases::storage::get_database(tmp.path(), "prints")
+            .expect("get_database");
+        assert_eq!(db.schema.name, "Prints");
+        assert_eq!(db.schema.columns.len(), 2);
+        assert_eq!(db.schema.columns[0].id, "col_file");
+        assert_eq!(db.schema.columns[1].id, "col_dur");
+        assert_eq!(db.rows.len(), 1);
+        assert!(db.rows[0].id.starts_with("row_"));
+        assert_eq!(
+            db.rows[0].fields.get("col_file").and_then(|v| v.as_str()),
+            Some("benchy.gcode"),
+        );
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_database_create_rejects_without_permission() {
+        let tmp = tempfile::tempdir().unwrap();
+        let schema_json = r#"{"name":"X","columns":[{"id":"col_a","name":"A","type":"text"}]}"#;
+        let wat_src = format!(
+            r#"
+            (module
+              (import "hnotes" "hnotes_database_create"
+                (func $create (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0)  "noperm")
+              (data (i32.const 16) {schema:?})
+              (data (i32.const 700) "done")
+              (func (export "handle_request") (result i32)
+                (drop (call $create
+                  (i32.const 0) (i32.const 6)
+                  (i32.const 16) (i32.const {schema_len})))
+                i32.const 700
+              )
+            )
+            "#,
+            schema = schema_json,
+            schema_len = schema_json.len(),
+        );
+        let wasm = wat::parse_str(&wat_src).unwrap();
+
+        let runtime = PluginRuntime::new().unwrap();
+        let server_cfg = PluginServerConfig {
+            wasm: "m.wasm".to_string(),
+            endpoints: vec!["go".to_string()],
+            schedule: None,
+        };
+        // Empty permissions → create_database must return -3 and NOT create
+        // the file. The WASM still returns "done"; we verify the side-effect
+        // absence on disk.
+        let perms: Vec<PluginPermission> = vec![];
+        runtime
+            .load_plugin("no-db-perms", &wasm, &server_cfg, &perms, tmp.path())
+            .await
+            .unwrap();
+        let result = runtime
+            .call_handle_request(
+                "no-db-perms",
+                "GET",
+                "go",
+                "",
+                Some(tmp.path().to_path_buf()),
+                None,
+            )
+            .await
+            .expect("call");
+        assert_eq!(result, "done");
+        assert!(
+            !tmp.path().join("noperm.hnotesdb").exists(),
+            "create_database without permission must not create the file",
+        );
+    }
+
+    /// Lifecycle test for the manifest-driven scheduler: a plugin with a
+    /// `schedule` config gets its `handle_request` called periodically. The
+    /// plugin writes a marker file on each tick; we observe the marker
+    /// appear, then unload the plugin and verify no further ticks fire.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test_scheduler_lifecycle() {
+        use std::collections::HashMap;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins_root = tmp.path().to_path_buf();
+        let workspace_root = tmp.path().join("workspace");
+        std::fs::create_dir_all(&workspace_root).unwrap();
+
+        // Seed plugin settings with the reserved workspace_root key. We write
+        // the JSON file directly rather than going through
+        // `save_plugin_settings`, which insists the plugin directory was
+        // already created by `install_plugin`. The scheduler only reads the
+        // file, so this is sufficient.
+        let plugin_dir = plugins_root.join(".plugins").join("sched-test");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        let mut settings: HashMap<String, String> = HashMap::new();
+        settings.insert(
+            "workspace_root".to_string(),
+            workspace_root.to_string_lossy().to_string(),
+        );
+        std::fs::write(
+            plugin_dir.join("settings.json"),
+            serde_json::to_string(&settings).unwrap(),
+        )
+        .unwrap();
+
+        // WASM module: on each handle_request, write "tick" to `marker.md`.
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_write_note"
+                (func $write (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0)  "marker.md")
+              (data (i32.const 32) "tick")
+              (data (i32.const 64) "ok")
+              (func (export "handle_request") (result i32)
+                (drop (call $write (i32.const 0) (i32.const 9) (i32.const 32) (i32.const 4)))
+                i32.const 64
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
+
+        // Runtime with a 50ms floor — much shorter than the 30s production
+        // floor — so the test runs in ~200ms.
+        let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
+        let server_cfg = PluginServerConfig {
+            wasm: "m.wasm".to_string(),
+            endpoints: vec!["tick".to_string()],
+            schedule: Some(PluginScheduleConfig {
+                every_seconds: 0, // every_seconds.max(min_interval) → 50ms
+                endpoint: "tick".to_string(),
+            }),
+        };
+        let perms = vec![PluginPermission::WriteNotes];
+        runtime
+            .load_plugin("sched-test", &wasm, &server_cfg, &perms, &plugins_root)
+            .await
+            .expect("load_plugin");
+
+        // Wait for at least one tick to fire.
+        let marker = workspace_root.join("marker.md");
+        let mut tick_observed = false;
+        for _ in 0..40 {
+            if marker.exists() {
+                tick_observed = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(tick_observed, "expected scheduler to write marker.md within 2s");
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "tick");
+
+        // Unload — the scheduler must abort. Removing the marker and waiting
+        // a few intervals should leave it removed (no further ticks).
+        runtime.unload_plugin("sched-test").await.expect("unload");
+        std::fs::remove_file(&marker).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(
+            !marker.exists(),
+            "marker.md should not be re-created after unload",
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test_scheduler_skips_when_workspace_root_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins_root = tmp.path().to_path_buf();
+        // NO settings.json written — workspace_root will be missing.
+
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_write_note"
+                (func $write (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "x.md")
+              (data (i32.const 32) "y")
+              (data (i32.const 64) "ok")
+              (func (export "handle_request") (result i32)
+                (drop (call $write (i32.const 0) (i32.const 4) (i32.const 32) (i32.const 1)))
+                i32.const 64
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).unwrap();
+
+        let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
+        let server_cfg = PluginServerConfig {
+            wasm: "m.wasm".to_string(),
+            endpoints: vec!["tick".to_string()],
+            schedule: Some(PluginScheduleConfig {
+                every_seconds: 0,
+                endpoint: "tick".to_string(),
+            }),
+        };
+        runtime
+            .load_plugin(
+                "no-settings",
+                &wasm,
+                &server_cfg,
+                &[PluginPermission::WriteNotes],
+                &plugins_root,
+            )
+            .await
+            .unwrap();
+
+        // Give the scheduler several intervals to (try and) tick. Each tick
+        // should skip because workspace_root is missing.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        // Nothing should have been written anywhere in plugins_root.
+        let stray = plugins_root.join("x.md");
+        assert!(!stray.exists(), "scheduler must not write when workspace_root missing");
+
+        runtime.unload_plugin("no-settings").await.unwrap();
     }
 }
