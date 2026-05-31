@@ -62,6 +62,11 @@ export function registerSettingsPanel(container) {
       .moonraker-panel {
         display: flex; flex-direction: column; gap: 12px;
         font-family: inherit; font-size: 13px;
+        /* Pin the root text color to the theme so every descendant — headings,
+           legends, label spans, the buttons we don't explicitly color — picks
+           up the active theme instead of falling through to the user-agent
+           default (which renders black on dark backgrounds). */
+        color: var(--color-text-primary, #374151);
       }
       .moonraker-panel h4 { margin: 0; font-size: 14px; }
       .moonraker-panel .hint {
@@ -76,8 +81,12 @@ export function registerSettingsPanel(container) {
       .moonraker-panel > label {
         display: flex; flex-direction: column; gap: 4px;
       }
+      /* Match every input type the panel uses (text, password, number).
+         User-agent input styling ignores parent color inheritance, so we
+         set it explicitly. */
       .moonraker-panel input[type="text"],
-      .moonraker-panel input[type="password"] {
+      .moonraker-panel input[type="password"],
+      .moonraker-panel input[type="number"] {
         padding: 6px 8px; font-size: 13px;
         border: 1px solid var(--color-border-primary, #e5e7eb);
         border-radius: 6px;
@@ -115,6 +124,7 @@ export function registerSettingsPanel(container) {
         font-size: 12px; padding: 4px 8px; border-radius: 4px;
         border: 1px solid var(--color-border-primary, #e5e7eb);
         background: var(--color-surface-primary, #fff); cursor: pointer;
+        color: var(--color-text-primary, #374151);
       }
       .printer-card .row .test-result {
         font-size: 11px;
@@ -132,6 +142,12 @@ export function registerSettingsPanel(container) {
         padding: 6px 12px; font-size: 13px; border-radius: 6px;
         border: 1px solid var(--color-border-primary, #e5e7eb);
         background: var(--color-surface-primary, #fff); cursor: pointer;
+      }
+      /* Secondary action button (Sync now). The primary button below sets
+         its own color: #fff against the brand background; everything else
+         tracks the theme so the label stays readable in dark mode. */
+      .moonraker-panel .actions button:not(.primary) {
+        color: var(--color-text-primary, #374151);
       }
       .moonraker-panel .actions button.primary {
         background: var(--color-primary, #2563eb);
