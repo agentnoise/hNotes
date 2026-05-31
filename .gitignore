@@ -7,3 +7,9 @@ context/
 
 .dockerignore
 Cargo.lock
+
+# Deploy tarball produced ad-hoc for server uploads
+hnotes-deploy.tar.gz
+
+# One-off Klipper -> SiYuan sync script, not part of the app
+klipper_siyuan_sync.py
