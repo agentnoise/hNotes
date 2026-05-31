@@ -94,7 +94,87 @@ fn classify_reqwest_error(e: reqwest::Error, endpoint: &str) -> ProviderError {
     }
 }
 
-fn parse_chat_line(line: &str) -> Option<Result<ChatChunk, ProviderError>> {
+/// Stateful extractor for `<think>...</think>` blocks in a streaming text
+/// content. Tags can span chunk boundaries, so we hold back the last few
+/// characters of each fragment to avoid emitting a half-tag.
+#[derive(Default)]
+struct ThinkExtractor {
+    inside: bool,
+    /// Bytes of unprocessed content that might contain a partial tag.
+    pending: String,
+}
+
+impl ThinkExtractor {
+    /// Split a new content fragment into (visible, thinking) text.
+    /// `is_final` true means no more fragments are coming; emit pending
+    /// content verbatim instead of holding it back.
+    fn process(&mut self, raw: &str, is_final: bool) -> (String, String) {
+        self.pending.push_str(raw);
+        let mut visible = String::new();
+        let mut thinking = String::new();
+
+        loop {
+            let (target, inside) = if self.inside {
+                ("</think>", true)
+            } else {
+                ("<think>", false)
+            };
+
+            if let Some(idx) = self.pending.find(target) {
+                let before = self.pending[..idx].to_string();
+                if inside {
+                    thinking.push_str(&before);
+                } else {
+                    visible.push_str(&before);
+                }
+                self.pending.drain(..idx + target.len());
+                self.inside = !inside;
+                continue;
+            }
+
+            // No complete tag — emit everything except a suffix that could
+            // be the start of one (only when more data is expected).
+            let hold = if is_final {
+                0
+            } else {
+                longest_tag_prefix_suffix(&self.pending, target)
+            };
+            let safe = self.pending.len() - hold;
+            if inside {
+                thinking.push_str(&self.pending[..safe]);
+            } else {
+                visible.push_str(&self.pending[..safe]);
+            }
+            self.pending.drain(..safe);
+            break;
+        }
+        (visible, thinking)
+    }
+}
+
+/// Length of the longest suffix of `s` that is a proper prefix of `tag`.
+/// Used to decide how many trailing bytes to hold back across chunk boundaries
+/// so we don't accidentally emit half a tag.
+fn longest_tag_prefix_suffix(s: &str, tag: &str) -> usize {
+    let tag_bytes = tag.as_bytes();
+    let s_bytes = s.as_bytes();
+    let max = s_bytes.len().min(tag_bytes.len().saturating_sub(1));
+    for k in (1..=max).rev() {
+        let start = s_bytes.len() - k;
+        if !s.is_char_boundary(start) {
+            continue;
+        }
+        if s_bytes[start..] == tag_bytes[..k] {
+            return k;
+        }
+    }
+    0
+}
+
+fn parse_chat_line(
+    line: &str,
+    extractor: &mut ThinkExtractor,
+) -> Option<Result<ChatChunk, ProviderError>> {
     let resp = match serde_json::from_str::<OllamaChatResponse>(line) {
         Ok(r) => r,
         Err(e) => {
@@ -103,10 +183,12 @@ fn parse_chat_line(line: &str) -> Option<Result<ChatChunk, ProviderError>> {
         }
     };
 
-    let content = resp.message
+    let raw_content = resp.message
         .as_ref()
         .and_then(|m| m.content.clone())
         .unwrap_or_default();
+
+    let (content, thinking) = extractor.process(&raw_content, resp.done);
 
     let tool_calls = resp.message
         .as_ref()
@@ -142,6 +224,7 @@ fn parse_chat_line(line: &str) -> Option<Result<ChatChunk, ProviderError>> {
     Some(Ok(ChatChunk {
         role: "assistant".to_string(),
         content,
+        thinking,
         done: resp.done,
         tool_calls,
         tool_results: None,
@@ -235,6 +318,7 @@ impl Provider for OllamaProvider {
 
             tokio::spawn(async move {
                 let mut buffer = String::new();
+                let mut extractor = ThinkExtractor::default();
                 let mut stream = Box::pin(byte_stream);
 
                 loop {
@@ -264,7 +348,7 @@ impl Provider for OllamaProvider {
                                     continue;
                                 }
 
-                                if let Some(result) = parse_chat_line(&line) {
+                                if let Some(result) = parse_chat_line(&line, &mut extractor) {
                                     if tx.send(result).await.is_err() {
                                         return;
                                     }
@@ -281,7 +365,7 @@ impl Provider for OllamaProvider {
                 }
 
                 if !buffer.trim().is_empty() {
-                    if let Some(result) = parse_chat_line(buffer.trim()) {
+                    if let Some(result) = parse_chat_line(buffer.trim(), &mut extractor) {
                         let _ = tx.send(result).await;
                     }
                 }
@@ -378,19 +462,22 @@ mod tests {
 
     #[test]
     fn test_parse_chat_line_valid() {
+        let mut ex = ThinkExtractor::default();
         let line = r#"{"message":{"role":"assistant","content":"Hello"},"done":false}"#;
-        let result = parse_chat_line(line);
+        let result = parse_chat_line(line, &mut ex);
         assert!(result.is_some());
         let chunk = result.unwrap().unwrap();
         assert_eq!(chunk.role, "assistant");
         assert_eq!(chunk.content, "Hello");
+        assert_eq!(chunk.thinking, "");
         assert!(!chunk.done);
     }
 
     #[test]
     fn test_parse_chat_line_done() {
+        let mut ex = ThinkExtractor::default();
         let line = r#"{"message":{"role":"assistant","content":""},"done":true,"prompt_eval_count":25,"eval_count":10}"#;
-        let result = parse_chat_line(line);
+        let result = parse_chat_line(line, &mut ex);
         assert!(result.is_some());
         let chunk = result.unwrap().unwrap();
         assert!(chunk.done);
@@ -402,8 +489,9 @@ mod tests {
 
     #[test]
     fn test_parse_chat_line_with_tool_calls() {
+        let mut ex = ThinkExtractor::default();
         let line = r#"{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"create_note","arguments":{"path":"test.md","content":"hello"}}}]},"done":false}"#;
-        let result = parse_chat_line(line);
+        let result = parse_chat_line(line, &mut ex);
         assert!(result.is_some());
         let chunk = result.unwrap().unwrap();
         assert!(chunk.tool_calls.is_some());
@@ -414,9 +502,61 @@ mod tests {
 
     #[test]
     fn test_parse_chat_line_invalid_json() {
+        let mut ex = ThinkExtractor::default();
         let line = "not valid json";
-        let result = parse_chat_line(line);
+        let result = parse_chat_line(line, &mut ex);
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn test_think_extractor_splits_in_single_fragment() {
+        let mut ex = ThinkExtractor::default();
+        let (visible, thinking) =
+            ex.process("Hi! <think>reasoning here</think> Done.", true);
+        assert_eq!(visible, "Hi!  Done.");
+        assert_eq!(thinking, "reasoning here");
+    }
+
+    #[test]
+    fn test_think_extractor_handles_tag_split_across_fragments() {
+        let mut ex = ThinkExtractor::default();
+        // Opening tag split: "<thi" then "nk>"
+        let (v1, t1) = ex.process("before <thi", false);
+        assert_eq!(v1, "before ");
+        assert_eq!(t1, "");
+        let (v2, t2) = ex.process("nk>reasoning</think> after", true);
+        assert_eq!(v2, " after");
+        assert_eq!(t2, "reasoning");
+    }
+
+    #[test]
+    fn test_think_extractor_closing_tag_split() {
+        let mut ex = ThinkExtractor::default();
+        let (v1, t1) = ex.process("<think>step one</thi", false);
+        assert_eq!(v1, "");
+        assert_eq!(t1, "step one");
+        let (v2, t2) = ex.process("nk>and the answer", true);
+        assert_eq!(v2, "and the answer");
+        assert_eq!(t2, "");
+    }
+
+    #[test]
+    fn test_think_extractor_multiple_blocks() {
+        let mut ex = ThinkExtractor::default();
+        let (visible, thinking) = ex.process(
+            "a<think>r1</think>b<think>r2</think>c",
+            true,
+        );
+        assert_eq!(visible, "abc");
+        assert_eq!(thinking, "r1r2");
+    }
+
+    #[test]
+    fn test_think_extractor_no_tags() {
+        let mut ex = ThinkExtractor::default();
+        let (visible, thinking) = ex.process("just plain text", true);
+        assert_eq!(visible, "just plain text");
+        assert_eq!(thinking, "");
     }
 
     #[test]

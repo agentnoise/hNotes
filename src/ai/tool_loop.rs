@@ -392,6 +392,7 @@ mod tests {
         ChatChunk {
             role: "assistant".to_string(),
             content: content.to_string(),
+            thinking: String::new(),
             done,
             tool_calls: None,
             tool_results: None,
@@ -410,6 +411,7 @@ mod tests {
         ChatChunk {
             role: "assistant".to_string(),
             content: String::new(),
+            thinking: String::new(),
             done: true,
             tool_calls: Some(vec![ToolCall {
                 id: None,
@@ -565,6 +567,7 @@ mod tests {
         let big_chunk = ChatChunk {
             role: "assistant".to_string(),
             content: String::new(),
+            thinking: String::new(),
             done: true,
             tool_calls: Some(many_calls),
             tool_results: None,

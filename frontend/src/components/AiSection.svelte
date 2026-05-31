@@ -38,11 +38,14 @@
   let provider = $state('ollama');
   let endpoint = $state('http://localhost:11434');
   let model = $state('');
+  let apiKey = $state('');
   let temperature = $state(0.7);
   let contextWindow = $state(4096);
   let testResult = $state<'idle' | 'success' | 'error'>('idle');
   let testError = $state<string | null>(null);
   let saving = $state(false);
+
+  const isAnthropic = $derived(provider === 'anthropic');
 
   // Populate form from config on mount
   onMount(() => {
@@ -55,6 +58,7 @@
       provider = config.provider ?? 'ollama';
       endpoint = config.endpoint ?? 'http://localhost:11434';
       model = config.model ?? '';
+      apiKey = config.api_key ?? '';
       if (config.options) {
         const opts = config.options as Record<string, number | string>;
         if (typeof opts.temperature === 'number') temperature = opts.temperature;
@@ -65,10 +69,23 @@
 
   /** Build config from form state */
   function buildConfig(): AiConfig {
+    if (isAnthropic) {
+      // Anthropic ignores endpoint; only model + api_key matter. Drop the
+      // Ollama-specific num_ctx and temperature defaults — they'd just be
+      // dead fields in the saved config.
+      return {
+        provider,
+        endpoint: null,
+        model: model || null,
+        api_key: apiKey || null,
+        options: null,
+      };
+    }
     return {
       provider,
       endpoint: endpoint || null,
       model: model || null,
+      api_key: null,
       options: {
         temperature,
         num_ctx: contextWindow,
@@ -137,7 +154,7 @@
   <!-- Configuration status -->
   <div class="config-status" class:configured={isConfigured} class:not-configured={!isConfigured}>
     {#if isConfigured}
-      ✅ AI is configured — {provider} at {endpoint}
+      ✅ AI is configured — {provider}{isAnthropic ? '' : ` at ${endpoint}`}
     {:else}
       ⚠️ AI is not configured — set up a provider below
     {/if}
@@ -148,25 +165,42 @@
     <label for="ai-provider" class="form-label">Provider</label>
     <select id="ai-provider" bind:value={provider} onchange={clearTestResult} class="form-input">
       <option value="ollama">Ollama</option>
+      <option value="anthropic">Anthropic</option>
       <option value="openai" disabled>OpenAI (Coming soon)</option>
-      <option value="anthropic" disabled>Anthropic (Coming soon)</option>
       <option value="gemini" disabled>Gemini (Coming soon)</option>
     </select>
   </div>
 
-  <!-- Endpoint URL -->
-  <div class="form-group">
-    <label for="ai-endpoint" class="form-label">Endpoint URL</label>
-    <input
-      id="ai-endpoint"
-      type="url"
-      class="form-input"
-      bind:value={endpoint}
-      oninput={clearTestResult}
-      placeholder="http://localhost:11434"
-    />
-    <span class="form-hint">The base URL of your Ollama instance</span>
-  </div>
+  {#if isAnthropic}
+    <!-- API Key -->
+    <div class="form-group">
+      <label for="ai-api-key" class="form-label">API Key</label>
+      <input
+        id="ai-api-key"
+        type="password"
+        class="form-input"
+        bind:value={apiKey}
+        oninput={clearTestResult}
+        placeholder="sk-ant-..."
+        autocomplete="off"
+      />
+      <span class="form-hint">From console.anthropic.com. Stored plaintext on the server.</span>
+    </div>
+  {:else}
+    <!-- Endpoint URL -->
+    <div class="form-group">
+      <label for="ai-endpoint" class="form-label">Endpoint URL</label>
+      <input
+        id="ai-endpoint"
+        type="url"
+        class="form-input"
+        bind:value={endpoint}
+        oninput={clearTestResult}
+        placeholder="http://localhost:11434"
+      />
+      <span class="form-hint">The base URL of your Ollama instance</span>
+    </div>
+  {/if}
 
   <!-- Model selector -->
   <div class="form-group">
@@ -190,38 +224,40 @@
     {/if}
   </div>
 
-  <!-- Temperature slider -->
-  <div class="form-group">
-    <label for="ai-temperature" class="form-label">Temperature: {temperature.toFixed(1)}</label>
-    <input
-      id="ai-temperature"
-      type="range"
-      min="0"
-      max="2"
-      step="0.1"
-      bind:value={temperature}
-      class="temperature-slider"
-    />
-    <div class="range-labels">
-      <span>Precise</span>
-      <span>Creative</span>
+  {#if !isAnthropic}
+    <!-- Temperature slider (Ollama only — Anthropic Opus 4.7 doesn't accept it) -->
+    <div class="form-group">
+      <label for="ai-temperature" class="form-label">Temperature: {temperature.toFixed(1)}</label>
+      <input
+        id="ai-temperature"
+        type="range"
+        min="0"
+        max="2"
+        step="0.1"
+        bind:value={temperature}
+        class="temperature-slider"
+      />
+      <div class="range-labels">
+        <span>Precise</span>
+        <span>Creative</span>
+      </div>
     </div>
-  </div>
 
-  <!-- Context window -->
-  <div class="form-group">
-    <label for="ai-context-window" class="form-label">Context Window</label>
-    <input
-      id="ai-context-window"
-      type="number"
-      class="form-input"
-      bind:value={contextWindow}
-      min="512"
-      max="131072"
-      step="512"
-    />
-    <span class="form-hint">Number of tokens (default: 4096)</span>
-  </div>
+    <!-- Context window (Ollama only) -->
+    <div class="form-group">
+      <label for="ai-context-window" class="form-label">Context Window</label>
+      <input
+        id="ai-context-window"
+        type="number"
+        class="form-input"
+        bind:value={contextWindow}
+        min="512"
+        max="131072"
+        step="512"
+      />
+      <span class="form-hint">Number of tokens (default: 4096)</span>
+    </div>
+  {/if}
 
   <!-- Action buttons -->
   <div class="form-actions">

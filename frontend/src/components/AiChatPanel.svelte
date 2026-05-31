@@ -5,6 +5,7 @@
     getMessages,
     getIsStreaming,
     getStreamingContent,
+    getStreamingThinking,
     getContextNotes,
     getError,
     loadConversations,
@@ -44,6 +45,7 @@
   const messages = $derived(getMessages());
   const isStreaming = $derived(getIsStreaming());
   const streamingContent = $derived(getStreamingContent());
+  const streamingThinking = $derived(getStreamingThinking());
   const contextNotes = $derived(getContextNotes());
   const chatError = $derived(getError());
   const config = $derived(getConfig());
@@ -249,8 +251,14 @@
             {#each messages as msg}
               <AiMessage message={msg} />
             {/each}
-            {#if isStreaming && streamingContent}
-              <AiMessage message={{ role: 'assistant', content: streamingContent }} />
+            {#if isStreaming && (streamingContent || streamingThinking)}
+              <AiMessage
+                message={{
+                  role: 'assistant',
+                  content: streamingContent,
+                  thinking: streamingThinking || undefined,
+                }}
+              />
             {:else if isStreaming}
               <div class="streaming-indicator">
                 <span class="dot"></span>

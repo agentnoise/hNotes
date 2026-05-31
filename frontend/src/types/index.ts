@@ -660,6 +660,8 @@ export interface AiConfig {
   provider: string | null;
   endpoint: string | null;
   model: string | null;
+  /** API key for providers that require one (Anthropic). Plaintext on disk. */
+  api_key?: string | null;
   options: Record<string, number | string> | null;
 }
 
@@ -688,6 +690,9 @@ export interface Conversation extends ConversationSummary {
 export interface Message {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  /** Reasoning text streamed alongside content. Surfaced from Anthropic's
+   *  thinking blocks and from `<think>...</think>` tags in Ollama responses. */
+  thinking?: string;
   token_count?: TokenCount;
   context_notes?: string[];
   tool_calls?: ToolCall[];
@@ -727,6 +732,9 @@ export interface ToolCallRound {
 export interface ChatChunk {
   role?: string;
   content?: string;
+  /** Reasoning text (Anthropic thinking blocks / Ollama `<think>` tags).
+   *  Empty/omitted when the chunk has no thinking content. */
+  thinking?: string;
   done?: boolean;
   tool_calls?: ToolCall[];
   tool_results?: ToolResult[];

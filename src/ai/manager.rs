@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+use crate::ai::anthropic::AnthropicProvider;
 use crate::ai::conversation::{Conversation, ConversationSummary};
 use crate::ai::ollama::OllamaProvider;
 use crate::ai::provider::{Provider, ProviderError};
@@ -54,6 +55,16 @@ pub fn validate_endpoint_url(url_str: &str) -> Result<(), ProviderError> {
         return Ok(());
     }
 
+    // Allow the well-known container-runtime DNS names for reaching the host
+    // from inside a container. Podman provides `host.containers.internal`;
+    // Docker provides `host.docker.internal`. Both are intentional escape
+    // hatches for the loopback restriction below, not unrestricted internal
+    // domains.
+    let host_lower = host.to_lowercase();
+    if host_lower == "host.containers.internal" || host_lower == "host.docker.internal" {
+        return Ok(());
+    }
+
     if let Ok(ip) = host.parse::<IpAddr>() {
         if ip.is_loopback() {
             return Ok(());
@@ -66,7 +77,7 @@ pub fn validate_endpoint_url(url_str: &str) -> Result<(), ProviderError> {
         return Ok(());
     }
 
-    let domain = host.to_lowercase();
+    let domain = host_lower;
     if domain.ends_with(".local") || domain.ends_with(".internal") || domain.ends_with(".localhost") {
         return Err(ProviderError::Other(
             "Endpoint URL must not point to a local or internal domain".to_string(),
@@ -100,6 +111,11 @@ pub struct AiConfig {
     pub endpoint: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// API key for providers that require one (e.g. Anthropic). Stored
+    /// plaintext alongside the rest of the config; protect via filesystem
+    /// permissions on the data directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
     #[serde(default)]
     pub options: Option<serde_json::Value>,
 }
@@ -144,15 +160,36 @@ impl AiManager {
 
     pub async fn update_config(&self, new_config: AiConfig) -> Result<AiConfig, ProviderError> {
         if let Some(ref provider) = new_config.provider {
-            if provider != "ollama" {
-                return Err(ProviderError::Other(format!("Unsupported provider: {}. Only 'ollama' is supported.", provider)));
+            match provider.as_str() {
+                "ollama" => {}
+                "anthropic" => {
+                    // Anthropic needs an API key. Endpoint is fixed and ignored.
+                    match new_config.api_key.as_deref() {
+                        Some(k) if !k.trim().is_empty() => {}
+                        _ => {
+                            return Err(ProviderError::Other(
+                                "Anthropic provider requires an api_key".to_string(),
+                            ));
+                        }
+                    }
+                }
+                _ => {
+                    return Err(ProviderError::Other(format!(
+                        "Unsupported provider: {}. Supported: ollama, anthropic.",
+                        provider
+                    )));
+                }
             }
         }
-        if let Some(ref endpoint) = new_config.endpoint {
-            if endpoint.is_empty() {
-                return Err(ProviderError::Other("Endpoint URL must not be empty".to_string()));
+        // Only validate endpoint URL when set and the provider expects it.
+        // Anthropic uses a fixed endpoint and ignores this field.
+        if new_config.provider.as_deref() != Some("anthropic") {
+            if let Some(ref endpoint) = new_config.endpoint {
+                if endpoint.is_empty() {
+                    return Err(ProviderError::Other("Endpoint URL must not be empty".to_string()));
+                }
+                validate_endpoint_url(endpoint)?;
             }
-            validate_endpoint_url(endpoint)?;
         }
 
         let config_clone = new_config.clone();
@@ -183,6 +220,10 @@ impl AiManager {
             Some("ollama") => {
                 let endpoint = config.endpoint.unwrap_or_else(|| "http://localhost:11434".to_string());
                 Ok(Box::new(OllamaProvider::new_with_client(endpoint, self.client.clone())))
+            }
+            Some("anthropic") => {
+                let api_key = config.api_key.ok_or(ProviderError::ConfigMissing)?;
+                Ok(Box::new(AnthropicProvider::new_with_client(api_key, self.client.clone())))
             }
             _ => Err(ProviderError::ConfigMissing),
         }
@@ -317,6 +358,7 @@ mod tests {
             provider: Some("ollama".to_string()),
             endpoint: Some("http://localhost:11434".to_string()),
             model: Some("llama3.2".to_string()),
+            api_key: None,
             options: None,
         };
         
@@ -341,6 +383,7 @@ mod tests {
             provider: Some("openai".to_string()),
             endpoint: Some("http://localhost:11434".to_string()),
             model: None,
+            api_key: None,
             options: None,
         };
         
@@ -359,6 +402,7 @@ mod tests {
             provider: Some("ollama".to_string()),
             endpoint: Some("".to_string()),
             model: None,
+            api_key: None,
             options: None,
         };
         
@@ -375,6 +419,7 @@ mod tests {
             provider: Some("ollama".to_string()),
             endpoint: Some("ftp://localhost:11434".to_string()),
             model: None,
+            api_key: None,
             options: None,
         };
         
@@ -407,6 +452,13 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_endpoint_url_allows_container_runtime_host_names() {
+        assert!(validate_endpoint_url("http://host.containers.internal:11434").is_ok());
+        assert!(validate_endpoint_url("http://host.docker.internal:11434").is_ok());
+        assert!(validate_endpoint_url("http://HOST.CONTAINERS.INTERNAL:11434").is_ok());
+    }
+
+    #[test]
     fn test_validate_endpoint_url_rejects_invalid_urls() {
         assert!(validate_endpoint_url("not-a-url").is_err());
         assert!(validate_endpoint_url("://missing-scheme").is_err());
@@ -419,6 +471,7 @@ mod tests {
             provider: Some("ollama".to_string()),
             endpoint: Some("http://localhost:11434".to_string()),
             model: Some("llama3.2".to_string()),
+            api_key: None,
             options: None,
         };
         let mgr = AiManager::from_config(path, config);

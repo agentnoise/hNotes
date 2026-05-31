@@ -53,6 +53,13 @@ pub struct ChatChunk {
     pub role: String,
     #[serde(default)]
     pub content: String,
+    /// Streaming reasoning text, surfaced separately from `content` so the
+    /// frontend can render it in a collapsible "Thinking" block. Anthropic
+    /// emits this from `thinking_delta` SSE events; the Ollama provider
+    /// extracts it from `<think>...</think>` tags in the content stream.
+    /// Empty string when the chunk has no thinking content.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub thinking: String,
     #[serde(default)]
     pub done: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

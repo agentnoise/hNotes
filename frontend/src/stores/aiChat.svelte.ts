@@ -24,6 +24,9 @@ let activeConversationId = $state<string | null>(null);
 let messages = $state<import('@app-types/index').Message[]>([]);
 let isStreaming = $state<boolean>(false);
 let streamingContent = $state<string>('');
+/** Accumulated reasoning text streamed alongside content (Anthropic thinking
+ *  blocks, Ollama <think> tags). Surfaced in the UI as a collapsible block. */
+let streamingThinking = $state<string>('');
 let contextNotes = $state<string[]>([]);
 let error = $state<string | null>(null);
 
@@ -47,6 +50,10 @@ export function getIsStreaming(): boolean {
 
 export function getStreamingContent(): string {
   return streamingContent;
+}
+
+export function getStreamingThinking(): string {
+  return streamingThinking;
 }
 
 export function getContextNotes(): string[] {
@@ -153,6 +160,7 @@ export async function sendMessage(
   error = null;
   isStreaming = true;
   streamingContent = '';
+  streamingThinking = '';
 
   const userMessage: import('@app-types/index').Message = {
     role: 'user',
@@ -182,6 +190,7 @@ export async function sendMessage(
     }
 
     let accumulatedContent = '';
+    let accumulatedThinking = '';
     let currentRoundToolCalls: import('@app-types/index').ToolCall[] = [];
     let allRounds: import('@app-types/index').ToolCallRound[] = [];
     let allToolCalls: import('@app-types/index').ToolCall[] = [];
@@ -195,6 +204,11 @@ export async function sendMessage(
       if (chunk.content) {
         accumulatedContent += chunk.content;
         streamingContent = accumulatedContent;
+      }
+
+      if (chunk.thinking) {
+        accumulatedThinking += chunk.thinking;
+        streamingThinking = accumulatedThinking;
       }
 
       if (chunk.tool_calls && chunk.tool_calls.length > 0) {
@@ -215,6 +229,7 @@ export async function sendMessage(
         const assistantMessage: import('@app-types/index').Message = {
           role: 'assistant',
           content: accumulatedContent,
+          thinking: accumulatedThinking || undefined,
           token_count: chunk.token_count
             ? { prompt: chunk.token_count.prompt ?? 0, completion: chunk.token_count.completion ?? 0 }
             : undefined,
@@ -223,6 +238,7 @@ export async function sendMessage(
         };
         messages = [...messages, assistantMessage];
         streamingContent = '';
+        streamingThinking = '';
       }
     }
   } catch (e) {
@@ -232,6 +248,7 @@ export async function sendMessage(
   } finally {
     isStreaming = false;
     streamingContent = '';
+    streamingThinking = '';
     currentAbort = null;
     contextNotes = [];
     try {
@@ -250,6 +267,7 @@ export function cancelStreaming(): void {
   }
   isStreaming = false;
   streamingContent = '';
+  streamingThinking = '';
 }
 
 /** Add a note path to the context notes list */

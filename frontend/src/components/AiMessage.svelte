@@ -8,6 +8,7 @@
   let { message }: Props = $props();
 
   let expandedRounds = $state<Set<number>>(new Set());
+  let thinkingExpanded = $state(false);
 
   function toggleRound(i: number): void {
     const next = new Set(expandedRounds);
@@ -17,6 +18,10 @@
       next.add(i);
     }
     expandedRounds = next;
+  }
+
+  function toggleThinking(): void {
+    thinkingExpanded = !thinkingExpanded;
   }
 
   function toolSummary(round: ToolCallRound): string {
@@ -102,6 +107,17 @@
 
 <div class="ai-message" class:user={message.role === 'user'} class:assistant={message.role === 'assistant'} class:system={message.role === 'system'} class:tool={message.role === 'tool'}>
   <div class="message-role">{roleLabels[message.role] ?? message.role}</div>
+  {#if message.thinking}
+    <div class="message-thinking">
+      <button class="thinking-toggle" onclick={toggleThinking} aria-expanded={thinkingExpanded}>
+        <span class="thinking-chevron">{thinkingExpanded ? '▾' : '▸'}</span>
+        <span class="thinking-label">Thinking</span>
+      </button>
+      {#if thinkingExpanded}
+        <div class="thinking-content">{message.thinking}</div>
+      {/if}
+    </div>
+  {/if}
   {#if message.content}
     <div class="message-content">{message.content}</div>
   {/if}
@@ -258,6 +274,52 @@
 
   .message-content {
     white-space: pre-wrap;
+  }
+
+  .message-thinking {
+    margin: 4px 0;
+    border-radius: var(--border-radius-md, 6px);
+    background: var(--color-surface-secondary, #f9fafb);
+    border: 1px solid var(--color-border-primary, #e5e7eb);
+    overflow: hidden;
+  }
+
+  .thinking-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 8px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 11px;
+    font-family: inherit;
+    color: var(--color-text-secondary, #6b7280);
+    text-align: left;
+  }
+
+  .thinking-toggle:hover {
+    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+  }
+
+  .thinking-chevron {
+    font-size: 10px;
+    color: var(--color-text-tertiary, #9ca3af);
+  }
+
+  .thinking-label {
+    font-weight: 500;
+    font-style: italic;
+  }
+
+  .thinking-content {
+    padding: 6px 10px 8px 22px;
+    font-size: 11px;
+    color: var(--color-text-secondary, #6b7280);
+    font-style: italic;
+    white-space: pre-wrap;
+    line-height: 1.4;
   }
 
   .message-context-notes {
