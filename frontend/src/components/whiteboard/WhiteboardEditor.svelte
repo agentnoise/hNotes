@@ -31,9 +31,16 @@
     registerFrameIdProperty,
     isFrameObject,
   } from './Frame';
+  import { RoughCanvas } from 'roughjs/bin/canvas';
+  import type { SketchyFillStyle } from '@utils/roughRender';
+  import { migrateLegacyHatchObject } from '@utils/roughRender';
+  import { installRoughPatch } from '@utils/roughRenderPatch';
 
   registerFrame();
   registerFrameIdProperty();
+  // Patch fabric shape prototypes once at module load — see
+  // @utils/roughRenderPatch. Idempotent (sentinel-guarded), safe under HMR.
+  installRoughPatch();
 
   interface Props {
     path: string;
@@ -76,6 +83,30 @@
   let gradientStop2 = $state('#8b5cf6');
   let patternUrl = $state('');
 
+  // ── Pen prefs (§44) + global sketchy default (§45) ──
+  // Persisted to localStorage as `hnotes_wb_prefs`. Pen color resolves
+  // to themeInk() in onMount if no stored value.
+  type PenStyle = 'solid' | 'dashed' | 'dotted';
+  const PREFS_STORAGE_KEY = 'hnotes_wb_prefs';
+  const LEGACY_PEN_STORAGE_KEY = 'hnotes_wb_pen';
+  let penWidth = $state<number>(3);
+  let penColor = $state<string>('');
+  let penStyle = $state<PenStyle>('solid');
+  let showPenColorPopup = $state(false);
+  let globalSketchy = $state<boolean>(false);
+
+  // RoughCanvas lives in onMount; bound to the same lower-canvas as
+  // fabric. The prototype-level _render patch reaches it via the fabric
+  // canvas's __roughCanvas stash.
+  let roughCanvas: RoughCanvas | null = null;
+
+  // Custom object fields whitelisted in canvas.toObject. The fabric.js
+  // built-in props (left/top/width/height/etc.) ride along automatically;
+  // these three are §45-specific. `frameId` is registered globally via
+  // FabricObject.customProperties in ./Frame, so it round-trips without
+  // needing a listing here.
+  const HNOTES_CUSTOM_PROPS = ['sketchy', 'fillStyle', 'roughSeed'];
+
   function bumpActive(): void { activeKey++; }
 
   function getActiveObj() {
@@ -89,6 +120,10 @@
   );
 
   const curFill = $derived(typeof (activeObj as any)?.fill === 'string' ? (activeObj as any).fill : '');
+  const curFillStyle = $derived<SketchyFillStyle>(
+    ((activeObj as any)?.fillStyle as SketchyFillStyle | undefined) ?? 'solid',
+  );
+  const curSketchy = $derived<boolean>(Boolean((activeObj as any)?.sketchy));
   const curStroke = $derived(typeof (activeObj as any)?.stroke === 'string' ? (activeObj as any).stroke : '');
   const curOpacity = $derived(((activeObj as any)?.opacity ?? 1) * 100);
   const curStrokeWidth = $derived((activeObj as any)?.strokeWidth ?? 2);
@@ -359,6 +394,86 @@
     canvas.requestRenderAll();
     canvas.fire('object:modified', { target: o });
   }
+
+  /** §45 — Set the rough.js fill style. Non-solid styles activate the
+   *  patched _render path. Lazily seeds the shape so wobble patterns
+   *  stay stable across renders. */
+  function setFillStyle(style: SketchyFillStyle): void {
+    const o = activeObj as any;
+    if (!o || !canvas) return;
+    o.fillStyle = style;
+    if (style !== 'solid' && typeof o.roughSeed !== 'number') {
+      o.roughSeed = randomSeed();
+    }
+    syncRoughCaching(o);
+    canvas.requestRenderAll();
+    canvas.fire('object:modified', { target: o });
+  }
+
+  /** §45 — Toggle per-shape sketchy outline. */
+  function toggleSketchy(): void {
+    const o = activeObj as any;
+    if (!o || !canvas) return;
+    const next = !o.sketchy;
+    o.sketchy = next;
+    if (next && typeof o.roughSeed !== 'number') {
+      o.roughSeed = randomSeed();
+    }
+    syncRoughCaching(o);
+    canvas.requestRenderAll();
+    canvas.fire('object:modified', { target: o });
+  }
+
+  /** §45 — Fabric's per-object cache canvas is incompatible with
+   *  rough.js because RoughCanvas draws to the *main* canvas. Disabling
+   *  the cache forces fabric to call _render directly on the main
+   *  canvas where rough.js is drawing. Persists via fabric's default
+   *  serializer so the flag survives save/load. */
+  function syncRoughCaching(o: any): void {
+    const wantsRough = o?.sketchy === true ||
+      (o?.fillStyle && o.fillStyle !== 'solid');
+    if (wantsRough && o.objectCaching !== false) {
+      o.objectCaching = false;
+      o.dirty = true;
+    }
+  }
+
+  function randomSeed(): number {
+    return Math.floor(Math.random() * 2 ** 31);
+  }
+
+  /** Construction-time options for new shapes when globalSketchy is on. */
+  function sketchyOptions(): {
+    sketchy?: boolean;
+    roughSeed?: number;
+    objectCaching?: boolean;
+  } {
+    if (!globalSketchy) return {};
+    return { sketchy: true, roughSeed: randomSeed(), objectCaching: false };
+  }
+
+  /** §45F — One-shot migration of §42 legacy hatch fields after
+   *  loadFromJSON. Also runs syncRoughCaching for boards saved with
+   *  sketchy/non-solid-fillStyle before the cache-disable fix. */
+  function migrateLegacyHatchFields(c: Canvas): void {
+    for (const obj of c.getObjects()) {
+      migrateLegacyHatchObject(obj as unknown as Record<string, unknown>);
+      syncRoughCaching(obj);
+    }
+  }
+
+  /** §44 — Apply current pen style (dashed / dotted) to a Path produced
+   *  by PencilBrush. Dash array scales with stroke width so thick
+   *  strokes still read as broken. */
+  function applyPenStyleToPath({ path }: { path?: any }): void {
+    if (!path) return;
+    const w = path.strokeWidth ?? penWidth ?? 1;
+    if (penStyle === 'dashed') {
+      path.set({ strokeDashArray: [w * 3, w * 2] });
+    } else if (penStyle === 'dotted') {
+      path.set({ strokeDashArray: [0, w * 2.5], strokeLineCap: 'round' });
+    }
+  }
   function setOpacity(value: number): void {
     const o = activeObj; if (!o || !canvas) return;
     o.set('opacity', value / 100);
@@ -411,7 +526,17 @@
   }
   function themeBackground(): string { return cssVar('--color-surface-primary', getCurrentMode() === 'dark' ? '#1f2937' : '#ffffff'); }
   function themeInk(): string { return cssVar('--color-text-primary', '#374151'); }
-  function serialize(): string { if (!canvas) return ''; return JSON.stringify({ kind: 'whiteboard', version: 1, fabric: canvas.toJSON() }); }
+  function serialize(): string {
+    if (!canvas) return '';
+    // toObject(propsToInclude) — required for §45's sketchy/fillStyle/
+    // roughSeed custom fields. frameId rides through fabric's global
+    // customProperties list (registered in Frame.ts).
+    return JSON.stringify({
+      kind: 'whiteboard',
+      version: 1,
+      fabric: canvas.toObject(HNOTES_CUSTOM_PROPS),
+    });
+  }
   function persist(): void { if (!ready || !canvas) return; scheduleSave(serialize()); }
 
   function applyTool(next: Tool): void {
@@ -420,18 +545,24 @@
     if (!canvas) return;
     canvas.isDrawingMode = next === 'pen';
     canvas.selection = next === 'select';
-    if (next === 'pen') { canvas.freeDrawingBrush = new PencilBrush(canvas); canvas.freeDrawingBrush.width = 3; canvas.freeDrawingBrush.color = themeInk(); return; }
+    if (next === 'pen') {
+      const brush = new PencilBrush(canvas);
+      brush.width = penWidth;
+      brush.color = penColor || themeInk();
+      canvas.freeDrawingBrush = brush;
+      return;
+    }
     if (next === 'rect') {
-      const r = new Rect({ left: 80, top: 80, width: 160, height: 100, fill: 'rgba(99,102,241,0.25)', stroke: '#6366f1', strokeWidth: 2 });
+      const r = new Rect({ left: 80, top: 80, width: 160, height: 100, fill: 'rgba(99,102,241,0.25)', stroke: '#6366f1', strokeWidth: 2, ...sketchyOptions() });
       (r as any).frameId = null; canvas.add(r); canvas.setActiveObject(r); canvas.fire('selection:created', { selected: [r] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'ellipse') {
-      const e = new Ellipse({ left: 80, top: 80, rx: 80, ry: 55, fill: 'rgba(16,185,129,0.25)', stroke: '#10b981', strokeWidth: 2 });
+      const e = new Ellipse({ left: 80, top: 80, rx: 80, ry: 55, fill: 'rgba(16,185,129,0.25)', stroke: '#10b981', strokeWidth: 2, ...sketchyOptions() });
       (e as any).frameId = null; canvas.add(e); canvas.setActiveObject(e); canvas.fire('selection:created', { selected: [e] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'diamond') {
-      const d = new Polygon([{ x: 0, y: -50 }, { x: 50, y: 0 }, { x: 0, y: 50 }, { x: -50, y: 0 }], { left: 80, top: 80, fill: 'rgba(139,92,246,0.25)', stroke: '#8b5cf6', strokeWidth: 2 });
+      const d = new Polygon([{ x: 0, y: -50 }, { x: 50, y: 0 }, { x: 0, y: 50 }, { x: -50, y: 0 }], { left: 80, top: 80, fill: 'rgba(139,92,246,0.25)', stroke: '#8b5cf6', strokeWidth: 2, ...sketchyOptions() });
       (d as any).frameId = null; canvas.add(d); canvas.setActiveObject(d); canvas.fire('selection:created', { selected: [d] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'line') {
-      const l = new Line([80, 80, 240, 140], { stroke: '#6366f1', strokeWidth: 3 });
+      const l = new Line([80, 110, 240, 110], { stroke: '#6366f1', strokeWidth: 3, ...sketchyOptions() });
       (l as any).frameId = null; canvas.add(l); canvas.setActiveObject(l); canvas.fire('selection:created', { selected: [l] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'arrow') {
       const pts: [number, number, number, number] = [80, 100, 220, 100];
@@ -476,15 +607,52 @@
 
   onMount(() => {
     let disposed = false;
+
+    // §44 + §45 prefs hydration. Falls back to legacy `hnotes_wb_pen` key
+    // if `hnotes_wb_prefs` is absent (renamed in §45A to cover sketchy).
+    try {
+      let raw = localStorage.getItem(PREFS_STORAGE_KEY);
+      let migrating = false;
+      if (!raw) {
+        raw = localStorage.getItem(LEGACY_PEN_STORAGE_KEY);
+        migrating = !!raw;
+      }
+      if (raw) {
+        const p = JSON.parse(raw) as Partial<{
+          width: number; color: string; style: PenStyle; globalSketchy: boolean;
+        }>;
+        if (typeof p.width === 'number' && p.width > 0 && p.width <= 100) penWidth = p.width;
+        if (typeof p.color === 'string') penColor = p.color;
+        if (p.style === 'solid' || p.style === 'dashed' || p.style === 'dotted') penStyle = p.style;
+        if (typeof p.globalSketchy === 'boolean') globalSketchy = p.globalSketchy;
+      }
+      if (migrating) {
+        try {
+          localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({
+            width: penWidth, color: penColor, style: penStyle, globalSketchy,
+          }));
+          localStorage.removeItem(LEGACY_PEN_STORAGE_KEY);
+        } catch {}
+      }
+    } catch {}
+    if (!penColor) penColor = themeInk();
+
     (async () => {
       await loadWhiteboard(path);
       if (disposed) return;
       canvas = new Canvas(canvasEl, { backgroundColor: themeBackground(), preserveObjectStacking: true, selection: true });
+      // §45 — RoughCanvas bound to the same lower-canvas. Stashed on the
+      // fabric canvas so the prototype-level _render patch can reach it.
+      roughCanvas = new RoughCanvas(canvasEl);
+      (canvas as unknown as { __roughCanvas: RoughCanvas }).__roughCanvas = roughCanvas;
       fitCanvasToWrap();
       const data = getCurrentData() as { fabric?: object } | null;
       if (data?.fabric) {
         try {
           await canvas.loadFromJSON(data.fabric);
+          // §45F — migrate legacy §42 hatch fields + ensure cache-disable
+          // for any sketchy/non-solid shapes saved before that fix landed.
+          migrateLegacyHatchFields(canvas);
           canvas.backgroundColor = themeBackground();
           canvas.requestRenderAll();
         } catch {}
@@ -492,6 +660,11 @@
       rebuildMemberIndex();
       nextFrameName(); // seed counter
       ready = true;
+
+      // §44 — apply current pen dash style to each new Path *before*
+      // persist() serializes it. Registering this before persist ensures
+      // the dash properties are baked into the saved JSON for the stroke.
+      canvas.on('path:created', applyPenStyleToPath);
 
       canvas.on('object:added', persist);
       canvas.on('object:modified', (e: any) => {
@@ -559,6 +732,32 @@
     if (canvas && ready) { canvas.backgroundColor = themeBackground(); canvas.requestRenderAll(); }
   });
 
+  // §44/§45 — persist prefs whenever any of them change.
+  $effect(() => {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(
+        PREFS_STORAGE_KEY,
+        JSON.stringify({
+          width: penWidth,
+          color: penColor,
+          style: penStyle,
+          globalSketchy,
+        }),
+      );
+    } catch {}
+  });
+
+  // §44 — push live pen settings to the brush while pen is active so
+  // the next stroke picks up changes without requiring a tool re-pick.
+  $effect(() => {
+    if (!canvas || tool !== 'pen') return;
+    const brush = canvas.freeDrawingBrush;
+    if (!brush) return;
+    brush.width = penWidth;
+    brush.color = penColor || themeInk();
+  });
+
   onDestroy(() => {
     window.removeEventListener('resize', handleResize);
     teardownFrameDraw();
@@ -600,12 +799,39 @@
       <span class="wb-section">Actions</span>
       <button class="wb-tool" class:active={tool === 'select'} onclick={() => applyTool('select')} title="Select">▭ Select</button>
       <button class="wb-tool wb-tool-danger" onclick={deleteSelected} title="Delete selected">🗑️ Delete</button>
+      <span class="wb-sep">|</span>
+      <!-- §45 — global default: newly-created shapes are born sketchy
+           when this is on. Existing shapes are not retroactively touched. -->
+      <button class="wb-tool" class:active={globalSketchy} onclick={() => { globalSketchy = !globalSketchy; }} title="New shapes default to sketchy">✎ Sketchy</button>
       <span class="wb-status-sep">
         {#if saving}<span class="wb-status">Saving…</span>
         {:else if dirty}<span class="wb-status wb-status-dirty">Unsaved changes</span>
         {:else}<span class="wb-status">Saved</span>{/if}
       </span>
     </div>
+
+    {#if tool === 'pen'}
+      <!-- §44 — pen properties: color, width, dash style. -->
+      <div class="wb-prop-bar">
+        <span class="wb-section">Pen</span>
+        <button class="wb-prop-btn" onclick={() => { showPenColorPopup = !showPenColorPopup; }} title="Pen color">
+          <span class="wb-swatch" style="background-color: {penColor || 'transparent'}"></span>
+        </button>
+        {#if showPenColorPopup}
+          <div class="wb-popup"><button class="wb-popup-none" onclick={() => { penColor = themeInk(); showPenColorPopup = false; }}>Default</button>
+            {#each PALETTE as c}<button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { penColor = c; showPenColorPopup = false; }}></button>{/each}</div>
+        {/if}
+        <span class="wb-sep">|</span>
+        <span class="wb-section">Width</span>
+        <input type="range" class="wb-slider wb-slider-sm" min="1" max="10" value={penWidth} oninput={(e) => { penWidth = Number(e.currentTarget.value); }} />
+        <span class="wb-prop-val">{penWidth}px</span>
+        <span class="wb-sep">|</span>
+        <span class="wb-section">Style</span>
+        <button class="wb-prop-btn" class:wb-active={penStyle === 'solid'} onclick={() => { penStyle = 'solid'; }} title="Solid">━</button>
+        <button class="wb-prop-btn" class:wb-active={penStyle === 'dashed'} onclick={() => { penStyle = 'dashed'; }} title="Dashed">╌</button>
+        <button class="wb-prop-btn" class:wb-active={penStyle === 'dotted'} onclick={() => { penStyle = 'dotted'; }} title="Dotted">⋯</button>
+      </div>
+    {/if}
 
     {#if activeObj && !isGroupOrAS}
       <div class="wb-prop-bar">
@@ -617,6 +843,13 @@
           <div class="wb-popup"><button class="wb-popup-none" onclick={() => { setFill(null); showFillPopup = false; }}>None</button>
             {#each PALETTE as c}<button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { setFill(c); showFillPopup = false; }}></button>{/each}</div>
         {/if}
+        <!-- §45 — fill style: rough.js renders the fill as hand-drawn
+             lines when non-solid. Patched _render dispatches accordingly. -->
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'solid'} onclick={() => setFillStyle('solid')} title="Solid fill">■</button>
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'hachure'} onclick={() => setFillStyle('hachure')} title="Hachure fill">▥</button>
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'cross-hatch'} onclick={() => setFillStyle('cross-hatch')} title="Cross-hatch fill">▦</button>
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'dots'} onclick={() => setFillStyle('dots')} title="Dot fill">⠿</button>
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'zigzag'} onclick={() => setFillStyle('zigzag')} title="Zigzag fill">⌇</button>
         <span class="wb-sep">|</span>
         <span class="wb-section">Opc</span>
         <input type="range" class="wb-slider" min="0" max="100" value={curOpacity} oninput={(e) => setOpacity(Number(e.currentTarget.value))} />
@@ -635,6 +868,9 @@
         <select class="wb-select" onchange={(e) => setDashStyle(DASH_OPTIONS[Number(e.currentTarget.value)].val)}>
           {#each DASH_OPTIONS as opt, i}<option value={i}>{opt.label}</option>{/each}
         </select>
+        <span class="wb-sep">|</span>
+        <!-- §45 — per-shape sketchy outline toggle. -->
+        <button class="wb-prop-btn wb-prop-label" class:wb-active={curSketchy} onclick={toggleSketchy} title="Toggle sketchy outline">Sketchy</button>
         <span class="wb-sep">|</span>
         <button class="wb-prop-btn wb-prop-label" onclick={() => { showFillPopup = false; showBorderPopup = false; showPatternPopup = false; showGradientPopup = !showGradientPopup; }}>Grad</button>
         {#if showGradientPopup}
