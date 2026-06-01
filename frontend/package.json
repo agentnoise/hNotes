@@ -1,7 +1,7 @@
 {
   "name": "hnotes-frontend",
   "private": true,
-  "version": "0.25.3",
+  "version": "0.26.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -66,6 +66,7 @@
     "highlight.js": "^11.11.1",
     "lowlight": "^3.3.0",
     "marked": "^15.0.0",
+    "roughjs": "^4.6.6",
     "sql.js": "^1.14.1",
     "svelte-tiptap": "^3.0.1",
     "tippy.js": "^6.3.7",

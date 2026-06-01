@@ -25,12 +25,16 @@
     getCurrentData,
   } from '@stores/whiteboard.svelte';
   import { getCurrentMode } from '@stores/theme.svelte';
-  import {
-    buildHatchPattern,
-    getPatternPreviewDataURL,
-    readHatchMeta,
-    type HatchStyle,
-  } from '@utils/hatchPattern';
+  import { RoughCanvas } from 'roughjs/bin/canvas';
+  import type { SketchyFillStyle } from '@utils/roughRender';
+  import { migrateLegacyHatchObject } from '@utils/roughRender';
+  import { installRoughPatch } from '@utils/roughRenderPatch';
+
+  // Patch fabric shape prototypes the first time this module loads.
+  // Idempotent — subsequent module evaluations (HMR / second mount) are
+  // no-ops. Must happen before any shape is constructed, so this lives
+  // at top-level rather than inside onMount.
+  installRoughPatch();
 
   interface Props {
     path: string;
@@ -54,6 +58,12 @@
   let canvasEl: HTMLCanvasElement;
   let wrapEl: HTMLDivElement;
   let canvas = $state<Canvas | null>(null);
+  // One RoughCanvas bound to the same <canvas> element. Created once in
+  // onMount, reused for every render — rough.js does no internal caching
+  // of its own, but constructing the wrapper is cheap. Shape `_render`
+  // overrides reach into this via a module-scoped accessor (set during
+  // canvas init below).
+  let roughCanvas: import('roughjs/bin/canvas').RoughCanvas | null = null;
   let ready = false;
 
   let tool = $state<Tool>('select');
@@ -73,6 +83,25 @@
   let gradientStop2 = $state('#8b5cf6');
   let patternUrl = $state('');
 
+  // ── Whiteboard preferences (§44 pen + §45 sketchy default) ──
+  // Persisted to localStorage as `hnotes_wb_prefs`. Renamed from the
+  // §44-only `hnotes_wb_pen` key to reflect the expanded scope —
+  // migration in onMount reads the old key if `hnotes_wb_prefs` is
+  // missing. `penColor` is resolved in onMount because themeInk() reads
+  // CSS variables off document — initial '' here just means "use
+  // themeInk() as the default when there's no stored value."
+  type PenStyle = 'solid' | 'dashed' | 'dotted';
+  const PREFS_STORAGE_KEY = 'hnotes_wb_prefs';
+  const LEGACY_PEN_STORAGE_KEY = 'hnotes_wb_pen';
+  let penWidth = $state<number>(3);
+  let penColor = $state<string>('');
+  let penStyle = $state<PenStyle>('solid');
+  let showPenColorPopup = $state(false);
+  // §45 — global default for the sketchy toggle. When true, every new
+  // shape gets `sketchy = true` at construction. Existing shapes are
+  // unaffected. Persisted alongside the pen settings.
+  let globalSketchy = $state<boolean>(false);
+
   function bumpActive(): void { activeKey++; }
 
   function getActiveObj() {
@@ -85,37 +114,22 @@
     activeObj?.type === 'group' || activeObj?.type === 'activeselection',
   );
 
-  // The fill on the object can be:
-  //   - a color string (solid)
-  //   - a fabric.Pattern with hatch meta we stamped (`readHatchMeta` returns non-null)
-  //   - a fabric.Pattern from the image-URL pattern picker (no meta)
-  //   - a fabric.Gradient
-  //
-  // Style + color also live on the object as `fillHatchStyle` /
-  // `fillHatchColor` custom props (whitelisted in HNOTES_CUSTOM_PROPS so
-  // fabric round-trips them through save/load). Those object-level
-  // fields are the canonical source — fabric's Pattern.toObject drops
-  // the marker we stamp on the Pattern instance during serialise, so on
-  // load the Pattern has no marker but the object does.
-  const curFillRaw = $derived((activeObj as any)?.fill ?? null);
-  const curFillMeta = $derived(readHatchMeta(curFillRaw));
-  const curFillStyle = $derived<HatchStyle>(
-    ((activeObj as any)?.fillHatchStyle as HatchStyle | undefined) ??
-    curFillMeta?.style ??
-    'solid',
-  );
+  // §45: fill is always a color string (or 'transparent'). The fill
+  // *style* (solid / hachure / cross-hatch / dots / zigzag) lives on
+  // the object as a custom `fillStyle` field — when non-solid, the
+  // patched _render dispatches to rough.js so the fill is drawn as
+  // hand-sketched lines instead of a flat region. `sketchy` controls
+  // the outline wobble independently.
   const curFill = $derived(
-    ((activeObj as any)?.fillHatchColor as string | undefined) ??
-    curFillMeta?.color ??
-    (typeof curFillRaw === 'string' ? curFillRaw : ''),
+    typeof (activeObj as any)?.fill === 'string' ? (activeObj as any).fill : '',
   );
+  const curFillStyle = $derived<SketchyFillStyle>(
+    ((activeObj as any)?.fillStyle as SketchyFillStyle | undefined) ?? 'solid',
+  );
+  const curSketchy = $derived<boolean>(Boolean((activeObj as any)?.sketchy));
   const curStroke = $derived(typeof (activeObj as any)?.stroke === 'string' ? (activeObj as any).stroke : '');
   const curOpacity = $derived(((activeObj as any)?.opacity ?? 1) * 100);
   const curStrokeWidth = $derived((activeObj as any)?.strokeWidth ?? 2);
-
-  // Default color used when the user picks a hatch style but the object
-  // has no current solid color to inherit (e.g. `fill: 'transparent'`).
-  const HATCH_FALLBACK_COLOR = '#374151';
 
   // ── Group draw state ──
   let groupDraw = $state(false);
@@ -297,76 +311,112 @@
 
   // ── Property setters ──
   /**
-   * Assign a fill that respects both the current color *and* the current
-   * fill-style. Picking a color swatch keeps an active hatch style alive
-   * by rebuilding the pattern with the new color; picking 'None' falls
-   * back to a transparent solid fill regardless of style.
+   * Set the fill color directly. `fill` is always a color string (or
+   * 'transparent') in the §45 model — the fill *style* lives on a
+   * separate `fillStyle` field that the patched _render reads.
    */
   function setFill(color: string | null): void {
     const o = activeObj;
     if (!o || !canvas) return;
-    if (color === null) {
-      o.set('fill', 'transparent');
-      stampHatchMeta(o, undefined, undefined);
-    } else if (curFillStyle === 'solid') {
-      o.set('fill', color);
-      stampHatchMeta(o, undefined, undefined);
-    } else {
-      o.set('fill', buildHatchPattern(curFillStyle, color, 1));
-      stampHatchMeta(o, curFillStyle, color);
-    }
+    o.set('fill', color ?? 'transparent');
     canvas.requestRenderAll();
     canvas.fire('object:modified', { target: o });
   }
 
   /**
-   * Persist hatch metadata on the object itself. Fabric will round-trip
-   * these fields because they're listed in HNOTES_CUSTOM_PROPS. Clearing
-   * (passing undefined for both) is how we mark the fill as solid.
+   * Set the rough.js fill style for the active shape. Setting anything
+   * other than 'solid' (or setting sketchy) triggers the patched
+   * _render to dispatch through rough.js. Ensures a stable `roughSeed`
+   * is present so the generated wobble pattern doesn't reshuffle on
+   * the next render.
    */
-  function stampHatchMeta(
-    o: any,
-    style: HatchStyle | undefined,
-    color: string | undefined,
-  ): void {
-    if (style === undefined || style === 'solid') {
-      delete o.fillHatchStyle;
-      delete o.fillHatchColor;
-    } else {
-      o.fillHatchStyle = style;
-      o.fillHatchColor = color;
-    }
-  }
-
-  /**
-   * Build a dataURL preview of a hatch style at the active object's
-   * current color (or the fallback). Used by the toolbar buttons as
-   * their CSS background-image so the button visually shows what each
-   * style will look like at the active color.
-   */
-  function hatchPreview(style: Exclude<HatchStyle, 'solid'>): string {
-    return getPatternPreviewDataURL(style, curFill || HATCH_FALLBACK_COLOR);
-  }
-
-  /**
-   * Switch the fill style (solid / hatch / cross-hatch / dots) while
-   * preserving the current fill color. If the object currently has no
-   * usable color (transparent or pattern-without-color), fall back to
-   * HATCH_FALLBACK_COLOR so the new hatch is actually visible.
-   */
-  function setFillStyle(style: HatchStyle): void {
-    const o = activeObj;
+  function setFillStyle(style: SketchyFillStyle): void {
+    const o = activeObj as any;
     if (!o || !canvas) return;
-    const color = curFill || HATCH_FALLBACK_COLOR;
-    if (style === 'solid') {
-      o.set('fill', color);
-      stampHatchMeta(o, undefined, undefined);
-    } else {
-      o.set('fill', buildHatchPattern(style, color, 1));
-      stampHatchMeta(o, style, color);
+    o.fillStyle = style;
+    if (style !== 'solid' && typeof o.roughSeed !== 'number') {
+      o.roughSeed = randomSeed();
     }
+    syncRoughCaching(o);
     canvas.requestRenderAll();
     canvas.fire('object:modified', { target: o });
+  }
+
+  /**
+   * Toggle the per-shape sketchy outline. Mirrors `setFillStyle`'s seed
+   * bookkeeping — ensures a stable seed so wobbles don't reshuffle on
+   * the next render.
+   */
+  function toggleSketchy(): void {
+    const o = activeObj as any;
+    if (!o || !canvas) return;
+    const next = !o.sketchy;
+    o.sketchy = next;
+    if (next && typeof o.roughSeed !== 'number') {
+      o.roughSeed = randomSeed();
+    }
+    syncRoughCaching(o);
+    canvas.requestRenderAll();
+    canvas.fire('object:modified', { target: o });
+  }
+
+  /**
+   * Fabric defaults `objectCaching: true` per shape and calls `_render`
+   * with an *offscreen* cache canvas's ctx, blitting that cache to the
+   * main canvas afterward. RoughCanvas is bound to the main canvas at
+   * construction, so its draws land on the main canvas — and then the
+   * (empty) offscreen cache blits over them, painting the shape into
+   * invisibility. Disabling objectCaching forces fabric to render the
+   * shape directly to the main canvas, where rough.js is drawing.
+   *
+   * Idempotent — only flips the flag when the desired state differs.
+   * `dirty = true` ensures fabric clears any prior cache canvas on the
+   * next render cycle.
+   */
+  function syncRoughCaching(o: any): void {
+    const wantsRough = o?.sketchy === true ||
+      (o?.fillStyle && o.fillStyle !== 'solid');
+    if (wantsRough && o.objectCaching !== false) {
+      o.objectCaching = false;
+      o.dirty = true;
+    }
+  }
+
+  /** 31-bit non-negative integer seed for rough.js. */
+  function randomSeed(): number {
+    return Math.floor(Math.random() * 2 ** 31);
+  }
+
+  /**
+   * Walk every object after `canvas.loadFromJSON` and rewrite legacy
+   * §42 hatch fields to the §45 rough.js fields. Idempotent —
+   * subsequent calls find no legacy fields and do nothing. The
+   * rewritten objects save in the new shape on the next persist().
+   *
+   * Also runs `syncRoughCaching` on every object so any pre-existing
+   * sketchy or non-solid-fillStyle shape gets `objectCaching: false`,
+   * even if it was saved before that flag was being persisted.
+   */
+  function migrateLegacyHatchFields(c: Canvas): void {
+    for (const obj of c.getObjects()) {
+      migrateLegacyHatchObject(obj as unknown as Record<string, unknown>);
+      syncRoughCaching(obj);
+    }
+  }
+
+  /**
+   * Construction-time options for newly-created shapes. When the global
+   * sketchy default is on, every new shape is born with `sketchy: true`,
+   * a stable seed, and `objectCaching: false` — see syncRoughCaching for
+   * why fabric's per-object cache is incompatible with rough.js renders.
+   */
+  function sketchyOptions(): {
+    sketchy?: boolean;
+    roughSeed?: number;
+    objectCaching?: boolean;
+  } {
+    if (!globalSketchy) return {};
+    return { sketchy: true, roughSeed: randomSeed(), objectCaching: false };
   }
 
   function setOpacity(value: number): void {
@@ -462,13 +512,12 @@
     return cssVar('--color-text-primary', '#374151');
   }
 
-  // Custom object fields whitelisted in canvas.toJSON. Fabric drops
+  // Custom object fields whitelisted in canvas.toObject. Fabric drops
   // any prop not listed here when serialising, even when stamped on
-  // the object. `fillHatchStyle` + `fillHatchColor` let us recover the
-  // segmented-control selection on load — the visual pattern survives
-  // automatically through fabric's Pattern.toObject (source dataURL +
-  // repeat), but the marker we stamp on the Pattern instance does not.
-  const HNOTES_CUSTOM_PROPS = ['fillHatchStyle', 'fillHatchColor'];
+  // the object. Legacy §42 fields (`fillHatchStyle` / `fillHatchColor`)
+  // are intentionally not listed — `migrateLegacyHatchFields` rewrites
+  // them to `fillStyle` on load, after which they're discarded.
+  const HNOTES_CUSTOM_PROPS = ['sketchy', 'fillStyle', 'roughSeed'];
 
   function serialize(): string {
     if (!canvas) return '';
@@ -498,20 +547,20 @@
     canvas.selection = next === 'select';
     if (next === 'pen') {
       const brush = new PencilBrush(canvas);
-      brush.width = 3;
-      brush.color = themeInk();
+      brush.width = penWidth;
+      brush.color = penColor || themeInk();
       canvas.freeDrawingBrush = brush;
       return;
     }
     if (next === 'rect') {
-      const r = new Rect({ left: 80, top: 80, width: 160, height: 100, fill: 'rgba(99,102,241,0.25)', stroke: '#6366f1', strokeWidth: 2 });
+      const r = new Rect({ left: 80, top: 80, width: 160, height: 100, fill: 'rgba(99,102,241,0.25)', stroke: '#6366f1', strokeWidth: 2, ...sketchyOptions() });
       canvas.add(r);
       canvas.setActiveObject(r);
       canvas.fire('selection:created', { selected: [r] });
       bumpActive();
       tool = 'select'; canvas.selection = true;
     } else if (next === 'ellipse') {
-      const e = new Ellipse({ left: 80, top: 80, rx: 80, ry: 55, fill: 'rgba(16,185,129,0.25)', stroke: '#10b981', strokeWidth: 2 });
+      const e = new Ellipse({ left: 80, top: 80, rx: 80, ry: 55, fill: 'rgba(16,185,129,0.25)', stroke: '#10b981', strokeWidth: 2, ...sketchyOptions() });
       canvas.add(e);
       canvas.setActiveObject(e);
       canvas.fire('selection:created', { selected: [e] });
@@ -519,14 +568,14 @@
       tool = 'select'; canvas.selection = true;
     } else if (next === 'diamond') {
       const size = 50;
-      const d = new Polygon([{ x: 0, y: -size }, { x: size, y: 0 }, { x: 0, y: size }, { x: -size, y: 0 }], { left: 80, top: 80, fill: 'rgba(139,92,246,0.25)', stroke: '#8b5cf6', strokeWidth: 2 });
+      const d = new Polygon([{ x: 0, y: -size }, { x: size, y: 0 }, { x: 0, y: size }, { x: -size, y: 0 }], { left: 80, top: 80, fill: 'rgba(139,92,246,0.25)', stroke: '#8b5cf6', strokeWidth: 2, ...sketchyOptions() });
       canvas.add(d);
       canvas.setActiveObject(d);
       canvas.fire('selection:created', { selected: [d] });
       bumpActive();
       tool = 'select'; canvas.selection = true;
     } else if (next === 'line') {
-      const l = new Line([80, 110, 240, 110], { stroke: '#6366f1', strokeWidth: 3 });
+      const l = new Line([80, 110, 240, 110], { stroke: '#6366f1', strokeWidth: 3, ...sketchyOptions() });
       canvas.add(l);
       canvas.setActiveObject(l);
       canvas.fire('selection:created', { selected: [l] });
@@ -577,22 +626,85 @@
   onMount(() => {
     let disposed = false;
 
+    // Hydrate prefs from localStorage. Corrupt JSON or a stale shape
+    // silently falls through to defaults — never throws. Falls back to
+    // the legacy `hnotes_wb_pen` key if `hnotes_wb_prefs` is absent,
+    // and deletes the legacy key after a successful migration.
+    try {
+      let raw = localStorage.getItem(PREFS_STORAGE_KEY);
+      let migrating = false;
+      if (!raw) {
+        raw = localStorage.getItem(LEGACY_PEN_STORAGE_KEY);
+        migrating = !!raw;
+      }
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<{
+          width: number;
+          color: string;
+          style: PenStyle;
+          globalSketchy: boolean;
+        }>;
+        if (typeof parsed.width === 'number' && parsed.width > 0 && parsed.width <= 100) {
+          penWidth = parsed.width;
+        }
+        if (typeof parsed.color === 'string') penColor = parsed.color;
+        if (
+          parsed.style === 'solid' ||
+          parsed.style === 'dashed' ||
+          parsed.style === 'dotted'
+        ) {
+          penStyle = parsed.style;
+        }
+        if (typeof parsed.globalSketchy === 'boolean') globalSketchy = parsed.globalSketchy;
+      }
+      if (migrating) {
+        // Rewrite under the new key right away; the persist $effect below
+        // will keep it in sync going forward.
+        try {
+          localStorage.setItem(
+            PREFS_STORAGE_KEY,
+            JSON.stringify({ width: penWidth, color: penColor, style: penStyle, globalSketchy }),
+          );
+          localStorage.removeItem(LEGACY_PEN_STORAGE_KEY);
+        } catch { /* drop */ }
+      }
+    } catch { /* corrupt — leave defaults */ }
+    if (!penColor) penColor = themeInk();
+
     (async () => {
       await loadWhiteboard(path);
       if (disposed) return;
 
       canvas = new Canvas(canvasEl, { backgroundColor: themeBackground(), preserveObjectStacking: true, selection: true });
+      // Bind RoughCanvas to fabric's lower-canvas element. Fabric's
+      // _render hands shape classes a context that's already translated
+      // to the shape's origin, so rough.js draws in the same frame.
+      // Stash on the fabric Canvas so the prototype-level _render
+      // patches (45B) can reach it via `this.canvas.__roughCanvas`
+      // without needing closure access to this component scope.
+      roughCanvas = new RoughCanvas(canvasEl);
+      (canvas as unknown as { __roughCanvas: RoughCanvas }).__roughCanvas = roughCanvas;
       fitCanvasToWrap();
 
       const data = getCurrentData() as { fabric?: object } | null;
       if (data?.fabric) {
         try {
           await canvas.loadFromJSON(data.fabric);
+          // §45F: one-shot migration of §42 legacy hatch fields into the
+          // rough.js model. Idempotent — objects with no `fillHatchStyle`
+          // are untouched.
+          migrateLegacyHatchFields(canvas);
           canvas.backgroundColor = themeBackground();
           canvas.requestRenderAll();
         } catch { /* corrupt */ }
       }
       ready = true;
+
+      // Pen dash style: apply strokeDashArray to each new pen Path *before*
+      // persist() serializes it. Registering this handler before the
+      // persist() one ensures the dash properties are baked into the saved
+      // JSON for the same stroke.
+      canvas.on('path:created', applyPenStyleToPath);
 
       canvas.on('object:added', persist);
       canvas.on('object:modified', persist);
@@ -607,6 +719,64 @@
     })();
 
     return () => { disposed = true; };
+  });
+
+  /**
+   * Apply the current pen style (dashed / dotted) to a freshly-created
+   * Path produced by the PencilBrush. Dash and gap lengths scale with
+   * the actual stroke width — fixed values like [8, 4] visually blur
+   * together once the stroke gets thick enough that the gap is smaller
+   * than the line. Expressing the array as multiples of strokeWidth
+   * keeps the dash/gap ratio constant at every width.
+   *
+   * Ratios picked empirically:
+   *   dashed  → dash = 3× width, gap = 2× width  (clearly broken at any width)
+   *   dotted  → gap  = 2.5× width                (round caps make each dash
+   *             a circle of diameter=width; gap 2.5× separates them well)
+   *
+   * Solid leaves the path untouched — fabric's default Path is solid.
+   */
+  function applyPenStyleToPath({ path }: { path?: any }): void {
+    if (!path) return;
+    const w = path.strokeWidth ?? penWidth ?? 1;
+    if (penStyle === 'dashed') {
+      path.set({ strokeDashArray: [w * 3, w * 2] });
+    } else if (penStyle === 'dotted') {
+      // Zero-length dashes + round caps render as evenly-spaced dots.
+      path.set({ strokeDashArray: [0, w * 2.5], strokeLineCap: 'round' });
+    }
+  }
+
+  /**
+   * Persist pen settings to localStorage on every change. localStorage
+   * quota errors and other failures are swallowed — the editor still
+   * functions; only the cross-session persistence is lost.
+   */
+  $effect(() => {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(
+        PREFS_STORAGE_KEY,
+        JSON.stringify({
+          width: penWidth,
+          color: penColor,
+          style: penStyle,
+          globalSketchy,
+        }),
+      );
+    } catch { /* quota / private mode — drop */ }
+  });
+
+  /**
+   * Push live pen settings to the brush while the pen is active so the
+   * next stroke picks up changes without requiring a tool re-pick.
+   */
+  $effect(() => {
+    if (!canvas || tool !== 'pen') return;
+    const brush = canvas.freeDrawingBrush;
+    if (!brush) return;
+    brush.width = penWidth;
+    brush.color = penColor || themeInk();
   });
 
   $effect(() => {
@@ -655,12 +825,42 @@
       <span class="wb-section">Actions</span>
       <button class="wb-tool" class:active={tool === 'select'} onclick={() => applyTool('select')} title="Select">▭ Select</button>
       <button class="wb-tool wb-tool-danger" onclick={deleteSelected} title="Delete selected">🗑️ Delete</button>
+      <span class="wb-sep">|</span>
+      <!-- §45 global default: when on, newly-created shapes are born
+           with sketchy = true. Existing shapes are not retroactively
+           changed; this only affects what `applyTool` constructs. -->
+      <button class="wb-tool" class:active={globalSketchy} onclick={() => { globalSketchy = !globalSketchy; }} title="New shapes default to sketchy">✎ Sketchy</button>
       <span class="wb-status-sep">
         {#if saving}<span class="wb-status">Saving…</span>
         {:else if dirty}<span class="wb-status wb-status-dirty">Unsaved changes</span>
         {:else}<span class="wb-status">Saved</span>{/if}
       </span>
     </div>
+
+    {#if tool === 'pen'}
+      <!-- §44 pen properties: color / width / style. Mirrors the shape
+           property bar below. State lives in localStorage; the brush
+           picks up changes live via the $effect upstream. -->
+      <div class="wb-prop-bar">
+        <span class="wb-section">Pen</span>
+        <button class="wb-prop-btn" onclick={() => { showPenColorPopup = !showPenColorPopup; }} title="Pen color">
+          <span class="wb-swatch" style="background-color: {penColor || 'transparent'}"></span>
+        </button>
+        {#if showPenColorPopup}
+          <div class="wb-popup"><button class="wb-popup-none" onclick={() => { penColor = themeInk(); showPenColorPopup = false; }}>Default</button>
+            {#each PALETTE as c}<button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { penColor = c; showPenColorPopup = false; }}></button>{/each}</div>
+        {/if}
+        <span class="wb-sep">|</span>
+        <span class="wb-section">Width</span>
+        <input type="range" class="wb-slider wb-slider-sm" min="1" max="10" value={penWidth} oninput={(e) => { penWidth = Number(e.currentTarget.value); }} />
+        <span class="wb-prop-val">{penWidth}px</span>
+        <span class="wb-sep">|</span>
+        <span class="wb-section">Style</span>
+        <button class="wb-prop-btn" class:wb-active={penStyle === 'solid'} onclick={() => { penStyle = 'solid'; }} title="Solid">━</button>
+        <button class="wb-prop-btn" class:wb-active={penStyle === 'dashed'} onclick={() => { penStyle = 'dashed'; }} title="Dashed">╌</button>
+        <button class="wb-prop-btn" class:wb-active={penStyle === 'dotted'} onclick={() => { penStyle = 'dotted'; }} title="Dotted">⋯</button>
+      </div>
+    {/if}
 
     {#if activeObj && !isGroup}
       <div class="wb-prop-bar">
@@ -672,14 +872,14 @@
           <div class="wb-popup"><button class="wb-popup-none" onclick={() => { setFill(null); showFillPopup = false; }}>None</button>
             {#each PALETTE as c}<button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { setFill(c); showFillPopup = false; }}></button>{/each}</div>
         {/if}
-        <!-- Fill style: solid / hatch / cross-hatch / dots. The hatched
-             options swap obj.fill from a color string to a fabric.Pattern
-             generated by @utils/hatchPattern. The solid button just keeps
-             obj.fill as the current color string. -->
+        <!-- §45 fill style: drawn by rough.js when non-solid. The
+             obj.fill stays a color string; the chosen `fillStyle` lives
+             on the object and the patched _render dispatches accordingly. -->
         <button class="wb-prop-btn" class:wb-active={curFillStyle === 'solid'} onclick={() => setFillStyle('solid')} title="Solid fill">■</button>
-        <button class="wb-prop-btn wb-hatch-btn" class:wb-active={curFillStyle === 'hatch'} onclick={() => setFillStyle('hatch')} title="Hatch fill" style="background-image: url({hatchPreview('hatch')})"></button>
-        <button class="wb-prop-btn wb-hatch-btn" class:wb-active={curFillStyle === 'cross-hatch'} onclick={() => setFillStyle('cross-hatch')} title="Cross-hatch fill" style="background-image: url({hatchPreview('cross-hatch')})"></button>
-        <button class="wb-prop-btn wb-hatch-btn" class:wb-active={curFillStyle === 'dots'} onclick={() => setFillStyle('dots')} title="Dot fill" style="background-image: url({hatchPreview('dots')})"></button>
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'hachure'} onclick={() => setFillStyle('hachure')} title="Hachure fill">▥</button>
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'cross-hatch'} onclick={() => setFillStyle('cross-hatch')} title="Cross-hatch fill">▦</button>
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'dots'} onclick={() => setFillStyle('dots')} title="Dot fill">⠿</button>
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'zigzag'} onclick={() => setFillStyle('zigzag')} title="Zigzag fill">⌇</button>
         <span class="wb-sep">|</span>
         <span class="wb-section">Opc</span>
         <input type="range" class="wb-slider" min="0" max="100" value={curOpacity} oninput={(e) => setOpacity(Number(e.currentTarget.value))} />
@@ -698,6 +898,10 @@
         <select class="wb-select" onchange={(e) => setDashStyle(DASH_OPTIONS[Number(e.currentTarget.value)].val)}>
           {#each DASH_OPTIONS as opt, i}<option value={i}>{opt.label}</option>{/each}
         </select>
+        <span class="wb-sep">|</span>
+        <!-- §45 sketchy toggle: toggles the per-shape wobble. Patched
+             _render reads `obj.sketchy` and dispatches to rough.js. -->
+        <button class="wb-prop-btn wb-prop-label" class:wb-active={curSketchy} onclick={toggleSketchy} title="Toggle sketchy outline">Sketchy</button>
         <span class="wb-sep">|</span>
         <button class="wb-prop-btn wb-prop-label" onclick={() => { showFillPopup = false; showBorderPopup = false; showPatternPopup = false; showGradientPopup = !showGradientPopup; }}>Grad</button>
         {#if showGradientPopup}
@@ -748,10 +952,6 @@
   .wb-prop-label { font-size: 10px; text-transform: uppercase; }
   .wb-active { background: var(--color-primary, #6366f1); color: var(--color-text-inverse, #ffffff); }
   .wb-swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--color-border-primary, #e5e7eb); display: inline-block; }
-  /* Hatch-style preview buttons: square, fixed size, show the pattern
-     dataURL as background. background-image is set inline per button so
-     it picks up the current fill color. */
-  .wb-hatch-btn { width: 22px; height: 22px; padding: 0; background-repeat: repeat; background-size: 16px 16px; }
   .wb-popup { position: absolute; top: 100%; left: 16px; z-index: 10; display: flex; gap: 4px; flex-wrap: wrap; padding: 6px; background: var(--color-surface-primary, #ffffff); border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: 6px; box-shadow: var(--shadow-lg, 0 4px 12px rgba(0,0,0,0.1)); align-items: center; }
   .wb-popup-wide { gap: 6px; min-width: 200px; }
   .wb-popup-label { width: 100%; font-size: 10px; color: var(--color-text-secondary, #6b7280); text-transform: uppercase; }
