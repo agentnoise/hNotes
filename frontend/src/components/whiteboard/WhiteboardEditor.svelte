@@ -212,14 +212,28 @@
   // we don't want space to start a pan while the user is typing a frame
   // name into the rename modal.
   function onWindowKeyDown(e: KeyboardEvent): void {
-    if (e.code !== 'Space') return;
     const t = e.target as HTMLElement | null;
+    // Skip when the user is typing into an input/textarea/contenteditable.
+    // Covers the rename modal AND fabric's hidden IText edit-mode
+    // textarea, so typing or backspacing while editing text doesn't
+    // bubble out and delete the whole object.
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-    if (!panDrag.spaceHeld) {
-      panDrag.spaceHeld = true;
-      if (canvas) canvas.defaultCursor = 'grab';
+
+    if (e.code === 'Space') {
+      if (!panDrag.spaceHeld) {
+        panDrag.spaceHeld = true;
+        if (canvas) canvas.defaultCursor = 'grab';
+      }
+      e.preventDefault();
+      return;
     }
-    e.preventDefault();
+
+    if (e.code === 'Delete' || e.code === 'Backspace') {
+      if (!canvas || !ready) return;
+      if (canvas.getActiveObjects().length === 0) return;
+      deleteSelected();
+      e.preventDefault();
+    }
   }
 
   function onWindowKeyUp(e: KeyboardEvent): void {
