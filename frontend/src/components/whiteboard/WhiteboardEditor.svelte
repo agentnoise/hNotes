@@ -285,6 +285,12 @@
     if (!canvas) return;
     frameMemberIndex.clear();
     for (const obj of canvas.getObjects()) {
+      // `frameId` is overloaded: on a Frame it's the frame's *own* id;
+      // on every other object it's the id of the owning frame. Skip
+      // frames here — including a frame in its own member set causes
+      // recomputeFrameBounds to feed its current bbox back into the
+      // new bbox calc and grow by 2*pad on every member move.
+      if (isFrameObject(obj)) continue;
       const fid = (obj as any).frameId as string | undefined;
       if (fid) {
         let set = frameMemberIndex.get(fid);
@@ -332,24 +338,6 @@
       }
     }
     return best;
-  }
-
-  function recomputeFrameBounds(frame: Frame, pad = 16): void {
-    if (!canvas) return;
-    const members = frameMemberIndex.get(frame.frameId);
-    if (!members || members.size === 0) return;
-    let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
-    for (const obj of members) {
-      const b = obj.getBoundingRect();
-      minL = Math.min(minL, b.left);
-      minT = Math.min(minT, b.top);
-      maxR = Math.max(maxR, b.left + b.width);
-      maxB = Math.max(maxB, b.top + b.height);
-    }
-    if (minL === Infinity) return;
-    frame.set({ left: minL - pad, top: minT - pad, width: maxR - minL + pad * 2, height: maxB - minT + pad * 2 });
-    frame.setCoords();
-    canvas.requestRenderAll();
   }
 
   // ── Frame draw state ──
@@ -449,6 +437,14 @@
       name: nextFrameName(),
     });
     canvas.add(f);
+    // Fabric adds new objects on top of the z-stack and hit-tests
+    // top-down. With the frame on top, clicks on lassoed members would
+    // hit the frame's bbox first and select the frame instead — so
+    // freshly-lasso'd members became uneditable. Send the frame to the
+    // back so members render above it and stay hit-testable.
+    // (Drag-into-frame doesn't have this problem because the frame is
+    // already below the dragged object in the z-stack.)
+    canvas.sendObjectToBack(f);
     for (const obj of inside) {
       (obj as any).frameId = f.frameId;
     }
@@ -910,19 +906,18 @@
         if (!isFrameObject(obj)) {
           const owner = findOwningFrame(obj);
           const prev = (obj as any).frameId;
+          // Membership transition only. The frame keeps whatever size
+          // the user drew or manually resized to — moving members
+          // doesn't reshape the frame. Resize via the frame's own
+          // handles.
           if (owner) {
             (obj as any).frameId = owner.frameId;
-            recomputeFrameBounds(owner);
           } else {
             (obj as any).frameId = null;
-            if (prev) {
-              const oldFrame = canvas!.getObjects().find(o => isFrameObject(o) && (o as Frame).frameId === prev) as Frame | undefined;
-              if (oldFrame) recomputeFrameBounds(oldFrame);
-            }
           }
+          void prev;
           rebuildMemberIndex();
         }
-        // 43E: auto-resize frame around members (skip if frame itself is being moved)
         bumpActive();
       });
       canvas.on('object:removed', () => { rebuildMemberIndex(); persist(); });

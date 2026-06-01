@@ -222,6 +222,11 @@ function generateDrawable(rc: RoughCanvas, obj: ShapeLike): Drawable {
   switch (obj.type) {
     case 'Rect':
     case 'rect':
+    // Frame extends fabric.Rect with a custom `type` discriminator. Its
+    // border draws as a rectangle, so route it through the Rect case;
+    // Frame's own _render appends the label after super._render returns.
+    case 'Frame':
+    case 'frame':
       // Fabric translates ctx to the shape's center; rect drawn from
       // (-w/2, -h/2) with dimensions w×h centers it correctly.
       return rc.generator.rectangle(-w / 2, -h / 2, w, h, opts);

@@ -26,6 +26,14 @@ export class Frame extends Rect {
       strokeDashArray: [8, 5],
       rx: 6,
       ry: 6,
+      // Fabric caches each object to an offscreen canvas sized to its
+      // bounding box. The Frame's name label is drawn at y =
+      // -height/2 - 4 (above the top edge) — which falls OUTSIDE the
+      // cache canvas and gets clipped during the blit, so the label
+      // never appears. Disabling object caching forces fabric to draw
+      // the Frame directly to the main canvas where the label is
+      // visible.
+      objectCaching: false,
       ...options,
       frameId,
       name,
@@ -54,6 +62,11 @@ export class Frame extends Rect {
           (options.frameId as string) ?? crypto.randomUUID();
         (obj as any).name = (options.name as string) ?? 'Frame';
         (obj as any).kind = 'frame';
+        // Override the persisted objectCaching:true for frames saved
+        // before this fix — without it, the cached cache canvas keeps
+        // clipping the label even after the constructor's default
+        // changed.
+        (obj as any).objectCaching = false;
         return obj;
       },
     );
