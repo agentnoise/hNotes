@@ -252,6 +252,19 @@ function generateDrawable(rc: RoughCanvas, obj: ShapeLike): Drawable {
       return rc.generator.line(x1 - cx, y1 - cy, x2 - cx, y2 - cy, opts);
     }
 
+    case 'Triangle':
+    case 'triangle': {
+      // Fabric.Triangle renders three vertices around the shape's
+      // center: bottom-left → top → bottom-right. Rough.js polygon
+      // takes the same point list.
+      const pts: [number, number][] = [
+        [-w / 2, h / 2],
+        [0, -h / 2],
+        [w / 2, h / 2],
+      ];
+      return rc.generator.polygon(pts, opts);
+    }
+
     default:
       // Unknown shape — return an empty drawable. Caller falls back to
       // fabric's default render via the `shouldUseRough` gate upstream.

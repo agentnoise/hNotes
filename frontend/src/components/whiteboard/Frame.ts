@@ -11,6 +11,15 @@ export class Frame extends Rect {
     const frameId = (options.frameId as string) ?? crypto.randomUUID();
     const name = (options.name as string) ?? 'Frame';
     const merged = {
+      // Fabric v7 deprecated the 'left'/'top' origin defaults in favor
+      // of 'center'. Without pinning these explicitly, `new Frame({
+      // left: x, top: y, ... })` treats (x, y) as the frame's CENTER
+      // and the lasso-drawn frame ends up shifted by half its size.
+      // Persisted frames round-trip their own originX/originY through
+      // fabric's serializer, so this default only affects fresh
+      // constructions where the caller didn't specify.
+      originX: 'left',
+      originY: 'top',
       fill: 'transparent',
       stroke: '#3b82f6',
       strokeWidth: 2,

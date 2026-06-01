@@ -15,7 +15,7 @@
  * A sentinel flag on each prototype prevents double-wrapping (which
  * would call the original render twice via the original-reference).
  */
-import { Rect, Ellipse, Polygon, Line } from 'fabric';
+import { Rect, Ellipse, Polygon, Line, Triangle } from 'fabric';
 import { renderSketchy, shouldUseRough } from './roughRender';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 
@@ -30,6 +30,9 @@ export function installRoughPatch(): void {
   patchShapeClass(Ellipse.prototype);
   patchShapeClass(Polygon.prototype);
   patchShapeClass(Line.prototype);
+  // Triangle is used for the arrow's head. Without this patch the
+  // arrowhead stays clean while the shaft (Line) goes sketchy.
+  patchShapeClass(Triangle.prototype);
 }
 
 function patchShapeClass(proto: object): void {

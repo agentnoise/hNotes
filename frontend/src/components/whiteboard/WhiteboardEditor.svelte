@@ -35,6 +35,7 @@
   import type { SketchyFillStyle } from '@utils/roughRender';
   import { migrateLegacyHatchObject } from '@utils/roughRender';
   import { installRoughPatch } from '@utils/roughRenderPatch';
+  import PromptModal from '@components/PromptModal.svelte';
 
   registerFrame();
   registerFrameIdProperty();
@@ -94,6 +95,13 @@
   let penStyle = $state<PenStyle>('solid');
   let showPenColorPopup = $state(false);
   let globalSketchy = $state<boolean>(false);
+
+  // §43 frame-rename modal state. `renameFrameId` is the target frame's
+  // id — we look it up at submit time so a stale reference can't
+  // out-survive a delete/restore cycle between dblclick and OK.
+  let renameOpen = $state<boolean>(false);
+  let renameDefault = $state<string>('');
+  let renameFrameId = $state<string | null>(null);
 
   // RoughCanvas lives in onMount; bound to the same lower-canvas as
   // fabric. The prototype-level _render patch reaches it via the fabric
@@ -195,106 +203,107 @@
   let frameStartX = 0;
   let frameStartY = 0;
   let framePreview: Rect | null = null;
-  let frameCleanup: (() => void) | null = null;
 
   function setupFrameDraw(): void {
-    if (!canvas || !canvasEl) return;
-    canvas.selection = false;
+    if (!canvas) return;
     canvas.isDrawingMode = false;
+    canvas.selection = false;
     frameDraw = true;
-
-    const el = canvasEl;
-
-    function clientToCanvas(e: MouseEvent): { x: number; y: number } {
-      const r = el.getBoundingClientRect();
-      return { x: e.clientX - r.left, y: e.clientY - r.top };
-    }
-
-    function onDown(e: MouseEvent): void {
-      if (!canvas) return;
-      const p = clientToCanvas(e);
-      frameStartX = p.x;
-      frameStartY = p.y;
-      framePreview = new Rect({
-        left: p.x, top: p.y, width: 0, height: 0,
-        fill: 'rgba(59,130,246,0.08)',
-        stroke: '#3b82f6', strokeWidth: 2, strokeDashArray: [8, 5],
-        selectable: false, evented: false,
-      });
-      canvas.add(framePreview);
-      canvas.requestRenderAll();
-    }
-
-    function onMove(e: MouseEvent): void {
-      if (!canvas || !framePreview) return;
-      const p = clientToCanvas(e);
-      const left = Math.min(frameStartX, p.x);
-      const top = Math.min(frameStartY, p.y);
-      const w = Math.abs(p.x - frameStartX);
-      const h = Math.abs(p.y - frameStartY);
-      framePreview.set({ left, top, width: w, height: h });
-      canvas!.requestRenderAll();
-    }
-
-    function onUp(_e: MouseEvent): void {
-      if (!canvas || !framePreview) return;
-      const rect = framePreview;
-      framePreview = null;
-
-      const inside = canvas.getObjects().filter(
-        (obj) => obj !== rect && obj.intersectsWithObject(rect),
-      );
-      canvas.remove(rect);
-
-      if (inside.length > 0 || rect.width! * rect.height! < 10) {
-        const f = new Frame({
-          left: rect.left, top: rect.top,
-          width: rect.width! > 0 ? rect.width : 300,
-          height: rect.height! > 0 ? rect.height : 200,
-          name: nextFrameName(),
-        });
-        canvas.add(f);
-        for (const obj of inside) {
-          (obj as any).frameId = f.frameId;
-        }
-        canvas.setActiveObject(f);
-        canvas.fire('selection:created', { selected: [f] });
-        rebuildMemberIndex();
-        canvas.requestRenderAll();
-        bumpActive();
-        persist();
-      } else {
-        canvas.requestRenderAll();
-      }
-
-      teardownFrameDraw();
-      tool = 'select';
-      canvas!.selection = true;
-      frameDraw = false;
-    }
-
-    el.addEventListener('mousedown', onDown);
-    const winMove = (e: MouseEvent) => onMove(e);
-    const winUp = (e: MouseEvent) => {
-      onUp(e);
-      teardownFrameDraw();
-      tool = 'select';
-      if (canvas) canvas.selection = true;
-      frameDraw = false;
-    };
-    window.addEventListener('mousemove', winMove);
-    window.addEventListener('mouseup', winUp);
-
-    frameCleanup = () => {
-      el.removeEventListener('mousedown', onDown);
-      window.removeEventListener('mousemove', winMove);
-      window.removeEventListener('mouseup', winUp);
-    };
+    canvas.on('mouse:down', onFrameMouseDown);
+    canvas.on('mouse:move', onFrameMouseMove);
+    canvas.on('mouse:up', onFrameMouseUp);
   }
 
   function teardownFrameDraw(): void {
-    if (frameCleanup) { frameCleanup(); frameCleanup = null; }
-    if (framePreview && canvas) { canvas.remove(framePreview); framePreview = null; }
+    if (!canvas) return;
+    canvas.off('mouse:down', onFrameMouseDown);
+    canvas.off('mouse:move', onFrameMouseMove);
+    canvas.off('mouse:up', onFrameMouseUp);
+    if (framePreview) { canvas.remove(framePreview); framePreview = null; }
+    frameDraw = false;
+  }
+
+  function onFrameMouseDown(opt: any): void {
+    if (!canvas) return;
+    frameStartX = opt.scenePoint.x;
+    frameStartY = opt.scenePoint.y;
+    framePreview = new Rect({
+      left: frameStartX, top: frameStartY, width: 0, height: 0,
+      // Fabric v7 deprecated the 'left'/'top' origin defaults. Without
+      // pinning these, the rect ends up centered on the cursor instead
+      // of corner-anchored. See the analogous fix in the §41 group-draw.
+      originX: 'left', originY: 'top',
+      fill: 'rgba(59,130,246,0.08)',
+      stroke: '#3b82f6', strokeWidth: 2, strokeDashArray: [8, 5],
+      selectable: false, evented: false,
+      excludeFromExport: true,
+    });
+    canvas.add(framePreview);
+    canvas.requestRenderAll();
+  }
+
+  function onFrameMouseMove(opt: any): void {
+    if (!canvas || !framePreview) return;
+    const x = opt.scenePoint.x;
+    const y = opt.scenePoint.y;
+    const left = Math.min(frameStartX, x);
+    const top = Math.min(frameStartY, y);
+    framePreview.set({
+      left, top,
+      width: Math.abs(x - frameStartX),
+      height: Math.abs(y - frameStartY),
+    });
+    // intersectsWithObject reads cached bounding-box coords; without
+    // setCoords() it would test against the rect's original 0×0 box and
+    // never match any inside objects on mouseup.
+    framePreview.setCoords();
+    canvas.requestRenderAll();
+  }
+
+  function onFrameMouseUp(_opt: any): void {
+    if (!canvas) return;
+    const rect = framePreview;
+    framePreview = null;
+    teardownFrameDraw();
+    tool = 'select';
+    canvas.selection = true;
+
+    if (!rect) return;
+    rect.setCoords();
+
+    const inside = canvas.getObjects().filter(
+      (obj) => obj !== rect && obj.intersectsWithObject(rect),
+    );
+    canvas.remove(rect);
+
+    // Refuse to create a tiny frame from an accidental click with no
+    // contents. A tiny frame *with* contents is still useful, so the
+    // guard only fires when both are true.
+    if (inside.length === 0 && rect.width! * rect.height! < 10) {
+      canvas.requestRenderAll();
+      return;
+    }
+
+    // Frames are containers, not Groups — objects lasso'd into a frame
+    // stay on the canvas at their original positions; only their
+    // `frameId` changes. Members move with the frame via the
+    // object:moving propagation in onMount.
+    const f = new Frame({
+      left: rect.left!, top: rect.top!,
+      width: Math.max(rect.width!, 10),
+      height: Math.max(rect.height!, 10),
+      name: nextFrameName(),
+    });
+    canvas.add(f);
+    for (const obj of inside) {
+      (obj as any).frameId = f.frameId;
+    }
+    rebuildMemberIndex();
+    canvas.setActiveObject(f);
+    canvas.fire('selection:created', { selected: [f] });
+    canvas.requestRenderAll();
+    bumpActive();
+    persist();
   }
 
   function nextFrameName(): string {
@@ -316,12 +325,32 @@
     const target: any = opt.target;
     if (!isFrameObject(target)) return;
     const frame = target as Frame;
-    const newName = prompt('Frame name:', frame.name);
-    if (newName != null && newName.trim()) {
-      frame.name = newName.trim();
-      canvas.requestRenderAll();
-      persist();
-    }
+    renameFrameId = frame.frameId;
+    renameDefault = frame.name;
+    renameOpen = true;
+  }
+
+  function onRenameSubmit(value: string): void {
+    const id = renameFrameId;
+    renameOpen = false;
+    renameFrameId = null;
+    if (!id || !canvas) return;
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    // Look up the frame by id at submit time — defends against the
+    // frame being deleted between dblclick and OK.
+    const frame = canvas
+      .getObjects()
+      .find((o) => isFrameObject(o) && (o as Frame).frameId === id) as Frame | undefined;
+    if (!frame) return;
+    frame.name = trimmed;
+    canvas.requestRenderAll();
+    persist();
+  }
+
+  function onRenameCancel(): void {
+    renameOpen = false;
+    renameFrameId = null;
   }
 
   // ── Group-based grouping (legacy Group button) ──
@@ -397,29 +426,48 @@
 
   /** §45 — Set the rough.js fill style. Non-solid styles activate the
    *  patched _render path. Lazily seeds the shape so wobble patterns
-   *  stay stable across renders. */
+   *  stay stable across renders. For Groups (e.g. the arrow), the
+   *  fill style is set on every child — rough.js renders the children,
+   *  not the Group itself. */
   function setFillStyle(style: SketchyFillStyle): void {
     const o = activeObj as any;
     if (!o || !canvas) return;
-    o.fillStyle = style;
-    if (style !== 'solid' && typeof o.roughSeed !== 'number') {
-      o.roughSeed = randomSeed();
+    forEachRoughTarget(o, (child) => {
+      child.fillStyle = style;
+      if (style !== 'solid' && typeof child.roughSeed !== 'number') {
+        child.roughSeed = randomSeed();
+      }
+      syncRoughCaching(child);
+    });
+    // Group itself needs cache disabled so it doesn't blit an empty
+    // cache canvas over the rough-rendered children.
+    if (isFabricGroup(o)) {
+      if (o.objectCaching !== false) { o.objectCaching = false; o.dirty = true; }
     }
-    syncRoughCaching(o);
     canvas.requestRenderAll();
     canvas.fire('object:modified', { target: o });
   }
 
-  /** §45 — Toggle per-shape sketchy outline. */
+  /** §45 — Toggle per-shape sketchy outline. For Groups, toggles every
+   *  child plus the Group's cache flag. */
   function toggleSketchy(): void {
     const o = activeObj as any;
     if (!o || !canvas) return;
+    // Use the top-level object's current state as the source of truth
+    // for the toggle direction; otherwise children with mismatched
+    // flags could flip in inconsistent directions.
     const next = !o.sketchy;
-    o.sketchy = next;
-    if (next && typeof o.roughSeed !== 'number') {
-      o.roughSeed = randomSeed();
+    forEachRoughTarget(o, (child) => {
+      child.sketchy = next;
+      if (next && typeof child.roughSeed !== 'number') {
+        child.roughSeed = randomSeed();
+      }
+      syncRoughCaching(child);
+    });
+    o.sketchy = next; // also stamp the Group itself so curSketchy reads it
+    if (isFabricGroup(o)) {
+      if (next && o.objectCaching !== false) { o.objectCaching = false; o.dirty = true; }
     }
-    syncRoughCaching(o);
     canvas.requestRenderAll();
     canvas.fire('object:modified', { target: o });
   }
@@ -436,6 +484,22 @@
       o.objectCaching = false;
       o.dirty = true;
     }
+  }
+
+  /** Walk a fabric object treating Groups as a recursive container of
+   *  their `_objects`. The callback fires on each leaf object whose
+   *  rendering goes through the rough.js patches. */
+  function forEachRoughTarget(o: any, fn: (child: any) => void): void {
+    if (isFabricGroup(o)) {
+      const children: any[] = o._objects ?? [];
+      for (const child of children) forEachRoughTarget(child, fn);
+    } else {
+      fn(o);
+    }
+  }
+
+  function isFabricGroup(o: any): boolean {
+    return o?.type === 'group' || o?.type === 'Group';
   }
 
   function randomSeed(): number {
@@ -566,10 +630,16 @@
       (l as any).frameId = null; canvas.add(l); canvas.setActiveObject(l); canvas.fire('selection:created', { selected: [l] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'arrow') {
       const pts: [number, number, number, number] = [80, 100, 220, 100];
-      const shaft = new Line(pts, { stroke: '#f59e0b', strokeWidth: 3 });
+      // Arrow is a Group of [shaft, head]. To render sketchy, each
+      // child needs its own sketchy + seed flags (the prototype
+      // patches act on the children, not the Group), and the Group
+      // itself needs objectCaching:false so it doesn't blit an empty
+      // cache canvas over the rough.js output. Separate sketchyOptions
+      // calls give the two children distinct seeds for visual variety.
+      const shaft = new Line(pts, { stroke: '#f59e0b', strokeWidth: 3, ...sketchyOptions() });
       const angle = Math.atan2(pts[3]-pts[1], pts[2]-pts[0]) + Math.PI/2;
-      const head = new Triangle({ left: pts[2], top: pts[3], width: 12, height: 12, fill: '#f59e0b', angle: (angle*180)/Math.PI, originX: 'center', originY: 'bottom' });
-      const g = new Group([shaft, head], { left: 80, top: 100 });
+      const head = new Triangle({ left: pts[2], top: pts[3], width: 12, height: 12, fill: '#f59e0b', angle: (angle*180)/Math.PI, originX: 'center', originY: 'bottom', ...sketchyOptions() });
+      const g = new Group([shaft, head], { left: 80, top: 100, ...(globalSketchy ? { objectCaching: false } : {}) });
       canvas.add(g); canvas.setActiveObject(g); canvas.fire('selection:created', { selected: [g] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'text') {
       const t = new IText('Text', { left: 90, top: 90, fontSize: 22, fill: themeInk() });
@@ -693,26 +763,49 @@
       canvas.on('object:removed', () => { rebuildMemberIndex(); persist(); });
       canvas.on('path:created', persist);
 
+      // Frame drag propagation. Arm the stash on mouse:down, translate
+      // members on each object:moving, disarm on mouse:up. Anchoring on
+      // mouse:down (rather than the first object:moving event) ensures
+      // the gesture lifecycle is deterministic — clicks that fabric
+      // accompanies with a stray object:moving event no longer
+      // accumulate stale-delta drift into the member positions.
+      canvas.on('mouse:down', (e: any) => {
+        const t = e.target;
+        if (!t || !isFrameObject(t)) return;
+        const f = t as Frame;
+        frameDragStash.set(f.frameId, {
+          lastLeft: f.left!,
+          lastTop: f.top!,
+          moving: true,
+        });
+      });
+
       canvas.on('object:moving', (e: any) => {
         const obj = e.target;
         if (!obj || !isFrameObject(obj) || !ready) return;
         const frame = obj as Frame;
+        const stash = frameDragStash.get(frame.frameId);
+        // No mouse:down arming → this object:moving event wasn't started
+        // by a real drag. Refuse to translate members.
+        if (!stash || !stash.moving) return;
         const members = frameMemberIndex.get(frame.frameId);
-        if (!members || members.size === 0) return;
-        const stash = frameDragStash.get(frame.frameId) || { lastLeft: frame.left!, lastTop: frame.top!, moving: false };
-        if (!stash.moving) { stash.lastLeft = frame.left!; stash.lastTop = frame.top!; stash.moving = true; frameDragStash.set(frame.frameId, stash); }
+        if (!members || members.size === 0) {
+          stash.lastLeft = frame.left!;
+          stash.lastTop = frame.top!;
+          return;
+        }
         const dx = frame.left! - stash.lastLeft;
         const dy = frame.top! - stash.lastTop;
         if (dx === 0 && dy === 0) return;
         stash.lastLeft = frame.left!;
         stash.lastTop = frame.top!;
-        for (const obj of members) {
-          obj.set({ left: (obj.left ?? 0) + dx, top: (obj.top ?? 0) + dy });
-          obj.setCoords();
+        for (const m of members) {
+          m.set({ left: (m.left ?? 0) + dx, top: (m.top ?? 0) + dy });
+          m.setCoords();
         }
       });
 
-      canvas.on('object:modified', () => {
+      canvas.on('mouse:up', () => {
         for (const [, stash] of frameDragStash) stash.moving = false;
       });
 
@@ -898,6 +991,16 @@
     </div>
   </div>
 </div>
+
+<PromptModal
+  isOpen={renameOpen}
+  title="Rename frame"
+  message="New name for this frame:"
+  defaultValue={renameDefault}
+  placeholder="Frame name"
+  onSubmit={onRenameSubmit}
+  onCancel={onRenameCancel}
+/>
 
 <style>
   .wb-root { display: flex; flex-direction: column; height: 100%; width: 100%; }
