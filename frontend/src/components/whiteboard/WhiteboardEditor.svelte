@@ -25,6 +25,12 @@
     getCurrentData,
   } from '@stores/whiteboard.svelte';
   import { getCurrentMode } from '@stores/theme.svelte';
+  import {
+    buildHatchPattern,
+    getPatternPreviewDataURL,
+    readHatchMeta,
+    type HatchStyle,
+  } from '@utils/hatchPattern';
 
   interface Props {
     path: string;
@@ -79,10 +85,37 @@
     activeObj?.type === 'group' || activeObj?.type === 'activeselection',
   );
 
-  const curFill = $derived(typeof (activeObj as any)?.fill === 'string' ? (activeObj as any).fill : '');
+  // The fill on the object can be:
+  //   - a color string (solid)
+  //   - a fabric.Pattern with hatch meta we stamped (`readHatchMeta` returns non-null)
+  //   - a fabric.Pattern from the image-URL pattern picker (no meta)
+  //   - a fabric.Gradient
+  //
+  // Style + color also live on the object as `fillHatchStyle` /
+  // `fillHatchColor` custom props (whitelisted in HNOTES_CUSTOM_PROPS so
+  // fabric round-trips them through save/load). Those object-level
+  // fields are the canonical source — fabric's Pattern.toObject drops
+  // the marker we stamp on the Pattern instance during serialise, so on
+  // load the Pattern has no marker but the object does.
+  const curFillRaw = $derived((activeObj as any)?.fill ?? null);
+  const curFillMeta = $derived(readHatchMeta(curFillRaw));
+  const curFillStyle = $derived<HatchStyle>(
+    ((activeObj as any)?.fillHatchStyle as HatchStyle | undefined) ??
+    curFillMeta?.style ??
+    'solid',
+  );
+  const curFill = $derived(
+    ((activeObj as any)?.fillHatchColor as string | undefined) ??
+    curFillMeta?.color ??
+    (typeof curFillRaw === 'string' ? curFillRaw : ''),
+  );
   const curStroke = $derived(typeof (activeObj as any)?.stroke === 'string' ? (activeObj as any).stroke : '');
   const curOpacity = $derived(((activeObj as any)?.opacity ?? 1) * 100);
   const curStrokeWidth = $derived((activeObj as any)?.strokeWidth ?? 2);
+
+  // Default color used when the user picks a hatch style but the object
+  // has no current solid color to inherit (e.g. `fill: 'transparent'`).
+  const HATCH_FALLBACK_COLOR = '#374151';
 
   // ── Group draw state ──
   let groupDraw = $state(false);
@@ -263,10 +296,75 @@
   }
 
   // ── Property setters ──
+  /**
+   * Assign a fill that respects both the current color *and* the current
+   * fill-style. Picking a color swatch keeps an active hatch style alive
+   * by rebuilding the pattern with the new color; picking 'None' falls
+   * back to a transparent solid fill regardless of style.
+   */
   function setFill(color: string | null): void {
     const o = activeObj;
     if (!o || !canvas) return;
-    o.set('fill', color ?? 'transparent');
+    if (color === null) {
+      o.set('fill', 'transparent');
+      stampHatchMeta(o, undefined, undefined);
+    } else if (curFillStyle === 'solid') {
+      o.set('fill', color);
+      stampHatchMeta(o, undefined, undefined);
+    } else {
+      o.set('fill', buildHatchPattern(curFillStyle, color, 1));
+      stampHatchMeta(o, curFillStyle, color);
+    }
+    canvas.requestRenderAll();
+    canvas.fire('object:modified', { target: o });
+  }
+
+  /**
+   * Persist hatch metadata on the object itself. Fabric will round-trip
+   * these fields because they're listed in HNOTES_CUSTOM_PROPS. Clearing
+   * (passing undefined for both) is how we mark the fill as solid.
+   */
+  function stampHatchMeta(
+    o: any,
+    style: HatchStyle | undefined,
+    color: string | undefined,
+  ): void {
+    if (style === undefined || style === 'solid') {
+      delete o.fillHatchStyle;
+      delete o.fillHatchColor;
+    } else {
+      o.fillHatchStyle = style;
+      o.fillHatchColor = color;
+    }
+  }
+
+  /**
+   * Build a dataURL preview of a hatch style at the active object's
+   * current color (or the fallback). Used by the toolbar buttons as
+   * their CSS background-image so the button visually shows what each
+   * style will look like at the active color.
+   */
+  function hatchPreview(style: Exclude<HatchStyle, 'solid'>): string {
+    return getPatternPreviewDataURL(style, curFill || HATCH_FALLBACK_COLOR);
+  }
+
+  /**
+   * Switch the fill style (solid / hatch / cross-hatch / dots) while
+   * preserving the current fill color. If the object currently has no
+   * usable color (transparent or pattern-without-color), fall back to
+   * HATCH_FALLBACK_COLOR so the new hatch is actually visible.
+   */
+  function setFillStyle(style: HatchStyle): void {
+    const o = activeObj;
+    if (!o || !canvas) return;
+    const color = curFill || HATCH_FALLBACK_COLOR;
+    if (style === 'solid') {
+      o.set('fill', color);
+      stampHatchMeta(o, undefined, undefined);
+    } else {
+      o.set('fill', buildHatchPattern(style, color, 1));
+      stampHatchMeta(o, style, color);
+    }
     canvas.requestRenderAll();
     canvas.fire('object:modified', { target: o });
   }
@@ -364,9 +462,24 @@
     return cssVar('--color-text-primary', '#374151');
   }
 
+  // Custom object fields whitelisted in canvas.toJSON. Fabric drops
+  // any prop not listed here when serialising, even when stamped on
+  // the object. `fillHatchStyle` + `fillHatchColor` let us recover the
+  // segmented-control selection on load — the visual pattern survives
+  // automatically through fabric's Pattern.toObject (source dataURL +
+  // repeat), but the marker we stamp on the Pattern instance does not.
+  const HNOTES_CUSTOM_PROPS = ['fillHatchStyle', 'fillHatchColor'];
+
   function serialize(): string {
     if (!canvas) return '';
-    return JSON.stringify({ kind: 'whiteboard', version: 1, fabric: canvas.toJSON() });
+    // toObject(propsToInclude) — fabric v7 split toJSON (zero-arg) from
+    // toObject(propsToInclude). The whitelist is required for custom
+    // object fields to make it into the saved JSON.
+    return JSON.stringify({
+      kind: 'whiteboard',
+      version: 1,
+      fabric: canvas.toObject(HNOTES_CUSTOM_PROPS),
+    });
   }
 
   function persist(): void {
@@ -413,7 +526,7 @@
       bumpActive();
       tool = 'select'; canvas.selection = true;
     } else if (next === 'line') {
-      const l = new Line([80, 80, 240, 140], { stroke: '#6366f1', strokeWidth: 3 });
+      const l = new Line([80, 110, 240, 110], { stroke: '#6366f1', strokeWidth: 3 });
       canvas.add(l);
       canvas.setActiveObject(l);
       canvas.fire('selection:created', { selected: [l] });
@@ -559,6 +672,14 @@
           <div class="wb-popup"><button class="wb-popup-none" onclick={() => { setFill(null); showFillPopup = false; }}>None</button>
             {#each PALETTE as c}<button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { setFill(c); showFillPopup = false; }}></button>{/each}</div>
         {/if}
+        <!-- Fill style: solid / hatch / cross-hatch / dots. The hatched
+             options swap obj.fill from a color string to a fabric.Pattern
+             generated by @utils/hatchPattern. The solid button just keeps
+             obj.fill as the current color string. -->
+        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'solid'} onclick={() => setFillStyle('solid')} title="Solid fill">■</button>
+        <button class="wb-prop-btn wb-hatch-btn" class:wb-active={curFillStyle === 'hatch'} onclick={() => setFillStyle('hatch')} title="Hatch fill" style="background-image: url({hatchPreview('hatch')})"></button>
+        <button class="wb-prop-btn wb-hatch-btn" class:wb-active={curFillStyle === 'cross-hatch'} onclick={() => setFillStyle('cross-hatch')} title="Cross-hatch fill" style="background-image: url({hatchPreview('cross-hatch')})"></button>
+        <button class="wb-prop-btn wb-hatch-btn" class:wb-active={curFillStyle === 'dots'} onclick={() => setFillStyle('dots')} title="Dot fill" style="background-image: url({hatchPreview('dots')})"></button>
         <span class="wb-sep">|</span>
         <span class="wb-section">Opc</span>
         <input type="range" class="wb-slider" min="0" max="100" value={curOpacity} oninput={(e) => setOpacity(Number(e.currentTarget.value))} />
@@ -627,6 +748,10 @@
   .wb-prop-label { font-size: 10px; text-transform: uppercase; }
   .wb-active { background: var(--color-primary, #6366f1); color: var(--color-text-inverse, #ffffff); }
   .wb-swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--color-border-primary, #e5e7eb); display: inline-block; }
+  /* Hatch-style preview buttons: square, fixed size, show the pattern
+     dataURL as background. background-image is set inline per button so
+     it picks up the current fill color. */
+  .wb-hatch-btn { width: 22px; height: 22px; padding: 0; background-repeat: repeat; background-size: 16px 16px; }
   .wb-popup { position: absolute; top: 100%; left: 16px; z-index: 10; display: flex; gap: 4px; flex-wrap: wrap; padding: 6px; background: var(--color-surface-primary, #ffffff); border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: 6px; box-shadow: var(--shadow-lg, 0 4px 12px rgba(0,0,0,0.1)); align-items: center; }
   .wb-popup-wide { gap: 6px; min-width: 200px; }
   .wb-popup-label { width: 100%; font-size: 10px; color: var(--color-text-secondary, #6b7280); text-transform: uppercase; }
