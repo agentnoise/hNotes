@@ -375,7 +375,13 @@ export interface CreateWhiteboardResponse {
 /** Opaque whiteboard document JSON ({"kind":"whiteboard","fabric":{...}}).
  *  The frontend does not validate the internal Fabric.js schema,
  *  but the `kind` discriminator provides a basic sanity check on load. */
-export type WhiteboardData = { kind: 'whiteboard'; fabric: unknown };
+export type WhiteboardData = {
+  kind: 'whiteboard';
+  fabric: unknown;
+  /** §46 — `[a, b, c, d, e, f]` viewport transform restored on load.
+   *  Optional for boards saved before pan/zoom was added. */
+  viewport?: number[];
+};
 
 /** Request body for POST /api/v1/diagrams — create a new .diagram file */
 export interface CreateDiagramRequest {

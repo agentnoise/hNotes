@@ -140,6 +140,147 @@
   let frameMemberIndex: Map<string, Set<import('fabric').FabricObject>> = new Map();
   let frameDragStash: Map<string, { lastLeft: number; lastTop: number; moving: boolean }> = new Map();
 
+  // ── §46 viewport (pan + zoom) ──
+  const ZOOM_MIN = 0.1;
+  const ZOOM_MAX = 5;
+  const ZOOM_STEP = 1.25;
+  // Live zoom readout reads from canvas.getZoom() via the activeKey bump
+  // pattern — wheel/zoom/reset all call bumpActive after mutating the
+  // viewport so the % display refreshes.
+  const curZoom = $derived.by(() => {
+    void activeKey;
+    return canvas?.getZoom() ?? 1;
+  });
+  // Pan-drag state. `panDrag.active` means the mouse is currently held
+  // down with the pan modifier (spacebar or middle button). `panDrag.
+  // spaceHeld` tracks the spacebar regardless of mouse state, so the
+  // cursor can show grab even before mousedown.
+  let panDrag = $state({ active: false, spaceHeld: false });
+  let panLast = { x: 0, y: 0 };
+  let panPrevSelection = true;
+
+  function clampZoom(z: number): number {
+    return Math.min(Math.max(z, ZOOM_MIN), ZOOM_MAX);
+  }
+
+  function zoomBy(factor: number): void {
+    if (!canvas) return;
+    const next = clampZoom(canvas.getZoom() * factor);
+    canvas.zoomToPoint({ x: canvas.getWidth() / 2, y: canvas.getHeight() / 2 } as any, next);
+    bumpActive();
+  }
+
+  function resetViewport(): void {
+    if (!canvas) return;
+    canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+    canvas.requestRenderAll();
+    bumpActive();
+    persist();
+  }
+
+  // ── §46 viewport event handlers ──
+
+  function onCanvasWheel(opt: any): void {
+    if (!canvas) return;
+    const e = opt.e as WheelEvent;
+    e.preventDefault();
+    e.stopPropagation();
+    // Trackpad pinch comes in as Ctrl+wheel from the OS. Treat plain
+    // wheel (mouse) and Ctrl+wheel (trackpad pinch) both as zoom.
+    // Shift+wheel pans the X axis. Plain trackpad two-finger scroll
+    // (no Ctrl) arrives with small deltas in both axes — treat that
+    // as pan.
+    const isPinchOrMouse = e.ctrlKey || (e.deltaY !== 0 && e.deltaX === 0 && !e.shiftKey);
+    if (isPinchOrMouse) {
+      const next = clampZoom(canvas.getZoom() * Math.pow(0.999, e.deltaY));
+      canvas.zoomToPoint({ x: e.offsetX, y: e.offsetY } as any, next);
+      bumpActive();
+      schedulePersist();
+      return;
+    }
+    if (e.shiftKey) {
+      canvas.relativePan({ x: -e.deltaY, y: 0 } as any);
+    } else {
+      canvas.relativePan({ x: -e.deltaX, y: -e.deltaY } as any);
+    }
+    bumpActive();
+    schedulePersist();
+  }
+
+  // Spacebar handling. Capture on keydown / release on keyup, but only
+  // when the focused element isn't an input/textarea/contenteditable —
+  // we don't want space to start a pan while the user is typing a frame
+  // name into the rename modal.
+  function onWindowKeyDown(e: KeyboardEvent): void {
+    if (e.code !== 'Space') return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (!panDrag.spaceHeld) {
+      panDrag.spaceHeld = true;
+      if (canvas) canvas.defaultCursor = 'grab';
+    }
+    e.preventDefault();
+  }
+
+  function onWindowKeyUp(e: KeyboardEvent): void {
+    if (e.code !== 'Space') return;
+    panDrag.spaceHeld = false;
+    if (canvas && !panDrag.active) canvas.defaultCursor = 'default';
+  }
+
+  function onWindowBlur(): void {
+    // Browser blur (alt-tab, focus loss) can leave the space-held flag
+    // stuck. Clear it.
+    if (panDrag.spaceHeld || panDrag.active) {
+      panDrag.spaceHeld = false;
+      panDrag.active = false;
+      if (canvas) canvas.defaultCursor = 'default';
+    }
+  }
+
+  function onCanvasMouseDownForPan(opt: any): void {
+    if (!canvas) return;
+    const e = opt.e as MouseEvent;
+    const wantsPan = panDrag.spaceHeld || e.button === 1;
+    if (!wantsPan) return;
+    // Pan only kicks in when the user isn't holding a draw tool;
+    // otherwise shape/frame draw owns the mouse.
+    if (tool !== 'select' && tool !== 'pen') return;
+    panDrag.active = true;
+    panLast = { x: e.clientX, y: e.clientY };
+    panPrevSelection = canvas.selection ?? true;
+    canvas.selection = false;
+    canvas.defaultCursor = 'grabbing';
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+  }
+
+  function onCanvasMouseMoveForPan(opt: any): void {
+    if (!canvas || !panDrag.active) return;
+    const e = opt.e as MouseEvent;
+    const dx = e.clientX - panLast.x;
+    const dy = e.clientY - panLast.y;
+    panLast = { x: e.clientX, y: e.clientY };
+    canvas.relativePan({ x: dx, y: dy } as any);
+    bumpActive();
+  }
+
+  function onCanvasMouseUpForPan(): void {
+    if (!canvas || !panDrag.active) return;
+    panDrag.active = false;
+    canvas.selection = panPrevSelection;
+    canvas.defaultCursor = panDrag.spaceHeld ? 'grab' : 'default';
+    schedulePersist();
+  }
+
+  // Debounce-persist via the existing scheduleSave so rapid wheel
+  // events don't fire one save per tick. scheduleSave already debounces
+  // internally; we re-serialise on every change and let it coalesce.
+  function schedulePersist(): void {
+    if (!ready) return;
+    persist();
+  }
+
   function rebuildMemberIndex(): void {
     if (!canvas) return;
     frameMemberIndex.clear();
@@ -153,24 +294,37 @@
     }
   }
 
-  const allFrames = $derived(
-    canvas?.getObjects().filter(isFrameObject) as Frame[] ?? [],
-  );
-
   function findOwningFrame(obj: import('fabric').FabricObject): Frame | null {
     if (!canvas) return null;
-    const cx = obj.left! + (obj.width! * (obj.originX === 'center' ? 0 : obj.scaleX! / 2)) / (obj.scaleX! || 1);
-    const cy = obj.top! + (obj.height! * (obj.originY === 'center' ? 0 : obj.scaleY! / 2)) / (obj.scaleY! || 1);
+    // Use the object's own center via getCenterPoint() — fabric handles
+    // origin and scale internally, so we don't have to reimplement the
+    // arithmetic (the previous origin/scale formula here was both
+    // ignoring scale for non-center origins and over-counting it for
+    // center, so the center was wrong for any scaled shape).
+    const center = (obj as any).getCenterPoint?.() ?? {
+      x: (obj.left ?? 0) + (obj.width ?? 0) / 2,
+      y: (obj.top ?? 0) + (obj.height ?? 0) / 2,
+    };
+    const cx = center.x;
+    const cy = center.y;
+    // Walk the canvas live rather than reading from the `$derived`
+    // allFrames snapshot — Svelte 5 $derived only re-evaluates when its
+    // tracked deps change, and `canvas.getObjects()` is a method call
+    // on a stable object reference. The snapshot stays empty as new
+    // frames are added, so drag-end pairing was always missing them.
     let best: Frame | null = null;
     let bestArea = Infinity;
-    for (const frame of allFrames) {
-      if (frame === obj) continue;
+    for (const candidate of canvas.getObjects()) {
+      if (!isFrameObject(candidate) || candidate === obj) continue;
+      const frame = candidate as Frame;
       const fl = frame.left!;
       const ft = frame.top!;
-      const fr = fl + frame.width! * frame.scaleX!;
-      const fb = ft + frame.height! * frame.scaleY!;
+      const fr = fl + frame.width! * (frame.scaleX ?? 1);
+      const fb = ft + frame.height! * (frame.scaleY ?? 1);
       if (cx >= fl && cx <= fr && cy >= ft && cy <= fb) {
-        const area = frame.width! * frame.scaleX! * frame.height! * frame.scaleY!;
+        const area =
+          frame.width! * (frame.scaleX ?? 1) *
+          frame.height! * (frame.scaleY ?? 1);
         if (area < bestArea) {
           bestArea = area;
           best = frame;
@@ -595,10 +749,14 @@
     // toObject(propsToInclude) — required for §45's sketchy/fillStyle/
     // roughSeed custom fields. frameId rides through fabric's global
     // customProperties list (registered in Frame.ts).
+    // §46 — viewport (pan + zoom) lives outside the per-object data;
+    // serialise it separately. Older boards without this field fall
+    // back to the identity matrix at load time.
     return JSON.stringify({
       kind: 'whiteboard',
       version: 1,
       fabric: canvas.toObject(HNOTES_CUSTOM_PROPS),
+      viewport: canvas.viewportTransform,
     });
   }
   function persist(): void { if (!ready || !canvas) return; scheduleSave(serialize()); }
@@ -716,13 +874,20 @@
       roughCanvas = new RoughCanvas(canvasEl);
       (canvas as unknown as { __roughCanvas: RoughCanvas }).__roughCanvas = roughCanvas;
       fitCanvasToWrap();
-      const data = getCurrentData() as { fabric?: object } | null;
+      const data = getCurrentData() as
+        | { fabric?: object; viewport?: number[] }
+        | null;
       if (data?.fabric) {
         try {
           await canvas.loadFromJSON(data.fabric);
           // §45F — migrate legacy §42 hatch fields + ensure cache-disable
           // for any sketchy/non-solid shapes saved before that fix landed.
           migrateLegacyHatchFields(canvas);
+          // §46D — restore viewport (pan + zoom). Boards saved before
+          // §46 lack this field; fall through to identity.
+          if (Array.isArray(data.viewport) && data.viewport.length === 6) {
+            canvas.setViewportTransform(data.viewport as any);
+          }
           canvas.backgroundColor = themeBackground();
           canvas.requestRenderAll();
         } catch {}
@@ -815,7 +980,23 @@
 
       canvas.on('mouse:dblclick', onCanvasDblClick);
 
+      // §46A — mouse wheel: zoom by default (anchored on the cursor),
+      // pan horizontally with Shift, pan both axes for two-finger
+      // trackpad scroll. Browsers map trackpad pinch to Ctrl+wheel —
+      // treat that as zoom too.
+      canvas.on('mouse:wheel', onCanvasWheel);
+
+      // §46B — pan via spacebar or middle-click drag. These run alongside
+      // (not instead of) other mouse handlers; the pan guard checks
+      // panDrag.spaceHeld / e.button before doing anything.
+      canvas.on('mouse:down', onCanvasMouseDownForPan);
+      canvas.on('mouse:move', onCanvasMouseMoveForPan);
+      canvas.on('mouse:up', onCanvasMouseUpForPan);
+
       window.addEventListener('resize', handleResize);
+      window.addEventListener('keydown', onWindowKeyDown);
+      window.addEventListener('keyup', onWindowKeyUp);
+      window.addEventListener('blur', onWindowBlur);
     })();
     return () => { disposed = true; };
   });
@@ -853,6 +1034,9 @@
 
   onDestroy(() => {
     window.removeEventListener('resize', handleResize);
+    window.removeEventListener('keydown', onWindowKeyDown);
+    window.removeEventListener('keyup', onWindowKeyUp);
+    window.removeEventListener('blur', onWindowBlur);
     teardownFrameDraw();
     void flushSave();
     canvas?.dispose();
@@ -896,6 +1080,13 @@
       <!-- §45 — global default: newly-created shapes are born sketchy
            when this is on. Existing shapes are not retroactively touched. -->
       <button class="wb-tool" class:active={globalSketchy} onclick={() => { globalSketchy = !globalSketchy; }} title="New shapes default to sketchy">✎ Sketchy</button>
+      <span class="wb-sep">|</span>
+      <!-- §46 — zoom controls. − / + step by ZOOM_STEP center-anchored,
+           % shows current zoom and resets to 100% on click. Live wheel
+           zoom is handled by onCanvasWheel. -->
+      <button class="wb-tool wb-zoom-btn" onclick={() => zoomBy(1 / ZOOM_STEP)} title="Zoom out">−</button>
+      <button class="wb-tool wb-zoom-readout" onclick={resetViewport} title="Reset zoom to 100%">{Math.round(curZoom * 100)}%</button>
+      <button class="wb-tool wb-zoom-btn" onclick={() => zoomBy(ZOOM_STEP)} title="Zoom in">+</button>
       <span class="wb-status-sep">
         {#if saving}<span class="wb-status">Saving…</span>
         {:else if dirty}<span class="wb-status wb-status-dirty">Unsaved changes</span>
@@ -1008,6 +1199,8 @@
   .wb-status-dirty { color: var(--color-warning, #d97706); }
   .wb-status-sep { margin-left: auto; display: flex; align-items: center; }
   .wb-tool { padding: 4px 10px; border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: var(--border-radius-md); background: var(--color-surface-primary, #ffffff); color: var(--color-text-primary, #374151); cursor: pointer; font-size: 13px; }
+  .wb-zoom-btn { font-weight: 600; min-width: 28px; padding: 4px 6px; }
+  .wb-zoom-readout { font-family: var(--font-mono, monospace); font-size: 11px; min-width: 48px; padding: 4px 6px; text-align: center; }
   .wb-tool.active { background: var(--color-primary, #6366f1); color: var(--color-text-inverse, #ffffff); border-color: var(--color-primary, #6366f1); }
   .wb-tool-danger:hover { background: var(--color-danger, #dc2626); color: var(--color-text-inverse, #ffffff); }
   .wb-message { padding: 24px; text-align: center; color: var(--color-text-secondary, #6b7280); }
