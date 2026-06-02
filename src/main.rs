@@ -212,6 +212,7 @@ async fn main() {
         settings.session_max_age_hours,
         settings.rate_limit_max_attempts,
         settings.rate_limit_lockout_seconds,
+        settings.trusted_proxies,
     );
 
     // CORS layer: config-driven origins.

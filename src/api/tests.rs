@@ -103,7 +103,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30, vec![]);
     ensure_test_admin_key(tmp.path());
     let app = with_test_admin_auth(crate::api::router(state));
     (app, tmp)
@@ -143,6 +143,7 @@ fn test_app_with_state() -> (
         720,
         5,
         30,
+        vec![],
     );
     ensure_test_admin_key(tmp.path());
     let app = with_test_admin_auth(crate::api::router(state));
@@ -169,7 +170,7 @@ fn fresh_router(
     let root = storage.root_dir.clone();
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30, vec![]);
     ensure_test_admin_key(&root);
     with_test_admin_auth(crate::api::router(state))
 }
@@ -1370,6 +1371,7 @@ async fn test_theme_persistence_across_restart() {
         720,
         5,
         30,
+        vec![],
     );
     ensure_test_admin_key(tmp.path());
     let app = with_test_admin_auth(crate::api::router(state));
@@ -2033,6 +2035,7 @@ async fn test_workspace_persistence_across_restart() {
         720,
         5,
         30,
+        vec![],
     );
     ensure_test_admin_key(tmp.path());
     let app = with_test_admin_auth(crate::api::router(state));
@@ -2202,6 +2205,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         720,
         5,
         30,
+        vec![],
     );
     ensure_test_admin_key(tmp.path());
     let app = with_test_admin_auth(crate::api::router(state));
@@ -2528,6 +2532,7 @@ async fn test_workspace_tab_persistence_across_restart() {
         720,
         5,
         30,
+        vec![],
     );
     ensure_test_admin_key(tmp.path());
     let app = with_test_admin_auth(crate::api::router(state));
@@ -7935,7 +7940,7 @@ fn test_app_with_api_keys() -> (axum::Router, tempfile::TempDir) {
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
         storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(),
-        720, 5, 30,
+        720, 5, 30, vec![],
     );
     // Tests in this group exercise the auth middleware directly; they
     // manage credentials per-request. Do NOT auto-inject admin auth here.
@@ -8473,6 +8478,7 @@ async fn test_auth_setup_pincode() {
         .method(Method::POST)
         .uri("/api/v1/auth/setup")
         .header("Content-Type", "application/json")
+        .extension(axum::extract::ConnectInfo("127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap()))
         .body(Body::from(r#"{"pin":"1234"}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -8500,6 +8506,7 @@ async fn test_auth_setup_twice_fails() {
         .method(Method::POST)
         .uri("/api/v1/auth/setup")
         .header("Content-Type", "application/json")
+        .extension(axum::extract::ConnectInfo("127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap()))
         .body(Body::from(r#"{"pin":"5678"}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -8515,6 +8522,7 @@ async fn test_auth_login_correct_pin() {
         .method(Method::POST)
         .uri("/api/v1/auth/login")
         .header("Content-Type", "application/json")
+        .extension(axum::extract::ConnectInfo("127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap()))
         .body(Body::from(r#"{"pin":"1234","remember":false}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -8544,6 +8552,7 @@ async fn test_auth_login_wrong_pin() {
         .method(Method::POST)
         .uri("/api/v1/auth/login")
         .header("Content-Type", "application/json")
+        .extension(axum::extract::ConnectInfo("127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap()))
         .body(Body::from(r#"{"pin":"9999"}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -8558,6 +8567,7 @@ async fn test_auth_login_no_pincode_set() {
         .method(Method::POST)
         .uri("/api/v1/auth/login")
         .header("Content-Type", "application/json")
+        .extension(axum::extract::ConnectInfo("127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap()))
         .body(Body::from(r#"{"pin":"1234"}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -8573,6 +8583,7 @@ async fn test_auth_login_remember_me() {
         .method(Method::POST)
         .uri("/api/v1/auth/login")
         .header("Content-Type", "application/json")
+        .extension(axum::extract::ConnectInfo("127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap()))
         .body(Body::from(r#"{"pin":"1234","remember":true}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -8628,6 +8639,7 @@ async fn test_auth_change_pincode() {
         .uri("/api/v1/auth/change-pincode")
         .header("Content-Type", "application/json")
         .header("Cookie", format!("hnotes_session={}", token))
+        .extension(axum::extract::ConnectInfo("127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap()))
         .body(Body::from(r#"{"current_pin":"1234","new_pin":"5678"}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -8651,9 +8663,356 @@ async fn test_auth_change_pincode_wrong_current() {
         .uri("/api/v1/auth/change-pincode")
         .header("Content-Type", "application/json")
         .header("Cookie", format!("hnotes_session={}", token))
+        .extension(axum::extract::ConnectInfo("127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap()))
         .body(Body::from(r#"{"current_pin":"9999","new_pin":"5678"}"#))
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+// ─── Rate limiting (Goal 47) ───────────────────────────────────────────
+
+/// Build a login request with a specific (possibly unique) peer IP so that
+/// rate-limit state doesn't bleed between tests that share `127.0.0.1:12345`.
+fn build_login_request(pin: &str, peer: &str) -> Request<Body> {
+    Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .extension(
+            axum::extract::ConnectInfo(peer.parse::<std::net::SocketAddr>().unwrap()),
+        )
+        .body(Body::from(format!(r#"{{"pin":"{}","remember":false}}"#, pin)))
+        .unwrap()
+}
+
+fn build_setup_request(pin: &str, peer: &str) -> Request<Body> {
+    Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/setup")
+        .header("Content-Type", "application/json")
+        .extension(
+            axum::extract::ConnectInfo(peer.parse::<std::net::SocketAddr>().unwrap()),
+        )
+        .body(Body::from(format!(r#"{{"pin":"{}"}}"#, pin)))
+        .unwrap()
+}
+
+fn build_change_pincode_request(
+    current: &str,
+    new: &str,
+    cookie: Option<&str>,
+    peer: &str,
+) -> Request<Body> {
+    let mut b = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/change-pincode")
+        .header("Content-Type", "application/json")
+        .extension(
+            axum::extract::ConnectInfo(peer.parse::<std::net::SocketAddr>().unwrap()),
+        );
+    if let Some(c) = cookie {
+        b = b.header("Cookie", format!("hnotes_session={}", c));
+    }
+    b.body(Body::from(format!(
+        r#"{{"current_pin":"{}","new_pin":"{}"}}"#,
+        current, new
+    )))
+    .unwrap()
+}
+
+/// Six failed logins from the same IP → 6th must be 429 with Retry-After.
+#[tokio::test]
+async fn test_rate_limit_login_lockout() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    // Each test uses a unique port (different IP) so the rate-limit state
+    // (in-memory) doesn't bleed across tests run in the same process.
+    let peer = "10.99.0.1:55555";
+    for i in 0..5 {
+        let resp = app
+            .clone()
+            .oneshot(build_login_request("9999", peer))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "attempt {} should be 401, got {}",
+            i + 1,
+            resp.status()
+        );
+    }
+    // 6th attempt should be rate-limited.
+    let resp = app
+        .clone()
+        .oneshot(build_login_request("9999", peer))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+    let retry_after = resp
+        .headers()
+        .get("retry-after")
+        .expect("Retry-After header missing")
+        .to_str()
+        .unwrap();
+    let secs: u64 = retry_after.parse().expect("Retry-After must be integer seconds");
+    assert!(secs > 0, "Retry-After should be positive, got {}", secs);
+}
+
+/// A successful login clears the rate-limit state for that IP.
+#[tokio::test]
+async fn test_rate_limit_login_reset_on_success() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let peer = "10.99.0.2:55555";
+    // 4 wrong attempts (under the 5-attempt threshold).
+    for _ in 0..4 {
+        let resp = app
+            .clone()
+            .oneshot(build_login_request("9999", peer))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+    // Successful login — counter should be reset.
+    let resp = app
+        .clone()
+        .oneshot(build_login_request("1234", peer))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    // 4 more wrong attempts should not lock out (counter was reset).
+    for _ in 0..4 {
+        let resp = app
+            .clone()
+            .oneshot(build_login_request("9999", peer))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+    // 5th wrong attempt after the reset: still 401, not 429.
+    let resp = app
+        .clone()
+        .oneshot(build_login_request("9999", peer))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Different IPs have independent rate-limit buckets.
+#[tokio::test]
+async fn test_rate_limit_login_per_ip() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    let peer_a = "10.99.0.3:55555";
+    let peer_b = "10.99.0.4:55555";
+    // Lock out peer A.
+    for _ in 0..5 {
+        app.clone()
+            .oneshot(build_login_request("9999", peer_a))
+            .await
+            .unwrap();
+    }
+    let resp = app
+        .clone()
+        .oneshot(build_login_request("9999", peer_a))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+    // Peer B should be unaffected.
+    let resp = app
+        .clone()
+        .oneshot(build_login_request("9999", peer_b))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// First-time setup is rate-limited only when the pincode is unset.
+/// Once the first call sets the pincode, subsequent calls return 400
+/// immediately and bypass the rate limiter (no secret to brute-force).
+#[tokio::test]
+async fn test_rate_limit_setup_when_pincode_unset() {
+    let (app, _tmp) = test_app();
+    let peer = "10.99.0.5:55555";
+    // First call: rate limit check passes (attempts=1, <= max=5), pincode
+    // is set, response is 201.
+    let resp = app
+        .clone()
+        .oneshot(build_setup_request("1234", peer))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    // Subsequent calls: rate limiter is bypassed (pincode is set); each
+    // returns 400. None should be 429, even after many attempts.
+    for _ in 0..10 {
+        let resp = app
+            .clone()
+            .oneshot(build_setup_request("1234", peer))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "setup after pincode is set must be 400, not rate-limited"
+        );
+    }
+}
+
+/// Once a pincode is set, additional setup calls are 400 and do NOT
+/// increment the rate limiter (the rate-limit check is bypassed when
+/// a pincode is already set).
+#[tokio::test]
+async fn test_rate_limit_setup_ignored_after_pincode_set() {
+    let (app, tmp) = test_app();
+    // Pre-set the pincode so all subsequent /auth/setup calls return 400.
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+    let peer = "10.99.0.6:55555";
+    for _ in 0..50 {
+        let resp = app
+            .clone()
+            .oneshot(build_setup_request("1234", peer))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "setup after pincode is set must be 400"
+        );
+    }
+}
+
+/// change-pincode is rate-limited per IP, and a successful change resets
+/// the counter.
+#[tokio::test]
+async fn test_rate_limit_change_pincode() {
+    let (app, tmp) = test_app();
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+
+    // Get a valid session cookie.
+    let peer = "10.99.0.7:55555";
+    let resp = app
+        .clone()
+        .oneshot(build_login_request("1234", peer))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let token = resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .strip_prefix("hnotes_session=")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+
+    // 5 wrong-current-pin attempts: each is 401 and increments the counter.
+    for _ in 0..5 {
+        let resp = app
+            .clone()
+            .oneshot(build_change_pincode_request("9999", "5678", Some(&token), peer))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+    // 6th call: rate-limited before any work is done.
+    let resp = app
+        .clone()
+        .oneshot(build_change_pincode_request("9999", "5678", Some(&token), peer))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+    // The pincode on disk should NOT have changed.
+    assert!(crate::auth::verify_pincode("1234", tmp.path()).unwrap());
+}
+
+/// When a trusted-proxy CIDR is configured, X-Forwarded-For determines the
+/// rate-limit bucket (not the proxy's IP).
+#[tokio::test]
+async fn test_rate_limit_uses_x_forwarded_for_when_proxy_trusted() {
+    // Build an AppState with a trusted-proxies entry that covers the proxy IP.
+    // We do this by constructing a small app directly so we can pass our own
+    // trusted_proxies list.
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = std::sync::Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
+    let tag_index = std::sync::Arc::new(tokio::sync::RwLock::new(TagIndex::new()));
+    let search_index = std::sync::Arc::new(SearchIndex::new());
+    let theme_manager = ThemeManager::from_config(
+        tmp.path().to_path_buf(),
+        Default::default(),
+        Default::default(),
+    );
+    let workspace_manager =
+        WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
+    let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
+    let state = crate::api::state::AppState::new(
+        storage,
+        tag_index,
+        search_index,
+        theme_manager,
+        workspace_manager,
+        ai_manager,
+        test_plugin_runtime(),
+        720,
+        5,
+        30,
+        vec!["127.0.0.1/32".to_string()],
+    );
+    crate::auth::set_pincode("1234", tmp.path()).unwrap();
+    let app = crate::api::router(state);
+
+    // 5 wrong login attempts with X-Forwarded-For set to 203.0.113.42.
+    // The peer (ConnectInfo) is 127.0.0.1, which is in trusted_proxies, so
+    // the rate limiter should bucket on 203.0.113.42.
+    for i in 0..5 {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/auth/login")
+            .header("Content-Type", "application/json")
+            .header("X-Forwarded-For", "203.0.113.42")
+            .extension(axum::extract::ConnectInfo(
+                "127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap(),
+            ))
+            .body(Body::from(r#"{"pin":"9999","remember":false}"#))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "iter {}", i);
+    }
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .header("X-Forwarded-For", "203.0.113.42")
+        .extension(axum::extract::ConnectInfo(
+            "127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap(),
+        ))
+        .body(Body::from(r#"{"pin":"9999","remember":false}"#))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // A request from a different X-Forwarded-For (but same proxy peer) is
+    // in a different bucket — proves the rate limit tracked the forwarded
+    // IP, not the peer IP.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header("Content-Type", "application/json")
+        .header("X-Forwarded-For", "198.51.100.7")
+        .extension(axum::extract::ConnectInfo(
+            "127.0.0.1:12345".parse::<std::net::SocketAddr>().unwrap(),
+        ))
+        .body(Body::from(r#"{"pin":"9999","remember":false}"#))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 

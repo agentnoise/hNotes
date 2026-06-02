@@ -1,6 +1,7 @@
 use crate::ai::AiManager;
 #[allow(unused_imports)]
 use crate::auth::{self, ApiKeysConfig};
+use crate::api::helpers::IpNet;
 use crate::plugins::PluginRuntime;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
@@ -60,6 +61,11 @@ pub struct AppState {
     /// `hnotes_http_fetch` can issue outbound requests. Process-wide
     /// singleton (see `plugin_http_client()` above).
     pub plugin_http_client: Arc<reqwest::blocking::Client>,
+    /// Trusted reverse-proxy CIDRs for client-IP extraction (Goal 47).
+    /// When the TCP peer matches one of these, the rate limiter reads
+    /// `X-Forwarded-For` / `X-Real-IP` to identify the real client.
+    /// Empty list = peer IP only (no proxy trust).
+    pub trusted_proxies: Arc<Vec<IpNet>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -75,8 +81,10 @@ impl AppState {
         session_max_age_hours: u64,
         rate_limit_max_attempts: u32,
         rate_limit_lockout_seconds: u64,
+        trusted_proxies: Vec<String>,
     ) -> Self {
         let plugin_http_client = plugin_http_client();
+        let trusted_proxies = Arc::new(parse_trusted_proxies(&trusted_proxies));
         Self {
             storage,
             tag_index,
@@ -91,6 +99,7 @@ impl AppState {
                 rate_limit_lockout_seconds,
             ),
             plugin_http_client,
+            trusted_proxies,
         }
     }
 
@@ -99,6 +108,23 @@ impl AppState {
         let root = self.storage.root_dir();
         auth::load_api_keys(root)
     }
+}
+
+/// Parse a list of CIDR strings into `IpNet` values. Invalid entries are
+/// logged at `warn!` and dropped — startup must not fail because of a typo
+/// in one entry. Returns an empty `Vec` for an empty / unparseable input.
+fn parse_trusted_proxies(cidrs: &[String]) -> Vec<IpNet> {
+    let mut out = Vec::with_capacity(cidrs.len());
+    for cidr in cidrs {
+        match IpNet::from_cidr(cidr) {
+            Some(net) => out.push(net),
+            None => tracing::warn!(
+                cidr = %cidr,
+                "trusted_proxies: invalid CIDR, ignoring",
+            ),
+        }
+    }
+    out
 }
 
 /// Runs a blocking synchronous operation on the Tokio blocking thread pool

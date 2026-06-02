@@ -3,3 +3,9 @@ data_dir: "./data"
 security_level: "standard"
 log_level: "info"
 log_format: "pretty"
+# Reverse-proxy trust list for rate-limiter client-IP extraction (Goal 47).
+# When the immediate TCP peer matches one of these CIDRs, the rate limiter
+# reads X-Forwarded-For / X-Real-IP to identify the real client. Empty by
+# default — set this to the proxy's network if running behind one
+# (e.g. `["127.0.0.1/32", "::1/128"]` for the Vite dev proxy).
+trusted_proxies: []
