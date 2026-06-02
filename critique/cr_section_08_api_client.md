@@ -1,0 +1,284 @@
+# Code Review — Section 8: Frontend API client + Types
+
+**Reviewed:** 2026-06-02
+**Scope:** `frontend/src/api/{client,themes,workspace,ai}.ts` (1,502 LOC) + `frontend/src/types/index.ts` (884 LOC). Total: 2,386 LOC.
+**Approach:** Strategic reads (skim for anti-patterns in 5 focus areas, deep-read suspicious areas)
+**Severity:** P1 (critical) / P2 (important) / P3 (nice-to-have)
+
+---
+
+## Summary
+
+The API client is well-architected: a single `request<T>()` wrapper that handles JSON, errors, timeouts, and the 401-triggers-lock-screen side effect. TypeScript types are centralized in `types/index.ts` and consumed by the client. Per-domain modules (`themes.ts`, `workspace.ts`, `ai.ts`) wrap the generic client with domain-specific calls.
+
+The biggest issues are:
+1. **P1: `?root=${encodeURIComponent(root)}` and `path.split('/').map(encodeURIComponent).join('/')` are duplicated 15+ times** — AGENTS.md explicitly calls this out as the wrong pattern
+2. **P1: `handleErrorResponse` triggers lock screen on 401** — this is a side effect inside a generic HTTP wrapper; couples the client to the auth store
+3. **P2: No retry on transient failures** — single 503 fails the user-facing operation
+
+---
+
+## Findings
+
+### Security
+
+#### [P1-001] `handleErrorResponse` triggers lock screen on 401 — side effect in generic wrapper
+**Status:** Open
+**File:** `frontend/src/api/client.ts:100-114`
+**Issue:** Any 401 from a non-`/auth/*` endpoint calls `triggerLockScreen()`. This couples the API client to the auth store. The `isAuthEndpoint` check (line 96) is a fragile string match (`url.includes('/auth/')`) that would false-positive on a hypothetical `/authors/` endpoint.
+**Fix:** Use a more specific check (`url.startsWith(API_BASE + '/auth/')`), and document the side effect in the function's JSDoc. Alternative: return the 401 to the caller and let the caller decide. But the current pattern is reasonable for an SPA where 401 always means "session expired".
+
+#### [P1-002] `credentials: 'same-origin'` is correct, but URL is hardcoded
+**Status:** Open
+**File:** `frontend/src/api/client.ts:77, 126`
+**Issue:** `const API_BASE = '/api/v1';` is a relative URL. The Vite dev proxy (per the comment) routes it to the backend. In production, the same origin assumption requires the frontend and backend to share a host. This is a deployment constraint, not a code bug.
+**Fix:** Document the deployment requirement in a README or env config.
+
+#### [P2-001] `cache: 'no-store'` is set in `request` but not `requestText` or raw `fetch`
+**Status:** Open
+**File:** `frontend/src/api/client.ts:144-149, 175-181, 191-194`
+**Issue:** `request` (line 145) sets `cache: 'no-store'` in the options. But `requestText` (line 175) and `requestStream` (line 191) don't. They rely on the caller's options. The comment on line 145 says "no-store to prevent stale data" — so the policy is intentional for `request`, but for `requestText` (used by `healthCheck`), cache might be wanted.
+**Fix:** Set `cache: 'no-store'` explicitly in `requestText` and `requestStream` for consistency, OR document the difference.
+
+#### [P2-002] `?root=${encodeURIComponent(root)}` allows workspace path injection
+**Status:** Open
+**File:** `frontend/src/api/client.ts:264, 274, 288, 298, 310, 324, ...` (15+ sites)
+**Issue:** `encodeURIComponent` is applied, so URL injection is prevented. But the backend treats the root as a filesystem path (Section 1 P2-007 noted this). A user with API access can send any path. The frontend encodes correctly, but the backend should validate the root is one of the user's workspaces, not an arbitrary path.
+**Fix:** Backend should validate the root is in the user's workspace list (Section 6 P2-005).
+
+#### [P2-003] Plugin client URL is not validated
+**Status:** Open
+**File:** `frontend/src/api/client.ts` (no plugin client functions visible)
+**Issue:** The plugin system (Section 4) allows arbitrary URLs via `serve_plugin_client`. The frontend probably fetches `/api/v1/plugins/:id/client/:filename`. If a plugin name contains `../`, the URL traversal is caught by the backend's `serve_plugin_client` (which requires the filename to match the manifest). But the frontend should also validate.
+**Fix:** Add a check on the frontend before fetching.
+
+#### [P2-004] `localStorage` use in API client (none currently, but `safeSetItem` rule applies)
+**Status:** Open
+**File:** (no localStorage use in client.ts currently)
+**Issue:** The client doesn't use localStorage. Good. But the rule should apply to all files.
+
+#### [P3-001] `ApiRequestError` exposes the entire response body
+**Status:** Open
+**File:** `frontend/src/api/client.ts:81-91`
+**Issue:** `body: ApiError | null` — the error body is exposed to callers. The `ApiError` type may contain sensitive info (e.g., a detailed filesystem error from the backend). If a malicious user can see the raw error, they can probe the filesystem.
+**Fix:** Sanitize the error body before exposing to the UI. The backend's `AppError::into_response` already does this (Section 1), so this is defense-in-depth.
+
+---
+
+### DRY (Don't Repeat Yourself)
+
+#### [P1-003] `?root=${encodeURIComponent(root)}` duplicated 15+ times
+**Status:** Open
+**File:** `frontend/src/api/client.ts:264, 274, 288, 298, 310, 324, 357, 366, 375, 383, ...`
+**Issue:** Every function with an optional `root` parameter has the same pattern:
+```ts
+const query = root ? `?root=${encodeURIComponent(root)}` : '';
+```
+The pattern is also used in `ai.ts`, `themes.ts`, `workspace.ts`.
+**Fix:** Extract a helper:
+```ts
+function rootQuery(root?: string): string {
+  return root ? `?root=${encodeURIComponent(root)}` : '';
+}
+```
+
+#### [P1-004] `path.split('/').map(encodeURIComponent).join('/')` duplicated 4+ times
+**Status:** Open
+**File:** `frontend/src/api/client.ts:265, 289, 299`
+**Issue:** AGENTS.md rule: "Path parameters use split-map-join encoding: split on `/`, encode each segment individually with `encodeURIComponent`, rejoin. This preserves `/` separators." The rule is followed, but the implementation is duplicated.
+**Fix:** Extract a helper:
+```ts
+// @utils/pathEncoding.ts
+export function encodePathSegments(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+```
+
+#### [P2-005] 1136-line client.ts is itself a god file
+**Status:** Open
+**File:** `frontend/src/api/client.ts`
+**Issue:** The single file contains: generic `request`/`requestText`/`requestStream`, health, system, file tree, notes CRUD, move/rename, trash, batch ops, databases, whiteboards, diagrams, search, import, assets, icons, API keys, themes, auth, plugins. This is the API client version of the `App.svelte` god component problem.
+**Fix:** Split by domain: `notes.ts`, `databases.ts`, `whiteboards.ts`, etc. Keep `request<T>()` in `client.ts` (the generic wrapper).
+
+#### [P2-006] `ai.ts`, `themes.ts`, `workspace.ts` re-implement similar patterns
+**Status:** Open
+**Files:** `frontend/src/api/ai.ts` (240 LOC), `frontend/src/api/themes.ts` (67 LOC), `frontend/src/api/workspace.ts` (59 LOC)
+**Issue:** Each module has its own `request` calls. The pattern is consistent, but each file re-imports `request` and constructs URLs. Could be grouped better.
+**Fix:** Consider a `api/<domain>/<entity>.ts` structure with index files re-exporting.
+
+#### [P2-007] Type imports in client.ts span 60 types
+**Status:** Open
+**File:** `frontend/src/api/client.ts:14-75`
+**Issue:** 60 type imports from `@app-types/index` in a single file. The types are well-organized in `index.ts` (884 LOC, single file).
+**Fix:** Split `types/index.ts` into per-domain type files (notes.ts, databases.ts, etc.) with a barrel re-export.
+
+#### [P2-008] The `ApiError` type is referenced but not defined in this file
+**Status:** Open
+**File:** `frontend/src/api/client.ts:25, 83`
+**Issue:** `body: ApiError | null` — `ApiError` is imported from `@app-types/index`. Good practice, but the type is centralized.
+**Fix:** None needed; this is correct.
+
+#### [P2-009] `DEFAULT_TIMEOUT_MS = 10_000` is hardcoded
+**Status:** Open
+**File:** `frontend/src/api/client.ts:78`
+**Issue:** All requests have a 10s timeout. AI streaming requests can take minutes (especially with thinking). File uploads for large banners can take longer.
+**Fix:** Per-function timeout override. The signature already supports it (`fetchWithTimeout(url, options, timeoutMs)`), but the callers always pass the default.
+
+#### [P2-010] `request` and `requestText` have 90% identical error handling
+**Status:** Open
+**File:** `frontend/src/api/client.ts:138-168, 170-182`
+**Issue:** Both:
+- Build URL with `${API_BASE}${path}`
+- Call `fetchWithTimeout`
+- Call `handleErrorResponse` on !ok
+- Return different body parsers
+
+The only difference is the body parser (JSON.parse vs response.text()).
+**Fix:** Generic `request<T>(path, options, parser)`.
+
+#### [P2-011] `requestStream` has a comment "P2-001" referring to an issue — but no longer relevant
+**Status:** Open
+**File:** `frontend/src/api/client.ts:203, 209`
+**Issue:** The comments `// P2-001: Guard against NaN from non-numeric header values` and `// Guard: treat empty/whitespace-only banner headers as null (P1-001)` reference internal issue IDs. These are useful for the original review but become noise in production.
+**Fix:** Either rename the issues to public-facing names or strip the IDs in a follow-up cleanup.
+
+---
+
+### Efficiency
+
+#### [P2-012] No request deduplication or caching
+**Status:** Open
+**File:** `frontend/src/api/client.ts`
+**Issue:** Every call to `getFileTree(rootPath)` re-fetches the tree. A user navigating tabs causes many `getFileTree` calls. No client-side cache.
+**Fix:** Add a per-key cache with TTL (e.g., 5s for tree, 30s for plugin list).
+
+#### [P2-013] `request` always reads the response as text first
+**Status:** Open
+**File:** `frontend/src/api/client.ts:162-167`
+**Issue:** `const text = await response.text(); if (!text.trim()) { return undefined as T; } return JSON.parse(text) as T;` — for a 10MB response, this allocates the entire body twice (text + parsed JSON). For a streaming response, the body is fully buffered.
+**Fix:** Use `response.json()` directly. For empty bodies, wrap in try/catch.
+
+#### [P2-014] `requestStream` reads entire body as text
+**Status:** Open
+**File:** `frontend/src/api/client.ts:200`
+**Issue:** `const content = await response.text();` — for a 10MB note, this is fine. For a 1GB note (shouldn't happen but possible), this blocks the main thread.
+**Fix:** Cap response size with a streaming parser, OR enforce a max-size at the API layer (not currently enforced).
+
+#### [P2-015] `fetchWithTimeout` doesn't support cancellation by caller
+**Status:** Open
+**File:** `frontend/src/api/client.ts:117-136`
+**Issue:** The AbortController is created internally with a timeout. A caller can't pass their own AbortController to cancel the request early (e.g., when the user navigates away).
+**Fix:** Accept an `AbortSignal` parameter:
+```ts
+async function fetchWithTimeout(url, options, timeoutMs, externalSignal?) { ... }
+```
+
+#### [P2-016] `request` doesn't return timing info
+**Status:** Open
+**File:** `frontend/src/api/client.ts:138-168`
+**Issue:** For observability, knowing how long each request took is useful. Currently no way to time a request.
+**Fix:** Wrap in `performance.now()` and log slow requests.
+
+#### [P2-017] No retry on transient failures
+**Status:** Open
+**File:** `frontend/src/api/client.ts`
+**Issue:** A single 503 or network blip fails the user operation. No exponential backoff. For idempotent GETs, retrying is safe.
+**Fix:** Add retry logic with `Retry-After` header support, max 3 attempts.
+
+#### [P3-002] `JSON.parse` without try/catch
+**Status:** Open
+**File:** `frontend/src/api/client.ts:167`
+**Issue:** `return JSON.parse(text) as T;` — if the backend returns invalid JSON, this throws a `SyntaxError`. The `as T` cast hides type errors.
+**Fix:** Wrap in try/catch and throw `ApiRequestError` with a "Invalid JSON response" message.
+
+#### [P3-003] Type assertions `as T` are unchecked
+**Status:** Open
+**File:** `frontend/src/api/client.ts:158, 165, 167, 205`
+**Issue:** `return undefined as T;` and `return JSON.parse(text) as T;` — the type system trusts the backend. If the backend returns a different shape, the frontend code will access undefined properties at runtime.
+**Fix:** Use Zod or a runtime validator. Or document the trust contract.
+
+---
+
+### Extensibility
+
+#### [P2-018] No API versioning strategy
+**Status:** Open
+**File:** `frontend/src/api/client.ts:77`
+**Issue:** `const API_BASE = '/api/v1';` is hardcoded. When v2 is released, the entire file must be updated. The pattern is correct (version in URL) but the code doesn't support running against v2.
+**Fix:** Make `API_BASE` configurable via env or build-time replacement. Or accept multiple base URLs.
+
+#### [P2-019] Adding a new endpoint requires: client function, type, backend handler, route
+**Status:** Open (project-wide pattern)
+**Issue:** The full-stack type chain is: `types/index.ts` (TS type) → `api/client.ts` (TS client function) → `src/api/handler.rs` (Rust handler) → `src/api/mod.rs` (route). Four files to touch for one endpoint.
+**Fix:** Consider an OpenAPI-generated client. Or accept the manual chain as the trade-off for full type safety.
+
+#### [P2-020] No request correlation ID
+**Status:** Open
+**File:** `frontend/src/api/client.ts`
+**Issue:** A request from the frontend has no ID, so server logs can't trace a specific user action. Useful for debugging.
+**Fix:** Add a `X-Request-ID` header with a UUID. Backend logs it.
+
+#### [P2-021] `safeSetItem` not used in client.ts (correct — no localStorage here)
+**Status:** Open
+**Issue:** The API client doesn't use localStorage. Good. But the rule applies to all files.
+
+#### [P2-022] `types/index.ts` is 884 lines
+**Status:** Open
+**File:** `frontend/src/types/index.ts`
+**Issue:** 60+ types in a single file. Hard to navigate.
+**Fix:** Split by domain (notes.ts, databases.ts, auth.ts, etc.) with barrel re-exports.
+
+#### [P2-023] Types are structural but no runtime validation
+**Status:** Open
+**File:** `frontend/src/types/index.ts`
+**Issue:** TypeScript types are erased at runtime. The backend could change a type and the frontend would silently misbehave.
+**Fix:** Use Zod or similar to validate at the API boundary.
+
+#### [P2-024] Plugin detail type is `unknown` in some places
+**Status:** Open
+**File:** `frontend/src/api/client.ts:69-70`
+**Issue:** `PluginSummary` and `PluginDetailResponse` are imported but their definitions may use `any` for some fields.
+**Fix:** Audit the types in `index.ts` for `any` usage.
+
+#### [P2-025] No type for streaming responses (AI)
+**Status:** Open
+**File:** `frontend/src/api/ai.ts`
+**Issue:** Streaming AI responses (SSE) are parsed ad-hoc. The `ChatChunk` type is in `types/index.ts` but the streaming parser doesn't enforce the type.
+**Fix:** Add runtime validation for SSE chunks.
+
+---
+
+### Theme Compliance
+
+N/A — API client and types have no UI.
+
+---
+
+## Cross-Section Patterns
+
+- **`encodeURIComponent` on path segments** (AGENTS.md rule) is followed but duplicated 15+ times. Should be a helper.
+- **`?root=` query string** is the workspace scoping pattern. Backend supports it (Section 1); frontend uses it; no validation that the root is in the user's workspace list (security gap).
+- **`ApiRequestError` with `body: ApiError`** is the standard error pattern. The `ApiError` type matches the backend's `AppError` shape (Section 1).
+- **TypeScript types are structural, no runtime validation** — the frontend trusts the backend. This is fine for an SPA where the backend is co-deployed, but it's a contract that should be documented.
+- **`request<T>()` is a good wrapper pattern** — could be used as the model for other generic wrappers (Section 7's `useResize` etc.).
+
+## Recommended Fix Order
+
+1. **P1-003 + P1-004**: Extract `rootQuery()` and `encodePathSegments()` helpers. Used 15+ times; saves lines and reduces bugs.
+2. **P1-001**: Tighten `isAuthEndpoint` check; document the lock-screen side effect.
+3. **P2-005**: Split `client.ts` into per-domain files.
+4. **P2-009**: Per-function timeout override.
+5. **P2-015**: Accept external AbortSignal.
+6. **P2-017**: Retry on transient failures.
+7. **P2-020**: Request correlation ID.
+8. **P2-022**: Split `types/index.ts`.
+
+## Notes for Future Sections
+
+- The `request<T>()` wrapper is the model for any new HTTP code. Stores (Section 9) that need to fetch should use it.
+- The `ApiError` type matches the backend's response shape. Any change to the backend's error format (Section 1) must be reflected here.
+- The `?root=` parameter is the workspace scoping contract. Any new endpoint that takes a path should also accept `?root=`.
+- The types in `index.ts` are the contract for the API. The backend's Rust structs (Section 1-6) are the source of truth; the frontend types should be derived.
+- The `requestText` and `requestStream` functions are special cases (non-JSON responses). New endpoints that return raw text or SSE should use these wrappers.
+- The lock-screen-on-401 side effect is intentional, but it's a coupling between the client and the auth store. The lock screen handler is in `auth.svelte.ts`; the trigger is in `client.ts`. This is fine as long as the trigger stays consistent.
+- The plugin client URL (`/api/v1/plugins/:id/client/:filename`) is the contract for the plugin loader (Section 11/12).
