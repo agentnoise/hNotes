@@ -5,7 +5,10 @@
 //! checks at the API layer before reaching the storage engine.
 
 use super::error::AppError;
+use axum::http::{header::HeaderName, HeaderMap};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use std::str::FromStr;
 
 /// Validates a `?root=` query parameter for `..` segments and empty segments.
 ///
@@ -106,6 +109,123 @@ pub fn tag_index_path(query_root: &Option<String>, relative_path: &str) -> Strin
     }
 }
 
+// ── IP / CIDR helpers (rate limiter client extraction) ──
+
+/// IPv4 or IPv6 CIDR network. Lightweight hand-rolled parser — avoids pulling
+/// in `ipnet` / `cidr` crates (and `std::net::Ipv4Net` is still nightly-only
+/// as of 1.85). Supports prefix lengths of 0..=32 (v4) and 0..=128 (v6);
+/// host bits are stored alongside the network so equality and containment
+/// checks work correctly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IpNet {
+    network: std::net::IpAddr,
+    prefix: u8,
+}
+
+impl IpNet {
+    /// Parse a CIDR string like `10.0.0.0/8` or `::1/128`. Returns `None` on
+    /// any parse error (invalid IP, invalid prefix, missing slash).
+    pub fn from_cidr(s: &str) -> Option<Self> {
+        let s = s.trim();
+        let (addr, prefix) = s.split_once('/')?;
+        let prefix: u8 = prefix.parse().ok()?;
+        let ip = std::net::IpAddr::from_str(addr).ok()?;
+        let network = match ip {
+            std::net::IpAddr::V4(v4) => {
+                if prefix > 32 {
+                    return None;
+                }
+                let mask = u32::MAX.checked_shl((32 - prefix) as u32).unwrap_or(0);
+                let bits = u32::from(v4) & mask;
+                std::net::IpAddr::V4(std::net::Ipv4Addr::from(bits))
+            }
+            std::net::IpAddr::V6(v6) => {
+                if prefix > 128 {
+                    return None;
+                }
+                let mask = u128::MAX.checked_shl((128 - prefix) as u32).unwrap_or(0);
+                let bits = u128::from(v6) & mask;
+                std::net::IpAddr::V6(std::net::Ipv6Addr::from(bits))
+            }
+        };
+        Some(Self { network, prefix })
+    }
+
+    /// True if `ip` falls within this network. Host bits are not consulted —
+    /// `10.1.2.3/8` contains `10.99.99.99`.
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        match (self.network, ip) {
+            (std::net::IpAddr::V4(net), IpAddr::V4(v4)) => {
+                let mask = u32::MAX.checked_shl((32 - self.prefix) as u32).unwrap_or(0);
+                (u32::from(net) & mask) == (u32::from(v4) & mask)
+            }
+            (std::net::IpAddr::V6(net), IpAddr::V6(v6)) => {
+                let mask = u128::MAX
+                    .checked_shl((128 - self.prefix) as u32)
+                    .unwrap_or(0);
+                (u128::from(net) & mask) == (u128::from(v6) & mask)
+            }
+            // Mismatched families never contain each other.
+            _ => false,
+        }
+    }
+}
+
+/// True if `peer` is in any of the given trusted-proxy CIDRs. Empty list
+/// means "no proxies trusted" — callers should fall back to peer-only IP.
+pub fn peer_is_trusted(peer: IpAddr, trusted: &[IpNet]) -> bool {
+    trusted.iter().any(|net| net.contains(peer))
+}
+
+/// Parse the first IP from an `X-Forwarded-For` header value. The header may
+/// contain a comma-separated list of IPs; the first one is the original
+/// client (per RFC 7239 §5.2 / common practice). Returns `None` if the
+/// header is missing, malformed, or the first segment doesn't parse.
+fn parse_x_forwarded_for(headers: &HeaderMap) -> Option<IpAddr> {
+    let val = headers
+        .get(HeaderName::from_static("x-forwarded-for"))?
+        .to_str()
+        .ok()?;
+    let first = val.split(',').next()?.trim();
+    IpAddr::from_str(first).ok()
+}
+
+/// Parse the `X-Real-IP` header value as an IP. Returns `None` on missing
+/// or malformed.
+fn parse_x_real_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    let val = headers
+        .get(HeaderName::from_static("x-real-ip"))?
+        .to_str()
+        .ok()?;
+    IpAddr::from_str(val.trim()).ok()
+}
+
+/// Extract the client IP for rate limiting / audit logging.
+///
+/// Precedence:
+/// 1. If the immediate peer is in `trusted_proxies`, prefer the first IP
+///    in `X-Forwarded-For` (the original client per RFC 7239).
+/// 2. Otherwise, or if `X-Forwarded-For` is missing/malformed, try
+///    `X-Real-IP`.
+/// 3. Otherwise, fall back to the peer IP.
+///
+/// **Security note**: This function MUST NOT trust forwarded headers when
+/// the peer is not in the trusted list — an attacker could otherwise set
+/// any `X-Forwarded-For` value to spoof their IP and bypass per-IP rate
+/// limits. The peer-trust check is the load-bearing invariant.
+pub fn extract_client_ip(headers: &HeaderMap, peer: SocketAddr, trusted: &[IpNet]) -> IpAddr {
+    let peer_ip = peer.ip();
+    if peer_is_trusted(peer_ip, trusted) {
+        if let Some(ip) = parse_x_forwarded_for(headers) {
+            return ip;
+        }
+        if let Some(ip) = parse_x_real_ip(headers) {
+            return ip;
+        }
+    }
+    peer_ip
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,5 +305,177 @@ mod tests {
         let abs_path = ws_root.to_string_lossy().to_string();
         let result = resolve_effective_root(storage_root, &Some(abs_path)).unwrap();
         assert!(result.starts_with(storage_root));
+    }
+
+    // ── IpNet / CIDR parser ──────────────────────────────────────────
+
+    fn parse(s: &str) -> IpNet {
+        IpNet::from_cidr(s).expect("should parse")
+    }
+
+    #[test]
+    fn test_ipnet_parses_ipv4() {
+        let n = parse("10.0.0.0/8");
+        assert!(matches!(n.network, std::net::IpAddr::V4(_)));
+        assert_eq!(n.prefix, 8);
+    }
+
+    #[test]
+    fn test_ipnet_parses_ipv6() {
+        let n = parse("2001:db8::/32");
+        assert!(matches!(n.network, std::net::IpAddr::V6(_)));
+        assert_eq!(n.prefix, 32);
+    }
+
+    #[test]
+    fn test_ipnet_rejects_missing_slash() {
+        assert!(IpNet::from_cidr("10.0.0.0").is_none());
+    }
+
+    #[test]
+    fn test_ipnet_rejects_bad_prefix() {
+        assert!(IpNet::from_cidr("10.0.0.0/33").is_none()); // > 32 for v4
+        assert!(IpNet::from_cidr("::1/129").is_none()); // > 128 for v6
+    }
+
+    #[test]
+    fn test_ipnet_rejects_bad_ip() {
+        assert!(IpNet::from_cidr("not-an-ip/24").is_none());
+    }
+
+    #[test]
+    fn test_ipnet_v4_contains() {
+        let n = parse("10.0.0.0/8");
+        assert!(n.contains("10.1.2.3".parse().unwrap()));
+        assert!(n.contains("10.255.255.255".parse().unwrap()));
+        assert!(!n.contains("11.0.0.1".parse().unwrap()));
+        assert!(!n.contains("192.168.1.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn test_ipnet_v6_contains() {
+        let n = parse("2001:db8::/32");
+        assert!(n.contains("2001:db8::1".parse().unwrap()));
+        assert!(!n.contains("2001:db9::1".parse().unwrap()));
+    }
+
+    #[test]
+    fn test_ipnet_cross_family_does_not_contain() {
+        let v4 = parse("10.0.0.0/8");
+        let v6 = "::ffff:10.1.2.3".parse().unwrap();
+        // v4 net does not contain an IPv6 address (no v4-in-v6 mapping here).
+        assert!(!v4.contains(v6));
+    }
+
+    #[test]
+    fn test_ipnet_host_bits_zeroed() {
+        // 10.5.5.5/24 should canonicalize to 10.5.5.0/24
+        let n = parse("10.5.5.5/24");
+        assert!(n.contains("10.5.5.99".parse().unwrap()));
+        assert!(!n.contains("10.5.6.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn test_peer_is_trusted() {
+        let trusted = vec![parse("127.0.0.1/32"), parse("::1/128")];
+        assert!(peer_is_trusted("127.0.0.1".parse().unwrap(), &trusted));
+        assert!(peer_is_trusted(
+            "::1".parse::<std::net::Ipv6Addr>().unwrap().into(),
+            &trusted
+        ));
+        assert!(!peer_is_trusted("10.0.0.1".parse().unwrap(), &trusted));
+    }
+
+    #[test]
+    fn test_peer_is_trusted_empty() {
+        // No proxies trusted → no peer is trusted.
+        let trusted: Vec<IpNet> = vec![];
+        assert!(!peer_is_trusted("127.0.0.1".parse().unwrap(), &trusted));
+    }
+
+    // ── extract_client_ip ────────────────────────────────────────────
+
+    fn make_headers(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(
+                HeaderName::from_str(k).expect("valid header name"),
+                v.parse().expect("valid header value"),
+            );
+        }
+        h
+    }
+
+    #[test]
+    fn test_extract_client_ip_peer_only() {
+        // No proxy headers — must return peer IP.
+        let peer: SocketAddr = "192.168.1.50:12345".parse().unwrap();
+        let headers = HeaderMap::new();
+        let ip = extract_client_ip(&headers, peer, &[]);
+        assert_eq!(ip.to_string(), "192.168.1.50");
+    }
+
+    #[test]
+    fn test_extract_client_ip_untrusted_proxy_ignores_xff() {
+        // Peer is NOT in trusted list — X-Forwarded-For must be ignored.
+        let peer: SocketAddr = "192.168.1.50:12345".parse().unwrap();
+        let headers = make_headers(&[("x-forwarded-for", "1.2.3.4")]);
+        let trusted = vec![parse("10.0.0.0/8")];
+        let ip = extract_client_ip(&headers, peer, &trusted);
+        assert_eq!(ip.to_string(), "192.168.1.50");
+    }
+
+    #[test]
+    fn test_extract_client_ip_trusted_proxy_uses_xff() {
+        // Peer is loopback (trusted) — X-Forwarded-For is the real client.
+        let peer: SocketAddr = "127.0.0.1:9080".parse().unwrap();
+        let headers = make_headers(&[("x-forwarded-for", "203.0.113.42")]);
+        let trusted = vec![parse("127.0.0.1/32"), parse("::1/128")];
+        let ip = extract_client_ip(&headers, peer, &trusted);
+        assert_eq!(ip.to_string(), "203.0.113.42");
+    }
+
+    #[test]
+    fn test_extract_client_ip_xff_chain_takes_first() {
+        // X-Forwarded-For can be a chain — the first IP is the original client.
+        let peer: SocketAddr = "127.0.0.1:9080".parse().unwrap();
+        let headers = make_headers(&[("x-forwarded-for", "203.0.113.42, 10.0.0.1, 127.0.0.1")]);
+        let trusted = vec![parse("127.0.0.1/32")];
+        let ip = extract_client_ip(&headers, peer, &trusted);
+        assert_eq!(ip.to_string(), "203.0.113.42");
+    }
+
+    #[test]
+    fn test_extract_client_ip_malformed_xff_falls_back_to_x_real_ip() {
+        let peer: SocketAddr = "127.0.0.1:9080".parse().unwrap();
+        let headers = make_headers(&[
+            ("x-forwarded-for", "not-an-ip"),
+            ("x-real-ip", "203.0.113.99"),
+        ]);
+        let trusted = vec![parse("127.0.0.1/32")];
+        let ip = extract_client_ip(&headers, peer, &trusted);
+        assert_eq!(ip.to_string(), "203.0.113.99");
+    }
+
+    #[test]
+    fn test_extract_client_ip_malformed_all_falls_back_to_peer() {
+        let peer: SocketAddr = "127.0.0.1:9080".parse().unwrap();
+        let headers = make_headers(&[
+            ("x-forwarded-for", "not-an-ip"),
+            ("x-real-ip", "also-not-an-ip"),
+        ]);
+        let trusted = vec![parse("127.0.0.1/32")];
+        let ip = extract_client_ip(&headers, peer, &trusted);
+        assert_eq!(ip.to_string(), "127.0.0.1");
+    }
+
+    #[test]
+    fn test_extract_client_ip_trusted_proxy_no_xff() {
+        // Trusted proxy but no X-Forwarded-For header — use peer (the proxy).
+        let peer: SocketAddr = "127.0.0.1:9080".parse().unwrap();
+        let headers = HeaderMap::new();
+        let trusted = vec![parse("127.0.0.1/32")];
+        let ip = extract_client_ip(&headers, peer, &trusted);
+        assert_eq!(ip.to_string(), "127.0.0.1");
     }
 }

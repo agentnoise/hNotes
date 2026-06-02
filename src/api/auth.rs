@@ -1,8 +1,7 @@
 use crate::auth::{self, Permission};
 use crate::api::state::AppState;
 use crate::api::state::blocking;
-use axum::extract::State;
-use axum::extract::Request;
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{COOKIE, SET_COOKIE};
 use axum::http::Method;
 use axum::http::StatusCode;
@@ -12,9 +11,11 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+
+// ── AuthInfo (carried in request extensions by middleware) ──
 
 // ── AuthInfo (carried in request extensions by middleware) ──
 
@@ -45,7 +46,6 @@ struct RateLimitEntry {
 }
 
 #[derive(Clone)]
-#[allow(dead_code)]
 pub struct RateLimiter {
     entries: Arc<Mutex<HashMap<IpAddr, RateLimitEntry>>>,
     max_attempts: u32,
@@ -61,7 +61,17 @@ impl RateLimiter {
         }
     }
 
-    #[allow(dead_code)]
+    /// Increment the attempt counter for `ip` and report whether the caller
+    /// is locked out.
+    ///
+    /// - `Ok(())` — under the threshold, the attempt is recorded.
+    /// - `Err((attempts, retry_after_secs))` — `attempts` is the count that
+    ///   tripped the lockout, `retry_after_secs` is how long until the
+    ///   lockout window expires (caller should set `Retry-After` to this).
+    ///
+    /// Lockout triggers when the counter *exceeds* `max_attempts`. So with
+    /// `max_attempts = 5`, the first 5 failed attempts return `Ok` and the
+    /// 6th returns `Err`.
     pub fn check_and_incr(&self, ip: IpAddr) -> Result<(), (u32, u64)> {
         let mut entries = self.entries.lock().unwrap();
         let now = Instant::now();
@@ -80,7 +90,7 @@ impl RateLimiter {
         }
 
         entry.attempts += 1;
-        if entry.attempts >= self.max_attempts {
+        if entry.attempts > self.max_attempts {
             entry.locked_until = Some(now + std::time::Duration::from_secs(self.lockout_secs));
             let remaining = self.lockout_secs;
             Err((entry.attempts, remaining))
@@ -89,10 +99,18 @@ impl RateLimiter {
         }
     }
 
-    #[allow(dead_code)]
+    /// Clear the rate-limit state for `ip`. Called after a successful auth
+    /// so legitimate users aren't penalized by an early mistake.
     pub fn reset(&self, ip: &IpAddr) {
         let mut entries = self.entries.lock().unwrap();
         entries.remove(ip);
+    }
+
+    /// Test/diagnostic helper: number of distinct IPs currently tracked.
+    /// Not used in production paths.
+    #[allow(dead_code)]
+    pub fn tracked_count(&self) -> usize {
+        self.entries.lock().unwrap().len()
     }
 }
 
@@ -169,12 +187,25 @@ pub async fn auth_status(
 
 pub async fn setup_pincode(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<SetupPincodeRequest>,
 ) -> axum::response::Response {
     let root = state.storage.root_dir().to_path_buf();
     let root2 = root.clone();
     let pin = req.pin.clone();
     let session_max_age = state.session_max_age_hours as i64;
+    let client_ip =
+        crate::api::helpers::extract_client_ip(&headers, peer, &state.trusted_proxies);
+
+    // Rate-limit the first-time setup path. Once a pincode is set, subsequent
+    // setup calls return 400 AlreadyExists immediately and are not
+    // rate-limited (no secret to brute-force).
+    if !auth::has_pincode_set(&root) {
+        if let Err((_attempts, retry_after)) = state.rate_limiter.check_and_incr(client_ip) {
+            return rate_limited_response(retry_after);
+        }
+    }
 
     match blocking(move || {
         if auth::has_pincode_set(&root) {
@@ -198,6 +229,8 @@ pub async fn setup_pincode(
             .await
             {
                 Ok(Ok(token)) => {
+                    // Setup succeeded — clear any lockout state for this IP.
+                    state.rate_limiter.reset(&client_ip);
                     let cookie = build_session_cookie(&token, remember);
                     (
                         StatusCode::CREATED,
@@ -240,6 +273,8 @@ pub async fn setup_pincode(
 
 pub async fn login(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> axum::response::Response {
     let root = state.storage.root_dir().to_path_buf();
@@ -247,6 +282,15 @@ pub async fn login(
     let pin = req.pin.clone();
     let remember = req.remember;
     let session_max_age = state.session_max_age_hours as i64;
+    let client_ip =
+        crate::api::helpers::extract_client_ip(&headers, peer, &state.trusted_proxies);
+
+    // Rate-limit before doing the (expensive) Argon2id verify. The
+    // verify is ~100ms; without this check an attacker can burn CPU
+    // even on wrong pincodes and still not get rate-limited.
+    if let Err((_attempts, retry_after)) = state.rate_limiter.check_and_incr(client_ip) {
+        return rate_limited_response(retry_after);
+    }
 
     match blocking(move || auth::verify_pincode(&pin, &root)).await {
         Ok(Ok(true)) => {
@@ -259,6 +303,8 @@ pub async fn login(
             .await
             {
                 Ok(Ok(token)) => {
+                    // Login succeeded — clear the lockout state for this IP.
+                    state.rate_limiter.reset(&client_ip);
                     let cookie = build_session_cookie(&token, remember);
                     (
                         StatusCode::OK,
@@ -275,6 +321,7 @@ pub async fn login(
             }
         }
         Ok(Ok(false)) => {
+            // Wrong pincode — leave the attempt counter ticking.
             (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({ "error": "Invalid pincode" })),
@@ -315,9 +362,20 @@ pub async fn logout(
 
 pub async fn change_pincode(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: axum::http::HeaderMap,
     Json(req): Json<ChangePincodeRequest>,
 ) -> axum::response::Response {
+    let client_ip =
+        crate::api::helpers::extract_client_ip(&headers, peer, &state.trusted_proxies);
+
+    // Rate-limit before any work — both session lookup and pin verification
+    // cost CPU/IO. An attacker shouldn't be able to make us re-hash argon2
+    // on every request.
+    if let Err((_attempts, retry_after)) = state.rate_limiter.check_and_incr(client_ip) {
+        return rate_limited_response(retry_after);
+    }
+
     if let Some(token) = extract_session_token(&headers) {
         let root = state.storage.root_dir().to_path_buf();
         match blocking(move || {
@@ -342,11 +400,15 @@ pub async fn change_pincode(
     let new_pin = req.new_pin.clone();
 
     match blocking(move || auth::change_pincode(&current, &new_pin, &root)).await {
-        Ok(Ok(())) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "ok": true })),
-        )
-            .into_response(),
+        Ok(Ok(())) => {
+            // Successful change — clear lockout state for this IP.
+            state.rate_limiter.reset(&client_ip);
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({ "ok": true })),
+            )
+                .into_response()
+        }
         Ok(Err(e)) => match e.kind() {
             io::ErrorKind::PermissionDenied => (
                 StatusCode::UNAUTHORIZED,
@@ -563,6 +625,24 @@ fn forbidden_response(message: &str) -> Response {
     (
         StatusCode::FORBIDDEN,
         axum::Json(serde_json::json!({ "error": message })),
+    )
+        .into_response()
+}
+
+/// 429 Too Many Requests with `Retry-After` header (seconds). Used by
+/// `setup_pincode`, `login`, and `change_pincode` once an IP exceeds the
+/// rate-limit threshold.
+fn rate_limited_response(retry_after_secs: u64) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(
+            axum::http::header::RETRY_AFTER,
+            retry_after_secs.to_string(),
+        )],
+        axum::Json(serde_json::json!({
+            "error": "Too many attempts. Please try again later.",
+            "retry_after": retry_after_secs,
+        })),
     )
         .into_response()
 }

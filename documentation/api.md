@@ -1488,3 +1488,7 @@ All HTTP requests are traced via `tower-http` TraceLayer with INFO-level logging
 ## Async Architecture
 
 All storage engine operations are synchronous (blocking I/O). API handlers use `tokio::task::spawn_blocking` to run storage operations in a dedicated thread pool, preventing blocking of the async Tokio runtime.
+
+## See Also
+
+- [rate_limiting.md](rate_limiting.md) — per-IP rate limiting and the auth endpoint reference (`/auth/status`, `/auth/setup`, `/auth/login`, `/auth/logout`, `/auth/change-pincode`), including the 429 / `Retry-After` response shape and `trusted_proxies` config.
