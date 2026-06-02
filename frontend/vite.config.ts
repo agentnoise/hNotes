@@ -11,6 +11,7 @@ export default defineConfig({
       '@stores': path.resolve(import.meta.dirname, './src/stores'),
       '@app-types': path.resolve(import.meta.dirname, './src/types'),
       '@utils': path.resolve(import.meta.dirname, './src/utils'),
+      '@hooks': path.resolve(import.meta.dirname, './src/hooks'),
       '@constants': path.resolve(import.meta.dirname, './src/constants'),
     },
   },
