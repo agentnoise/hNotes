@@ -916,21 +916,29 @@
         persist();
         const obj = e.target;
         if (!obj || !ready) return;
-        // 43C: membership transition on drag-end
         if (!isFrameObject(obj)) {
+          // 43C: single object modified — recompute its own membership.
+          // The frame keeps whatever size the user drew or manually
+          // resized to; moving members doesn't reshape it.
           const owner = findOwningFrame(obj);
-          const prev = (obj as any).frameId;
-          // Membership transition only. The frame keeps whatever size
-          // the user drew or manually resized to — moving members
-          // doesn't reshape the frame. Resize via the frame's own
-          // handles.
-          if (owner) {
-            (obj as any).frameId = owner.frameId;
-          } else {
-            (obj as any).frameId = null;
-          }
-          void prev;
+          (obj as any).frameId = owner ? owner.frameId : null;
           rebuildMemberIndex();
+        } else {
+          // Frame was modified (resize/scale/move): re-check every
+          // current member against the new frame bounds, so shrinking a
+          // frame past a member unlinks it — matching the drag-out
+          // semantics. For a pure move (no scale) this is a no-op
+          // because members were translated with the frame in lockstep
+          // and their relative containment didn't change.
+          const frame = obj as Frame;
+          const oldMembers = frameMemberIndex.get(frame.frameId);
+          if (oldMembers && oldMembers.size > 0) {
+            for (const member of Array.from(oldMembers)) {
+              const owner = findOwningFrame(member);
+              (member as any).frameId = owner ? owner.frameId : null;
+            }
+            rebuildMemberIndex();
+          }
         }
         bumpActive();
       });
