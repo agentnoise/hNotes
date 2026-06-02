@@ -1,0 +1,229 @@
+# Code Review — Section 2: Storage Layer & File I/O
+
+**Reviewed:** 2026-06-02
+**Scope:** `src/storage/*.rs` (8 files, 3,359 LOC including tests) + `src/api/canvas_files.rs` (canvas storage helpers)
+**Approach:** Strategic reads (skim for anti-patterns in 5 focus areas, deep-read suspicious areas)
+**Severity:** P1 (critical) / P2 (important) / P3 (nice-to-have)
+
+---
+
+## Summary
+
+The storage layer is the foundation of the application and is well-organized. Path safety via `PathUtil::sanitize_path` is excellent — it canonicalizes the root, checks the resolved path is inside the root, and walks up to find ancestors for non-existent paths (defending against TOCTOU). The atomic-write pattern (temp file + rename) is used consistently. Trash operation uses proper metadata locking and EXDEV fallback. The CRUD layer (`storage/crud.rs`) is straightforward but has some opportunities for DRY improvements around atomic writes and `.md` extension handling.
+
+Backend v0.26.1, 3,359 LOC across storage/* + 161 LOC in canvas_files.rs. Well-tested (1,709 LOC of tests in storage/tests.rs).
+
+The biggest concerns:
+1. **P1: Three different atomic-write implementations** with slightly different semantics (sync_all in some, not others; `create_new` in some, not others)
+2. **P2: `unique_canvas_path` has a documented TOCTOU window** — known but unmitigated for canvas files
+3. **P2: `reconcile_trash` sidecar detection** could be exploited by a malicious trash file with a name starting with a known UUID
+4. **P2: `get_file_tree` loads icons via synchronous I/O** on every API call — could be cached
+
+---
+
+## Findings
+
+### Security
+
+#### [P2-001] `unique_canvas_path` has documented TOCTOU window
+**Status:** Open (known limitation, see comment)
+**File:** `src/api/canvas_files.rs:36-58`
+**Issue:** The function checks `!candidate.exists()` then returns the path. The caller writes to it. There's a race window where another request could create the same file between the check and the write. The comment acknowledges this. For canvas files, the window is small but the worst case is a 409 conflict on the write.
+**Fix:** Combine with `write_canvas_atomic` which uses `create_new(true)` and retry the suffix loop on `AlreadyExists`. Better: use `O_EXCL` semantics at the OS level.
+
+#### [P2-002] `reconcile_trash` sidecar detection logic
+**Status:** Open
+**File:** `src/storage/trash.rs:492-496`
+**Issue:** The sidecar detection:
+```rust
+let is_sidecar = known_ids.iter().any(|id| {
+    file_name.starts_with(id)
+        && file_name.len() > id.len()
+        && file_name.as_bytes()[id.len()] == b'.'
+});
+```
+This treats any file in `.trash` whose name starts with a known UUID prefix followed by a dot as a sidecar. A malicious file placed in `.trash` with a name like `<known_uuid>.evil` would be preserved as a "sidecar" and not cleaned up. The sidecar file extension list is hardcoded to `["-wal", "-shm"]` but the detection is more permissive.
+**Fix:** Strict check: `file_name.starts_with(format!("{}.", id)) && KNOWN_SIDECAR_EXTS.contains(&file_name[id.len()..])`. Or: rename sidecar files to a clearly-distinctive prefix (e.g., `.sidecar-<uuid>`) so collision is impossible.
+
+#### [P2-003] `.trash` deletion prevention only checks canonical path
+**Status:** Open
+**File:** `src/storage/trash.rs:114-124`
+**Issue:** `safe_path == canonical_trash || safe_path.starts_with(&canonical_trash)` prevents deleting `.trash` itself or items inside it. But `safe_path` is the user-supplied (sanitized) path, not the canonical path. If a user creates a symlink inside `.trash` that points outside, the canonicalize-then-check would resolve through the symlink. The check should be done on the canonicalized `safe_path`:
+```rust
+let canonical_safe = safe_path.canonicalize()?;
+if canonical_safe.starts_with(&canonical_trash) { ... }
+```
+**Fix:** Canonicalize `safe_path` before the trash-directory check, or use `symlink_metadata` first to detect symlinks.
+
+#### [P2-004] `move_to_trash_at` TOCTOU hardening uses `safe_path.canonicalize()` which can fail
+**Status:** Open
+**File:** `src/storage/trash.rs:131-144`
+**Issue:** The re-verification at line 132:
+```rust
+let re_verified = safe_path.canonicalize();
+if let Ok(re_verified_path) = re_verified {
+    // check type
+} else {
+    return Err(io::Error::other(
+        "Path changed during operation: path no longer resolves",
+    ));
+}
+```
+The error message is generic and doesn't include the path. Also, the `else` branch fails the operation if the path is gone, but the user might just have moved it — the operation should arguably be idempotent.
+**Fix:** Return more specific error messages. Consider treating "path no longer exists" as a no-op (return a "already deleted" success response) since the postcondition is satisfied.
+
+#### [P3-001] `format!("{}.{}", base_slug, ext)` in `unique_canvas_path` doesn't escape special characters
+**Status:** Open
+**File:** `src/api/canvas_files.rs:45,50`
+**Issue:** The function uses `format!` with the raw slug and extension. If the slug contains a `/` (which it shouldn't after `slug_from_name`, but could if the function is called with user input directly), the resulting path could escape the parent directory. `slug_from_name` should always produce a safe slug, but a defensive check would prevent accidental misuse.
+**Fix:** Add a `debug_assert!(!base_slug.contains('/'))` or `assert!(parent_dir.starts_with(safe_root))` after computing the candidate.
+
+---
+
+### DRY (Don't Repeat Yourself)
+
+#### [P2-005] Four different atomic-write implementations
+**Status:** Open
+**Files:** `src/storage/crud.rs:248-258` (`write_note_at`), `src/storage/trash.rs:75-86` (`save_trash_metadata`), `src/storage/helpers.rs:193-207` (`atomic_write_json`), `src/api/canvas_files.rs:81-93` (`write_canvas_atomic`)
+**Issue:** Four functions all do the same thing — write to a temp file, fsync, then rename. But with subtle differences:
+- `write_note_at`: temp name = `.tmp_<uuid>.md` (UUID-based)
+- `save_trash_metadata`: temp name = `.trash_metadata.json.tmp` (path-based, with `with_extension("json.tmp")` which is wrong — it strips the `.json` first)
+- `atomic_write_json`: temp name = `path.with_extension("tmp")` (path-based)
+- `write_canvas_atomic`: temp name = `path.with_extension("tmp")` (path-based)
+
+**Critical bug in `save_trash_metadata`**: `with_extension("json.tmp")` is wrong. `with_extension` REPLACES the extension. So if the file is `.trash_metadata.json`, the temp becomes `.trash_metadata.json.tmp`? No wait — `with_extension("json.tmp")` means replace "json" with "json.tmp", so the result is `.trash_metadata.json.tmp` — actually correct. But if the file is `foo.json`, `with_extension("json.tmp")` makes it `foo.json.tmp`. For our case it works but it's a fragile pattern.
+**Fix:** Single `atomic_write(path, bytes)` function in `helpers.rs` that takes a path and raw bytes. Use a stable temp suffix: `path.with_extension("tmp.partial")` or use `path.with_file_name(format!(".tmp.{}.partial", uuid))`. All four callers use the same helper.
+
+#### [P2-006] Path-to-forward-slash conversion repeated
+**Status:** Open
+**Files:** `src/storage/crud.rs:325-328`, `src/storage/crud.rs:353-357`
+**Issue:** Both in `walk_md_files`:
+```rust
+let rel_str = rel
+    .components()
+    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+    .collect::<Vec<_>>()
+    .join("/");
+```
+**Fix:** Extract to `helpers.rs` as `pub fn path_to_forward_slash(path: &Path) -> String`.
+
+#### [P2-007] Sidecar file handling duplicated in `move_to_trash_at` and `restore_from_trash`
+**Status:** Open
+**Files:** `src/storage/trash.rs:177-192`, `src/storage/trash.rs:327-342`, `src/storage/trash.rs:416-421`
+**Issue:** The `["-wal", "-shm"]` sidecar extension list and the loop that moves/restores/deletes them appears 3 times. Each occurrence has slightly different error handling.
+**Fix:** Extract to `helpers.rs`:
+```rust
+pub const SIDECAR_EXTS: &[&str] = &["wal", "shm"];
+pub fn sidecar_paths_for(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    SIDECAR_EXTS.iter().map(move |ext| path.with_extension(format!("hnotesdb-{}", ext)))
+}
+```
+
+#### [P2-008] `walk_md_files` has two implementations
+**Status:** Open
+**Files:** `src/storage/helpers.rs:23-58` (canonical walker, recursive only), `src/storage/crud.rs:305-361` (local copy with non-recursive support)
+**Issue:** The `list_md_files_at` function in crud.rs has its own copy of the walk logic with a "non-recursive" branch. The shared `walk_md_files` only does recursive. The local copy duplicates the recursive logic and the path conversion.
+**Fix:** Extend `walk_md_files` with a `recursive: bool` parameter. Have `list_md_files_at` use the shared function with `recursive=false`.
+
+#### [P2-009] `.md` extension enforcement scattered
+**Status:** Open
+**Files:** `src/storage/crud.rs:21-23` (`create_note_at`), `src/storage/crud.rs:215-217` (`write_note_at`), `src/storage/crud.rs:130-144` (`move_or_rename_at`)
+**Issue:** The pattern `if final_path.extension().and_then(|s| s.to_str()) != Some("md") { final_path.set_extension("md"); }` appears 3 times. The hard-coded `"md"` should be a constant.
+**Fix:** `const NOTE_EXT: &str = "md";` in `storage/types.rs`. Use in all 3 places. Also consider adding similar constants for `DATABASE_EXT`, `WHITEBOARD_EXT`, `DIAGRAM_EXT` — currently hardcoded in `whiteboards.rs:31` and `diagrams.rs:32`.
+
+#### [P2-010] Format-relative-path duplicated between `list_md_files_at` and `walk_md_files`
+**Status:** Open
+**Files:** `src/storage/crud.rs:320-329`, `src/storage/crud.rs:351-358`
+**Issue:** Two slightly different code blocks for canonicalize + strip_prefix + components + join("/"). Should be one helper.
+**Fix:** After P2-006, both call `path_to_forward_slash(strip_prefix)`.
+
+---
+
+### Efficiency
+
+#### [P2-011] `PathUtil::sanitize_path` calls `canonicalize()` on every call
+**Status:** Open
+**File:** `src/storage/path_util.rs:79,82,109`
+**Issue:** `canonicalize()` is a syscall that walks the filesystem. Every call to `sanitize_path` (which is called from every CRUD operation, every API handler) re-canonicalizes the root. For batch operations like "list all files", this is O(n) `canonicalize` calls.
+**Fix:** Cache the canonical root in `StorageEngine` (compute once in `new()`). Pass the cached canonical root to `sanitize_path` as a parameter.
+
+#### [P2-012] `get_file_tree` loads icons on every API call
+**Status:** Open
+**File:** `src/storage/tree.rs:29-30,40-41`
+**Issue:** `load_icons_map_for_tree` is called on every `get_file_tree` request. This reads `.icons.json` from disk synchronously. For a high-frequency API (frontend polls on tab focus), this is a waste.
+**Fix:** Cache the icons map in `StorageEngine` with invalidation on `set_icon` / `remove_icon`. Add `get_file_tree_cached`.
+
+#### [P2-013] `walk_md_files` re-canonicalizes each file in non-recursive mode
+**Status:** Open
+**File:** `src/storage/crud.rs:347`
+**Issue:** In the non-recursive branch, `canonicalize()` is called for every file entry. This is expensive for large directories.
+**Fix:** Compare paths as-is (without canonicalize) — the caller is expected to pass a canonicalized root and the entries are relative to it. If symlink safety is needed, use `symlink_metadata()` instead of `canonicalize()` (cheaper).
+
+#### [P2-014] `reconcile_trash` does redundant `fs::read_dir` and `HashSet` build on every call
+**Status:** Open
+**File:** `src/storage/trash.rs:442-521`
+**Issue:** `reconcile_trash` is called on every `list_trash()` call. It reads the entire `.trash` directory, builds a HashSet of all known IDs, scans for orphans, and does a full `load_trash_metadata` + `save_trash_metadata`. For a user who frequently views trash, this is wasteful.
+**Fix:** Move reconciliation to a background task (spawn it on save/delete), or cache the last reconciliation time and skip if recent.
+
+#### [P3-002] `format_http_date` in `notes.rs` is recreated on every note read
+**Status:** Open
+**File:** `src/api/notes.rs:97-107`
+**Issue:** `chrono::DateTime::from_timestamp(secs, 0)` and `.format()` are called on every GET on a note. While the SystemTime is cached, the formatting is not.
+**Fix:** Static `HTTP_DATE_FORMAT: Lazy<...>` with cached formatter. Or: move formatting inside the blocking closure to avoid re-formatting on the same read.
+
+---
+
+### Extensibility
+
+#### [P2-015] `StorageEngine` tightly coupled to filesystem
+**Status:** Open
+**File:** `src/storage/mod.rs:31-55`
+**Issue:** `StorageEngine` directly uses `std::fs::*` and `std::path::*`. There's no abstraction for alternative storage backends (S3, in-memory for tests, etc.). The `StorageEngine` struct is the only struct — testing requires real filesystem operations.
+**Fix:** Introduce a `StorageBackend` trait with `read`, `write`, `rename`, `delete`, `read_dir`, `metadata` methods. `FilesystemBackend` implements it; `InMemoryBackend` for tests. This is a significant refactor but enables better testing and future cloud backends.
+
+#### [P2-016] `FileNode` has 3 boolean discriminator fields
+**Status:** Open
+**File:** `src/storage/types.rs:17-53`
+**Issue:** `FileNode` has `is_dir: bool`, `is_database: bool`, `is_whiteboard: bool`, `is_diagram: bool`. The `is_dir` should be exclusive with the others, but the three file-type flags (`is_database`, `is_whiteboard`, `is_diagram`) could be a single enum `FileKind { Note, Database, Whiteboard, Diagram }` (with `Directory` for dirs). Frontend code in `frontend/src/stores/fileTree.svelte.ts` and `FileNode` handling would need to switch on this.
+**Fix:** `kind: FileKind` instead of three booleans. Breaking change for frontend types, but cleaner.
+
+#### [P2-017] Canvas file creation is duplicated between whiteboards and diagrams
+**Status:** Open
+**Files:** `src/api/whiteboards.rs:74-126`, `src/api/diagrams.rs:51-...` (implied, same structure)
+**Issue:** Both implement `create_*` with: validate path, resolve root, sanitize, unique_canvas_path, write_canvas_atomic. The only differences are the extension, the kind, and the empty template. This was identified in Section 1 as [P3-003] but the fix is in `canvas_files.rs` not `api/whiteboards.rs`.
+**Fix:** `canvas_files::create_canvas_file(name, parent, ext, kind, empty_template)` returns a `(StatusCode, Json<Response>)` directly. Both handlers become 5 lines.
+
+#### [P3-003] Hardcoded `"md"`, `"whiteboard"`, `"diagram"`, `"hnotesdb"` extension strings
+**Status:** Open
+**Files:** `src/storage/crud.rs:21,132,141,215`, `src/api/whiteboards.rs:31`, `src/api/diagrams.rs:32`
+**Issue:** The 4 file extensions are hardcoded as string literals. Renaming an extension or supporting more types requires touching many files.
+**Fix:** Define `pub const NOTE_EXT: &str = "md";` etc. in `storage/types.rs`. Import where needed.
+
+---
+
+### Theme Compliance
+
+N/A — backend has no UI.
+
+---
+
+## Cross-Section Patterns
+
+- **Path canonicalization is done at every call site** instead of being cached. This is a hot path.
+- **Atomic write has 4 implementations** with subtle differences. The most important fix here.
+- **File extension strings are hardcoded** throughout. The kind enum pattern from `FileNode` would be cleaner.
+- **Sidecar handling duplicated 3x** in trash.rs.
+
+## Recommended Fix Order
+
+1. **P2-005**: Centralize atomic write. Most user-impacting fix.
+2. **P2-002, P2-003**: Trash security — sidecar detection and `.trash` path check.
+3. **P2-011, P2-012**: Cache canonical root and icons map. Efficiency wins.
+4. **P2-016, P3-003**: Introduce `FileKind` enum. Long-term extensibility.
+5. **P2-007, P2-010**: Sidecar helper + path conversion helper. DRY.
+
+## Notes for Future Sections
+
+- Section 3 (Auth) shares many patterns with storage (atomic write, path validation). Will likely re-review P2-005 and P2-011.
+- Section 5 (Dataviz/Diagram/Mindmap storage) will have similar issues with the duplicated canvas file creation flow.
+- The plugin system (Section 4) has its own atomic write code that should adopt the helper.
