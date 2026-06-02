@@ -631,7 +631,10 @@ fn forbidden_response(message: &str) -> Response {
 
 /// 429 Too Many Requests with `Retry-After` header (seconds). Used by
 /// `setup_pincode`, `login`, and `change_pincode` once an IP exceeds the
-/// rate-limit threshold.
+/// rate-limit threshold. The JSON body field is `retry_after_seconds`
+/// (not `retry_after`) — the frontend `parseLoginError` reads
+/// `retry_after_seconds` to drive its countdown, so the wire format
+/// is part of the public contract.
 fn rate_limited_response(retry_after_secs: u64) -> Response {
     (
         StatusCode::TOO_MANY_REQUESTS,
@@ -641,7 +644,7 @@ fn rate_limited_response(retry_after_secs: u64) -> Response {
         )],
         axum::Json(serde_json::json!({
             "error": "Too many attempts. Please try again later.",
-            "retry_after": retry_after_secs,
+            "retry_after_seconds": retry_after_secs,
         })),
     )
         .into_response()

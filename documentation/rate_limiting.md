@@ -70,12 +70,13 @@ Content-Type: application/json
 
 {
   "error": "Too many attempts. Please try again later.",
-  "retry_after": 30
+  "retry_after_seconds": 30
 }
 ```
 
-`Retry-After` is in seconds (integer). The `retry_after` field in the JSON
-body is the same value for convenience.
+`Retry-After` is in seconds (integer). The `retry_after_seconds` field in
+the JSON body is the same value for convenience; the frontend's
+`parseLoginError` reads this field to drive the lock-screen countdown.
 
 ## Trusted reverse proxies
 

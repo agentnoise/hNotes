@@ -12,11 +12,21 @@
    * at which point the parent unmounts this overlay and reveals the app.
    *
    * Shares its visual chrome and digit-entry behavior with LockScreen via
-   * the PinInput component.
+   * the PinInput component. Mirrors LockScreen's rate-limit UX (Goal 48):
+   * a 429 response from the backend drives a live `countdown` and disables
+   * the input via `locked` until the lockout passes. Without this, an
+   * attacker who reaches the setup endpoint while it's being rate-limited
+   * can keep retrying — the backoff only matters if the UI actually
+   * blocks them.
    */
   import { setupPincode } from '@stores/auth.svelte';
-  import { parseLoginError } from '@utils/authErrors';
+  import { parseLoginError, rateLimitSecondsRemaining } from '@utils/authErrors';
   import PinInput from './PinInput.svelte';
+  import {
+    isRateLimited,
+    getRateLimitedUntil,
+    setRateLimitedUntil,
+  } from '@stores/auth.svelte';
 
   type Step = 'create' | 'confirm';
 
@@ -25,6 +35,33 @@
   let errorMessage = $state<string | null>(null);
   let shake = $state(false);
   let submitting = $state(false);
+
+  /** Drives the rate-limit countdown re-render. */
+  let now = $state(Date.now());
+
+  const locked = $derived(isRateLimited() && now < (getRateLimitedUntil() ?? 0));
+  const inputsDisabled = $derived(submitting || locked);
+  const countdown = $derived(rateLimitSecondsRemaining(getRateLimitedUntil(), now));
+
+  $effect(() => {
+    // Only run the timer while we're actively locked out — otherwise it's
+    // wasted work and pulls `now` into the reactive graph for no reason.
+    if (!locked) return;
+    const id = window.setInterval(() => {
+      now = Date.now();
+    }, 250);
+    return () => {
+      window.clearInterval(id);
+    };
+  });
+
+  $effect(() => {
+    // When the lockout passes, clear the stored timestamp so a future
+    // rate-limit-free attempt doesn't think we're still locked.
+    if (getRateLimitedUntil() !== null && !locked) {
+      setRateLimitedUntil(null);
+    }
+  });
 
   /** Bumped each time we mount a fresh PinInput — either on initial render,
    *  on advance to "confirm", or on mismatch (snap back to "create"). The
@@ -39,6 +76,7 @@
   }
 
   function handleCreate(value: string): void {
+    if (locked) return;
     firstPin = value;
     errorMessage = null;
     step = 'confirm';
@@ -46,7 +84,7 @@
   }
 
   function handleConfirm(value: string): void {
-    if (submitting) return;
+    if (submitting || locked) return;
     if (value !== firstPin) {
       errorMessage = "Pincodes don't match. Try again.";
       shakeOnce();
@@ -62,6 +100,7 @@
   }
 
   async function submit(pin: string): Promise<void> {
+    if (submitting || locked) return;
     submitting = true;
     errorMessage = null;
     try {
@@ -75,6 +114,10 @@
       // screen. Other errors (network, 500) also flow through here.
       const parsed = parseLoginError(err);
       errorMessage = parsed.message;
+      if (parsed.lockoutUntilMs !== null) {
+        setRateLimitedUntil(parsed.lockoutUntilMs);
+        now = Date.now();
+      }
       shakeOnce();
       firstPin = '';
       step = 'create';
@@ -85,7 +128,7 @@
   }
 
   function goBack(): void {
-    if (submitting) return;
+    if (submitting || locked) return;
     firstPin = '';
     errorMessage = null;
     step = 'create';
@@ -110,7 +153,7 @@
         <PinInput
           length={4}
           autofocus
-          disabled={submitting}
+          disabled={inputsDisabled}
           onComplete={handleCreate}
           ariaLabel="Create pincode"
         />
@@ -118,20 +161,24 @@
         <PinInput
           length={4}
           autofocus
-          disabled={submitting}
+          disabled={inputsDisabled}
           onComplete={handleConfirm}
           ariaLabel="Confirm pincode"
         />
       {/if}
     {/key}
 
-    {#if step === 'confirm' && !submitting}
+    {#if step === 'confirm' && !submitting && !locked}
       <button class="back-link" type="button" onclick={goBack}>
         ← Start over
       </button>
     {/if}
 
-    {#if errorMessage}
+    {#if locked}
+      <div class="rate-limit" role="alert" aria-live="polite">
+        Too many attempts. Try again in {countdown}s.
+      </div>
+    {:else if errorMessage}
       <div class="error" role="alert" aria-live="polite">{errorMessage}</div>
     {/if}
 
@@ -217,6 +264,16 @@
     border-radius: 6px;
     margin-top: 16px;
     color: var(--color-danger, #dc2626);
+    background: var(--color-surface-secondary, #f9fafb);
+  }
+
+  .rate-limit {
+    font-size: 13px;
+    line-height: 1.4;
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin-top: 16px;
+    color: var(--color-text-secondary, #6b7280);
     background: var(--color-surface-secondary, #f9fafb);
   }
 

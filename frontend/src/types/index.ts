@@ -71,6 +71,11 @@ export interface RestoreResponse {
 /** Error response from the API */
 export interface ApiError {
   error: string;
+  /** Seconds until a rate-limit lockout ends. Present on 429 responses
+   *  from /auth/login, /auth/setup, /auth/change-pincode. Absent on
+   *  other 4xx/5xx responses. The frontend's `parseLoginError` reads
+   *  this to drive the lock-screen countdown. */
+  retry_after_seconds?: number;
 }
 
 /** Tag with note count from the tag index */

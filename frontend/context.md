@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.25.2
+**Current Version**: v0.26.3
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -61,6 +61,7 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 - **Database query embeds**: ` ```dbquery ` fenced code blocks render as live SQL results via a TipTap node view. `DbqueryAwareCodeBlock` (in `@utils/dbqueryNodeExtension.ts`) extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) that always shows the SQL source as an editable `<pre><code>` plus `DbQueryEmbed.svelte` directly below. The embed parses a `-- @from <path>` SQL-comment directive (`parseDbqueryFence` in `@utils/markdown.ts`), calls `queryDatabase(path, sql, root?)` (`@api/client`), and renders results in a small table. When the backend marks the result `editable` and a column resolves to a real `col_id`, the matching `CellEditor*` is mounted inline; saves go through `updateCell` (which bumps the per-path revision). Underscore-prefixed columns (`_row_id`, `_created_at`, `_updated_at`, `_position`) are hidden by default; alias them to surface (`SELECT _created_at AS Created`).
 - **Cross-store calls**: stores import from other stores (e.g., `fileTree.svelte.ts` calls `setSelectedPath()`, `tags.svelte.ts` calls `refreshFileTree()`).
 - **Testing**: all stores export `resetStore()` to reset state between tests.
+- **Auth overlay components**: `LockScreen.svelte` and `PincodeSetup.svelte` are full-page overlays mounted by `App.svelte` based on the auth store's `pincodeSet` and `authenticated` state. Both share a `PinInput.svelte` digit-entry component and parse 429 responses via `@utils/authErrors.ts:parseLoginError`, which reads the backend's `retry_after_seconds` JSON field (Goal 47 wire contract). On 429, both components call `auth.svelte.ts:setRateLimitedUntil(lockoutUntilMs)`; the auth store's `isRateLimited()` derived from `rateLimitedUntil > Date.now()` then gates a `$derived` `locked` flag that disables the input and renders a live countdown via `rateLimitSecondsRemaining`. A `$effect` runs a 250ms interval to drive the countdown re-render only while locked, and clears the lockout timestamp when the countdown reaches 0. `setupPincode` / `login` / `changePincode` all reset `rateLimitedUntil = null` on success so a single mistake doesn't lock out the user for the rest of the session. `getAuthStatus` reports both `pincode_set` and `authenticated` (validates session cookie server-side) so the frontend can decide on mount whether to skip the lock screen (valid remember-me cookie) without a probing authenticated request.
 ## API Client
 
 - **Location**: `src/api/client.ts`
