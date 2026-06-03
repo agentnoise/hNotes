@@ -131,9 +131,14 @@
 
     try {
       if (editingWorkspace) {
+        // initialize: true matters only when root_path is changing to a
+        // directory that has no marker yet — backend ignores it otherwise.
+        // The user has gone through the choose-folder flow, so opt in.
+        const rootChanged = trimmedRootPath !== editingWorkspace.root_path;
         await updateWorkspace(editingWorkspace.id, {
           name: trimmedName,
           root_path: trimmedRootPath,
+          ...(rootChanged ? { initialize: true } : {}),
         });
         showToast(`Workspace "${trimmedName}" updated`);
       } else {

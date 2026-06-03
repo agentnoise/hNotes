@@ -1419,6 +1419,11 @@ async fn test_theme_persistence_across_restart() {
 fn workspace_root(tmp: &tempfile::TempDir, name: &str) -> String {
     let path = tmp.path().join(name);
     std::fs::create_dir_all(&path).unwrap();
+    // Workspace-creation tests rely on the marker being present so they
+    // exercise the registration path without having to opt in to
+    // initialization. Marker-specific tests (missing marker, initialize=true)
+    // build their directory manually instead of using this helper.
+    crate::workspaces::marker::write_marker(&path, "test-fixture").unwrap();
     path.to_string_lossy().into_owned()
 }
 
@@ -2226,6 +2231,117 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+/// Build a workspace directory without the marker sidecar. Used by the
+/// marker-specific tests below; the shared `workspace_root` helper writes
+/// a marker so the broader test suite can focus on other validation.
+fn workspace_root_without_marker(tmp: &tempfile::TempDir, name: &str) -> String {
+    let path = tmp.path().join(name);
+    std::fs::create_dir_all(&path).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn test_create_workspace_no_marker_returns_marker_missing_code() {
+    // Creating a workspace at a directory that hasn't been initialized
+    // returns 400 with code=MARKER_MISSING so the frontend can prompt.
+    let (app, tmp) = test_app();
+    let root = workspace_root_without_marker(&tmp, "FreshDir");
+    let body = serde_json::json!({
+        "name": "Workspace",
+        "root_path": root,
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let err: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(err["code"], "MARKER_MISSING");
+}
+
+#[tokio::test]
+async fn test_create_workspace_with_initialize_writes_marker() {
+    // initialize=true on a directory without a marker writes one and
+    // succeeds. The marker file ends up on disk with the new workspace id.
+    let (app, tmp) = test_app();
+    let root_path = workspace_root_without_marker(&tmp, "ToInit");
+    let body = serde_json::json!({
+        "name": "Initialized",
+        "root_path": root_path,
+        "initialize": true,
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let new_id = created["id"].as_str().unwrap().to_string();
+
+    let marker_root = std::path::PathBuf::from(&root_path);
+    let read = crate::workspaces::marker::read_marker(&marker_root)
+        .expect("marker should have been written");
+    assert_eq!(read.workspace_id, new_id);
+}
+
+#[tokio::test]
+async fn test_create_workspace_existing_marker_no_initialize_needed() {
+    // A directory that already carries a marker accepts a create call
+    // without the initialize flag — the marker is the consent token.
+    let (app, _tmp) = test_app();
+    let root = workspace_root(&_tmp, "AlreadyInitialized"); // helper writes marker
+    let body = serde_json::json!({
+        "name": "Marked",
+        "root_path": root,
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn test_update_workspace_root_path_to_unmarked_dir_blocked() {
+    // Changing an existing workspace's root_path to an unmarked directory
+    // is blocked the same way create is.
+    let (app, tmp) = test_app();
+    let initial = workspace_root(&tmp, "Initial");
+    let body = serde_json::json!({ "name": "WS", "root_path": initial });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let id = created["id"].as_str().unwrap();
+
+    let unmarked = workspace_root_without_marker(&tmp, "NewUnmarkedRoot");
+    let update_body = serde_json::json!({ "root_path": unmarked });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/workspaces/{}", id))
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let err: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(err["code"], "MARKER_MISSING");
 }
 
 #[tokio::test]

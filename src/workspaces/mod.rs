@@ -1,4 +1,5 @@
 pub mod handler;
+pub mod marker;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -59,12 +60,60 @@ impl WorkspaceManager {
     /// If the config file does not exist, starts with an empty config.
     /// No default workspace is auto-created — the frontend is responsible
     /// for prompting the user to create one.
+    ///
+    /// Also runs a silent one-time marker migration: any workspace whose
+    /// root is missing the `.hnotes-workspace` sidecar gets one written
+    /// (the workspace was already in the config, so the user already
+    /// consented). Failures are logged and non-fatal — a root that no
+    /// longer exists on disk shouldn't block startup.
     pub async fn new(data_dir: PathBuf) -> Self {
         let config = Self::load_config(&data_dir).await;
+        Self::migrate_markers(&config).await;
 
         Self {
             data_dir,
             config: std::sync::Arc::new(RwLock::new(config)),
+        }
+    }
+
+    /// Write a marker for every registered workspace that doesn't already
+    /// have one. Existing workspaces predate the marker requirement; this
+    /// keeps them working without manual intervention.
+    async fn migrate_markers(config: &WorkspacesConfig) {
+        for workspace in &config.workspaces {
+            let root = PathBuf::from(&workspace.root_path);
+            if !root.is_dir() {
+                continue; // Skip roots that no longer exist on disk.
+            }
+            if marker::has_marker(&root) {
+                continue;
+            }
+            let workspace_id = workspace.id.clone();
+            let root_for_blocking = root.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                marker::write_marker(&root_for_blocking, &workspace_id)
+            })
+            .await;
+            match result {
+                Ok(Ok(())) => {
+                    tracing::info!(
+                        workspace_id = %workspace.id,
+                        root = %workspace.root_path,
+                        "Wrote .hnotes-workspace marker for existing workspace"
+                    );
+                }
+                Ok(Err(e)) => {
+                    tracing::warn!(
+                        workspace_id = %workspace.id,
+                        root = %workspace.root_path,
+                        error = %e,
+                        "Failed to write .hnotes-workspace marker; existing workspace still works but the marker will be missing"
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "Marker migration task panicked");
+                }
+            }
         }
     }
 
