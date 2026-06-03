@@ -7,6 +7,7 @@
 /// SQLite state into; they are not serialized to disk.
 pub mod path_resolve;
 pub mod query;
+pub mod sidecar;
 pub mod sqlite;
 pub mod storage;
 
@@ -133,7 +134,7 @@ pub struct DatabaseRow {
 
 /// An entry returned by `list_databases`, containing the file's relative
 /// path and display name.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[allow(dead_code)]
 pub struct DatabaseEntry {
     /// Relative path like "projects/tracker.hnotesdb"

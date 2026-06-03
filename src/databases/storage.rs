@@ -219,6 +219,18 @@ pub fn create_database_with_columns(
         return Err(rusqlite_to_io(e));
     }
 
+    // Populate the listing sidecar so `list_databases` doesn't have to
+    // open the SQLite file for this DB. Best-effort: a failure here
+    // doesn't roll the create back — the cache is rebuilt lazily on
+    // first `walk_for_databases` fallback if missing.
+    if let Err(e) = crate::databases::sidecar::write_sidecar(&file_path, name) {
+        tracing::warn!(
+            path = %file_path.display(),
+            error = %e,
+            "Failed to write listing sidecar on create; will be rebuilt on first list"
+        );
+    }
+
     let base_name = filename
         .strip_suffix(HNOTESDB_EXT)
         .unwrap_or(&filename)
@@ -511,7 +523,18 @@ pub fn write_database_atomic(root: &Path, db_path: &str, db: &HnotesDatabase) ->
         tx.commit()
     })();
 
-    result.map_err(rusqlite_to_io)
+    result.map_err(rusqlite_to_io)?;
+
+    // Refresh the listing sidecar so a rename through this path doesn't
+    // leave a stale display name in `list_databases`. Best-effort.
+    if let Err(e) = crate::databases::sidecar::write_sidecar(&file_path, &db.schema.name) {
+        tracing::warn!(
+            path = %file_path.display(),
+            error = %e,
+            "Failed to refresh listing sidecar after write; will be rebuilt on first list"
+        );
+    }
+    Ok(())
 }
 
 fn insert_row(
@@ -570,22 +593,92 @@ pub fn delete_database(root: &Path, db_path: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Find all `.hnotesdb` files in the workspace (recursive).
+/// A database file that was discovered during a workspace walk but could
+/// not be added to the listing — corrupt SQLite, missing display name,
+/// permission error, etc. The `reason` is a short human-readable summary
+/// safe for API consumption (no filesystem paths or stack traces).
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
 #[allow(dead_code)]
-pub fn list_databases(root: &Path) -> io::Result<Vec<DatabaseEntry>> {
+pub struct SkippedDatabase {
+    pub path: String,
+    pub reason: String,
+}
+
+/// Result of `list_databases`. Carries both the successfully-listed entries
+/// and any `.hnotesdb` files that were found but couldn't be read, so the
+/// caller can surface "broken database at X" in the UI rather than silently
+/// hiding them.
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Default)]
+#[allow(dead_code)]
+pub struct ListDatabasesResult {
+    pub entries: Vec<DatabaseEntry>,
+    pub skipped: Vec<SkippedDatabase>,
+}
+
+/// Find all `.hnotesdb` files in the workspace (recursive).
+///
+/// Each file's display name is read from its sidecar
+/// (`<file>.hnotesdb.meta`) when present. When the sidecar is missing —
+/// either because the database predates the sidecar feature, or because
+/// the sidecar was deleted out of band — the function falls back to
+/// opening the SQLite file directly and pulling the `name` meta row,
+/// then writes a fresh sidecar so the next call is fast. Files that
+/// can neither parse a sidecar nor open as SQLite are surfaced in
+/// `skipped` with a short reason.
+#[allow(dead_code)]
+pub fn list_databases(root: &Path) -> io::Result<ListDatabasesResult> {
     if !root.exists() {
-        return Ok(Vec::new());
+        return Ok(ListDatabasesResult::default());
     }
-    let mut entries = Vec::new();
-    walk_for_databases(root, root, &mut entries)?;
-    entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(entries)
+    let mut result = ListDatabasesResult::default();
+    walk_for_databases(root, root, &mut result)?;
+    result
+        .entries
+        .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    result
+        .skipped
+        .sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(result)
+}
+
+/// Resolve a discovered `.hnotesdb` file to its display name. Tries the
+/// sidecar first (one small file read); on miss, opens the SQLite file
+/// to read the `name` meta row and writes a sidecar for next time.
+/// Returns `Err` with a short reason string that's safe to surface to
+/// API clients — no absolute paths, no stack traces.
+fn resolve_database_name(db_file: &Path) -> Result<String, String> {
+    if let Some(meta) = crate::databases::sidecar::read_sidecar(db_file) {
+        return Ok(meta.name);
+    }
+    let conn = open_db_readonly(db_file)
+        .map_err(|e| format!("Cannot open database file: {}", e))?;
+    let name: rusqlite::Result<String> = conn.query_row(
+        "SELECT value FROM _hnotesdb_meta WHERE key = 'name'",
+        [],
+        |r| r.get(0),
+    );
+    let name = name.map_err(|e| match e {
+        rusqlite::Error::QueryReturnedNoRows => {
+            "Database is missing its name metadata".to_string()
+        }
+        _ => format!("Cannot read database metadata: {}", e),
+    })?;
+    // Lazy-populate the sidecar so the next list call is fast. Sidecar
+    // failure is non-fatal — we still return the name we just read.
+    if let Err(e) = crate::databases::sidecar::write_sidecar(db_file, &name) {
+        tracing::warn!(
+            path = %db_file.display(),
+            error = %e,
+            "Failed to populate listing sidecar; next list call will reopen this file"
+        );
+    }
+    Ok(name)
 }
 
 fn walk_for_databases(
     root: &Path,
     current_dir: &Path,
-    entries: &mut Vec<DatabaseEntry>,
+    result: &mut ListDatabasesResult,
 ) -> io::Result<()> {
     if !current_dir.is_dir() {
         return Ok(());
@@ -599,26 +692,22 @@ fn walk_for_databases(
         }
         let path = entry.path();
         if path.is_dir() {
-            walk_for_databases(root, &path, entries)?;
+            walk_for_databases(root, &path, result)?;
         } else if file_name_str.ends_with(HNOTESDB_EXT) {
-            // Cheaply pull just the display name from _hnotesdb_meta.
-            if let Ok(conn) = open_db_readonly(&path) {
-                let name: rusqlite::Result<String> = conn.query_row(
-                    "SELECT value FROM _hnotesdb_meta WHERE key = 'name'",
-                    [],
-                    |r| r.get(0),
-                );
-                if let Ok(name) = name {
-                    let relative_path = path
-                        .strip_prefix(root)
-                        .unwrap_or(&path)
-                        .to_string_lossy()
-                        .into_owned();
-                    entries.push(DatabaseEntry {
-                        path: relative_path,
-                        name,
-                    });
-                }
+            let relative_path = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .into_owned();
+            match resolve_database_name(&path) {
+                Ok(name) => result.entries.push(DatabaseEntry {
+                    path: relative_path,
+                    name,
+                }),
+                Err(reason) => result.skipped.push(SkippedDatabase {
+                    path: relative_path,
+                    reason,
+                }),
             }
         }
     }
@@ -1290,10 +1379,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Alpha DB", None).unwrap();
         create_database(tmp.path(), "Beta DB", None).unwrap();
-        let entries = list_databases(tmp.path()).unwrap();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].name, "Alpha DB");
-        assert_eq!(entries[1].name, "Beta DB");
+        let result = list_databases(tmp.path()).unwrap();
+        assert_eq!(result.entries.len(), 2);
+        assert_eq!(result.entries[0].name, "Alpha DB");
+        assert_eq!(result.entries[1].name, "Beta DB");
+        assert!(result.skipped.is_empty());
     }
 
     #[test]
@@ -1303,18 +1393,21 @@ mod tests {
         create_database(tmp.path(), "Project DB", Some("projects")).unwrap();
         create_database(tmp.path(), "Ideas DB", Some("ideas")).unwrap();
 
-        let entries = list_databases(tmp.path()).unwrap();
-        assert_eq!(entries.len(), 3);
-        let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
+        let result = list_databases(tmp.path()).unwrap();
+        assert_eq!(result.entries.len(), 3);
+        let paths: Vec<&str> = result.entries.iter().map(|e| e.path.as_str()).collect();
         assert!(paths.contains(&"root-tracker.hnotesdb"));
         assert!(paths.contains(&"projects/project-db.hnotesdb"));
         assert!(paths.contains(&"ideas/ideas-db.hnotesdb"));
+        assert!(result.skipped.is_empty());
     }
 
     #[test]
     fn test_list_databases_empty() {
         let tmp = TempDir::new().unwrap();
-        assert!(list_databases(tmp.path()).unwrap().is_empty());
+        let result = list_databases(tmp.path()).unwrap();
+        assert!(result.entries.is_empty());
+        assert!(result.skipped.is_empty());
     }
 
     #[test]
@@ -1488,9 +1581,90 @@ mod tests {
         let conn = open_db(&hidden_path).unwrap();
         upsert_meta(&conn, "name", "Hidden DB").unwrap();
 
-        let entries = list_databases(tmp.path()).unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].name, "Visible DB");
+        let result = list_databases(tmp.path()).unwrap();
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0].name, "Visible DB");
+    }
+
+    #[test]
+    fn test_create_database_writes_sidecar() {
+        let tmp = TempDir::new().unwrap();
+        let (_db, rel) = create_database(tmp.path(), "Tracker", None).unwrap();
+        let db_file = tmp.path().join(format!("{}{}", rel, HNOTESDB_EXT));
+        let meta = crate::databases::sidecar::read_sidecar(&db_file)
+            .expect("sidecar should exist after create");
+        assert_eq!(meta.name, "Tracker");
+    }
+
+    #[test]
+    fn test_write_database_atomic_refreshes_sidecar_on_rename() {
+        let tmp = TempDir::new().unwrap();
+        let (mut db, rel) = create_database(tmp.path(), "Original Name", None).unwrap();
+
+        // Rename via the unified write path — the sidecar should reflect
+        // the new name without us having to re-list.
+        db.schema.name = "Renamed".to_string();
+        write_database_atomic(tmp.path(), &rel, &db).unwrap();
+
+        let db_file = tmp.path().join(format!("{}{}", rel, HNOTESDB_EXT));
+        let meta = crate::databases::sidecar::read_sidecar(&db_file).unwrap();
+        assert_eq!(meta.name, "Renamed");
+    }
+
+    #[test]
+    fn test_list_databases_uses_sidecar_when_present() {
+        let tmp = TempDir::new().unwrap();
+        create_database(tmp.path(), "Cached", None).unwrap();
+        // The sidecar exists after create. Hand-edit it to a clearly
+        // different name; if the listing reads the sidecar (as it should)
+        // it'll surface the edited name, not the SQLite truth. This is
+        // the cheap way to prove the fast-path runs without timing.
+        let db_file = tmp.path().join("cached.hnotesdb");
+        crate::databases::sidecar::write_sidecar(&db_file, "From Sidecar").unwrap();
+
+        let result = list_databases(tmp.path()).unwrap();
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0].name, "From Sidecar");
+    }
+
+    #[test]
+    fn test_list_databases_falls_back_and_populates_sidecar() {
+        let tmp = TempDir::new().unwrap();
+        create_database(tmp.path(), "Lazy", None).unwrap();
+        // Simulate a pre-sidecar workspace: remove the just-written sidecar.
+        let db_file = tmp.path().join("lazy.hnotesdb");
+        let sidecar = crate::databases::sidecar::sidecar_path(&db_file);
+        fs::remove_file(&sidecar).unwrap();
+        assert!(!sidecar.exists());
+
+        // First listing opens the SQLite file as fallback AND writes a
+        // sidecar so the next listing won't need to.
+        let result = list_databases(tmp.path()).unwrap();
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0].name, "Lazy");
+        assert!(sidecar.exists(), "sidecar should be lazy-populated");
+    }
+
+    #[test]
+    fn test_list_databases_reports_corrupt_files_in_skipped() {
+        let tmp = TempDir::new().unwrap();
+        // A valid DB to anchor the test.
+        create_database(tmp.path(), "Good", None).unwrap();
+
+        // A `.hnotesdb` file that isn't valid SQLite and has no sidecar.
+        let bogus = tmp.path().join("bogus.hnotesdb");
+        fs::write(&bogus, b"not a database").unwrap();
+
+        let result = list_databases(tmp.path()).unwrap();
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0].name, "Good");
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].path, "bogus.hnotesdb");
+        assert!(
+            result.skipped[0].reason.contains("Cannot"),
+            "reason should mention the failure, got: {}",
+            result.skipped[0].reason,
+        );
     }
 
     #[test]
