@@ -162,37 +162,7 @@ pub fn default_value_for_type(column_type: &ColumnType) -> serde_json::Value {
     }
 }
 
-/// Generate a slug from a database name for use as a filename.
-///
-/// Rules:
-/// - Lowercase
-/// - Spaces → hyphens
-/// - Strip non-alphanumeric/hyphen characters
-/// - Collapse multiple hyphens
-/// - Strip leading/trailing hyphens
-pub fn slug_from_name(name: &str) -> String {
-    let lowered = name.to_lowercase();
-    let mut result = String::with_capacity(lowered.len());
-    let mut prev_hyphen = false;
-
-    for ch in lowered.chars() {
-        if ch.is_alphanumeric() {
-            result.push(ch);
-            prev_hyphen = false;
-        } else if (ch == ' ' || ch == '-' || ch == '_') && !prev_hyphen && !result.is_empty() {
-            result.push('-');
-            prev_hyphen = true;
-        }
-        // Strip all other characters
-    }
-
-    // Remove trailing hyphen
-    if result.ends_with('-') {
-        result.pop();
-    }
-
-    result
-}
+pub use crate::storage::slug_from_name;
 
 #[cfg(test)]
 mod tests {
@@ -364,27 +334,6 @@ mod tests {
             deserialized.value,
             serde_json::Value::String("Done".to_string())
         );
-    }
-
-    #[test]
-    fn test_slug_from_name() {
-        assert_eq!(slug_from_name("Project Tracker"), "project-tracker");
-        assert_eq!(slug_from_name("My Database!"), "my-database");
-        assert_eq!(slug_from_name("  Leading Spaces"), "leading-spaces");
-        assert_eq!(slug_from_name("Trailing Spaces  "), "trailing-spaces");
-        assert_eq!(slug_from_name("Multiple   Spaces"), "multiple-spaces");
-        assert_eq!(slug_from_name("Special@#Chars!"), "specialchars");
-        assert_eq!(slug_from_name("under_score"), "under-score");
-        assert_eq!(slug_from_name("CamelCase"), "camelcase");
-        assert_eq!(slug_from_name("Hello - World"), "hello-world");
-        assert_eq!(slug_from_name("123 Numbers"), "123-numbers");
-    }
-
-    #[test]
-    fn test_slug_from_name_empty() {
-        assert_eq!(slug_from_name(""), "");
-        assert_eq!(slug_from_name("   "), "");
-        assert_eq!(slug_from_name("!@#$%"), "");
     }
 
     #[test]

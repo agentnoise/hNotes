@@ -1524,3 +1524,265 @@
   text-align: center;
   outline: none;
 }
+
+/* ─── App shell layout (extracted from App.svelte in §49) ────────── */
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--color-surface-primary);
+  color: var(--color-text-primary);
+}
+
+.app-layout {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.app-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--color-surface-sidebar);
+  transition: width 200ms ease-out, min-width 200ms ease-out;
+}
+
+.app-sidebar.collapsed {
+  border-right: none;
+}
+
+.app-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 200px;
+  overflow: hidden;
+}
+
+.app-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  flex-shrink: 0;
+}
+
+.app-sidebar-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.app-sidebar-collapse-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 4px 6px;
+  border-radius: var(--border-radius-sm);
+  color: var(--color-text-secondary);
+  line-height: 1;
+}
+
+.app-sidebar-collapse-btn:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.app-sidebar-collapsed-strip {
+  width: 36px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  background: var(--color-surface-sidebar);
+  border-right: 1px solid var(--color-border-primary);
+  z-index: var(--z-index-base);
+}
+
+.app-sidebar-expand-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 4px 6px;
+  border-radius: var(--border-radius-sm);
+  color: var(--color-text-secondary);
+  line-height: 1;
+}
+
+.app-sidebar-expand-btn:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.app-resize-handle {
+  width: 5px;
+  cursor: col-resize;
+  flex-shrink: 0;
+  position: relative;
+  z-index: var(--z-index-sticky);
+}
+
+.app-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--color-border-primary);
+}
+
+.app-resize-handle:hover::after,
+.app-resize-handle.active::after {
+  background: var(--color-interactive);
+  width: 3px;
+  left: 1px;
+}
+
+.app-resize-handle.active {
+  cursor: col-resize;
+}
+
+.app-sidebar-top {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.app-sidebar-bottom {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border-primary);
+  background: var(--color-surface-sidebar);
+}
+
+.app-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--border-radius-md);
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.app-nav-btn:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.app-nav-btn.active {
+  background: var(--color-interactive-subtle);
+  color: var(--color-interactive);
+  border-color: var(--color-border-active);
+}
+
+.app-main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.app-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface-primary);
+  min-width: 0;
+  overflow: auto;
+}
+
+.app-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+  color: var(--color-text-tertiary);
+  gap: 12px;
+}
+
+.app-empty-state h1 {
+  font-size: 2.5rem;
+  margin-bottom: 0.5rem;
+  color: var(--color-text-primary);
+}
+
+.app-empty-state p {
+  font-size: 1.1rem;
+}
+
+.app-empty-state .retry-btn {
+  margin-top: 8px;
+  padding: 6px 16px;
+  background: var(--color-interactive);
+  color: var(--color-text-inverse);
+  border: none;
+  border-radius: var(--border-radius-md);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.app-empty-state .retry-btn:hover {
+  background: var(--color-interactive-hover, #2563eb);
+}
+
+.app-chat-resize-handle {
+  cursor: col-resize;
+}
+
+.app-chat-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--color-border-primary);
+}
+
+.app-chat-resize-handle:hover::after,
+.app-chat-resize-handle.active::after {
+  background: var(--color-interactive);
+  width: 3px;
+  left: 1px;
+}
+
+.app-chat-resize-handle.active {
+  cursor: col-resize;
+}
+
+.app-chat-panel {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--color-surface-sidebar);
+  border-left: 1px solid var(--color-border-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar,
+  .app-resize-handle::after,
+  .app-chat-resize-handle::after,
+  .app-nav-btn {
+    transition: none;
+  }
+}

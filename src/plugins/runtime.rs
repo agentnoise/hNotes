@@ -655,7 +655,7 @@ fn register_write_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                         return RC_ERR_GENERIC;
                     }
                 }
-                if std::fs::write(&safe, content.as_bytes()).is_err() {
+                if crate::storage::atomic_write_bytes(&safe, content.as_bytes()).is_err() {
                     return RC_ERR_GENERIC;
                 }
                 RC_OK_WRITE
