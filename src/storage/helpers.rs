@@ -171,6 +171,33 @@ pub fn overview_note_name(dir_name: &str) -> String {
     format!(".{}.md", dir_name)
 }
 
+/// Convert a human-readable name into a URL/filesystem-safe slug.
+///
+/// Rules: lowercase, runs of any non-alphanumeric characters collapse to a
+/// single hyphen, leading/trailing hyphens trimmed.
+///
+/// This is the canonical implementation used across whiteboards, diagrams,
+/// databases, and templates so the same input always yields the same filename.
+pub fn slug_from_name(name: &str) -> String {
+    let mut result = String::new();
+    let mut prev_hyphen = true; // start state trims leading hyphens
+    for c in name.chars() {
+        if c.is_alphanumeric() {
+            for lc in c.to_lowercase() {
+                result.push(lc);
+            }
+            prev_hyphen = false;
+        } else if !prev_hyphen {
+            result.push('-');
+            prev_hyphen = true;
+        }
+    }
+    if result.ends_with('-') {
+        result.pop();
+    }
+    result
+}
+
 /// Builds an absolute-root indexed path for workspace-scoped indexes.
 ///
 /// When a workspace uses an absolute root path (e.g., `/home/user/Documents`),
@@ -188,22 +215,32 @@ pub fn prefix_path_for_index(root: &Path, relative_path: &str) -> String {
     }
 }
 
-/// Atomically writes a JSON-serializable value to a file by writing to a
-/// temporary file then renaming. Prevents corruption from crashes during write.
-pub fn atomic_write_json<T: serde::Serialize>(path: &Path, data: &T) -> io::Result<()> {
-    let json = serde_json::to_string_pretty(data)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+/// Atomically writes arbitrary bytes to `path` by writing to a sibling temp
+/// file then renaming over the target. The temp file uses a `.tmp` suffix on
+/// the destination so it stays on the same filesystem (rename is atomic).
+///
+/// Prevents corruption from crashes mid-write: a reader either sees the old
+/// contents or the new contents, never a partial write.
+pub fn atomic_write_bytes(path: &Path, data: &[u8]) -> io::Result<()> {
     let temp_path = path.with_extension("tmp");
     {
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&temp_path)?;
-        file.write_all(json.as_bytes())?;
+        file.write_all(data)?;
         file.sync_all()?;
     }
     rename_with_fallback(&temp_path, path)?;
     Ok(())
+}
+
+/// Atomically writes a JSON-serializable value to a file by writing to a
+/// temporary file then renaming. Prevents corruption from crashes during write.
+pub fn atomic_write_json<T: serde::Serialize>(path: &Path, data: &T) -> io::Result<()> {
+    let json = serde_json::to_string_pretty(data)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    atomic_write_bytes(path, json.as_bytes())
 }
 
 #[cfg(test)]
@@ -222,6 +259,37 @@ mod tests {
         }
         let mut f = fs::File::create(&file_path).unwrap();
         f.write_all(content.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn test_slug_from_name_basic() {
+        assert_eq!(slug_from_name("My Whiteboard"), "my-whiteboard");
+        assert_eq!(slug_from_name("Project Ideas!"), "project-ideas");
+        assert_eq!(slug_from_name("  Spaces  "), "spaces");
+        assert_eq!(slug_from_name("Under_Score"), "under-score");
+        assert_eq!(slug_from_name("Hello - World"), "hello-world");
+        assert_eq!(slug_from_name("CamelCase"), "camelcase");
+        assert_eq!(slug_from_name("Project Tracker"), "project-tracker");
+        assert_eq!(slug_from_name("Multiple   Spaces"), "multiple-spaces");
+        assert_eq!(slug_from_name("123 Numbers"), "123-numbers");
+    }
+
+    #[test]
+    fn test_slug_from_name_empty_or_punctuation() {
+        assert_eq!(slug_from_name(""), "");
+        assert_eq!(slug_from_name("!!!"), "");
+        assert_eq!(slug_from_name("---"), "");
+        assert_eq!(slug_from_name("   "), "");
+        assert_eq!(slug_from_name("!@#$%"), "");
+    }
+
+    #[test]
+    fn test_slug_from_name_mixed_punctuation_runs() {
+        // Runs of any non-alphanumeric chars collapse to a single hyphen.
+        // Pre-consolidation, the databases variant dropped chars like `@`/`#`
+        // outright; this canonical form treats them as separators.
+        assert_eq!(slug_from_name("Special@#Chars!"), "special-chars");
+        assert_eq!(slug_from_name("API v2.0!"), "api-v2-0");
     }
 
     #[test]

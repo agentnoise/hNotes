@@ -9,27 +9,7 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// Convert a name into a URL-safe slug: lower-case, runs of non-alphanumeric
-/// characters collapsed to a single hyphen, leading/trailing hyphens trimmed.
-pub fn slug_from_name(name: &str) -> String {
-    let mut result = String::new();
-    let mut prev_hyphen = true; // treat start as preceded by a hyphen (trims leading)
-    for c in name.chars() {
-        if c.is_alphanumeric() {
-            for lc in c.to_lowercase() {
-                result.push(lc);
-            }
-            prev_hyphen = false;
-        } else if !prev_hyphen {
-            result.push('-');
-            prev_hyphen = true;
-        }
-    }
-    if result.ends_with('-') {
-        result.pop();
-    }
-    result
-}
+pub use crate::storage::slug_from_name;
 
 /// Build a unique `<base_slug>.<ext>` path under `parent_dir`, appending
 /// `-N` (2..=99) before the extension if a file already exists.
@@ -95,23 +75,6 @@ pub fn write_canvas_atomic(path: &Path, data: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_slug_from_name() {
-        assert_eq!(slug_from_name("My Whiteboard"), "my-whiteboard");
-        assert_eq!(slug_from_name("Project Ideas!"), "project-ideas");
-        assert_eq!(slug_from_name("  Spaces  "), "spaces");
-        assert_eq!(slug_from_name("Under_Score"), "under-score");
-        assert_eq!(slug_from_name("Hello - World"), "hello-world");
-        assert_eq!(slug_from_name("CamelCase"), "camelcase");
-    }
-
-    #[test]
-    fn test_slug_from_name_empty() {
-        assert_eq!(slug_from_name(""), "");
-        assert_eq!(slug_from_name("!!!"), "");
-        assert_eq!(slug_from_name("---"), "");
-    }
 
     #[test]
     fn test_unique_canvas_path_no_conflict() {

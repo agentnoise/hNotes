@@ -10,6 +10,7 @@
 // surfaces locally instead.
 
 import { triggerLockScreen } from '@stores/auth.svelte';
+import { rootQuery, encodePathSegments } from './url';
 
 import type {
   FileNode,
@@ -246,8 +247,7 @@ export async function createDirectory(parent: string, name: string): Promise<Cre
 
 /** Get the full folder/file tree, optionally scoped to a workspace root */
 export async function getFileTree(rootPath?: string): Promise<FileNode[]> {
-  const path = rootPath ? `/files?root=${encodeURIComponent(rootPath)}` : '/files';
-  return request<FileNode[]>(path);
+  return request<FileNode[]>(`/files${rootQuery(rootPath)}`);
 }
 
 // ============================================================
@@ -261,8 +261,8 @@ export async function getNote(
   path: string,
   root?: string,
 ): Promise<{ content: string; modified: number | null; banner: string | null }> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
-  return requestStream(`/notes/${path.split('/').map(encodeURIComponent).join('/')}${query}`);
+  const query = rootQuery(root);
+  return requestStream(`/notes/${encodePathSegments(path)}${query}`);
 }
 
 /** Create a new note or folder.
@@ -271,7 +271,7 @@ export async function createNote(
   data: CreateNoteRequest,
   root?: string,
 ): Promise<CreateNoteResponse> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<CreateNoteResponse>(`/notes${query}`, {
     method: 'POST',
     body: JSON.stringify(data),
@@ -285,8 +285,8 @@ export async function updateNote(
   data: UpdateNoteRequest,
   root?: string,
 ): Promise<UpdateNoteResponse> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
-  return request<UpdateNoteResponse>(`/notes/${path.split('/').map(encodeURIComponent).join('/')}${query}`, {
+  const query = rootQuery(root);
+  return request<UpdateNoteResponse>(`/notes/${encodePathSegments(path)}${query}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   });
@@ -295,8 +295,8 @@ export async function updateNote(
 /** Delete a note or folder (moves to trash).
  *  If root is provided, sends ?root= query parameter. */
 export async function deleteNote(path: string, root?: string): Promise<TrashEntry> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
-  return request<TrashEntry>(`/notes/${path.split('/').map(encodeURIComponent).join('/')}${query}`, {
+  const query = rootQuery(root);
+  return request<TrashEntry>(`/notes/${encodePathSegments(path)}${query}`, {
     method: 'DELETE',
   });
 }
@@ -308,7 +308,7 @@ export async function deleteNote(path: string, root?: string): Promise<TrashEntr
 /** Move or rename a note or folder.
  *  If root is provided, sends ?root= query parameter. old_path and new_path stay relative. */
 export async function moveNote(data: MoveRequest, root?: string): Promise<MoveResponse> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<MoveResponse>(`/notes/move${query}`, {
     method: 'PUT',
     body: JSON.stringify(data),
@@ -321,7 +321,7 @@ export async function moveNote(data: MoveRequest, root?: string): Promise<MoveRe
 
 /** List all items in the trash */
 export async function listTrash(root?: string): Promise<TrashEntry[]> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<TrashEntry[]>(`/trash${query}`);
 }
 
@@ -330,7 +330,7 @@ export async function restoreFromTrash(
   data: RestoreRequest,
   root?: string,
 ): Promise<RestoreResponse> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<RestoreResponse>(`/trash/restore${query}`, {
     method: 'POST',
     body: JSON.stringify(data),
@@ -339,7 +339,7 @@ export async function restoreFromTrash(
 
 /** Permanently delete all trash contents */
 export async function emptyTrash(root?: string): Promise<void> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<void>(`/trash/empty${query}`, {
     method: 'DELETE',
   });
@@ -351,19 +351,12 @@ export async function emptyTrash(root?: string): Promise<void> {
 
 /** Get all tags with note counts. Optionally scoped to a workspace root. */
 export async function getTags(root?: string): Promise<TagCount[]> {
-  const path = root
-    ? `/tags?root=${encodeURIComponent(root)}`
-    : '/tags';
-  return request<TagCount[]>(path);
+  return request<TagCount[]>(`/tags${rootQuery(root)}`);
 }
 
 /** Get notes for a specific tag. Optionally scoped to a workspace root. */
 export async function getTagNotes(tag: string, root?: string): Promise<TagNote[]> {
-  let path = `/tags/${encodeURIComponent(tag)}`;
-  if (root) {
-    path += `?root=${encodeURIComponent(root)}`;
-  }
-  return request<TagNote[]>(path);
+  return request<TagNote[]>(`/tags/${encodeURIComponent(tag)}${rootQuery(root)}`);
 }
 
 // ============================================================
@@ -376,8 +369,7 @@ export async function batchTrash(
   paths: string[],
   root?: string,
 ): Promise<BatchTrashResponse> {
-  const path = root ? `/batch/trash?root=${encodeURIComponent(root)}` : '/batch/trash';
-  return request<BatchTrashResponse>(path, {
+  return request<BatchTrashResponse>(`/batch/trash${rootQuery(root)}`, {
     method: 'POST',
     body: JSON.stringify({ paths }),
   });
@@ -390,8 +382,7 @@ export async function batchMove(
   destination: string,
   root?: string,
 ): Promise<BatchMoveResponse> {
-  const path = root ? `/batch/move?root=${encodeURIComponent(root)}` : '/batch/move';
-  return request<BatchMoveResponse>(path, {
+  return request<BatchMoveResponse>(`/batch/move${rootQuery(root)}`, {
     method: 'POST',
     body: JSON.stringify({ paths, destination }),
   });
@@ -412,14 +403,10 @@ export async function uploadAsset(
   file: File,
   root?: string,
 ): Promise<AssetUploadResponse> {
-  const path = root
-    ? `/assets/upload?root=${encodeURIComponent(root)}`
-    : '/assets/upload';
-
   const formData = new FormData();
   formData.append('file', file);
 
-  const url = `${API_BASE}${path}`;
+  const url = `${API_BASE}/assets/upload${rootQuery(root)}`;
   const response = await fetchWithTimeout(url, {
     method: 'POST',
     body: formData,
@@ -440,10 +427,7 @@ export async function uploadAsset(
 export async function listAssets(
   root?: string,
 ): Promise<AssetListResponse> {
-  const path = root
-    ? `/assets/list?root=${encodeURIComponent(root)}`
-    : '/assets/list';
-  return request<AssetListResponse>(path);
+  return request<AssetListResponse>(`/assets/list${rootQuery(root)}`);
 }
 
 // ============================================================
@@ -479,10 +463,6 @@ export async function importNotes(
   targetPath: string,
   root?: string,
 ): Promise<ImportResponse> {
-  const path = root
-    ? `/notes/import?root=${encodeURIComponent(root)}`
-    : '/notes/import';
-
   const formData = new FormData();
   formData.append('target_path', targetPath);
 
@@ -496,7 +476,7 @@ export async function importNotes(
     formData.append('file', file, relativePath);
   }
 
-  const url = `${API_BASE}${path}`;
+  const url = `${API_BASE}/notes/import${rootQuery(root)}`;
   const response = await fetchWithTimeout(url, {
     method: 'POST',
     body: formData,
@@ -567,18 +547,9 @@ export async function exportNote(path: string, root?: string): Promise<string> {
 // Databases
 // ============================================================
 
-/** Encode a database path for use in URL segments.
- *  Each path component is individually encoded, preserving the '/' separators. */
-function encodeDbPath(dbPath: string): string {
-  return dbPath.split('/').map(encodeURIComponent).join('/');
-}
-
 /** Build the base URL for a database path with optional root scoping. */
 function dbUrl(dbPath: string, root?: string): string {
-  const encoded = encodeDbPath(dbPath);
-  return root
-    ? `/databases/${encoded}?root=${encodeURIComponent(root)}`
-    : `/databases/${encoded}`;
+  return `/databases/${encodePathSegments(dbPath)}${rootQuery(root)}`;
 }
 
 /** Create a new database with the given name.
@@ -589,9 +560,7 @@ export async function createDatabase(
   columns?: CreateDatabaseRequest['columns'],
   root?: string,
 ): Promise<CreateDatabaseResponse> {
-  const url = root
-    ? `/databases?root=${encodeURIComponent(root)}`
-    : '/databases';
+  const url = `/databases${rootQuery(root)}`;
   const body: CreateDatabaseRequest = { name };
   if (folderPath) body.path = folderPath;
   if (columns?.length) body.columns = columns;
@@ -633,9 +602,7 @@ export async function createRow(
   fields?: Record<string, unknown>,
   root?: string,
 ): Promise<DatabaseRow> {
-  const url = root
-    ? `${dbUrl(dbPath)}/rows?root=${encodeURIComponent(root)}`
-    : `${dbUrl(dbPath)}/rows`;
+  const url = `${dbUrl(dbPath)}/rows${rootQuery(root)}`;
   const body: CreateRowRequest = {};
   if (fields) body.fields = fields;
   return request<DatabaseRow>(url, {
@@ -651,9 +618,7 @@ export async function updateRow(
   fields: Record<string, unknown>,
   root?: string,
 ): Promise<DatabaseRow> {
-  const url = root
-    ? `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}?root=${encodeURIComponent(root)}`
-    : `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}`;
+  const url = `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}${rootQuery(root)}`;
   return request<DatabaseRow>(url, {
     method: 'PUT',
     body: JSON.stringify({ fields } as UpdateRowRequest),
@@ -666,9 +631,7 @@ export async function deleteRow(
   rowId: string,
   root?: string,
 ): Promise<void> {
-  const url = root
-    ? `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}?root=${encodeURIComponent(root)}`
-    : `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}`;
+  const url = `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}${rootQuery(root)}`;
   return request<void>(url, { method: 'DELETE' });
 }
 
@@ -678,9 +641,7 @@ export async function reorderRows(
   rowIds: string[],
   root?: string,
 ): Promise<void> {
-  const url = root
-    ? `${dbUrl(dbPath)}/reorder?root=${encodeURIComponent(root)}`
-    : `${dbUrl(dbPath)}/reorder`;
+  const url = `${dbUrl(dbPath)}/reorder${rootQuery(root)}`;
   return request<void>(url, {
     method: 'POST',
     body: JSON.stringify({ row_ids: rowIds } as ReorderRowsRequest),
@@ -705,9 +666,7 @@ export async function queryDatabase(
   root?: string,
   opts?: { from?: string[]; onMissing?: 'skip' | 'error' },
 ): Promise<DbQueryResponse> {
-  const url = root
-    ? `${dbUrl(dbPath)}/query?root=${encodeURIComponent(root)}`
-    : `${dbUrl(dbPath)}/query`;
+  const url = `${dbUrl(dbPath)}/query${rootQuery(root)}`;
   const body: DbQueryRequest = { sql };
   if (opts?.from && opts.from.length > 0) body.from = opts.from;
   if (opts?.onMissing) body.on_missing = opts.onMissing;
@@ -721,18 +680,9 @@ export async function queryDatabase(
 // Whiteboards (.whiteboard / Fabric.js)
 // ============================================================
 
-/** Encode a whiteboard file path for URL use, preserving '/' separators.
- *  The path includes the .whiteboard extension. */
-function encodeWhiteboardPath(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/');
-}
-
-/** Build the URL for a whiteboard path with optional root scoping. */
+/** Build the URL for a whiteboard path (with .whiteboard extension) with optional root scoping. */
 function whiteboardUrl(path: string, root?: string): string {
-  const encoded = encodeWhiteboardPath(path);
-  return root
-    ? `/whiteboards/${encoded}?root=${encodeURIComponent(root)}`
-    : `/whiteboards/${encoded}`;
+  return `/whiteboards/${encodePathSegments(path)}${rootQuery(root)}`;
 }
 
 /** Create a new .whiteboard file. Returns its relative path (with extension). */
@@ -741,9 +691,7 @@ export async function createWhiteboard(
   parentPath?: string,
   root?: string,
 ): Promise<CreateWhiteboardResponse> {
-  const url = root
-    ? `/whiteboards?root=${encodeURIComponent(root)}`
-    : '/whiteboards';
+  const url = `/whiteboards${rootQuery(root)}`;
   const body: CreateWhiteboardRequest = {};
   if (name) body.name = name;
   if (parentPath) body.parent_path = parentPath;
@@ -778,18 +726,9 @@ export async function updateWhiteboard(
 // Diagrams (.diagram / Svelte Flow)
 // ============================================================
 
-/** Encode a diagram file path for URL use, preserving '/' separators.
- *  The path includes the .diagram extension. */
-function encodeDiagramPath(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/');
-}
-
-/** Build the URL for a diagram path with optional root scoping. */
+/** Build the URL for a diagram path (with .diagram extension) with optional root scoping. */
 function diagramUrl(path: string, root?: string): string {
-  const encoded = encodeDiagramPath(path);
-  return root
-    ? `/diagrams/${encoded}?root=${encodeURIComponent(root)}`
-    : `/diagrams/${encoded}`;
+  return `/diagrams/${encodePathSegments(path)}${rootQuery(root)}`;
 }
 
 /** Create a new .diagram file. Returns its relative path (with extension). */
@@ -798,9 +737,7 @@ export async function createDiagram(
   parentPath?: string,
   root?: string,
 ): Promise<CreateDiagramResponse> {
-  const url = root
-    ? `/diagrams?root=${encodeURIComponent(root)}`
-    : '/diagrams';
+  const url = `/diagrams${rootQuery(root)}`;
   const body: CreateDiagramRequest = {};
   if (name) body.name = name;
   if (parentPath) body.parent_path = parentPath;
@@ -837,10 +774,7 @@ export async function updateDiagram(
 
 /** List all templates, optionally scoped to a workspace root. */
 export async function listTemplates(root?: string): Promise<ListTemplatesResponse> {
-  const url = root
-    ? `/templates?root=${encodeURIComponent(root)}`
-    : '/templates';
-  return request<ListTemplatesResponse>(url);
+  return request<ListTemplatesResponse>(`/templates${rootQuery(root)}`);
 }
 
 /** Create a template from an existing note, database, or folder.
@@ -850,9 +784,7 @@ export async function createTemplate(
   sourceType: 'note' | 'database' | 'folder',
   root?: string,
 ): Promise<CreateTemplateResponse> {
-  const url = root
-    ? `/templates?root=${encodeURIComponent(root)}`
-    : '/templates';
+  const url = `/templates${rootQuery(root)}`;
   return request<CreateTemplateResponse>(url, {
     method: 'POST',
     body: JSON.stringify({
@@ -864,14 +796,10 @@ export async function createTemplate(
 
 /** Delete a template by its path. Template deletion is permanent (no trash). */
 export async function deleteTemplate(templatePath: string, root?: string): Promise<void> {
-  const encoded = templatePath
-    .split('/')
-    .map((s) => encodeURIComponent(s))
-    .join('/');
-  const url = root
-    ? `/templates/${encoded}?root=${encodeURIComponent(root)}`
-    : `/templates/${encoded}`;
-  return request<void>(url, { method: 'DELETE' });
+  return request<void>(
+    `/templates/${encodePathSegments(templatePath)}${rootQuery(root)}`,
+    { method: 'DELETE' },
+  );
 }
 
 /** Instantiate a template — creates a new note, database, or folder from a template.
@@ -880,9 +808,7 @@ export async function instantiateTemplate(
   data: InstantiateTemplateRequest,
   root?: string,
 ): Promise<InstantiateTemplateResponse> {
-  const url = root
-    ? `/templates/instantiate?root=${encodeURIComponent(root)}`
-    : '/templates/instantiate';
+  const url = `/templates/instantiate${rootQuery(root)}`;
   return request<InstantiateTemplateResponse>(url, {
     method: 'POST',
     body: JSON.stringify(data),
@@ -893,16 +819,9 @@ export async function instantiateTemplate(
 // Icons
 // ============================================================
 
-/** Encode a file tree path for use in icon URL segments.
- *  Each path component is individually encoded, preserving '/' separators. */
-function encodeIconPath(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/');
-}
-
 /** Get all icon mappings as a flat path→emoji map. */
 export async function getIcons(root?: string): Promise<IconsMap> {
-  const url = root ? `/icons?root=${encodeURIComponent(root)}` : '/icons';
-  return request<IconsMap>(url);
+  return request<IconsMap>(`/icons${rootQuery(root)}`);
 }
 
 /** Set or remove an icon for a path.
@@ -913,9 +832,7 @@ export async function setIcon(
   icon: string | null,
   root?: string,
 ): Promise<IconEntry> {
-  const encoded = encodeIconPath(path);
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
-  return request<IconEntry>(`/icons/${encoded}${query}`, {
+  return request<IconEntry>(`/icons/${encodePathSegments(path)}${rootQuery(root)}`, {
     method: 'PUT',
     body: JSON.stringify({ icon } as SetIconRequest),
   });
@@ -923,9 +840,7 @@ export async function setIcon(
 
 /** Remove an icon for a path. */
 export async function removeIcon(path: string, root?: string): Promise<void> {
-  const encoded = encodeIconPath(path);
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
-  return request<void>(`/icons/${encoded}${query}`, {
+  return request<void>(`/icons/${encodePathSegments(path)}${rootQuery(root)}`, {
     method: 'DELETE',
   });
 }
@@ -936,13 +851,12 @@ export async function removeIcon(path: string, root?: string): Promise<void> {
 
 /** List all emoji sets (summaries). Includes the default set. */
 export async function listEmojiSets(root?: string): Promise<EmojiSetSummary[]> {
-  const url = root ? `/emoji-sets?root=${encodeURIComponent(root)}` : '/emoji-sets';
-  return request<EmojiSetSummary[]>(url);
+  return request<EmojiSetSummary[]>(`/emoji-sets${rootQuery(root)}`);
 }
 
 /** Get a full emoji set by ID. The "default" set is always available. */
 export async function getEmojiSet(id: string, root?: string): Promise<EmojiSet> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<EmojiSet>(`/emoji-sets/${encodeURIComponent(id)}${query}`);
 }
 
@@ -951,7 +865,7 @@ export async function createEmojiSet(
   data: CreateEmojiSetRequest,
   root?: string,
 ): Promise<EmojiSet> {
-  const url = root ? `/emoji-sets?root=${encodeURIComponent(root)}` : '/emoji-sets';
+  const url = `/emoji-sets${rootQuery(root)}`;
   return request<EmojiSet>(url, {
     method: 'POST',
     body: JSON.stringify(data),
@@ -964,7 +878,7 @@ export async function updateEmojiSet(
   data: UpdateEmojiSetRequest,
   root?: string,
 ): Promise<EmojiSet> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<EmojiSet>(`/emoji-sets/${encodeURIComponent(id)}${query}`, {
     method: 'PUT',
     body: JSON.stringify(data),
@@ -973,7 +887,7 @@ export async function updateEmojiSet(
 
 /** Delete a custom emoji set. Cannot delete "default". */
 export async function deleteEmojiSet(id: string, root?: string): Promise<void> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<void>(`/emoji-sets/${encodeURIComponent(id)}${query}`, {
     method: 'DELETE',
   });
@@ -985,8 +899,7 @@ export async function deleteEmojiSet(id: string, root?: string): Promise<void> {
 
 /** List all API keys (masked). Requires admin permission. */
 export async function listApiKeys(root?: string): Promise<ListApiKeysResponse> {
-  const url = root ? `/api-keys?root=${encodeURIComponent(root)}` : '/api-keys';
-  return request<ListApiKeysResponse>(url);
+  return request<ListApiKeysResponse>(`/api-keys${rootQuery(root)}`);
 }
 
 /** Create a new API key. The raw key is returned once and cannot be retrieved again. */
@@ -994,7 +907,7 @@ export async function createApiKey(
   data: CreateApiKeyRequest,
   root?: string,
 ): Promise<CreateApiKeyResponse> {
-  const url = root ? `/api-keys?root=${encodeURIComponent(root)}` : '/api-keys';
+  const url = `/api-keys${rootQuery(root)}`;
   return request<CreateApiKeyResponse>(url, {
     method: 'POST',
     body: JSON.stringify(data),
@@ -1003,7 +916,7 @@ export async function createApiKey(
 
 /** Revoke (delete) an API key by ID. Requires admin permission. */
 export async function deleteApiKey(id: string, root?: string): Promise<void> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<void>(`/api-keys/${encodeURIComponent(id)}${query}`, {
     method: 'DELETE',
   });
@@ -1062,23 +975,21 @@ export async function changePincode(currentPin: string, newPin: string): Promise
 
 /** List all installed plugins with status. */
 export async function listPlugins(root?: string): Promise<ListPluginsResponse> {
-  const url = root ? `/plugins?root=${encodeURIComponent(root)}` : '/plugins';
-  return request<ListPluginsResponse>(url);
+  return request<ListPluginsResponse>(`/plugins${rootQuery(root)}`);
 }
 
 /** Get detailed info about a specific plugin including settings. */
 export async function getPluginDetail(pluginId: string, root?: string): Promise<PluginDetailResponse> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<PluginDetailResponse>(`/plugins/${encodeURIComponent(pluginId)}${query}`);
 }
 
 /** Upload a plugin ZIP file for installation. */
 export async function uploadPlugin(file: File, root?: string): Promise<PluginSummary> {
-  const path = root ? `/plugins?root=${encodeURIComponent(root)}` : '/plugins';
   const formData = new FormData();
   formData.append('file', file);
 
-  const url = `${API_BASE}${path}`;
+  const url = `${API_BASE}/plugins${rootQuery(root)}`;
   const response = await fetchWithTimeout(url, {
     method: 'POST',
     body: formData,
@@ -1094,7 +1005,7 @@ export async function uploadPlugin(file: File, root?: string): Promise<PluginSum
 
 /** Enable a plugin (loads WASM if present). */
 export async function enablePlugin(pluginId: string, root?: string): Promise<PluginSummary> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<PluginSummary>(`/plugins/${encodeURIComponent(pluginId)}/enable${query}`, {
     method: 'PUT',
   });
@@ -1102,7 +1013,7 @@ export async function enablePlugin(pluginId: string, root?: string): Promise<Plu
 
 /** Disable a plugin (unloads WASM). */
 export async function disablePlugin(pluginId: string, root?: string): Promise<PluginSummary> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<PluginSummary>(`/plugins/${encodeURIComponent(pluginId)}/disable${query}`, {
     method: 'PUT',
   });
@@ -1110,7 +1021,7 @@ export async function disablePlugin(pluginId: string, root?: string): Promise<Pl
 
 /** Remove (delete) a plugin by ID. */
 export async function deletePlugin(pluginId: string, root?: string): Promise<void> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<void>(`/plugins/${encodeURIComponent(pluginId)}${query}`, {
     method: 'DELETE',
   });
@@ -1118,7 +1029,7 @@ export async function deletePlugin(pluginId: string, root?: string): Promise<voi
 
 /** Get plugin settings. */
 export async function getPluginSettings(pluginId: string, root?: string): Promise<Record<string, string>> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<Record<string, string>>(`/plugins/${encodeURIComponent(pluginId)}/settings${query}`);
 }
 
@@ -1128,7 +1039,7 @@ export async function updatePluginSettings(
   settings: Record<string, string>,
   root?: string,
 ): Promise<void> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
+  const query = rootQuery(root);
   return request<void>(`/plugins/${encodeURIComponent(pluginId)}/settings${query}`, {
     method: 'PUT',
     body: JSON.stringify({ settings }),

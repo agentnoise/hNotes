@@ -11,13 +11,9 @@ import type {
   ApiError,
 } from '@app-types/index';
 import { request, ApiRequestError } from './client';
+import { rootQuery } from './url';
 
 const AI_BASE = '/ai';
-
-/** Build query string with root parameter if provided */
-function rootQuery(root?: string): string {
-  return root ? `?root=${encodeURIComponent(root)}` : '';
-}
 
 // ============================================================
 // AI Configuration
