@@ -200,7 +200,7 @@ These are the P1s that recur across sections or are most impactful:
 |----|---------|----------|--------|--------|
 | P1-A | Rate limiter not wired (login/setup/change-pincode) | 1, 3, 9 | M | ✅ Closed (Goal 47, `06c03e8`) |
 | P1-B | `hnotes_write_note` plugin host uses non-atomic `std::fs::write` | 4 | S | ✅ Closed (Sprint 1) |
-| P1-C | Plugins not reloaded on server startup | 4 | M | Open |
+| P1-C | Plugins not reloaded on server startup | 4 | M | ✅ Closed — `PluginRuntime::reload_enabled_plugins(root)` called from main.rs after runtime init; walks `.plugins/`, compiles + registers every plugin with `enabled: true` AND a server section. Per-plugin failures logged, never block startup. |
 | P1-D | `install_plugin` two-pass with half-installed state | 4 | S | Open |
 | P1-E | `slug_from_name` 3 implementations with different behavior | 1, 5 | S | ✅ Closed (Sprint 1) |
 | P1-F | `walk_for_databases` serial SQLite open, no cache, no `skipped` reporting | 5 | M | Open |
@@ -238,7 +238,7 @@ These are the P1s that recur across sections or are most impactful:
 - ~~**P1-T**: Audit XSS in cell editor and dbquery embed~~ — closed (Sprint 1); real XSS found and fixed in `CellEditorUrl`
 
 ### Sprint 2: P1 medium effort (1-2 weeks)
-- **P1-C**: Reload enabled plugins on startup
+- ~~**P1-C**: Reload enabled plugins on startup~~ — closed
 - **P1-D**: Stage-and-rename plugin install
 - **P1-F**: Fix `walk_for_databases` (cache + skipped)
 - **P1-G**: Encrypt/hide AI API key

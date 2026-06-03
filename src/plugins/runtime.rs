@@ -180,6 +180,77 @@ impl PluginRuntime {
         Ok(())
     }
 
+    /// Walk the on-disk plugin directory under `root` and load any plugin
+    /// whose state.json reports `enabled: true` AND which has a server
+    /// (WASM) section. Used at server startup so the in-memory instances
+    /// map matches what the user enabled before the previous shutdown.
+    ///
+    /// Failures load-plugin-by-load-plugin: a broken WASM blob, a deleted
+    /// directory, a corrupt manifest — each gets logged at WARN and the
+    /// loop continues. We never propagate a load failure into the startup
+    /// path; one busted plugin should not keep the whole server offline.
+    ///
+    /// Returns the number of plugins that were successfully loaded.
+    pub async fn reload_enabled_plugins(&self, root: &Path) -> usize {
+        let plugins = match crate::plugins::storage::list_plugins(root) {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!(error = %e, "Plugin reload skipped: could not list plugins");
+                return 0;
+            }
+        };
+        let mut loaded = 0usize;
+        for plugin in plugins {
+            if !plugin.enabled {
+                continue;
+            }
+            let Some(ref server_config) = plugin.manifest.server else {
+                // Client-only plugin — nothing to load into the WASM runtime.
+                continue;
+            };
+            let plugin_id = plugin.manifest.id.clone();
+            let wasm_bytes = match crate::plugins::storage::get_plugin_wasm_bytes(root, &plugin_id) {
+                Ok(b) => b,
+                Err(e) => {
+                    tracing::warn!(
+                        plugin_id = %plugin_id,
+                        error = %e,
+                        "Plugin marked enabled but WASM unreadable; skipping reload"
+                    );
+                    continue;
+                }
+            };
+            let load_config = PluginServerConfig {
+                wasm: String::new(),
+                endpoints: server_config.endpoints.clone(),
+                schedule: server_config.schedule.clone(),
+            };
+            match self
+                .load_plugin(
+                    &plugin_id,
+                    &wasm_bytes,
+                    &load_config,
+                    &plugin.manifest.permissions,
+                    root,
+                )
+                .await
+            {
+                Ok(()) => {
+                    tracing::info!(plugin_id = %plugin_id, "Plugin reloaded at startup");
+                    loaded += 1;
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        plugin_id = %plugin_id,
+                        error = %e,
+                        "Plugin marked enabled but failed to reload"
+                    );
+                }
+            }
+        }
+        loaded
+    }
+
     pub async fn unload_plugin(&self, plugin_id: &str) -> Result<(), RuntimeError> {
         let mut instances = self.instances.write().await;
         if let Some(loaded) = instances.remove(plugin_id) {
@@ -1135,6 +1206,118 @@ mod tests {
         let runtime = PluginRuntime::new().unwrap();
         let result = runtime.unload_plugin("nonexistent").await;
         assert!(result.is_err());
+    }
+
+    /// Stage a plugin on disk under `<root>/.plugins/<id>/` so the
+    /// reload-from-disk test doesn't need to round-trip through the
+    /// install_plugin (zip extraction) path. Returns the plugin id.
+    fn stage_plugin_on_disk(root: &Path, id: &str, enabled: bool, with_server: bool) {
+        let plugin_dir = root.join(crate::plugins::PLUGINS_DIR).join(id);
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+
+        let manifest = if with_server {
+            // Use the test-plugin's WASM blob so the runtime can actually
+            // compile it. Reading via include_bytes keeps the test self-
+            // contained (no build prereq beyond what test_load_test_plugin_wasm
+            // already requires).
+            let wasm = include_bytes!("../../test-plugin/server/index.wasm");
+            std::fs::write(plugin_dir.join("index.wasm"), wasm).unwrap();
+            serde_json::json!({
+                "id": id,
+                "name": format!("Test {}", id),
+                "version": "1.0.0",
+                "description": "reload test",
+                "permissions": [],
+                "server": {
+                    "wasm": "index.wasm",
+                    "endpoints": ["handle_request"]
+                }
+            })
+        } else {
+            // Client-only plugin — the reload loop should skip it.
+            serde_json::json!({
+                "id": id,
+                "name": format!("Test {}", id),
+                "version": "1.0.0",
+                "description": "client-only reload test",
+                "permissions": [],
+                "client": { "js": "client.js", "slash_commands": [] }
+            })
+        };
+        std::fs::write(
+            plugin_dir.join(crate::plugins::storage::PLUGIN_MANIFEST_FILE),
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let state = serde_json::json!({ "enabled": enabled });
+        std::fs::write(
+            plugin_dir.join("state.json"),
+            serde_json::to_string(&state).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_reload_enabled_plugins_loads_enabled() {
+        let tmp = tempfile::tempdir().unwrap();
+        stage_plugin_on_disk(tmp.path(), "reload-target", true, true);
+
+        let runtime = PluginRuntime::new().unwrap();
+        assert!(!runtime.is_loaded("reload-target").await);
+
+        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
+        assert_eq!(loaded, 1);
+        assert!(runtime.is_loaded("reload-target").await);
+    }
+
+    #[tokio::test]
+    async fn test_reload_enabled_plugins_skips_disabled() {
+        let tmp = tempfile::tempdir().unwrap();
+        stage_plugin_on_disk(tmp.path(), "disabled-plugin", false, true);
+
+        let runtime = PluginRuntime::new().unwrap();
+        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
+        assert_eq!(loaded, 0);
+        assert!(!runtime.is_loaded("disabled-plugin").await);
+    }
+
+    #[tokio::test]
+    async fn test_reload_enabled_plugins_skips_client_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        stage_plugin_on_disk(tmp.path(), "client-only", true, false);
+
+        let runtime = PluginRuntime::new().unwrap();
+        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
+        // enabled=true but no server section → not loaded into the WASM
+        // runtime, and not counted in the reload total.
+        assert_eq!(loaded, 0);
+        assert!(!runtime.is_loaded("client-only").await);
+    }
+
+    #[tokio::test]
+    async fn test_reload_enabled_plugins_handles_mixed_set() {
+        // Three plugins, one of each variant: one should load, two skipped.
+        let tmp = tempfile::tempdir().unwrap();
+        stage_plugin_on_disk(tmp.path(), "yes-server-enabled", true, true);
+        stage_plugin_on_disk(tmp.path(), "yes-server-disabled", false, true);
+        stage_plugin_on_disk(tmp.path(), "client-enabled", true, false);
+
+        let runtime = PluginRuntime::new().unwrap();
+        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
+        assert_eq!(loaded, 1);
+        assert!(runtime.is_loaded("yes-server-enabled").await);
+        assert!(!runtime.is_loaded("yes-server-disabled").await);
+        assert!(!runtime.is_loaded("client-enabled").await);
+    }
+
+    #[tokio::test]
+    async fn test_reload_enabled_plugins_empty_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        // No .plugins/ directory at all — should return 0 without erroring.
+        let runtime = PluginRuntime::new().unwrap();
+        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
+        assert_eq!(loaded, 0);
     }
 
     #[tokio::test]
