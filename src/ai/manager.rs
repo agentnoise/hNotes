@@ -1,3 +1,4 @@
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -45,6 +46,8 @@ const AI_CONFIG_FILE: &str = ".ai-config.json";
 #[allow(dead_code)]
 const CONVERSATIONS_DIR: &str = ".ai/conversations";
 
+/// In-memory + API-request shape. The `api_key` field is always plaintext
+/// here; encryption only happens at the disk boundary inside the manager.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AiConfig {
     #[serde(default)]
@@ -53,51 +56,289 @@ pub struct AiConfig {
     pub endpoint: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
-    /// API key for providers that require one (e.g. Anthropic). Stored
-    /// plaintext alongside the rest of the config; protect via filesystem
-    /// permissions on the data directory.
+    /// API key for providers that require one (e.g. Anthropic). Plaintext
+    /// in memory; encrypted at rest. See `OnDiskAiConfig`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
     #[serde(default)]
     pub options: Option<serde_json::Value>,
 }
 
+/// What actually lands on disk. The plaintext `api_key` field is kept
+/// for ONE-WAY migration: legacy installs deserialize it on first load
+/// and then drop it when the manager re-saves with `api_key_encrypted`
+/// populated. Fresh installs never emit a plaintext `api_key`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct OnDiskAiConfig {
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    endpoint: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    /// Migration field. Read once, then dropped on next save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    api_key: Option<String>,
+    /// Pincode-encrypted api_key. Replaces the legacy plaintext field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    api_key_encrypted: Option<crate::security::secret::EncryptedSecret>,
+    #[serde(default)]
+    options: Option<serde_json::Value>,
+}
+
 #[derive(Debug, Clone)]
 pub struct AiManager {
     data_dir: PathBuf,
     config: Arc<RwLock<AiConfig>>,
+    /// Set after the user unlocks the manager with their pincode. Used
+    /// to encrypt the api_key on subsequent `update_config` writes
+    /// without re-paying the Argon2id cost on every save. `None` means
+    /// the manager hasn't been unlocked yet — `update_config` will
+    /// refuse to persist a new api_key in that state to avoid silent
+    /// downgrade to plaintext.
+    encryption_key: Arc<RwLock<Option<[u8; 32]>>>,
+    /// Stable salt for the encryption key. Generated on first unlock
+    /// and persisted inside the on-disk encrypted blob.
+    encryption_salt: Arc<RwLock<Option<[u8; 16]>>>,
     client: reqwest::Client,
 }
 
 impl AiManager {
     pub async fn new(data_dir: PathBuf) -> Self {
         let config_path = data_dir.join(AI_CONFIG_FILE);
-        let config = if config_path.exists() {
+        let (config, salt_seed) = if config_path.exists() {
             let content = std::fs::read_to_string(&config_path).unwrap_or_default();
-            serde_json::from_str(&content).unwrap_or_default()
+            let on_disk: OnDiskAiConfig = serde_json::from_str(&content).unwrap_or_default();
+            // At startup we have no pincode, so we can't decrypt the
+            // encrypted api_key. We DO surface the legacy plaintext one
+            // (if present) so tests and tools that bypass the unlock
+            // flow keep working; the first call to `unlock` migrates it.
+            let salt_seed = on_disk
+                .api_key_encrypted
+                .as_ref()
+                .and_then(|enc| {
+                    use base64::Engine;
+                    let b64 = base64::engine::general_purpose::STANDARD_NO_PAD;
+                    b64.decode(&enc.salt_b64).ok()
+                })
+                .and_then(|v| <[u8; 16]>::try_from(v.as_slice()).ok());
+            let cfg = AiConfig {
+                provider: on_disk.provider,
+                endpoint: on_disk.endpoint,
+                model: on_disk.model,
+                api_key: on_disk.api_key,
+                options: on_disk.options,
+            };
+            (cfg, salt_seed)
         } else {
-            AiConfig::default()
+            (AiConfig::default(), None)
         };
 
         Self {
             data_dir,
             config: Arc::new(RwLock::new(config)),
+            encryption_key: Arc::new(RwLock::new(None)),
+            encryption_salt: Arc::new(RwLock::new(salt_seed)),
             client: reqwest::Client::new(),
         }
     }
 
-    /// Creates an AiManager from existing config (sync, for tests).
+    /// Creates an AiManager from existing config (sync, for tests). The
+    /// resulting manager is NOT unlocked — `update_config` won't persist
+    /// the api_key to disk until `unlock` is called. Tests that don't
+    /// care about disk persistence can ignore this; tests that do should
+    /// call `unlock` with a dummy pincode after construction.
     #[allow(dead_code)]
     pub fn from_config(data_dir: PathBuf, config: AiConfig) -> Self {
         Self {
             data_dir,
             config: Arc::new(RwLock::new(config)),
+            encryption_key: Arc::new(RwLock::new(None)),
+            encryption_salt: Arc::new(RwLock::new(None)),
             client: reqwest::Client::new(),
         }
     }
 
     pub async fn config(&self) -> AiConfig {
         self.config.read().await.clone()
+    }
+
+    /// True iff the manager has cached a pincode-derived encryption key
+    /// and is ready to encrypt api_key writes.
+    #[allow(dead_code)]
+    pub async fn is_unlocked(&self) -> bool {
+        self.encryption_key.read().await.is_some()
+    }
+
+    /// Unlock the manager with the user's pincode. Called from the auth
+    /// flow on successful login/setup. Derives the encryption key,
+    /// decrypts the on-disk api_key into in-memory plaintext, and
+    /// migrates legacy plaintext-on-disk keys in one shot.
+    ///
+    /// Returns Ok even when no api_key is present on disk; the manager
+    /// is still considered unlocked so subsequent `update_config` calls
+    /// can encrypt-on-save. Wrong-pin decryption failures DO return Err
+    /// so the caller can decide whether to surface the warning.
+    pub async fn unlock(&self, pincode: &str) -> Result<(), ProviderError> {
+        // Pin down the salt: if the on-disk blob carries one, reuse it
+        // (deterministic key derivation across restarts). Otherwise
+        // generate a fresh one — this is the "first setup" path.
+        let mut salt_guard = self.encryption_salt.write().await;
+        let salt = match *salt_guard {
+            Some(s) => s,
+            None => {
+                use ring::rand::{SecureRandom, SystemRandom};
+                let mut s = [0u8; 16];
+                SystemRandom::new()
+                    .fill(&mut s)
+                    .map_err(|_| ProviderError::Other("rng".to_string()))?;
+                *salt_guard = Some(s);
+                s
+            }
+        };
+        drop(salt_guard);
+
+        let pin = pincode.to_string();
+        let key = tokio::task::spawn_blocking(move || {
+            crate::security::secret::derive_key(&pin, &salt)
+                .map_err(|e| ProviderError::Other(format!("derive key: {}", e)))
+        })
+        .await
+        .map_err(|e| ProviderError::Other(format!("derive task: {}", e)))??;
+
+        // Read on-disk config so we know whether to decrypt or migrate.
+        let path = self.data_dir.join(AI_CONFIG_FILE);
+        let path_clone = path.clone();
+        let on_disk: OnDiskAiConfig = tokio::task::spawn_blocking(move || {
+            if !path_clone.exists() {
+                return Ok::<OnDiskAiConfig, io::Error>(OnDiskAiConfig::default());
+            }
+            let content = std::fs::read_to_string(&path_clone)?;
+            serde_json::from_str(&content)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        })
+        .await
+        .map_err(|e| ProviderError::Other(format!("read task: {}", e)))?
+        .map_err(|e| ProviderError::Other(format!("read ai-config: {}", e)))?;
+
+        // Resolve the api_key. Preference order:
+        //   1. Decrypt api_key_encrypted with the just-derived key
+        //   2. Migrate legacy plaintext api_key field (and write back encrypted)
+        //   3. No api_key at all — fine, manager is unlocked but Anthropic
+        //      provider construction will still fail until one is set.
+        let mut migrated = false;
+        let plain_key = if let Some(enc) = on_disk.api_key_encrypted.as_ref() {
+            Some(
+                crate::security::secret::decrypt_with_key(&key, enc)
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                    .map_err(|e| ProviderError::Other(format!("decrypt api_key: {}", e)))?,
+            )
+        } else if let Some(legacy) = on_disk.api_key.clone() {
+            migrated = true;
+            Some(legacy)
+        } else {
+            None
+        };
+
+        // Cache key + populate in-memory api_key BEFORE writing back so
+        // the unlock is observable even if the migration write fails.
+        *self.encryption_key.write().await = Some(key);
+        {
+            let mut cfg = self.config.write().await;
+            cfg.api_key = plain_key.clone();
+            // Pull any other fields the on-disk file has that aren't
+            // already in memory; matters when `new` ran before unlock.
+            cfg.provider = on_disk.provider.clone();
+            cfg.endpoint = on_disk.endpoint.clone();
+            cfg.model = on_disk.model.clone();
+            cfg.options = on_disk.options.clone();
+        }
+
+        if migrated {
+            // Atomic write the new encrypted form so the legacy plaintext
+            // field disappears from disk. Failures here are non-fatal —
+            // we still have the key in memory for this session.
+            if let Err(e) = self.persist_locked(&plain_key, &key, &salt).await {
+                tracing::warn!(error = %e, "AI key migration write failed; will retry on next save");
+            } else {
+                tracing::info!("Migrated AI api_key from plaintext to encrypted-at-rest");
+            }
+        }
+        Ok(())
+    }
+
+    /// Re-encrypt the in-memory api_key under a new pincode. Called from
+    /// the change_pincode flow after the new pin is verified. Returns Ok
+    /// even when no api_key is set; the salt is rotated regardless so
+    /// the next encryption uses the new pin's key.
+    ///
+    /// On failure the in-memory api_key is preserved — the caller can
+    /// retry, or accept that the user will re-enter the key. The disk
+    /// write isn't transactional with `auth::change_pincode`; document
+    /// the (small) inconsistency window at the call site.
+    pub async fn rotate(&self, _old_pin: &str, new_pin: &str) -> Result<(), ProviderError> {
+        use ring::rand::{SecureRandom, SystemRandom};
+        let mut salt = [0u8; 16];
+        SystemRandom::new()
+            .fill(&mut salt)
+            .map_err(|_| ProviderError::Other("rng".to_string()))?;
+        let pin = new_pin.to_string();
+        let key = tokio::task::spawn_blocking(move || {
+            crate::security::secret::derive_key(&pin, &salt)
+                .map_err(|e| ProviderError::Other(format!("derive key: {}", e)))
+        })
+        .await
+        .map_err(|e| ProviderError::Other(format!("derive task: {}", e)))??;
+
+        let plain_key = self.config.read().await.api_key.clone();
+        self.persist_locked(&plain_key, &key, &salt).await?;
+        *self.encryption_key.write().await = Some(key);
+        *self.encryption_salt.write().await = Some(salt);
+        Ok(())
+    }
+
+    /// Helper: write the on-disk config with the given key + salt,
+    /// encrypting `plain_key` if present. Owns the atomic-write logic
+    /// so `update_config`, `unlock` (migration), and `rotate` share it.
+    async fn persist_locked(
+        &self,
+        plain_key: &Option<String>,
+        key: &[u8; 32],
+        salt: &[u8; 16],
+    ) -> Result<(), ProviderError> {
+        let cfg = self.config.read().await.clone();
+        let api_key_encrypted = if let Some(ref k) = plain_key {
+            Some(
+                crate::security::secret::encrypt_with_key(key, k.as_bytes(), salt)
+                    .map_err(|e| ProviderError::Other(format!("encrypt api_key: {}", e)))?,
+            )
+        } else {
+            None
+        };
+        let on_disk = OnDiskAiConfig {
+            provider: cfg.provider,
+            endpoint: cfg.endpoint,
+            model: cfg.model,
+            api_key: None, // never write plaintext
+            api_key_encrypted,
+            options: cfg.options,
+        };
+        let path = self.data_dir.join(AI_CONFIG_FILE);
+        let dir = path
+            .parent()
+            .ok_or_else(|| ProviderError::Other("ai-config has no parent dir".to_string()))?;
+        let dir = dir.to_path_buf();
+        tokio::task::spawn_blocking(move || -> Result<(), ProviderError> {
+            if !dir.exists() {
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| ProviderError::Other(format!("mkdir: {}", e)))?;
+            }
+            atomic_write_json(&path, &on_disk)
+                .map_err(|e| ProviderError::Other(format!("write ai-config: {}", e)))
+        })
+        .await
+        .map_err(|e| ProviderError::Other(format!("write task: {}", e)))??;
+        Ok(())
     }
 
     pub async fn update_config(&self, new_config: AiConfig) -> Result<AiConfig, ProviderError> {
@@ -134,26 +375,85 @@ impl AiManager {
             }
         }
 
-        let config_clone = new_config.clone();
         {
             let mut config = self.config.write().await;
             *config = new_config.clone();
         }
 
-        let path = self.data_dir.join(AI_CONFIG_FILE);
-        let dir = path.parent().unwrap();
-        if !dir.exists() {
-            std::fs::create_dir_all(dir).map_err(|e| ProviderError::Other(format!("Failed to create config directory: {}", e)))?;
+        // Persist. If the manager has been unlocked we can encrypt the
+        // api_key; otherwise we only persist the non-secret metadata
+        // and leave the in-memory api_key live for the current session.
+        // The auth flow normally unlocks before any update_config call,
+        // so the unlocked-with-key branch is the steady state.
+        let key_guard = self.encryption_key.read().await.clone();
+        let salt_guard = self.encryption_salt.read().await.clone();
+        let plain_key = new_config.api_key.clone();
+        match (key_guard, salt_guard) {
+            (Some(key), Some(salt)) => {
+                self.persist_locked(&plain_key, &key, &salt).await?;
+            }
+            _ => {
+                // Locked: persist metadata only. The encrypted blob, if
+                // any, is left untouched on disk; the in-memory api_key
+                // (if the caller supplied one) lives only for the
+                // current process lifetime.
+                self.persist_metadata_only().await?;
+                if plain_key.is_some() {
+                    tracing::warn!(
+                        "update_config called with api_key before manager was unlocked; \
+                         storing in memory only. The key will be lost on restart."
+                    );
+                }
+            }
         }
+        Ok(new_config)
+    }
 
-        tokio::task::spawn_blocking(move || {
-            atomic_write_json(&path, &config_clone)
-                .map_err(|e| ProviderError::Other(format!("Failed to write config: {}", e)))
+    /// Persist provider/endpoint/model/options without touching the
+    /// encrypted api_key on disk. Used when the manager isn't unlocked
+    /// and we can't encrypt-and-write a new api_key.
+    async fn persist_metadata_only(&self) -> Result<(), ProviderError> {
+        let cfg = self.config.read().await.clone();
+        // Read the existing on-disk blob to preserve the encrypted api_key
+        // (we don't want metadata-only saves to wipe the encrypted key).
+        let path = self.data_dir.join(AI_CONFIG_FILE);
+        let path_for_read = path.clone();
+        let existing: OnDiskAiConfig = tokio::task::spawn_blocking(move || {
+            if !path_for_read.exists() {
+                return OnDiskAiConfig::default();
+            }
+            std::fs::read_to_string(&path_for_read)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default()
         })
         .await
-        .map_err(|e| ProviderError::Other(format!("Task error: {}", e)))??;
+        .map_err(|e| ProviderError::Other(format!("read task: {}", e)))?;
 
-        Ok(new_config)
+        let on_disk = OnDiskAiConfig {
+            provider: cfg.provider,
+            endpoint: cfg.endpoint,
+            model: cfg.model,
+            api_key: None,
+            api_key_encrypted: existing.api_key_encrypted,
+            options: cfg.options,
+        };
+
+        let dir = path
+            .parent()
+            .ok_or_else(|| ProviderError::Other("ai-config has no parent dir".to_string()))?;
+        let dir = dir.to_path_buf();
+        tokio::task::spawn_blocking(move || -> Result<(), ProviderError> {
+            if !dir.exists() {
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| ProviderError::Other(format!("mkdir: {}", e)))?;
+            }
+            atomic_write_json(&path, &on_disk)
+                .map_err(|e| ProviderError::Other(format!("write ai-config: {}", e)))
+        })
+        .await
+        .map_err(|e| ProviderError::Other(format!("write task: {}", e)))??;
+        Ok(())
     }
 
     pub async fn provider(&self) -> Result<Box<dyn Provider>, ProviderError> {
@@ -289,6 +589,183 @@ mod tests {
         assert!(config.provider.is_none());
         assert!(config.endpoint.is_none());
         assert!(config.model.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_unlock_then_persist_encrypts_api_key() {
+        // After unlock, update_config writes the api_key as an encrypted
+        // blob — the plaintext never lands on disk.
+        let (_tmp, path) = temp_dir();
+        let mgr = AiManager::new(path.clone()).await;
+        mgr.unlock("1234").await.unwrap();
+        assert!(mgr.is_unlocked().await);
+
+        let cfg = AiConfig {
+            provider: Some("anthropic".to_string()),
+            endpoint: None,
+            model: Some("claude-3-5-sonnet".to_string()),
+            api_key: Some("sk-ant-test".to_string()),
+            options: None,
+        };
+        mgr.update_config(cfg).await.unwrap();
+
+        let on_disk = std::fs::read_to_string(path.join(AI_CONFIG_FILE)).unwrap();
+        assert!(
+            !on_disk.contains("sk-ant-test"),
+            "plaintext api_key must not appear on disk: {}",
+            on_disk
+        );
+        assert!(
+            on_disk.contains("api_key_encrypted"),
+            "encrypted form should be present: {}",
+            on_disk
+        );
+    }
+
+    #[tokio::test]
+    async fn test_unlock_decrypts_existing_api_key() {
+        // Persist with pin "1234", then construct a fresh manager and
+        // unlock with the same pin — the api_key comes back plaintext.
+        let (_tmp, path) = temp_dir();
+        {
+            let mgr = AiManager::new(path.clone()).await;
+            mgr.unlock("1234").await.unwrap();
+            let cfg = AiConfig {
+                provider: Some("anthropic".to_string()),
+                endpoint: None,
+                model: Some("claude-3-5-sonnet".to_string()),
+                api_key: Some("sk-ant-roundtrip".to_string()),
+                options: None,
+            };
+            mgr.update_config(cfg).await.unwrap();
+        }
+
+        let mgr2 = AiManager::new(path).await;
+        // Before unlock, api_key in memory is None (we can't decrypt yet).
+        assert!(mgr2.config().await.api_key.is_none());
+        mgr2.unlock("1234").await.unwrap();
+        assert_eq!(
+            mgr2.config().await.api_key.as_deref(),
+            Some("sk-ant-roundtrip")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_unlock_with_wrong_pin_fails() {
+        let (_tmp, path) = temp_dir();
+        {
+            let mgr = AiManager::new(path.clone()).await;
+            mgr.unlock("1234").await.unwrap();
+            mgr.update_config(AiConfig {
+                provider: Some("anthropic".to_string()),
+                endpoint: None,
+                model: Some("c".to_string()),
+                api_key: Some("sk-secret".to_string()),
+                options: None,
+            })
+            .await
+            .unwrap();
+        }
+        let mgr2 = AiManager::new(path).await;
+        let result = mgr2.unlock("9999").await;
+        assert!(result.is_err(), "wrong pin must fail to decrypt");
+    }
+
+    #[tokio::test]
+    async fn test_unlock_migrates_legacy_plaintext_api_key() {
+        // Simulate an old install: ai-config.json with a plaintext
+        // api_key field, no api_key_encrypted. On unlock, the manager
+        // should accept it AND rewrite the file with the encrypted form.
+        let (_tmp, path) = temp_dir();
+        let legacy = serde_json::json!({
+            "provider": "anthropic",
+            "endpoint": null,
+            "model": "claude-3-5-sonnet",
+            "api_key": "sk-ant-legacy",
+            "options": null
+        });
+        std::fs::write(
+            path.join(AI_CONFIG_FILE),
+            serde_json::to_string_pretty(&legacy).unwrap(),
+        )
+        .unwrap();
+
+        let mgr = AiManager::new(path.clone()).await;
+        mgr.unlock("1234").await.unwrap();
+
+        // In-memory api_key is the migrated value.
+        assert_eq!(
+            mgr.config().await.api_key.as_deref(),
+            Some("sk-ant-legacy")
+        );
+
+        // On disk the plaintext field is gone and the encrypted form
+        // is present.
+        let on_disk = std::fs::read_to_string(path.join(AI_CONFIG_FILE)).unwrap();
+        assert!(
+            !on_disk.contains("sk-ant-legacy"),
+            "plaintext api_key must be removed after migration: {}",
+            on_disk
+        );
+        assert!(on_disk.contains("api_key_encrypted"));
+    }
+
+    #[tokio::test]
+    async fn test_rotate_re_encrypts_under_new_pin() {
+        let (_tmp, path) = temp_dir();
+        let mgr = AiManager::new(path.clone()).await;
+        mgr.unlock("1234").await.unwrap();
+        mgr.update_config(AiConfig {
+            provider: Some("anthropic".to_string()),
+            endpoint: None,
+            model: Some("c".to_string()),
+            api_key: Some("sk-rotation".to_string()),
+            options: None,
+        })
+        .await
+        .unwrap();
+
+        // Rotate to new pin.
+        mgr.rotate("1234", "5678").await.unwrap();
+
+        // Fresh manager: old pin no longer decrypts.
+        let mgr2 = AiManager::new(path.clone()).await;
+        assert!(mgr2.unlock("1234").await.is_err());
+
+        // New pin does.
+        let mgr3 = AiManager::new(path).await;
+        mgr3.unlock("5678").await.unwrap();
+        assert_eq!(
+            mgr3.config().await.api_key.as_deref(),
+            Some("sk-rotation")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_locked_update_config_does_not_write_plaintext_to_disk() {
+        // If someone calls update_config without first unlocking, the
+        // metadata should persist but the api_key must NOT land on disk
+        // in plaintext — that would defeat the whole point.
+        let (_tmp, path) = temp_dir();
+        let mgr = AiManager::new(path.clone()).await;
+        assert!(!mgr.is_unlocked().await);
+
+        mgr.update_config(AiConfig {
+            provider: Some("anthropic".to_string()),
+            endpoint: None,
+            model: Some("c".to_string()),
+            api_key: Some("sk-should-not-land".to_string()),
+            options: None,
+        })
+        .await
+        .unwrap();
+
+        let on_disk = std::fs::read_to_string(path.join(AI_CONFIG_FILE)).unwrap();
+        assert!(
+            !on_disk.contains("sk-should-not-land"),
+            "plaintext api_key leaked to disk when manager was locked: {}",
+            on_disk
+        );
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 [package]
 name = "hnotes-backend"
-version = "0.27.9"
+version = "0.28.0"
 edition = "2021"
 
 [dependencies]
@@ -31,6 +31,7 @@ eventsource-stream = "0.2"
 async-stream = "0.3"
 ring = "0.17"
 argon2 = "0.5"
+base64 = "0.22"
 wasmtime = "44"
 
 [dev-dependencies]

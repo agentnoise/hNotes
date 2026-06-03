@@ -194,6 +194,10 @@ pub async fn setup_pincode(
     let root = state.storage.root_dir().to_path_buf();
     let root2 = root.clone();
     let pin = req.pin.clone();
+    // Extra clone kept around so we can unlock the AiManager after the
+    // pin is committed to disk. The `pin` binding gets moved into the
+    // blocking closure below.
+    let pin_for_unlock = req.pin.clone();
     let session_max_age = state.session_max_age_hours as i64;
     let client_ip =
         crate::api::helpers::extract_client_ip(&headers, peer, &state.trusted_proxies);
@@ -231,6 +235,13 @@ pub async fn setup_pincode(
                 Ok(Ok(token)) => {
                     // Setup succeeded — clear any lockout state for this IP.
                     state.rate_limiter.reset(&client_ip);
+                    // Best-effort unlock of the AI key. First-run setup
+                    // means there's no existing encrypted blob; this
+                    // call just generates the encryption salt and
+                    // caches the key for any subsequent update_config.
+                    if let Err(e) = state.ai_manager.unlock(&pin_for_unlock).await {
+                        tracing::warn!(error = %e, "AI manager unlock failed on setup");
+                    }
                     let cookie = build_session_cookie(&token, remember);
                     (
                         StatusCode::CREATED,
@@ -280,6 +291,9 @@ pub async fn login(
     let root = state.storage.root_dir().to_path_buf();
     let root2 = root.clone();
     let pin = req.pin.clone();
+    // Extra clone for unlocking the AiManager after the pin verifies.
+    // The `pin` binding gets moved into the blocking verify closure.
+    let pin_for_unlock = req.pin.clone();
     let remember = req.remember;
     let session_max_age = state.session_max_age_hours as i64;
     let client_ip =
@@ -305,6 +319,14 @@ pub async fn login(
                 Ok(Ok(token)) => {
                     // Login succeeded — clear the lockout state for this IP.
                     state.rate_limiter.reset(&client_ip);
+                    // Best-effort unlock of the AI key with the verified pin.
+                    // Failures here (e.g. ai-config has an encrypted blob
+                    // under a different pin from an out-of-band edit) are
+                    // logged but never block login — the user can still
+                    // access notes; only AI is unavailable until re-config.
+                    if let Err(e) = state.ai_manager.unlock(&pin_for_unlock).await {
+                        tracing::warn!(error = %e, "AI manager unlock failed on login");
+                    }
                     let cookie = build_session_cookie(&token, remember);
                     (
                         StatusCode::OK,
@@ -398,11 +420,31 @@ pub async fn change_pincode(
     let root = state.storage.root_dir().to_path_buf();
     let current = req.current_pin.clone();
     let new_pin = req.new_pin.clone();
+    // Keep clones for the AI key rotation after the pin changes. The
+    // `current`/`new_pin` bindings get moved into the blocking closure.
+    let current_for_rotate = req.current_pin.clone();
+    let new_for_rotate = req.new_pin.clone();
 
     match blocking(move || auth::change_pincode(&current, &new_pin, &root)).await {
         Ok(Ok(())) => {
             // Successful change — clear lockout state for this IP.
             state.rate_limiter.reset(&client_ip);
+            // Re-encrypt the AI key under the new pin. There's a brief
+            // cross-file inconsistency window: if this rotate write
+            // fails after pincode.json was already updated, the next
+            // login will derive the new pin's key but the on-disk
+            // encrypted api_key is still under the old key — surface
+            // as a warning at unlock time; user re-enters the api_key.
+            if let Err(e) = state
+                .ai_manager
+                .rotate(&current_for_rotate, &new_for_rotate)
+                .await
+            {
+                tracing::warn!(
+                    error = %e,
+                    "AI key rotation failed after pincode change; user may need to re-enter their API key"
+                );
+            }
             (
                 StatusCode::OK,
                 Json(serde_json::json!({ "ok": true })),
