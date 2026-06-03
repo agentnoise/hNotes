@@ -19,6 +19,7 @@ import {
   exportWorkspace,
   exportNote,
   ApiRequestError,
+  isAuthEndpoint,
   createDatabase,
   getDatabase,
   updateDatabase,
@@ -355,6 +356,64 @@ describe('ApiRequestError', () => {
     expect(error.status).toBe(500);
     expect(error.body).toBeNull();
     expect(error.message).toBe('API error 500');
+  });
+});
+
+// ============================================================
+// Auth-endpoint detection
+//
+// A 401 from /auth/* endpoints is the calling form's responsibility
+// (wrong-pin UX) and must NOT trigger the global lock screen. Anything
+// else is "session expired" and should. The detector uses a path-prefix
+// check so a hypothetical /authors/ endpoint can't accidentally inherit
+// the auth-endpoint semantics.
+// ============================================================
+
+describe('isAuthEndpoint', () => {
+  it('matches real auth endpoint URLs', () => {
+    expect(isAuthEndpoint('/api/v1/auth/login')).toBe(true);
+    expect(isAuthEndpoint('/api/v1/auth/setup')).toBe(true);
+    expect(isAuthEndpoint('/api/v1/auth/logout')).toBe(true);
+    expect(isAuthEndpoint('/api/v1/auth/change-pincode')).toBe(true);
+    expect(isAuthEndpoint('/api/v1/auth/status')).toBe(true);
+  });
+
+  it('matches auth endpoints with query strings', () => {
+    expect(isAuthEndpoint('/api/v1/auth/login?root=workspace1')).toBe(true);
+  });
+
+  it('does NOT match a hypothetical /authors/ endpoint', () => {
+    // Bug shape the old `includes` check guarded against indirectly via the
+    // trailing slash, but the prefix form makes the contract explicit.
+    expect(isAuthEndpoint('/api/v1/authors/list')).toBe(false);
+    expect(isAuthEndpoint('/api/v1/authors/123/profile')).toBe(false);
+  });
+
+  it('does NOT match non-auth endpoints that mention /auth/ in a query string', () => {
+    // includes('/auth/') would have false-positived here; startsWith doesn't.
+    expect(isAuthEndpoint('/api/v1/notes?include=/auth/foo')).toBe(false);
+    expect(isAuthEndpoint('/api/v1/search?q=/auth/login')).toBe(false);
+  });
+
+  it('does NOT match non-auth endpoints', () => {
+    expect(isAuthEndpoint('/api/v1/notes/foo.md')).toBe(false);
+    expect(isAuthEndpoint('/api/v1/files')).toBe(false);
+    expect(isAuthEndpoint('/api/v1/workspaces')).toBe(false);
+  });
+
+  it('does NOT match URLs that lack the API_BASE prefix', () => {
+    // A bare /auth/login (without the API_BASE) is not what the client
+    // builds. Reject it conservatively rather than silently treat it
+    // as auth-scoped.
+    expect(isAuthEndpoint('/auth/login')).toBe(false);
+    expect(isAuthEndpoint('auth/login')).toBe(false);
+  });
+
+  it('does NOT match the bare /api/v1/auth without trailing slash', () => {
+    // No current endpoint sits at exactly /api/v1/auth — every auth
+    // route has a subpath. This guards against accidental matches if a
+    // path is somehow built without the subpath separator.
+    expect(isAuthEndpoint('/api/v1/auth')).toBe(false);
   });
 });
 

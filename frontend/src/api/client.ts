@@ -76,6 +76,10 @@ import type {
 } from '@app-types/index';
 
 const API_BASE = '/api/v1';
+/** Prefix for endpoints whose 401s are the calling form's responsibility,
+ *  not "session expired". Computed once so the path-prefix check below
+ *  doesn't reconstruct it on every request. */
+const AUTH_PREFIX = `${API_BASE}/auth/`;
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 /** Custom error thrown for non-OK API responses */
@@ -93,9 +97,15 @@ class ApiRequestError extends Error {
 
 /** True for /auth/* endpoint paths whose 401s carry "wrong pin / wrong current
  *  pin" semantics rather than "session expired". These must NOT trigger the
- *  global lock screen — the calling form surfaces the error itself. */
-function isAuthEndpoint(url: string): boolean {
-  return url.includes(`${API_BASE}/auth/`);
+ *  global lock screen — the calling form surfaces the error itself.
+ *
+ *  Uses a path-prefix check rather than substring `includes` so a
+ *  hypothetical `/authors/...` endpoint, or a query string that happens
+ *  to mention `/auth/`, can't accidentally inherit auth-endpoint semantics.
+ *  All callers pass URLs built as `${API_BASE}${path}`, so a prefix check
+ *  is exact. */
+export function isAuthEndpoint(url: string): boolean {
+  return url.startsWith(AUTH_PREFIX);
 }
 
 async function handleErrorResponse(response: Response, url: string): Promise<never> {
