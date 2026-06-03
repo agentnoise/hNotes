@@ -8,6 +8,7 @@ mod icons;
 mod logging;
 mod plugins;
 mod search;
+mod security;
 mod storage;
 mod tags;
 mod templates;

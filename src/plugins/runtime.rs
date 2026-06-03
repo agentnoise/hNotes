@@ -1107,63 +1107,24 @@ fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
     Ok(())
 }
 
-/// SSRF guard for `hnotes_http_fetch`.
+/// SSRF guard for `hnotes_http_fetch`. Thin wrapper over the shared
+/// `security::url` module — the policy choice encodes the permission
+/// model: `LocalHttpFetch` flips to a permissive policy that only
+/// checks scheme + host presence; otherwise the strict default rejects
+/// loopback, private, link-local, and the `.local`/`.localhost`/
+/// `.internal` domain family.
 ///
-/// Rejects:
-///   - Non-http(s) schemes (file://, gopher://, etc.).
-///   - URLs whose host parses to a loopback address (127.0.0.0/8, ::1) —
-///     prevents calling back into our own API or other local services.
-///   - URLs whose host parses to a private network range (10.0.0.0/8,
-///     172.16.0.0/12, 192.168.0.0/16, fc00::/7) — prevents scanning the
-///     local network.
-///   - URLs with no host (e.g. `http:///foo`).
-///
-/// DNS names that *resolve* to private/loopback addresses aren't blocked
-/// here — that's a TOCTOU mess we can address later by hooking the resolver.
-/// Permissions-aware variant. When `permissions` contains
-/// [`PluginPermission::LocalHttpFetch`], the host-class checks (loopback,
-/// private, link-local, `.local`, `.localhost`) are bypassed — but scheme
-/// and host-presence checks always apply. Pass `&[]` for the default
-/// strict guard.
+/// DNS resolution is OFF for this caller (it's invoked from a sync
+/// wasmtime host function). Hostnames that resolve to LAN addresses
+/// still slip through — a known TOCTOU window that's separate from
+/// the host-literal checks this guard covers.
 fn is_url_allowed_with_perms(url: &str, permissions: &[PluginPermission]) -> bool {
-    let parsed = match url::Url::parse(url) {
-        Ok(u) => u,
-        Err(_) => return false,
+    let policy = if permissions.contains(&PluginPermission::LocalHttpFetch) {
+        crate::security::url::OutboundPolicy::plugin_local_http_fetch()
+    } else {
+        crate::security::url::OutboundPolicy::plugin_default()
     };
-    if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return false;
-    }
-    let host = match parsed.host() {
-        Some(h) => h,
-        None => return false,
-    };
-    if permissions.contains(&PluginPermission::LocalHttpFetch) {
-        return true;
-    }
-    match host {
-        url::Host::Ipv4(ip) => {
-            if ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified() {
-                return false;
-            }
-        }
-        url::Host::Ipv6(ip) => {
-            if ip.is_loopback() || ip.is_unspecified() {
-                return false;
-            }
-            // fc00::/7 (unique local) — first byte is 0xfc or 0xfd
-            let octets = ip.octets();
-            if (octets[0] & 0xfe) == 0xfc {
-                return false;
-            }
-        }
-        url::Host::Domain(d) => {
-            let low = d.to_ascii_lowercase();
-            if low == "localhost" || low.ends_with(".localhost") || low.ends_with(".local") {
-                return false;
-            }
-        }
-    }
-    true
+    crate::security::url::check_url_static(url, &policy).is_ok()
 }
 
 #[allow(dead_code)]

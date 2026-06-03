@@ -84,15 +84,11 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   3. Plugin install (Section 4 P1-003) — two-pass extraction leaves half-installed state
 - **Refactor**: Use `OpenOptions::new().create_new(true).open(path)` consistently. On `AlreadyExists`, retry with next suffix.
 
-### Pattern 4: SSRF guard — 2 INSTANCES
-- **Locations**:
-  1. Plugin `is_url_allowed_with_perms` (Section 4)
-  2. AI `validate_endpoint_url` (Section 6)
-- **Inconsistency**: Both check loopback/private/localhost, but:
-  - Plugin allows `host.containers.internal` / `host.docker.internal` only via `LocalHttpFetch` permission
-  - AI allows them unconditionally
-  - Plugin blocks redirects; AI doesn't follow them (irrelevant for AI, since it's a single request)
-- **Refactor**: `src/security/url.rs::is_safe_outbound_url(url, allow_local)`. Both call sites use it. Add DNS resolution to both.
+### Pattern 4: SSRF guard — ✅ EXTRACTED
+- **Status**: Closed. Shared module at `src/security/url.rs` exports `OutboundPolicy` + `check_url_static` (sync) + `check_url` (async, DNS-resolving). The two call sites became thin wrappers:
+  - AI `validate_endpoint_url` uses `OutboundPolicy::ai_endpoint()` (allow loopback + container-runtime hosts, block LAN, resolve DNS).
+  - Plugin `is_url_allowed_with_perms` uses `OutboundPolicy::plugin_default()` or `plugin_local_http_fetch()` based on the permission set.
+- **Result**: -257 LOC across the two call sites (collapsed to ~5 lines each); +453 LOC in the new module (~200 are tests). 16 unit tests on `check_url_*`, plus the existing AI/plugin integration tests stay green. Plugin policy now also blocks the `.internal` suffix (tightening, not loosening).
 
 ### Pattern 5: Walk-the-workspace — 3 IMPLEMENTATIONS
 - **Locations**:
