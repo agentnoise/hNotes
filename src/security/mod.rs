@@ -2,4 +2,5 @@
 //! URL guard; future additions (rate-limit helpers, CSRF, content-type
 //! sniffing utilities) belong here too.
 
+pub mod secret;
 pub mod url;
