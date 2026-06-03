@@ -205,7 +205,7 @@ These are the P1s that recur across sections or are most impactful:
 | P1-I | `Workspace.root_path` not validated (allows `/etc`) | 6 | S | Open |
 | P1-J | No error boundary for lazy-loaded editors | 7 | S | ✅ Closed (Goal 49, `02fa496`) |
 | P1-K | `App.svelte` 756 LOC god component | 7 | L | ✅ Closed (Goal 49, `02fa496` — 756 → 212 LOC) |
-| P1-L | `lastLoadedPath` workaround for Svelte 5 effect infinite loop | 7 | S | Open (deferred per round-3 §49 review) |
+| P1-L | `lastLoadedPath` workaround for Svelte 5 effect infinite loop | 7 | S | ✅ Closed — guard was dead defense. Svelte 5 only re-fires effects on writes to states the effect READS; `loadNote`'s reactive writes (loading/content/banner/modified) aren't read by App.svelte's activeTab effect. The existing `previousActiveTab` early-return already handles the "tab didn't change" case. Removed the guard + replaced the comment with the actual reasoning. |
 | P1-M | `handleErrorResponse` triggers lock screen on 401 — side effect in generic wrapper | 8 | S | ✅ Closed — `isAuthEndpoint` switched from `includes` to path-prefix `startsWith(AUTH_PREFIX)` |
 | P1-N | `?root=` and path-segment encoding duplicated 15+ times | 8 | S | ✅ Closed (Sprint 1) |
 | P1-O | `setRateLimitedUntil` exists but unused | 9 | S | ✅ Closed (Goal 48, `b5ee465`) |
@@ -240,7 +240,7 @@ These are the P1s that recur across sections or are most impactful:
 - **P1-G**: Encrypt/hide AI API key
 - ~~**P1-H**: Add DNS resolution to `validate_endpoint_url`~~ — closed
 - **P1-I**: Validate `Workspace.root_path`
-- **P1-L**: Investigate `lastLoadedPath` workaround
+- ~~**P1-L**: Investigate `lastLoadedPath` workaround~~ — closed (was dead defense; removed)
 - ~~**P1-M**: Tighten `isAuthEndpoint` check~~ — closed (startsWith path-prefix)
 - ~~**P1-U**: Add CSP header~~ — closed (nginx CSP + companion headers; drift guard)
 

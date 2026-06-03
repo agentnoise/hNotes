@@ -66,15 +66,13 @@ const WORKSPACES = [
 const node = (path: string) => ({ name: path.split('/').pop(), path, is_dir: false, children: [], is_database: path.endsWith('.hnotesdb') });
 
 // ---- faithful copies of App.svelte's effect + deep-link reconciliation -----
-let lastLoadedPath: string | null = null;
 let previousActiveTab: string | null = null;
 function runActiveTabEffect(): void {
   const active = getActiveTab();
   if (active === previousActiveTab) return;
   previousActiveTab = active;
   if (!active) return;
-  if (tabKind(active) === 'note' && active !== lastLoadedPath) {
-    lastLoadedPath = active;
+  if (tabKind(active) === 'note') {
     void loadNote(active);
   }
 }
@@ -110,7 +108,6 @@ async function driveReload(url: string): Promise<void> {
 
 beforeEach(() => {
   getNoteCalls.length = 0;
-  lastLoadedPath = null;
   previousActiveTab = null;
   treeForRoot = { [MY_ROOT]: [node('Phase 5 HNotes.md')], [SECOND_ROOT]: [node('CNC.md')] };
   resetRouter(); resetTabs(); resetViewer(); resetTree(); resetWs();

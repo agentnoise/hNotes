@@ -53,13 +53,12 @@
   // not unmount the app.
   let appInitialized = $state(false);
 
-  // Track the last path that was loaded to prevent $effect infinite loop.
-  // In Svelte 5, $effect re-triggers when any reactive dependency read during
-  // execution changes. loadNote() sets loading=true and clears content, which
-  // are reactive state changes that would cause the $effect to re-run infinitely.
-  let lastLoadedPath = $state<string | null>(null);
-
-  // Track the previous active tab so we can detect tab switches
+  // Track the previous active tab so the activeTab→loadNote effect below
+  // can detect actual tab switches and short-circuit when the tab hasn't
+  // changed. The only reactive read inside that effect is `getActiveTab()`,
+  // so this guard is sufficient — `loadNote()`'s writes to its own store
+  // (loading/content/banner/modified) aren't read by this effect and
+  // therefore don't re-fire it.
   let previousActiveTab = $state<string | null>(null);
 
   /**
@@ -141,7 +140,6 @@
       untrack(() => {
         switchNote();
       });
-      lastLoadedPath = null;
       clearViewer();
       return;
     }
@@ -156,41 +154,34 @@
     }
 
     if (kind === 'note') {
-      if (active !== lastLoadedPath) {
-        lastLoadedPath = active;
-        setSelectedPath(active);
-        loadNote(active);
-        untrack(() => {
-          if (isRouterInitialized()) {
-            navigateToPath(active);
-          }
-        });
-      }
+      setSelectedPath(active);
+      loadNote(active);
+      untrack(() => {
+        if (isRouterInitialized()) {
+          navigateToPath(active);
+        }
+      });
     } else if (kind === 'database') {
       const dbPath = active.replace(/\.hnotesdb$/i, '');
       untrack(() => {
         clearSelection();
         navigateToDatabase(dbPath);
       });
-      lastLoadedPath = null;
     } else if (kind === 'whiteboard') {
       untrack(() => {
         clearSelection();
         navigateToWhiteboard(active);
       });
-      lastLoadedPath = null;
     } else if (kind === 'diagram') {
       untrack(() => {
         clearSelection();
         navigateToDiagram(active);
       });
-      lastLoadedPath = null;
     } else if (kind === 'trash') {
       untrack(() => {
         clearSelection();
         navigateToTrash();
       });
-      lastLoadedPath = null;
     }
   });
 
