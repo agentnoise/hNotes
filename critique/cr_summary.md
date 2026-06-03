@@ -26,6 +26,31 @@
 
 *Note: Some P1s are the same finding re-cited in multiple sections (e.g., the rate-limiter-not-wired issue appears in Sections 1, 3, and 9). The 50 P1 count is unique-issues-ish, but the per-section breakdown is the source of truth.*
 
+### Closed since review (2026-06-02)
+
+The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 shipped the same afternoon and resolved several headline findings. The P1 table below records the resolving commit per item.
+
+| ID | Resolving commit | Goal |
+|----|------------------|------|
+| P1-A — Rate limiter not wired | `06c03e8` (`src/api/auth.rs:205, 291, 375`) | 47 |
+| P1-O — `setRateLimitedUntil` unused | `b5ee465` (LockScreen + PincodeSetup) | 48 |
+| P1-J — No error boundary for lazy editors | `02fa496` (AppRouter Retry buttons) | 49 |
+| P1-K — `App.svelte` 756 LOC god component | `02fa496` (App.svelte 756 → 212 LOC, +AppShell/AppRouter/AuthOverlay) | 49 |
+| §7 P1-003 — hardcoded color fallbacks in App.svelte | `02fa496` (moved to `theme.css`) | 49 |
+| §7 P2-021 — `initTheme` FOUC | `02fa496` (top-level await in `main.ts`) | 49 |
+| §7 P2-004 — `startResize` / `startChatResize` duplication | `02fa496` (`hooks/useResize.ts`) | 49 |
+
+**Regression introduced and fixed post-review:** the §49 refactor dropped the `navigateToDatabase` / `navigateToWhiteboard` / `navigateToDiagram` / `navigateToTrash` calls from the activeTab `$effect`. AppRouter dispatches on router-store paths, so opening DB/whiteboard/diagram tabs silently rendered the empty state. Restored in `frontend/src/App.svelte:152-187`. Not caught by the round-3 §49 review; consider a "diff against pre-refactor effect body" step in future round verifies.
+
+### Sprint 1 quick wins shipped (2026-06-02 PM)
+
+| ID | Resolving change | Notes |
+|----|------------------|-------|
+| P1-B — Non-atomic `hnotes_write_note` | New `storage::atomic_write_bytes(path, data)` helper; plugin host fn switched to it. `atomic_write_json` delegates to the same primitive. | Matches Pattern 1 refactor recommendation. |
+| P1-E — `slug_from_name` duplicated with divergent behavior | Canonical impl lives in `storage::helpers`; `api/canvas_files` and `databases/mod` re-export. | Behavior change for `databases`: inputs like `Special@#Chars!` now slug to `special-chars` (was `specialchars`). Existing files keep their old names. |
+| P1-N — `?root=` and split-map-join encoding duplicated 30+ times | New `frontend/src/api/url.ts` exporting `rootQuery(root?)` and `encodePathSegments(path)`. Applied across `client.ts`; `ai.ts` now imports the shared `rootQuery`. | client.ts shrank ~80 LOC. |
+| P1-T — XSS audit of `CellEditorNoteLink` + `DbQueryEmbed` | Both safe (Svelte auto-escaping, `/notes/`-fixed href prefix). **Real XSS found in `CellEditorUrl`** — `new URL()` alone accepted `javascript:` / `data:` schemes, then rendered them into `href={displayValue}`. Replaced `isValidUrl` with `isSafeUrl` (allowlist: http/https/mailto/tel/ftp); unsafe schemes fall through to plain-text display. | Real CVE-class fix surfaced by the P1-T audit. |
+
 ---
 
 ## Cross-Cutting Patterns
@@ -165,31 +190,31 @@
 
 These are the P1s that recur across sections or are most impactful:
 
-| ID | Finding | Sections | Effort |
-|----|---------|----------|--------|
-| P1-A | Rate limiter not wired (login/setup/change-pincode) | 1, 3, 9 | M |
-| P1-B | `hnotes_write_note` plugin host uses non-atomic `std::fs::write` | 4 | S |
-| P1-C | Plugins not reloaded on server startup | 4 | M |
-| P1-D | `install_plugin` two-pass with half-installed state | 4 | S |
-| P1-E | `slug_from_name` 3 implementations with different behavior | 1, 5 | S |
-| P1-F | `walk_for_databases` serial SQLite open, no cache, no `skipped` reporting | 5 | M |
-| P1-G | AI `api_key` stored plaintext on disk | 6 | M |
-| P1-H | `validate_endpoint_url` doesn't resolve DNS (TOCTOU via DNS) | 6 | M |
-| P1-I | `Workspace.root_path` not validated (allows `/etc`) | 6 | S |
-| P1-J | No error boundary for lazy-loaded editors | 7 | S |
-| P1-K | `App.svelte` 756 LOC god component | 7 | L |
-| P1-L | `lastLoadedPath` workaround for Svelte 5 effect infinite loop | 7 | S |
-| P1-M | `handleErrorResponse` triggers lock screen on 401 — side effect in generic wrapper | 8 | S |
-| P1-N | `?root=` and path-segment encoding duplicated 15+ times | 8 | S |
-| P1-O | `setRateLimitedUntil` exists but unused | 9 | S |
-| P1-P | `WhiteboardEditor.svelte` 1,249 LOC, 51 functions | 10 | L |
-| P1-Q | `NoteEditor.svelte` 26-module imports | 10 | M |
-| P1-R | `EditorToolbar.svelte` 458 LOC, mixes concerns | 10 | M |
-| P1-S | `DatabaseViewer.svelte` 1,246 LOC, 13 state vars | 11 | L |
-| P1-T | `CellEditorNoteLink` and `DbQueryEmbed` may have XSS via cell values | 11 | S |
-| P1-U | No CSP header on the frontend | 11 | M |
-| P1-V | `theme.test.ts` doesn't check visual parity | 12 | M |
-| P1-W | Image/ZIP/SiYuan/emoji import handlers need XSS/traversal audit | 12 | M |
+| ID | Finding | Sections | Effort | Status |
+|----|---------|----------|--------|--------|
+| P1-A | Rate limiter not wired (login/setup/change-pincode) | 1, 3, 9 | M | ✅ Closed (Goal 47, `06c03e8`) |
+| P1-B | `hnotes_write_note` plugin host uses non-atomic `std::fs::write` | 4 | S | ✅ Closed (Sprint 1) |
+| P1-C | Plugins not reloaded on server startup | 4 | M | Open |
+| P1-D | `install_plugin` two-pass with half-installed state | 4 | S | Open |
+| P1-E | `slug_from_name` 3 implementations with different behavior | 1, 5 | S | ✅ Closed (Sprint 1) |
+| P1-F | `walk_for_databases` serial SQLite open, no cache, no `skipped` reporting | 5 | M | Open |
+| P1-G | AI `api_key` stored plaintext on disk | 6 | M | Open |
+| P1-H | `validate_endpoint_url` doesn't resolve DNS (TOCTOU via DNS) | 6 | M | Open |
+| P1-I | `Workspace.root_path` not validated (allows `/etc`) | 6 | S | Open |
+| P1-J | No error boundary for lazy-loaded editors | 7 | S | ✅ Closed (Goal 49, `02fa496`) |
+| P1-K | `App.svelte` 756 LOC god component | 7 | L | ✅ Closed (Goal 49, `02fa496` — 756 → 212 LOC) |
+| P1-L | `lastLoadedPath` workaround for Svelte 5 effect infinite loop | 7 | S | Open (deferred per round-3 §49 review) |
+| P1-M | `handleErrorResponse` triggers lock screen on 401 — side effect in generic wrapper | 8 | S | Open |
+| P1-N | `?root=` and path-segment encoding duplicated 15+ times | 8 | S | ✅ Closed (Sprint 1) |
+| P1-O | `setRateLimitedUntil` exists but unused | 9 | S | ✅ Closed (Goal 48, `b5ee465`) |
+| P1-P | `WhiteboardEditor.svelte` 1,249 LOC, 51 functions | 10 | L | Open |
+| P1-Q | `NoteEditor.svelte` 26-module imports | 10 | M | Open |
+| P1-R | `EditorToolbar.svelte` 458 LOC, mixes concerns | 10 | M | Open |
+| P1-S | `DatabaseViewer.svelte` 1,246 LOC, 13 state vars | 11 | L | Open |
+| P1-T | `CellEditorNoteLink` and `DbQueryEmbed` may have XSS via cell values | 11 | S | ✅ Closed (Sprint 1) — real XSS found in `CellEditorUrl`, scheme allowlist added |
+| P1-U | No CSP header on the frontend | 11 | M | Open |
+| P1-V | `theme.test.ts` doesn't check visual parity | 12 | M | Open |
+| P1-W | Image/ZIP/SiYuan/emoji import handlers need XSS/traversal audit | 12 | M | Open |
 
 **Effort scale**: S = < 1 day, M = 1-3 days, L = > 3 days.
 
@@ -197,14 +222,14 @@ These are the P1s that recur across sections or are most impactful:
 
 ## Recommended Fix Order (consolidated)
 
-### Sprint 1: P1 quick wins (1-2 days)
-- **P1-A**: Wire rate limiter (unblocks P1-O and the LockScreen UX)
-- **P1-B**: Make `hnotes_write_note` atomic
-- **P1-E**: Consolidate `slug_from_name`
-- **P1-J**: Add error boundary for lazy-loaded editors
-- **P1-N**: Extract `rootQuery()` and `encodePathSegments()` helpers
-- **P1-O**: Wire `setRateLimitedUntil` in LockScreen
-- **P1-T**: Audit XSS in cell editor and dbquery embed
+### Sprint 1: P1 quick wins (1-2 days) — ✅ Complete
+- ~~**P1-A**: Wire rate limiter (unblocks P1-O and the LockScreen UX)~~ — closed (Goal 47)
+- ~~**P1-B**: Make `hnotes_write_note` atomic~~ — closed (Sprint 1)
+- ~~**P1-E**: Consolidate `slug_from_name`~~ — closed (Sprint 1)
+- ~~**P1-J**: Add error boundary for lazy-loaded editors~~ — closed (Goal 49)
+- ~~**P1-N**: Extract `rootQuery()` and `encodePathSegments()` helpers~~ — closed (Sprint 1)
+- ~~**P1-O**: Wire `setRateLimitedUntil` in LockScreen~~ — closed (Goal 48)
+- ~~**P1-T**: Audit XSS in cell editor and dbquery embed~~ — closed (Sprint 1); real XSS found and fixed in `CellEditorUrl`
 
 ### Sprint 2: P1 medium effort (1-2 weeks)
 - **P1-C**: Reload enabled plugins on startup
@@ -218,7 +243,7 @@ These are the P1s that recur across sections or are most impactful:
 - **P1-U**: Add CSP header
 
 ### Sprint 3: God component refactors (2-3 weeks)
-- **P1-K**: Split `App.svelte`
+- ~~**P1-K**: Split `App.svelte`~~ — closed (Goal 49 — pilot for the remaining splits below)
 - **P1-P**: Split `WhiteboardEditor.svelte`
 - **P1-S**: Split `DatabaseViewer.svelte`
 - **P1-Q + P1-R**: Split `NoteEditor.svelte` and `EditorToolbar.svelte`
