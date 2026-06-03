@@ -51,6 +51,12 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
 | P1-N — `?root=` and split-map-join encoding duplicated 30+ times | New `frontend/src/api/url.ts` exporting `rootQuery(root?)` and `encodePathSegments(path)`. Applied across `client.ts`; `ai.ts` now imports the shared `rootQuery`. | client.ts shrank ~80 LOC. |
 | P1-T — XSS audit of `CellEditorNoteLink` + `DbQueryEmbed` | Both safe (Svelte auto-escaping, `/notes/`-fixed href prefix). **Real XSS found in `CellEditorUrl`** — `new URL()` alone accepted `javascript:` / `data:` schemes, then rendered them into `href={displayValue}`. Replaced `isValidUrl` with `isSafeUrl` (allowlist: http/https/mailto/tel/ftp); unsafe schemes fall through to plain-text display. | Real CVE-class fix surfaced by the P1-T audit. |
 
+### Goal 50 — workspace marker (2026-06-03)
+
+| ID | Resolving change | Notes |
+|----|------------------|-------|
+| P1-I — `Workspace.root_path` not validated | `.hnotes-workspace` sidecar consent token. Any directory can be a workspace via `initialize: true` from the UI (the choose-folder + name + create flow IS the consent ceremony). API clients that bypass the UI get `400 { code: "MARKER_MISSING" }` for unmarked dirs. Existing workspaces auto-get markers on startup. `AppError` extended with `with_code()` for structured 4xx disambiguation. | Pattern: maximum path flexibility (`/mnt`, `/opt`, anywhere) with a fingerprint that catches `/etc` typos and API-key abuse. Generalizes for future marker-required endpoints. |
+
 ---
 
 ## Cross-Cutting Patterns
