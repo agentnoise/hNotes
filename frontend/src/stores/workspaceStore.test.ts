@@ -791,7 +791,10 @@ describe('workspaceStore', () => {
 
       const result = await createWorkspace('Work', '/Work');
 
-      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('Work', '/Work', undefined);
+      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('Work', '/Work', {
+        settings: undefined,
+        initialize: true,
+      });
       expect(result).toEqual(newWorkspace);
       expect(getActiveWorkspaceId()).toBe('ws-2');
       // Should have reloaded the tree for the new workspace
@@ -828,7 +831,10 @@ describe('workspaceStore', () => {
 
       await createWorkspace('Work', '/Work', { settings: { theme: 'dark' } });
 
-      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('Work', '/Work', { theme: 'dark' });
+      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('Work', '/Work', {
+        settings: { theme: 'dark' },
+        initialize: true,
+      });
     });
 
     it('with setActive=false, creates workspace without switching active', async () => {

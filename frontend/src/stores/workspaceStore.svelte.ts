@@ -263,10 +263,23 @@ export async function setActiveWorkspace(id: string): Promise<void> {
 export async function createWorkspace(
   name: string,
   rootPath: string,
-  options?: { setActive?: boolean; settings?: Record<string, string> },
+  options?: {
+    setActive?: boolean;
+    settings?: Record<string, string>;
+    /** Default true. Tells the backend to write the `.hnotes-workspace`
+     *  marker if it isn't already present. The UI always wants this — the
+     *  user has just been through choose-folder + name + create, which is
+     *  the consent ceremony. Pass `false` only in tests or programmatic
+     *  flows where a missing marker should fail loudly. */
+    initialize?: boolean;
+  },
 ): Promise<Workspace> {
   const shouldSetActive = options?.setActive ?? true;
-  const workspace = await apiCreateWorkspace(name, rootPath, options?.settings);
+  const initialize = options?.initialize ?? true;
+  const workspace = await apiCreateWorkspace(name, rootPath, {
+    settings: options?.settings,
+    initialize,
+  });
   // Refresh the full list from the backend
   workspaces = await fetchWorkspaces();
   if (shouldSetActive) {

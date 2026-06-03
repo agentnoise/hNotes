@@ -18,6 +18,10 @@ use std::io;
 pub struct AppError {
     pub error: io::Error,
     pub message: Option<String>,
+    /// Optional machine-readable error code embedded in the JSON body as
+    /// `"code"`. Lets the frontend disambiguate "this 4xx means X" without
+    /// string-matching against the human-readable `message`.
+    pub code: Option<&'static str>,
 }
 
 impl AppError {
@@ -30,6 +34,7 @@ impl AppError {
         Self {
             error,
             message: None,
+            code: None,
         }
     }
 
@@ -47,7 +52,16 @@ impl AppError {
         Self {
             error,
             message: Some(message),
+            code: None,
         }
+    }
+
+    /// Attach a stable machine-readable error code (e.g. `"MARKER_MISSING"`).
+    /// The code is serialized into the JSON body alongside `error`, letting
+    /// the frontend branch on it without parsing the human-readable message.
+    pub fn with_code(mut self, code: &'static str) -> Self {
+        self.code = Some(code);
+        self
     }
 }
 
@@ -66,6 +80,8 @@ impl From<io::Error> for AppError {
         }
     }
 }
+
+
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
@@ -103,9 +119,10 @@ impl IntoResponse for AppError {
             }
         };
 
-        let body = serde_json::json!({
-            "error": message
-        });
+        let mut body = serde_json::json!({ "error": message });
+        if let Some(code) = self.code {
+            body["code"] = serde_json::Value::String(code.to_string());
+        }
 
         (status, Json(body)).into_response()
     }

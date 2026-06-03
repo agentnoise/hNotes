@@ -24,15 +24,22 @@ export async function setActiveWorkspace(workspaceId: string): Promise<void> {
   });
 }
 
-/** Create a new workspace */
+/** Create a new workspace. Pass `initialize: true` when the call originates
+ *  from a UI flow where the user explicitly picked the folder — that opts
+ *  the backend in to writing the `.hnotes-workspace` marker for them.
+ *  API clients that don't pass it will get `code: "MARKER_MISSING"` for
+ *  any directory that hasn't been initialized yet. */
 export async function createWorkspace(
   name: string,
   rootPath: string,
-  settings?: Record<string, string>,
+  opts?: { settings?: Record<string, string>; initialize?: boolean },
 ): Promise<Workspace> {
   const body: CreateWorkspaceRequest = { name, root_path: rootPath };
-  if (settings !== undefined) {
-    body.settings = settings;
+  if (opts?.settings !== undefined) {
+    body.settings = opts.settings;
+  }
+  if (opts?.initialize) {
+    body.initialize = true;
   }
   return request<Workspace>('/workspaces', {
     method: 'POST',

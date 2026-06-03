@@ -1,6 +1,6 @@
 use crate::api::error::AppError;
 use crate::api::state::AppState;
-use crate::workspaces::Workspace;
+use crate::workspaces::{marker, Workspace};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -8,6 +8,12 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+/// Error code returned when create/update is called against a directory
+/// that has no `.hnotes-workspace` marker. The frontend keys off this to
+/// decide whether to retry with `initialize: true` or to surface the
+/// "this isn't a workspace yet" UX.
+pub const ERR_MARKER_MISSING: &str = "MARKER_MISSING";
 
 /// Custom deserializer that distinguishes between a missing field, an explicit
 /// null, and a present value. This is the "nullable if present" pattern:
@@ -33,11 +39,20 @@ mod nullable_option {
 }
 
 /// Request body for creating a new workspace.
+///
+/// When `initialize` is true and the target directory has no
+/// `.hnotes-workspace` marker, the backend writes one as part of the
+/// create. Otherwise a missing marker yields a 400 with code
+/// `MARKER_MISSING`. Defaults to false so API clients have to opt in to
+/// initialization explicitly; the UI passes `true` because going through
+/// the choose-folder + name + create form is itself the user's consent.
 #[derive(Debug, Deserialize)]
 pub struct CreateWorkspaceRequest {
     pub name: String,
     pub root_path: String,
     pub settings: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub initialize: bool,
 }
 
 /// Request body for updating an existing workspace (partial).
@@ -59,6 +74,10 @@ pub struct UpdateWorkspaceRequest {
     /// `None` (field omitted) leaves it unchanged.
     #[serde(default, deserialize_with = "nullable_option::deserialize")]
     pub active_tab: Option<Option<String>>,
+    /// When `root_path` is being changed to a directory without a marker,
+    /// write a marker as part of the update. Same semantics as create.
+    #[serde(default)]
+    pub initialize: bool,
 }
 
 /// Request body for setting the active workspace.
@@ -170,6 +189,45 @@ fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Res
         }
     }
     Ok(())
+}
+
+/// Verify the workspace marker sidecar at `root_path`, writing one when
+/// `initialize` is true. Returns `Err` with code `MARKER_MISSING` when the
+/// marker is absent and the caller didn't opt in to initialization — the
+/// frontend interprets this as "ask the user to confirm" or, in the UI's
+/// case, retries with `initialize: true`.
+///
+/// The marker is the consent token: any path the user has actually walked
+/// through the choose-folder flow already carries a marker (or will, after
+/// this call writes one). API clients without the `initialize` flag get a
+/// loud refusal instead of a silent workspace registration in `/etc`.
+fn ensure_workspace_marker(
+    root_path: &str,
+    workspace_id: &str,
+    initialize: bool,
+) -> Result<(), AppError> {
+    let root = std::path::Path::new(root_path);
+    if marker::has_marker(root) {
+        return Ok(());
+    }
+    if !initialize {
+        return Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Workspace marker missing",
+            ),
+            "This directory has not been initialized as an hnotes workspace. \
+             Confirm to create a workspace marker here."
+                .to_string(),
+        )
+        .with_code(ERR_MARKER_MISSING));
+    }
+    marker::write_marker(root, workspace_id).map_err(|e| {
+        AppError::new(std::io::Error::other(format!(
+            "Failed to write workspace marker: {}",
+            e
+        )))
+    })
 }
 
 /// Checks that a new root_path does not nest inside or contain any existing
@@ -321,6 +379,12 @@ pub async fn create_workspace(
         active_tab: None,
     };
 
+    // Marker check happens after id assignment but before persistence so
+    // the on-disk marker matches the workspace it belongs to. If marker
+    // writing fails the workspace is not registered — better than leaving
+    // a marker that points to a workspace that was never persisted.
+    ensure_workspace_marker(&workspace.root_path, &workspace.id, body.initialize)?;
+
     state
         .workspace_manager
         .create_workspace(workspace.clone())
@@ -349,9 +413,11 @@ pub async fn update_workspace(
     validate_workspace_fields(body.name.as_deref(), body.root_path.as_deref())?;
 
     // If root_path is being changed, check for overlap with other workspaces
+    // AND ensure the new directory has a marker (or get permission to write one).
     if let Some(ref new_root) = body.root_path {
         let config = state.workspace_manager.config().await;
         check_workspace_overlap(new_root, &config.workspaces, Some(&id))?;
+        ensure_workspace_marker(new_root, &id, body.initialize)?;
     }
 
     let id_clone = id.clone();

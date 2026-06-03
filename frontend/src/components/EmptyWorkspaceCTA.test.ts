@@ -243,7 +243,10 @@ describe('EmptyWorkspaceCTA integration', () => {
         name: 'ProjectNotes',
         root_path: '/projects/notes',
       });
-      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('ProjectNotes', '/projects/notes', undefined);
+      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('ProjectNotes', '/projects/notes', {
+        settings: undefined,
+        initialize: true,
+      });
       expect(getActiveWorkspaceId()).toBe('ws-created');
       expect(getWorkspaces().length).toBe(1);
     });
@@ -286,7 +289,10 @@ describe('EmptyWorkspaceCTA integration', () => {
 
       await createWorkspace(trimmed, '/data/clean');
 
-      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('CleanName', '/data/clean', undefined);
+      expect(mockApiCreateWorkspace).toHaveBeenCalledWith('CleanName', '/data/clean', {
+        settings: undefined,
+        initialize: true,
+      });
     });
   });
 

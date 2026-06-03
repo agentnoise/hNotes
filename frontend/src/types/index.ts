@@ -76,6 +76,11 @@ export interface ApiError {
    *  other 4xx/5xx responses. The frontend's `parseLoginError` reads
    *  this to drive the lock-screen countdown. */
   retry_after_seconds?: number;
+  /** Stable machine-readable error code (e.g. `"MARKER_MISSING"`) used
+   *  by the frontend to disambiguate 4xx variants without string-matching
+   *  the human-readable `error` field. Optional — only emitted on
+   *  endpoints that opt in. */
+  code?: string;
 }
 
 /** Tag with note count from the tag index */
@@ -166,20 +171,31 @@ export interface Workspace {
   created_at: number;
 }
 
-/** Request body for creating a workspace */
+/** Request body for creating a workspace.
+ *
+ *  When `initialize` is true and the target directory has no
+ *  `.hnotes-workspace` sidecar, the backend writes one as part of the
+ *  registration. Without `initialize`, a missing sidecar yields a 400
+ *  response with `code: "MARKER_MISSING"`. The UI sends `initialize: true`
+ *  because the choose-folder + name + create flow is itself the user's
+ *  consent; API clients have to opt in explicitly. */
 export interface CreateWorkspaceRequest {
   name: string;
   root_path: string;
   settings?: Record<string, string>;
+  initialize?: boolean;
 }
 
-/** Request body for updating a workspace (partial) */
+/** Request body for updating a workspace (partial). `initialize` has the
+ *  same semantics as on create, but only applies when `root_path` is
+ *  being changed. */
 export interface UpdateWorkspaceRequest {
   name?: string;
   root_path?: string;
   settings?: Record<string, string>;
   open_tabs?: string[] | null;
   active_tab?: string | null;
+  initialize?: boolean;
 }
 
 /** Active workspace preference returned by GET /workspaces/active */

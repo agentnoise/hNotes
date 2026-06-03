@@ -161,7 +161,7 @@ describe('workspace API client', () => {
         created_at: 1713945800,
       };
       fetchMock.mockResolvedValueOnce(mockResponse(created, 201));
-      const result = await createWorkspace('My Notes', 'my-notes', { theme: 'dark' });
+      const result = await createWorkspace('My Notes', 'my-notes', { settings: { theme: 'dark' } });
       expect(result).toEqual(created);
       const [, options] = fetchMock.mock.calls[0];
       expect(options).toMatchObject({
