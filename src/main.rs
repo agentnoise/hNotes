@@ -200,6 +200,16 @@ async fn main() {
         .expect("Failed to initialize WASM plugin runtime");
     let plugin_runtime = std::sync::Arc::new(plugin_runtime);
 
+    // Reload any plugins that were enabled before the previous shutdown.
+    // The on-disk state.json files survive restarts; the in-memory
+    // instances map does not. Without this step the user sees their
+    // plugins as "Enabled" in the UI but every dispatch fails with
+    // "plugin not loaded" until they manually disable + re-enable. Errors
+    // load-plugin-by-load-plugin are logged but never block startup.
+    let reload_root = std::path::Path::new(&settings.data_dir).to_path_buf();
+    let reloaded = plugin_runtime.reload_enabled_plugins(&reload_root).await;
+    info!("Reloaded {} enabled plugin(s) from disk.", reloaded);
+
     // Create AppState with storage engine, tag index, theme manager, workspace manager, AI manager, and plugin runtime
     let state = api::AppState::new(
         storage,
