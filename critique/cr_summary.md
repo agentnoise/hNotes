@@ -218,7 +218,7 @@ These are the P1s that recur across sections or are most impactful:
 | P1-R | `EditorToolbar.svelte` 458 LOC, mixes concerns | 10 | M | Open |
 | P1-S | `DatabaseViewer.svelte` 1,246 LOC, 13 state vars | 11 | L | Open |
 | P1-T | `CellEditorNoteLink` and `DbQueryEmbed` may have XSS via cell values | 11 | S | ✅ Closed (Sprint 1) — real XSS found in `CellEditorUrl`, scheme allowlist added |
-| P1-U | No CSP header on the frontend | 11 | M | Open |
+| P1-U | No CSP header on the frontend | 11 | M | ✅ Closed — strict `Content-Security-Policy` in `frontend/nginx.conf` with SHA-256 hash for the inline FOUC script + `'wasm-unsafe-eval'` for sql.js; companion headers (X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Permissions-Policy). Drift guard test prevents the hash from going stale. |
 | P1-V | `theme.test.ts` doesn't check visual parity | 12 | M | Open |
 | P1-W | Image/ZIP/SiYuan/emoji import handlers need XSS/traversal audit | 12 | M | Open |
 
@@ -246,7 +246,7 @@ These are the P1s that recur across sections or are most impactful:
 - **P1-I**: Validate `Workspace.root_path`
 - **P1-L**: Investigate `lastLoadedPath` workaround
 - ~~**P1-M**: Tighten `isAuthEndpoint` check~~ — closed (startsWith path-prefix)
-- **P1-U**: Add CSP header
+- ~~**P1-U**: Add CSP header~~ — closed (nginx CSP + companion headers; drift guard)
 
 ### Sprint 3: God component refactors (2-3 weeks)
 - ~~**P1-K**: Split `App.svelte`~~ — closed (Goal 49 — pilot for the remaining splits below)

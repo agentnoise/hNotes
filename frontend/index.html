@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <title>hnotes</title>
+    <!--
+      CSP NOTE: the FOUC-prevention inline script below is allowed by the
+      production Content-Security-Policy via a SHA-256 hash pinned in
+      frontend/nginx.conf. If the script body changes — even whitespace —
+      regenerate the hash using the recipe in nginx.conf and update the
+      script-src directive there. The test in scripts/check-csp-hash.mjs
+      (run via `npm test`) will fail if the two drift apart.
+    -->
     <script>
       // FOUC prevention: Set data-theme BEFORE first paint
       // This runs synchronously before CSS renders, eliminating the light-mode flash
