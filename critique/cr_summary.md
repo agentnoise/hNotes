@@ -205,7 +205,7 @@ These are the P1s that recur across sections or are most impactful:
 | P1-E | `slug_from_name` 3 implementations with different behavior | 1, 5 | S | ✅ Closed (Sprint 1) |
 | P1-F | `walk_for_databases` serial SQLite open, no cache, no `skipped` reporting | 5 | M | Open |
 | P1-G | AI `api_key` stored plaintext on disk | 6 | M | Open |
-| P1-H | `validate_endpoint_url` doesn't resolve DNS (TOCTOU via DNS) | 6 | M | Open |
+| P1-H | `validate_endpoint_url` doesn't resolve DNS (TOCTOU via DNS) | 6 | M | ✅ Closed — async + `tokio::net::lookup_host` with 5s timeout; rejects if any resolved IP is private/reserved; rejects unresolvable hostnames (fail-closed). Pattern 4 extraction deferred. |
 | P1-I | `Workspace.root_path` not validated (allows `/etc`) | 6 | S | Open |
 | P1-J | No error boundary for lazy-loaded editors | 7 | S | ✅ Closed (Goal 49, `02fa496`) |
 | P1-K | `App.svelte` 756 LOC god component | 7 | L | ✅ Closed (Goal 49, `02fa496` — 756 → 212 LOC) |
@@ -242,7 +242,7 @@ These are the P1s that recur across sections or are most impactful:
 - **P1-D**: Stage-and-rename plugin install
 - **P1-F**: Fix `walk_for_databases` (cache + skipped)
 - **P1-G**: Encrypt/hide AI API key
-- **P1-H**: Add DNS resolution to `validate_endpoint_url`
+- ~~**P1-H**: Add DNS resolution to `validate_endpoint_url`~~ — closed
 - **P1-I**: Validate `Workspace.root_path`
 - **P1-L**: Investigate `lastLoadedPath` workaround
 - ~~**P1-M**: Tighten `isAuthEndpoint` check~~ — closed (startsWith path-prefix)

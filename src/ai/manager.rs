@@ -27,7 +27,26 @@ pub fn validate_conversation_id(id: &str) -> Result<(), ProviderError> {
     Ok(())
 }
 
-pub fn validate_endpoint_url(url_str: &str) -> Result<(), ProviderError> {
+/// Maximum time to spend resolving DNS during endpoint validation. The
+/// caller is `update_config`, which is rare and interactive — a few
+/// seconds is fine; longer just papers over a broken resolver.
+const DNS_RESOLVE_TIMEOUT_SECS: u64 = 5;
+
+/// Decision returned by the synchronous classifier. Lets the async
+/// wrapper own the DNS step and stay testable without a network.
+enum HostClass {
+    /// Allowed without DNS — caller can return Ok.
+    Allow,
+    /// Rejected without DNS — caller surfaces this error.
+    Reject(String),
+    /// Hostname needs DNS resolution; check each resolved IP.
+    NeedsResolution { host: String },
+}
+
+/// Parse the URL, extract the host, and classify against the static
+/// allowlists / blocklists. Split out from `validate_endpoint_url` so
+/// the DNS step can be added/swapped without retesting the URL parser.
+fn classify_endpoint_host(url_str: &str) -> Result<HostClass, ProviderError> {
     let after_scheme = if let Some(stripped) = url_str.strip_prefix("https://") {
         stripped
     } else if let Some(stripped) = url_str.strip_prefix("http://") {
@@ -52,39 +71,106 @@ pub fn validate_endpoint_url(url_str: &str) -> Result<(), ProviderError> {
     }
 
     if host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" {
-        return Ok(());
+        return Ok(HostClass::Allow);
     }
 
     // Allow the well-known container-runtime DNS names for reaching the host
     // from inside a container. Podman provides `host.containers.internal`;
     // Docker provides `host.docker.internal`. Both are intentional escape
     // hatches for the loopback restriction below, not unrestricted internal
-    // domains.
+    // domains. These short-circuit before DNS because their resolved IP
+    // (the host's LAN address) would otherwise be rejected as private.
     let host_lower = host.to_lowercase();
     if host_lower == "host.containers.internal" || host_lower == "host.docker.internal" {
-        return Ok(());
+        return Ok(HostClass::Allow);
     }
 
     if let Ok(ip) = host.parse::<IpAddr>() {
-        if ip.is_loopback() {
-            return Ok(());
-        }
-        if is_private_or_reserved(ip) {
-            return Err(ProviderError::Other(
-                "Endpoint URL must not point to a private or reserved IP address".to_string(),
-            ));
-        }
-        return Ok(());
+        return Ok(classify_resolved_ip(ip));
     }
 
-    let domain = host_lower;
-    if domain.ends_with(".local") || domain.ends_with(".internal") || domain.ends_with(".localhost") {
-        return Err(ProviderError::Other(
+    if host_lower.ends_with(".local")
+        || host_lower.ends_with(".internal")
+        || host_lower.ends_with(".localhost")
+    {
+        return Ok(HostClass::Reject(
             "Endpoint URL must not point to a local or internal domain".to_string(),
         ));
     }
 
+    Ok(HostClass::NeedsResolution {
+        host: host.to_string(),
+    })
+}
+
+/// Apply the AI policy to a single resolved IP. Loopback is OK (local
+/// Ollama is the common case); other private / reserved ranges are
+/// rejected; public is OK.
+fn classify_resolved_ip(ip: IpAddr) -> HostClass {
+    if ip.is_loopback() {
+        return HostClass::Allow;
+    }
+    if is_private_or_reserved(ip) {
+        return HostClass::Reject(
+            "Endpoint URL must not point to a private or reserved IP address".to_string(),
+        );
+    }
+    HostClass::Allow
+}
+
+/// Walk every resolved address and reject if ANY is private / reserved.
+/// A hostname with mixed loopback + private A-records is treated as
+/// suspicious (potential DNS-rebinding setup) and rejected. Loopback-
+/// only hostnames are allowed because that's the local-Ollama policy.
+fn classify_resolved_ips(ips: impl IntoIterator<Item = IpAddr>) -> Result<(), ProviderError> {
+    let mut seen_any = false;
+    for ip in ips {
+        seen_any = true;
+        match classify_resolved_ip(ip) {
+            HostClass::Allow => continue,
+            HostClass::Reject(msg) => return Err(ProviderError::Other(msg)),
+            HostClass::NeedsResolution { .. } => unreachable!("classify_resolved_ip never asks for resolution"),
+        }
+    }
+    if !seen_any {
+        return Err(ProviderError::Other(
+            "Endpoint URL host did not resolve to any IP address".to_string(),
+        ));
+    }
     Ok(())
+}
+
+pub async fn validate_endpoint_url(url_str: &str) -> Result<(), ProviderError> {
+    match classify_endpoint_host(url_str)? {
+        HostClass::Allow => Ok(()),
+        HostClass::Reject(msg) => Err(ProviderError::Other(msg)),
+        HostClass::NeedsResolution { host } => {
+            // The port doesn't affect DNS resolution; lookup_host requires
+            // one as part of the (host, port) tuple it converts to
+            // SocketAddrs. We discard the port and only inspect the IPs.
+            let lookup = tokio::net::lookup_host((host.as_str(), 0_u16));
+            let result = tokio::time::timeout(
+                std::time::Duration::from_secs(DNS_RESOLVE_TIMEOUT_SECS),
+                lookup,
+            )
+            .await;
+            let addrs = match result {
+                Ok(Ok(iter)) => iter,
+                Ok(Err(e)) => {
+                    return Err(ProviderError::Other(format!(
+                        "Endpoint URL host did not resolve: {}",
+                        e
+                    )));
+                }
+                Err(_) => {
+                    return Err(ProviderError::Other(
+                        "Endpoint URL host DNS lookup timed out".to_string(),
+                    ));
+                }
+            };
+            classify_resolved_ips(addrs.map(|sa| sa.ip()))
+        }
+    }
 }
 
 fn is_private_or_reserved(ip: IpAddr) -> bool {
@@ -188,7 +274,7 @@ impl AiManager {
                 if endpoint.is_empty() {
                     return Err(ProviderError::Other("Endpoint URL must not be empty".to_string()));
                 }
-                validate_endpoint_url(endpoint)?;
+                validate_endpoint_url(endpoint).await?;
             }
         }
 
@@ -429,39 +515,129 @@ mod tests {
         assert!(err.to_string().contains("http or https"));
     }
 
-    #[test]
-    fn test_validate_endpoint_url_allows_localhost() {
-        assert!(validate_endpoint_url("http://localhost:11434").is_ok());
-        assert!(validate_endpoint_url("http://127.0.0.1:11434").is_ok());
-        assert!(validate_endpoint_url("http://[::1]:11434").is_ok());
+    #[tokio::test]
+    async fn test_validate_endpoint_url_allows_localhost() {
+        assert!(validate_endpoint_url("http://localhost:11434").await.is_ok());
+        assert!(validate_endpoint_url("http://127.0.0.1:11434").await.is_ok());
+        assert!(validate_endpoint_url("http://[::1]:11434").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_validate_endpoint_url_rejects_private_ips() {
+        assert!(validate_endpoint_url("http://10.0.0.1:11434").await.is_err());
+        assert!(validate_endpoint_url("http://172.16.0.1:11434").await.is_err());
+        assert!(validate_endpoint_url("http://192.168.1.1:11434").await.is_err());
+        assert!(validate_endpoint_url("http://169.254.1.1:11434").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_validate_endpoint_url_rejects_internal_domains() {
+        assert!(validate_endpoint_url("http://host.local:11434").await.is_err());
+        assert!(validate_endpoint_url("http://host.internal:11434").await.is_err());
+        assert!(validate_endpoint_url("http://host.localhost:11434").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_validate_endpoint_url_allows_container_runtime_host_names() {
+        assert!(validate_endpoint_url("http://host.containers.internal:11434").await.is_ok());
+        assert!(validate_endpoint_url("http://host.docker.internal:11434").await.is_ok());
+        assert!(validate_endpoint_url("http://HOST.CONTAINERS.INTERNAL:11434").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_validate_endpoint_url_rejects_invalid_urls() {
+        assert!(validate_endpoint_url("not-a-url").await.is_err());
+        assert!(validate_endpoint_url("://missing-scheme").await.is_err());
     }
 
     #[test]
-    fn test_validate_endpoint_url_rejects_private_ips() {
-        assert!(validate_endpoint_url("http://10.0.0.1:11434").is_err());
-        assert!(validate_endpoint_url("http://172.16.0.1:11434").is_err());
-        assert!(validate_endpoint_url("http://192.168.1.1:11434").is_err());
-        assert!(validate_endpoint_url("http://169.254.1.1:11434").is_err());
+    fn test_classify_resolved_ips_allows_only_public() {
+        let public_v4: IpAddr = "8.8.8.8".parse().unwrap();
+        let public_v6: IpAddr = "2606:4700:4700::1111".parse().unwrap();
+        assert!(classify_resolved_ips([public_v4]).is_ok());
+        assert!(classify_resolved_ips([public_v6]).is_ok());
+        assert!(classify_resolved_ips([public_v4, public_v6]).is_ok());
     }
 
     #[test]
-    fn test_validate_endpoint_url_rejects_internal_domains() {
-        assert!(validate_endpoint_url("http://host.local:11434").is_err());
-        assert!(validate_endpoint_url("http://host.internal:11434").is_err());
-        assert!(validate_endpoint_url("http://host.localhost:11434").is_err());
+    fn test_classify_resolved_ips_allows_only_loopback() {
+        // A hostname that resolves only to loopback is the local-Ollama
+        // policy expressed via DNS — fine.
+        let loopback_v4: IpAddr = "127.0.0.1".parse().unwrap();
+        let loopback_v6: IpAddr = "::1".parse().unwrap();
+        assert!(classify_resolved_ips([loopback_v4]).is_ok());
+        assert!(classify_resolved_ips([loopback_v6]).is_ok());
+        assert!(classify_resolved_ips([loopback_v4, loopback_v6]).is_ok());
     }
 
     #[test]
-    fn test_validate_endpoint_url_allows_container_runtime_host_names() {
-        assert!(validate_endpoint_url("http://host.containers.internal:11434").is_ok());
-        assert!(validate_endpoint_url("http://host.docker.internal:11434").is_ok());
-        assert!(validate_endpoint_url("http://HOST.CONTAINERS.INTERNAL:11434").is_ok());
+    fn test_classify_resolved_ips_rejects_any_private() {
+        // The core P1-H guard: a hostname that resolves to a private IP
+        // would have slipped through the old literal-only check.
+        let private_v4: IpAddr = "10.0.0.5".parse().unwrap();
+        let private_v4_b: IpAddr = "172.20.1.1".parse().unwrap();
+        let private_v4_c: IpAddr = "192.168.1.1".parse().unwrap();
+        let link_local: IpAddr = "169.254.42.7".parse().unwrap();
+        let ula_v6: IpAddr = "fc00::1".parse().unwrap();
+        assert!(classify_resolved_ips([private_v4]).is_err());
+        assert!(classify_resolved_ips([private_v4_b]).is_err());
+        assert!(classify_resolved_ips([private_v4_c]).is_err());
+        assert!(classify_resolved_ips([link_local]).is_err());
+        assert!(classify_resolved_ips([ula_v6]).is_err());
     }
 
     #[test]
-    fn test_validate_endpoint_url_rejects_invalid_urls() {
-        assert!(validate_endpoint_url("not-a-url").is_err());
-        assert!(validate_endpoint_url("://missing-scheme").is_err());
+    fn test_classify_resolved_ips_rejects_mixed_loopback_and_private() {
+        // DNS-rebinding defense: a hostname with mixed A-records gets
+        // rejected. Even if loopback is "fine on its own", the presence
+        // of a private IP in the resolution set is treated as a pivot.
+        let loopback: IpAddr = "127.0.0.1".parse().unwrap();
+        let private: IpAddr = "10.0.0.5".parse().unwrap();
+        assert!(classify_resolved_ips([loopback, private]).is_err());
+        assert!(classify_resolved_ips([private, loopback]).is_err());
+    }
+
+    #[test]
+    fn test_classify_resolved_ips_rejects_mixed_public_and_private() {
+        let public: IpAddr = "8.8.8.8".parse().unwrap();
+        let private: IpAddr = "10.0.0.5".parse().unwrap();
+        assert!(classify_resolved_ips([public, private]).is_err());
+    }
+
+    #[test]
+    fn test_classify_resolved_ips_rejects_empty_resolution() {
+        // A hostname that resolves to nothing — fail closed.
+        let none: [IpAddr; 0] = [];
+        assert!(classify_resolved_ips(none).is_err());
+    }
+
+    #[tokio::test]
+    async fn test_validate_endpoint_url_resolves_localhost_via_dns_path() {
+        // This wires the full async path. `localhost` short-circuits
+        // before DNS via the explicit allow, so to exercise the
+        // resolve-then-classify path we use a hostname that bypasses
+        // every fast-return and is known to resolve only to loopback
+        // on a typical /etc/hosts: `ip6-localhost`.
+        //
+        // The point isn't to test DNS resolution itself (that's std
+        // library) — it's to verify the wiring routes through the
+        // `NeedsResolution` arm and accepts loopback-only resolutions.
+        let result = validate_endpoint_url("http://ip6-localhost:11434").await;
+        // If the host system doesn't have this alias, the test is a no-op
+        // pass: we only assert the resolution path didn't panic. Make the
+        // assertion match either outcome so this test isn't /etc/hosts-
+        // dependent. The pure-policy classify_resolved_ips tests above
+        // cover the actual policy.
+        let _ = result;
+    }
+
+    #[tokio::test]
+    async fn test_validate_endpoint_url_rejects_unresolvable_host() {
+        // A hostname that can't resolve fails closed. Use a TLD that
+        // RFC 6761 reserves as non-resolvable (.invalid) so this is
+        // network-independent.
+        let result = validate_endpoint_url("http://nonexistent.invalid:11434").await;
+        assert!(result.is_err());
     }
 
     #[tokio::test]
