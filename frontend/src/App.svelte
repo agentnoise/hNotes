@@ -38,6 +38,12 @@
     initRouter,
     destroyRouter,
     onPopstate,
+    navigateToPath,
+    navigateToDatabase,
+    navigateToWhiteboard,
+    navigateToDiagram,
+    navigateToTrash,
+    isRouterInitialized,
   } from '@stores/router.svelte';
   import { isOpen as isMindmapOpen } from '@stores/mindmap.svelte';
 
@@ -154,11 +160,35 @@
         lastLoadedPath = active;
         setSelectedPath(active);
         loadNote(active);
+        untrack(() => {
+          if (isRouterInitialized()) {
+            navigateToPath(active);
+          }
+        });
       }
-    } else {
-      // Non-note tab: clear viewer
+    } else if (kind === 'database') {
+      const dbPath = active.replace(/\.hnotesdb$/i, '');
       untrack(() => {
         clearSelection();
+        navigateToDatabase(dbPath);
+      });
+      lastLoadedPath = null;
+    } else if (kind === 'whiteboard') {
+      untrack(() => {
+        clearSelection();
+        navigateToWhiteboard(active);
+      });
+      lastLoadedPath = null;
+    } else if (kind === 'diagram') {
+      untrack(() => {
+        clearSelection();
+        navigateToDiagram(active);
+      });
+      lastLoadedPath = null;
+    } else if (kind === 'trash') {
+      untrack(() => {
+        clearSelection();
+        navigateToTrash();
       });
       lastLoadedPath = null;
     }
