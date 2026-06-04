@@ -18,3 +18,11 @@ export function safeGetItem(key: string): string | null {
     return null;
   }
 }
+
+export function safeRemoveItem(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // localStorage unavailable — silent fallback
+  }
+}
