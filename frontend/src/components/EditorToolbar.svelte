@@ -4,6 +4,7 @@
   import { openAttributesModal, getIsOpen as getAttributesModalOpen } from '@stores/attributesModal.svelte';
   import { openImagePicker } from '@stores/imagePicker.svelte';
   import { getIsOpen as isChatOpen, toggleChatPanel } from '@stores/aiChatPanel.svelte';
+  import EditorLinkDialog from './EditorLinkDialog.svelte';
 
   interface Props {
     editor: Editor;
@@ -15,11 +16,12 @@
 
   let { editor, banner = null, onSetBanner }: Props = $props();
 
-  /** Whether the link dialog is visible */
+  /** Whether the link dialog is visible. The popover (input + Apply/
+   *  Cancel + keyboard + safety check) lives in EditorLinkDialog —
+   *  we just track open/closed and pre-fill the initial URL from the
+   *  cursor's current link mark. */
   let showLinkDialog = $state(false);
-
-  /** URL input value for link dialog */
-  let linkUrl = $state('');
+  let linkInitialUrl = $state('https://');
 
   /** Whether the tags editor is open */
   let tagsEditorOpen = $derived(getTagsEditorOpen());
@@ -30,48 +32,27 @@
   /** Open the link dialog, pre-filling with current link if any */
   function openLinkDialog(): void {
     const previousUrl = editor.getAttributes('link').href as string | undefined;
-    linkUrl = previousUrl ?? 'https://';
+    linkInitialUrl = previousUrl ?? 'https://';
     showLinkDialog = true;
   }
 
-  /** Submit the link dialog — set or update the link */
-  function submitLink(): void {
-    const url = linkUrl.trim();
-    if (url === '') {
-      editor.chain().focus().extendMarkRange('link').unsetLink().run();
-    } else if (isSafeUrl(url)) {
-      editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-    }
+  /** Apply a non-empty URL — sets or updates the link mark. The dialog
+   *  has already run the scheme check. */
+  function applyLink(url: string): void {
+    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
     showLinkDialog = false;
-    linkUrl = '';
   }
 
-  /** Reject dangerous URI schemes (javascript:, data:, vbscript:).
-   *  Allow http, https, mailto, and relative paths. */
-  function isSafeUrl(url: string): boolean {
-    const trimmed = url.trim().toLowerCase();
-    if (trimmed.startsWith('javascript:') || trimmed.startsWith('data:') || trimmed.startsWith('vbscript:')) {
-      return false;
-    }
-    return true;
+  /** Empty URL — unset the link mark. */
+  function unsetLink(): void {
+    editor.chain().focus().extendMarkRange('link').unsetLink().run();
+    showLinkDialog = false;
   }
 
-  /** Cancel the link dialog — restore focus to editor */
+  /** Cancel the link dialog — restore focus to editor. */
   function cancelLinkDialog(): void {
     showLinkDialog = false;
-    linkUrl = '';
     editor.chain().focus().run();
-  }
-
-  /** Handle Enter key in link input */
-  function handleLinkKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      submitLink();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      cancelLinkDialog();
-    }
   }
 </script>
 
@@ -313,27 +294,13 @@
   {/if}
 </div>
 
-<!-- Link dialog (accessible inline popover replacing window.prompt) -->
-{#if showLinkDialog}
-  <div class="link-dialog" role="dialog" aria-label="Insert link">
-    <label class="link-dialog__label" for="link-url-input">URL</label>
-    <input
-      id="link-url-input"
-      class="link-dialog__input"
-      type="url"
-      bind:value={linkUrl}
-      onkeydown={handleLinkKeydown}
-      placeholder="https://"
-      autofocus
-    />
-    <button class="link-dialog__btn link-dialog__btn--submit" onclick={submitLink}>
-      Apply
-    </button>
-    <button class="link-dialog__btn link-dialog__btn--cancel" onclick={cancelLinkDialog}>
-      Cancel
-    </button>
-  </div>
-{/if}
+<EditorLinkDialog
+  open={showLinkDialog}
+  initialUrl={linkInitialUrl}
+  onApply={applyLink}
+  onUnsetLink={unsetLink}
+  onCancel={cancelLinkDialog}
+/>
 
 <style>
   .editor-toolbar {
@@ -395,64 +362,5 @@
     flex-shrink: 0;
   }
 
-  /* Link dialog styles */
-  .link-dialog {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-interactive-subtle, #eff6ff);
-  }
-
-  .link-dialog__label {
-    font-size: 0.8rem;
-    color: var(--color-text-secondary, #6b7280);
-    font-weight: 500;
-  }
-
-  .link-dialog__input {
-    flex: 1;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: var(--border-radius-sm);
-    font-size: 0.85rem;
-    min-width: 200px;
-    background: var(--color-surface-primary, #ffffff);
-  }
-
-  .link-dialog__input:focus {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
-    outline-offset: -1px;
-    border-color: var(--color-border-focus, #3b82f6);
-  }
-
-  .link-dialog__btn {
-    padding: 0.3rem 0.6rem;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
-    border-radius: var(--border-radius-sm);
-    font-size: 0.8rem;
-    cursor: pointer;
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
-  }
-
-  .link-dialog__btn--submit {
-    background: var(--color-interactive-hover, #2563eb);
-    color: var(--color-text-inverse, #ffffff);
-    border-color: var(--color-interactive-hover, #2563eb);
-  }
-
-  .link-dialog__btn--submit:hover {
-    background: var(--color-interactive-active, #1d4ed8);
-  }
-
-  .link-dialog__btn--cancel:hover {
-    background: var(--color-surface-tertiary, #f3f4f6);
-  }
-
-  .link-dialog__btn:focus-visible {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
-    outline-offset: 1px;
-  }
+  /* Link-dialog styles moved into EditorLinkDialog.svelte. */
 </style>
