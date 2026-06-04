@@ -1,9 +1,8 @@
-use crate::storage::helpers::atomic_write_json;
+use crate::storage::helpers::{atomic_write_json, load_or_default};
 use chrono::{DateTime, Utc};
 use ring::digest;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::io;
 use std::path::Path;
 use uuid::Uuid;
@@ -74,14 +73,7 @@ pub fn is_key_expired(key: &ApiKey) -> bool {
 }
 
 pub fn load_api_keys(root: &Path) -> io::Result<ApiKeysConfig> {
-    let path = root.join(API_KEYS_FILE);
-    if !path.exists() {
-        return Ok(ApiKeysConfig::default());
-    }
-    let data = fs::read_to_string(&path)?;
-    let config: ApiKeysConfig =
-        serde_json::from_str(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    Ok(config)
+    load_or_default(&root.join(API_KEYS_FILE))
 }
 
 pub fn save_api_keys(root: &Path, config: &ApiKeysConfig) -> io::Result<()> {

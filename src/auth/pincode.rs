@@ -3,11 +3,10 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use chrono::{DateTime, Utc};
 use ring::rand::SystemRandom;
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::storage::helpers::atomic_write_json;
+use crate::storage::helpers::{atomic_write_json, load_required};
 
 pub const PINCODE_FILE: &str = ".pincode.json";
 
@@ -77,17 +76,7 @@ pub fn change_pincode(current_pin: &str, new_pin: &str, root: &Path) -> io::Resu
 }
 
 pub fn load_pincode(root: &Path) -> io::Result<PincodeConfig> {
-    let path = root.join(PINCODE_FILE);
-    if !path.exists() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "pincode not set",
-        ));
-    }
-    let data = fs::read_to_string(&path)?;
-    let config: PincodeConfig =
-        serde_json::from_str(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    Ok(config)
+    load_required(&root.join(PINCODE_FILE))
 }
 
 fn validate_pincode(pin: &str) -> io::Result<()> {

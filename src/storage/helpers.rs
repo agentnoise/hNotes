@@ -243,6 +243,57 @@ pub fn atomic_write_json<T: serde::Serialize>(path: &Path, data: &T) -> io::Resu
     atomic_write_bytes(path, json.as_bytes())
 }
 
+/// Read a JSON config file. Returns `Default::default()` when the file
+/// doesn't exist; surfaces I/O and parse errors otherwise. Malformed JSON
+/// is reported as [`io::ErrorKind::InvalidData`] so a corrupt config is
+/// distinguishable from a missing one.
+///
+/// Pairs with [`atomic_write_json`] to make the typical "config struct
+/// with a Default impl" load/save loop a single import.
+pub fn load_or_default<T>(path: &Path) -> io::Result<T>
+where
+    T: serde::de::DeserializeOwned + Default,
+{
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    let data = fs::read_to_string(path)?;
+    serde_json::from_str(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Read a JSON config file. Returns [`io::ErrorKind::NotFound`] when the
+/// file doesn't exist, [`io::ErrorKind::InvalidData`] when JSON parsing
+/// fails. Use when "no file" is a meaningful failure (e.g. pincode that
+/// must be set before login).
+pub fn load_required<T>(path: &Path) -> io::Result<T>
+where
+    T: serde::de::DeserializeOwned,
+{
+    if !path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("config not found: {}", path.display()),
+        ));
+    }
+    let data = fs::read_to_string(path)?;
+    serde_json::from_str(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Read a JSON config file, falling back to `Default::default()` on any
+/// failure (missing file, unreadable, malformed JSON). Use when the
+/// config is self-healing — i.e. a corrupt file shouldn't block startup
+/// and the user can recover by re-doing whatever populated the file.
+/// Prefer [`load_or_default`] when you want to surface corruption.
+pub fn load_or_default_lossy<T>(path: &Path) -> T
+where
+    T: serde::de::DeserializeOwned + Default,
+{
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|data| serde_json::from_str(&data).ok())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,5 +436,98 @@ mod tests {
         .unwrap();
 
         assert!(found.is_empty());
+    }
+
+    #[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+    struct TestConfig {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        count: u32,
+    }
+
+    #[test]
+    fn test_load_or_default_missing_returns_default() {
+        let dir = create_test_dir();
+        let cfg: TestConfig = load_or_default(&dir.path().join("missing.json")).unwrap();
+        assert_eq!(cfg, TestConfig::default());
+    }
+
+    #[test]
+    fn test_load_or_default_roundtrip() {
+        let dir = create_test_dir();
+        let path = dir.path().join("c.json");
+        let original = TestConfig {
+            name: "hello".to_string(),
+            count: 7,
+        };
+        atomic_write_json(&path, &original).unwrap();
+        let loaded: TestConfig = load_or_default(&path).unwrap();
+        assert_eq!(loaded, original);
+    }
+
+    #[test]
+    fn test_load_or_default_malformed_surfaces_invalid_data() {
+        let dir = create_test_dir();
+        let path = dir.path().join("c.json");
+        write_file(dir.path(), "c.json", "not json");
+        let err = load_or_default::<TestConfig>(&path).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn test_load_required_missing_returns_not_found() {
+        let dir = create_test_dir();
+        let err = load_required::<TestConfig>(&dir.path().join("missing.json")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn test_load_required_present_returns_value() {
+        let dir = create_test_dir();
+        let path = dir.path().join("c.json");
+        let original = TestConfig {
+            name: "x".to_string(),
+            count: 1,
+        };
+        atomic_write_json(&path, &original).unwrap();
+        let loaded: TestConfig = load_required(&path).unwrap();
+        assert_eq!(loaded, original);
+    }
+
+    #[test]
+    fn test_load_required_malformed_surfaces_invalid_data() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "c.json", "{bad}");
+        let err = load_required::<TestConfig>(&dir.path().join("c.json")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn test_load_or_default_lossy_missing_returns_default() {
+        let dir = create_test_dir();
+        let cfg: TestConfig = load_or_default_lossy(&dir.path().join("missing.json"));
+        assert_eq!(cfg, TestConfig::default());
+    }
+
+    #[test]
+    fn test_load_or_default_lossy_malformed_returns_default() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "c.json", "garbage{}");
+        let cfg: TestConfig = load_or_default_lossy(&dir.path().join("c.json"));
+        assert_eq!(cfg, TestConfig::default());
+    }
+
+    #[test]
+    fn test_load_or_default_lossy_valid_returns_value() {
+        let dir = create_test_dir();
+        let path = dir.path().join("c.json");
+        let original = TestConfig {
+            name: "y".to_string(),
+            count: 2,
+        };
+        atomic_write_json(&path, &original).unwrap();
+        let loaded: TestConfig = load_or_default_lossy(&path);
+        assert_eq!(loaded, original);
     }
 }
