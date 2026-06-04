@@ -3,8 +3,12 @@ pub mod marker;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tokio::sync::RwLock;
+
+use crate::storage::managed::{
+    ensure_name_unique, load_or_default_lossy_async, persist_json_async, NamedItem,
+};
 
 /// Path to the workspaces configuration file relative to the data directory.
 pub const WORKSPACES_CONFIG_FILE: &str = ".workspaces.json";
@@ -30,6 +34,15 @@ pub struct Workspace {
     /// Absent in older data — defaults to None.
     #[serde(default)]
     pub active_tab: Option<String>,
+}
+
+impl NamedItem for Workspace {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 /// Container for all persisted workspaces and the active workspace preference.
@@ -67,7 +80,7 @@ impl WorkspaceManager {
     /// consented). Failures are logged and non-fatal — a root that no
     /// longer exists on disk shouldn't block startup.
     pub async fn new(data_dir: PathBuf) -> Self {
-        let config = Self::load_config(&data_dir).await;
+        let config = Self::load_config(data_dir.clone()).await;
         Self::migrate_markers(&config).await;
 
         Self {
@@ -135,17 +148,7 @@ impl WorkspaceManager {
     /// write lock, writes to disk, and updates memory.
     pub async fn create_workspace(&self, workspace: Workspace) -> std::io::Result<()> {
         let mut guard = self.config.write().await;
-        let name_lower = workspace.name.to_lowercase();
-        if guard
-            .workspaces
-            .iter()
-            .any(|w| w.name.to_lowercase() == name_lower)
-        {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "A workspace with this name already exists",
-            ));
-        }
+        ensure_name_unique(&guard.workspaces, &workspace.name, None, "workspace")?;
         guard.workspaces.push(workspace);
         self.persist(&guard).await
     }
@@ -167,19 +170,8 @@ impl WorkspaceManager {
         F: FnOnce(&mut Workspace),
     {
         let mut guard = self.config.write().await;
-        // Check for duplicate name atomically inside the write lock
         if let Some(name) = new_name {
-            let name_lower = name.trim().to_lowercase();
-            if guard
-                .workspaces
-                .iter()
-                .any(|w| w.id != id && w.name.to_lowercase() == name_lower)
-            {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::AlreadyExists,
-                    "A workspace with this name already exists",
-                ));
-            }
+            ensure_name_unique(&guard.workspaces, name, Some(id), "workspace")?;
         }
         if let Some(w) = guard.workspaces.iter_mut().find(|w| w.id == id) {
             f(w);
@@ -241,19 +233,10 @@ impl WorkspaceManager {
     /// Persists workspaces config to disk atomically (write to temp then rename).
     /// Caller must hold the write lock.
     async fn persist(&self, config: &WorkspacesConfig) -> std::io::Result<()> {
-        let path = self.data_dir.join(WORKSPACES_CONFIG_FILE);
-        let config_clone = config.clone();
-        tokio::task::spawn_blocking(move || crate::storage::atomic_write_json(&path, &config_clone))
-            .await
-            .map_err(|e| std::io::Error::other(e.to_string()))?
+        persist_json_async(self.data_dir.join(WORKSPACES_CONFIG_FILE), config.clone()).await
     }
 
-    /// Loads workspaces config from disk, or returns default if not present.
-    async fn load_config(data_dir: &Path) -> WorkspacesConfig {
-        let path = data_dir.join(WORKSPACES_CONFIG_FILE);
-        match tokio::fs::read_to_string(&path).await {
-            Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
-            Err(_) => WorkspacesConfig::default(),
-        }
+    async fn load_config(data_dir: PathBuf) -> WorkspacesConfig {
+        load_or_default_lossy_async(data_dir.join(WORKSPACES_CONFIG_FILE)).await
     }
 }

@@ -2,8 +2,12 @@ pub mod handler;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tokio::sync::RwLock;
+
+use crate::storage::managed::{
+    ensure_name_unique, load_or_default_lossy_async, persist_json_async, NamedItem,
+};
 
 pub const BUILTIN_MODES: &[&str] = &["light", "dark", "peaches", "midnight-mint", "ancient-bronze"];
 
@@ -18,6 +22,15 @@ pub struct Theme {
     pub light: HashMap<String, String>,
     /// CSS custom property → value map for dark mode.
     pub dark: HashMap<String, String>,
+}
+
+impl NamedItem for Theme {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 /// Container for all persisted custom themes.
@@ -72,8 +85,8 @@ pub struct ThemeManager {
 impl ThemeManager {
     /// Creates a new ThemeManager, loading existing config if present.
     pub async fn new(data_dir: PathBuf) -> Self {
-        let config = Self::load_themes_config(&data_dir).await;
-        let active = Self::load_active_theme(&data_dir).await;
+        let config = Self::load_themes_config(data_dir.clone()).await;
+        let active = Self::load_active_theme(data_dir.clone()).await;
         Self {
             data_dir,
             config: std::sync::Arc::new(RwLock::new(config)),
@@ -105,17 +118,7 @@ impl ThemeManager {
     /// writes to disk, and updates memory.
     pub async fn create_theme(&self, theme: Theme) -> std::io::Result<()> {
         let mut guard = self.config.write().await;
-        let name_lower = theme.name.to_lowercase();
-        if guard
-            .themes
-            .iter()
-            .any(|t| t.name.to_lowercase() == name_lower)
-        {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "A theme with this name already exists",
-            ));
-        }
+        ensure_name_unique(&guard.themes, &theme.name, None, "theme")?;
         guard.themes.push(theme);
         self.persist_themes(&guard).await
     }
@@ -137,19 +140,8 @@ impl ThemeManager {
         F: FnOnce(&mut Theme),
     {
         let mut guard = self.config.write().await;
-        // Check for duplicate name atomically inside the write lock
         if let Some(name) = new_name {
-            let name_lower = name.trim().to_lowercase();
-            if guard
-                .themes
-                .iter()
-                .any(|t| t.id != id && t.name.to_lowercase() == name_lower)
-            {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::AlreadyExists,
-                    "A theme with this name already exists",
-                ));
-            }
+            ensure_name_unique(&guard.themes, name, Some(id), "theme")?;
         }
         if let Some(t) = guard.themes.iter_mut().find(|t| t.id == id) {
             f(t);
@@ -184,12 +176,7 @@ impl ThemeManager {
             old
         };
         let path = self.data_dir.join(ACTIVE_THEME_FILE);
-        let result: std::io::Result<()> = tokio::task::spawn_blocking(move || {
-            crate::storage::atomic_write_json(&path, &new_active)
-        })
-        .await
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
-        if let Err(e) = result {
+        if let Err(e) = persist_json_async(path, new_active).await {
             // Revert in-memory state on disk write failure
             let mut guard = self.active.write().await;
             *guard = old_active;
@@ -201,29 +188,15 @@ impl ThemeManager {
     /// Persists themes config to disk atomically (write to temp then rename).
     /// Caller must hold the write lock when calling this.
     async fn persist_themes(&self, config: &ThemesConfig) -> std::io::Result<()> {
-        let path = self.data_dir.join(THEMES_CONFIG_FILE);
-        let config_clone = config.clone();
-        tokio::task::spawn_blocking(move || crate::storage::atomic_write_json(&path, &config_clone))
-            .await
-            .map_err(|e| std::io::Error::other(e.to_string()))?
+        persist_json_async(self.data_dir.join(THEMES_CONFIG_FILE), config.clone()).await
     }
 
-    /// Loads themes config from disk, or returns default if not present.
-    async fn load_themes_config(data_dir: &Path) -> ThemesConfig {
-        let path = data_dir.join(THEMES_CONFIG_FILE);
-        match tokio::fs::read_to_string(&path).await {
-            Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
-            Err(_) => ThemesConfig::default(),
-        }
+    async fn load_themes_config(data_dir: PathBuf) -> ThemesConfig {
+        load_or_default_lossy_async(data_dir.join(THEMES_CONFIG_FILE)).await
     }
 
-    /// Loads active theme from disk, or returns default if not present.
-    async fn load_active_theme(data_dir: &Path) -> ActiveTheme {
-        let path = data_dir.join(ACTIVE_THEME_FILE);
-        match tokio::fs::read_to_string(&path).await {
-            Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
-            Err(_) => ActiveTheme::default(),
-        }
+    async fn load_active_theme(data_dir: PathBuf) -> ActiveTheme {
+        load_or_default_lossy_async(data_dir.join(ACTIVE_THEME_FILE)).await
     }
 }
 
