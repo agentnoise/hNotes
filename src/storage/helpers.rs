@@ -1,44 +1,53 @@
 use std::fs;
 use std::io;
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use super::types::EXDEV_ERROR_CODE;
 
 use std::io::Write;
 
-/// Recursively walks a directory tree, calling `callback` for each `.md` file.
+/// Recursively walks a workspace tree, invoking `callback` for each
+/// non-directory entry whose name does NOT start with `.`. Dot-prefixed
+/// directories are skipped entirely (not recursed into) — they're treated
+/// as workspace-internal metadata (`.trash`, `.plugins`, `.git`, …).
 ///
-/// Skips dot-prefixed entries (files and directories). Recursively enters
-/// non-dot subdirectories. For each `.md` file found, invokes the callback
-/// with the absolute file path, the path relative to `root_dir`, and the
-/// file's metadata (if available).
-///
-/// This is the shared traversal logic used by the tag index, search index,
-/// and storage list operations. Callers supply their own callback to
-/// collect results in whatever shape they need.
+/// The callback receives the absolute path, the path relative to `root`,
+/// and the `DirEntry` so it can call `entry.metadata()` / `entry.file_type()`
+/// without re-syscalling. Return [`ControlFlow::Break`] to halt the whole
+/// walk early (used by the plugin walker to enforce its result cap);
+/// [`ControlFlow::Continue`] to keep going.
 ///
 /// # Errors
-/// Returns an error if `read_dir` fails on any directory. Individual file
-/// read errors within the callback are the caller's responsibility.
-pub fn walk_md_files(
+/// Propagates errors from `read_dir` and `DirEntry::next`. Callers that
+/// want the "swallow read_dir errors and keep walking siblings" semantic
+/// (e.g. the plugin walker) can simply `.ok()` the result.
+///
+/// This is the shared traversal primitive used by tag/search indexing,
+/// the database listing walker, and the plugin filesystem reflection.
+/// Per-call-site filters (`.md` extension, `.hnotesdb` extension, result
+/// cap, separator normalization) belong in the callback, not here.
+pub fn walk_workspace<F>(
     current_dir: &Path,
-    root_dir: &Path,
-    mut callback: impl FnMut(&Path, &Path, Option<fs::Metadata>),
-) -> io::Result<()> {
-    walk_md_files_inner(current_dir, root_dir, &mut callback)
+    root: &Path,
+    mut callback: F,
+) -> io::Result<ControlFlow<()>>
+where
+    F: FnMut(&Path, &Path, &fs::DirEntry) -> ControlFlow<()>,
+{
+    walk_workspace_inner(current_dir, root, &mut callback)
 }
 
-fn walk_md_files_inner(
+fn walk_workspace_inner(
     current_dir: &Path,
-    root_dir: &Path,
-    callback: &mut dyn FnMut(&Path, &Path, Option<fs::Metadata>),
-) -> io::Result<()> {
+    root: &Path,
+    callback: &mut dyn FnMut(&Path, &Path, &fs::DirEntry) -> ControlFlow<()>,
+) -> io::Result<ControlFlow<()>> {
     let entries = fs::read_dir(current_dir)?;
     for entry in entries {
         let entry = entry?;
         let path = entry.path();
 
-        // Skip hidden directories and files
         if let Some(name) = path.file_name() {
             if name.to_string_lossy().starts_with('.') {
                 continue;
@@ -46,15 +55,39 @@ fn walk_md_files_inner(
         }
 
         if path.is_dir() {
-            walk_md_files_inner(&path, root_dir, callback)?;
-        } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
-            if let Ok(relative) = path.strip_prefix(root_dir) {
-                let metadata = entry.metadata().ok();
-                callback(&path, relative, metadata);
+            if let ControlFlow::Break(()) = walk_workspace_inner(&path, root, callback)? {
+                return Ok(ControlFlow::Break(()));
+            }
+        } else if let Ok(relative) = path.strip_prefix(root) {
+            if let ControlFlow::Break(()) = callback(&path, relative, &entry) {
+                return Ok(ControlFlow::Break(()));
             }
         }
     }
-    Ok(())
+    Ok(ControlFlow::Continue(()))
+}
+
+/// Recursively walks a directory tree, calling `callback` for each `.md` file.
+///
+/// Thin wrapper over [`walk_workspace`] that filters by the `.md` extension
+/// and forwards the (optional) entry metadata. Kept as a stable surface for
+/// tag/search indexing and the storage listing API so they don't have to
+/// re-state the extension filter at every call site.
+///
+/// # Errors
+/// Returns an error if `read_dir` fails on any directory.
+pub fn walk_md_files(
+    current_dir: &Path,
+    root_dir: &Path,
+    mut callback: impl FnMut(&Path, &Path, Option<fs::Metadata>),
+) -> io::Result<()> {
+    walk_workspace(current_dir, root_dir, |abs, rel, entry| {
+        if abs.extension().and_then(|s| s.to_str()) == Some("md") {
+            callback(abs, rel, entry.metadata().ok());
+        }
+        ControlFlow::Continue(())
+    })
+    .map(|_| ())
 }
 
 /// Checks whether an io::Error represents a write conflict detected by
@@ -529,5 +562,94 @@ mod tests {
         atomic_write_json(&path, &original).unwrap();
         let loaded: TestConfig = load_or_default_lossy(&path);
         assert_eq!(loaded, original);
+    }
+
+    fn collect_paths(dir: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        let flow = walk_workspace(dir, dir, |_abs, rel, _entry| {
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+        assert!(matches!(flow, ControlFlow::Continue(())));
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn test_walk_workspace_visits_only_non_dot_files() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "a.md", "");
+        write_file(dir.path(), "b.txt", "");
+        write_file(dir.path(), ".hidden", "");
+        write_file(dir.path(), ".dotdir/c.md", "");
+
+        let paths = collect_paths(dir.path());
+        assert_eq!(paths, vec!["a.md".to_string(), "b.txt".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_workspace_recurses_into_non_dot_dirs() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "top.md", "");
+        write_file(dir.path(), "sub/inner.txt", "");
+        write_file(dir.path(), "sub/deeper/deepest.md", "");
+
+        let paths = collect_paths(dir.path());
+        assert_eq!(
+            paths,
+            vec![
+                "sub/deeper/deepest.md".to_string(),
+                "sub/inner.txt".to_string(),
+                "top.md".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_workspace_early_break_halts_globally() {
+        let dir = create_test_dir();
+        for i in 0..10 {
+            write_file(dir.path(), &format!("note_{}.md", i), "");
+        }
+
+        let mut count = 0;
+        let flow = walk_workspace(dir.path(), dir.path(), |_abs, _rel, _entry| {
+            count += 1;
+            if count >= 3 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+        .unwrap();
+
+        assert_eq!(count, 3, "Walk should halt as soon as callback breaks");
+        assert!(matches!(flow, ControlFlow::Break(())));
+    }
+
+    #[test]
+    fn test_walk_workspace_callback_can_use_dir_entry() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "x.md", "hello");
+
+        let mut got_metadata = false;
+        let flow = walk_workspace(dir.path(), dir.path(), |_abs, _rel, entry| {
+            got_metadata = entry.metadata().is_ok();
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+        assert!(got_metadata);
+        assert!(matches!(flow, ControlFlow::Continue(())));
+    }
+
+    #[test]
+    fn test_walk_workspace_returns_err_on_missing_dir() {
+        let dir = create_test_dir();
+        let missing = dir.path().join("does-not-exist");
+        let result = walk_workspace(&missing, &missing, |_abs, _rel, _entry| {
+            ControlFlow::Continue(())
+        });
+        assert!(result.is_err());
     }
 }

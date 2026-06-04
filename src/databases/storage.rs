@@ -683,23 +683,12 @@ fn walk_for_databases(
     if !current_dir.is_dir() {
         return Ok(());
     }
-    for entry in fs::read_dir(current_dir)? {
-        let entry = entry?;
-        let file_name = entry.file_name();
-        let file_name_str = file_name.to_string_lossy();
-        if file_name_str.starts_with('.') {
-            continue;
-        }
-        let path = entry.path();
-        if path.is_dir() {
-            walk_for_databases(root, &path, result)?;
-        } else if file_name_str.ends_with(HNOTESDB_EXT) {
-            let relative_path = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .into_owned();
-            match resolve_database_name(&path) {
+    crate::storage::walk_workspace(current_dir, root, |abs, rel, _entry| {
+        // The shared walker already skipped dot-prefixed names; we only
+        // need the extension filter + the per-file name resolution.
+        if abs.to_string_lossy().ends_with(HNOTESDB_EXT) {
+            let relative_path = rel.to_string_lossy().into_owned();
+            match resolve_database_name(abs) {
                 Ok(name) => result.entries.push(DatabaseEntry {
                     path: relative_path,
                     name,
@@ -710,8 +699,9 @@ fn walk_for_databases(
                 }),
             }
         }
-    }
-    Ok(())
+        std::ops::ControlFlow::Continue(())
+    })
+    .map(|_| ())
 }
 
 /// Add a row to a database with default cell values for each column.

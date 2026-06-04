@@ -784,33 +784,22 @@ fn register_list_files(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
 /// `root` (workspace root). Hidden entries (`.git`, `.plugins`, `.trash`,
 /// etc.) are skipped to keep plugin output tidy and avoid leaking internal
 /// paths. The walk stops at 5000 entries to bound runtime for huge trees.
+///
+/// `read_dir` failures are intentionally swallowed (the original walker
+/// returned the partial result rather than fail-closing) so a single
+/// permission-denied subdirectory doesn't break the whole listing for
+/// the plugin caller.
 fn walk_dir(base: &Path, root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut stack: Vec<std::path::PathBuf> = vec![base.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        if out.len() >= 5000 {
-            break;
+    const MAX_ENTRIES: usize = 5000;
+    let mut out: Vec<String> = Vec::new();
+    let _ = crate::storage::walk_workspace(base, root, |_abs, rel, _entry| {
+        out.push(rel.to_string_lossy().replace('\\', "/"));
+        if out.len() >= MAX_ENTRIES {
+            std::ops::ControlFlow::Break(())
+        } else {
+            std::ops::ControlFlow::Continue(())
         }
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name();
-            if name.to_string_lossy().starts_with('.') {
-                continue;
-            }
-            if path.is_dir() {
-                stack.push(path);
-            } else if let Ok(rel) = path.strip_prefix(root) {
-                out.push(rel.to_string_lossy().replace('\\', "/"));
-                if out.len() >= 5000 {
-                    return out;
-                }
-            }
-        }
-    }
+    });
     out
 }
 
