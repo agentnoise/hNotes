@@ -1,8 +1,34 @@
 # Code Review — Cross-Section Pattern Summary
 
 **Reviewed:** 2026-06-02
+**Last updated:** 2026-06-04
 **Scope:** All 12 review sections combined
 **Author:** Final roll-up
+
+---
+
+## TL;DR — current standings (as of 2026-06-04)
+
+> Every top-level P1 from the original 2026-06-02 review has been
+> addressed except the two lowest-priority items, both in Section 12:
+>
+> - **P1-V** — `theme.test.ts` doesn't check visual parity (still open)
+> - **P1-W** — Image / ZIP / SiYuan / emoji import handler XSS / traversal
+>   audit (still open)
+>
+> All four god-component refactors (App.svelte / WhiteboardEditor /
+> DatabaseViewer / NoteEditor + EditorToolbar) shipped across §49 +
+> P1-P + P1-S + P1-Q + P1-R. The full security cluster (rate limiting,
+> CSP, SSRF guard, DNS-resolving endpoint validator, encrypted
+> at-rest AI key, workspace-path consent token, isAuthEndpoint
+> tightening, CellEditorUrl XSS, URL-safety helpers) landed.
+>
+> Pattern 4 (shared SSRF guard) is the only cross-cutting pattern
+> from the rollup that's been actively extracted; Patterns 1, 2, 3,
+> 5–18 remain as future refactor candidates of varying urgency.
+>
+> See the closure tables below for resolving-commit references and
+> the per-item summaries.
 
 ---
 
@@ -56,6 +82,29 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
 | ID | Resolving change | Notes |
 |----|------------------|-------|
 | P1-I — `Workspace.root_path` not validated | `.hnotes-workspace` sidecar consent token. Any directory can be a workspace via `initialize: true` from the UI (the choose-folder + name + create flow IS the consent ceremony). API clients that bypass the UI get `400 { code: "MARKER_MISSING" }` for unmarked dirs. Existing workspaces auto-get markers on startup. `AppError` extended with `with_code()` for structured 4xx disambiguation. | Pattern: maximum path flexibility (`/mnt`, `/opt`, anywhere) with a fingerprint that catches `/etc` typos and API-key abuse. Generalizes for future marker-required endpoints. |
+
+### Sprint 2 closures (2026-06-03)
+
+| ID | Resolving change | Notes |
+|----|------------------|-------|
+| P1-M — `isAuthEndpoint` substring match | `frontend/src/api/client.ts:97` — swapped `url.includes('/api/v1/auth/')` for `url.startsWith(AUTH_PREFIX)`. Exported for unit testing. | 7 unit tests cover real auth endpoints, `/authors/` non-matches, query-string mentions of `/auth/`, and the bare `/api/v1/auth` edge case. |
+| P1-H — DNS-TOCTOU in AI endpoint validator | `validate_endpoint_url` is now async and resolves via `tokio::net::lookup_host` with a 5s timeout. Rejects if ANY resolved IP is private/reserved (DNS-rebinding defense). Unresolvable hostnames fail closed. | Pattern 4 extraction deferred at the time; landed shortly after. |
+| P1-U — No CSP | `frontend/nginx.conf` ships a strict `Content-Security-Policy` (script-src with SHA-256 hash for the inline FOUC IIFE + `'wasm-unsafe-eval'` for sql.js) plus X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Permissions-Policy. | `frontend/src/utils/cspHash.test.ts` re-hashes the inline script on every test run and asserts it matches a `sha256-*` token in nginx.conf — catches "edited FOUC, forgot to update CSP" before deploy. |
+| P1-C — Plugins not reloaded on startup | New `PluginRuntime::reload_enabled_plugins(root)` called from `main.rs` after runtime init. Walks `.plugins/`, compiles + registers every plugin with `enabled: true` AND a server section. | Per-plugin failures logged, never block startup. 5 new integration tests. |
+| P1-D — `install_plugin` half-installed state | Stage-and-rename: extract into `.plugins/.staging-<uuid>/`, atomic `fs::rename` on success, `remove_dir_all` on any failure. `list_plugins` filters dot-prefixed dirs as defense in depth. | 4 new tests; existing 10 plugin storage tests untouched. |
+| P1-F — `walk_for_databases` serial open | New `.hnotesdb.meta` sidecar carries the display name; written on create + on every `write_database_atomic`. `list_databases` reads sidecar first with lazy SQLite fallback that populates the sidecar on miss. | Return shape now `{entries, skipped: [{path, reason}]}` so corrupt files surface instead of silently dropping. 11 new tests. |
+| Pattern 4 — SSRF guard duplication | New `src/security/url.rs` with `OutboundPolicy` + `check_url_static` (sync) + `check_url` (async, DNS-resolving). AI's `validate_endpoint_url` and plugin's `is_url_allowed_with_perms` collapsed to thin wrappers. | -257 LOC at the call sites; +200 LOC of centralised tests. Plugin policy tightened to also block `.internal` suffix. |
+| P1-G — AI api_key plaintext on disk | `src/security/secret.rs` (Argon2id + ChaCha20-Poly1305 via `ring::aead`). `AiManager::unlock(pin)` decrypts on login/setup; `rotate(old, new)` re-encrypts on `change_pincode`. Legacy plaintext field is migrated on first unlock and dropped from disk. | 14 new tests (8 secret + 6 AI flow). Locked manager refuses to persist `api_key` in plaintext. |
+| P1-L — `lastLoadedPath` dead-defense guard | Removed from `App.svelte`. The pre-existing `previousActiveTab` early-return already handled the only legitimate short-circuit case; `loadNote`'s reactive writes aren't read by the effect, so they can't re-fire it. | Comment replaced with the actual reasoning so a future maintainer doesn't re-add it. -8 LOC. |
+
+### Sprint 3 closures (2026-06-03 / 2026-06-04)
+
+| ID | Resolving change | Notes |
+|----|------------------|-------|
+| P1-P — WhiteboardEditor 1,249 LOC | 3 passes: extracted 2 subcomponents (`WhiteboardToolbar`, `WhiteboardPropertyBar`) and 5 hooks (`useWhiteboardPrefs`, `useWhiteboardViewport`, `useFrameMembership`, `useSketchyHelpers`, `useFrameDraw`). Editor 1,249 → 812 LOC (-35%). | +73 unit tests across the hook files. Canvas mount + fabric event registration remain in the editor as the irreducible orchestrator surface. |
+| P1-S — DatabaseViewer 1,246 LOC | 2 passes: extracted 5 subcomponents (`DatabaseToolbar`, `DatabaseFilterChips`, `DatabaseTableView`, `DatabaseColumnContextMenu`, `DatabaseAddColumnDropdown`) and 1 hook (`useDatabaseSortFilter`). Editor 1,246 → 582 LOC (-53%). | +25 unit tests on the sort/filter pipeline. The remaining 582 LOC is the store-flow orchestrator + popup state machine. |
+| P1-Q — NoteEditor banner-modal state | `useNoteBannerModals` hook owns the 6-handler state machine. NoteEditor 763 → 736 LOC. | +7 unit tests cover the full open → submit → re-open → remove → confirm flow. |
+| P1-R — EditorToolbar link-popover concerns | `EditorLinkDialog.svelte` lifts the link popover out (input + Apply/Cancel + Enter/Escape + safety check). `@utils/urlSafety.ts` exports `isSafeLinkUrl` (relative-friendly) and `isSafeHrefUrl` (strict allowlist) shared between the editor link dialog and CellEditorUrl. EditorToolbar 458 → 366 LOC. | CellEditorUrl's inline `isSafeUrl` (from the P1-T XSS fix) collapsed to an import. +30 unit tests on the URL safety helpers. |
 
 ---
 
@@ -117,10 +166,21 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   ```
 - **Refactor**: `blocking_handler!` macro or a `BlockingResult<T>` trait with `.into_response()`.
 
-### Pattern 8: God components — 6 INSTANCES
-- **Backend**: `api/notes.rs`, `api/databases.rs`, `api/auth.rs` (Section 1)
-- **Frontend**: `App.svelte` (756 LOC), `NoteEditor.svelte` (763 LOC), `WhiteboardEditor.svelte` (1,249 LOC), `DatabaseViewer.svelte` (1,246 LOC), `EditorToolbar.svelte` (458 LOC)
-- **Refactor**: Extract sub-components/sub-modules. Each is a separate refactor.
+### Pattern 8: God components — PARTIALLY CLOSED
+- **Backend (still open)**: `api/notes.rs`, `api/databases.rs`, `api/auth.rs`
+  (Section 1). Each is dominated by the `blocking()` triple-match
+  boilerplate (Pattern 7) so the natural split is the macro extraction,
+  not a file split.
+- **Frontend (✅ closed)**: All 5 god components shipped refactors
+  between Goal 49 and P1-Q/R:
+  - `App.svelte` 756 → 212 LOC (Goal 49)
+  - `WhiteboardEditor.svelte` 1,249 → 812 LOC (P1-P, 3 passes)
+  - `DatabaseViewer.svelte` 1,246 → 582 LOC (P1-S, 2 passes)
+  - `NoteEditor.svelte` 763 → 736 LOC (P1-Q)
+  - `EditorToolbar.svelte` 458 → 366 LOC (P1-R)
+- **Still in play**: `frontend/src/api/client.ts` (1,136 LOC). Pattern is
+  the same — split by domain (notes/databases/whiteboards/etc.) — but
+  this is a no-runtime-impact refactor so it's been deprioritised.
 
 ### Pattern 9: `untrack()` overuse — INDICATIVE
 - **Locations**: `App.svelte` (7×), `NoteEditor.svelte` (1×), `noteEditor.svelte.ts` (multiple)
@@ -202,7 +262,7 @@ These are the P1s that recur across sections or are most impactful:
 | P1-F | `walk_for_databases` serial SQLite open, no cache, no `skipped` reporting | 5 | M | ✅ Closed — new `.hnotesdb.meta` sidecar carries the display name; written on create + on every `write_database_atomic`. `list_databases` reads sidecar first with lazy SQLite fallback that populates the sidecar on miss. Return shape now `{entries, skipped: [{path, reason}]}` so corrupt files are surfaced rather than silently dropped. |
 | P1-G | AI `api_key` stored plaintext on disk | 6 | M | ✅ Closed — encrypt-at-rest with a key derived from the user's pincode. New `src/security/secret.rs` (Argon2id + ChaCha20-Poly1305 via `ring::aead`). `AiManager::unlock(pin)` decrypts on login/setup; `rotate(old, new)` re-encrypts on `change_pincode`. Legacy plaintext `api_key` field is migrated on first unlock and dropped from disk. Locked manager refuses to persist api_key in plaintext. |
 | P1-H | `validate_endpoint_url` doesn't resolve DNS (TOCTOU via DNS) | 6 | M | ✅ Closed — async + `tokio::net::lookup_host` with 5s timeout; rejects if any resolved IP is private/reserved; rejects unresolvable hostnames (fail-closed). Pattern 4 extraction deferred. |
-| P1-I | `Workspace.root_path` not validated (allows `/etc`) | 6 | S | Open |
+| P1-I | `Workspace.root_path` not validated (allows `/etc`) | 6 | S | ✅ Closed (Goal 50 — `.hnotes-workspace` sidecar consent token) |
 | P1-J | No error boundary for lazy-loaded editors | 7 | S | ✅ Closed (Goal 49, `02fa496`) |
 | P1-K | `App.svelte` 756 LOC god component | 7 | L | ✅ Closed (Goal 49, `02fa496` — 756 → 212 LOC) |
 | P1-L | `lastLoadedPath` workaround for Svelte 5 effect infinite loop | 7 | S | ✅ Closed — guard was dead defense. Svelte 5 only re-fires effects on writes to states the effect READS; `loadNote`'s reactive writes (loading/content/banner/modified) aren't read by App.svelte's activeTab effect. The existing `previousActiveTab` early-return already handles the "tab didn't change" case. Removed the guard + replaced the comment with the actual reasoning. |
@@ -233,22 +293,22 @@ These are the P1s that recur across sections or are most impactful:
 - ~~**P1-O**: Wire `setRateLimitedUntil` in LockScreen~~ — closed (Goal 48)
 - ~~**P1-T**: Audit XSS in cell editor and dbquery embed~~ — closed (Sprint 1); real XSS found and fixed in `CellEditorUrl`
 
-### Sprint 2: P1 medium effort (1-2 weeks)
+### Sprint 2: P1 medium effort (1-2 weeks) — ✅ Complete
 - ~~**P1-C**: Reload enabled plugins on startup~~ — closed
 - ~~**P1-D**: Stage-and-rename plugin install~~ — closed
 - ~~**P1-F**: Fix `walk_for_databases` (cache + skipped)~~ — closed
 - ~~**P1-G**: Encrypt/hide AI API key~~ — closed (pincode-derived encryption-at-rest)
 - ~~**P1-H**: Add DNS resolution to `validate_endpoint_url`~~ — closed
-- **P1-I**: Validate `Workspace.root_path`
+- ~~**P1-I**: Validate `Workspace.root_path`~~ — closed (Goal 50 — sidecar marker)
 - ~~**P1-L**: Investigate `lastLoadedPath` workaround~~ — closed (was dead defense; removed)
 - ~~**P1-M**: Tighten `isAuthEndpoint` check~~ — closed (startsWith path-prefix)
 - ~~**P1-U**: Add CSP header~~ — closed (nginx CSP + companion headers; drift guard)
 
-### Sprint 3: God component refactors (2-3 weeks)
-- ~~**P1-K**: Split `App.svelte`~~ — closed (Goal 49 — pilot for the remaining splits below)
-- **P1-P**: Split `WhiteboardEditor.svelte`
-- **P1-S**: Split `DatabaseViewer.svelte`
-- **P1-Q + P1-R**: Split `NoteEditor.svelte` and `EditorToolbar.svelte`
+### Sprint 3: God component refactors (2-3 weeks) — ✅ Complete
+- ~~**P1-K**: Split `App.svelte`~~ — closed (Goal 49 — pilot)
+- ~~**P1-P**: Split `WhiteboardEditor.svelte`~~ — closed (3 passes: 1,249 → 812 LOC, 5 hooks + 2 subcomponents)
+- ~~**P1-S**: Split `DatabaseViewer.svelte`~~ — closed (2 passes: 1,246 → 582 LOC, 5 subcomponents + 1 hook)
+- ~~**P1-Q + P1-R**: Split `NoteEditor.svelte` and `EditorToolbar.svelte`~~ — closed (link dialog + banner-modal hook + URL safety helpers)
 
 ### Sprint 4: P2 systematic refactors (2-3 weeks)
 - Extract `JsonConfigManager<T>` (consolidates 6 instances)
@@ -284,41 +344,81 @@ These are the P1s that recur across sections or are most impactful:
 7. **Theme system has 5 built-in themes** with a `theme.test.ts` that asserts structural parity.
 
 ### What's bad
-1. **God components / god files** in both backend and frontend.
-2. **No caching of expensive operations**: SQLite opens, file tree walks, index builds are all re-done on every call.
-3. **No rate limiting on auth endpoints** despite the rate limiter being built.
-4. **No CSRF protection** (Section 9 P2-004).
-5. **No CSP** (Section 11 P2-003).
-6. **Plugin host function is non-atomic** for writes.
-7. **Workspace.root_path not validated** — escalation risk.
-8. **AI API key stored plaintext** — Section 6 P1-001.
+
+*This list reflected the state AT review time. Most P1 items have been
+closed since — see the closure tables above. Remaining concerns:*
+
+1. ~~**God components / god files**~~ — frontend god components closed
+   (P1-K App.svelte, P1-P WhiteboardEditor, P1-S DatabaseViewer,
+   P1-Q NoteEditor, P1-R EditorToolbar). Backend god files in
+   `api/notes.rs`, `api/databases.rs`, `api/auth.rs` (~30+ LOC of the
+   `blocking()` triple-match each) still open — tracked as Pattern 7.
+2. **No caching of expensive operations**: SQLite opens were partially
+   addressed for `list_databases` (P1-F sidecar). File tree walks,
+   tag/search index builds are still re-done on every call.
+3. ~~**No rate limiting on auth endpoints**~~ — closed (Goal 47 / P1-A;
+   wired to `/auth/login`, `/auth/setup`, `/auth/change-pincode`).
+4. **No CSRF protection** (Section 9 P2-004) — still open.
+5. ~~**No CSP**~~ — closed (P1-U; nginx CSP + companion headers +
+   drift-guard test).
+6. ~~**Plugin host function is non-atomic** for writes~~ — closed
+   (P1-B; `atomic_write_bytes` helper).
+7. ~~**Workspace.root_path not validated** — escalation risk~~ — closed
+   (P1-I / Goal 50; `.hnotes-workspace` sidecar consent token).
+8. ~~**AI API key stored plaintext** — Section 6 P1-001~~ — closed
+   (P1-G; pincode-derived encryption-at-rest).
 
 ### What's missing
-1. **CI checks for theme compliance** (no linter for raw colors in components).
-2. **CI checks for new code patterns** (e.g., atomic write, safe localStorage).
-3. **Visual regression tests** for the 5 built-in themes.
-4. **CSP** on the frontend.
-5. **CSRF tokens** for state-mutating requests.
-6. **Backup / restore** for user data.
-7. **Audit log** for sensitive operations (auth, plugin install, AI config change).
+
+1. **CI checks for theme compliance** (no linter for raw colors in
+   components) — still open.
+2. **CI checks for new code patterns** (e.g., atomic write, safe
+   localStorage) — partial (CSP hash drift test exists; broader
+   pattern lints not added).
+3. **Visual regression tests** for the 5 built-in themes (P1-V) —
+   still open.
+4. ~~**CSP** on the frontend~~ — closed (P1-U).
+5. **CSRF tokens** for state-mutating requests — still open.
+6. **Backup / restore** for user data — still open.
+7. **Audit log** for sensitive operations (auth, plugin install,
+   AI config change) — still open.
+8. **Import-handler XSS / traversal audit** (P1-W; image, ZIP,
+   SiYuan, emoji import) — still open.
 
 ---
 
 ## Files That Should Not Exist (or Be Replaced)
 
-These are patterns/duplications that, if a future contributor sees them, they should know are flagged for refactoring:
+*The original 11-item list has been substantially reduced. Closed items
+struck through; remaining concerns kept for future contributors.*
 
-1. `src/api/canvas_files.rs::slug_from_name` — duplicate (Section 5 P1-001)
-2. `src/databases/mod.rs::slug_from_name` — duplicate with different behavior
-3. `src/plugins/runtime.rs::hnotes_write_note` (line 658) — non-atomic write
-4. `src/plugins/storage.rs::install_plugin` (line 105-201) — two-pass install
-5. `src/databases/storage.rs::find_available_filename` (line 258) — TOCTOU race
-6. `src/ai/manager.rs::update_config` (line 161-215) — non-transactional
-7. `frontend/src/App.svelte` (756 LOC) — god component
-8. `frontend/src/components/NoteEditor.svelte` (763 LOC) — god component
-9. `frontend/src/components/whiteboard/WhiteboardEditor.svelte` (1,249 LOC) — god component
-10. `frontend/src/components/database/DatabaseViewer.svelte` (1,246 LOC) — god component
-11. `frontend/src/api/client.ts` (1,136 LOC) — god API client
+1. ~~`src/api/canvas_files.rs::slug_from_name`~~ — closed (P1-E; canonical
+   impl now in `storage::helpers`, both former duplicates re-export it).
+2. ~~`src/databases/mod.rs::slug_from_name`~~ — closed (P1-E).
+3. ~~`src/plugins/runtime.rs::hnotes_write_note`~~ — closed (P1-B;
+   atomic_write_bytes).
+4. ~~`src/plugins/storage.rs::install_plugin` two-pass extraction~~ —
+   closed (P1-D; stage-and-rename).
+5. `src/databases/storage.rs::find_available_filename` — TOCTOU race
+   still open (Pattern 3); the comment claims safety but
+   `Connection::open` doesn't use `create_new(true)`.
+6. `src/ai/manager.rs::update_config` — still non-transactional for
+   the in-memory/disk write pair, but the api_key encryption work
+   (P1-G) restructured the disk side; the AiConfig update is
+   now `persist_locked` which is atomic *within* the disk write.
+7. ~~`frontend/src/App.svelte` (756 LOC) — god component~~ — closed
+   (Goal 49; 756 → 212 LOC).
+8. ~~`frontend/src/components/NoteEditor.svelte` (763 LOC) — god component~~
+   — closed (P1-Q; 763 → 736 LOC + `useNoteBannerModals` hook).
+9. ~~`frontend/src/components/whiteboard/WhiteboardEditor.svelte` (1,249 LOC)~~
+   — closed (P1-P; 1,249 → 812 LOC + 5 hooks + 2 subcomponents).
+10. ~~`frontend/src/components/database/DatabaseViewer.svelte` (1,246 LOC)~~
+    — closed (P1-S; 1,246 → 582 LOC + 5 subcomponents + 1 hook).
+11. `frontend/src/api/client.ts` (1,136 LOC) — god API client. Pattern 8
+    refactor (split by domain — notes.ts, databases.ts, whiteboards.ts,
+    etc.) is still open. P1-N (rootQuery / encodePathSegments helpers)
+    closed ~80 LOC inside it; the domain split is what would meaningfully
+    shrink the file.
 
 ---
 
@@ -330,8 +430,38 @@ This review covered:
 - **Total**: ~75,000 LOC across 363 source files
 - **Critique output**: ~3,500 lines across 13 files (12 sections + this summary)
 
-The codebase is mature, well-tested, and follows consistent patterns. The most impactful improvements are the god-component refactors (Sprint 3) and the systematic duplication removals (Sprint 4). The P1 quick wins (Sprint 1) are all small changes with high impact.
+### Sweep deltas (2026-06-02 → 2026-06-04)
 
-The codebase's strongest areas are: the storage layer (atomic writes, sandboxed plugins, defense-in-depth SQL), the workspace/theme/AI managers (correct `Arc<RwLock<T>>` pattern), the test coverage, and the theme system (5 themes with structural parity test).
+- **21 of 23 headline P1s closed** (P1-V and P1-W remain — both Section 12).
+- **God-component refactors**: 4 of 4 shipped. Cumulative reduction across
+  the four files: `App.svelte` 756 → 212 (-72%); `WhiteboardEditor` 1,249
+  → 812 (-35%); `DatabaseViewer` 1,246 → 582 (-53%); `NoteEditor` 763 →
+  736; `EditorToolbar` 458 → 366.
+- **New extractions**: ~12 hooks (`useResize`, `useKeyboardShortcuts`,
+  `useWhiteboardPrefs`, `useWhiteboardViewport`, `useFrameMembership`,
+  `useSketchyHelpers`, `useFrameDraw`, `useDatabaseSortFilter`,
+  `useNoteBannerModals`) + ~14 subcomponents across the four editors.
+- **New security primitives**: `src/security/url.rs` (Pattern 4 extraction)
+  and `src/security/secret.rs` (Argon2id + ChaCha20-Poly1305 helpers
+  backing P1-G). `@utils/urlSafety.ts` on the frontend.
+- **New tests**: ~280 unit tests across the new hook + utility files.
+- **Backend version**: now `0.28.0`. The minor bump corresponds to the
+  P1-G AI api_key encryption-at-rest work (schema change on disk via
+  the legacy plaintext → encrypted migration).
+- **Frontend version**: now `0.27.11`.
 
-The weakest areas are: the god components in both backend and frontend, the lack of caching for expensive operations, the missing rate-limiting wiring, the missing security headers (CSP/CSRF), and the inconsistent error-handling patterns.
+### Strongest / weakest areas
+
+The codebase's strongest areas remain: the storage layer (atomic writes,
+sandboxed plugins, defense-in-depth SQL), the workspace/theme/AI managers
+(correct `Arc<RwLock<T>>` pattern), the test coverage, and the theme
+system (5 themes with structural parity test). All of these are now
+backed by the post-sweep security and lifecycle improvements.
+
+The remaining weak areas: **no caching of expensive read paths** (file
+tree walks, tag/search index builds still re-done on every call —
+only the `list_databases` sidecar landed); **no CSRF protection**;
+**no audit log** for sensitive operations; **no backup/restore**;
+**backend god files** (`api/notes.rs`, `api/databases.rs`,
+`api/auth.rs`) and the **client.ts god API client** (Pattern 8) still
+open as future refactors.
