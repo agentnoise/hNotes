@@ -36,6 +36,12 @@
   import { migrateLegacyHatchObject } from '@utils/roughRender';
   import { installRoughPatch } from '@utils/roughRenderPatch';
   import PromptModal from '@components/PromptModal.svelte';
+  import WhiteboardToolbar from './WhiteboardToolbar.svelte';
+  import WhiteboardPropertyBar from './WhiteboardPropertyBar.svelte';
+  import {
+    loadWhiteboardPrefs,
+    saveWhiteboardPrefs,
+  } from '@hooks/useWhiteboardPrefs';
 
   registerFrame();
   registerFrameIdProperty();
@@ -73,27 +79,21 @@
   const dirty = $derived(isDirty());
   const error = $derived(getError());
 
-  // ── Property editor state ──
+  // Popup / gradient / pattern state moved into WhiteboardPropertyBar
+  // (the bar owns its own transient UI state). What remains here is the
+  // `activeKey` bump-counter that forces every $derived reading from
+  // canvas.getActiveObject() / canvas.getZoom() to re-evaluate.
   let activeKey = $state(0);
-  let showFillPopup = $state(false);
-  let showBorderPopup = $state(false);
-  let showGradientPopup = $state(false);
-  let showPatternPopup = $state(false);
-  let gradientDir = $state(0);
-  let gradientStop1 = $state('#6366f1');
-  let gradientStop2 = $state('#8b5cf6');
-  let patternUrl = $state('');
 
   // ── Pen prefs (§44) + global sketchy default (§45) ──
-  // Persisted to localStorage as `hnotes_wb_prefs`. Pen color resolves
-  // to themeInk() in onMount if no stored value.
+  // Persisted to localStorage via `useWhiteboardPrefs`. The hook owns
+  // the storage keys and the legacy-key migration; we just keep the
+  // rune state here so the rest of this component can read/write it
+  // directly.
   type PenStyle = 'solid' | 'dashed' | 'dotted';
-  const PREFS_STORAGE_KEY = 'hnotes_wb_prefs';
-  const LEGACY_PEN_STORAGE_KEY = 'hnotes_wb_pen';
   let penWidth = $state<number>(3);
   let penColor = $state<string>('');
   let penStyle = $state<PenStyle>('solid');
-  let showPenColorPopup = $state(false);
   let globalSketchy = $state<boolean>(false);
 
   // §43 frame-rename modal state. `renameFrameId` is the target frame's
@@ -726,26 +726,27 @@
     canvas.requestRenderAll();
     canvas.fire('object:modified', { target: o });
   }
-  function applyGradient(): void {
+  // Both apply* functions now take their inputs as arguments — the
+  // property bar owns its transient gradient/pattern state and only
+  // crosses the boundary with the final values.
+  function applyGradient(args: { dir: number; stop1: string; stop2: string }): void {
     const o = activeObj; if (!o || !canvas) return;
     const dirs = [{ x1: 0, y1: 0, x2: 1, y2: 0 }, { x1: 0, y1: 0, x2: 0, y2: 1 }, { x1: 0, y1: 0, x2: 1, y2: 1 }, { x1: 1, y1: 0, x2: 0, y2: 1 }];
-    const d = dirs[gradientDir];
-    const grad = new Gradient({ type: 'linear', coords: { x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2 }, gradientUnits: 'objectBoundingBox' as any, colorStops: [{ offset: 0, color: gradientStop1 }, { offset: 1, color: gradientStop2 }] });
+    const d = dirs[args.dir];
+    const grad = new Gradient({ type: 'linear', coords: { x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2 }, gradientUnits: 'objectBoundingBox' as any, colorStops: [{ offset: 0, color: args.stop1 }, { offset: 1, color: args.stop2 }] });
     o.set('fill', grad);
     canvas.requestRenderAll();
     canvas.fire('object:modified', { target: o });
-    showGradientPopup = false;
   }
-  async function applyPattern(): Promise<void> {
-    const o = activeObj; if (!o || !canvas || !patternUrl.trim()) return;
+  async function applyPattern(url: string): Promise<void> {
+    const o = activeObj; if (!o || !canvas || !url.trim()) return;
     try {
       const imgEl = document.createElement('img'); imgEl.crossOrigin = 'anonymous';
-      await new Promise<void>((res, rej) => { imgEl.onload = () => res(); imgEl.onerror = () => rej(new Error('Image load failed')); imgEl.src = patternUrl.trim(); });
+      await new Promise<void>((res, rej) => { imgEl.onload = () => res(); imgEl.onerror = () => rej(new Error('Image load failed')); imgEl.src = url.trim(); });
       const pat = new Pattern({ source: imgEl, repeat: 'repeat' });
       o.set('fill', pat);
       canvas.requestRenderAll();
       canvas.fire('object:modified', { target: o });
-      showPatternPopup = false; patternUrl = '';
     } catch {}
   }
 
@@ -846,33 +847,13 @@
   onMount(() => {
     let disposed = false;
 
-    // §44 + §45 prefs hydration. Falls back to legacy `hnotes_wb_pen` key
-    // if `hnotes_wb_prefs` is absent (renamed in §45A to cover sketchy).
-    try {
-      let raw = localStorage.getItem(PREFS_STORAGE_KEY);
-      let migrating = false;
-      if (!raw) {
-        raw = localStorage.getItem(LEGACY_PEN_STORAGE_KEY);
-        migrating = !!raw;
-      }
-      if (raw) {
-        const p = JSON.parse(raw) as Partial<{
-          width: number; color: string; style: PenStyle; globalSketchy: boolean;
-        }>;
-        if (typeof p.width === 'number' && p.width > 0 && p.width <= 100) penWidth = p.width;
-        if (typeof p.color === 'string') penColor = p.color;
-        if (p.style === 'solid' || p.style === 'dashed' || p.style === 'dotted') penStyle = p.style;
-        if (typeof p.globalSketchy === 'boolean') globalSketchy = p.globalSketchy;
-      }
-      if (migrating) {
-        try {
-          localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({
-            width: penWidth, color: penColor, style: penStyle, globalSketchy,
-          }));
-          localStorage.removeItem(LEGACY_PEN_STORAGE_KEY);
-        } catch {}
-      }
-    } catch {}
+    // §44 + §45 prefs hydration. The hook handles the legacy-key
+    // migration; we only have to thread the result into our rune state.
+    const stored = loadWhiteboardPrefs();
+    if (stored.width !== undefined) penWidth = stored.width;
+    if (stored.color !== undefined) penColor = stored.color;
+    if (stored.style !== undefined) penStyle = stored.style;
+    if (stored.globalSketchy !== undefined) globalSketchy = stored.globalSketchy;
     if (!penColor) penColor = themeInk();
 
     (async () => {
@@ -1025,18 +1006,12 @@
 
   // §44/§45 — persist prefs whenever any of them change.
   $effect(() => {
-    if (typeof localStorage === 'undefined') return;
-    try {
-      localStorage.setItem(
-        PREFS_STORAGE_KEY,
-        JSON.stringify({
-          width: penWidth,
-          color: penColor,
-          style: penStyle,
-          globalSketchy,
-        }),
-      );
-    } catch {}
+    saveWhiteboardPrefs({
+      width: penWidth,
+      color: penColor,
+      style: penStyle,
+      globalSketchy,
+    });
   });
 
   // §44 — push live pen settings to the brush while pen is active so
@@ -1069,130 +1044,47 @@
     <div class="wb-message wb-error">{error}</div>
   {/if}
   <div class="wb-body" class:wb-hidden={loading || !!error}>
-    <div class="wb-toolbar" role="toolbar" aria-label="Whiteboard tools">
-      <span class="wb-section">Drawing</span>
-      <button class="wb-tool" class:active={tool === 'pen'} onclick={() => applyTool('pen')} title="Pen">✏️ Pen</button>
-      <span class="wb-sep">|</span>
-      <span class="wb-section">Shapes</span>
-      <button class="wb-tool" onclick={() => applyTool('rect')} title="Rectangle">▢ Rect</button>
-      <button class="wb-tool" onclick={() => applyTool('ellipse')} title="Ellipse">◯ Ellipse</button>
-      <button class="wb-tool" onclick={() => applyTool('diamond')} title="Diamond">◇ Diamond</button>
-      <span class="wb-sep">|</span>
-      <span class="wb-section">Lines</span>
-      <button class="wb-tool" onclick={() => applyTool('line')} title="Line">╱ Line</button>
-      <button class="wb-tool" onclick={() => applyTool('arrow')} title="Arrow">→ Arrow</button>
-      <span class="wb-sep">|</span>
-      <span class="wb-section">Text</span>
-      <button class="wb-tool" onclick={() => applyTool('text')} title="Text">T Text</button>
-      <span class="wb-sep">|</span>
-      <span class="wb-section">Organization</span>
-      <button class="wb-tool" class:active={frameDraw} onclick={() => applyTool('frame')} title="Draw a Frame around objects">⊞ Frame</button>
-      <button class="wb-tool" onclick={() => groupSelected()} title="Group selected (legacy)">⊞ Group</button>
-      <button class="wb-tool" onclick={() => ungroupSelected()} title="Ungroup / Delete Frame">⊟ Ungroup</button>
-      <span class="wb-sep">|</span>
-      <span class="wb-section">Actions</span>
-      <button class="wb-tool" class:active={tool === 'select'} onclick={() => applyTool('select')} title="Select">▭ Select</button>
-      <button class="wb-tool wb-tool-danger" onclick={deleteSelected} title="Delete selected">🗑️ Delete</button>
-      <span class="wb-sep">|</span>
-      <!-- §45 — global default: newly-created shapes are born sketchy
-           when this is on. Existing shapes are not retroactively touched. -->
-      <button class="wb-tool" class:active={globalSketchy} onclick={() => { globalSketchy = !globalSketchy; }} title="New shapes default to sketchy">✎ Sketchy</button>
-      <span class="wb-sep">|</span>
-      <!-- §46 — zoom controls. − / + step by ZOOM_STEP center-anchored,
-           % shows current zoom and resets to 100% on click. Live wheel
-           zoom is handled by onCanvasWheel. -->
-      <button class="wb-tool wb-zoom-btn" onclick={() => zoomBy(1 / ZOOM_STEP)} title="Zoom out">−</button>
-      <button class="wb-tool wb-zoom-readout" onclick={resetViewport} title="Reset zoom to 100%">{Math.round(curZoom * 100)}%</button>
-      <button class="wb-tool wb-zoom-btn" onclick={() => zoomBy(ZOOM_STEP)} title="Zoom in">+</button>
-      <span class="wb-status-sep">
-        {#if saving}<span class="wb-status">Saving…</span>
-        {:else if dirty}<span class="wb-status wb-status-dirty">Unsaved changes</span>
-        {:else}<span class="wb-status">Saved</span>{/if}
-      </span>
-    </div>
+    <WhiteboardToolbar
+      {tool}
+      {frameDraw}
+      bind:globalSketchy
+      {curZoom}
+      zoomStep={ZOOM_STEP}
+      {saving}
+      {dirty}
+      {applyTool}
+      {groupSelected}
+      {ungroupSelected}
+      {deleteSelected}
+      {zoomBy}
+      {resetViewport}
+    />
 
-    {#if tool === 'pen'}
-      <!-- §44 — pen properties: color, width, dash style. -->
-      <div class="wb-prop-bar">
-        <span class="wb-section">Pen</span>
-        <button class="wb-prop-btn" onclick={() => { showPenColorPopup = !showPenColorPopup; }} title="Pen color">
-          <span class="wb-swatch" style="background-color: {penColor || 'transparent'}"></span>
-        </button>
-        {#if showPenColorPopup}
-          <div class="wb-popup"><button class="wb-popup-none" onclick={() => { penColor = themeInk(); showPenColorPopup = false; }}>Default</button>
-            {#each PALETTE as c}<button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { penColor = c; showPenColorPopup = false; }}></button>{/each}</div>
-        {/if}
-        <span class="wb-sep">|</span>
-        <span class="wb-section">Width</span>
-        <input type="range" class="wb-slider wb-slider-sm" min="1" max="10" value={penWidth} oninput={(e) => { penWidth = Number(e.currentTarget.value); }} />
-        <span class="wb-prop-val">{penWidth}px</span>
-        <span class="wb-sep">|</span>
-        <span class="wb-section">Style</span>
-        <button class="wb-prop-btn" class:wb-active={penStyle === 'solid'} onclick={() => { penStyle = 'solid'; }} title="Solid">━</button>
-        <button class="wb-prop-btn" class:wb-active={penStyle === 'dashed'} onclick={() => { penStyle = 'dashed'; }} title="Dashed">╌</button>
-        <button class="wb-prop-btn" class:wb-active={penStyle === 'dotted'} onclick={() => { penStyle = 'dotted'; }} title="Dotted">⋯</button>
-      </div>
-    {/if}
-
-    {#if activeObj && !isGroupOrAS}
-      <div class="wb-prop-bar">
-        <span class="wb-section">Fill</span>
-        <button class="wb-prop-btn" onclick={() => { showBorderPopup = false; showGradientPopup = false; showPatternPopup = false; showFillPopup = !showFillPopup; }} title="Fill color">
-          <span class="wb-swatch" style="background-color: {curFill || 'transparent'}"></span>
-        </button>
-        {#if showFillPopup}
-          <div class="wb-popup"><button class="wb-popup-none" onclick={() => { setFill(null); showFillPopup = false; }}>None</button>
-            {#each PALETTE as c}<button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { setFill(c); showFillPopup = false; }}></button>{/each}</div>
-        {/if}
-        <!-- §45 — fill style: rough.js renders the fill as hand-drawn
-             lines when non-solid. Patched _render dispatches accordingly. -->
-        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'solid'} onclick={() => setFillStyle('solid')} title="Solid fill">■</button>
-        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'hachure'} onclick={() => setFillStyle('hachure')} title="Hachure fill">▥</button>
-        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'cross-hatch'} onclick={() => setFillStyle('cross-hatch')} title="Cross-hatch fill">▦</button>
-        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'dots'} onclick={() => setFillStyle('dots')} title="Dot fill">⠿</button>
-        <button class="wb-prop-btn" class:wb-active={curFillStyle === 'zigzag'} onclick={() => setFillStyle('zigzag')} title="Zigzag fill">⌇</button>
-        <span class="wb-sep">|</span>
-        <span class="wb-section">Opc</span>
-        <input type="range" class="wb-slider" min="0" max="100" value={curOpacity} oninput={(e) => setOpacity(Number(e.currentTarget.value))} />
-        <span class="wb-prop-val">{curOpacity}%</span>
-        <span class="wb-sep">|</span>
-        <span class="wb-section">Border</span>
-        <button class="wb-prop-btn" onclick={() => { showFillPopup = false; showGradientPopup = false; showPatternPopup = false; showBorderPopup = !showBorderPopup; }} title="Border color">
-          <span class="wb-swatch" style="background-color: {curStroke || 'transparent'}"></span>
-        </button>
-        {#if showBorderPopup}
-          <div class="wb-popup"><button class="wb-popup-none" onclick={() => { setStroke(null); showBorderPopup = false; }}>None</button>
-            {#each PALETTE as c}<button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { setStroke(c); showBorderPopup = false; }}></button>{/each}</div>
-        {/if}
-        <input type="range" class="wb-slider wb-slider-sm" min="1" max="10" value={curStrokeWidth} oninput={(e) => setStrokeWidth(Number(e.currentTarget.value))} />
-        <span class="wb-prop-val">{curStrokeWidth}px</span>
-        <select class="wb-select" onchange={(e) => setDashStyle(DASH_OPTIONS[Number(e.currentTarget.value)].val)}>
-          {#each DASH_OPTIONS as opt, i}<option value={i}>{opt.label}</option>{/each}
-        </select>
-        <span class="wb-sep">|</span>
-        <!-- §45 — per-shape sketchy outline toggle. -->
-        <button class="wb-prop-btn wb-prop-label" class:wb-active={curSketchy} onclick={toggleSketchy} title="Toggle sketchy outline">Sketchy</button>
-        <span class="wb-sep">|</span>
-        <button class="wb-prop-btn wb-prop-label" onclick={() => { showFillPopup = false; showBorderPopup = false; showPatternPopup = false; showGradientPopup = !showGradientPopup; }}>Grad</button>
-        {#if showGradientPopup}
-          <div class="wb-popup wb-popup-wide">
-            <span class="wb-popup-label">Dir</span>
-            {#each ['→','↓','↘','↙'] as sym, i}<button class="wb-prop-btn" class:wb-active={gradientDir === i} onclick={() => { gradientDir = i; }}>{sym}</button>{/each}
-            <input type="color" class="wb-color-input" bind:value={gradientStop1} />
-            <input type="color" class="wb-color-input" bind:value={gradientStop2} />
-            <button class="wb-prop-btn" onclick={applyGradient}>Apply</button>
-          </div>
-        {/if}
-        <span class="wb-sep">|</span>
-        <button class="wb-prop-btn wb-prop-label" onclick={() => { showFillPopup = false; showBorderPopup = false; showGradientPopup = false; showPatternPopup = !showPatternPopup; }}>Patt</button>
-        {#if showPatternPopup}
-          <div class="wb-popup wb-popup-wide">
-            <input type="text" class="wb-url-input" placeholder="/assets/images/pattern.png" bind:value={patternUrl} />
-            <button class="wb-prop-btn" onclick={applyPattern}>Apply</button>
-          </div>
-        {/if}
-      </div>
-    {/if}
+    <WhiteboardPropertyBar
+      {tool}
+      bind:penColor
+      bind:penWidth
+      bind:penStyle
+      palette={PALETTE}
+      dashOptions={DASH_OPTIONS}
+      resolveInk={themeInk}
+      activeShown={!!activeObj && !isGroupOrAS}
+      {curFill}
+      {curFillStyle}
+      {curSketchy}
+      {curStroke}
+      {curOpacity}
+      {curStrokeWidth}
+      {setFill}
+      {setStroke}
+      {setStrokeWidth}
+      {setOpacity}
+      {setDashStyle}
+      {setFillStyle}
+      {toggleSketchy}
+      onApplyGradient={applyGradient}
+      onApplyPattern={applyPattern}
+    />
 
     <div class="wb-canvas-wrap" bind:this={wrapEl}>
       <canvas bind:this={canvasEl}></canvas>
@@ -1211,39 +1103,14 @@
 />
 
 <style>
+  /* The toolbar + property bar moved into their own subcomponents,
+     each carrying its own scoped CSS. What remains here is the outer
+     shell (root, body, message, hidden) and the canvas-wrap that hosts
+     the fabric <canvas>. */
   .wb-root { display: flex; flex-direction: column; height: 100%; width: 100%; }
-  .wb-status { font-size: 12px; color: var(--color-text-secondary, #6b7280); }
-  .wb-status-dirty { color: var(--color-warning, #d97706); }
-  .wb-status-sep { margin-left: auto; display: flex; align-items: center; }
-  .wb-tool { padding: 4px 10px; border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: var(--border-radius-md); background: var(--color-surface-primary, #ffffff); color: var(--color-text-primary, #374151); cursor: pointer; font-size: 13px; }
-  .wb-zoom-btn { font-weight: 600; min-width: 28px; padding: 4px 6px; }
-  .wb-zoom-readout { font-family: var(--font-mono, monospace); font-size: 11px; min-width: 48px; padding: 4px 6px; text-align: center; }
-  .wb-tool.active { background: var(--color-primary, #6366f1); color: var(--color-text-inverse, #ffffff); border-color: var(--color-primary, #6366f1); }
-  .wb-tool-danger:hover { background: var(--color-danger, #dc2626); color: var(--color-text-inverse, #ffffff); }
   .wb-message { padding: 24px; text-align: center; color: var(--color-text-secondary, #6b7280); }
   .wb-error { color: var(--color-danger, #dc2626); }
   .wb-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .wb-hidden { display: none; }
-  .wb-toolbar { display: flex; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--color-border-primary, #e5e7eb); flex-wrap: wrap; align-items: center; }
-  .wb-section { font-size: 10px; color: var(--color-text-secondary, #6b7280); text-transform: uppercase; letter-spacing: 0.5px; margin-right: 2px; }
-  .wb-sep { color: var(--color-border-primary, #e5e7eb); user-select: none; }
   .wb-canvas-wrap { flex: 1; min-height: 0; overflow: hidden; position: relative; }
-  .wb-prop-bar { display: flex; gap: 4px; padding: 4px 12px; border-bottom: 1px solid var(--color-border-primary, #e5e7eb); flex-wrap: wrap; align-items: center; position: relative; }
-  .wb-prop-btn { padding: 2px 8px; border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: 4px; background: var(--color-surface-primary, #ffffff); color: var(--color-text-primary, #374151); cursor: pointer; font-size: 12px; display: flex; align-items: center; gap: 2px; }
-  .wb-prop-btn:hover { background: var(--color-surface-hover, rgba(0, 0, 0, 0.05)); }
-  .wb-prop-label { font-size: 10px; text-transform: uppercase; }
-  .wb-active { background: var(--color-primary, #6366f1); color: var(--color-text-inverse, #ffffff); }
-  .wb-swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--color-border-primary, #e5e7eb); display: inline-block; }
-  .wb-popup { position: absolute; top: 100%; left: 16px; z-index: 10; display: flex; gap: 4px; flex-wrap: wrap; padding: 6px; background: var(--color-surface-primary, #ffffff); border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: 6px; box-shadow: var(--shadow-lg, 0 4px 12px rgba(0,0,0,0.1)); align-items: center; }
-  .wb-popup-wide { gap: 6px; min-width: 200px; }
-  .wb-popup-label { width: 100%; font-size: 10px; color: var(--color-text-secondary, #6b7280); text-transform: uppercase; }
-  .wb-popup-none { padding: 2px 8px; border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: 4px; background: var(--color-surface-primary, #ffffff); color: var(--color-text-secondary, #6b7280); cursor: pointer; font-size: 11px; }
-  .wb-popup-swatch { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--color-border-primary, #e5e7eb); cursor: pointer; }
-  .wb-popup-swatch:hover { transform: scale(1.15); }
-  .wb-slider { width: 50px; accent-color: var(--color-primary, #6366f1); }
-  .wb-slider-sm { width: 36px; }
-  .wb-prop-val { font-size: 10px; color: var(--color-text-secondary, #6b7280); min-width: 28px; }
-  .wb-select { font-size: 11px; padding: 2px 4px; border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: 4px; background: var(--color-surface-primary, #ffffff); color: var(--color-text-primary, #374151); }
-  .wb-color-input { width: 28px; height: 22px; border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: 4px; padding: 0; cursor: pointer; }
-  .wb-url-input { flex: 1; font-size: 11px; padding: 3px 6px; border: 1px solid var(--color-border-primary, #e5e7eb); border-radius: 4px; background: var(--color-surface-primary, #ffffff); color: var(--color-text-primary, #374151); min-width: 140px; }
 </style>
