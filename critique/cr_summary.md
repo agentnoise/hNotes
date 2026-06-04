@@ -212,7 +212,7 @@ These are the P1s that recur across sections or are most impactful:
 | P1-P | `WhiteboardEditor.svelte` 1,249 LOC, 51 functions | 10 | L | ✅ Closed (3 passes) — extracted WhiteboardToolbar (180) + WhiteboardPropertyBar (365) + 5 hooks: useWhiteboardPrefs (90), useWhiteboardViewport (235), useFrameMembership (120), useSketchyHelpers (103), useFrameDraw (199). Editor 1,249 → 812 LOC (-437, -35%). +73 unit tests across the hook files. Canvas-mount + fabric event registration remain in the editor as the irreducible orchestrator surface. |
 | P1-Q | `NoteEditor.svelte` 26-module imports | 10 | M | Open |
 | P1-R | `EditorToolbar.svelte` 458 LOC, mixes concerns | 10 | M | Open |
-| P1-S | `DatabaseViewer.svelte` 1,246 LOC, 13 state vars | 11 | L | Open |
+| P1-S | `DatabaseViewer.svelte` 1,246 LOC, 13 state vars | 11 | L | 🟡 In progress — pass 1: extracted useDatabaseSortFilter (183 LOC + 25 tests), DatabaseToolbar (179), DatabaseFilterChips (98). Editor 1,246 → 987 LOC (-259, -21%). Pass 2 candidates: table view, column context menu, add-column dropdown. |
 | P1-T | `CellEditorNoteLink` and `DbQueryEmbed` may have XSS via cell values | 11 | S | ✅ Closed (Sprint 1) — real XSS found in `CellEditorUrl`, scheme allowlist added |
 | P1-U | No CSP header on the frontend | 11 | M | ✅ Closed — strict `Content-Security-Policy` in `frontend/nginx.conf` with SHA-256 hash for the inline FOUC script + `'wasm-unsafe-eval'` for sql.js; companion headers (X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Permissions-Policy). Drift guard test prevents the hash from going stale. |
 | P1-V | `theme.test.ts` doesn't check visual parity | 12 | M | Open |
