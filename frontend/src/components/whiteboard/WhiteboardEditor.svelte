@@ -33,7 +33,8 @@
   } from './Frame';
   import { RoughCanvas } from 'roughjs/bin/canvas';
   import type { SketchyFillStyle } from '@utils/roughRender';
-  import { migrateLegacyHatchObject } from '@utils/roughRender';
+  // migrateLegacyHatchObject is now re-exported indirectly via
+  // useSketchyHelpers' migrateLegacyHatchFields. No direct import here.
   import { installRoughPatch } from '@utils/roughRenderPatch';
   import PromptModal from '@components/PromptModal.svelte';
   import WhiteboardToolbar from './WhiteboardToolbar.svelte';
@@ -47,6 +48,16 @@
     ZOOM_STEP,
   } from '@hooks/useWhiteboardViewport';
   import { createFrameMembership } from '@hooks/useFrameMembership';
+  import {
+    applyPenStyleToPath,
+    forEachRoughTarget,
+    isFabricGroup,
+    migrateLegacyHatchFields,
+    randomSeed,
+    sketchyOptionsFor,
+    syncRoughCaching,
+  } from '@hooks/useSketchyHelpers';
+  import { createFrameDraw, nextFrameName } from '@hooks/useFrameDraw';
 
   registerFrame();
   registerFrameIdProperty();
@@ -205,134 +216,22 @@
     onCanvasMouseUpForPan,
   } = viewport;
 
-  // ── Frame draw state ──
+  // ── Frame draw lifecycle ──
+  // The mouse-down / move / up handlers + the dashed-preview Rect now
+  // live in `useFrameDraw`. The reactive `frameDraw` flag stays here
+  // because the toolbar binds to it as a prop; the hook flips it
+  // through the `setFrameDraw` callback.
   let frameDraw = $state(false);
-  let frameStartX = 0;
-  let frameStartY = 0;
-  let framePreview: Rect | null = null;
-
-  function setupFrameDraw(): void {
-    if (!canvas) return;
-    canvas.isDrawingMode = false;
-    canvas.selection = false;
-    frameDraw = true;
-    canvas.on('mouse:down', onFrameMouseDown);
-    canvas.on('mouse:move', onFrameMouseMove);
-    canvas.on('mouse:up', onFrameMouseUp);
-  }
-
-  function teardownFrameDraw(): void {
-    if (!canvas) return;
-    canvas.off('mouse:down', onFrameMouseDown);
-    canvas.off('mouse:move', onFrameMouseMove);
-    canvas.off('mouse:up', onFrameMouseUp);
-    if (framePreview) { canvas.remove(framePreview); framePreview = null; }
-    frameDraw = false;
-  }
-
-  function onFrameMouseDown(opt: any): void {
-    if (!canvas) return;
-    frameStartX = opt.scenePoint.x;
-    frameStartY = opt.scenePoint.y;
-    framePreview = new Rect({
-      left: frameStartX, top: frameStartY, width: 0, height: 0,
-      // Fabric v7 deprecated the 'left'/'top' origin defaults. Without
-      // pinning these, the rect ends up centered on the cursor instead
-      // of corner-anchored. See the analogous fix in the §41 group-draw.
-      originX: 'left', originY: 'top',
-      fill: 'rgba(59,130,246,0.08)',
-      stroke: '#3b82f6', strokeWidth: 2, strokeDashArray: [8, 5],
-      selectable: false, evented: false,
-      excludeFromExport: true,
-    });
-    canvas.add(framePreview);
-    canvas.requestRenderAll();
-  }
-
-  function onFrameMouseMove(opt: any): void {
-    if (!canvas || !framePreview) return;
-    const x = opt.scenePoint.x;
-    const y = opt.scenePoint.y;
-    const left = Math.min(frameStartX, x);
-    const top = Math.min(frameStartY, y);
-    framePreview.set({
-      left, top,
-      width: Math.abs(x - frameStartX),
-      height: Math.abs(y - frameStartY),
-    });
-    // intersectsWithObject reads cached bounding-box coords; without
-    // setCoords() it would test against the rect's original 0×0 box and
-    // never match any inside objects on mouseup.
-    framePreview.setCoords();
-    canvas.requestRenderAll();
-  }
-
-  function onFrameMouseUp(_opt: any): void {
-    if (!canvas) return;
-    const rect = framePreview;
-    framePreview = null;
-    teardownFrameDraw();
-    tool = 'select';
-    canvas.selection = true;
-
-    if (!rect) return;
-    rect.setCoords();
-
-    const inside = canvas.getObjects().filter(
-      (obj) => obj !== rect && obj.intersectsWithObject(rect),
-    );
-    canvas.remove(rect);
-
-    // Refuse to create a tiny frame from an accidental click with no
-    // contents. A tiny frame *with* contents is still useful, so the
-    // guard only fires when both are true.
-    if (inside.length === 0 && rect.width! * rect.height! < 10) {
-      canvas.requestRenderAll();
-      return;
-    }
-
-    // Frames are containers, not Groups — objects lasso'd into a frame
-    // stay on the canvas at their original positions; only their
-    // `frameId` changes. Members move with the frame via the
-    // object:moving propagation in onMount.
-    const f = new Frame({
-      left: rect.left!, top: rect.top!,
-      width: Math.max(rect.width!, 10),
-      height: Math.max(rect.height!, 10),
-      name: nextFrameName(),
-    });
-    canvas.add(f);
-    // Fabric adds new objects on top of the z-stack and hit-tests
-    // top-down. With the frame on top, clicks on lassoed members would
-    // hit the frame's bbox first and select the frame instead — so
-    // freshly-lasso'd members became uneditable. Send the frame to the
-    // back so members render above it and stay hit-testable.
-    // (Drag-into-frame doesn't have this problem because the frame is
-    // already below the dragged object in the z-stack.)
-    canvas.sendObjectToBack(f);
-    for (const obj of inside) {
-      (obj as any).frameId = f.frameId;
-    }
-    rebuildMemberIndex();
-    canvas.setActiveObject(f);
-    canvas.fire('selection:created', { selected: [f] });
-    canvas.requestRenderAll();
-    bumpActive();
-    persist();
-  }
-
-  function nextFrameName(): string {
-    if (!canvas) return 'Frame 1';
-    const nums: number[] = [];
-    for (const obj of canvas.getObjects()) {
-      if (isFrameObject(obj) && obj.name) {
-        const m = obj.name.match(/^Frame\s+(\d+)$/);
-        if (m) nums.push(parseInt(m[1], 10));
-      }
-    }
-    const n = nums.length ? Math.max(...nums) + 1 : 1;
-    return `Frame ${n}`;
-  }
+  const frameDrawHandle = createFrameDraw({
+    getCanvas: () => canvas,
+    setFrameDraw: (drawing) => { frameDraw = drawing; },
+    setTool: (next) => { tool = next; },
+    bumpActive,
+    persist: () => persist(),
+    rebuildMemberIndex: () => rebuildMemberIndex(),
+  });
+  function setupFrameDraw(): void { frameDrawHandle.setup(); }
+  function teardownFrameDraw(): void { frameDrawHandle.teardown(); }
 
   // ── Frame rename on double-click ──
   function onCanvasDblClick(opt: any): void {
@@ -447,7 +346,8 @@
   function setFillStyle(style: SketchyFillStyle): void {
     const o = activeObj as any;
     if (!o || !canvas) return;
-    forEachRoughTarget(o, (child) => {
+    forEachRoughTarget(o, (c) => {
+      const child = c as any;
       child.fillStyle = style;
       if (style !== 'solid' && typeof child.roughSeed !== 'number') {
         child.roughSeed = randomSeed();
@@ -472,7 +372,8 @@
     // for the toggle direction; otherwise children with mismatched
     // flags could flip in inconsistent directions.
     const next = !o.sketchy;
-    forEachRoughTarget(o, (child) => {
+    forEachRoughTarget(o, (c) => {
+      const child = c as any;
       child.sketchy = next;
       if (next && typeof child.roughSeed !== 'number') {
         child.roughSeed = randomSeed();
@@ -487,71 +388,11 @@
     canvas.fire('object:modified', { target: o });
   }
 
-  /** §45 — Fabric's per-object cache canvas is incompatible with
-   *  rough.js because RoughCanvas draws to the *main* canvas. Disabling
-   *  the cache forces fabric to call _render directly on the main
-   *  canvas where rough.js is drawing. Persists via fabric's default
-   *  serializer so the flag survives save/load. */
-  function syncRoughCaching(o: any): void {
-    const wantsRough = o?.sketchy === true ||
-      (o?.fillStyle && o.fillStyle !== 'solid');
-    if (wantsRough && o.objectCaching !== false) {
-      o.objectCaching = false;
-      o.dirty = true;
-    }
-  }
-
-  /** Walk a fabric object treating Groups as a recursive container of
-   *  their `_objects`. The callback fires on each leaf object whose
-   *  rendering goes through the rough.js patches. */
-  function forEachRoughTarget(o: any, fn: (child: any) => void): void {
-    if (isFabricGroup(o)) {
-      const children: any[] = o._objects ?? [];
-      for (const child of children) forEachRoughTarget(child, fn);
-    } else {
-      fn(o);
-    }
-  }
-
-  function isFabricGroup(o: any): boolean {
-    return o?.type === 'group' || o?.type === 'Group';
-  }
-
-  function randomSeed(): number {
-    return Math.floor(Math.random() * 2 ** 31);
-  }
-
-  /** Construction-time options for new shapes when globalSketchy is on. */
-  function sketchyOptions(): {
-    sketchy?: boolean;
-    roughSeed?: number;
-    objectCaching?: boolean;
-  } {
-    if (!globalSketchy) return {};
-    return { sketchy: true, roughSeed: randomSeed(), objectCaching: false };
-  }
-
-  /** §45F — One-shot migration of §42 legacy hatch fields after
-   *  loadFromJSON. Also runs syncRoughCaching for boards saved with
-   *  sketchy/non-solid-fillStyle before the cache-disable fix. */
-  function migrateLegacyHatchFields(c: Canvas): void {
-    for (const obj of c.getObjects()) {
-      migrateLegacyHatchObject(obj as unknown as Record<string, unknown>);
-      syncRoughCaching(obj);
-    }
-  }
-
-  /** §44 — Apply current pen style (dashed / dotted) to a Path produced
-   *  by PencilBrush. Dash array scales with stroke width so thick
-   *  strokes still read as broken. */
-  function applyPenStyleToPath({ path }: { path?: any }): void {
-    if (!path) return;
-    const w = path.strokeWidth ?? penWidth ?? 1;
-    if (penStyle === 'dashed') {
-      path.set({ strokeDashArray: [w * 3, w * 2] });
-    } else if (penStyle === 'dotted') {
-      path.set({ strokeDashArray: [0, w * 2.5], strokeLineCap: 'round' });
-    }
+  /** Construction-time options for new shapes when globalSketchy is on.
+   *  Wrapper that closes over the rune-backed flag — the underlying
+   *  pure helper lives in `useSketchyHelpers`. */
+  function sketchyOptions() {
+    return sketchyOptionsFor(globalSketchy);
   }
   function setOpacity(value: number): void {
     const o = activeObj; if (!o || !canvas) return;
@@ -735,13 +576,17 @@
         } catch {}
       }
       rebuildMemberIndex();
-      nextFrameName(); // seed counter
+      nextFrameName(canvas); // seed counter
       ready = true;
 
       // §44 — apply current pen dash style to each new Path *before*
       // persist() serializes it. Registering this before persist ensures
       // the dash properties are baked into the saved JSON for the stroke.
-      canvas.on('path:created', applyPenStyleToPath);
+      // The hook's helper takes the path + pen prefs explicitly; we
+      // close over the rune state here.
+      canvas.on('path:created', (e: { path?: unknown }) =>
+        applyPenStyleToPath(e.path, penWidth, penStyle),
+      );
 
       canvas.on('object:added', persist);
       canvas.on('object:modified', (e: any) => {
