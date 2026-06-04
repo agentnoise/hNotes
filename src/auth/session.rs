@@ -1,11 +1,10 @@
 use chrono::{DateTime, Duration, Utc};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::storage::helpers::atomic_write_json;
+use crate::storage::helpers::{atomic_write_json, load_or_default};
 
 pub const SESSIONS_FILE: &str = ".sessions.json";
 pub const DEFAULT_SESSION_MAX_AGE_HOURS: i64 = 720; // 30 days
@@ -89,16 +88,8 @@ pub fn cleanup_expired_sessions(config: &mut SessionsConfig) -> bool {
 }
 
 pub fn load_sessions(root: &Path) -> io::Result<SessionsConfig> {
-    let path = root.join(SESSIONS_FILE);
-    if !path.exists() {
-        return Ok(SessionsConfig::default());
-    }
-    let data = fs::read_to_string(&path)?;
-    let mut config: SessionsConfig =
-        serde_json::from_str(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
+    let mut config: SessionsConfig = load_or_default(&root.join(SESSIONS_FILE))?;
     cleanup_expired_sessions(&mut config);
-
     Ok(config)
 }
 

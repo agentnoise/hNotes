@@ -1,7 +1,7 @@
 use super::manifest::{
     validate_manifest, validate_plugin_id, InstalledPlugin, PluginManifest, PluginStatus,
 };
-use crate::storage::helpers::atomic_write_json;
+use crate::storage::helpers::{atomic_write_json, load_or_default, load_or_default_lossy};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read};
@@ -12,7 +12,7 @@ pub const PLUGIN_MANIFEST_FILE: &str = "manifest.json";
 const PLUGIN_SETTINGS_FILE: &str = "settings.json";
 const PLUGIN_STATE_FILE: &str = "state.json";
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct PluginState {
     enabled: bool,
 }
@@ -308,18 +308,7 @@ pub fn load_plugin_settings(root: &Path, plugin_id: &str) -> io::Result<HashMap<
         .join(PLUGINS_DIR)
         .join(plugin_id)
         .join(PLUGIN_SETTINGS_FILE);
-    if !settings_path.exists() {
-        return Ok(HashMap::new());
-    }
-
-    let data = fs::read_to_string(&settings_path)?;
-    let settings: HashMap<String, String> = serde_json::from_str(&data).map_err(|e| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("Invalid settings JSON: {}", e),
-        )
-    })?;
-    Ok(settings)
+    load_or_default(&settings_path)
 }
 
 pub fn save_plugin_settings(
@@ -378,18 +367,7 @@ pub fn get_plugin_client_js_path(root: &Path, plugin_id: &str) -> io::Result<Str
 }
 
 fn load_plugin_state(plugin_dir: &Path) -> PluginState {
-    let state_path = plugin_dir.join(PLUGIN_STATE_FILE);
-    if !state_path.exists() {
-        return PluginState { enabled: false };
-    }
-
-    match fs::read_to_string(&state_path)
-        .ok()
-        .and_then(|data| serde_json::from_str::<PluginState>(&data).ok())
-    {
-        Some(state) => state,
-        None => PluginState { enabled: false },
-    }
+    load_or_default_lossy(&plugin_dir.join(PLUGIN_STATE_FILE))
 }
 
 fn save_plugin_state(plugin_dir: &Path, state: &PluginState) -> io::Result<()> {
