@@ -42,6 +42,11 @@
     loadWhiteboardPrefs,
     saveWhiteboardPrefs,
   } from '@hooks/useWhiteboardPrefs';
+  import {
+    createWhiteboardViewport,
+    ZOOM_STEP,
+  } from '@hooks/useWhiteboardViewport';
+  import { createFrameMembership } from '@hooks/useFrameMembership';
 
   registerFrame();
   registerFrameIdProperty();
@@ -137,13 +142,22 @@
   const curStrokeWidth = $derived((activeObj as any)?.strokeWidth ?? 2);
 
   // ── Frame membership index ──
-  let frameMemberIndex: Map<string, Set<import('fabric').FabricObject>> = new Map();
-  let frameDragStash: Map<string, { lastLeft: number; lastTop: number; moving: boolean }> = new Map();
+  // Pulled into `useFrameMembership` so the pure walks (rebuild,
+  // find-owning) get unit-tested without spinning up fabric. The hook
+  // owns the two maps; we keep aliases here so the existing call sites
+  // (rebuildMemberIndex, frameMemberIndex.get(...), etc.) read the
+  // same way they did pre-extraction.
+  const frameMembership = createFrameMembership();
+  const frameMemberIndex = frameMembership.memberIndex;
+  const frameDragStash = frameMembership.dragStash;
+  function rebuildMemberIndex(): void {
+    frameMembership.rebuild(canvas);
+  }
+  function findOwningFrame(obj: import('fabric').FabricObject): import('./Frame').Frame | null {
+    return frameMembership.findOwning(canvas, obj);
+  }
 
   // ── §46 viewport (pan + zoom) ──
-  const ZOOM_MIN = 0.1;
-  const ZOOM_MAX = 5;
-  const ZOOM_STEP = 1.25;
   // Live zoom readout reads from canvas.getZoom() via the activeKey bump
   // pattern — wheel/zoom/reset all call bumpActive after mutating the
   // viewport so the % display refreshes.
@@ -156,136 +170,6 @@
   // spaceHeld` tracks the spacebar regardless of mouse state, so the
   // cursor can show grab even before mousedown.
   let panDrag = $state({ active: false, spaceHeld: false });
-  let panLast = { x: 0, y: 0 };
-  let panPrevSelection = true;
-
-  function clampZoom(z: number): number {
-    return Math.min(Math.max(z, ZOOM_MIN), ZOOM_MAX);
-  }
-
-  function zoomBy(factor: number): void {
-    if (!canvas) return;
-    const next = clampZoom(canvas.getZoom() * factor);
-    canvas.zoomToPoint({ x: canvas.getWidth() / 2, y: canvas.getHeight() / 2 } as any, next);
-    bumpActive();
-  }
-
-  function resetViewport(): void {
-    if (!canvas) return;
-    canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
-    canvas.requestRenderAll();
-    bumpActive();
-    persist();
-  }
-
-  // ── §46 viewport event handlers ──
-
-  function onCanvasWheel(opt: any): void {
-    if (!canvas) return;
-    const e = opt.e as WheelEvent;
-    e.preventDefault();
-    e.stopPropagation();
-    // Trackpad pinch comes in as Ctrl+wheel from the OS. Treat plain
-    // wheel (mouse) and Ctrl+wheel (trackpad pinch) both as zoom.
-    // Shift+wheel pans the X axis. Plain trackpad two-finger scroll
-    // (no Ctrl) arrives with small deltas in both axes — treat that
-    // as pan.
-    const isPinchOrMouse = e.ctrlKey || (e.deltaY !== 0 && e.deltaX === 0 && !e.shiftKey);
-    if (isPinchOrMouse) {
-      const next = clampZoom(canvas.getZoom() * Math.pow(0.999, e.deltaY));
-      canvas.zoomToPoint({ x: e.offsetX, y: e.offsetY } as any, next);
-      bumpActive();
-      schedulePersist();
-      return;
-    }
-    if (e.shiftKey) {
-      canvas.relativePan({ x: -e.deltaY, y: 0 } as any);
-    } else {
-      canvas.relativePan({ x: -e.deltaX, y: -e.deltaY } as any);
-    }
-    bumpActive();
-    schedulePersist();
-  }
-
-  // Spacebar handling. Capture on keydown / release on keyup, but only
-  // when the focused element isn't an input/textarea/contenteditable —
-  // we don't want space to start a pan while the user is typing a frame
-  // name into the rename modal.
-  function onWindowKeyDown(e: KeyboardEvent): void {
-    const t = e.target as HTMLElement | null;
-    // Skip when the user is typing into an input/textarea/contenteditable.
-    // Covers the rename modal AND fabric's hidden IText edit-mode
-    // textarea, so typing or backspacing while editing text doesn't
-    // bubble out and delete the whole object.
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-
-    if (e.code === 'Space') {
-      if (!panDrag.spaceHeld) {
-        panDrag.spaceHeld = true;
-        if (canvas) canvas.defaultCursor = 'grab';
-      }
-      e.preventDefault();
-      return;
-    }
-
-    if (e.code === 'Delete' || e.code === 'Backspace') {
-      if (!canvas || !ready) return;
-      if (canvas.getActiveObjects().length === 0) return;
-      deleteSelected();
-      e.preventDefault();
-    }
-  }
-
-  function onWindowKeyUp(e: KeyboardEvent): void {
-    if (e.code !== 'Space') return;
-    panDrag.spaceHeld = false;
-    if (canvas && !panDrag.active) canvas.defaultCursor = 'default';
-  }
-
-  function onWindowBlur(): void {
-    // Browser blur (alt-tab, focus loss) can leave the space-held flag
-    // stuck. Clear it.
-    if (panDrag.spaceHeld || panDrag.active) {
-      panDrag.spaceHeld = false;
-      panDrag.active = false;
-      if (canvas) canvas.defaultCursor = 'default';
-    }
-  }
-
-  function onCanvasMouseDownForPan(opt: any): void {
-    if (!canvas) return;
-    const e = opt.e as MouseEvent;
-    const wantsPan = panDrag.spaceHeld || e.button === 1;
-    if (!wantsPan) return;
-    // Pan only kicks in when the user isn't holding a draw tool;
-    // otherwise shape/frame draw owns the mouse.
-    if (tool !== 'select' && tool !== 'pen') return;
-    panDrag.active = true;
-    panLast = { x: e.clientX, y: e.clientY };
-    panPrevSelection = canvas.selection ?? true;
-    canvas.selection = false;
-    canvas.defaultCursor = 'grabbing';
-    canvas.discardActiveObject();
-    canvas.requestRenderAll();
-  }
-
-  function onCanvasMouseMoveForPan(opt: any): void {
-    if (!canvas || !panDrag.active) return;
-    const e = opt.e as MouseEvent;
-    const dx = e.clientX - panLast.x;
-    const dy = e.clientY - panLast.y;
-    panLast = { x: e.clientX, y: e.clientY };
-    canvas.relativePan({ x: dx, y: dy } as any);
-    bumpActive();
-  }
-
-  function onCanvasMouseUpForPan(): void {
-    if (!canvas || !panDrag.active) return;
-    panDrag.active = false;
-    canvas.selection = panPrevSelection;
-    canvas.defaultCursor = panDrag.spaceHeld ? 'grab' : 'default';
-    schedulePersist();
-  }
 
   // Debounce-persist via the existing scheduleSave so rapid wheel
   // events don't fire one save per tick. scheduleSave already debounces
@@ -295,64 +179,31 @@
     persist();
   }
 
-  function rebuildMemberIndex(): void {
-    if (!canvas) return;
-    frameMemberIndex.clear();
-    for (const obj of canvas.getObjects()) {
-      // `frameId` is overloaded: on a Frame it's the frame's *own* id;
-      // on every other object it's the id of the owning frame. Skip
-      // frames here — including a frame in its own member set causes
-      // recomputeFrameBounds to feed its current bbox back into the
-      // new bbox calc and grow by 2*pad on every member move.
-      if (isFrameObject(obj)) continue;
-      const fid = (obj as any).frameId as string | undefined;
-      if (fid) {
-        let set = frameMemberIndex.get(fid);
-        if (!set) { set = new Set(); frameMemberIndex.set(fid, set); }
-        set.add(obj);
-      }
-    }
-  }
-
-  function findOwningFrame(obj: import('fabric').FabricObject): Frame | null {
-    if (!canvas) return null;
-    // Use the object's own center via getCenterPoint() — fabric handles
-    // origin and scale internally, so we don't have to reimplement the
-    // arithmetic (the previous origin/scale formula here was both
-    // ignoring scale for non-center origins and over-counting it for
-    // center, so the center was wrong for any scaled shape).
-    const center = (obj as any).getCenterPoint?.() ?? {
-      x: (obj.left ?? 0) + (obj.width ?? 0) / 2,
-      y: (obj.top ?? 0) + (obj.height ?? 0) / 2,
-    };
-    const cx = center.x;
-    const cy = center.y;
-    // Walk the canvas live rather than reading from the `$derived`
-    // allFrames snapshot — Svelte 5 $derived only re-evaluates when its
-    // tracked deps change, and `canvas.getObjects()` is a method call
-    // on a stable object reference. The snapshot stays empty as new
-    // frames are added, so drag-end pairing was always missing them.
-    let best: Frame | null = null;
-    let bestArea = Infinity;
-    for (const candidate of canvas.getObjects()) {
-      if (!isFrameObject(candidate) || candidate === obj) continue;
-      const frame = candidate as Frame;
-      const fl = frame.left!;
-      const ft = frame.top!;
-      const fr = fl + frame.width! * (frame.scaleX ?? 1);
-      const fb = ft + frame.height! * (frame.scaleY ?? 1);
-      if (cx >= fl && cx <= fr && cy >= ft && cy <= fb) {
-        const area =
-          frame.width! * (frame.scaleX ?? 1) *
-          frame.height! * (frame.scaleY ?? 1);
-        if (area < bestArea) {
-          bestArea = area;
-          best = frame;
-        }
-      }
-    }
-    return best;
-  }
+  // Viewport hook: pan + zoom + space-bar/delete keyboard + middle-
+  // button pan. All the bookkeeping moved into the hook; we just pass
+  // it live getters for the canvas/tool/ready signals and the callbacks
+  // it needs to fire after mutations.
+  const viewport = createWhiteboardViewport({
+    getCanvas: () => canvas,
+    getTool: () => tool,
+    isReady: () => ready,
+    panState: panDrag,
+    bumpActive,
+    schedulePersist,
+    persist: () => persist(),
+    deleteSelected: () => deleteSelected(),
+  });
+  const {
+    zoomBy,
+    resetViewport,
+    onCanvasWheel,
+    onWindowKeyDown,
+    onWindowKeyUp,
+    onWindowBlur,
+    onCanvasMouseDownForPan,
+    onCanvasMouseMoveForPan,
+    onCanvasMouseUpForPan,
+  } = viewport;
 
   // ── Frame draw state ──
   let frameDraw = $state(false);
