@@ -209,7 +209,7 @@ These are the P1s that recur across sections or are most impactful:
 | P1-M | `handleErrorResponse` triggers lock screen on 401 — side effect in generic wrapper | 8 | S | ✅ Closed — `isAuthEndpoint` switched from `includes` to path-prefix `startsWith(AUTH_PREFIX)` |
 | P1-N | `?root=` and path-segment encoding duplicated 15+ times | 8 | S | ✅ Closed (Sprint 1) |
 | P1-O | `setRateLimitedUntil` exists but unused | 9 | S | ✅ Closed (Goal 48, `b5ee465`) |
-| P1-P | `WhiteboardEditor.svelte` 1,249 LOC, 51 functions | 10 | L | 🟡 In progress — first pass extracted WhiteboardToolbar (180 LOC) + WhiteboardPropertyBar (365 LOC) + useWhiteboardPrefs hook (90 LOC + tests). Editor 1,249 → 1,116 (-133 LOC). Further extractions (viewport hook, frame-management hook, canvas-lifecycle subcomponent) still open. |
+| P1-P | `WhiteboardEditor.svelte` 1,249 LOC, 51 functions | 10 | L | 🟡 In progress — passes 1+2: extracted WhiteboardToolbar (180) + WhiteboardPropertyBar (365) + useWhiteboardPrefs (90+117 tests) + useWhiteboardViewport (235+135 tests) + useFrameMembership (120+148 tests). Editor 1,249 → 967 LOC (-282, -22.6%). Canvas-lifecycle subcomponent extraction still open as pass 3. |
 | P1-Q | `NoteEditor.svelte` 26-module imports | 10 | M | Open |
 | P1-R | `EditorToolbar.svelte` 458 LOC, mixes concerns | 10 | M | Open |
 | P1-S | `DatabaseViewer.svelte` 1,246 LOC, 13 state vars | 11 | L | Open |
