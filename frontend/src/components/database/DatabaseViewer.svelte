@@ -23,19 +23,13 @@
     clearDatabase,
   } from '@stores/database.svelte';
   import type { ColumnType, ColumnDefRequest } from '@app-types/index';
-  import { defaultCellValue } from '@app-types/index';
-  import CellEditorText from './CellEditorText.svelte';
-  import CellEditorNumber from './CellEditorNumber.svelte';
-  import CellEditorSelect from './CellEditorSelect.svelte';
-  import CellEditorMultiSelect from './CellEditorMultiSelect.svelte';
-  import CellEditorDate from './CellEditorDate.svelte';
-  import CellEditorCheckbox from './CellEditorCheckbox.svelte';
-  import CellEditorUrl from './CellEditorUrl.svelte';
-  import CellEditorNoteLink from './CellEditorNoteLink.svelte';
   import KanbanView from './KanbanView.svelte';
   import ColumnEditor from './ColumnEditor.svelte';
   import DatabaseToolbar from './DatabaseToolbar.svelte';
   import DatabaseFilterChips from './DatabaseFilterChips.svelte';
+  import DatabaseTableView from './DatabaseTableView.svelte';
+  import DatabaseColumnContextMenu from './DatabaseColumnContextMenu.svelte';
+  import DatabaseAddColumnDropdown from './DatabaseAddColumnDropdown.svelte';
   import {
     buildDisplayRows,
     removeFilter as removeFilterFromList,
@@ -126,14 +120,6 @@
   const displayRows = $derived(() =>
     buildDisplayRows(schema, data, sortColumnId, sortDirection, activeFilters),
   );
-
-  function getCellValue(row: Record<string, unknown>, column: { id: string; type: ColumnType }): unknown {
-    const value = row[column.id];
-    if (value === null || value === undefined) {
-      return defaultCellValue(column.type);
-    }
-    return value;
-  }
 
   function handleCellSave(rowId: string, columnId: string, value: unknown): void {
     if (!schema) return;
@@ -358,13 +344,9 @@
     showAddColumn = !showAddColumn;
   }
 
-  function handleAddColumnDropdownClick(event: MouseEvent): void {
-    event.stopPropagation();
-  }
-
-  function handleContextMenuClick(event: MouseEvent): void {
-    event.stopPropagation();
-  }
+  // (handleAddColumnDropdownClick / handleContextMenuClick — the
+  // stopPropagation wrappers — moved into the respective subcomponents
+  // alongside the popups themselves.)
 
   // --- Column editor handlers ---
   function handleOpenColumnEditor(): void {
@@ -415,12 +397,6 @@
     return () => document.removeEventListener('click', handleClickOutside);
   });
 
-  // Get the sort indicator for a column
-  function getSortIndicator(columnId: string): string {
-    if (sortColumnId !== columnId || !sortDirection) return '';
-    return sortDirection === 'asc' ? ' ▲' : ' ▼';
-  }
-
   // Get the column being right-clicked (for context menu)
   const contextMenuColumn = $derived(() => {
     if (!contextMenuColumnId || !schema) return null;
@@ -459,140 +435,21 @@
       onRemoveFilterOption={removeFilterOption}
     />
 
-    <!-- Table View -->
     {#if view === 'table'}
-      <div class="db-table-container">
-        <table class="db-table">
-          <thead>
-            <tr>
-              {#each schema.columns as column}
-                <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-                <th
-                  class="db-th"
-                  class:db-th--sorted={sortColumnId === column.id}
-                  onclick={() => handleColumnHeaderClick(column.id)}
-                  oncontextmenu={(e) => handleContextMenu(e, column.id)}
-                >
-                  {column.name}{getSortIndicator(column.id)}
-                  <span class="db-th-type">{column.type === 'multi_select' ? 'multi-select' : column.type}</span>
-                </th>
-              {/each}
-              <th class="db-th db-th--actions">
-                <button class="db-btn db-btn--small" onclick={handleAddColumnClick} title="Add column">
-                  +
-                </button>
-              </th>
-              <th class="db-th db-th--row-actions"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#if displayRows().length === 0}
-              <tr>
-                <td
-                  class="db-td db-td--empty"
-                  colspan={schema.columns.length + 2}
-                >
-                  {activeFilters.length > 0 ? 'No rows match the current filters.' : 'No data yet. Add a row to get started.'}
-                </td>
-              </tr>
-            {:else}
-              {#each displayRows() as row (row.id)}
-                <tr class="db-row">
-                  {#each schema.columns as column}
-                    <td class="db-td">
-                      {#if column.type === 'text'}
-                        <CellEditorText
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: string) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {:else if column.type === 'number'}
-                        <CellEditorNumber
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: number) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {:else if column.type === 'select'}
-                        <CellEditorSelect
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: string) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {:else if column.type === 'multi_select'}
-                        <CellEditorMultiSelect
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: string[]) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {:else if column.type === 'date'}
-                        <CellEditorDate
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: string) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {:else if column.type === 'checkbox'}
-                        <CellEditorCheckbox
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: boolean) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {:else if column.type === 'url'}
-                        <CellEditorUrl
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: string) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {:else if column.type === 'note_link'}
-                        <CellEditorNoteLink
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: string) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {:else}
-                        <CellEditorText
-                          value={getCellValue(row.fields, column)}
-                          {column}
-                          onSave={(val: string) => handleCellSave(row.id, column.id, val)}
-                        />
-                      {/if}
-                    </td>
-                  {/each}
-                  <td class="db-td db-td--actions"></td>
-                  <td class="db-td db-td--row-actions">
-                    {#if confirmDeleteRowId === row.id}
-                      <div class="db-confirm-delete">
-                        <span>Delete?</span>
-                        <button
-                          class="db-btn db-btn--danger db-btn--small"
-                          onclick={() => handleDeleteRow(row.id)}
-                        >
-                          Yes
-                        </button>
-                        <button
-                          class="db-btn db-btn--small"
-                          onclick={() => confirmDeleteRowId = null}
-                        >
-                          No
-                        </button>
-                      </div>
-                    {:else}
-                      <button
-                        class="db-btn db-btn--icon"
-                        onclick={() => confirmDeleteRowId = row.id}
-                        title="Delete row"
-                      >
-                        🗑️
-                      </button>
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-            {/if}
-          </tbody>
-        </table>
-      </div>
+      <DatabaseTableView
+        columns={schema.columns}
+        rows={displayRows()}
+        hasActiveFilters={activeFilters.length > 0}
+        {sortColumnId}
+        {sortDirection}
+        bind:confirmDeleteRowId
+        onColumnHeaderClick={handleColumnHeaderClick}
+        onContextMenu={handleContextMenu}
+        onAddColumnClick={handleAddColumnClick}
+        onCellSave={handleCellSave}
+        onDeleteRow={handleDeleteRow}
+      />
     {:else}
-      <!-- Kanban View -->
       <KanbanView
         dbId={schema.id}
         columns={schema.columns}
@@ -600,106 +457,35 @@
       />
     {/if}
 
-    <!-- Add column dropdown (fixed positioning to escape overflow containers) -->
     {#if showAddColumn}
-      <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-      <div
-        class="db-add-column-dropdown"
-        style="right: {window.innerWidth - addColumnX}px; top: {addColumnY}px;"
-        onclick={handleAddColumnDropdownClick}
-      >
-        <div class="db-add-column-form">
-          <input
-            class="modal-input db-add-column-name"
-            type="text"
-            placeholder="Column name"
-            bind:value={newColumnName}
-            onkeydown={(e) => e.key === 'Enter' && handleAddColumn()}
-          />
-          <select class="modal-input db-add-column-type" bind:value={newColumnType}>
-            {#each COLUMN_TYPES as ct}
-              <option value={ct.value}>{ct.label}</option>
-            {/each}
-          </select>
-          <button class="btn-confirm db-add-column-confirm" onclick={handleAddColumn}>
-            Add
-          </button>
-        </div>
-      </div>
-      <div class="click-overlay" onclick={() => showAddColumn = false}></div>
+      <DatabaseAddColumnDropdown
+        anchorX={window.innerWidth - addColumnX}
+        anchorY={addColumnY}
+        bind:name={newColumnName}
+        bind:type={newColumnType}
+        columnTypes={COLUMN_TYPES}
+        onAdd={handleAddColumn}
+        onClose={() => { showAddColumn = false; }}
+      />
     {/if}
 
-    <!-- Context menu for column headers -->
-    {#if contextMenuColumnId}
-      <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-      <div
-        class="db-context-menu"
-        style="left: {contextMenuX}px; top: {contextMenuY}px;"
-        onclick={handleContextMenuClick}
-      >
-        {#if contextMenuColumn()?.type !== 'checkbox'}
-          {#if contextMenuColumn()?.type === 'select' || contextMenuColumn()?.type === 'multi_select'}
-            <button class="dropdown-item" onclick={handleFilterSelectOptions}>
-              Filter options…
-            </button>
-          {:else if contextMenuColumn()?.type === 'number'}
-            <button class="dropdown-item" onclick={() => handleFilterNumber('eq')}>
-              Equal to…
-            </button>
-            <button class="dropdown-item" onclick={() => handleFilterNumber('gt')}>
-              Greater than…
-            </button>
-            <button class="dropdown-item" onclick={() => handleFilterNumber('lt')}>
-              Less than…
-            </button>
-          {:else}
-            <button class="dropdown-item" onclick={handleFilterContains}>
-              Contains…
-            </button>
-          {/if}
-        {/if}
-        {#if contextMenuColumn()?.type === 'checkbox'}
-          <button class="dropdown-item" onclick={() => handleFilterCheckbox('checked')}>
-            Show Checked
-          </button>
-          <button class="dropdown-item" onclick={() => handleFilterCheckbox('unchecked')}>
-            Show Unchecked
-          </button>
-          <button class="dropdown-item" onclick={() => handleFilterCheckbox('all')}>
-            Show All
-          </button>
-        {/if}
-        <div class="menu-separator"></div>
-        <button class="dropdown-item" onclick={handleSortAsc}>
-          Sort Ascending
-        </button>
-        <button class="dropdown-item" onclick={handleSortDesc}>
-          Sort Descending
-        </button>
-        {#if sortColumnId === contextMenuColumnId}
-          <button class="dropdown-item" onclick={handleRemoveSort}>
-            Remove Sort
-          </button>
-        {/if}
-        <div class="menu-separator"></div>
-        <button class="dropdown-item" onclick={handleOpenColumnEditor}>
-          Edit column…
-        </button>
-        {#if confirmDeleteColumnId === contextMenuColumnId}
-          <button class="dropdown-item dropdown-item--danger" onclick={() => handleDeleteColumn(contextMenuColumnId ?? '')}>
-            Confirm Delete Column
-          </button>
-          <button class="dropdown-item" onclick={() => confirmDeleteColumnId = null}>
-            Cancel
-          </button>
-        {:else}
-          <button class="dropdown-item dropdown-item--danger" onclick={() => confirmDeleteColumnId = contextMenuColumnId}>
-            Delete Column
-          </button>
-        {/if}
-      </div>
-      <div class="click-overlay" onclick={closeContextMenu}></div>
-    {/if}
+    <DatabaseColumnContextMenu
+      column={contextMenuColumn()}
+      x={contextMenuX}
+      y={contextMenuY}
+      isSorted={sortColumnId === contextMenuColumnId}
+      bind:confirmDeleteColumnId
+      onFilterSelectOptions={handleFilterSelectOptions}
+      onFilterNumber={handleFilterNumber}
+      onFilterContains={handleFilterContains}
+      onFilterCheckbox={handleFilterCheckbox}
+      onSortAsc={handleSortAsc}
+      onSortDesc={handleSortDesc}
+      onRemoveSort={handleRemoveSort}
+      onOpenColumnEditor={handleOpenColumnEditor}
+      onDeleteColumn={handleDeleteColumn}
+      onClose={closeContextMenu}
+    />
 
     <!-- Column Editor Modal -->
     {#if schema}
@@ -729,200 +515,9 @@
     overflow: hidden;
   }
 
-  /* Toolbar + view-switcher styles moved into DatabaseToolbar.svelte.
-     Filter-chip styles moved into DatabaseFilterChips.svelte. */
-
-  /* Buttons (kept here because the delete-row icon, add-column form
-     button, and context-menu trigger all use this class family). */
-  .db-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 12px;
-    border: 1px solid var(--color-db-border, #d1d5db);
-    border-radius: var(--border-radius-md);
-    background: var(--color-db-add-btn-bg, #eff6ff);
-    color: var(--color-db-add-btn-text, #3b82f6);
-    font-size: 13px;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    white-space: nowrap;
-  }
-
-  .db-btn:hover {
-    background: var(--color-db-add-btn-hover, #dbeafe);
-  }
-
-  .db-btn--small {
-    padding: 2px 6px;
-    font-size: 12px;
-  }
-
-  .db-btn--danger {
-    color: var(--color-danger-bright, #ef4444);
-    border-color: var(--color-border-danger, #fca5a5);
-  }
-
-  .db-btn--icon {
-    padding: 2px 4px;
-    border: none;
-    background: transparent;
-    font-size: 13px;
-    opacity: 0;
-    transition: opacity 0.15s ease;
-  }
-
-  .db-row:hover .db-btn--icon {
-    opacity: 1;
-  }
-
-  /* Table */
-  .db-table-container {
-    flex: 1;
-    overflow: auto;
-    padding: 0;
-  }
-
-  .db-table {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: auto;
-  }
-
-  .db-th {
-    padding: 6px 12px;
-    font-size: 12px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-db-header-text, #111827);
-    background: var(--color-db-header-bg, #f3f4f6);
-    border-bottom: 2px solid var(--color-db-border, #d1d5db);
-    border-right: 1px solid var(--color-db-border, #d1d5db);
-    text-align: left;
-    white-space: nowrap;
-    user-select: none;
-    cursor: pointer;
-  }
-
-  .db-th--sorted {
-    background: var(--color-db-cell-active, #eff6ff);
-  }
-
-  .db-th:last-child {
-    border-right: none;
-  }
-
-  .db-th-type {
-    font-weight: 400;
-    font-size: 10px;
-    text-transform: none;
-    letter-spacing: 0;
-    color: var(--color-text-tertiary, #9ca3af);
-    margin-left: 4px;
-  }
-
-  .db-th--actions {
-    width: 30px;
-    min-width: 30px;
-    padding: 4px 6px;
-    text-align: center;
-  }
-
-  .db-th--row-actions {
-    width: 60px;
-    min-width: 60px;
-  }
-
-  .db-td {
-    padding: 4px 8px;
-    font-size: 13px;
-    color: var(--color-text-primary, #374151);
-    border-bottom: 1px solid var(--color-db-border, #d1d5db);
-    border-right: 1px solid var(--color-db-border, #d1d5db);
-    min-height: 28px;
-    vertical-align: top;
-  }
-
-  .db-td:last-child {
-    border-right: none;
-  }
-
-  .db-td--empty {
-    text-align: center;
-    color: var(--color-db-empty-text, #9ca3af);
-    font-style: italic;
-    padding: 24px 12px;
-  }
-
-  .db-td--actions {
-    padding: 2px;
-  }
-
-  .db-td--row-actions {
-    padding: 2px 4px;
-    text-align: center;
-  }
-
-  .db-row:hover .db-td {
-    background: var(--color-db-cell-hover, rgba(0, 0, 0, 0.04));
-  }
-
-  /* Add column dropdown */
-  .db-add-column-dropdown {
-    position: fixed;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-menu, #dddddd);
-    border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
-    padding: 8px;
-    z-index: var(--z-index-modal-above);
-    min-width: 220px;
-  }
-
-  .db-add-column-form {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .db-add-column-name {
-    font-size: 13px;
-  }
-
-  .db-add-column-type {
-    font-size: 13px;
-  }
-
-  .db-add-column-confirm {
-    font-size: 13px;
-    padding: 4px 12px;
-  }
-
-  /* Context menu */
-  .db-context-menu {
-    position: fixed;
-    z-index: calc(var(--z-index-modal) + 1);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-menu, #dddddd);
-    border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
-    padding: 4px 0;
-    min-width: 180px;
-  }
-
-  .dropdown-item--danger {
-    color: var(--color-danger-bright, #ef4444) !important;
-  }
-
-  /* Confirm delete row */
-  .db-confirm-delete {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    color: var(--color-danger-bright, #ef4444);
-  }
+  /* Toolbar / filter-chip / table / add-column / context-menu styles
+     all moved into their respective subcomponents. What remains is
+     just the outer shell (database-viewer, loading, error, empty). */
 
   /* Loading */
   .db-loading {
