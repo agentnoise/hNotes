@@ -4,6 +4,7 @@ use std::sync::Mutex;
 
 pub mod crud;
 pub mod helpers;
+pub mod managed;
 pub mod path_util;
 #[cfg(test)]
 mod tests;
