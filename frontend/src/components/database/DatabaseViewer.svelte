@@ -34,6 +34,14 @@
   import CellEditorNoteLink from './CellEditorNoteLink.svelte';
   import KanbanView from './KanbanView.svelte';
   import ColumnEditor from './ColumnEditor.svelte';
+  import DatabaseToolbar from './DatabaseToolbar.svelte';
+  import DatabaseFilterChips from './DatabaseFilterChips.svelte';
+  import {
+    buildDisplayRows,
+    removeFilter as removeFilterFromList,
+    removeFilterOption as removeFilterOptionFromList,
+    type ActiveFilter,
+  } from '@hooks/useDatabaseSortFilter';
 
   interface Props {
     databaseId: string;
@@ -78,13 +86,8 @@
   let sortDirection = $state<'asc' | 'desc' | null>(null);
 
   // --- Filtering state ---
-  type FilterValue = string | string[] | boolean | number | null;
-  interface ActiveFilter {
-    columnId: string;
-    columnName: string;
-    operator: string;
-    value: FilterValue;
-  }
+  // The ActiveFilter type + per-type filter predicates moved into the
+  // useDatabaseSortFilter hook. We just hold the list here.
   let activeFilters = $state<ActiveFilter[]>([]);
 
   const COLUMN_TYPES: { value: ColumnType; label: string }[] = [
@@ -118,96 +121,11 @@
     };
   });
 
-  // --- Computed: sorted and filtered rows ---
-  const displayRows = $derived(() => {
-    if (!schema || !data) return [];
-
-    let rows = [...data];
-
-    // Apply filters
-    for (const filter of activeFilters) {
-      const col = schema.columns.find(c => c.id === filter.columnId);
-      if (!col) continue;
-
-      rows = rows.filter(row => {
-        const rawVal = row.fields[col.id];
-        const val = rawVal === null || rawVal === undefined ? defaultCellValue(col.type) : rawVal;
-
-        switch (col.type) {
-          case 'text':
-          case 'url':
-          case 'note_link': {
-            // "contains" filter
-            const str = String(val).toLowerCase();
-            const filterStr = String(filter.value).toLowerCase();
-            return str.includes(filterStr);
-          }
-          case 'select': {
-            // multiselect: checked options
-            const filterArr = filter.value as string[];
-            if (!filterArr || filterArr.length === 0) return true;
-            return filterArr.includes(String(val));
-          }
-          case 'multi_select': {
-            const filterArr = filter.value as string[];
-            if (!filterArr || filterArr.length === 0) return true;
-            const arr = Array.isArray(val) ? val : [];
-            return (arr as string[]).some(v => filterArr.includes(v));
-          }
-          case 'checkbox': {
-            if (filter.value === true) return !!val;
-            if (filter.value === false) return !val;
-            return true;
-          }
-          case 'number': {
-            const num = typeof val === 'number' ? val : NaN;
-            const filterNum = typeof filter.value === 'number' ? filter.value as number : NaN;
-            if (isNaN(num) || isNaN(filterNum)) return true;
-            if (filter.operator === 'eq') return num === filterNum;
-            if (filter.operator === 'gt') return num > filterNum;
-            if (filter.operator === 'lt') return num < filterNum;
-            return true;
-          }
-          case 'date': {
-            const str = String(val).toLowerCase();
-            const filterStr = String(filter.value).toLowerCase();
-            return str.includes(filterStr);
-          }
-          default:
-            return true;
-        }
-      });
-    }
-
-    // Apply sorting
-    if (sortColumnId && sortDirection) {
-      const col = schema.columns.find(c => c.id === sortColumnId);
-      if (col) {
-        rows.sort((a, b) => {
-          const aVal = a.fields[col.id];
-          const bVal = b.fields[col.id];
-          const aDefault = aVal === null || aVal === undefined ? defaultCellValue(col.type) : aVal;
-          const bDefault = bVal === null || bVal === undefined ? defaultCellValue(col.type) : bVal;
-
-          let comparison = 0;
-          if (typeof aDefault === 'string' && typeof bDefault === 'string') {
-            comparison = aDefault.localeCompare(bDefault);
-          } else if (typeof aDefault === 'number' && typeof bDefault === 'number') {
-            comparison = aDefault - bDefault;
-          } else if (typeof aDefault === 'boolean' && typeof bDefault === 'boolean') {
-            comparison = Number(aDefault) - Number(bDefault);
-          } else {
-            // Fallback: convert to string
-            comparison = String(aDefault).localeCompare(String(bDefault));
-          }
-
-          return sortDirection === 'asc' ? comparison : -comparison;
-        });
-      }
-    }
-
-    return rows;
-  });
+  // Computed: sorted + filtered rows. The pipeline lives in
+  // useDatabaseSortFilter — this is the thin reactive wrapper.
+  const displayRows = $derived(() =>
+    buildDisplayRows(schema, data, sortColumnId, sortDirection, activeFilters),
+  );
 
   function getCellValue(row: Record<string, unknown>, column: { id: string; type: ColumnType }): unknown {
     const value = row[column.id];
@@ -369,19 +287,11 @@
   }
 
   function removeFilter(columnId: string): void {
-    activeFilters = activeFilters.filter(f => f.columnId !== columnId);
+    activeFilters = removeFilterFromList(activeFilters, columnId);
   }
 
-  /** Remove a specific option from a select/multi-select filter */
   function removeFilterOption(columnId: string, option: string): void {
-    activeFilters = activeFilters.map(f => {
-      if (f.columnId === columnId && Array.isArray(f.value)) {
-        const newVal = (f.value as string[]).filter(v => v !== option);
-        if (newVal.length === 0) return null;
-        return { ...f, value: newVal };
-      }
-      return f;
-    }).filter((f): f is ActiveFilter => f !== null);
+    activeFilters = removeFilterOptionFromList(activeFilters, columnId, option);
   }
 
   // --- Column header click for sorting ---
@@ -530,73 +440,24 @@
       <p>{error}</p>
     </div>
   {:else if schema && data}
-    <!-- Toolbar -->
-    <div class="db-toolbar">
-      {#if editingName}
-        <input
-          class="db-name-input db-name-input--editing"
-          type="text"
-          bind:value={editNameValue}
-          onkeydown={handleNameKeydown}
-          onblur={handleBlurSaveName}
-        />
-      {:else}
-        <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-        <span class="db-name" onclick={handleStartEditName} title="Click to rename">
-          {schema.name}
-        </span>
-      {/if}
-      <div class="db-toolbar-actions">
-        <div class="db-view-switcher">
-          <button
-            class="db-view-tab"
-            class:db-view-tab--active={view === 'table'}
-            onclick={() => setCurrentView('table')}
-          >
-            Table
-          </button>
-          <button
-            class="db-view-tab"
-            class:db-view-tab--active={view === 'kanban'}
-            onclick={() => setCurrentView('kanban')}
-          >
-            Kanban
-          </button>
-        </div>
-        <button class="db-btn db-btn--small" onclick={handleOpenColumnEditor} title="Manage columns">
-          ⚙️ Columns
-        </button>
-        <button class="db-btn db-btn--add-row" onclick={handleAddRow}>
-          + New Row
-        </button>
-      </div>
-    </div>
+    <DatabaseToolbar
+      name={schema.name}
+      {view}
+      bind:editingName
+      bind:editNameValue
+      onStartEditName={handleStartEditName}
+      onBlurSaveName={handleBlurSaveName}
+      onNameKeydown={handleNameKeydown}
+      onSetView={setCurrentView}
+      onOpenColumnEditor={handleOpenColumnEditor}
+      onAddRow={handleAddRow}
+    />
 
-    <!-- Active filters bar -->
-    {#if activeFilters.length > 0}
-      <div class="db-filters-bar">
-        {#each activeFilters as filter (filter.columnId)}
-          <span class="db-filter-chip">
-            <span class="db-filter-chip-label">{filter.columnName}:</span>
-            {#if Array.isArray(filter.value)}
-              {#each filter.value as opt (opt)}
-                <span class="db-filter-chip-option">
-                  {opt}
-                  <button class="db-filter-chip-remove" onclick={() => removeFilterOption(filter.columnId, opt)}>✕</button>
-                </span>
-              {/each}
-            {:else if typeof filter.value === 'boolean'}
-              {filter.value ? 'Checked' : 'Unchecked'}
-            {:else if typeof filter.value === 'number'}
-              {filter.operator === 'eq' ? '=' : filter.operator === 'gt' ? '>' : '<'} {filter.value}
-            {:else}
-              contains "{filter.value}"
-            {/if}
-            <button class="db-filter-chip-remove" onclick={() => removeFilter(filter.columnId)}>✕</button>
-          </span>
-        {/each}
-      </div>
-    {/if}
+    <DatabaseFilterChips
+      filters={activeFilters}
+      onRemoveFilter={removeFilter}
+      onRemoveFilterOption={removeFilterOption}
+    />
 
     <!-- Table View -->
     {#if view === 'table'}
@@ -868,84 +729,11 @@
     overflow: hidden;
   }
 
-  /* Toolbar */
-  .db-toolbar {
-    display: flex;
-    align-items: center;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--color-db-border, #d1d5db);
-    background: var(--color-surface-secondary, #f9fafb);
-    flex-shrink: 0;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
+  /* Toolbar + view-switcher styles moved into DatabaseToolbar.svelte.
+     Filter-chip styles moved into DatabaseFilterChips.svelte. */
 
-  .db-toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-left: auto;
-  }
-
-  .db-name {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--color-db-header-text, #111827);
-    cursor: pointer;
-    padding: 2px 6px;
-    border-radius: var(--border-radius-sm);
-    transition: background 0.15s ease;
-  }
-
-  .db-name:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-  }
-
-  .db-name-input {
-    font-size: 1.2rem;
-    font-weight: 600;
-    padding: 2px 6px;
-    border: 1px solid var(--color-border-focus, #3b82f6);
-    border-radius: var(--border-radius-sm);
-    color: var(--color-db-header-text, #111827);
-    background: var(--color-db-name-input-bg, transparent);
-    outline: none;
-    min-width: 100px;
-  }
-
-  /* View switcher */
-  .db-view-switcher {
-    display: flex;
-    border: 1px solid var(--color-db-border, #d1d5db);
-    border-radius: var(--border-radius-md);
-    overflow: hidden;
-  }
-
-  .db-view-tab {
-    padding: 4px 12px;
-    font-size: 13px;
-    border: none;
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-secondary, #6b7280);
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .db-view-tab--active {
-    background: var(--color-interactive, #3b82f6);
-    color: var(--color-text-inverse, #ffffff);
-  }
-
-  .db-view-tab:hover:not(.db-view-tab--active):not(:disabled) {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-  }
-
-  .db-view-tab + .db-view-tab {
-    border-left: 1px solid var(--color-db-border, #d1d5db);
-  }
-
-  /* Buttons */
+  /* Buttons (kept here because the delete-row icon, add-column form
+     button, and context-menu trigger all use this class family). */
   .db-btn {
     display: inline-flex;
     align-items: center;
@@ -985,53 +773,6 @@
   }
 
   .db-row:hover .db-btn--icon {
-    opacity: 1;
-  }
-
-  /* Filters bar */
-  .db-filters-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 16px;
-    border-bottom: 1px solid var(--color-db-border, #d1d5db);
-    background: var(--color-surface-secondary, #f9fafb);
-  }
-
-  .db-filter-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: var(--modal-radius);
-    font-size: 12px;
-    background: var(--color-db-select-bg, #e0e7ff);
-    color: var(--color-db-select-text, #3730a3);
-    border: 1px solid var(--color-db-select-border, #a5b4fc);
-  }
-
-  .db-filter-chip-label {
-    font-weight: 500;
-  }
-
-  .db-filter-chip-option {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .db-filter-chip-remove {
-    background: none;
-    border: none;
-    cursor: pointer;
-    font-size: 10px;
-    padding: 0 2px;
-    color: inherit;
-    opacity: 0.7;
-    transition: opacity 0.15s ease;
-  }
-
-  .db-filter-chip-remove:hover {
     opacity: 1;
   }
 
