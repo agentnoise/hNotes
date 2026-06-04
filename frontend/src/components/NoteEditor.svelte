@@ -64,56 +64,29 @@
   import { getAllNoteNames, filterNoteNames } from '@utils/wikilinkResolver';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
+  import { createBannerModalHandlers } from '@hooks/useNoteBannerModals';
   /** Scroll event listener reference for cleanup */
   let scrollListener: (() => void) | null = null;
 
-  // Banner modal state
-  let bannerPromptOpen = $state(false);
-  let bannerRemoveConfirmOpen = $state(false);
-
-  /** Open the banner picker modal */
-  function handleSetBanner(): void {
-    bannerPromptOpen = true;
-  }
-
-  /** Submit the banner prompt — set or change the banner path.
-   *  Updates the stored frontmatter in the editor store. The TipTap editor
-   *  only sees the body (no frontmatter), so we do NOT push frontmatter into it.
-   *  The banner image updates reactively from the store. */
-  function handleBannerPromptSubmit(path: string): void {
-    bannerPromptOpen = false;
-    const content = getEditorContent();
-    const updated = setBannerPath(content, path);
-    // setEditorContent with fromEditor=false — content already includes frontmatter
-    setEditorContent(updated);
-  }
-
-  /** Cancel the banner prompt */
-  function handleBannerPromptCancel(): void {
-    bannerPromptOpen = false;
-  }
-
-  /** Open the remove-banner confirmation after clicking "Remove" in the prompt */
-  function handleRemoveBanner(): void {
-    bannerPromptOpen = false;
-    bannerRemoveConfirmOpen = true;
-  }
-
-  /** Confirm removing the banner.
-   *  Removes the banner field from frontmatter. The TipTap editor only sees
-   *  the body content, so no editor update is needed. */
-  function handleRemoveBannerConfirm(): void {
-    bannerRemoveConfirmOpen = false;
-    const content = getEditorContent();
-    const updated = setBannerPath(content, null);
-    // setEditorContent with fromEditor=false — content already includes frontmatter
-    setEditorContent(updated);
-  }
-
-  /** Cancel the remove-banner confirmation */
-  function handleRemoveBannerCancel(): void {
-    bannerRemoveConfirmOpen = false;
-  }
+  // Banner modal state machine — the two flags below are mutated by
+  // the handlers from `useNoteBannerModals`. The hook is a thin
+  // factory; the runes stay here because Svelte 5 `$state` requires
+  // a .svelte / .svelte.ts file.
+  let bannerFlags = $state({ promptOpen: false, removeConfirmOpen: false });
+  const bannerModals = createBannerModalHandlers({
+    flags: bannerFlags,
+    getContent: () => getEditorContent(),
+    // setEditorContent with fromEditor=false — content already includes
+    // frontmatter, so the store shouldn't re-prepend it.
+    setContent: (next) => setEditorContent(next),
+    setBannerInContent: setBannerPath,
+  });
+  const handleSetBanner = bannerModals.onSetBanner;
+  const handleBannerPromptSubmit = bannerModals.onPromptSubmit;
+  const handleBannerPromptCancel = bannerModals.onPromptCancel;
+  const handleRemoveBanner = bannerModals.onRemoveBanner;
+  const handleRemoveBannerConfirm = bannerModals.onRemoveConfirm;
+  const handleRemoveBannerCancel = bannerModals.onRemoveCancel;
 
   /** Get the editor scroll container as an HTMLElement, or null if not found / wrong type.
    *  Centralizes the querySelector + type guard to avoid repeated `as HTMLElement` casts. */
@@ -456,7 +429,7 @@
     confirmLabel="Create"
   />
   <BannerImagePicker
-    isOpen={bannerPromptOpen}
+    isOpen={bannerFlags.promptOpen}
     currentBanner={getCurrentBanner()}
     workspaceRoot={workspaceRootForBanner}
     onSubmit={handleBannerPromptSubmit}
@@ -464,7 +437,7 @@
     onCancel={handleBannerPromptCancel}
   />
   <ConfirmModal
-    isOpen={bannerRemoveConfirmOpen}
+    isOpen={bannerFlags.removeConfirmOpen}
     title="Remove banner?"
     message="The banner image path will be removed from this note's frontmatter."
     onConfirm={handleRemoveBannerConfirm}

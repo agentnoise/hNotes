@@ -5,6 +5,7 @@
    * Display mode shows a clickable link.
    */
   import type { ColumnDef } from '@app-types/index';
+  import { isSafeHrefUrl } from '@utils/urlSafety';
 
   interface Props {
     value: unknown;
@@ -54,20 +55,10 @@
     event.stopPropagation();
   }
 
-  /** A cell value is safe to render as a clickable href only if it parses as
-   *  a URL AND the scheme is one of the navigation-safe ones. `new URL()`
-   *  alone happily accepts `javascript:` / `data:` / `vbscript:` URLs — those
-   *  are XSS sinks once placed in an `href` and clicked. */
-  const SAFE_URL_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:', 'ftp:']);
-  function isSafeUrl(url: string): boolean {
-    if (!url) return false;
-    try {
-      const parsed = new URL(url);
-      return SAFE_URL_SCHEMES.has(parsed.protocol);
-    } catch {
-      return false;
-    }
-  }
+  // Scheme allowlist + URL-parse check now live in @utils/urlSafety so
+  // the editor link dialog and this cell can share the same threat
+  // model. `new URL()` alone accepts `javascript:` / `data:` URLs —
+  // those would be XSS sinks once placed in an `href` and clicked.
 </script>
 
 {#if editing}
@@ -80,7 +71,7 @@
     onkeydown={handleKeydown}
     placeholder="https://..."
   />
-{:else if displayValue && isSafeUrl(displayValue)}
+{:else if displayValue && isSafeHrefUrl(displayValue)}
   <a
     class="db-url-link"
     href={displayValue}
