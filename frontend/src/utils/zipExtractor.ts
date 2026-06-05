@@ -35,12 +35,16 @@ export function extractAllFiles(zipBuffer: ArrayBuffer): File[] {
 }
 
 /** List non-hidden entry names in a ZIP without extracting content.
- *  Filters out directory entries (paths ending with `/`) and dot-prefixed
- *  paths (e.g., `.obsidian/`, `.git/`). Useful for previewing ZIP contents
- *  before import — only shows files that would actually be extracted. */
+ *  Filters out directory entries (paths ending with `/`), dot-prefixed
+ *  paths (e.g., `.obsidian/`, `.git/`), and unsafe paths
+ *  (absolute, drive-letter, parent-dir, backslash, null byte).
+ *  Useful for previewing ZIP contents before import — only shows files
+ *  that would actually be extracted. */
 export function listZipEntries(zipBuffer: ArrayBuffer): string[] {
   const result = unzipSync(new Uint8Array(zipBuffer));
-  return Object.keys(result).filter((k) => !k.endsWith('/') && !isDotPath(k));
+  return Object.keys(result).filter(
+    (k) => !k.endsWith('/') && !isDotPath(k) && !isUnsafeImportPath(k),
+  );
 }
 
 // --- Internal ---
@@ -63,6 +67,12 @@ function extractAllFilesInternal(zipBuffer: ArrayBuffer): File[] {
     // Skip dot-prefixed files and directories (e.g., .obsidian/, .git/)
     if (isDotPath(path)) continue;
 
+    // Skip entries whose paths would be rejected by the backend importer
+    // (absolute, drive-letter, parent-dir, backslash, null byte). The
+    // server is the security boundary; this is defense in depth and a
+    // better UX (the user never sees a backend reject for these).
+    if (isUnsafeImportPath(path)) continue;
+
     // Detect MIME type from extension
     const mimeType = guessMimeType(path);
 
@@ -82,5 +92,28 @@ function extractAllFilesInternal(zipBuffer: ArrayBuffer): File[] {
 /** Check if any path segment starts with a dot (hidden files/dirs). */
 function isDotPath(path: string): boolean {
   return path.split('/').some((segment) => segment.startsWith('.'));
+}
+
+/** Reject ZIP entry paths that could escape the import target on the server:
+ *  absolute paths, drive-letter prefixes, parent-dir segments, backslashes,
+ *  and null bytes. Mirrors the backend `validate_user_path` rules — the
+ *  client-side filter is defense in depth and a better UX (the user sees
+ *  "skipped" instead of a backend-side "failed import" error). */
+export function isUnsafeImportPath(path: string): boolean {
+  if (path.length === 0) return true;
+  if (path.includes('\0')) return true;
+  if (path.includes('\\')) return true;
+  if (path.startsWith('/')) return true;
+  // Windows drive-letter prefix: `C:`, `c:foo`, `D:/Windows`, etc.
+  if (
+    path.length >= 2 &&
+    /^[A-Za-z]/.test(path[0]) &&
+    path[1] === ':'
+  ) {
+    return true;
+  }
+  // Parent-dir segment anywhere in the forward-slash path.
+  if (path.split('/').some((seg) => seg === '..')) return true;
+  return false;
 }
 

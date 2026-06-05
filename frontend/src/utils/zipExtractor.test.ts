@@ -6,7 +6,12 @@
  */
 import { describe, it, expect } from 'vitest';
 import { zipSync } from 'fflate';
-import { extractMarkdownFiles, extractAllFiles, listZipEntries } from '@utils/zipExtractor';
+import {
+  extractMarkdownFiles,
+  extractAllFiles,
+  listZipEntries,
+  isUnsafeImportPath,
+} from '@utils/zipExtractor';
 
 /** Helper: encode a string to Uint8Array (works reliably in jsdom with fflate). */
 function enc(str: string): Uint8Array {
@@ -216,6 +221,106 @@ describe('zipExtractor', () => {
     it('throws on invalid ZIP data for listZipEntries', () => {
       const badBuffer = new TextEncoder().encode('not-a-zip').buffer as ArrayBuffer;
       expect(() => listZipEntries(badBuffer)).toThrow();
+    });
+  });
+
+  // ============================================================
+  // Sprint 6 P1-W: client-side defense-in-depth against malicious
+  // ZIP entry paths that would otherwise be uploaded to the backend.
+  // ============================================================
+
+  describe('isUnsafeImportPath', () => {
+    it('accepts ordinary relative paths', () => {
+      expect(isUnsafeImportPath('notes/hello.md')).toBe(false);
+      expect(isUnsafeImportPath('a/b/c.md')).toBe(false);
+      expect(isUnsafeImportPath('file.md')).toBe(false);
+      expect(isUnsafeImportPath('with spaces.md')).toBe(false);
+      expect(isUnsafeImportPath('1:00 meeting.md')).toBe(false);
+    });
+
+    it('rejects empty', () => {
+      expect(isUnsafeImportPath('')).toBe(true);
+    });
+
+    it('rejects null bytes', () => {
+      expect(isUnsafeImportPath('foo\0bar')).toBe(true);
+    });
+
+    it('rejects backslashes', () => {
+      expect(isUnsafeImportPath('foo\\bar.md')).toBe(true);
+      expect(isUnsafeImportPath('a\\b\\c')).toBe(true);
+    });
+
+    it('rejects Unix-absolute paths', () => {
+      expect(isUnsafeImportPath('/etc/passwd')).toBe(true);
+      expect(isUnsafeImportPath('/tmp/note.md')).toBe(true);
+      expect(isUnsafeImportPath('/')).toBe(true);
+    });
+
+    it('rejects Windows drive-letter prefixes', () => {
+      expect(isUnsafeImportPath('C:')).toBe(true);
+      expect(isUnsafeImportPath('C:/Windows/foo.md')).toBe(true);
+      expect(isUnsafeImportPath('d:notes/x.md')).toBe(true);
+    });
+
+    it('rejects parent-dir segments', () => {
+      expect(isUnsafeImportPath('../foo.md')).toBe(true);
+      expect(isUnsafeImportPath('a/../b')).toBe(true);
+      expect(isUnsafeImportPath('a/..')).toBe(true);
+    });
+
+    it('rejects UNC-style double-slash paths', () => {
+      expect(isUnsafeImportPath('//server/share/x')).toBe(true);
+    });
+  });
+
+  describe('extractor filters unsafe paths', () => {
+    it('extractAllFiles skips absolute, drive-letter, and parent-dir entries', () => {
+      const zip = makeZip({
+        'safe.md': '# ok',
+        '/etc/passwd': 'evil',
+        'C:/Windows/system.md': 'evil',
+        '../escape.md': 'evil',
+        'inside/../still-escape.md': 'evil',
+        'normal/path.md': '# fine',
+      });
+
+      const files = extractAllFiles(zip);
+      const names = files.map((f) => f.name);
+      expect(names).toContain('safe.md');
+      expect(names).toContain('normal/path.md');
+      expect(names).not.toContain('/etc/passwd');
+      expect(names).not.toContain('C:/Windows/system.md');
+      expect(names).not.toContain('../escape.md');
+      expect(names).not.toContain('inside/../still-escape.md');
+    });
+
+    it('extractMarkdownFiles skips unsafe markdown paths', () => {
+      const zip = makeZip({
+        'good.md': '# ok',
+        '/etc/passwd.md': 'evil',
+        '../escape.md': 'evil',
+      });
+
+      const files = extractMarkdownFiles(zip);
+      const names = files.map((f) => f.name);
+      expect(names).toContain('good.md');
+      expect(names).not.toContain('/etc/passwd.md');
+      expect(names).not.toContain('../escape.md');
+      expect(files).toHaveLength(1);
+    });
+
+    it('listZipEntries hides unsafe entries from the preview', () => {
+      const zip = makeZip({
+        'good.md': '# ok',
+        '/etc/passwd': 'evil',
+        '../escape.md': 'evil',
+      });
+
+      const entries = listZipEntries(zip);
+      expect(entries).toContain('good.md');
+      expect(entries).not.toContain('/etc/passwd');
+      expect(entries).not.toContain('../escape.md');
     });
   });
 });

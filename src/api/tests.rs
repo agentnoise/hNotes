@@ -4636,6 +4636,94 @@ async fn test_import_path_traversal_rejected() {
 }
 
 #[tokio::test]
+async fn test_import_absolute_path_rejected() {
+    // Regression for the Sprint 6 P1-W fix: a ZIP entry whose path is
+    // absolute (`/etc/passwd`) used to pass `validate_user_path` because
+    // it contains no `..` segments. The handler then did
+    // `target_abs.join(original_path)`, which on Unix replaces the base
+    // with the absolute argument — letting a malicious import write
+    // outside the workspace.
+
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("safe").unwrap();
+
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    let boundary = "import_abs_boundary";
+    let body = make_import_body(
+        boundary,
+        "safe",
+        &[("/etc/passwd", b"should not write outside workspace")],
+    );
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    let imported = result["imported"].as_array().unwrap();
+    assert!(imported.is_empty(), "Absolute path must not be imported");
+    let failed = result["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["original"], "/etc/passwd");
+    let err = failed[0]["error"].as_str().unwrap();
+    assert!(
+        err.contains("absolute") || err.contains("Invalid path"),
+        "Expected absolute-path rejection, got: {err}"
+    );
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_import_drive_letter_path_rejected() {
+    // Defense-in-depth: a Windows-style drive-letter path
+    // (`C:/Windows/foo.md`) would on Windows resolve to the C: drive.
+    // On Unix it would join to the workspace and create a literal `C:`
+    // directory. Reject either way.
+
+    let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
+        test_app_with_state();
+    storage.create_folder("safe").unwrap();
+
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+
+    let boundary = "import_drive_boundary";
+    let body = make_import_body(
+        boundary,
+        "safe",
+        &[("C:/Windows/note.md", b"x")],
+    );
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes/import")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let result: serde_json::Value = body_json(resp.into_body()).await;
+
+    let imported = result["imported"].as_array().unwrap();
+    assert!(imported.is_empty(), "Drive-letter path must not be imported");
+    let failed = result["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1);
+    let _ = tmp;
+}
+
+#[tokio::test]
 async fn test_import_dot_prefix_files() {
     let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) =
     test_app_with_state();
