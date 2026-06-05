@@ -18,6 +18,12 @@ let error = $state<string | null>(null);
 let lastErrorStatus = $state<number | null>(null);
 let expandedPaths = new SvelteSet<string>();
 
+/** Per-rootPath cache of the most recent getFileTree response.
+ *  Loads within TTL hit the cache and skip the network. CRUD ops invalidate
+ *  by calling `refreshTree()`, which forces a re-fetch. */
+const TREE_CACHE_TTL_MS = 5000;
+const treeCache = new Map<string, { tree: FileNode[]; expiresAt: number }>();
+
 /** Currently-dragged file tree path (set during dragstart, cleared on dragend).
  *  Shared across FileTreeNode instances so dragover handlers can detect
  *  invalid drop targets (parent→descendant) even though dataTransfer.getData()
@@ -93,21 +99,52 @@ export function collapsePath(path: string): void {
   expandedPaths.delete(path);
 }
 
+/** Invalidate the tree cache. Pass a rootPath to drop one entry; omit to
+ *  clear everything (e.g. on workspace teardown). */
+export function invalidateTreeCache(rootPath?: string): void {
+  if (rootPath === undefined) {
+    treeCache.clear();
+  } else {
+    treeCache.delete(rootPath);
+  }
+}
+
 /** Load the tree from the backend, optionally scoped to a workspace root.
  *  If rootPath is provided, sends GET /api/v1/files?root={rootPath}.
  *  If omitted or empty, clears the tree — the data_dir should never be exposed
- *  to users; only workspace-scoped data is shown. */
-export async function loadTree(rootPath?: string): Promise<void> {
+ *  to users; only workspace-scoped data is shown.
+ *
+ *  Within TREE_CACHE_TTL_MS of a successful load for the same rootPath, the
+ *  cached response is reused without hitting the network. Pass `{ force: true }`
+ *  to bypass the cache — `refreshTree` does this after CRUD operations. */
+export async function loadTree(
+  rootPath?: string,
+  opts: { force?: boolean } = {},
+): Promise<void> {
   // No workspace root = no data to show. Clear the tree and skip the request.
   if (!rootPath || rootPath.trim() === '') {
     tree = [];
     loading = false;
     return;
   }
+  if (!opts.force) {
+    const cached = treeCache.get(rootPath);
+    if (cached && cached.expiresAt > Date.now()) {
+      tree = cached.tree;
+      error = null;
+      loading = false;
+      return;
+    }
+  }
   loading = true;
   error = null;
   try {
-    tree = await getFileTree(rootPath);
+    const fresh = await getFileTree(rootPath);
+    tree = fresh;
+    treeCache.set(rootPath, {
+      tree: fresh,
+      expiresAt: Date.now() + TREE_CACHE_TTL_MS,
+    });
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to load file tree';
     console.error('Failed to refresh tree:', err);
@@ -117,10 +154,10 @@ export async function loadTree(rootPath?: string): Promise<void> {
 }
 
 /** Refresh the tree using the current workspace root path.
- *  Convenience wrapper for loadTree(currentRootPath).
+ *  Always bypasses the cache — CRUD callers depend on a fresh snapshot.
  *  If no workspace is active, clears the tree without making a request. */
 export async function refreshTree(): Promise<void> {
-  return loadTree(currentRootPath || undefined);
+  return loadTree(currentRootPath || undefined, { force: true });
 }
 
 /** Check if a path exists in the current tree */
@@ -364,4 +401,5 @@ export function resetStore(): void {
   expandedPaths = new SvelteSet();
   currentRootPath = '';
   dragSourcePath = null;
+  treeCache.clear();
 }
