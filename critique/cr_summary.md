@@ -182,13 +182,20 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   (~60 production + ~67 tests). 5 new unit tests cover dot-skip,
   recursion, `DirEntry` access, early break, missing-dir error.
 
-### Pattern 6: `slug_from_name` — 3 IMPLEMENTATIONS WITH DIFFERENT BEHAVIOR
-- **Locations**:
-  1. `databases::mod.rs:173` — only `space`, `-`, `_` become hyphens; others dropped
-  2. `canvas_files.rs:14` — any non-alphanumeric becomes hyphen
-  3. Likely a third in `notes.rs` (per Section 5 cross-section)
-- **HIGHEST IMPACT BUG**: same user input produces different filenames depending on which API.
-- **Refactor**: Single canonical implementation. `canvas_files` behavior (any non-alphanumeric → hyphen) is the better default.
+### Pattern 6: `slug_from_name` — ✅ CONSOLIDATED
+- **Status**: Closed (Sprint 1, P1-E). The patterns section had not been
+  updated; verified 2026-06-05 — single canonical implementation lives
+  at `src/storage/helpers.rs:214` (`is_alphanumeric` keep, all other
+  chars become a hyphen; runs collapse; leading/trailing hyphens
+  trimmed). Three re-export sites: `src/storage/mod.rs:22`,
+  `src/databases/mod.rs:166`, `src/api/canvas_files.rs:12`. Direct call
+  sites — `databases/storage.rs:153`, `api/whiteboards.rs:89`,
+  `api/diagrams.rs:90` — all hit the same function.
+- **Not a slug**: `src/api/assets.rs::sanitize_filename` is a different
+  primitive (preserves the user's original case + spaces; only replaces
+  unsafe chars with `_`). Deliberately distinct: uploaded files keep
+  their human filename; user-named whiteboards/databases get a URL-safe
+  slug.
 
 ### Pattern 7: `blocking()` triple-match — 30+ INSTANCES
 - **Location**: All `api/*` handlers. Pattern:
