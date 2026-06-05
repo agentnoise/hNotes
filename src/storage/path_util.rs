@@ -5,10 +5,18 @@ pub struct PathUtil;
 
 /// Validate a user-supplied relative path component before it is joined to a root.
 ///
-/// Checks for: null bytes, `..` traversal (on both `/` and `\` separators), and
-/// backslashes. When `allow_empty` is true, an empty or whitespace-only path
-/// is accepted (used for folder paths where empty means "root"). When false,
-/// empty paths are rejected.
+/// Checks for: null bytes, `..` traversal (on both `/` and `\` separators),
+/// backslashes, and absolute paths. When `allow_empty` is true, an empty or
+/// whitespace-only path is accepted (used for folder paths where empty means
+/// "root"). When false, empty paths are rejected.
+///
+/// Absolute paths are rejected because `Path::join` lets an absolute argument
+/// replace the base — so an entry like `/etc/passwd` in a ZIP would otherwise
+/// escape the workspace when joined to the target directory in the import
+/// handler (see `api::import::import_single_file`). Both Unix-style
+/// (`/foo`) and Windows drive-letter prefixes (`C:`, `c:/foo`) are
+/// rejected; backslashed Windows absolute forms (`C:\foo`, `\\server\share`)
+/// are already covered by the backslash check below.
 pub fn validate_user_path(path: &str, allow_empty: bool) -> io::Result<()> {
     if path.is_empty() || path.trim().is_empty() {
         if allow_empty {
@@ -35,6 +43,20 @@ pub fn validate_user_path(path: &str, allow_empty: bool) -> io::Result<()> {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Path cannot contain null bytes",
+        ));
+    }
+    if path.starts_with('/') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid path: absolute paths not allowed",
+        ));
+    }
+    // Windows drive-letter prefix: `C:`, `c:foo`, `D:/Windows`, etc.
+    let bytes = path.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid path: drive-letter prefixes not allowed",
         ));
     }
     Ok(())
@@ -122,5 +144,125 @@ impl PathUtil {
         }
 
         Ok(full_path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn err_kind(path: &str, allow_empty: bool) -> io::ErrorKind {
+        validate_user_path(path, allow_empty).unwrap_err().kind()
+    }
+
+    // ---- validate_user_path: existing checks ----
+
+    #[test]
+    fn validates_simple_relative_paths() {
+        assert!(validate_user_path("notes/hello.md", false).is_ok());
+        assert!(validate_user_path("a/b/c.md", false).is_ok());
+        assert!(validate_user_path("file.md", false).is_ok());
+    }
+
+    #[test]
+    fn rejects_empty_when_not_allowed() {
+        assert_eq!(err_kind("", false), io::ErrorKind::InvalidInput);
+        assert_eq!(err_kind("   ", false), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn accepts_empty_when_allowed() {
+        assert!(validate_user_path("", true).is_ok());
+        assert!(validate_user_path("   ", true).is_ok());
+    }
+
+    #[test]
+    fn rejects_parent_dir_segments() {
+        assert_eq!(err_kind("../foo", false), io::ErrorKind::InvalidInput);
+        assert_eq!(err_kind("a/../b", false), io::ErrorKind::InvalidInput);
+        assert_eq!(err_kind("a/..", false), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn rejects_backslash_parent_dir() {
+        // Even with the global backslash rejection, ".." in a backslashed
+        // segment should be caught by the traversal check first.
+        assert_eq!(err_kind("a\\..\\b", false), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn rejects_backslashes() {
+        assert_eq!(err_kind("a\\b", false), io::ErrorKind::InvalidInput);
+        assert_eq!(err_kind("foo\\bar.md", false), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn rejects_null_bytes() {
+        assert_eq!(err_kind("foo\0bar", false), io::ErrorKind::InvalidInput);
+    }
+
+    // ---- New: absolute path rejection ----
+
+    #[test]
+    fn rejects_unix_absolute_paths() {
+        // The flagship attack: a ZIP entry like /etc/passwd would, before this
+        // fix, pass validate_user_path because no segment equals "..". When
+        // joined to the import target with `Path::join`, the absolute arg
+        // replaces the base on Unix, escaping the workspace.
+        assert_eq!(err_kind("/etc/passwd", false), io::ErrorKind::InvalidInput);
+        assert_eq!(err_kind("/tmp/note.md", false), io::ErrorKind::InvalidInput);
+        assert_eq!(err_kind("/", false), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn rejects_windows_drive_letter_prefixes() {
+        // `C:`, `D:foo`, `c:/Windows` are all rooted on the current drive on
+        // Windows. Even on Unix we reject them defensively — they have no
+        // legitimate use in a relative user path.
+        assert_eq!(err_kind("C:", false), io::ErrorKind::InvalidInput);
+        assert_eq!(err_kind("c:foo", false), io::ErrorKind::InvalidInput);
+        assert_eq!(err_kind("C:/Windows/foo.md", false), io::ErrorKind::InvalidInput);
+        // `C:\Windows\foo` would also be rejected by the backslash check, but
+        // the drive-letter check fires earlier.
+    }
+
+    #[test]
+    fn drive_letter_check_is_alphabetic_only() {
+        // The drive-letter rule fires on `<letter>:` prefixes only. A leading
+        // digit (e.g. "1:00 meeting.md", a common Unix filename) must still
+        // pass — Unix permits ':' in filenames.
+        assert!(validate_user_path("1:00 meeting.md", false).is_ok());
+    }
+
+    #[test]
+    fn rejects_double_slash_unc_prefix() {
+        // `//server/share` is a UNC-equivalent on Windows; the leading slash
+        // already triggers our absolute-path rule.
+        assert_eq!(err_kind("//server/share/foo", false), io::ErrorKind::InvalidInput);
+    }
+
+    // ---- validate_root_path ----
+
+    #[test]
+    fn validate_root_rejects_traversal() {
+        assert!(validate_root_path("/home/../etc").is_err());
+        assert!(validate_root_path("c:\\..\\Windows").is_err());
+    }
+
+    #[test]
+    fn validate_root_rejects_double_slashes() {
+        assert!(validate_root_path("/home//user").is_err());
+        assert!(validate_root_path("C:\\\\foo").is_err());
+    }
+
+    #[test]
+    fn validate_root_rejects_null_bytes() {
+        assert!(validate_root_path("/home\0/user").is_err());
+    }
+
+    #[test]
+    fn validate_root_accepts_well_formed_roots() {
+        assert!(validate_root_path("/home/user/notes").is_ok());
+        assert!(validate_root_path("./relative/path").is_ok());
     }
 }
