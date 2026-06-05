@@ -1,13 +1,13 @@
 # Code Review — Cross-Section Pattern Summary
 
 **Reviewed:** 2026-06-02
-**Last updated:** 2026-06-05 (Sprint 5 #3 + #4 closed)
+**Last updated:** 2026-06-05 (Sprint 5 closed)
 **Scope:** All 12 review sections combined
 **Author:** Final roll-up
 
 ---
 
-## TL;DR — current standings (as of 2026-06-04)
+## TL;DR — current standings (as of 2026-06-05)
 
 > Every top-level P1 from the original 2026-06-02 review has been
 > addressed except the two lowest-priority items, both in Section 12:
@@ -29,6 +29,10 @@
 > as future refactor candidates of varying urgency — Pattern 7
 > (`blocking()` triple-match macro) is the most impactful still open
 > since it unblocks the backend god-file split.
+>
+> Sprint 5 (P2 UX/performance) closed: per-request timeout override,
+> transient retry, file-tree cache, and on-disk persistence for both
+> the tag index and search index. Sprint 6 (P3 polish) is next.
 >
 > See the closure tables below for resolving-commit references and
 > the per-item summaries.
@@ -360,9 +364,12 @@ These are the P1s that recur across sections or are most impactful:
 | Pattern 2 — manager dup-name + persist | New `src/storage/managed.rs` with `NamedItem` trait + `ensure_name_unique` + `persist_json_async` + `load_or_default_lossy_async`. ThemeManager + WorkspaceManager migrated. | AI manager out of scope (no named collections in AI config). Fixed copy-paste trim inconsistency between create vs update dup-name check. +10 tests. |
 | Pattern 5 — workspace walker | New `walk_workspace<F>` in `storage/helpers.rs` with `ControlFlow`-based early termination. 3 call sites migrated. | `walk_md_files` retained as a thin wrapper to keep its public signature stable for 3 callers. +5 tests. |
 
-### Sprint 5: P2 UX/performance (2-3 weeks) — in progress
-- Persist `SearchIndex` and `TagIndex` to disk
-- Cache `getFileTree` in the tree store
+### Sprint 5: P2 UX/performance — closed 2026-06-05
+- ~~Persist `SearchIndex` and `TagIndex` to disk~~ — closed 2026-06-05
+  (§6 P2-013; versioned JSON snapshot for tags, Tantivy on-disk dir
+  for search, both with corrupt-fallback recovery)
+- ~~Cache `getFileTree` in the tree store~~ — closed 2026-06-05
+  (§9 P2-013; 5s TTL per rootPath, `refreshTree` force-bypasses)
 - ~~Add per-request timeout override~~ — closed 2026-06-05
   (RequestOptions on `request`/`requestText`/`requestStream` in `frontend/src/api/client.ts`)
 - ~~Add request retry~~ — closed 2026-06-05
@@ -377,6 +384,9 @@ These are the P1s that recur across sections or are most impactful:
 |----|------------------|-------|
 | Per-request timeout override | `RequestOptions { timeoutMs, retries, retryDelayMs }` parameter added to `request`/`requestText`/`requestStream`. Default 30s preserved when unset. | +2 timeout-override tests. |
 | Request retry on transient failure | `fetchWithRetry` wraps `fetchWithTimeout` with exponential backoff. Retries 502/503/504 + network `TypeError`. Does NOT retry 500 (deterministic), 4xx, or `AbortError`. Discarded response bodies are cancelled to avoid leaking connections. | +7 retry tests; full frontend suite 2623/2623 pass. |
+| Cache `getFileTree` in tree store | `loadTree(rootPath)` now serves a 5-second per-rootPath cache; `refreshTree` always force-bypasses, preserving CRUD-driven invalidation. New `invalidateTreeCache(rootPath?)` for explicit drops; `resetStore` clears the cache. Failed loads are NOT cached. | +8 cache tests; full frontend suite 2631/2631 pass. |
+| Persist `TagIndex` to disk | New `TagIndex::with_snapshot_path(path)` reads a versioned JSON snapshot on construction and rewrites it after every mutation via `atomic_write_json`. Missing / corrupt / wrong-version snapshots fall back to empty silently. Main wires it to `data_dir/.tag-index.json`. | +7 tests. |
+| Persist `SearchIndex` to disk | New `SearchIndex::with_persistence_dir(dir)` opens or creates a Tantivy on-disk index at `data_dir/.search-index/`. Schema-mismatch / corrupt directories are wiped and rebuilt. Existing `update_note`/`remove_path`/`remove_prefix` already commit, so persistence is automatic from there. | +6 tests; full backend suite 936/936 pass. |
 
 ### Sprint 6: P3 polish (ongoing)
 - Visual parity tests for themes
