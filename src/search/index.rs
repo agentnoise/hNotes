@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::extractor::content_for_search;
 use crate::storage::helpers::prefix_path_for_index;
@@ -15,6 +15,10 @@ pub struct SearchIndex {
     index: Index,
     writer: std::sync::Mutex<IndexWriter>,
     fields: SchemaFields,
+    /// True if `with_persistence_dir` found a non-empty existing index on
+    /// disk at construction time. Callers use this to skip the workspace
+    /// re-scan on startup.
+    loaded_from_disk: bool,
 }
 
 struct SchemaFields {
@@ -33,25 +37,32 @@ pub struct SearchResult {
     pub score: f32,
 }
 
-impl SearchIndex {
-    pub fn new() -> Self {
-        let mut schema_builder = Schema::builder();
-        let path = schema_builder.add_text_field("path", STRING | STORED);
-        let title = schema_builder.add_text_field("title", TEXT | STORED);
-        let content = schema_builder.add_text_field("content", TEXT | STORED);
-        let tags = schema_builder.add_text_field("tags", TEXT | STORED);
-        let modified = schema_builder.add_i64_field("modified", STORED | INDEXED);
-        let schema = schema_builder.build();
-
-        let fields = SchemaFields {
+/// Builds the schema this crate uses. Kept in one place so the in-RAM
+/// and on-disk constructors agree on field definitions.
+fn build_schema() -> (Schema, SchemaFields) {
+    let mut schema_builder = Schema::builder();
+    let path = schema_builder.add_text_field("path", STRING | STORED);
+    let title = schema_builder.add_text_field("title", TEXT | STORED);
+    let content = schema_builder.add_text_field("content", TEXT | STORED);
+    let tags = schema_builder.add_text_field("tags", TEXT | STORED);
+    let modified = schema_builder.add_i64_field("modified", STORED | INDEXED);
+    let schema = schema_builder.build();
+    (
+        schema,
+        SchemaFields {
             path,
             title,
             content,
             tags,
             modified,
-        };
+        },
+    )
+}
 
-        let index = Index::create_in_ram(schema.clone());
+impl SearchIndex {
+    pub fn new() -> Self {
+        let (schema, fields) = build_schema();
+        let index = Index::create_in_ram(schema);
         let writer = index
             .writer_with_num_threads(1, 15_000_000)
             .expect("Failed to create tantivy index writer");
@@ -60,7 +71,78 @@ impl SearchIndex {
             index,
             writer: std::sync::Mutex::new(writer),
             fields,
+            loaded_from_disk: false,
         }
+    }
+
+    /// Opens or creates an on-disk Tantivy index at `dir`. If an existing
+    /// index is found with a compatible schema, it is reused (and any
+    /// previously-indexed documents are immediately searchable, skipping
+    /// the workspace re-scan on startup).
+    ///
+    /// Disk failures (corrupt index, schema drift, IO errors) fall back to
+    /// recreating the directory from scratch — we never block startup on
+    /// search-index issues.
+    pub fn with_persistence_dir(dir: PathBuf) -> io::Result<Self> {
+        fs::create_dir_all(&dir)?;
+        let (schema, fields) = build_schema();
+        let mmap_dir = tantivy::directory::MmapDirectory::open(&dir)
+            .map_err(|e| io::Error::other(format!("Failed to open mmap dir: {e}")))?;
+
+        // Try to open existing; on any failure (including schema mismatch),
+        // wipe and recreate.
+        let (index, loaded_from_disk) = match Index::exists(&mmap_dir) {
+            Ok(true) => match Index::open(mmap_dir) {
+                Ok(idx) => {
+                    if idx.schema() == schema {
+                        let has_docs = idx
+                            .reader()
+                            .map(|r| r.searcher().num_docs() > 0)
+                            .unwrap_or(false);
+                        (idx, has_docs)
+                    } else {
+                        tracing::warn!(
+                            path = %dir.display(),
+                            "Search index schema mismatch; recreating"
+                        );
+                        recreate_on_disk(&dir, schema)?
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        path = %dir.display(),
+                        error = %e,
+                        "Failed to open existing search index; recreating"
+                    );
+                    recreate_on_disk(&dir, schema)?
+                }
+            },
+            _ => {
+                let mmap_dir = tantivy::directory::MmapDirectory::open(&dir)
+                    .map_err(|e| io::Error::other(format!("Failed to open mmap dir: {e}")))?;
+                (
+                    Index::create(mmap_dir, schema, tantivy::IndexSettings::default())
+                        .map_err(|e| io::Error::other(format!("Failed to create index: {e}")))?,
+                    false,
+                )
+            }
+        };
+
+        let writer = index
+            .writer_with_num_threads(1, 15_000_000)
+            .map_err(|e| io::Error::other(format!("Failed to create writer: {e}")))?;
+
+        Ok(SearchIndex {
+            index,
+            writer: std::sync::Mutex::new(writer),
+            fields,
+            loaded_from_disk,
+        })
+    }
+
+    /// Whether a non-empty index was loaded from disk at construction.
+    pub fn loaded_from_disk(&self) -> bool {
+        self.loaded_from_disk
     }
 
     pub fn build_from_workspace_roots(&self, workspace_roots: &[(bool, &Path)]) -> io::Result<()> {
@@ -289,6 +371,28 @@ impl SearchIndex {
     }
 }
 
+/// Removes everything in `dir`, recreates it, and builds a fresh Tantivy
+/// index there. Used when the on-disk index is corrupt or has the wrong
+/// schema. Returns the new index and a `loaded_from_disk: false` marker.
+fn recreate_on_disk(dir: &Path, schema: Schema) -> io::Result<(Index, bool)> {
+    if dir.exists() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let p = entry.path();
+            if p.is_dir() {
+                fs::remove_dir_all(&p)?;
+            } else {
+                fs::remove_file(&p)?;
+            }
+        }
+    }
+    let mmap_dir = tantivy::directory::MmapDirectory::open(dir)
+        .map_err(|e| io::Error::other(format!("Failed to reopen mmap dir: {e}")))?;
+    let index = Index::create(mmap_dir, schema, tantivy::IndexSettings::default())
+        .map_err(|e| io::Error::other(format!("Failed to recreate index: {e}")))?;
+    Ok((index, false))
+}
+
 fn collect_md_contents_for_search(
     dir_path: &Path,
     root_dir: &Path,
@@ -473,5 +577,118 @@ mod tests {
 
         let results = index.search("search", None, 5);
         assert!(results.len() <= 5);
+    }
+
+    // ----- Disk persistence -----
+
+    #[test]
+    fn test_with_persistence_dir_creates_when_missing() {
+        let dir = create_test_dir();
+        let target = dir.path().join("search");
+        let idx = SearchIndex::with_persistence_dir(target.clone()).unwrap();
+        assert!(!idx.loaded_from_disk());
+        assert_eq!(idx.len(), 0);
+        assert!(target.is_dir());
+    }
+
+    #[test]
+    fn test_with_persistence_dir_reuses_existing_data() {
+        let dir = create_test_dir();
+        let target = dir.path().join("search");
+
+        {
+            let idx = SearchIndex::with_persistence_dir(target.clone()).unwrap();
+            idx.update_note("a.md", "rust programming language");
+            idx.update_note("b.md", "python scripting");
+        }
+
+        let reopened = SearchIndex::with_persistence_dir(target).unwrap();
+        assert!(reopened.loaded_from_disk());
+        assert_eq!(reopened.len(), 2);
+
+        let results = reopened.search("rust", None, 10);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].path, "a.md");
+    }
+
+    #[test]
+    fn test_with_persistence_dir_remove_path_persists() {
+        let dir = create_test_dir();
+        let target = dir.path().join("search");
+
+        {
+            let idx = SearchIndex::with_persistence_dir(target.clone()).unwrap();
+            idx.update_note("a.md", "alpha");
+            idx.update_note("b.md", "beta");
+            idx.remove_path("a.md");
+        }
+
+        let reopened = SearchIndex::with_persistence_dir(target).unwrap();
+        assert_eq!(reopened.len(), 1);
+        assert_eq!(reopened.search("beta", None, 10).len(), 1);
+        assert_eq!(reopened.search("alpha", None, 10).len(), 0);
+    }
+
+    #[test]
+    fn test_with_persistence_dir_recreates_on_corrupt_data() {
+        let dir = create_test_dir();
+        let target = dir.path().join("search");
+        fs::create_dir_all(&target).unwrap();
+        // Drop a junk file that mimics a Tantivy meta.json but is unparseable.
+        fs::write(target.join("meta.json"), "{not valid json}").unwrap();
+
+        let idx = SearchIndex::with_persistence_dir(target.clone()).unwrap();
+        // Should not error out, just rebuild empty.
+        assert_eq!(idx.len(), 0);
+        assert!(!idx.loaded_from_disk());
+
+        // And should be functional after recreation.
+        idx.update_note("a.md", "hello world");
+        assert_eq!(idx.len(), 1);
+    }
+
+    #[test]
+    fn test_with_persistence_dir_build_from_workspace_roots_persists() {
+        let workspace = create_test_dir();
+        write_file(
+            workspace.path(),
+            "x.md",
+            "---\ntags: [rust]\n---\nRust programming",
+        );
+        write_file(
+            workspace.path(),
+            "y.md",
+            "---\ntags: [python]\n---\nPython basics",
+        );
+
+        let disk = create_test_dir();
+        let target = disk.path().join("search");
+
+        {
+            let idx = SearchIndex::with_persistence_dir(target.clone()).unwrap();
+            idx.build_from_workspace_roots(&[(false, workspace.path())])
+                .unwrap();
+        }
+
+        let reopened = SearchIndex::with_persistence_dir(target).unwrap();
+        assert!(reopened.loaded_from_disk());
+        assert_eq!(reopened.len(), 2);
+        assert!(!reopened.search("rust", None, 10).is_empty());
+    }
+
+    #[test]
+    fn test_with_persistence_dir_empty_existing_starts_not_loaded() {
+        let dir = create_test_dir();
+        let target = dir.path().join("search");
+
+        // First open creates an empty on-disk index, then is dropped so the
+        // Tantivy writer lockfile is released. Second open finds the existing
+        // dir but should report loaded_from_disk == false because num_docs == 0.
+        {
+            let _first = SearchIndex::with_persistence_dir(target.clone()).unwrap();
+        }
+        let second = SearchIndex::with_persistence_dir(target).unwrap();
+        assert!(!second.loaded_from_disk());
+        assert_eq!(second.len(), 0);
     }
 }

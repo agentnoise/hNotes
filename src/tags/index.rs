@@ -7,10 +7,21 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::extractor::extract_tags;
-use crate::storage::helpers::prefix_path_for_index;
+use crate::storage::helpers::{atomic_write_json, prefix_path_for_index};
+
+/// Schema version for the on-disk snapshot. Bump if the extractor or
+/// the disk layout changes — older snapshots will be ignored and the
+/// index will rebuild from a workspace scan.
+const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SnapshotFile {
+    schema_version: u32,
+    index: HashMap<String, HashSet<String>>,
+}
 
 /// Recursively collects all `.md` files in a directory, reading their content.
 ///
@@ -43,12 +54,89 @@ pub fn collect_md_contents(dir_path: &Path, root_dir: &Path) -> io::Result<Vec<(
 pub struct TagIndex {
     /// Maps tag name -> set of relative note paths containing that tag.
     index: HashMap<String, HashSet<String>>,
+    /// When set, every mutation rewrites this file atomically. Loaded
+    /// on startup to skip the full workspace re-scan.
+    snapshot_path: Option<PathBuf>,
 }
 
 impl TagIndex {
-    /// Creates a new empty tag index.
+    /// Creates a new empty tag index without persistence. Used by tests
+    /// and by call sites that don't need a disk snapshot; production
+    /// startup goes through [`with_snapshot_path`] instead.
+    #[allow(dead_code)]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates a tag index that snapshots itself to `path` on every
+    /// mutation, and tries to load an existing snapshot at construction.
+    ///
+    /// If the snapshot is missing, unreadable, or carries the wrong
+    /// schema version, the in-memory state stays empty and a caller-side
+    /// `build_from_workspace_roots` will repopulate it. Returns the
+    /// constructed index regardless — disk failures never block startup.
+    pub fn with_snapshot_path(path: PathBuf) -> Self {
+        let mut idx = Self {
+            index: HashMap::new(),
+            snapshot_path: Some(path.clone()),
+        };
+        match fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<SnapshotFile>(&text) {
+                Ok(snap) if snap.schema_version == SNAPSHOT_SCHEMA_VERSION => {
+                    idx.index = snap.index;
+                }
+                Ok(snap) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        found = snap.schema_version,
+                        expected = SNAPSHOT_SCHEMA_VERSION,
+                        "Tag index snapshot has wrong schema version; ignoring"
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %e,
+                        "Tag index snapshot is corrupt; ignoring"
+                    );
+                }
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %e,
+                    "Failed to read tag index snapshot; will rebuild"
+                );
+            }
+        }
+        idx
+    }
+
+    /// Returns true if a snapshot was loaded with non-empty data — the
+    /// caller can use this to skip a workspace re-scan on startup.
+    pub fn loaded_from_snapshot(&self) -> bool {
+        self.snapshot_path.is_some() && !self.index.is_empty()
+    }
+
+    /// Writes the current state to `snapshot_path` if one is configured.
+    /// Errors are logged but never propagated — a flush failure must not
+    /// corrupt the in-memory index or fail the request that triggered it.
+    fn save_snapshot(&self) {
+        let Some(path) = self.snapshot_path.as_ref() else {
+            return;
+        };
+        let snap = SnapshotFile {
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
+            index: self.index.clone(),
+        };
+        if let Err(e) = atomic_write_json(path, &snap) {
+            tracing::warn!(
+                path = %path.display(),
+                error = %e,
+                "Failed to write tag index snapshot"
+            );
+        }
     }
 
     /// Builds the tag index by scanning all `.md` files in the data directory.
@@ -68,6 +156,7 @@ impl TagIndex {
                     .insert(relative_path.clone());
             }
         }
+        self.save_snapshot();
         Ok(())
     }
 
@@ -106,6 +195,7 @@ impl TagIndex {
                 }
             }
         }
+        self.save_snapshot();
         Ok(())
     }
 
@@ -114,8 +204,9 @@ impl TagIndex {
     /// Removes any existing entries for the given path, then extracts
     /// tags from the new content and adds them to the index.
     pub fn update_note(&mut self, relative_path: &str, content: &str) {
-        // Remove old tags for this path
-        self.remove_path(relative_path);
+        // Remove old tags for this path. Suppress the inner save_snapshot —
+        // we'll flush once at the end of this method to avoid two writes.
+        self.remove_path_inner(relative_path);
 
         // Extract new tags and add them
         let tags = extract_tags(content);
@@ -125,13 +216,18 @@ impl TagIndex {
                 .or_default()
                 .insert(relative_path.to_string());
         }
+        self.save_snapshot();
     }
 
     /// Removes all tag entries for a given note path.
     ///
     /// Used when a note is deleted or moved to trash.
     pub fn remove_path(&mut self, relative_path: &str) {
-        // Remove this path from all tag sets, then clean up empty tag entries
+        self.remove_path_inner(relative_path);
+        self.save_snapshot();
+    }
+
+    fn remove_path_inner(&mut self, relative_path: &str) {
         self.index.retain(|_tag, paths| {
             paths.remove(relative_path);
             !paths.is_empty()
@@ -151,6 +247,7 @@ impl TagIndex {
             paths.retain(|p| !p.starts_with(&prefix_with_slash) && p != dir_prefix);
             !paths.is_empty()
         });
+        self.save_snapshot();
     }
 
     /// Returns all unique tags with their note counts, sorted by count descending.
@@ -584,5 +681,118 @@ mod tests {
             index.is_empty(),
             "Note without tags field should contribute no tags"
         );
+    }
+
+    // ----- Snapshot persistence -----
+
+    #[test]
+    fn test_snapshot_write_and_reload_on_update() {
+        let dir = create_test_dir();
+        let snap = dir.path().join(".tag-index.json");
+
+        {
+            let mut idx = TagIndex::with_snapshot_path(snap.clone());
+            idx.update_note("notes/a.md", &note_with_tags("[rust, programming]", "x"));
+            idx.update_note("notes/b.md", &note_with_tags("[rust]", "x"));
+        }
+        assert!(snap.exists(), "Snapshot should have been written");
+
+        let reloaded = TagIndex::with_snapshot_path(snap);
+        assert!(reloaded.loaded_from_snapshot());
+        let tags = reloaded.all_tags();
+        assert_eq!(tags.len(), 2);
+        assert!(tags.iter().any(|t| t.tag == "rust" && t.count == 2));
+        assert!(tags.iter().any(|t| t.tag == "programming" && t.count == 1));
+    }
+
+    #[test]
+    fn test_snapshot_remove_path_persists() {
+        let dir = create_test_dir();
+        let snap = dir.path().join(".tag-index.json");
+
+        let mut idx = TagIndex::with_snapshot_path(snap.clone());
+        idx.update_note("a.md", &note_with_tags("[keep, drop]", "x"));
+        idx.remove_path("a.md");
+
+        let reloaded = TagIndex::with_snapshot_path(snap);
+        assert!(reloaded.is_empty());
+    }
+
+    #[test]
+    fn test_snapshot_remove_prefix_persists() {
+        let dir = create_test_dir();
+        let snap = dir.path().join(".tag-index.json");
+
+        let mut idx = TagIndex::with_snapshot_path(snap.clone());
+        idx.update_note("d/a.md", &note_with_tags("[in]", "x"));
+        idx.update_note("d/sub/b.md", &note_with_tags("[in]", "x"));
+        idx.update_note("e/c.md", &note_with_tags("[out]", "x"));
+        idx.remove_prefix("d");
+
+        let reloaded = TagIndex::with_snapshot_path(snap);
+        let tags = reloaded.all_tags();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].tag, "out");
+    }
+
+    #[test]
+    fn test_snapshot_missing_file_starts_empty() {
+        let dir = create_test_dir();
+        let snap = dir.path().join("does-not-exist.json");
+        let idx = TagIndex::with_snapshot_path(snap);
+        assert!(idx.is_empty());
+        assert!(!idx.loaded_from_snapshot());
+    }
+
+    #[test]
+    fn test_snapshot_corrupt_file_starts_empty() {
+        let dir = create_test_dir();
+        let snap = dir.path().join(".tag-index.json");
+        fs::write(&snap, "this is not json").unwrap();
+        let idx = TagIndex::with_snapshot_path(snap);
+        assert!(idx.is_empty());
+        assert!(!idx.loaded_from_snapshot());
+    }
+
+    #[test]
+    fn test_snapshot_wrong_schema_version_starts_empty() {
+        let dir = create_test_dir();
+        let snap = dir.path().join(".tag-index.json");
+        let bad = serde_json::json!({
+            "schema_version": SNAPSHOT_SCHEMA_VERSION + 99,
+            "index": {"rust": ["note.md"]},
+        });
+        fs::write(&snap, bad.to_string()).unwrap();
+        let idx = TagIndex::with_snapshot_path(snap);
+        assert!(idx.is_empty());
+        assert!(!idx.loaded_from_snapshot());
+    }
+
+    #[test]
+    fn test_snapshot_build_from_workspace_roots_persists() {
+        let workspace = create_test_dir();
+        write_file(workspace.path(), "a.md", &note_with_tags("[x]", "x"));
+        write_file(workspace.path(), "b.md", &note_with_tags("[y]", "x"));
+
+        let snap_dir = create_test_dir();
+        let snap = snap_dir.path().join(".tag-index.json");
+
+        let mut idx = TagIndex::with_snapshot_path(snap.clone());
+        idx.build_from_workspace_roots(&[(false, workspace.path())])
+            .unwrap();
+
+        let reloaded = TagIndex::with_snapshot_path(snap);
+        assert_eq!(reloaded.all_tags().len(), 2);
+        assert!(reloaded.loaded_from_snapshot());
+    }
+
+    #[test]
+    fn test_no_snapshot_path_no_disk_writes() {
+        // Without a snapshot path, mutations should not panic or attempt I/O.
+        let mut idx = TagIndex::new();
+        idx.update_note("a.md", &note_with_tags("[x]", "x"));
+        idx.remove_path("a.md");
+        idx.remove_prefix("d");
+        assert!(idx.is_empty());
     }
 }

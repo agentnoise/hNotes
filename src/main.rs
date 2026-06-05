@@ -132,9 +132,11 @@ async fn main() {
         workspace_count
     );
 
-    // Build tag index from all workspace roots
-    info!("Building tag index from workspace roots...");
-    let mut tag_index = TagIndex::new();
+    // Build tag index from all workspace roots, or load the cached
+    // snapshot if one exists.
+    let tag_snapshot_path =
+        std::path::Path::new(&settings.data_dir).join(".tag-index.json");
+    let mut tag_index = TagIndex::with_snapshot_path(tag_snapshot_path);
     let config = workspace_manager.config().await;
     let mut roots: Vec<(bool, std::path::PathBuf)> = Vec::new();
     for ws in &config.workspaces {
@@ -144,34 +146,59 @@ async fn main() {
         .iter()
         .map(|(is_abs, p)| (*is_abs, p.as_path()))
         .collect();
-    if let Err(e) = tag_index.build_from_workspace_roots(&roots_refs) {
-        warn!(
-            "Failed to build initial tag index: {}. Continuing with empty index.",
-            e
+    if tag_index.loaded_from_snapshot() {
+        info!(
+            "Tag index loaded from snapshot. {} unique tags.",
+            tag_index.len()
         );
     } else {
-        let tag_count = tag_index.len();
-        info!(
-            "Tag index built successfully. {} unique tags indexed.",
-            tag_count
-        );
+        info!("Building tag index from workspace roots...");
+        if let Err(e) = tag_index.build_from_workspace_roots(&roots_refs) {
+            warn!(
+                "Failed to build initial tag index: {}. Continuing with empty index.",
+                e
+            );
+        } else {
+            info!(
+                "Tag index built successfully. {} unique tags indexed.",
+                tag_index.len()
+            );
+        }
     }
     let tag_index = Arc::new(TokioRwLock::new(tag_index));
 
-    // Build search index from all workspace roots
-    info!("Building search index from workspace roots...");
-    let search_index = SearchIndex::new();
-    if let Err(e) = search_index.build_from_workspace_roots(&roots_refs) {
-        warn!(
-            "Failed to build initial search index: {}. Continuing with empty index.",
-            e
+    // Open the persistent on-disk search index, or rebuild it from
+    // workspace roots if it didn't exist or is empty.
+    let search_dir = std::path::Path::new(&settings.data_dir).join(".search-index");
+    let search_index = match SearchIndex::with_persistence_dir(search_dir.clone()) {
+        Ok(idx) => idx,
+        Err(e) => {
+            warn!(
+                "Failed to open persistent search index at {}: {}. Falling back to in-RAM index.",
+                search_dir.display(),
+                e
+            );
+            SearchIndex::new()
+        }
+    };
+    if search_index.loaded_from_disk() {
+        info!(
+            "Search index loaded from disk. {} documents.",
+            search_index.len()
         );
     } else {
-        let doc_count = search_index.len();
-        info!(
-            "Search index built successfully. {} documents indexed.",
-            doc_count
-        );
+        info!("Building search index from workspace roots...");
+        if let Err(e) = search_index.build_from_workspace_roots(&roots_refs) {
+            warn!(
+                "Failed to build initial search index: {}. Continuing with empty index.",
+                e
+            );
+        } else {
+            info!(
+                "Search index built successfully. {} documents indexed.",
+                search_index.len()
+            );
+        }
     }
     let search_index = Arc::new(search_index);
 
