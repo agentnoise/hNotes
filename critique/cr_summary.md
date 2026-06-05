@@ -230,17 +230,34 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   the same — split by domain (notes/databases/whiteboards/etc.) — but
   this is a no-runtime-impact refactor so it's been deprioritised.
 
-### Pattern 9: `untrack()` overuse — ⚠️ GROWING
-- **Locations** (verified 2026-06-05): 17 sites total, up from ~9 at
-  review time. `App.svelte` (8×), `NoteEditor.svelte` (6×, was 1×),
-  `AttributesModal.svelte` (3×, new).
-- **Meaning**: Reactive model is being fought, not used. Either:
-  - The component shouldn't be in `$effect` — it should be a command function
-  - Or the reactive deps aren't actually deps
-- **Refactor**: Identify the intent. Most uses of `untrack` indicate "I want to do this once, not react to deps." That's a command function, not a reactive effect.
-- **The growth is the real signal**: rather than retiring uses, new
-  `$effect` blocks are following the same defensive pattern. Worth a
-  targeted audit of the new sites before they propagate further.
+### Pattern 9: `untrack()` overuse — ✅ AUDITED 2026-06-05; CURRENT SITES ACCEPTED
+- **Status**: Audit complete. Real count: **12** actual `untrack(()` call
+  sites (earlier counts of 14/17 included import lines + a comment).
+  - `App.svelte` (7) — all inside the activeTab→navigation dispatch
+    `$effect`. Used to insulate each tab-kind branch's navigation +
+    clear calls from the dep graph (defensive but cheap insurance
+    against a future call adding a transitive `getActiveTab()` read).
+  - `NoteEditor.svelte` (4) — editor-lifecycle effects:
+    save-cursor-then-switch on path change (2 mirrored branches),
+    destroy-on-path-change cleanup, and a comment-documented "track
+    `hasEditor` as a dep, untrack the rest" creation path.
+  - `AttributesModal.svelte` (1) — `loadEntries()` on modal-open,
+    explicitly justified by comment ("does NOT create a reactive
+    dependency on editorContent").
+- **Verdict**: each site uses `untrack` as a deliberate tool, not as
+  paranoia. The "growth" signal from the earlier sweep was misleading
+  — the new uses are in components with genuinely complex
+  lifecycles, and they're applied correctly.
+- **One structural smell** (not buggy): `NoteEditor.svelte:197` uses
+  the `selectedPath;` statement-expression pattern to register a dep
+  before an `untrack` body. Works, but reads as a subscription
+  cosplaying as a reactive effect. Worth restructuring next time
+  that file is touched — not on its own.
+- **Rule for next time**: before adding a NEW `$effect` that wants
+  `untrack`, ask whether the work is reactive or imperative. If
+  imperative (subscribe-and-do), prefer an explicit subscribe pattern
+  or `$effect.pre`. Reach for `untrack` only when there's a real
+  multi-state effect and you need to express *which* reads are deps.
 
 ### Pattern 10: `localStorage` direct usage — NONE IN STORES (GOOD)
 - **Audited in Section 9**: All stores use `safeSetItem`/`safeGetItem` from `utils/storage.ts`. AGENTS.md rule is followed.
