@@ -1,7 +1,7 @@
 # Code Review — Cross-Section Pattern Summary
 
 **Reviewed:** 2026-06-02
-**Last updated:** 2026-06-05 (Sprint 5 closed + Sprint 6 P1-V closed)
+**Last updated:** 2026-06-05 (Sprint 5 closed + Sprint 6 P1-V/P1-W closed)
 **Scope:** All 12 review sections combined
 **Author:** Final roll-up
 
@@ -12,11 +12,15 @@
 > Every top-level P1 from the original 2026-06-02 review has been
 > addressed except the two lowest-priority items, both in Section 12:
 >
-> - **P1-W** — Image / ZIP / SiYuan / emoji import handler XSS / traversal
->   audit (still open)
+> All 23 headline P1s are now closed. P1-V (`theme.test.ts` visual
+> parity) and P1-W (import handler audit) closed in Sprint 6:
 >
-> P1-V (`theme.test.ts` visual parity) closed Sprint 6 — semantic
-> contrast + luminance assertions, no screenshot testing.
+> - **P1-V** — semantic contrast + luminance assertions, no
+>   screenshot testing
+> - **P1-W** — `validate_user_path` was rejecting `..` but
+>   accepting absolute paths, letting a malicious ZIP entry
+>   like `/etc/passwd` escape the workspace via `Path::join`'s
+>   absolute-replaces semantics. Fixed in backend + client.
 >
 > All four god-component refactors (App.svelte / WhiteboardEditor /
 > DatabaseViewer / NoteEditor + EditorToolbar) shipped across §49 +
@@ -311,7 +315,7 @@ These are the P1s that recur across sections or are most impactful:
 | P1-T | `CellEditorNoteLink` and `DbQueryEmbed` may have XSS via cell values | 11 | S | ✅ Closed (Sprint 1) — real XSS found in `CellEditorUrl`, scheme allowlist added |
 | P1-U | No CSP header on the frontend | 11 | M | ✅ Closed — strict `Content-Security-Policy` in `frontend/nginx.conf` with SHA-256 hash for the inline FOUC script + `'wasm-unsafe-eval'` for sql.js; companion headers (X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Permissions-Policy). Drift guard test prevents the hash from going stale. |
 | P1-V | `theme.test.ts` doesn't check visual parity | 12 | M | ✅ Closed (Sprint 6) — added semantic value assertions: per-theme contrast checks (WCAG AA 4.5:1 for primary text, 3:1 for secondary; semi-transparent values flattened over the surface), light/dark luminance classification, and a meaningfully-distinct check across all theme pairs. Helpers (parseColor / luminance / contrastRatio / flattenAlpha) live in the test file with their own +16 unit tests. No screenshot testing — value assertions only. |
-| P1-W | Image/ZIP/SiYuan/emoji import handlers need XSS/traversal audit | 12 | M | Open |
+| P1-W | Image/ZIP/SiYuan/emoji import handlers need XSS/traversal audit | 12 | M | ✅ Closed (Sprint 6) — root finding: `validate_user_path` rejected `..` segments but accepted absolute paths and Windows drive-letter prefixes, so a ZIP entry `/etc/passwd` passed validation and `target_abs.join("/etc/passwd")` resolved to `/etc/passwd` (absolute wins). Fixed in `src/storage/path_util.rs` with two new rejection rules; defended in depth client-side via `isUnsafeImportPath` in `frontend/src/utils/zipExtractor.ts` (filters every ZIP entry). SVG XSS already mitigated by the per-asset CSP in `src/api/assets.rs:156-160`. `emojiPackImport.ts` is JSON, not ZIP (critique framing was wrong); its existing `id` validator rejects `/`, `\`, `..`, null bytes and reserves `default`. SiYuan importers route uploads through the same `import_notes` handler, so the path-traversal fix covers them too. +28 tests across backend (15 path_util + 2 e2e) and frontend (11 zipExtractor). |
 
 **Effort scale**: S = < 1 day, M = 1-3 days, L = > 3 days.
 
@@ -394,7 +398,15 @@ These are the P1s that recur across sections or are most impactful:
 - ~~Visual parity tests for themes~~ — closed 2026-06-05
   (§12 P1-V; per-theme WCAG AA contrast + luminance classification
   + meaningfully-distinct check across theme pairs; no screenshots)
-- Linter for theme tokens in components
+- ~~Import handler XSS/traversal audit~~ — closed 2026-06-05
+  (§12 P1-W; `validate_user_path` now rejects absolute paths and
+  drive-letter prefixes; defense-in-depth in `zipExtractor.ts`)
+- Linter for theme tokens in components (note: most of this is
+  already present in `theme.test.ts` — every `var(--*)` in
+  components is checked against `theme.css`, hardcoded hex in
+  component styles is rejected, and fallback values are validated.
+  The remaining gap is coverage for non-Svelte component CSS files
+  if any exist.)
 - Documentation of cross-section contracts
 - Test refactor (identify over-tested code)
 
@@ -500,7 +512,7 @@ This review covered:
 
 ### Sweep deltas (2026-06-02 → 2026-06-05)
 
-- **22 of 23 headline P1s closed** (only P1-W remains — Section 12 import-handler audit).
+- **23 of 23 headline P1s closed** (P1-V structural contrast tests and P1-W absolute-path import bug closed Sprint 6).
 - **God-component refactors**: 4 of 4 shipped. Cumulative reduction across
   the four files: `App.svelte` 756 → 212 (-72%); `WhiteboardEditor` 1,249
   → 812 (-35%); `DatabaseViewer` 1,246 → 582 (-53%); `NoteEditor` 763 →
