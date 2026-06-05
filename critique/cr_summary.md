@@ -270,15 +270,17 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   helpers (~50 production + ~94 tests). 9 new unit tests covering
   missing, malformed, roundtrip across all three variants.
 
-### Pattern 13: Hardcoded "P1-001" / "P2-007" comments in code — ⚠️ STILL PRESENT
-- **Locations** (verified 2026-06-05, 7 confirmed sites):
-  - `src/api/export.rs:141, 243` — "P1-001 fix"
-  - `frontend/src/api/client.ts:308, 314` — "P2-001", "P1-001"
-  - `frontend/src/App.svelte:123` — "P2-001 in section 7"
-  - `frontend/src/utils/wikilinkMark.ts:5` — "P1-002"
-  - `frontend/src/components/NoteEditor.svelte:140, 168` — "P1-002", "P1-001"
-- **Meaning**: Internal issue IDs leak into source. Once the issue is fixed and the reference is stale, the comment is meaningless.
-- **Refactor**: Remove IDs; reference the relevant section's pattern name instead. Mechanical sweep — one PR.
+### Pattern 13: Hardcoded "P1-001" / "P2-007" comments in code — ✅ CLOSED
+- **Status**: Closed 2026-06-05. Mechanical sweep removed ID
+  parentheticals from 17 sites across 9 files (api/export, api/state,
+  App.svelte, api/client.ts, NoteEditor.svelte, PincodeSetup.svelte,
+  noteEditor.svelte.ts, noteViewer.svelte.ts, wikilinkMark.ts). The
+  initial 7-site count missed the `P1-038` cluster in
+  `noteEditor.svelte.ts` and the `Goal 47/48/5` comments — the wider
+  grep caught them.
+- **Lesson**: the cleanest defense is not to write the IDs in the
+  first place. If the comment needs a reason, write the reason; if it
+  doesn't, omit the comment entirely.
 
 ### Pattern 14: Theme tokens vs hardcoded colors — ⚠️ PARTIAL
 - **Status**: Drift detection in place, fallback removal not. Verified 2026-06-05:
