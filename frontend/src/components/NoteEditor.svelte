@@ -137,7 +137,7 @@
    *  so the store re-prepends the stored frontmatter before saving. */
   function handleContentChange(markdown: string): void {
     setEditorContent(markdown, true);
-    // Save cursor position on content change to handle non-scrolling edits (P1-002)
+    // Save cursor position on content change to handle non-scrolling edits.
     if (editingPath && editor && editor.state && editor.state.selection) {
       saveCursorPosition(editingPath, editor.state.selection.from);
     }
@@ -165,7 +165,7 @@
   }
 
   // When the selected note changes, save cursor position for the current note
-  // BEFORE switchNote() SYNCHRONOUSLY clears editingPath (P1-001).
+  // BEFORE switchNote() SYNCHRONOUSLY clears editingPath.
   $effect(() => {
     const path = selectedPath;
 

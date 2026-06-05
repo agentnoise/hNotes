@@ -61,7 +61,7 @@ pub struct AppState {
     /// `hnotes_http_fetch` can issue outbound requests. Process-wide
     /// singleton (see `plugin_http_client()` above).
     pub plugin_http_client: Arc<reqwest::blocking::Client>,
-    /// Trusted reverse-proxy CIDRs for client-IP extraction (Goal 47).
+    /// Trusted reverse-proxy CIDRs for client-IP extraction.
     /// When the TCP peer matches one of these, the rate limiter reads
     /// `X-Forwarded-For` / `X-Real-IP` to identify the real client.
     /// Empty list = peer IP only (no proxy trust).

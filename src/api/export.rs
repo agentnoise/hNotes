@@ -138,8 +138,8 @@ async fn export_zip(state: AppState, query: ExportQuery) -> Result<Response, App
         None => "workspace-export.zip".to_string(),
     };
 
-    // Sanitize filename for Content-Disposition header (P1-001 fix)
-    // Strip characters that are unsafe in quoted-string per RFC 6266/6265
+    // Sanitize filename for Content-Disposition header.
+    // Strip characters that are unsafe in quoted-string per RFC 6266/6265.
     let safe_filename: String = filename
         .chars()
         .filter(|c| *c != '"' && *c != '\\' && *c != '\0')
@@ -240,8 +240,8 @@ async fn export_markdown(state: AppState, query: ExportQuery) -> Result<Response
         .next()
         .unwrap_or("note.md");
 
-    // Sanitize filename for Content-Disposition header (P1-001 fix)
-    // Strip characters that are unsafe in quoted-string per RFC 6266/6265
+    // Sanitize filename for Content-Disposition header.
+    // Strip characters that are unsafe in quoted-string per RFC 6266/6265.
     let safe_filename: String = filename
         .chars()
         .filter(|c| *c != '"' && *c != '\\' && *c != '\0')

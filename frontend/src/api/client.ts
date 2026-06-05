@@ -305,13 +305,13 @@ async function requestStream(
   const content = await response.text();
   const modifiedHeader = response.headers.get('X-Modified-Time');
   const bannerHeader = response.headers.get('X-Banner');
-  // P2-001: Guard against NaN from non-numeric header values
+  // Guard against NaN from non-numeric header values.
   const parsed = modifiedHeader ? parseInt(modifiedHeader, 10) : null;
   const modified = parsed !== null && Number.isNaN(parsed) ? null : parsed;
 
   // X-Banner header contains the relative path to the note's banner image
   // from YAML frontmatter. Omitted when no banner is set.
-  // Guard: treat empty/whitespace-only banner headers as null (P1-001).
+  // Guard: treat empty/whitespace-only banner headers as null.
   const banner = bannerHeader && bannerHeader.trim() ? bannerHeader : null;
 
   return { content, modified, banner };

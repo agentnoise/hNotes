@@ -1,7 +1,7 @@
 /**
  * Note viewer store — manages the state for viewing a single note.
  * Uses Svelte 5 runes for shared reactive state.
- * Stores the `modified` timestamp from X-Modified-Time header for OCC use in Goal 5.
+ * Stores the `modified` timestamp from X-Modified-Time header for OCC use during auto-save.
  * Supports workspace-scoped note loading via workspaceRoot parameter.
  */
 
@@ -14,7 +14,7 @@ let currentPath = $state<string | null>(null);
 let content = $state<string>('');
 
 /** Last modified timestamp (epoch seconds) from X-Modified-Time header.
- *  CRITICAL for Goal 5 OCC auto-save — must be preserved across loads. */
+ *  CRITICAL for OCC auto-save — must be preserved across loads. */
 let modified = $state<number | null>(null);
 
 /** Banner image path from X-Banner header (relative path from frontmatter).

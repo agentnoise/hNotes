@@ -119,8 +119,8 @@
     // and pass through if it's a path-bearing view. Implementation detail
     // preserved from the pre-refactor App.svelte.
     // (Kept as a no-op stub here; the activeTab→loadNote effect + URL
-    // sync already handles the path restoration. Full deep-link validation
-    // is tracked as P2-001 in section 7 of the critique.)
+    // sync already handles the path restoration. Full deep-link
+    // validation is left as future work.)
     await refreshTree();
   }
 
