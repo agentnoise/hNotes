@@ -2,7 +2,7 @@
  * WikilinkMark — Custom TipTap Mark for [[wikilink]] syntax.
  *
  * Provides proper round-trip serialization between the editor's document
- * model and markdown, fixing P1-002 where tiptap-markdown would
+ * model and markdown, fixing the case where tiptap-markdown would
  * escape `[[` as `\[\[` on save.
  *
  * The mark:

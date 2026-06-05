@@ -12,7 +12,7 @@
    * at which point the parent unmounts this overlay and reveals the app.
    *
    * Shares its visual chrome and digit-entry behavior with LockScreen via
-   * the PinInput component. Mirrors LockScreen's rate-limit UX (Goal 48):
+   * the PinInput component. Mirrors LockScreen's rate-limit UX:
    * a 429 response from the backend drives a live `countdown` and disables
    * the input via `locked` until the lockout passes. Without this, an
    * attacker who reaches the setup endpoint while it's being rate-limited

@@ -54,7 +54,7 @@ let workspaceRoot = $state<string>('');
 
 /** Workspace root that was active when the current note was loaded (startEditing).
  *  Used by switchNote/stopEditing to flush unsaved changes to the correct workspace,
- *  even if workspaceRoot has already been changed by a workspace switch (P1-038). */
+ *  even if workspaceRoot has already been changed by a workspace switch. */
 let editingWorkspaceRoot = $state<string>('');
 
 /** Banner image path for the currently edited note (from frontmatter).
@@ -137,7 +137,7 @@ export function setWorkspaceRoot(root: string): void {
  *  to prevent stale saves targeting the wrong note.
  *  Flushes any unsaved changes for the old note using saved values.
  *  Uses editingWorkspaceRoot (captured at startEditing time) so the flush targets
- *  the workspace where the note was originally loaded, not the current one (P1-038). */
+ *  the workspace where the note was originally loaded, not the current one. */
 export async function switchNote(): Promise<void> {
   const savedPath = editingPath;
   const savedContent = editorContent;
@@ -170,7 +170,7 @@ export async function switchNote(): Promise<void> {
 /** Flush unsaved changes for a note using saved values.
  *  Takes a savedWorkspaceRoot parameter that was captured before state changes,
  *  preventing the race condition where workspaceRoot has already been updated
- *  to a new workspace (P1-038). */
+ *  to a new workspace. */
 async function flushSavedNote(path: string, content: string, modifiedTime: number | null, savedWorkspaceRoot: string): Promise<boolean> {
   try {
     const data: UpdateNoteRequest = { content };
@@ -188,7 +188,7 @@ async function flushSavedNote(path: string, content: string, modifiedTime: numbe
 /** Initialize editor for a note.
  *  Called when a note's content has finished loading.
  *  Captures the current workspaceRoot so that switchNote/stopEditing flush
- *  unsaved changes to the correct workspace even after a workspace switch (P1-038).
+ *  unsaved changes to the correct workspace even after a workspace switch.
  *  Strips and stores frontmatter separately — TipTap doesn't understand YAML
  *  frontmatter, so we keep it out of the WYSIWYG editor and re-prepend on save.
  *  Also parses the banner from the content's frontmatter. */
@@ -211,7 +211,7 @@ export function startEditing(path: string, content: string, modifiedTime: number
 
 /** Exit edit mode (e.g., when no note is selected).
  *  Uses editingWorkspaceRoot (captured at startEditing time) so the flush targets
- *  the workspace where the note was originally loaded, not the current one (P1-038). */
+ *  the workspace where the note was originally loaded, not the current one. */
 export async function stopEditing(): Promise<void> {
   const savedPath = editingPath;
   const savedContent = editorContent;
