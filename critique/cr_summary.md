@@ -1,7 +1,7 @@
 # Code Review — Cross-Section Pattern Summary
 
 **Reviewed:** 2026-06-02
-**Last updated:** 2026-06-04 (Sprint 4 closed)
+**Last updated:** 2026-06-05 (Sprint 5 #3 + #4 closed)
 **Scope:** All 12 review sections combined
 **Author:** Final roll-up
 
@@ -360,13 +360,23 @@ These are the P1s that recur across sections or are most impactful:
 | Pattern 2 — manager dup-name + persist | New `src/storage/managed.rs` with `NamedItem` trait + `ensure_name_unique` + `persist_json_async` + `load_or_default_lossy_async`. ThemeManager + WorkspaceManager migrated. | AI manager out of scope (no named collections in AI config). Fixed copy-paste trim inconsistency between create vs update dup-name check. +10 tests. |
 | Pattern 5 — workspace walker | New `walk_workspace<F>` in `storage/helpers.rs` with `ControlFlow`-based early termination. 3 call sites migrated. | `walk_md_files` retained as a thin wrapper to keep its public signature stable for 3 callers. +5 tests. |
 
-### Sprint 5: P2 UX/performance (2-3 weeks) — starting
+### Sprint 5: P2 UX/performance (2-3 weeks) — in progress
 - Persist `SearchIndex` and `TagIndex` to disk
 - Cache `getFileTree` in the tree store
-- Add per-request timeout override
-- Add request retry
+- ~~Add per-request timeout override~~ — closed 2026-06-05
+  (RequestOptions on `request`/`requestText`/`requestStream` in `frontend/src/api/client.ts`)
+- ~~Add request retry~~ — closed 2026-06-05
+  (`fetchWithRetry` with exponential backoff; retries 502/503/504
+  + network `TypeError`; deterministic 500/4xx and AbortError not retried)
 - ~~Move theme init to `main.ts` (no FOUC)~~ — closed earlier
   (§7 P2-021, Goal 49)
+
+### Sprint 5 closures (2026-06-05)
+
+| ID | Resolving change | Notes |
+|----|------------------|-------|
+| Per-request timeout override | `RequestOptions { timeoutMs, retries, retryDelayMs }` parameter added to `request`/`requestText`/`requestStream`. Default 30s preserved when unset. | +2 timeout-override tests. |
+| Request retry on transient failure | `fetchWithRetry` wraps `fetchWithTimeout` with exponential backoff. Retries 502/503/504 + network `TypeError`. Does NOT retry 500 (deterministic), 4xx, or `AbortError`. Discarded response bodies are cancelled to avoid leaking connections. | +7 retry tests; full frontend suite 2623/2623 pass. |
 
 ### Sprint 6: P3 polish (ongoing)
 - Visual parity tests for themes
