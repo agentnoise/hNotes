@@ -118,6 +118,113 @@ function extractVarFallbacks(content: string): { property: string; fallback: str
   return results;
 }
 
+// ============================================================
+// Color math helpers — used by the semantic theme parity tests.
+// Kept in the test file because they're only used here.
+// ============================================================
+
+type RGBA = { r: number; g: number; b: number; a: number };
+
+/** Parse a CSS color literal — hex (3/6/8 char) or rgb/rgba(...) — into RGBA.
+ *  Returns null for unparseable values (e.g. named colors, hsl, var()). */
+function parseColor(value: string): RGBA | null {
+  const trimmed = value.trim().toLowerCase();
+
+  const hex = trimmed.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/);
+  if (hex) {
+    let h = hex[1];
+    if (h.length === 3) {
+      h = h.split('').map((c) => c + c).join('');
+    }
+    const r = parseInt(h.substring(0, 2), 16);
+    const g = parseInt(h.substring(2, 4), 16);
+    const b = parseInt(h.substring(4, 6), 16);
+    const a = h.length === 8 ? parseInt(h.substring(6, 8), 16) / 255 : 1;
+    return { r, g, b, a };
+  }
+
+  const rgba = trimmed.match(
+    /^rgba?\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/,
+  );
+  if (rgba) {
+    return {
+      r: parseInt(rgba[1], 10),
+      g: parseInt(rgba[2], 10),
+      b: parseInt(rgba[3], 10),
+      a: rgba[4] !== undefined ? parseFloat(rgba[4]) : 1,
+    };
+  }
+
+  return null;
+}
+
+/** sRGB-encoded channel (0-255) -> linear-light value (0-1). WCAG 2.x formula. */
+function sRGBToLinear(channel: number): number {
+  const s = channel / 255;
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+/** WCAG 2.x relative luminance. 0 = pure black, 1 = pure white. */
+function relativeLuminance(c: RGBA): number {
+  return (
+    0.2126 * sRGBToLinear(c.r) +
+    0.7152 * sRGBToLinear(c.g) +
+    0.0722 * sRGBToLinear(c.b)
+  );
+}
+
+/** WCAG 2.x contrast ratio. Range is [1, 21]. AA=4.5 for normal text. */
+function contrastRatio(c1: RGBA, c2: RGBA): number {
+  const l1 = relativeLuminance(c1);
+  const l2 = relativeLuminance(c2);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Alpha-composite a foreground over an opaque background.
+ *  Used to evaluate `rgba(0,0,0,0.05)` style tokens against their host
+ *  surface before computing contrast. */
+function flattenAlpha(fg: RGBA, bg: RGBA): RGBA {
+  if (fg.a >= 1) return { ...fg, a: 1 };
+  const a = fg.a;
+  return {
+    r: Math.round(fg.r * a + bg.r * (1 - a)),
+    g: Math.round(fg.g * a + bg.g * (1 - a)),
+    b: Math.round(fg.b * a + bg.b * (1 - a)),
+    a: 1,
+  };
+}
+
+/** Extract `--*: value;` declarations from a single CSS rule block. The block
+ *  is identified by `selector` and must not contain nested braces (the case
+ *  for our top-level theme blocks). Trailing inline `/* ... *\/` comments
+ *  on declaration lines are stripped. */
+function extractValuesForSelector(
+  content: string,
+  selector: string,
+): Map<string, string> {
+  const result = new Map<string, string>();
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`${escaped}\\s*\\{([^}]+)\\}`, 's');
+  const m = content.match(re);
+  if (!m) return result;
+  for (const line of m[1].split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('--')) continue;
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const propName = trimmed.substring(0, colonIdx).trim();
+    const value = trimmed
+      .substring(colonIdx + 1)
+      .replace(/;.*$/, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .trim();
+    result.set(propName, value);
+  }
+  return result;
+}
+
 /** Extract all var(--*) references from a file */
 function extractVarReferences(content: string): string[] {
   const refs: string[] = [];
@@ -463,6 +570,248 @@ describe('Theme CSS Custom Properties', () => {
         )
         .join('\n');
       expect.fail('Fallback values do not match theme.css definitions:\n' + details);
+    }
+  });
+});
+
+// ============================================================
+// Color helper unit tests — sanity-check the math the semantic
+// parity tests depend on. If these regress, the theme assertions
+// downstream are meaningless.
+// ============================================================
+
+describe('Color math helpers', () => {
+  describe('parseColor', () => {
+    it('parses 6-digit hex', () => {
+      expect(parseColor('#ffffff')).toEqual({ r: 255, g: 255, b: 255, a: 1 });
+      expect(parseColor('#000000')).toEqual({ r: 0, g: 0, b: 0, a: 1 });
+      expect(parseColor('#ff8040')).toEqual({ r: 255, g: 128, b: 64, a: 1 });
+    });
+
+    it('parses 3-digit hex by doubling each nibble', () => {
+      expect(parseColor('#abc')).toEqual({ r: 0xaa, g: 0xbb, b: 0xcc, a: 1 });
+      expect(parseColor('#fff')).toEqual({ r: 255, g: 255, b: 255, a: 1 });
+    });
+
+    it('parses 8-digit hex with alpha', () => {
+      expect(parseColor('#ffffff80')).toEqual({
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 128 / 255,
+      });
+    });
+
+    it('parses rgb()', () => {
+      expect(parseColor('rgb(255, 128, 64)')).toEqual({
+        r: 255,
+        g: 128,
+        b: 64,
+        a: 1,
+      });
+    });
+
+    it('parses rgba()', () => {
+      const c = parseColor('rgba(0, 0, 0, 0.5)');
+      expect(c).not.toBeNull();
+      expect(c!.r).toBe(0);
+      expect(c!.a).toBeCloseTo(0.5, 5);
+    });
+
+    it('is case-insensitive on hex', () => {
+      expect(parseColor('#ABCDEF')).toEqual(parseColor('#abcdef'));
+    });
+
+    it('returns null for named colors and unsupported syntaxes', () => {
+      expect(parseColor('red')).toBeNull();
+      expect(parseColor('hsl(120, 50%, 50%)')).toBeNull();
+      expect(parseColor('var(--something)')).toBeNull();
+    });
+  });
+
+  describe('relativeLuminance', () => {
+    it('pure white = 1', () => {
+      expect(relativeLuminance({ r: 255, g: 255, b: 255, a: 1 })).toBeCloseTo(1, 5);
+    });
+
+    it('pure black = 0', () => {
+      expect(relativeLuminance({ r: 0, g: 0, b: 0, a: 1 })).toBeCloseTo(0, 5);
+    });
+
+    it('mid gray is near 0.21', () => {
+      // #808080 — standard sRGB middle gray, WCAG luminance ≈ 0.2159
+      const l = relativeLuminance({ r: 128, g: 128, b: 128, a: 1 });
+      expect(l).toBeGreaterThan(0.2);
+      expect(l).toBeLessThan(0.25);
+    });
+  });
+
+  describe('contrastRatio', () => {
+    it('black on white = 21', () => {
+      const black = { r: 0, g: 0, b: 0, a: 1 };
+      const white = { r: 255, g: 255, b: 255, a: 1 };
+      expect(contrastRatio(black, white)).toBeCloseTo(21, 1);
+    });
+
+    it('same color = 1', () => {
+      const c = { r: 100, g: 100, b: 100, a: 1 };
+      expect(contrastRatio(c, c)).toBeCloseTo(1, 5);
+    });
+
+    it('order-independent', () => {
+      const a = { r: 50, g: 50, b: 50, a: 1 };
+      const b = { r: 200, g: 200, b: 200, a: 1 };
+      expect(contrastRatio(a, b)).toBeCloseTo(contrastRatio(b, a), 5);
+    });
+  });
+
+  describe('flattenAlpha', () => {
+    it('returns fg unchanged when fully opaque', () => {
+      const fg = { r: 10, g: 20, b: 30, a: 1 };
+      const bg = { r: 255, g: 255, b: 255, a: 1 };
+      expect(flattenAlpha(fg, bg)).toEqual({ r: 10, g: 20, b: 30, a: 1 });
+    });
+
+    it('returns bg when fg is fully transparent', () => {
+      const fg = { r: 10, g: 20, b: 30, a: 0 };
+      const bg = { r: 200, g: 100, b: 50, a: 1 };
+      expect(flattenAlpha(fg, bg)).toEqual({ r: 200, g: 100, b: 50, a: 1 });
+    });
+
+    it('blends 50% black over white to mid gray', () => {
+      const fg = { r: 0, g: 0, b: 0, a: 0.5 };
+      const bg = { r: 255, g: 255, b: 255, a: 1 };
+      const out = flattenAlpha(fg, bg);
+      expect(out.r).toBe(128);
+      expect(out.g).toBe(128);
+      expect(out.b).toBe(128);
+      expect(out.a).toBe(1);
+    });
+  });
+});
+
+// ============================================================
+// Semantic theme parity — catches "broken" themes that pass the
+// structural override test but render unreadably (e.g. white text
+// on a white surface). For each built-in theme:
+//
+//   1. The primary surface luminance matches the theme's
+//      light/dark classification (light themes must be light,
+//      dark themes must be dark).
+//   2. Primary text on the primary surface meets WCAG AA contrast
+//      (4.5:1) — the table-stakes legibility floor.
+//   3. Secondary text on the primary surface meets the looser
+//      3:1 WCAG AA-Large bar (secondary text is typically smaller
+//      but still must be perceptible).
+// ============================================================
+
+type ThemeKind = 'light' | 'dark';
+const BUILT_IN_THEMES: { selector: string; name: string; kind: ThemeKind }[] = [
+  { selector: ':root', name: 'light', kind: 'light' },
+  { selector: '[data-theme="dark"]', name: 'dark', kind: 'dark' },
+  { selector: '[data-theme="peaches"]', name: 'peaches', kind: 'light' },
+  { selector: '[data-theme="midnight-mint"]', name: 'midnight-mint', kind: 'dark' },
+  { selector: '[data-theme="ancient-bronze"]', name: 'ancient-bronze', kind: 'dark' },
+];
+
+const WCAG_AA_NORMAL = 4.5;
+const WCAG_AA_LARGE = 3.0;
+const LIGHT_SURFACE_MIN_LUMINANCE = 0.5;
+const DARK_SURFACE_MAX_LUMINANCE = 0.2;
+
+describe('Theme semantic parity', () => {
+  for (const theme of BUILT_IN_THEMES) {
+    describe(theme.name, () => {
+      const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+      const values = extractValuesForSelector(content, theme.selector);
+      const surface = parseColor(values.get('--color-surface-primary') ?? '');
+      const textPrimary = parseColor(values.get('--color-text-primary') ?? '');
+      const textSecondary = parseColor(values.get('--color-text-secondary') ?? '');
+
+      it('defines a parseable --color-surface-primary', () => {
+        expect(
+          surface,
+          `Could not parse ${theme.name} --color-surface-primary = ${values.get('--color-surface-primary')}`,
+        ).not.toBeNull();
+      });
+
+      it('defines a parseable --color-text-primary', () => {
+        expect(textPrimary).not.toBeNull();
+      });
+
+      it('defines a parseable --color-text-secondary', () => {
+        expect(textSecondary).not.toBeNull();
+      });
+
+      it(`surface-primary luminance matches '${theme.kind}' classification`, () => {
+        expect(surface).not.toBeNull();
+        const lum = relativeLuminance(surface!);
+        if (theme.kind === 'light') {
+          expect(
+            lum,
+            `${theme.name} is classified light but its surface luminance is ${lum.toFixed(3)}`,
+          ).toBeGreaterThan(LIGHT_SURFACE_MIN_LUMINANCE);
+        } else {
+          expect(
+            lum,
+            `${theme.name} is classified dark but its surface luminance is ${lum.toFixed(3)}`,
+          ).toBeLessThan(DARK_SURFACE_MAX_LUMINANCE);
+        }
+      });
+
+      it('text-primary meets WCAG AA contrast against surface-primary', () => {
+        expect(surface).not.toBeNull();
+        expect(textPrimary).not.toBeNull();
+        const flat = flattenAlpha(textPrimary!, surface!);
+        const ratio = contrastRatio(flat, surface!);
+        expect(
+          ratio,
+          `${theme.name}: text-primary on surface-primary contrast = ${ratio.toFixed(2)}, need ≥ ${WCAG_AA_NORMAL}`,
+        ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL);
+      });
+
+      it('text-secondary meets WCAG AA-Large contrast against surface-primary', () => {
+        expect(surface).not.toBeNull();
+        expect(textSecondary).not.toBeNull();
+        const flat = flattenAlpha(textSecondary!, surface!);
+        const ratio = contrastRatio(flat, surface!);
+        expect(
+          ratio,
+          `${theme.name}: text-secondary on surface-primary contrast = ${ratio.toFixed(2)}, need ≥ ${WCAG_AA_LARGE}`,
+        ).toBeGreaterThanOrEqual(WCAG_AA_LARGE);
+      });
+    });
+  }
+
+  it('each pair of themes is meaningfully distinct', () => {
+    // Guards against "I copy-pasted dark and only changed the name" style
+    // bugs: any two themes must disagree on at least 25% of their shared
+    // tokens.
+    const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+    const themeValues = BUILT_IN_THEMES.map((t) => ({
+      name: t.name,
+      values: extractValuesForSelector(content, t.selector),
+    }));
+    const violations: string[] = [];
+    for (let i = 0; i < themeValues.length; i++) {
+      for (let j = i + 1; j < themeValues.length; j++) {
+        const a = themeValues[i];
+        const b = themeValues[j];
+        const shared = Array.from(a.values.keys()).filter((k) => b.values.has(k));
+        if (shared.length === 0) continue;
+        const differing = shared.filter(
+          (k) => a.values.get(k) !== b.values.get(k),
+        );
+        const ratio = differing.length / shared.length;
+        if (ratio < 0.25) {
+          violations.push(
+            `${a.name} vs ${b.name}: only ${(ratio * 100).toFixed(0)}% of shared tokens differ`,
+          );
+        }
+      }
+    }
+    if (violations.length > 0) {
+      expect.fail('Themes are not meaningfully distinct:\n  ' + violations.join('\n  '));
     }
   });
 });
