@@ -167,7 +167,7 @@
     display: flex;
     flex-direction: column;
     padding: 0;
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    border-top: 1px solid var(--color-border-primary);
     flex-shrink: 0;
   }
 
@@ -183,14 +183,14 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     transition: background 0.15s ease;
     width: 100%;
     text-align: left;
   }
 
   .tags-panel__header:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .tags-panel__chevron {
@@ -214,8 +214,8 @@
     height: 18px;
     padding: 0 4px;
     border-radius: var(--border-radius-lg);
-    background: var(--color-surface-tertiary, #f3f4f6);
-    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-tertiary);
+    color: var(--color-text-secondary);
     font-size: 0.65rem;
     font-weight: 500;
     line-height: 1;
@@ -223,7 +223,7 @@
 
   .tags-panel__active-tag {
     font-size: 0.65rem;
-    color: var(--color-primary, #6366f1);
+    color: var(--color-primary);
     font-weight: 500;
   }
 
@@ -240,7 +240,7 @@
 
   .tags-panel__selected-label {
     font-size: 0.7rem;
-    color: var(--color-primary, #6366f1);
+    color: var(--color-primary);
     font-weight: 500;
   }
 
@@ -254,15 +254,15 @@
     border: none;
     border-radius: var(--border-radius-sm);
     background: none;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     cursor: pointer;
     font-size: 1rem;
     line-height: 1;
   }
 
   .tags-panel__clear-btn:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
   }
 
   .tags-panel__tags {
@@ -277,10 +277,10 @@
     align-items: center;
     gap: 4px;
     padding: 2px 8px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--modal-radius);
-    background: var(--color-surface-secondary, #f9fafb);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-secondary);
+    color: var(--color-text-primary);
     cursor: pointer;
     font-size: 0.75rem;
     line-height: 1.4;
@@ -288,14 +288,14 @@
   }
 
   .tags-panel__tag:hover {
-    background: var(--color-primary-light, #e0e7ff);
-    border-color: var(--color-primary, #6366f1);
+    background: var(--color-primary-light);
+    border-color: var(--color-primary);
   }
 
   .tags-panel__tag.selected {
-    background: var(--color-primary, #6366f1);
-    border-color: var(--color-primary, #6366f1);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--color-text-inverse);
   }
 
   .tags-panel__tag-name {
@@ -309,7 +309,7 @@
 
   .tags-panel__notes {
     margin-top: 8px;
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    border-top: 1px solid var(--color-border-primary);
     padding: 6px 0 0;
   }
 
@@ -317,7 +317,7 @@
     padding: 0 12px 4px;
     font-size: 0.7rem;
     font-weight: 600;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -336,7 +336,7 @@
     padding: 4px 12px;
     border: none;
     background: none;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     cursor: pointer;
     font-size: 0.8rem;
     line-height: 1.4;
@@ -347,7 +347,7 @@
   }
 
   .tags-panel__note-item:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .tags-panel__error,
@@ -355,10 +355,10 @@
   .tags-panel__empty {
     padding: 4px 12px;
     font-size: 0.75rem;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .tags-panel__error {
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
 </style>

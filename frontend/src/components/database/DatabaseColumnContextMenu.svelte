@@ -126,14 +126,14 @@
   .db-context-menu {
     position: fixed;
     z-index: calc(var(--z-index-modal) + 1);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-menu, #dddddd);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-menu);
     border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 180px;
   }
   .dropdown-item--danger {
-    color: var(--color-danger-bright, #ef4444) !important;
+    color: var(--color-danger-bright) !important;
   }
 </style>

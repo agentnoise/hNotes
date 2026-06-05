@@ -308,8 +308,8 @@
     align-items: center;
     gap: 0.25rem;
     padding: 0.4rem 0.75rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
     flex-shrink: 0;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -326,7 +326,7 @@
     border: 1px solid transparent;
     border-radius: var(--border-radius-sm);
     background: transparent;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     font-size: 0.8rem;
     cursor: pointer;
     transition: all 0.1s ease;
@@ -335,13 +335,13 @@
   }
 
   .toolbar-btn:hover {
-    background: var(--color-interactive-muted, #e5e7eb);
+    background: var(--color-interactive-muted);
   }
 
   .toolbar-btn.active {
-    background: var(--color-interactive-light, #dbeafe);
-    color: var(--color-interactive-active, #1d4ed8);
-    border-color: var(--color-border-interactive, #93c5fd);
+    background: var(--color-interactive-light);
+    color: var(--color-interactive-active);
+    border-color: var(--color-border-interactive);
   }
 
   .toolbar-btn:disabled {
@@ -350,14 +350,14 @@
   }
 
   .toolbar-btn:focus-visible {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: 1px;
   }
 
   .toolbar-divider {
     width: 1px;
     height: 1.25rem;
-    background: var(--color-border-secondary, #d1d5db);
+    background: var(--color-border-secondary);
     margin: 0 0.25rem;
     flex-shrink: 0;
   }

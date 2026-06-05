@@ -103,50 +103,50 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-interactive-subtle, #eff6ff);
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-interactive-subtle);
   }
   .link-dialog__label {
     font-size: 0.8rem;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-weight: 500;
   }
   .link-dialog__input {
     flex: 1;
     padding: 0.3rem 0.5rem;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    border: 1px solid var(--color-border-secondary);
     border-radius: var(--border-radius-sm);
     font-size: 0.85rem;
     min-width: 200px;
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-surface-primary);
   }
   .link-dialog__input:focus {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: -1px;
-    border-color: var(--color-border-focus, #3b82f6);
+    border-color: var(--color-border-focus);
   }
   .link-dialog__btn {
     padding: 0.3rem 0.6rem;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    border: 1px solid var(--color-border-secondary);
     border-radius: var(--border-radius-sm);
     font-size: 0.8rem;
     cursor: pointer;
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
   }
   .link-dialog__btn--submit {
-    background: var(--color-interactive-hover, #2563eb);
-    color: var(--color-text-inverse, #ffffff);
-    border-color: var(--color-interactive-hover, #2563eb);
+    background: var(--color-interactive-hover);
+    color: var(--color-text-inverse);
+    border-color: var(--color-interactive-hover);
   }
   .link-dialog__btn--submit:hover {
-    background: var(--color-interactive-active, #1d4ed8);
+    background: var(--color-interactive-active);
   }
   .link-dialog__btn--cancel:hover {
-    background: var(--color-surface-tertiary, #f3f4f6);
+    background: var(--color-surface-tertiary);
   }
   .link-dialog__btn:focus-visible {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: 1px;
   }
 </style>

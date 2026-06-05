@@ -37,7 +37,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="dg-node dg-node-sticky"
-  style="background-color: {sanitizeCssColor(data.fill, 'var(--color-sticky-bg, #fef9c3)')}; {data.borderColor ? `border-color: ${sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}` : ''}"
+  style="background-color: {sanitizeCssColor(data.fill, 'var(--color-sticky-bg)')}; {data.borderColor ? `border-color: ${sanitizeCssColor(data.borderColor, 'var(--color-border-primary)')}` : ''}"
   ondblclick={startEdit}
 >
   <DiagramNodeToolbar {id} {data} />

@@ -55,10 +55,10 @@
     gap: 6px;
     max-width: 180px;
     padding: 6px 10px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: 16px;
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     font-size: 13px;
     line-height: 1.2;
     cursor: pointer;
@@ -69,12 +69,12 @@
   .mm-root {
     font-weight: 600;
     border-width: 2px;
-    border-color: var(--color-primary, #6366f1);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-color: var(--color-primary);
+    background: var(--color-surface-secondary);
   }
 
   .mm-dir {
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
   }
 
   .mm-dimmed {
@@ -96,7 +96,7 @@
   .mm-toggle {
     flex: 0 0 auto;
     font-size: 10px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   /* Hide the connection handles — edges still anchor to them. */

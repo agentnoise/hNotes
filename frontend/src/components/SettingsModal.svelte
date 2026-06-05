@@ -115,20 +115,20 @@
     max-height: 90vh;
     overflow: hidden;
     border-radius: var(--modal-radius);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
   }
 
   .settings-sidebar {
     width: 180px;
     flex-shrink: 0;
-    border-right: 1px solid var(--color-border-primary, #e5e7eb);
+    border-right: 1px solid var(--color-border-primary);
     padding: 8px;
     display: flex;
     flex-direction: column;
     gap: 2px;
     overflow-y: auto;
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
   }
 
   .settings-sidebar-item {
@@ -141,19 +141,19 @@
     background: none;
     cursor: pointer;
     font-size: 13px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     text-align: left;
     transition: background 0.1s ease;
   }
 
   .settings-sidebar-item:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
   }
 
   .settings-sidebar-item.active {
-    background: var(--color-surface-active, #eff6ff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-active);
+    color: var(--color-text-primary);
     font-weight: 500;
   }
 
@@ -175,7 +175,7 @@
 
   .settings-empty {
     font-size: 14px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-style: italic;
   }
 

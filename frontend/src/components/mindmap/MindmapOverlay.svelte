@@ -207,7 +207,7 @@
     height: 90vh;
     display: flex;
     flex-direction: column;
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-surface-primary);
     border-radius: 10px;
     overflow: hidden;
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
@@ -218,19 +218,19 @@
     align-items: center;
     gap: 12px;
     padding: 10px 14px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
   }
 
   .mm-title {
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .mm-hint {
     flex: 1 1 auto;
     font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .mm-close {
@@ -239,14 +239,14 @@
     background: transparent;
     font-size: 16px;
     cursor: pointer;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     padding: 4px 8px;
     border-radius: 6px;
   }
 
   .mm-close:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
   }
 
   .mm-canvas {
@@ -260,6 +260,6 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 </style>

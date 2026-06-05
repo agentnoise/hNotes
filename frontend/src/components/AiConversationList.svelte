@@ -120,7 +120,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 8px 10px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
   }
 
   .conversation-list-title {
@@ -128,7 +128,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .new-conversation-btn {
@@ -139,8 +139,8 @@
     height: 22px;
     border: none;
     border-radius: var(--border-radius-sm);
-    background: var(--color-primary, #6366f1);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-primary);
+    color: var(--color-text-inverse);
     cursor: pointer;
     font-size: 14px;
     line-height: 1;
@@ -161,7 +161,7 @@
     padding: 12px;
     text-align: center;
     font-size: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .conversation-row {
@@ -171,7 +171,7 @@
   }
 
   .conversation-row.active {
-    background: var(--color-surface-active, #eff6ff);
+    background: var(--color-surface-active);
   }
 
   .conversation-row:hover .conversation-actions {
@@ -187,14 +187,14 @@
     border: none;
     background: none;
     cursor: pointer;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     transition: background 0.1s ease;
     border-radius: var(--border-radius-sm);
     min-width: 0;
   }
 
   .conversation-item:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .conversation-title {
@@ -213,12 +213,12 @@
 
   .conversation-model {
     font-size: 10px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .conversation-time {
     font-size: 10px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .conversation-actions {
@@ -239,7 +239,7 @@
     border: none;
     border-radius: var(--border-radius-sm);
     background: none;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     cursor: pointer;
     font-size: 11px;
     line-height: 1;
@@ -248,11 +248,11 @@
   }
 
   .conversation-action-btn:hover {
-    background: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
+    background: var(--color-surface-hover-strong);
   }
 
   .conversation-action-btn.delete-btn:hover {
-    color: var(--color-danger-bright, #ef4444);
+    color: var(--color-danger-bright);
   }
 
   .rename-form {
@@ -267,10 +267,10 @@
     flex: 1;
     padding: 2px 4px;
     font-size: 12px;
-    border: 1px solid var(--color-border-focus, #3b82f6);
+    border: 1px solid var(--color-border-focus);
     border-radius: var(--border-radius-sm);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     min-width: 0;
   }
 
@@ -291,10 +291,10 @@
   }
 
   .rename-confirm:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .rename-cancel:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 </style>

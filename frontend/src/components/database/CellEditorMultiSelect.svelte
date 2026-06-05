@@ -110,11 +110,11 @@
   .db-multiselect-dropdown {
     position: absolute;
     z-index: var(--z-index-sidebar);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-focus, #3b82f6);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-focus);
     border-radius: var(--border-radius-md);
     padding: 4px 0;
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     min-width: 140px;
     outline: none;
   }
@@ -125,12 +125,12 @@
     gap: 6px;
     padding: 4px 8px;
     font-size: 13px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     cursor: pointer;
   }
 
   .db-multiselect-option:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .db-cell-display {
@@ -146,13 +146,13 @@
     padding: 1px 6px;
     border-radius: var(--border-radius-lg);
     font-size: 11px;
-    background: var(--color-db-multiselect-bg, #dbeafe);
-    color: var(--color-db-multiselect-text, #1e40af);
+    background: var(--color-db-multiselect-bg);
+    color: var(--color-db-multiselect-text);
     white-space: nowrap;
   }
 
   .db-cell-placeholder {
-    color: var(--color-text-placeholder, #adb5bd);
+    color: var(--color-text-placeholder);
     font-style: italic;
   }
 </style>

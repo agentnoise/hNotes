@@ -149,8 +149,8 @@
     display: flex;
     flex-direction: column;
     padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
   }
 
   .tags-editor__header {
@@ -165,7 +165,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .tags-editor__close-btn {
@@ -178,15 +178,15 @@
     border: none;
     border-radius: var(--border-radius-sm);
     background: none;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     cursor: pointer;
     font-size: 1rem;
     line-height: 1;
   }
 
   .tags-editor__close-btn:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
   }
 
   .tags-editor__tags {
@@ -198,7 +198,7 @@
 
   .tags-editor__empty {
     font-size: 0.75rem;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .tags-editor__tag {
@@ -206,11 +206,11 @@
     align-items: center;
     gap: 2px;
     padding: 2px 6px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--modal-radius);
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
     font-size: 0.75rem;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .tags-editor__tag-remove {
@@ -223,15 +223,15 @@
     border: none;
     border-radius: 50%;
     background: none;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     cursor: pointer;
     font-size: 0.7rem;
     line-height: 1;
   }
 
   .tags-editor__tag-remove:hover {
-    background: var(--color-danger-light, #fef2f2);
-    color: var(--color-danger, #dc2626);
+    background: var(--color-danger-light);
+    color: var(--color-danger);
   }
 
   .tags-editor__input-row {
@@ -243,17 +243,17 @@
   .tags-editor__input {
     flex: 1;
     padding: 0.25rem 0.5rem;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    border: 1px solid var(--color-border-secondary);
     border-radius: var(--border-radius-sm);
     font-size: 0.8rem;
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
   }
 
   .tags-editor__input:focus {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: -1px;
-    border-color: var(--color-border-focus, #3b82f6);
+    border-color: var(--color-border-focus);
   }
 
   .tags-editor__add-btn {
@@ -263,17 +263,17 @@
     width: 24px;
     height: 24px;
     padding: 0;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    border: 1px solid var(--color-border-secondary);
     border-radius: var(--border-radius-sm);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     cursor: pointer;
     font-size: 1rem;
     line-height: 1;
   }
 
   .tags-editor__add-btn:hover:not(:disabled) {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .tags-editor__add-btn:disabled {

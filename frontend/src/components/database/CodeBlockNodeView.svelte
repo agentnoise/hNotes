@@ -65,8 +65,8 @@
     padding: 0.85em 1em;
     border-radius: var(--border-radius-md);
     overflow-x: auto;
-    background: var(--color-code-background, #282c34);
-    color: var(--color-code-text, #1f2937);
+    background: var(--color-code-background);
+    color: var(--color-code-text);
     font-family: var(--font-mono);
     font-size: 0.875rem;
     line-height: 1.5;
@@ -75,10 +75,10 @@
   .code-block-node-view__error {
     margin: 1em 0;
     padding: 0.75rem 1rem;
-    border: 1px solid var(--color-danger, #dc2626);
+    border: 1px solid var(--color-danger);
     border-radius: var(--border-radius-md);
-    background: var(--color-danger-light, #fef2f2);
-    color: var(--color-danger, #dc2626);
+    background: var(--color-danger-light);
+    color: var(--color-danger);
     font-size: 0.85rem;
   }
 </style>

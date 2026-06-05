@@ -203,7 +203,7 @@
     margin: 0;
     font-size: 18px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .row {
@@ -212,8 +212,8 @@
     justify-content: space-between;
     gap: 16px;
     padding: 16px;
-    background: var(--color-surface-secondary, #f9fafb);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-primary);
     border-radius: 8px;
   }
 
@@ -225,13 +225,13 @@
   .row-title {
     font-size: 14px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     margin-bottom: 4px;
   }
 
   .row-hint {
     font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     line-height: 1.5;
   }
 
@@ -240,27 +240,27 @@
     padding: 8px 14px;
     font-size: 13px;
     font-weight: 500;
-    color: var(--color-text-primary, #374151);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    color: var(--color-text-primary);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: 6px;
     cursor: pointer;
     transition: background 0.1s ease-in-out;
   }
 
   .change-btn:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .change-btn:focus-visible {
-    outline: 2px solid var(--color-interactive, #3b82f6);
+    outline: 2px solid var(--color-interactive);
     outline-offset: 2px;
   }
 
   .change-form {
     padding: 20px;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: 8px;
     text-align: center;
   }
@@ -273,20 +273,20 @@
     margin: 0 0 16px 0;
     font-size: 13px;
     font-weight: 500;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .submitting {
     padding: 24px;
     font-size: 13px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .error {
     font-size: 12px;
     line-height: 1.4;
-    color: var(--color-danger, #dc2626);
-    background: var(--color-surface-secondary, #f9fafb);
+    color: var(--color-danger);
+    background: var(--color-surface-secondary);
     padding: 8px 12px;
     border-radius: 6px;
     margin-top: 12px;
@@ -303,7 +303,7 @@
   .cancel-btn {
     background: none;
     border: none;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-size: 13px;
     cursor: pointer;
     padding: 4px 8px;
@@ -311,8 +311,8 @@
   }
 
   .cancel-btn:hover:not(:disabled) {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
   }
 
   .cancel-btn:disabled {
@@ -321,7 +321,7 @@
   }
 
   .cancel-btn:focus-visible {
-    outline: 2px solid var(--color-interactive, #3b82f6);
+    outline: 2px solid var(--color-interactive);
     outline-offset: 2px;
   }
 
@@ -334,12 +334,12 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--color-border-primary, #e5e7eb);
+    background: var(--color-border-primary);
     transition: background 0.12s ease-in-out;
   }
 
   .step-dot.active {
-    background: var(--color-interactive, #3b82f6);
+    background: var(--color-interactive);
   }
 
   @keyframes shake {

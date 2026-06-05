@@ -172,7 +172,7 @@
     justify-content: center;
     width: 100%;
     height: 100%;
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-surface-primary);
   }
 
   .cta-content {
@@ -189,7 +189,7 @@
     font-family: var(--font-sans);
     font-size: 2rem;
     font-weight: 700;
-    color: var(--color-text-heading, #111827);
+    color: var(--color-text-heading);
     line-height: 1.2;
   }
 
@@ -197,7 +197,7 @@
     margin: 0 0 32px;
     font-family: var(--font-sans);
     font-size: 1.1rem;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     line-height: 1.5;
   }
 
@@ -208,8 +208,8 @@
     width: 100%;
     padding: 10px 14px;
     margin-bottom: 20px;
-    background: var(--color-danger-light, #fef2f2);
-    border: 1px solid var(--color-border-danger, #fca5a5);
+    background: var(--color-danger-light);
+    border: 1px solid var(--color-border-danger);
     border-radius: var(--border-radius-md);
     text-align: left;
   }
@@ -218,7 +218,7 @@
     flex: 1;
     font-family: var(--font-sans);
     font-size: 13px;
-    color: var(--color-danger-dark, #991b1b);
+    color: var(--color-danger-dark);
     line-height: 1.4;
     word-break: break-word;
   }
@@ -229,7 +229,7 @@
     border: none;
     font-size: 18px;
     line-height: 1;
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
     cursor: pointer;
     padding: 0 2px;
     opacity: 0.7;
@@ -248,8 +248,8 @@
     font-family: var(--font-sans);
     font-size: 1.05rem;
     font-weight: 600;
-    color: var(--color-text-inverse, #ffffff);
-    background: var(--color-interactive, #3b82f6);
+    color: var(--color-text-inverse);
+    background: var(--color-interactive);
     border: none;
     border-radius: var(--border-radius-lg);
     cursor: pointer;
@@ -257,7 +257,7 @@
   }
 
   .cta-button:hover:not(:disabled) {
-    background: var(--color-interactive-hover, #2563eb);
+    background: var(--color-interactive-hover);
     transform: translateY(-1px);
   }
 
@@ -293,9 +293,9 @@
     padding: 8px 12px;
     font-family: var(--font-mono);
     font-size: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
-    background: var(--color-surface-secondary, #f9fafb);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    color: var(--color-text-tertiary);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md);
     text-align: left;
     overflow: hidden;
@@ -315,9 +315,9 @@
     padding: 10px 14px;
     font-family: var(--font-sans);
     font-size: 15px;
-    color: var(--color-text-primary, #374151);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    color: var(--color-text-primary);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-secondary);
     border-radius: var(--border-radius-md);
     outline: none;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -325,8 +325,8 @@
   }
 
   .cta-name-input:focus {
-    border-color: var(--color-border-focus, #3b82f6);
-    box-shadow: var(--shadow-focus-ring, 0 0 0 2px rgba(59, 130, 246, 0.1));
+    border-color: var(--color-border-focus);
+    box-shadow: var(--shadow-focus-ring);
   }
 
   .cta-name-input:disabled {
@@ -343,8 +343,8 @@
     font-family: var(--font-sans);
     font-size: 14px;
     font-weight: 600;
-    color: var(--color-text-inverse, #ffffff);
-    background: var(--color-primary, #6366f1);
+    color: var(--color-text-inverse);
+    background: var(--color-primary);
     border: none;
     border-radius: var(--border-radius-md);
     cursor: pointer;
@@ -352,7 +352,7 @@
   }
 
   .cta-create-button:hover:not(:disabled) {
-    background: var(--color-primary-medium, #4f46e5);
+    background: var(--color-primary-medium);
   }
 
   .cta-create-button:disabled {

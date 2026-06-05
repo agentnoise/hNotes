@@ -194,7 +194,7 @@
     position: fixed;
     inset: 0;
     z-index: var(--z-index-modal, 1000);
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -202,10 +202,10 @@
   }
 
   .setup-card {
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: 12px;
-    box-shadow: var(--shadow-modal, 0 8px 32px rgba(0, 0, 0, 0.12));
+    box-shadow: var(--shadow-modal);
     padding: 32px 40px;
     width: 100%;
     max-width: 380px;
@@ -220,20 +220,20 @@
     margin: 0 0 4px 0;
     font-size: 28px;
     font-weight: 700;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     letter-spacing: -0.5px;
   }
 
   .setup-subtitle {
     margin: 0 0 4px 0;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     font-size: 14px;
     font-weight: 600;
   }
 
   .setup-hint {
     margin: 0 0 24px 0;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-size: 13px;
   }
 
@@ -241,7 +241,7 @@
     margin-top: 16px;
     background: none;
     border: none;
-    color: var(--color-interactive, #3b82f6);
+    color: var(--color-interactive);
     font-size: 13px;
     cursor: pointer;
     padding: 4px 8px;
@@ -249,11 +249,11 @@
   }
 
   .back-link:hover {
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
   }
 
   .back-link:focus-visible {
-    outline: 2px solid var(--color-interactive, #3b82f6);
+    outline: 2px solid var(--color-interactive);
     outline-offset: 2px;
   }
 
@@ -263,8 +263,8 @@
     padding: 8px 12px;
     border-radius: 6px;
     margin-top: 16px;
-    color: var(--color-danger, #dc2626);
-    background: var(--color-surface-secondary, #f9fafb);
+    color: var(--color-danger);
+    background: var(--color-surface-secondary);
   }
 
   .rate-limit {
@@ -273,8 +273,8 @@
     padding: 8px 12px;
     border-radius: 6px;
     margin-top: 16px;
-    color: var(--color-text-secondary, #6b7280);
-    background: var(--color-surface-secondary, #f9fafb);
+    color: var(--color-text-secondary);
+    background: var(--color-surface-secondary);
   }
 
   .step-indicator {
@@ -288,12 +288,12 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--color-border-primary, #e5e7eb);
+    background: var(--color-border-primary);
     transition: background 0.12s ease-in-out;
   }
 
   .step-dot.active {
-    background: var(--color-interactive, #3b82f6);
+    background: var(--color-interactive);
   }
 
   @keyframes shake {

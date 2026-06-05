@@ -90,8 +90,8 @@
   .import-spinner {
     width: 18px;
     height: 18px;
-    border: 2px solid var(--color-border-primary, #e5e7eb);
-    border-top-color: var(--color-interactive, #3b82f6);
+    border: 2px solid var(--color-border-primary);
+    border-top-color: var(--color-interactive);
     border-radius: 50%;
     animation: import-spin 0.6s linear infinite;
     flex-shrink: 0;
@@ -111,24 +111,24 @@
 
   .import-count {
     font-size: 14px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .import-failed-count {
     font-size: 14px;
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
 
   .import-error {
     font-size: 14px;
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
     margin: 8px 0;
   }
 
   .btn-failed-toggle {
     background: none;
     border: none;
-    color: var(--color-interactive, #3b82f6);
+    color: var(--color-interactive);
     cursor: pointer;
     font-size: 13px;
     padding: 4px 0;
@@ -152,7 +152,7 @@
     flex-direction: column;
     gap: 2px;
     padding: 6px 8px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
   }
 
   .import-failed-list li:last-child {
@@ -162,13 +162,13 @@
   .failed-path {
     font-size: 13px;
     font-weight: 500;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     word-break: break-all;
   }
 
   .failed-error {
     font-size: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .import-actions {

@@ -804,8 +804,8 @@
      shell (root, body, message, hidden) and the canvas-wrap that hosts
      the fabric <canvas>. */
   .wb-root { display: flex; flex-direction: column; height: 100%; width: 100%; }
-  .wb-message { padding: 24px; text-align: center; color: var(--color-text-secondary, #6b7280); }
-  .wb-error { color: var(--color-danger, #dc2626); }
+  .wb-message { padding: 24px; text-align: center; color: var(--color-text-secondary); }
+  .wb-error { color: var(--color-danger); }
   .wb-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .wb-hidden { display: none; }
   .wb-canvas-wrap { flex: 1; min-height: 0; overflow: hidden; position: relative; }

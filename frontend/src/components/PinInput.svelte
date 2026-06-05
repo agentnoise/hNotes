@@ -172,22 +172,22 @@
     text-align: center;
     font-size: 24px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    color: var(--color-text-primary);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: 8px;
     transition: border-color 0.12s ease-in-out, box-shadow 0.12s ease-in-out;
     outline: none;
   }
 
   .pin-input:focus {
-    border-color: var(--color-interactive, #3b82f6);
-    box-shadow: 0 0 0 3px var(--color-surface-active, #eff6ff);
+    border-color: var(--color-interactive);
+    box-shadow: 0 0 0 3px var(--color-surface-active);
   }
 
   .pin-input:disabled {
-    background: var(--color-surface-secondary, #f9fafb);
-    color: var(--color-text-tertiary, #9ca3af);
+    background: var(--color-surface-secondary);
+    color: var(--color-text-tertiary);
     cursor: not-allowed;
   }
 </style>

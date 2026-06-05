@@ -94,8 +94,8 @@
     display: flex;
     align-items: center;
     padding: 8px 16px;
-    border-bottom: 1px solid var(--color-db-border, #d1d5db);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-bottom: 1px solid var(--color-db-border);
+    background: var(--color-surface-secondary);
     flex-shrink: 0;
     gap: 12px;
     flex-wrap: wrap;
@@ -110,29 +110,29 @@
     margin: 0;
     font-size: 1rem;
     font-weight: 600;
-    color: var(--color-db-header-text, #111827);
+    color: var(--color-db-header-text);
     cursor: pointer;
     padding: 2px 6px;
     border-radius: var(--border-radius-sm);
     transition: background 0.15s ease;
   }
   .db-name:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
   .db-name-input {
     font-size: 1.2rem;
     font-weight: 600;
     padding: 2px 6px;
-    border: 1px solid var(--color-border-focus, #3b82f6);
+    border: 1px solid var(--color-border-focus);
     border-radius: var(--border-radius-sm);
-    color: var(--color-db-header-text, #111827);
-    background: var(--color-db-name-input-bg, transparent);
+    color: var(--color-db-header-text);
+    background: var(--color-db-name-input-bg);
     outline: none;
     min-width: 100px;
   }
   .db-view-switcher {
     display: flex;
-    border: 1px solid var(--color-db-border, #d1d5db);
+    border: 1px solid var(--color-db-border);
     border-radius: var(--border-radius-md);
     overflow: hidden;
   }
@@ -140,37 +140,37 @@
     padding: 4px 12px;
     font-size: 13px;
     border: none;
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-primary);
+    color: var(--color-text-secondary);
     cursor: pointer;
     transition: all 0.15s ease;
   }
   .db-view-tab--active {
-    background: var(--color-interactive, #3b82f6);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-interactive);
+    color: var(--color-text-inverse);
   }
   .db-view-tab:hover:not(.db-view-tab--active):not(:disabled) {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
   .db-view-tab + .db-view-tab {
-    border-left: 1px solid var(--color-db-border, #d1d5db);
+    border-left: 1px solid var(--color-db-border);
   }
   .db-btn {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     padding: 4px 12px;
-    border: 1px solid var(--color-db-border, #d1d5db);
+    border: 1px solid var(--color-db-border);
     border-radius: var(--border-radius-md);
-    background: var(--color-db-add-btn-bg, #eff6ff);
-    color: var(--color-db-add-btn-text, #3b82f6);
+    background: var(--color-db-add-btn-bg);
+    color: var(--color-db-add-btn-text);
     font-size: 13px;
     cursor: pointer;
     transition: all 0.15s ease;
     white-space: nowrap;
   }
   .db-btn:hover {
-    background: var(--color-db-add-btn-hover, #dbeafe);
+    background: var(--color-db-add-btn-hover);
   }
   .db-btn--small {
     padding: 2px 6px;

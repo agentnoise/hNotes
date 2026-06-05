@@ -108,7 +108,7 @@
         <span class="dg-color-label">Fill</span>
       </button>
       <button class="dg-color-btn-wrapper" onclick={() => { showFillPicker = false; showBorderPicker = !showBorderPicker; }} title="Border color">
-        <span class="dg-color-swatch" style="background-color: {sanitizeCssColor(data.borderColor, 'transparent')}; border: 2px solid var(--color-border-primary, #e5e7eb)"></span>
+        <span class="dg-color-swatch" style="background-color: {sanitizeCssColor(data.borderColor, 'transparent')}; border: 2px solid var(--color-border-primary)"></span>
         <span class="dg-color-label">Border</span>
       </button>
     </div>
@@ -139,10 +139,10 @@
     align-items: center;
     gap: 6px;
     padding: 6px 8px;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md, 6px);
-    box-shadow: var(--shadow-dropdown, 0 2px 8px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     z-index: var(--z-index-dropdown, 50);
   }
 
@@ -155,7 +155,7 @@
   .dg-toolbar-divider {
     width: 1px;
     height: 20px;
-    background: var(--color-border-primary, #e5e7eb);
+    background: var(--color-border-primary);
   }
 
   .dg-shape-btn {
@@ -163,20 +163,20 @@
     border: 1px solid transparent;
     border-radius: var(--border-radius-sm, 4px);
     background: transparent;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     cursor: pointer;
     font-size: 14px;
     line-height: 1;
   }
 
   .dg-shape-btn:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .dg-shape-active {
-    background: var(--color-surface-active, #eff6ff);
-    border-color: var(--color-primary, #6366f1);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-active);
+    border-color: var(--color-primary);
+    color: var(--color-text-primary);
   }
 
   .dg-color-btn-wrapper {
@@ -188,12 +188,12 @@
     border-radius: var(--border-radius-sm, 4px);
     background: transparent;
     cursor: pointer;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-size: 11px;
   }
 
   .dg-color-btn-wrapper:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .dg-color-swatch {
@@ -201,7 +201,7 @@
     width: 14px;
     height: 14px;
     border-radius: 2px;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    border: 1px solid var(--color-border-secondary);
   }
 
   .dg-color-label {
@@ -213,14 +213,14 @@
     border: 1px solid transparent;
     border-radius: var(--border-radius-sm, 4px);
     background: transparent;
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
     cursor: pointer;
     font-size: 14px;
     line-height: 1;
   }
 
   .dg-delete-btn:hover {
-    background: var(--color-danger, #dc2626);
+    background: var(--color-danger);
     color: white;
   }
 
@@ -229,10 +229,10 @@
     flex-wrap: wrap;
     gap: 4px;
     padding: 6px;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md, 6px);
-    box-shadow: var(--shadow-dropdown, 0 2px 8px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     z-index: var(--z-index-dropdown, 50);
     margin-top: 4px;
     width: 180px;
@@ -241,7 +241,7 @@
   .dg-color-option {
     width: 22px;
     height: 22px;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    border: 1px solid var(--color-border-secondary);
     border-radius: 3px;
     cursor: pointer;
     padding: 0;
@@ -249,13 +249,13 @@
 
   .dg-color-option:hover {
     transform: scale(1.15);
-    border-color: var(--color-primary, #6366f1);
+    border-color: var(--color-primary);
   }
 
   .dg-color-none {
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-surface-primary);
     font-size: 9px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     display: flex;
     align-items: center;
     justify-content: center;

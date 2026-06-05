@@ -238,17 +238,17 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--color-db-header-text, #111827);
-    background: var(--color-db-header-bg, #f3f4f6);
-    border-bottom: 2px solid var(--color-db-border, #d1d5db);
-    border-right: 1px solid var(--color-db-border, #d1d5db);
+    color: var(--color-db-header-text);
+    background: var(--color-db-header-bg);
+    border-bottom: 2px solid var(--color-db-border);
+    border-right: 1px solid var(--color-db-border);
     text-align: left;
     white-space: nowrap;
     user-select: none;
     cursor: pointer;
   }
   .db-th--sorted {
-    background: var(--color-db-cell-active, #eff6ff);
+    background: var(--color-db-cell-active);
   }
   .db-th:last-child {
     border-right: none;
@@ -258,7 +258,7 @@
     font-size: 10px;
     text-transform: none;
     letter-spacing: 0;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     margin-left: 4px;
   }
   .db-th--actions {
@@ -274,9 +274,9 @@
   .db-td {
     padding: 4px 8px;
     font-size: 13px;
-    color: var(--color-text-primary, #374151);
-    border-bottom: 1px solid var(--color-db-border, #d1d5db);
-    border-right: 1px solid var(--color-db-border, #d1d5db);
+    color: var(--color-text-primary);
+    border-bottom: 1px solid var(--color-db-border);
+    border-right: 1px solid var(--color-db-border);
     min-height: 28px;
     vertical-align: top;
   }
@@ -285,7 +285,7 @@
   }
   .db-td--empty {
     text-align: center;
-    color: var(--color-db-empty-text, #9ca3af);
+    color: var(--color-db-empty-text);
     font-style: italic;
     padding: 24px 12px;
   }
@@ -297,7 +297,7 @@
     text-align: center;
   }
   .db-row:hover .db-td {
-    background: var(--color-db-cell-hover, rgba(0, 0, 0, 0.04));
+    background: var(--color-db-cell-hover);
   }
   /* Buttons (kept here because the table owns the add-column + and the
      row delete icon). Class names match the parent's pre-extraction
@@ -307,25 +307,25 @@
     align-items: center;
     gap: 4px;
     padding: 4px 12px;
-    border: 1px solid var(--color-db-border, #d1d5db);
+    border: 1px solid var(--color-db-border);
     border-radius: var(--border-radius-md);
-    background: var(--color-db-add-btn-bg, #eff6ff);
-    color: var(--color-db-add-btn-text, #3b82f6);
+    background: var(--color-db-add-btn-bg);
+    color: var(--color-db-add-btn-text);
     font-size: 13px;
     cursor: pointer;
     transition: all 0.15s ease;
     white-space: nowrap;
   }
   .db-btn:hover {
-    background: var(--color-db-add-btn-hover, #dbeafe);
+    background: var(--color-db-add-btn-hover);
   }
   .db-btn--small {
     padding: 2px 6px;
     font-size: 12px;
   }
   .db-btn--danger {
-    color: var(--color-danger-bright, #ef4444);
-    border-color: var(--color-border-danger, #fca5a5);
+    color: var(--color-danger-bright);
+    border-color: var(--color-border-danger);
   }
   .db-btn--icon {
     padding: 2px 4px;
@@ -343,6 +343,6 @@
     align-items: center;
     gap: 4px;
     font-size: 12px;
-    color: var(--color-danger-bright, #ef4444);
+    color: var(--color-danger-bright);
   }
 </style>

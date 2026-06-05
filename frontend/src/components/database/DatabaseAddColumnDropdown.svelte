@@ -86,10 +86,10 @@
 <style>
   .db-add-column-dropdown {
     position: fixed;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-menu, #dddddd);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-menu);
     border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     padding: 8px;
     z-index: var(--z-index-modal-above);
     min-width: 220px;

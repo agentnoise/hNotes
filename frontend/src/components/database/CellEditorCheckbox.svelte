@@ -51,8 +51,8 @@
     width: 16px;
     height: 16px;
     border-radius: var(--border-radius-sm);
-    border: 2px solid var(--color-db-checkbox-border, #6366f1);
-    background: var(--color-surface-primary, #ffffff);
+    border: 2px solid var(--color-db-checkbox-border);
+    background: var(--color-surface-primary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -60,7 +60,7 @@
   }
 
   .db-checkbox--checked {
-    background: var(--color-db-checkbox-bg, #6366f1);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-db-checkbox-bg);
+    color: var(--color-text-inverse);
   }
 </style>

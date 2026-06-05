@@ -137,10 +137,10 @@
 
 <style>
   .wikilink-menu {
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-lg);
-    box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1));
+    box-shadow: var(--shadow-md);
     max-height: 320px;
     min-width: 240px;
     overflow-y: auto;
@@ -162,7 +162,7 @@
     border: none;
     border-radius: var(--border-radius-md);
     background: transparent;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     cursor: pointer;
     font-size: 14px;
     text-align: left;
@@ -172,11 +172,11 @@
 
   .wikilink-menu__item:hover,
   .wikilink-menu__item--selected {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .wikilink-menu__item--selected {
-    outline: 2px solid var(--color-interactive, #3b82f6);
+    outline: 2px solid var(--color-interactive);
     outline-offset: -2px;
   }
 
@@ -188,7 +188,7 @@
     align-items: center;
     justify-content: center;
     border-radius: var(--border-radius-sm);
-    background: var(--color-surface-tertiary, #f3f4f6);
+    background: var(--color-surface-tertiary);
     font-size: 14px;
     font-weight: 600;
   }
@@ -209,7 +209,7 @@
 
   .wikilink-menu__item-desc {
     font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -217,7 +217,7 @@
 
   .wikilink-menu__empty {
     padding: 12px 16px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-size: 14px;
     text-align: center;
   }

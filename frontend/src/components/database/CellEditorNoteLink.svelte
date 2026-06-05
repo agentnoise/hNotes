@@ -105,12 +105,12 @@
   .db-cell-input {
     width: 100%;
     padding: 2px 4px;
-    border: 1px solid var(--color-border-focus, #3b82f6);
+    border: 1px solid var(--color-border-focus);
     border-radius: var(--border-radius-sm);
     font-size: 13px;
     font-family: var(--font-mono);
-    color: var(--color-text-primary, #374151);
-    background: var(--color-surface-primary, #ffffff);
+    color: var(--color-text-primary);
+    background: var(--color-surface-primary);
     outline: none;
     box-sizing: border-box;
   }
@@ -122,17 +122,17 @@
   }
 
   .db-notelink {
-    color: var(--color-text-wikilink, #7c3aed);
+    color: var(--color-text-wikilink);
     text-decoration: none;
     font-size: 13px;
-    border-bottom: 1px dashed var(--color-text-wikilink, #7c3aed);
+    border-bottom: 1px dashed var(--color-text-wikilink);
     cursor: pointer;
   }
 
   .db-notelink:hover {
-    color: var(--color-primary-accent-dark, #5b21b6);
+    color: var(--color-primary-accent-dark);
     border-bottom-style: solid;
-    background: var(--color-primary-subtle-hover, #f5f3ff);
+    background: var(--color-primary-subtle-hover);
     border-radius: var(--border-radius-sm);
   }
 
@@ -147,7 +147,7 @@
   }
 
   .db-cell-placeholder {
-    color: var(--color-text-placeholder, #adb5bd);
+    color: var(--color-text-placeholder);
     font-style: italic;
   }
 </style>

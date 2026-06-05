@@ -38,7 +38,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="dg-node dg-node-circle"
-  style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary, #ffffff)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}"
+  style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary)')}"
   ondblclick={startEdit}
 >
   <!-- Overlapping source+target with shared ids per side — see RectNode for the rationale. -->

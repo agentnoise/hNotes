@@ -264,10 +264,10 @@
     align-items: center;
     justify-content: center;
     padding: 8px 12px;
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
     font-size: 13px;
     text-align: center;
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
     border-radius: var(--border-radius-sm, 4px);
   }
 

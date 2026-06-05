@@ -99,17 +99,17 @@
   .db-cell-input {
     width: 100%;
     padding: 2px 4px;
-    border: 1px solid var(--color-border-focus, #3b82f6);
+    border: 1px solid var(--color-border-focus);
     border-radius: var(--border-radius-sm);
     font-size: 13px;
-    color: var(--color-text-primary, #374151);
-    background: var(--color-surface-primary, #ffffff);
+    color: var(--color-text-primary);
+    background: var(--color-surface-primary);
     outline: none;
     box-sizing: border-box;
   }
 
   .db-url-link {
-    color: var(--color-text-link, #2563eb);
+    color: var(--color-text-link);
     text-decoration: none;
     font-size: 13px;
     overflow: hidden;
@@ -133,7 +133,7 @@
   }
 
   .db-cell-placeholder {
-    color: var(--color-text-placeholder, #adb5bd);
+    color: var(--color-text-placeholder);
     font-style: italic;
   }
 </style>

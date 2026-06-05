@@ -234,7 +234,7 @@
     border-radius: var(--border-radius-sm);
     font-size: 14px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     text-transform: uppercase;
     letter-spacing: 0.05em;
     line-height: 1;
@@ -242,24 +242,24 @@
   }
 
   .workspace-switcher-btn:hover {
-    background: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
+    background: var(--color-surface-hover-strong);
   }
 
   .workspace-switcher-btn:focus-visible {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: 2px;
   }
 
   /* Zero-workspace muted label style */
   .workspace-switcher-btn--empty {
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-weight: 500;
     text-transform: none;
   }
 
   .workspace-switcher-btn--empty:hover {
-    color: var(--color-text-secondary, #6b7280);
-    background: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
+    color: var(--color-text-secondary);
+    background: var(--color-surface-hover-strong);
   }
 
   .workspace-name {
@@ -283,10 +283,10 @@
     left: 0;
     top: 100%;
     margin-top: 4px;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-menu, #ddd);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-menu);
     border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 160px;
     max-height: 240px;
@@ -308,24 +308,24 @@
     cursor: pointer;
     text-align: left;
     font-size: 13px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     transition: background-color 0.1s ease;
   }
 
   .workspace-option:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .workspace-option--active {
     font-weight: 600;
-    color: var(--color-interactive, #3b82f6);
+    color: var(--color-interactive);
   }
 
   .workspace-option:focus-visible,
   .workspace-option--focused {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: -2px;
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .workspace-option-name {
@@ -336,12 +336,12 @@
 
   .workspace-option-check {
     font-size: 12px;
-    color: var(--color-interactive, #3b82f6);
+    color: var(--color-interactive);
     flex-shrink: 0;
   }
 
   .workspace-dropdown-divider {
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    border-top: 1px solid var(--color-border-primary);
     margin: 4px 0;
   }
 
@@ -356,20 +356,20 @@
     cursor: pointer;
     text-align: left;
     font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     transition: background-color 0.1s ease;
   }
 
   .workspace-action:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
   }
 
   .workspace-action:focus-visible,
   .workspace-action.workspace-option--focused {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: -2px;
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .workspace-action-icon {

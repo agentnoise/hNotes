@@ -120,7 +120,7 @@
     position: fixed;
     inset: 0;
     z-index: var(--z-index-modal, 1000);
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -128,10 +128,10 @@
   }
 
   .lock-card {
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: 12px;
-    box-shadow: var(--shadow-modal, 0 8px 32px rgba(0, 0, 0, 0.12));
+    box-shadow: var(--shadow-modal);
     padding: 32px 40px;
     width: 100%;
     max-width: 380px;
@@ -146,13 +146,13 @@
     margin: 0 0 4px 0;
     font-size: 28px;
     font-weight: 700;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     letter-spacing: -0.5px;
   }
 
   .lock-subtitle {
     margin: 0 0 24px 0;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-size: 14px;
   }
 
@@ -163,7 +163,7 @@
     gap: 8px;
     margin: 20px 0 16px;
     font-size: 13px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     cursor: pointer;
     user-select: none;
   }
@@ -186,13 +186,13 @@
   }
 
   .error {
-    color: var(--color-danger, #dc2626);
-    background: var(--color-surface-secondary, #f9fafb);
+    color: var(--color-danger);
+    background: var(--color-surface-secondary);
   }
 
   .rate-limit {
-    color: var(--color-text-secondary, #6b7280);
-    background: var(--color-surface-secondary, #f9fafb);
+    color: var(--color-text-secondary);
+    background: var(--color-surface-secondary);
   }
 
   @keyframes shake {

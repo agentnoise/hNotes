@@ -279,7 +279,7 @@
     display: flex;
     align-items: center;
     padding: 8px 16px;
-    border-bottom: 1px solid var(--color-db-border, #d1d5db);
+    border-bottom: 1px solid var(--color-db-border);
     flex-shrink: 0;
   }
 
@@ -291,7 +291,7 @@
 
   .kanban-grouping-label {
     font-size: 13px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .kanban-picker-wrapper {
@@ -305,31 +305,31 @@
     padding: 4px 8px;
     font-size: 13px;
     font-weight: 500;
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-    border: 1px solid var(--color-db-border, #d1d5db);
+    background: var(--color-surface-hover);
+    border: 1px solid var(--color-db-border);
     border-radius: var(--border-radius-md);
     cursor: pointer;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     transition: background 0.15s ease;
   }
 
   .kanban-picker-btn:hover {
-    background: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
+    background: var(--color-surface-hover-strong);
   }
 
   .kanban-picker-arrow {
     font-size: 10px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .kanban-picker-dropdown {
     position: absolute;
     top: 100%;
     left: 0;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-menu, #dddddd);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-menu);
     border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 160px;
     z-index: var(--z-index-modal);
@@ -337,8 +337,8 @@
 
   .dropdown-item--active {
     font-weight: 600;
-    color: var(--color-interactive, #3b82f6);
-    background: var(--color-interactive-subtle, #eff6ff);
+    color: var(--color-interactive);
+    background: var(--color-interactive-subtle);
   }
 
   /* Kanban columns layout */
@@ -356,17 +356,17 @@
     min-width: 260px;
     max-width: 300px;
     flex: 0 0 260px;
-    background: var(--color-db-kanban-column-bg, #f9fafb);
-    border: 1px solid var(--color-db-kanban-column-border, #e5e7eb);
+    background: var(--color-db-kanban-column-bg);
+    border: 1px solid var(--color-db-kanban-column-border);
     border-radius: var(--border-radius-lg);
     padding: 8px;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
 
   .kanban-column--drag-over {
-    border-color: var(--color-interactive, #3b82f6);
-    box-shadow: 0 0 0 2px var(--color-db-kanban-drop-target, rgba(59, 130, 246, 0.15));
-    background: var(--color-db-kanban-drop-target, rgba(59, 130, 246, 0.15));
+    border-color: var(--color-interactive);
+    box-shadow: 0 0 0 2px var(--color-db-kanban-drop-target);
+    background: var(--color-db-kanban-drop-target);
   }
 
   .kanban-column-header {
@@ -374,19 +374,19 @@
     align-items: center;
     gap: 6px;
     padding: 4px 4px 8px;
-    border-bottom: 1px solid var(--color-db-kanban-column-border, #e5e7eb);
+    border-bottom: 1px solid var(--color-db-kanban-column-border);
     margin-bottom: 8px;
   }
 
   .kanban-column-title {
     font-size: 13px;
     font-weight: 600;
-    color: var(--color-text-heading, #111827);
+    color: var(--color-text-heading);
   }
 
   .kanban-column-count {
     font-size: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .kanban-column-cards {
@@ -401,18 +401,18 @@
     padding: 6px 8px;
     margin-top: 4px;
     font-size: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     background: none;
-    border: 1px dashed var(--color-db-kanban-column-border, #e5e7eb);
+    border: 1px dashed var(--color-db-kanban-column-border);
     border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: all 0.15s ease;
   }
 
   .kanban-add-card:hover {
-    color: var(--color-interactive, #3b82f6);
-    border-color: var(--color-interactive, #3b82f6);
-    background: var(--color-interactive-subtle, #eff6ff);
+    color: var(--color-interactive);
+    border-color: var(--color-interactive);
+    background: var(--color-interactive-subtle);
   }
 
   /* Empty state */
@@ -422,7 +422,7 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-db-empty-text, #9ca3af);
+    color: var(--color-db-empty-text);
     text-align: center;
     padding: 24px;
   }

@@ -41,17 +41,17 @@
     cursor: pointer;
     text-align: left;
     width: 100%;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     transition: background-color 0.1s ease;
   }
 
   .search-result:hover {
-    background: var(--color-search-result-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-search-result-hover);
   }
 
   .search-result.selected,
   .search-result:focus-visible {
-    background: var(--color-search-result-active, #eff6ff);
+    background: var(--color-search-result-active);
     outline: none;
   }
 
@@ -66,7 +66,7 @@
 
   .search-result-path {
     font-size: 11px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     line-height: 1.3;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -75,7 +75,7 @@
 
   .search-result-snippet {
     font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     line-height: 1.4;
     max-height: 3em;
     overflow: hidden;
@@ -83,10 +83,10 @@
   }
 
   .search-result-snippet :global(.search-highlight) {
-    background: var(--color-search-snippet-highlight, #fef08a);
+    background: var(--color-search-snippet-highlight);
     border-radius: var(--border-radius-sm);
     padding: 0 1px;
     font-weight: 500;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 </style>

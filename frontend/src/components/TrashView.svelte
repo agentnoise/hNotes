@@ -229,14 +229,14 @@
     align-items: center;
     justify-content: space-between;
     padding-bottom: 16px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
     flex-shrink: 0;
   }
 
   .trash-title {
     font-size: 20px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .trash-actions {
@@ -256,7 +256,7 @@
   }
 
   .icon-btn:hover {
-    background: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
+    background: var(--color-surface-hover-strong);
   }
 
   .icon-btn:disabled {
@@ -265,8 +265,8 @@
   }
 
   .danger-btn {
-    background: var(--color-danger-bright, #ef4444);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-danger-bright);
+    color: var(--color-text-inverse);
     border: none;
     padding: 6px 14px;
     font-size: 13px;
@@ -276,7 +276,7 @@
   }
 
   .danger-btn:hover {
-    background: var(--color-danger, #dc2626);
+    background: var(--color-danger);
   }
 
   .danger-btn:disabled {
@@ -285,8 +285,8 @@
   }
 
   .restore-btn {
-    background: var(--color-interactive, #3b82f6);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-interactive);
+    color: var(--color-text-inverse);
     border: none;
     padding: 4px 10px;
     font-size: 12px;
@@ -296,7 +296,7 @@
   }
 
   .restore-btn:hover {
-    background: var(--color-interactive-hover, #2563eb);
+    background: var(--color-interactive-hover);
   }
 
   .restore-btn:disabled {
@@ -308,8 +308,8 @@
     padding: 8px 12px;
     margin: 8px 0;
     font-size: 13px;
-    color: var(--color-danger-bright, #ef4444);
-    background: var(--color-danger-light, #fef2f2);
+    color: var(--color-danger-bright);
+    background: var(--color-danger-light);
     border-radius: var(--border-radius-md);
   }
 
@@ -317,8 +317,8 @@
     padding: 8px 12px;
     margin: 8px 0;
     font-size: 13px;
-    color: var(--color-success-text, #059669);
-    background: var(--color-success-light, #ecfdf5);
+    color: var(--color-success-text);
+    background: var(--color-success-light);
     border-radius: var(--border-radius-md);
   }
 
@@ -331,7 +331,7 @@
   .trash-status {
     padding: 32px;
     font-size: 14px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     text-align: center;
   }
 
@@ -352,14 +352,14 @@
 
   .empty-message {
     font-size: 18px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     font-weight: 500;
     margin: 0 0 8px;
   }
 
   .empty-hint {
     font-size: 14px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     margin: 0;
   }
 
@@ -375,14 +375,14 @@
     justify-content: space-between;
     padding: 12px 16px;
     margin-bottom: 8px;
-    background: var(--color-surface-secondary, #f9fafb);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-lg);
     gap: 12px;
   }
 
   .trash-item:hover {
-    background: var(--color-surface-tertiary, #f3f4f6);
+    background: var(--color-surface-tertiary);
   }
 
   .item-info {
@@ -408,14 +408,14 @@
 
   .item-path {
     font-size: 14px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     font-weight: 500;
     word-break: break-all;
   }
 
   .item-meta {
     font-size: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .item-actions {
@@ -435,14 +435,14 @@
   .custom-path-input {
     padding: 4px 8px;
     font-size: 12px;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    border: 1px solid var(--color-border-secondary);
     border-radius: var(--border-radius-sm);
     width: 200px;
     outline: none;
   }
 
   .custom-path-input:focus {
-    border-color: var(--color-border-focus, #3b82f6);
-    box-shadow: var(--shadow-focus-ring, 0 0 0 2px rgba(59, 130, 246, 0.1));
+    border-color: var(--color-border-focus);
+    box-shadow: var(--shadow-focus-ring);
   }
 </style>
