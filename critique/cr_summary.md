@@ -1,7 +1,7 @@
 # Code Review — Cross-Section Pattern Summary
 
 **Reviewed:** 2026-06-02
-**Last updated:** 2026-06-05 (Sprint 5 closed)
+**Last updated:** 2026-06-05 (Sprint 5 closed + Sprint 6 P1-V closed)
 **Scope:** All 12 review sections combined
 **Author:** Final roll-up
 
@@ -12,9 +12,11 @@
 > Every top-level P1 from the original 2026-06-02 review has been
 > addressed except the two lowest-priority items, both in Section 12:
 >
-> - **P1-V** — `theme.test.ts` doesn't check visual parity (still open)
 > - **P1-W** — Image / ZIP / SiYuan / emoji import handler XSS / traversal
 >   audit (still open)
+>
+> P1-V (`theme.test.ts` visual parity) closed Sprint 6 — semantic
+> contrast + luminance assertions, no screenshot testing.
 >
 > All four god-component refactors (App.svelte / WhiteboardEditor /
 > DatabaseViewer / NoteEditor + EditorToolbar) shipped across §49 +
@@ -308,7 +310,7 @@ These are the P1s that recur across sections or are most impactful:
 | P1-S | `DatabaseViewer.svelte` 1,246 LOC, 13 state vars | 11 | L | ✅ Closed (2 passes) — extracted DatabaseToolbar (179) + DatabaseFilterChips (98) + DatabaseTableView (348) + DatabaseColumnContextMenu (139) + DatabaseAddColumnDropdown (112) + useDatabaseSortFilter hook (183 + 180 tests). Editor 1,246 → 582 LOC (-664, -53.3%). |
 | P1-T | `CellEditorNoteLink` and `DbQueryEmbed` may have XSS via cell values | 11 | S | ✅ Closed (Sprint 1) — real XSS found in `CellEditorUrl`, scheme allowlist added |
 | P1-U | No CSP header on the frontend | 11 | M | ✅ Closed — strict `Content-Security-Policy` in `frontend/nginx.conf` with SHA-256 hash for the inline FOUC script + `'wasm-unsafe-eval'` for sql.js; companion headers (X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Permissions-Policy). Drift guard test prevents the hash from going stale. |
-| P1-V | `theme.test.ts` doesn't check visual parity | 12 | M | Open |
+| P1-V | `theme.test.ts` doesn't check visual parity | 12 | M | ✅ Closed (Sprint 6) — added semantic value assertions: per-theme contrast checks (WCAG AA 4.5:1 for primary text, 3:1 for secondary; semi-transparent values flattened over the surface), light/dark luminance classification, and a meaningfully-distinct check across all theme pairs. Helpers (parseColor / luminance / contrastRatio / flattenAlpha) live in the test file with their own +16 unit tests. No screenshot testing — value assertions only. |
 | P1-W | Image/ZIP/SiYuan/emoji import handlers need XSS/traversal audit | 12 | M | Open |
 
 **Effort scale**: S = < 1 day, M = 1-3 days, L = > 3 days.
@@ -388,8 +390,10 @@ These are the P1s that recur across sections or are most impactful:
 | Persist `TagIndex` to disk | New `TagIndex::with_snapshot_path(path)` reads a versioned JSON snapshot on construction and rewrites it after every mutation via `atomic_write_json`. Missing / corrupt / wrong-version snapshots fall back to empty silently. Main wires it to `data_dir/.tag-index.json`. | +7 tests. |
 | Persist `SearchIndex` to disk | New `SearchIndex::with_persistence_dir(dir)` opens or creates a Tantivy on-disk index at `data_dir/.search-index/`. Schema-mismatch / corrupt directories are wiped and rebuilt. Existing `update_note`/`remove_path`/`remove_prefix` already commit, so persistence is automatic from there. | +6 tests; full backend suite 936/936 pass. |
 
-### Sprint 6: P3 polish (ongoing)
-- Visual parity tests for themes
+### Sprint 6: P3 polish (in progress)
+- ~~Visual parity tests for themes~~ — closed 2026-06-05
+  (§12 P1-V; per-theme WCAG AA contrast + luminance classification
+  + meaningfully-distinct check across theme pairs; no screenshots)
 - Linter for theme tokens in components
 - Documentation of cross-section contracts
 - Test refactor (identify over-tested code)
@@ -494,9 +498,9 @@ This review covered:
 - **Total**: ~75,000 LOC across 363 source files
 - **Critique output**: ~3,500 lines across 13 files (12 sections + this summary)
 
-### Sweep deltas (2026-06-02 → 2026-06-04)
+### Sweep deltas (2026-06-02 → 2026-06-05)
 
-- **21 of 23 headline P1s closed** (P1-V and P1-W remain — both Section 12).
+- **22 of 23 headline P1s closed** (only P1-W remains — Section 12 import-handler audit).
 - **God-component refactors**: 4 of 4 shipped. Cumulative reduction across
   the four files: `App.svelte` 756 → 212 (-72%); `WhiteboardEditor` 1,249
   → 812 (-35%); `DatabaseViewer` 1,246 → 582 (-53%); `NoteEditor` 763 →
