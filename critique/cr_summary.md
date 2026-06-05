@@ -1,7 +1,7 @@
 # Code Review — Cross-Section Pattern Summary
 
 **Reviewed:** 2026-06-02
-**Last updated:** 2026-06-04
+**Last updated:** 2026-06-04 (Sprint 4 closed)
 **Scope:** All 12 review sections combined
 **Author:** Final roll-up
 
@@ -23,9 +23,12 @@
 > at-rest AI key, workspace-path consent token, isAuthEndpoint
 > tightening, CellEditorUrl XSS, URL-safety helpers) landed.
 >
-> Pattern 4 (shared SSRF guard) is the only cross-cutting pattern
-> from the rollup that's been actively extracted; Patterns 1, 2, 3,
-> 5–18 remain as future refactor candidates of varying urgency.
+> Patterns 1, 2, 4, 5, 12 are now extracted. Pattern 1 (atomic write)
+> closed via P1-B; Pattern 4 (SSRF guard) via the dedicated extraction;
+> Patterns 2, 5, 12 closed in Sprint 4. Patterns 3, 6–11, 13–18 remain
+> as future refactor candidates of varying urgency — Pattern 7
+> (`blocking()` triple-match macro) is the most impactful still open
+> since it unblocks the backend god-file split.
 >
 > See the closure tables below for resolving-commit references and
 > the per-item summaries.
@@ -115,16 +118,25 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
 - **Bad**: Plugin `hnotes_write_note` (Section 4 P1-001) uses `std::fs::write` directly. Section 2 flagged this as a project-wide concern.
 - **Refactor**: Extract a single `atomic_write_bytes(path, data)` helper in `storage/helpers.rs`. Replace all non-atomic writes.
 
-### Pattern 2: Manager with `Arc<RwLock<T>>` + atomic disk + duplicate-name check — 6 INSTANCES
-- **Locations**:
-  1. `ThemeManager` (Section 6)
-  2. `WorkspaceManager` (Section 6)
-  3. `AiManager` (Section 6) — but its in-memory + disk write is NOT transactional (P1-004)
-  4. `PincodeConfig` (Section 3)
-  5. `SessionsConfig` (Section 3)
-  6. `ApiKeysConfig` (Section 3)
-- **Refactor**: `JsonConfigManager<T: NamedConfigItem>` trait or struct. Consolidates 6 instances.
-- **Estimated savings**: 200+ LOC.
+### Pattern 2: Manager with `Arc<RwLock<T>>` + atomic disk + duplicate-name check — ✅ EXTRACTED
+- **Status**: Closed (Sprint 4). New `src/storage/managed.rs` exports
+  `NamedItem` trait + `ensure_name_unique` + `persist_json_async` +
+  `load_or_default_lossy_async`. `ThemeManager` and `WorkspaceManager`
+  both migrated.
+- **Scope correction at extraction time**: the original 6-instance list
+  conflated two patterns. Only the three *actual* managers fit:
+  `ThemeManager`, `WorkspaceManager`, `AiManager`. The "configs"
+  (`PincodeConfig`, `SessionsConfig`, `ApiKeysConfig`) were stateless
+  file-backed load/save fns with no `Arc<RwLock<T>>` — those were
+  Pattern 12 territory and closed there.
+- **AiManager NOT migrated**: its load path parses `OnDiskAiConfig` (not
+  the in-memory shape) and its persist path is encryption-bound via P1-G.
+  The name dedup helper would still apply but there are no named
+  collections inside AI config.
+- **Result**: −43 LOC across the two managers; +196 LOC in the new module
+  (~80 production + ~116 tests). The case-insensitive trim-aware dup-name
+  check now has a single implementation (previously copy-pasted twice
+  per manager with a subtle trim inconsistency between create vs update).
 
 ### Pattern 3: TOCTOU in unique-path generation — 3 INSTANCES
 - **Locations**:
@@ -139,13 +151,24 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   - Plugin `is_url_allowed_with_perms` uses `OutboundPolicy::plugin_default()` or `plugin_local_http_fetch()` based on the permission set.
 - **Result**: -257 LOC across the two call sites (collapsed to ~5 lines each); +453 LOC in the new module (~200 are tests). 16 unit tests on `check_url_*`, plus the existing AI/plugin integration tests stay green. Plugin policy now also blocks the `.internal` suffix (tightening, not loosening).
 
-### Pattern 5: Walk-the-workspace — 3 IMPLEMENTATIONS
-- **Locations**:
-  1. `storage::helpers::walk_md_files` (used by tags, search)
-  2. `databases::storage::walk_for_databases` (Section 5 P1-002)
-  3. Plugin `walk_dir` (Section 4 P2-001)
-- **Inconsistency**: Each handles hidden files / extensions differently. The plugin walker is a no-extension-list walker. The database walker filters by `.hnotesdb`. The storage walker filters by `.md`.
-- **Refactor**: `walk_workspace(root, predicate, callback)`.
+### Pattern 5: Walk-the-workspace — ✅ EXTRACTED
+- **Status**: Closed (Sprint 4). New `walk_workspace<F>` in
+  `storage/helpers.rs` owns the recurse-into-non-dot, skip-dot-entries
+  behavior they all share. `ControlFlow::Break` from the callback gives
+  the plugin walker its 5000-entry cap without a custom loop.
+- **Per-call-site concerns stayed at the call site**:
+  - `walk_md_files` now wraps `walk_workspace` + `.md` extension filter +
+    forwards `Option<Metadata>` to preserve its existing signature so
+    `tags/index.rs`, `search/index.rs`, `storage/crud.rs` need no
+    changes.
+  - `walk_for_databases` (databases/storage.rs) filters by `.hnotesdb`
+    and accumulates into `ListDatabasesResult` in the callback.
+  - Plugin `walk_dir` (plugins/runtime.rs) caps at 5000 via `Break`,
+    normalizes path separators in the callback, swallows the
+    `io::Result` to preserve partial-result-on-error semantics.
+- **Result**: −67 LOC at the call sites; +127 LOC in the new primitive
+  (~60 production + ~67 tests). 5 new unit tests cover dot-skip,
+  recursion, `DirEntry` access, early break, missing-dir error.
 
 ### Pattern 6: `slug_from_name` — 3 IMPLEMENTATIONS WITH DIFFERENT BEHAVIOR
 - **Locations**:
@@ -201,14 +224,20 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   4. `plugin storage::install_plugin` (uses `validate_plugin_id`)
 - **Refactor**: Single `validate_path` is the entry point. The wrappers are for naming clarity. Document the entry point.
 
-### Pattern 12: `load_*` / `save_*` boilerplate — DUPLICATED IN 5+ PLACES
-- **Locations**:
-  1. `auth/pincode.rs`
-  2. `auth/session.rs`
-  3. `auth/keys.rs`
-  4. `plugins/storage.rs` (settings, state)
-  5. `ai/manager.rs` (config, conversations)
-- **Refactor**: `JsonConfigFile<T: Default + Serialize + DeserializeOwned>` helper (Section 3 P2-013).
+### Pattern 12: `load_*` / `save_*` boilerplate — ✅ EXTRACTED
+- **Status**: Closed (Sprint 4). New `storage::helpers` exports
+  `load_or_default<T>` (default on missing, surface parse errors),
+  `load_required<T>` (NotFound on missing — for pincode), and
+  `load_or_default_lossy<T>` (default on missing OR malformed — for
+  plugin state). Save side already used `atomic_write_json` via P1-B.
+- **5 sites migrated**: `auth/{pincode,session,keys}`,
+  `plugins/storage` (settings + state).
+- **AI manager NOT migrated**: load parses `OnDiskAiConfig` (different
+  shape from the in-memory `AiConfig`) and persist is encryption-bound
+  via P1-G's `persist_locked` / `persist_metadata_only`.
+- **Result**: ~45 LOC saved at the call sites; +144 LOC in the new
+  helpers (~50 production + ~94 tests). 9 new unit tests covering
+  missing, malformed, roundtrip across all three variants.
 
 ### Pattern 13: Hardcoded "P1-001" / "P2-007" comments in code — ANTI-PATTERN
 - **Locations**: `api/client.ts:203, 209` (Section 8 P2-011), `plugins/manifest.rs:48, 56, 75, ...` (per Section 4), and likely many more
@@ -310,19 +339,34 @@ These are the P1s that recur across sections or are most impactful:
 - ~~**P1-S**: Split `DatabaseViewer.svelte`~~ — closed (2 passes: 1,246 → 582 LOC, 5 subcomponents + 1 hook)
 - ~~**P1-Q + P1-R**: Split `NoteEditor.svelte` and `EditorToolbar.svelte`~~ — closed (link dialog + banner-modal hook + URL safety helpers)
 
-### Sprint 4: P2 systematic refactors (2-3 weeks)
-- Extract `JsonConfigManager<T>` (consolidates 6 instances)
-- Extract `atomic_write_bytes` (consolidates 4+ implementations)
-- Extract SSRF guard helper
-- Extract workspace walker
-- Extract manager-style "Arc<RwLock<T>> + atomic disk" pattern
+### Sprint 4: P2 systematic refactors (2-3 weeks) — ✅ Complete
+- ~~Extract `JsonConfigManager<T>` (consolidates 6 instances)~~ — closed
+  (Pattern 2; scope corrected to 2 actual managers, AI excluded)
+- ~~Extract `atomic_write_bytes` (consolidates 4+ implementations)~~ —
+  closed earlier in P1-B (Sprint 1)
+- ~~Extract SSRF guard helper~~ — closed earlier in the Pattern 4
+  extraction (Sprint 2)
+- ~~Extract workspace walker~~ — closed (Pattern 5)
+- ~~Extract manager-style "Arc<RwLock<T>> + atomic disk" pattern~~ —
+  same as Pattern 2 above (the cr_summary listed it twice)
+- Bonus: ~~Extract `JsonConfigFile<T>` load/save (Pattern 12)~~ — closed
+  ahead of schedule as the foundation for Pattern 2
 
-### Sprint 5: P2 UX/performance (2-3 weeks)
+### Sprint 4 closures (2026-06-04)
+
+| ID | Resolving change | Notes |
+|----|------------------|-------|
+| Pattern 12 — load/save boilerplate | New `storage::helpers::{load_or_default, load_required, load_or_default_lossy}`. 5 sites migrated (auth × 3, plugins × 2). | AI manager out of scope (encryption-bound). +9 tests. |
+| Pattern 2 — manager dup-name + persist | New `src/storage/managed.rs` with `NamedItem` trait + `ensure_name_unique` + `persist_json_async` + `load_or_default_lossy_async`. ThemeManager + WorkspaceManager migrated. | AI manager out of scope (no named collections in AI config). Fixed copy-paste trim inconsistency between create vs update dup-name check. +10 tests. |
+| Pattern 5 — workspace walker | New `walk_workspace<F>` in `storage/helpers.rs` with `ControlFlow`-based early termination. 3 call sites migrated. | `walk_md_files` retained as a thin wrapper to keep its public signature stable for 3 callers. +5 tests. |
+
+### Sprint 5: P2 UX/performance (2-3 weeks) — starting
 - Persist `SearchIndex` and `TagIndex` to disk
 - Cache `getFileTree` in the tree store
 - Add per-request timeout override
 - Add request retry
-- Move theme init to `main.ts` (no FOUC)
+- ~~Move theme init to `main.ts` (no FOUC)~~ — closed earlier
+  (§7 P2-021, Goal 49)
 
 ### Sprint 6: P3 polish (ongoing)
 - Visual parity tests for themes
