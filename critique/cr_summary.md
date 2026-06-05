@@ -299,18 +299,19 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   first place. If the comment needs a reason, write the reason; if it
   doesn't, omit the comment entirely.
 
-### Pattern 14: Theme tokens vs hardcoded colors — ⚠️ PARTIAL
-- **Status**: Drift detection in place, fallback removal not. Verified 2026-06-05:
-  - `theme.test.ts` rejects undefined `var(--*)` refs in components and
-    catches fallback-value drift against `theme.css` — that's the
-    "linter" half of the original ask.
-  - Inline `var(--color-*, #hex)` fallbacks still exist in components
-    (e.g. `SearchPanel.svelte:134-191` has ~10 of them).
-- **AGENTS.md violation**: "use `var(--color-*)` tokens, never raw hex or rgba values"
-- **Refactor**: Remove the inline fallbacks themselves now that the drift
-  test guarantees `theme.css` always defines the tokens components reference.
-  Could be a `no-fallback` extension to the existing theme test, or a
-  one-time sweep.
+### Pattern 14: Theme tokens vs hardcoded colors — ✅ CLOSED
+- **Status**: Closed 2026-06-05. Bulk strip of 1093 inline color/shadow
+  fallbacks across 73 .svelte files (mechanical Python pass that handles
+  nested parens — rgba, nested `var()`). Only `--color-*` and
+  `--shadow-*` tokens stripped; non-color design tokens
+  (`--border-radius-*`, `--z-index-*`, `--font-*`, `--modal-padding`,
+  `--modal-max-width`, ~32 sites) keep their defaults because they're
+  not theme-owned and a stable fallback is useful while those families
+  are in flux.
+- **theme.test.ts**: replaced the fallback-drift check with a stricter
+  "no inline color/shadow fallbacks in components" rule. Any future
+  `var(--color-x, ...)` in a `.svelte` file fails CI. Unused helpers
+  (`extractThemePropertyValues`, `normalizeCssValue`) removed.
 
 ### Pattern 15: Plugin hot-reload / state sync — ✅ MOSTLY CLOSED
 - **Status**: 3 of 4 sub-items closed.
