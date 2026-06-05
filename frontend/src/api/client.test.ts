@@ -1582,3 +1582,176 @@ describe('auth guard (37H)', () => {
     expect(getAuthenticated()).toBe(true);
   });
 });
+
+// ============================================================
+// Timeout + retry (Sprint 5 #3 + #4)
+// ============================================================
+
+/** Build a fetch mock that returns a different response for each call.
+ *  The sequence is consumed left-to-right; once exhausted, the last
+ *  entry is reused so unbounded retry loops would still terminate. */
+function sequenceFetch(responses: Array<Partial<Response> | Error>): void {
+  let i = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => {
+      const item = responses[Math.min(i, responses.length - 1)];
+      i += 1;
+      if (item instanceof Error) return Promise.reject(item);
+      const r = item as Partial<Response>;
+      return Promise.resolve({
+        ok: (r.status ?? 200) >= 200 && (r.status ?? 200) < 300,
+        status: r.status ?? 200,
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve(''),
+        headers: new Headers(),
+        body: { cancel: () => Promise.resolve() },
+      } as Response);
+    }) as unknown as typeof fetch,
+  );
+}
+
+describe('per-request timeout override', () => {
+  it('does not abort when the request completes before timeoutMs', async () => {
+    mockFetchResponse(200, []);
+    await expect(getFileTree()).resolves.toEqual([]);
+  });
+
+  it('aborts when the request exceeds timeoutMs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            // Resolve never; rely on the AbortController firing.
+            init?.signal?.addEventListener('abort', () => {
+              const err = new Error('aborted');
+              err.name = 'AbortError';
+              reject(err);
+            });
+          }),
+      ) as unknown as typeof fetch,
+    );
+    // Use the exported `request` helper directly to set timeoutMs.
+    const { request } = await import('./client');
+    await expect(
+      request<unknown>('/health', {}, { timeoutMs: 10 }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('request retry on transient failure', () => {
+  it('does not retry by default (retries: 0)', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        status: 503,
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve(''),
+        headers: new Headers(),
+        body: { cancel: () => Promise.resolve() },
+      } as Response),
+    );
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+    await expect(getFileTree()).rejects.toThrow(ApiRequestError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries on 503 and succeeds on the next attempt', async () => {
+    sequenceFetch([
+      { status: 503 },
+      {
+        status: 200,
+      },
+    ]);
+    const { request } = await import('./client');
+    await expect(
+      request<unknown>('/files', {}, { retries: 1, retryDelayMs: 1 }),
+    ).resolves.toBeUndefined();
+    expect((globalThis.fetch as unknown as { mock: { calls: unknown[] } }).mock.calls).toHaveLength(2);
+  });
+
+  it('retries on network TypeError and succeeds on the next attempt', async () => {
+    sequenceFetch([
+      new TypeError('Failed to fetch'),
+      { status: 200 },
+    ]);
+    const { request } = await import('./client');
+    await expect(
+      request<unknown>('/files', {}, { retries: 1, retryDelayMs: 1 }),
+    ).resolves.toBeUndefined();
+    expect((globalThis.fetch as unknown as { mock: { calls: unknown[] } }).mock.calls).toHaveLength(2);
+  });
+
+  it('does NOT retry on 4xx (deterministic client error)', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        status: 400,
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve(''),
+        headers: new Headers(),
+        body: { cancel: () => Promise.resolve() },
+      } as Response),
+    );
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+    const { request } = await import('./client');
+    await expect(
+      request<unknown>('/files', {}, { retries: 3, retryDelayMs: 1 }),
+    ).rejects.toThrow(ApiRequestError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does NOT retry on 500 (could mask a deterministic server bug)', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        status: 500,
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve(''),
+        headers: new Headers(),
+        body: { cancel: () => Promise.resolve() },
+      } as Response),
+    );
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+    const { request } = await import('./client');
+    await expect(
+      request<unknown>('/files', {}, { retries: 2, retryDelayMs: 1 }),
+    ).rejects.toThrow(ApiRequestError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces the last transient response after retries are exhausted', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        status: 502,
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve(''),
+        headers: new Headers(),
+        body: { cancel: () => Promise.resolve() },
+      } as Response),
+    );
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+    const { request } = await import('./client');
+    await expect(
+      request<unknown>('/files', {}, { retries: 2, retryDelayMs: 1 }),
+    ).rejects.toThrow(ApiRequestError);
+    // initial + 2 retries = 3 total attempts
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does NOT retry an AbortError (caller-set timeout is intentional)', async () => {
+    const fetchMock = vi.fn(() => {
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      return Promise.reject(err);
+    });
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+    const { request } = await import('./client');
+    await expect(
+      request<unknown>('/files', {}, { retries: 3, retryDelayMs: 1 }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
