@@ -54,6 +54,7 @@ import {
   collapsePath,
   refreshTree,
   loadTree,
+  invalidateTreeCache,
   getCurrentRootPath,
   setCurrentRootPath,
   createNewNote,
@@ -714,6 +715,104 @@ describe('fileTree store', () => {
       await refreshTree();
       await createNewNote(null, 'test');
       expect(createNote).toHaveBeenCalledWith(expect.objectContaining({ path: 'test.md' }), 'workspace-a');
+    });
+  });
+
+  // ============================================================
+  // Tree cache (5s TTL)
+  // ============================================================
+
+  describe('tree cache', () => {
+    it('caches loadTree response within the TTL window', async () => {
+      await loadTree('workspace-a');
+      await loadTree('workspace-a');
+      expect(getFileTree).toHaveBeenCalledTimes(1);
+      expect(getTree()).toEqual(mockFileTree);
+    });
+
+    it('re-fetches after the TTL expires', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date(2026, 0, 1, 12, 0, 0));
+        await loadTree('workspace-a');
+        expect(getFileTree).toHaveBeenCalledTimes(1);
+
+        // 4.9s later — still fresh
+        vi.setSystemTime(new Date(2026, 0, 1, 12, 0, 4, 900));
+        await loadTree('workspace-a');
+        expect(getFileTree).toHaveBeenCalledTimes(1);
+
+        // 5.1s later — expired
+        vi.setSystemTime(new Date(2026, 0, 1, 12, 0, 5, 100));
+        await loadTree('workspace-a');
+        expect(getFileTree).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('refreshTree always bypasses the cache', async () => {
+      setCurrentRootPath('workspace-a');
+      await loadTree('workspace-a');
+      expect(getFileTree).toHaveBeenCalledTimes(1);
+
+      await refreshTree();
+      await refreshTree();
+      expect(getFileTree).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps separate cache entries per rootPath', async () => {
+      await loadTree('workspace-a');
+      await loadTree('workspace-b');
+      expect(getFileTree).toHaveBeenCalledTimes(2);
+
+      // both should now be cached
+      await loadTree('workspace-a');
+      await loadTree('workspace-b');
+      expect(getFileTree).toHaveBeenCalledTimes(2);
+    });
+
+    it('invalidateTreeCache(rootPath) drops a single entry', async () => {
+      await loadTree('workspace-a');
+      await loadTree('workspace-b');
+      expect(getFileTree).toHaveBeenCalledTimes(2);
+
+      invalidateTreeCache('workspace-a');
+      await loadTree('workspace-a');
+      await loadTree('workspace-b'); // still cached
+      expect(getFileTree).toHaveBeenCalledTimes(3);
+    });
+
+    it('invalidateTreeCache() with no arg drops everything', async () => {
+      await loadTree('workspace-a');
+      await loadTree('workspace-b');
+      expect(getFileTree).toHaveBeenCalledTimes(2);
+
+      invalidateTreeCache();
+      await loadTree('workspace-a');
+      await loadTree('workspace-b');
+      expect(getFileTree).toHaveBeenCalledTimes(4);
+    });
+
+    it('failed loads do not populate the cache', async () => {
+      vi.mocked(getFileTree).mockRejectedValueOnce(new Error('Network error'));
+      await loadTree('workspace-a');
+      expect(getError()).toBe('Network error');
+
+      // Second call should retry, not serve a failed-cache entry
+      vi.mocked(getFileTree).mockResolvedValueOnce([...mockFileTree]);
+      await loadTree('workspace-a');
+      expect(getFileTree).toHaveBeenCalledTimes(2);
+      expect(getTree()).toEqual(mockFileTree);
+    });
+
+    it('resetStore clears the tree cache', async () => {
+      await loadTree('workspace-a');
+      expect(getFileTree).toHaveBeenCalledTimes(1);
+
+      resetStore();
+      await loadTree('workspace-a');
+      expect(getFileTree).toHaveBeenCalledTimes(2);
     });
   });
 
