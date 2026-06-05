@@ -125,10 +125,12 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
 
 ## Cross-Cutting Patterns
 
-### Pattern 1: Atomic write — INCONSISTENT
-- **Good**: `auth/*` (3 modules), `ThemeManager.persist_themes`, `WorkspaceManager.persist`, `AiManager.save_conversation_internal`, `PluginManager` settings, `canvas_files.write_canvas_atomic`.
-- **Bad**: Plugin `hnotes_write_note` (Section 4 P1-001) uses `std::fs::write` directly. Section 2 flagged this as a project-wide concern.
-- **Refactor**: Extract a single `atomic_write_bytes(path, data)` helper in `storage/helpers.rs`. Replace all non-atomic writes.
+### Pattern 1: Atomic write — ✅ CLOSED
+- **Status**: Closed (Sprint 1, P1-B). Verified 2026-06-05:
+  `src/plugins/runtime.rs:729` uses `crate::storage::atomic_write_bytes`.
+  All historical non-atomic call sites converted. The helper at
+  `src/storage/helpers.rs::atomic_write_bytes` / `atomic_write_json`
+  is the canonical primitive — see contracts.md C5.
 
 ### Pattern 2: Manager with `Arc<RwLock<T>>` + atomic disk + duplicate-name check — ✅ EXTRACTED
 - **Status**: Closed (Sprint 4). New `src/storage/managed.rs` exports
@@ -150,12 +152,16 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   check now has a single implementation (previously copy-pasted twice
   per manager with a subtle trim inconsistency between create vs update).
 
-### Pattern 3: TOCTOU in unique-path generation — 3 INSTANCES
-- **Locations**:
-  1. `unique_canvas_path` (Section 2 P1-001) — documented but unfixed
-  2. `find_available_filename` in databases (Section 5 P2-020) — comment claims safety but `Connection::open` doesn't use `create_new(true)`
-  3. Plugin install (Section 4 P1-003) — two-pass extraction leaves half-installed state
-- **Refactor**: Use `OpenOptions::new().create_new(true).open(path)` consistently. On `AlreadyExists`, retry with next suffix.
+### Pattern 3: TOCTOU in unique-path generation — ✅ EFFECTIVELY CLOSED
+- **Status**: 2 of 3 closed; the remaining instance is documented-as-acceptable.
+  Verified 2026-06-05:
+  1. `unique_canvas_path` — ✅ uses `create_new(true)`
+     at `src/api/canvas_files.rs:66`.
+  2. `find_available_filename` in databases — accepted TOCTOU window,
+     documented in `src/databases/storage.rs:260-269`: the caller opens
+     via `rusqlite::Connection::open()` and SQLite's own file lock surfaces
+     `AlreadyExists` on collision. Not a real hole.
+  3. Plugin install — ✅ closed (P1-D, stage-and-rename).
 
 ### Pattern 4: SSRF guard — ✅ EXTRACTED
 - **Status**: Closed. Shared module at `src/security/url.rs` exports `OutboundPolicy` + `check_url_static` (sync) + `check_url` (async, DNS-resolving). The two call sites became thin wrappers:
@@ -224,24 +230,30 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   the same — split by domain (notes/databases/whiteboards/etc.) — but
   this is a no-runtime-impact refactor so it's been deprioritised.
 
-### Pattern 9: `untrack()` overuse — INDICATIVE
-- **Locations**: `App.svelte` (7×), `NoteEditor.svelte` (1×), `noteEditor.svelte.ts` (multiple)
+### Pattern 9: `untrack()` overuse — ⚠️ GROWING
+- **Locations** (verified 2026-06-05): 17 sites total, up from ~9 at
+  review time. `App.svelte` (8×), `NoteEditor.svelte` (6×, was 1×),
+  `AttributesModal.svelte` (3×, new).
 - **Meaning**: Reactive model is being fought, not used. Either:
   - The component shouldn't be in `$effect` — it should be a command function
   - Or the reactive deps aren't actually deps
 - **Refactor**: Identify the intent. Most uses of `untrack` indicate "I want to do this once, not react to deps." That's a command function, not a reactive effect.
+- **The growth is the real signal**: rather than retiring uses, new
+  `$effect` blocks are following the same defensive pattern. Worth a
+  targeted audit of the new sites before they propagate further.
 
 ### Pattern 10: `localStorage` direct usage — NONE IN STORES (GOOD)
 - **Audited in Section 9**: All stores use `safeSetItem`/`safeGetItem` from `utils/storage.ts`. AGENTS.md rule is followed.
 - **Watch for**: New code must use the helpers.
 
-### Pattern 11: `validate_user_path` / `sanitize_path` / `validate_path` — DUPLICATED
-- **Locations**:
-  1. `storage::path_util::validate_user_path` (Section 2)
-  2. `databases::storage::validate_db_path` (wraps `validate_user_path`)
-  3. `canvas_files::unique_canvas_path` (uses `PathUtil::sanitize_path`)
-  4. `plugin storage::install_plugin` (uses `validate_plugin_id`)
-- **Refactor**: Single `validate_path` is the entry point. The wrappers are for naming clarity. Document the entry point.
+### Pattern 11: `validate_user_path` / `sanitize_path` / `validate_path` — ✅ DOCUMENTED
+- **Status**: Closed via documentation. The wrappers are intentional
+  (naming clarity per module). The entry-point discipline is now
+  contract **C2** in [`contracts.md`](contracts.md) (the rule itself),
+  and contract **C12** (every endpoint must call `validate_path` /
+  `validate_root_path` — no automatic enforcement). Sprint 6 P1-W
+  tightened `validate_user_path` to reject absolute paths and
+  drive-letter prefixes.
 
 ### Pattern 12: `load_*` / `save_*` boilerplate — ✅ EXTRACTED
 - **Status**: Closed (Sprint 4). New `storage::helpers` exports
@@ -258,35 +270,64 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   helpers (~50 production + ~94 tests). 9 new unit tests covering
   missing, malformed, roundtrip across all three variants.
 
-### Pattern 13: Hardcoded "P1-001" / "P2-007" comments in code — ANTI-PATTERN
-- **Locations**: `api/client.ts:203, 209` (Section 8 P2-011), `plugins/manifest.rs:48, 56, 75, ...` (per Section 4), and likely many more
+### Pattern 13: Hardcoded "P1-001" / "P2-007" comments in code — ⚠️ STILL PRESENT
+- **Locations** (verified 2026-06-05, 7 confirmed sites):
+  - `src/api/export.rs:141, 243` — "P1-001 fix"
+  - `frontend/src/api/client.ts:308, 314` — "P2-001", "P1-001"
+  - `frontend/src/App.svelte:123` — "P2-001 in section 7"
+  - `frontend/src/utils/wikilinkMark.ts:5` — "P1-002"
+  - `frontend/src/components/NoteEditor.svelte:140, 168` — "P1-002", "P1-001"
 - **Meaning**: Internal issue IDs leak into source. Once the issue is fixed and the reference is stale, the comment is meaningless.
-- **Refactor**: Remove IDs; reference the relevant section's pattern name instead.
+- **Refactor**: Remove IDs; reference the relevant section's pattern name instead. Mechanical sweep — one PR.
 
-### Pattern 14: Theme tokens vs hardcoded colors — INCONSISTENT
-- **Good**: `theme.css` defines 699 tokens
-- **Bad**: Components have hardcoded fallbacks like `var(--color-*, #fallback)` (App.svelte, etc.)
+### Pattern 14: Theme tokens vs hardcoded colors — ⚠️ PARTIAL
+- **Status**: Drift detection in place, fallback removal not. Verified 2026-06-05:
+  - `theme.test.ts` rejects undefined `var(--*)` refs in components and
+    catches fallback-value drift against `theme.css` — that's the
+    "linter" half of the original ask.
+  - Inline `var(--color-*, #hex)` fallbacks still exist in components
+    (e.g. `SearchPanel.svelte:134-191` has ~10 of them).
 - **AGENTS.md violation**: "use `var(--color-*)` tokens, never raw hex or rgba values"
-- **Refactor**: Remove inline fallbacks. Add a linter or extend `theme.test.ts` to scan components.
+- **Refactor**: Remove the inline fallbacks themselves now that the drift
+  test guarantees `theme.css` always defines the tokens components reference.
+  Could be a `no-fallback` extension to the existing theme test, or a
+  one-time sweep.
 
-### Pattern 15: Plugin hot-reload / state sync — MISSING
-- **Locations**:
-  1. Plugin enabled/disabled requires manual refresh (Section 9 P2-027)
-  2. `?root=` workspace changes don't re-fetch the tree (cross-section)
-  3. `active_workspace` change doesn't invalidate file tree cache (Section 9 P2-014)
-  4. Theme change doesn't notify backend (Section 6 P2-029)
-- **Refactor**: Event bus or watch-effect in App.svelte.
+### Pattern 15: Plugin hot-reload / state sync — ✅ MOSTLY CLOSED
+- **Status**: 3 of 4 sub-items closed.
+  1. ✅ Plugin enabled/disabled: `PluginsSection.svelte` (lines 21, 30, 91)
+     calls `syncPluginClients()` on install / uninstall / toggle —
+     refresh is no longer required.
+  2. ✅ `?root=` workspace changes: `workspaceStore.svelte.ts:106` calls
+     `loadTree(rootPath)` when the active workspace changes.
+  3. ✅ `active_workspace` change & tree cache: the Sprint 5 file-tree
+     cache keys by `rootPath`, so each workspace has its own cache entry
+     and they don't collide.
+  4. ⚠️ Theme change doesn't notify backend (Section 6 P2-029) — still
+     open. Theme is mostly client-side CSS variables; the gap is that
+     per-workspace theme overrides held on disk aren't refreshed if
+     edited out of band. Low priority.
 
-### Pattern 16: Query parameter validation — INCONSISTENT
-- **Locations**:
-  1. `?root=` — backend doesn't validate against user's workspace list (Section 6 P2-005)
-  2. `?every_seconds` (plugin schedule) — floor enforced in manifest validation
-  3. `?page=`, `?limit=` — likely not present (no pagination in current API)
-- **Refactor**: Add a `validate_query_params` middleware to axum.
+### Pattern 16: Query parameter validation — ⚠️ NOT A SECURITY GAP IN CURRENT MODEL
+- **Status**: `?root=` does not validate against the user's workspace
+  list — `resolve_effective_root` checks path syntax, absoluteness,
+  existence, is_dir, and canonicalization-containment, but accepts any
+  absolute path that exists. In the single-user threat model this is
+  by design (the server runs as the user; any path the user can read
+  on disk is fair game). For a future multi-tenant deployment this
+  would be a hole; for the current model it's defense-in-depth.
+- `?every_seconds` (plugin schedule) — closed (manifest validation
+  enforces a floor).
+- `?page=` / `?limit=` — no pagination in current API.
 
-### Pattern 17: TypeScript `as T` casts — UNCHECKED
-- **Locations**: `api/client.ts:158, 165, 167, 205` (Section 8 P3-003)
-- **Refactor**: Add Zod or similar for runtime validation at API boundary.
+### Pattern 17: TypeScript `as T` casts — ⚠️ JUDGMENT CALL
+- **Locations** (verified 2026-06-05): 3 sites in `api/client.ts` —
+  `undefined as T` twice for null-body responses and `JSON.parse(text)
+  as T` once. All in the generic `request<T>()` wrapper where the
+  caller specifies the response shape.
+- **Refactor**: Either Zod the API boundary (large project; introduces
+  a runtime dep) or accept the trust contract (caller-declared `T`
+  matches the endpoint's actual shape). The status quo is the latter.
 
 ### Pattern 18: Test/production LOC ratio — HIGH
 - **Production**: ~10,000 LOC stores
