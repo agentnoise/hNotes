@@ -1,7 +1,7 @@
 # Code Review — Cross-Section Pattern Summary
 
 **Reviewed:** 2026-06-02
-**Last updated:** 2026-06-05 (Sprint 5 closed + Sprint 6 P1-V/P1-W closed)
+**Last updated:** 2026-06-05 (all sprints 1-6 closed)
 **Scope:** All 12 review sections combined
 **Author:** Final roll-up
 
@@ -36,9 +36,11 @@
 > (`blocking()` triple-match macro) is the most impactful still open
 > since it unblocks the backend god-file split.
 >
-> Sprint 5 (P2 UX/performance) closed: per-request timeout override,
-> transient retry, file-tree cache, and on-disk persistence for both
-> the tag index and search index. Sprint 6 (P3 polish) is next.
+> Sprint 5 (P2 UX/performance) and Sprint 6 (P3 polish) both closed.
+> Sprint 6 added the semantic theme parity test, fixed the
+> absolute-path import bug, parameterized the datavizConfig enum
+> sweeps, and produced [`contracts.md`](contracts.md) — the
+> cross-section contracts inventory.
 >
 > See the closure tables below for resolving-commit references and
 > the per-item summaries.
@@ -394,21 +396,28 @@ These are the P1s that recur across sections or are most impactful:
 | Persist `TagIndex` to disk | New `TagIndex::with_snapshot_path(path)` reads a versioned JSON snapshot on construction and rewrites it after every mutation via `atomic_write_json`. Missing / corrupt / wrong-version snapshots fall back to empty silently. Main wires it to `data_dir/.tag-index.json`. | +7 tests. |
 | Persist `SearchIndex` to disk | New `SearchIndex::with_persistence_dir(dir)` opens or creates a Tantivy on-disk index at `data_dir/.search-index/`. Schema-mismatch / corrupt directories are wiped and rebuilt. Existing `update_note`/`remove_path`/`remove_prefix` already commit, so persistence is automatic from there. | +6 tests; full backend suite 936/936 pass. |
 
-### Sprint 6: P3 polish (in progress)
+### Sprint 6: P3 polish — closed 2026-06-05
 - ~~Visual parity tests for themes~~ — closed 2026-06-05
   (§12 P1-V; per-theme WCAG AA contrast + luminance classification
   + meaningfully-distinct check across theme pairs; no screenshots)
 - ~~Import handler XSS/traversal audit~~ — closed 2026-06-05
   (§12 P1-W; `validate_user_path` now rejects absolute paths and
   drive-letter prefixes; defense-in-depth in `zipExtractor.ts`)
-- Linter for theme tokens in components (note: most of this is
-  already present in `theme.test.ts` — every `var(--*)` in
-  components is checked against `theme.css`, hardcoded hex in
-  component styles is rejected, and fallback values are validated.
-  The remaining gap is coverage for non-Svelte component CSS files
-  if any exist.)
-- Documentation of cross-section contracts
-- Test refactor (identify over-tested code)
+- ~~Linter for theme tokens in components~~ — already covered
+  by existing `theme.test.ts` (undefined `var(--*)` refs in
+  components rejected, hardcoded hex in `<style>` blocks rejected,
+  fallback-value drift caught). No new lint added.
+- ~~Documentation of cross-section contracts~~ — closed 2026-06-05;
+  see [`contracts.md`](contracts.md) for 15 documented contracts
+  covering theme tokens, path validation, index update pair,
+  schema versions, atomic write, cache invalidation, retry
+  classification, asset CSP, AI config split shape, SSRF guard,
+  NamedItem pattern, ZIP filter, pincode length.
+- ~~Test refactor (identify over-tested code)~~ — closed 2026-06-05;
+  `directoryTree.test.ts` audited and confirmed not over-tested
+  (11 distinct branches, verbose ProseMirror JSON assertions);
+  `datavizConfig.test.ts` had two enum sweeps consolidated via
+  `it.each` (-32 LOC, same coverage).
 
 ---
 
