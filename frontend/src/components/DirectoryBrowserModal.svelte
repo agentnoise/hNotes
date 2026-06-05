@@ -287,9 +287,9 @@
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-surface-primary);
     border-radius: var(--border-radius-lg, 10px);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.18);
     overflow: hidden;
   }
@@ -298,20 +298,20 @@
     align-items: center;
     justify-content: space-between;
     padding: 12px 16px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
   }
   .dir-title {
     margin: 0;
     font-size: 15px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
   .dir-close {
     background: none;
     border: none;
     font-size: 22px;
     line-height: 1;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     cursor: pointer;
     padding: 0 4px;
   }
@@ -319,24 +319,24 @@
     display: flex;
     gap: 8px;
     padding: 10px 16px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
   }
   .dir-up-btn,
   .dir-go-btn,
   .dir-newfolder-btn {
     padding: 6px 12px;
     font-size: 13px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md, 6px);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     cursor: pointer;
     white-space: nowrap;
   }
   .dir-up-btn:hover:not(:disabled),
   .dir-go-btn:hover:not(:disabled),
   .dir-newfolder-btn:hover:not(:disabled) {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
   .dir-up-btn:disabled,
   .dir-go-btn:disabled,
@@ -348,20 +348,20 @@
     display: flex;
     gap: 8px;
     padding: 8px 16px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
   }
   .dir-newfolder-input {
     flex: 1;
     padding: 6px 10px;
     font-size: 13px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md, 6px);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
   }
   .dir-newfolder-input:focus {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: -1px;
   }
   .dir-newfolder-cancel,
@@ -370,17 +370,17 @@
     font-size: 13px;
     border-radius: var(--border-radius-md, 6px);
     cursor: pointer;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     white-space: nowrap;
   }
   .dir-newfolder-cancel {
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-primary);
+    color: var(--color-text-secondary);
   }
   .dir-newfolder-create {
-    background: var(--color-primary, #6366f1);
-    color: var(--color-text-inverse, #ffffff);
-    border-color: var(--color-primary, #6366f1);
+    background: var(--color-primary);
+    color: var(--color-text-inverse);
+    border-color: var(--color-primary);
   }
   .dir-newfolder-create:disabled,
   .dir-newfolder-cancel:disabled {
@@ -391,9 +391,9 @@
     margin: 4px 16px 8px;
     padding: 6px 10px;
     font-size: 12px;
-    color: var(--color-danger-dark, #991b1b);
-    background: var(--color-danger-light, #fef2f2);
-    border: 1px solid var(--color-border-danger, #fca5a5);
+    color: var(--color-danger-dark);
+    background: var(--color-danger-light);
+    border: 1px solid var(--color-border-danger);
     border-radius: var(--border-radius-md, 6px);
   }
   .dir-path-input {
@@ -401,10 +401,10 @@
     padding: 6px 10px;
     font-family: var(--font-mono, monospace);
     font-size: 13px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md, 6px);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
   }
   .dir-breadcrumbs {
     display: flex;
@@ -412,20 +412,20 @@
     align-items: center;
     gap: 4px;
     padding: 8px 16px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
     font-family: var(--font-mono, monospace);
     font-size: 12px;
   }
   .dir-crumb {
     background: none;
     border: none;
-    color: var(--color-interactive, #3b82f6);
+    color: var(--color-interactive);
     cursor: pointer;
     padding: 2px 4px;
     border-radius: var(--border-radius-sm, 4px);
   }
   .dir-crumb:hover:not(:disabled) {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
     text-decoration: underline;
   }
   .dir-crumb:disabled {
@@ -433,15 +433,15 @@
     cursor: not-allowed;
   }
   .dir-crumb-sep {
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
   .dir-error {
     margin: 8px 16px 0;
     padding: 8px 12px;
     font-size: 13px;
-    color: var(--color-danger-dark, #991b1b);
-    background: var(--color-danger-light, #fef2f2);
-    border: 1px solid var(--color-border-danger, #fca5a5);
+    color: var(--color-danger-dark);
+    background: var(--color-danger-light);
+    border: 1px solid var(--color-border-danger);
     border-radius: var(--border-radius-md, 6px);
   }
   .dir-list {
@@ -458,13 +458,13 @@
     padding: 6px 16px;
     cursor: pointer;
     font-size: 14px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
   .dir-entry:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
   .dir-entry.is-file {
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     cursor: default;
   }
   .dir-entry.is-file:hover {
@@ -482,7 +482,7 @@
   .dir-empty {
     padding: 16px;
     text-align: center;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-style: italic;
     font-size: 13px;
   }
@@ -492,14 +492,14 @@
     justify-content: space-between;
     gap: 12px;
     padding: 12px 16px;
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-top: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
   }
   .dir-current {
     flex: 1;
     font-family: var(--font-mono, monospace);
     font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -516,22 +516,22 @@
     font-weight: 500;
     border-radius: var(--border-radius-md, 6px);
     cursor: pointer;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
   }
   .dir-cancel-btn {
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-primary);
+    color: var(--color-text-secondary);
   }
   .dir-cancel-btn:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
   .dir-select-btn {
-    background: var(--color-primary, #6366f1);
-    color: var(--color-text-inverse, #ffffff);
-    border-color: var(--color-primary, #6366f1);
+    background: var(--color-primary);
+    color: var(--color-text-inverse);
+    border-color: var(--color-primary);
   }
   .dir-select-btn:hover:not(:disabled) {
-    background: var(--color-primary-dark, #4338ca);
+    background: var(--color-primary-dark);
   }
   .dir-select-btn:disabled {
     opacity: 0.6;

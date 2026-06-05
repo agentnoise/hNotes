@@ -56,8 +56,8 @@
     align-items: center;
     gap: 6px;
     padding: 6px 16px;
-    border-bottom: 1px solid var(--color-db-border, #d1d5db);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-bottom: 1px solid var(--color-db-border);
+    background: var(--color-surface-secondary);
     flex-shrink: 0;
   }
   .db-filter-chip {
@@ -65,9 +65,9 @@
     align-items: center;
     gap: 4px;
     padding: 2px 8px;
-    background: var(--color-db-add-btn-bg, #eff6ff);
-    color: var(--color-db-add-btn-text, #3b82f6);
-    border: 1px solid var(--color-db-border, #d1d5db);
+    background: var(--color-db-add-btn-bg);
+    color: var(--color-db-add-btn-text);
+    border: 1px solid var(--color-db-border);
     border-radius: var(--border-radius-md);
     font-size: 12px;
   }
@@ -79,7 +79,7 @@
     align-items: center;
     gap: 2px;
     padding: 0 4px;
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-surface-primary);
     border-radius: var(--border-radius-sm);
   }
   .db-filter-chip-remove {

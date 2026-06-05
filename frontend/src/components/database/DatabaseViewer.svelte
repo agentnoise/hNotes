@@ -526,15 +526,15 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     gap: 1rem;
   }
 
   .db-spinner {
     width: 2rem;
     height: 2rem;
-    border: 3px solid var(--color-spinner-border, #e5e7eb);
-    border-top-color: var(--color-spinner-active, #3b82f6);
+    border: 3px solid var(--color-spinner-border);
+    border-top-color: var(--color-spinner-active);
     border-radius: 50%;
     animation: db-spin 0.8s linear infinite;
   }
@@ -548,7 +548,7 @@
   @media (prefers-reduced-motion: reduce) {
     .db-spinner {
       animation: none;
-      border-top-color: var(--color-spinner-active, #3b82f6);
+      border-top-color: var(--color-spinner-active);
     }
   }
 
@@ -559,7 +559,7 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-danger-bright, #ef4444);
+    color: var(--color-danger-bright);
     text-align: center;
   }
 
@@ -569,7 +569,7 @@
 
   .db-error p {
     margin: 0;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   /* Empty state */
@@ -578,6 +578,6 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-db-empty-text, #9ca3af);
+    color: var(--color-db-empty-text);
   }
 </style>

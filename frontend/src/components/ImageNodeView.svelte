@@ -212,7 +212,7 @@
     line-height: 0;
   }
   :global(.image-wrapper[data-selected='true']) .image-frame {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: 2px;
   }
   .image-frame img {
@@ -223,8 +223,8 @@
   }
   .image-missing {
     padding: 1.5em;
-    border: 1px dashed var(--color-border-primary, #e5e7eb);
-    color: var(--color-text-secondary, #6b7280);
+    border: 1px dashed var(--color-border-primary);
+    color: var(--color-text-secondary);
     border-radius: var(--border-radius-sm);
     line-height: normal;
   }
@@ -232,8 +232,8 @@
     position: absolute;
     width: 12px;
     height: 12px;
-    background: var(--color-border-focus, #3b82f6);
-    border: 2px solid var(--color-text-inverse, #ffffff);
+    background: var(--color-border-focus);
+    border: 2px solid var(--color-text-inverse);
     border-radius: 50%;
     cursor: ew-resize;
   }
@@ -252,14 +252,14 @@
     gap: 4px;
     margin-top: 6px;
     padding: 4px 6px;
-    background: var(--color-surface-inverse, #1f2937);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-surface-inverse);
+    color: var(--color-text-inverse);
     border-radius: var(--border-radius-md);
   }
   .image-toolbar button {
     border: none;
     background: transparent;
-    color: var(--color-text-inverse, #ffffff);
+    color: var(--color-text-inverse);
     cursor: pointer;
     font-size: 12px;
     padding: 2px 7px;
@@ -267,22 +267,22 @@
     line-height: 1.4;
   }
   .image-toolbar button.active {
-    background: var(--color-primary, #6366f1);
+    background: var(--color-primary);
   }
   .image-toolbar-danger:hover {
-    background: var(--color-danger, #dc2626);
+    background: var(--color-danger);
   }
   .image-toolbar-sep {
     width: 1px;
     margin: 2px 2px;
-    background: var(--color-text-inverse, #ffffff);
+    background: var(--color-text-inverse);
     opacity: 0.3;
   }
   .image-caption {
     margin-top: 4px;
     font-size: 0.85em;
     font-style: italic;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     outline: none;
   }
   .image-caption[contenteditable='true']:empty::before {

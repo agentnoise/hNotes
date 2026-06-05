@@ -59,7 +59,7 @@
 <DiagramNodeToolbar {id} {data} />
 <div
   class="dg-node dg-node-image"
-  style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary, #ffffff)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary, #e5e7eb)')}"
+  style="background-color: {sanitizeCssColor(data.fill, 'var(--color-surface-primary)')}; border-color: {sanitizeCssColor(data.borderColor, 'var(--color-border-primary)')}"
 >
   {#if data.src && data.src.startsWith('.assets/') && !imgError}
     <img
@@ -100,7 +100,7 @@
     align-items: stretch;
     position: relative;
     cursor: default;
-    background-color: var(--color-surface-primary, #ffffff);
+    background-color: var(--color-surface-primary);
   }
 
   .dg-node-img {
@@ -119,7 +119,7 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
     border-radius: 2px;
   }
 
@@ -130,14 +130,14 @@
 
   .dg-node-placeholder-text {
     font-size: 11px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .dg-node-caption {
     display: block;
     text-align: center;
     padding: 4px 6px 2px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     user-select: none;
     word-break: break-word;
     cursor: text;

@@ -229,18 +229,18 @@
 
   .create-db-add-col-btn {
     background: none;
-    border: 1px dashed var(--color-db-border, #d1d5db);
+    border: 1px dashed var(--color-db-border);
     border-radius: var(--border-radius-sm);
     padding: 2px 8px;
     font-size: 12px;
-    color: var(--color-interactive, #3b82f6);
+    color: var(--color-interactive);
     cursor: pointer;
     transition: all 0.15s ease;
   }
 
   .create-db-add-col-btn:hover {
-    border-color: var(--color-interactive, #3b82f6);
-    background: var(--color-interactive-subtle, #eff6ff);
+    border-color: var(--color-interactive);
+    background: var(--color-interactive-subtle);
   }
 
   .create-db-column-row {
@@ -267,14 +267,14 @@
     border: none;
     cursor: pointer;
     font-size: 14px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     padding: 4px;
     border-radius: var(--border-radius-sm);
     transition: color 0.15s ease;
   }
 
   .create-db-col-remove:hover:not(:disabled) {
-    color: var(--color-danger-bright, #ef4444);
+    color: var(--color-danger-bright);
   }
 
   .create-db-col-remove:disabled {

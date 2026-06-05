@@ -236,7 +236,7 @@
   }
 
   .section-desc {
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-size: 0.875rem;
     margin-bottom: 1rem;
     line-height: 1.5;
@@ -247,8 +247,8 @@
   }
 
   .create-form {
-    background: var(--color-surface-secondary, #f9fafb);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-primary);
     border-radius: 6px;
     padding: 1rem;
     margin-bottom: 1rem;
@@ -259,17 +259,17 @@
     font-size: 0.8125rem;
     font-weight: 600;
     margin-bottom: 0.5rem;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .form-input {
     display: block;
     width: 100%;
     padding: 0.375rem 0.5rem;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: 4px;
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     font-size: 0.8125rem;
     margin-top: 0.25rem;
     box-sizing: border-box;
@@ -302,7 +302,7 @@
   }
 
   .keys-table {
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: 6px;
     overflow: hidden;
   }
@@ -318,14 +318,14 @@
   }
 
   .keys-table-header {
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
     font-weight: 600;
-    color: var(--color-text-secondary, #6b7280);
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    color: var(--color-text-secondary);
+    border-bottom: 1px solid var(--color-border-primary);
   }
 
   .keys-table-row {
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
   }
 
   .keys-table-row:last-child {
@@ -348,22 +348,22 @@
   }
 
   .perm-read {
-    background: var(--color-surface-tertiary, #f3f4f6);
-    color: var(--color-text-secondary, #6b7280);
+    background: var(--color-surface-tertiary);
+    color: var(--color-text-secondary);
   }
 
   .perm-write {
-    background: color-mix(in srgb, var(--color-primary, #6366f1) 15%, transparent);
-    color: var(--color-primary, #6366f1);
+    background: color-mix(in srgb, var(--color-primary) 15%, transparent);
+    color: var(--color-primary);
   }
 
   .perm-admin {
-    background: color-mix(in srgb, var(--color-danger, #dc2626) 15%, transparent);
-    color: var(--color-danger, #dc2626);
+    background: color-mix(in srgb, var(--color-danger) 15%, transparent);
+    color: var(--color-danger);
   }
 
   .empty-message {
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-size: 0.875rem;
     text-align: center;
     padding: 2rem 0;
@@ -380,7 +380,7 @@
   }
 
   .reveal-card {
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-surface-primary);
     border-radius: 12px;
     padding: 1.5rem;
     max-width: 480px;
@@ -395,7 +395,7 @@
   }
 
   .reveal-warning {
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
     font-size: 0.875rem;
     margin-bottom: 1rem;
     line-height: 1.4;
@@ -413,8 +413,8 @@
     font-family: var(--font-mono);
     font-size: 0.75rem;
     padding: 0.5rem;
-    background: var(--color-surface-tertiary, #f3f4f6);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-tertiary);
+    border: 1px solid var(--color-border-primary);
     border-radius: 4px;
     word-break: break-all;
   }

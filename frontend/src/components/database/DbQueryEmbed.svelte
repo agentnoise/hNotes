@@ -251,24 +251,24 @@
 <style>
   .dbquery-embed {
     margin: 1em 0;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md);
-    background: var(--color-surface-primary, #ffffff);
+    background: var(--color-surface-primary);
     overflow: hidden;
   }
 
   .dbquery-embed__loading,
   .dbquery-embed__empty {
     padding: 0.75rem 1rem;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-size: 0.85rem;
     font-style: italic;
   }
 
   .dbquery-embed__error {
     padding: 0.75rem 1rem;
-    background: var(--color-danger-light, #fef2f2);
-    color: var(--color-danger, #dc2626);
+    background: var(--color-danger-light);
+    color: var(--color-danger);
     font-size: 0.85rem;
   }
 
@@ -277,10 +277,10 @@
     align-items: center;
     gap: 0.6rem;
     padding: 0.4rem 0.75rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
     font-size: 0.75rem;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .dbquery-embed__path {
@@ -290,16 +290,16 @@
   .dbquery-embed__badge {
     padding: 0.05rem 0.4rem;
     border-radius: var(--border-radius-sm);
-    background: var(--color-surface-tertiary, #f3f4f6);
-    color: var(--color-text-tertiary, #9ca3af);
+    background: var(--color-surface-tertiary);
+    color: var(--color-text-tertiary);
     font-size: 0.7rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
   }
 
   .dbquery-embed__badge--editable {
-    background: var(--color-success-light, #ecfdf5);
-    color: var(--color-success-text, #059669);
+    background: var(--color-success-light);
+    color: var(--color-success-text);
   }
 
   .dbquery-embed__count {
@@ -309,8 +309,8 @@
   .dbquery-embed__skipped {
     padding: 0.05rem 0.4rem;
     border-radius: 999px;
-    background: var(--color-warning-light, #fffbeb);
-    color: var(--color-warning, #d97706);
+    background: var(--color-warning-light);
+    color: var(--color-warning);
     font-size: 0.75rem;
     cursor: help;
   }
@@ -328,15 +328,15 @@
   .dbquery-embed__table th,
   .dbquery-embed__table td {
     padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
     text-align: left;
     vertical-align: top;
   }
 
   .dbquery-embed__table th {
     font-weight: 600;
-    color: var(--color-text-heading, #111827);
-    background: var(--color-surface-secondary, #f9fafb);
+    color: var(--color-text-heading);
+    background: var(--color-surface-secondary);
   }
 
   .dbquery-embed__table tr:last-child td {

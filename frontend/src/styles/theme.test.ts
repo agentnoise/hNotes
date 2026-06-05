@@ -39,42 +39,6 @@ function extractThemeProperties(themeContent: string): Set<string> {
   return properties;
 }
 
-/** Extract all --color-* property definitions with their values from theme.css :root block */
-function extractThemePropertyValues(themeContent: string): Map<string, string> {
-  const propValues = new Map<string, string>();
-  // Match the first :root { ... } block (fallback values)
-  const rootMatch = themeContent.match(/:root\s*\{([^}]+)\}/s);
-  if (!rootMatch) return propValues;
-  const rootBlock = rootMatch[1];
-  const lines = rootBlock.split('\n');
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('--color-')) {
-      const colonIdx = trimmed.indexOf(':');
-      if (colonIdx > 0) {
-        const propName = trimmed.substring(0, colonIdx).trim();
-        const value = trimmed.substring(colonIdx + 1).replace(/;.*$/, '').trim();
-        propValues.set(propName, value);
-      }
-    }
-  }
-  return propValues;
-}
-
-/** Normalize CSS color value for comparison (expand shorthand hex, normalize whitespace) */
-function normalizeCssValue(value: string): string {
-  let normalized = value.trim();
-  // Expand 3-digit hex to 6-digit: #abc → #aabbcc
-  normalized = normalized.replace(/^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/, (_, r, g, b) => {
-    return '#' + r + r + g + g + b + b;
-  });
-  // Normalize whitespace in rgba() values: remove spaces around commas
-  normalized = normalized.replace(/rgba\(\s*/g, 'rgba(');
-  normalized = normalized.replace(/\s*,\s*/g, ', ');
-  normalized = normalized.replace(/\s*\)\s*$/g, ')');
-  return normalized.toLowerCase();
-}
-
 /** Extract all var(--property, fallback) pairs from file content */
 function extractVarFallbacks(content: string): { property: string; fallback: string }[] {
   const results: { property: string; fallback: string }[] = [];
@@ -528,14 +492,18 @@ describe('Theme CSS Custom Properties', () => {
     }
   });
 
-  it('fallback values in var() calls match theme.css definitions', () => {
-    const themeContent = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
-    const themeValues = extractThemePropertyValues(themeContent);
-
+  it('no inline fallbacks on var(--color-*) or var(--shadow-*) refs in components', () => {
+    // Pattern 14 (cr_summary). Color and shadow tokens are owned by
+    // theme.css; an inline fallback (`var(--color-x, #abc)`) duplicates a
+    // value that the theme is supposed to own and rots when the theme
+    // moves. Other token families (--border-radius-*, --z-index-*,
+    // --font-*, --modal-*) are not part of this rule — they don't change
+    // per theme and a default is useful while the design system is in
+    // flux.
     const svelteFiles = findSvelteFiles(SRC_DIR);
     expect(svelteFiles.length).toBeGreaterThan(0);
 
-    const mismatches: { file: string; property: string; fallback: string; expected: string }[] = [];
+    const violations: { file: string; property: string; fallback: string }[] = [];
 
     for (const filePath of svelteFiles) {
       const content = fs.readFileSync(filePath, 'utf-8');
@@ -543,33 +511,19 @@ describe('Theme CSS Custom Properties', () => {
       const fallbacks = extractVarFallbacks(content);
 
       for (const { property, fallback } of fallbacks) {
-        // Only check --color-* properties that are defined in theme.css
-        if (!property.startsWith('--color-')) continue;
-        const expectedValue = themeValues.get(property);
-        if (!expectedValue) continue;
-
-        const normalizedFallback = normalizeCssValue(fallback);
-        const normalizedExpected = normalizeCssValue(expectedValue);
-
-        if (normalizedFallback !== normalizedExpected) {
-          mismatches.push({
-            file: relPath,
-            property,
-            fallback,
-            expected: expectedValue,
-          });
+        if (property.startsWith('--color-') || property.startsWith('--shadow-')) {
+          violations.push({ file: relPath, property, fallback });
         }
       }
     }
 
-    if (mismatches.length > 0) {
-      const details = mismatches
-        .map(
-          (m) =>
-            '  ' + m.file + ': var(' + m.property + ', ' + m.fallback + ') should be var(' + m.property + ', ' + m.expected + ')'
-        )
+    if (violations.length > 0) {
+      const details = violations
+        .map((v) => `  ${v.file}: var(${v.property}, ${v.fallback}) — drop the fallback, use var(${v.property})`)
         .join('\n');
-      expect.fail('Fallback values do not match theme.css definitions:\n' + details);
+      expect.fail(
+        `Found inline color/shadow fallbacks in .svelte components (theme.css owns these values):\n${details}`,
+      );
     }
   });
 });

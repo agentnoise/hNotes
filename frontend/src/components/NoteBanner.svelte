@@ -91,7 +91,7 @@
   }
 
   .note-banner:focus-visible {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: -2px;
   }
 
@@ -113,7 +113,7 @@
   }
 
   .note-banner__cta {
-    color: var(--color-text-inverse, #ffffff);
+    color: var(--color-text-inverse);
     font-size: 14px;
     font-weight: 500;
     padding: 6px 14px;

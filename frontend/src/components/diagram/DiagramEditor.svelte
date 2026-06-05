@@ -252,10 +252,10 @@
   }
   .dg-status {
     font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
   .dg-status-dirty {
-    color: var(--color-warning, #d97706);
+    color: var(--color-warning);
   }
   .dg-status-sep {
     margin-left: auto;
@@ -264,37 +264,37 @@
   }
   .dg-tool {
     padding: 4px 10px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     cursor: pointer;
     font-size: 13px;
     line-height: 1;
   }
   .dg-tool:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
   .dg-tool-active {
-    background: var(--color-surface-active, #eff6ff);
-    border-color: var(--color-primary, #6366f1);
+    background: var(--color-surface-active);
+    border-color: var(--color-primary);
   }
   .dg-sep {
     width: 1px;
     height: 20px;
-    background: var(--color-border-primary, #e5e7eb);
+    background: var(--color-border-primary);
   }
   .dg-hint {
     font-size: 12px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
   .dg-message {
     padding: 24px;
     text-align: center;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
   .dg-error {
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
   .dg-body {
     display: flex;
@@ -307,7 +307,7 @@
     align-items: center;
     gap: 6px;
     padding: 6px 12px;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
     flex-wrap: wrap;
   }
   .dg-canvas-wrap {

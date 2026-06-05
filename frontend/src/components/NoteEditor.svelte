@@ -482,7 +482,7 @@
 
   .note-editor__modified {
     font-size: 0.75rem;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     white-space: nowrap;
   }
 
@@ -495,69 +495,69 @@
   }
 
   .note-editor__status--loading {
-    color: var(--color-text-secondary, #6b7280);
-    background: var(--color-surface-tertiary, #f3f4f6);
+    color: var(--color-text-secondary);
+    background: var(--color-surface-tertiary);
   }
 
   .note-editor__status--saving {
-    color: var(--color-interactive-hover, #2563eb);
-    background: var(--color-interactive-subtle, #eff6ff);
+    color: var(--color-interactive-hover);
+    background: var(--color-interactive-subtle);
   }
 
   .note-editor__status--saved {
-    color: var(--color-success-text, #059669);
-    background: var(--color-success-light, #ecfdf5);
+    color: var(--color-success-text);
+    background: var(--color-success-light);
   }
 
   .note-editor__status--unsaved {
-    color: var(--color-warning, #d97706);
-    background: var(--color-warning-light, #fffbeb);
+    color: var(--color-warning);
+    background: var(--color-warning-light);
   }
 
   .note-editor__status--conflict {
-    color: var(--color-danger, #dc2626);
-    background: var(--color-danger-light, #fef2f2);
+    color: var(--color-danger);
+    background: var(--color-danger-light);
   }
 
   /* Conflict resolution buttons */
   .note-editor__btn {
     padding: 0.2rem 0.5rem;
-    border: 1px solid var(--color-border-secondary, #d1d5db);
+    border: 1px solid var(--color-border-secondary);
     border-radius: var(--border-radius-sm);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     font-size: 0.7rem;
     cursor: pointer;
     transition: all 0.15s ease;
   }
 
   .note-editor__btn:hover {
-    background: var(--color-surface-tertiary, #f3f4f6);
-    border-color: var(--color-border-disabled, #9ca3af);
+    background: var(--color-surface-tertiary);
+    border-color: var(--color-border-disabled);
   }
 
   .note-editor__btn--overwrite {
-    color: var(--color-danger, #dc2626);
-    border-color: var(--color-border-danger, #fca5a5);
+    color: var(--color-danger);
+    border-color: var(--color-border-danger);
   }
 
   .note-editor__btn--overwrite:hover {
-    background: var(--color-danger-light, #fef2f2);
+    background: var(--color-danger-light);
   }
 
   .note-editor__btn--reload {
-    color: var(--color-interactive-hover, #2563eb);
-    border-color: var(--color-border-interactive, #93c5fd);
+    color: var(--color-interactive-hover);
+    border-color: var(--color-border-interactive);
   }
 
   .note-editor__btn--reload:hover {
-    background: var(--color-interactive-subtle, #eff6ff);
+    background: var(--color-interactive-subtle);
   }
 
   /* Toolbar area */
   .note-editor__toolbar {
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
     flex-shrink: 0;
   }
 
@@ -584,7 +584,7 @@
   }
 
   .note-editor__content :global(.ProseMirror p.is-editor-empty:first-child::before) {
-    color: var(--color-text-placeholder, #adb5bd);
+    color: var(--color-text-placeholder);
     content: attr(data-placeholder);
     float: left;
     pointer-events: none;
@@ -598,8 +598,8 @@
     padding: 0.85em 1em;
     border-radius: var(--border-radius-md);
     overflow-x: auto;
-    background: var(--color-code-background, #282c34);
-    color: var(--color-code-text, #1f2937);
+    background: var(--color-code-background);
+    color: var(--color-code-text);
     font-family: var(--font-mono);
     font-size: 0.875rem;
     line-height: 1.5;
@@ -618,9 +618,9 @@
     font-family: var(--font-mono);
     font-size: 0.875em;
     padding: 0.2em 0.4em;
-    background: var(--color-surface-tertiary, #f3f4f6);
+    background: var(--color-surface-tertiary);
     border-radius: var(--border-radius-sm);
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
 
   /* `pre code` wins over the inline-code rule above by virtue of being a more
@@ -634,15 +634,15 @@
     align-items: center;
     justify-content: center;
     flex: 1;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     gap: 1rem;
   }
 
   .note-editor__spinner {
     width: 2rem;
     height: 2rem;
-    border: 3px solid var(--color-spinner-border, #e5e7eb);
-    border-top-color: var(--color-spinner-active, #3b82f6);
+    border: 3px solid var(--color-spinner-border);
+    border-top-color: var(--color-spinner-active);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
   }
@@ -656,7 +656,7 @@
   @media (prefers-reduced-motion: reduce) {
     .note-editor__spinner {
       animation: none;
-      border-top-color: var(--color-spinner-active, #3b82f6);
+      border-top-color: var(--color-spinner-active);
     }
   }
 
@@ -667,34 +667,34 @@
     align-items: center;
     justify-content: center;
     flex: 1;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     text-align: center;
     padding: 2rem;
   }
 
   .note-editor__error h2 {
     font-size: 1.25rem;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     margin-bottom: 0.5rem;
   }
 
   .note-editor__error code {
     font-family: var(--font-mono);
     font-size: 0.85rem;
-    background: var(--color-surface-tertiary, #f3f4f6);
+    background: var(--color-surface-tertiary);
     padding: 0.15rem 0.4rem;
     border-radius: var(--border-radius-sm);
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
 
   .note-editor__home-link {
-    color: var(--color-interactive, #3b82f6);
+    color: var(--color-interactive);
     text-decoration: underline;
     cursor: pointer;
   }
 
   .note-editor__home-link:hover {
-    color: var(--color-interactive-active, #1d4ed8);
+    color: var(--color-interactive-active);
   }
 
   /* Empty state */
@@ -703,23 +703,23 @@
     align-items: center;
     justify-content: center;
     flex: 1;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-style: italic;
   }
 
   /* Wikilink styling in the editor */
   .note-editor__content :global(a.wikilink) {
-    color: var(--color-primary, #6366f1);
+    color: var(--color-primary);
     text-decoration: underline;
     cursor: pointer;
-    background: var(--color-primary-ghost, rgba(99, 102, 241, 0.08));
+    background: var(--color-primary-ghost);
     border-radius: var(--border-radius-sm);
     padding: 0 2px;
   }
 
   .note-editor__content :global(a.wikilink:hover) {
-    color: var(--color-primary-medium, #4f46e5);
-    background: var(--color-primary-ghost-hover, rgba(99, 102, 241, 0.15));
+    color: var(--color-primary-medium);
+    background: var(--color-primary-ghost-hover);
   }
 
   /* Table styling — ProseMirror tables rendered by TipTap.

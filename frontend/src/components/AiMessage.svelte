@@ -232,23 +232,23 @@
   }
 
   .ai-message.user {
-    background: var(--color-chat-user-bg, #e5e7eb);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-chat-user-bg);
+    color: var(--color-text-primary);
     align-self: flex-end;
     margin-left: auto;
     border-bottom-right-radius: 2px;
   }
 
   .ai-message.assistant {
-    background: var(--color-chat-assistant-bg, #eff6ff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-chat-assistant-bg);
+    color: var(--color-text-primary);
     align-self: flex-start;
     border-bottom-left-radius: 2px;
   }
 
   .ai-message.system {
     background: transparent;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     text-align: center;
     font-style: italic;
     align-self: center;
@@ -257,9 +257,9 @@
   }
 
   .ai-message.tool {
-    background: var(--color-chat-tool-call-bg, rgba(251, 191, 36, 0.1));
-    border: 1px solid var(--color-chat-tool-call-border, #fbbf24);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-chat-tool-call-bg);
+    border: 1px solid var(--color-chat-tool-call-border);
+    color: var(--color-text-primary);
     align-self: flex-start;
   }
 
@@ -268,7 +268,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.03em;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     margin-bottom: 2px;
   }
 
@@ -279,8 +279,8 @@
   .message-thinking {
     margin: 4px 0;
     border-radius: var(--border-radius-md, 6px);
-    background: var(--color-surface-secondary, #f9fafb);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-primary);
     overflow: hidden;
   }
 
@@ -295,17 +295,17 @@
     cursor: pointer;
     font-size: 11px;
     font-family: inherit;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     text-align: left;
   }
 
   .thinking-toggle:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .thinking-chevron {
     font-size: 10px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .thinking-label {
@@ -316,7 +316,7 @@
   .thinking-content {
     padding: 6px 10px 8px 22px;
     font-size: 11px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-style: italic;
     white-space: pre-wrap;
     line-height: 1.4;
@@ -334,8 +334,8 @@
     align-items: center;
     padding: 1px 6px;
     border-radius: var(--border-radius-sm);
-    background: var(--color-chat-context-badge-bg, rgba(99, 102, 241, 0.1));
-    color: var(--color-primary, #6366f1);
+    background: var(--color-chat-context-badge-bg);
+    color: var(--color-primary);
     font-size: 11px;
     font-weight: 500;
   }
@@ -345,15 +345,15 @@
   .message-rounds {
     margin-top: 6px;
     padding-top: 6px;
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    border-top: 1px solid var(--color-border-primary);
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
 
   .tool-round {
-    background: var(--color-surface-secondary, #f9fafb);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md);
     overflow: hidden;
   }
@@ -369,22 +369,22 @@
     cursor: pointer;
     font-size: 12px;
     font-family: inherit;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     text-align: left;
   }
 
   .round-toggle:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .round-chevron {
     font-size: 11px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .round-label {
     font-weight: 500;
-    color: var(--color-warning, #d97706);
+    color: var(--color-warning);
   }
 
   .round-details {
@@ -406,13 +406,13 @@
 
   .round-tool-name {
     font-weight: 600;
-    color: var(--color-warning, #d97706);
+    color: var(--color-warning);
     font-family: var(--font-mono, monospace);
     font-size: 11px;
   }
 
   .round-tool-arg {
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-size: 11px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -423,22 +423,22 @@
   .round-tool-result {
     margin-top: 2px;
     font-size: 11px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     padding-left: 4px;
   }
 
   .round-tool-result.success {
-    color: var(--color-success, #16a34a);
+    color: var(--color-success);
   }
 
   .round-tool-result.error {
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
 
   .round-tool-subdetails {
     margin-top: 4px;
     padding-left: 8px;
-    border-left: 2px solid var(--color-border-primary, #e5e7eb);
+    border-left: 2px solid var(--color-border-primary);
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -450,18 +450,18 @@
 
   .subdetail-label {
     font-weight: 600;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .subdetail-label--error {
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
 
   .subdetail-list {
     margin: 2px 0 0 12px;
     padding: 0;
     list-style: disc;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-size: 11px;
   }
 
@@ -470,7 +470,7 @@
   }
 
   .note-tags {
-    color: var(--color-primary, #6366f1);
+    color: var(--color-primary);
     font-size: 10px;
     margin-left: 4px;
   }
@@ -480,7 +480,7 @@
   .message-tool-calls {
     margin-top: 6px;
     padding-top: 6px;
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    border-top: 1px solid var(--color-border-primary);
   }
 
   .tool-call-item {
@@ -493,16 +493,16 @@
 
   .tool-call-name {
     font-weight: 600;
-    color: var(--color-warning, #d97706);
+    color: var(--color-warning);
   }
 
   .tool-call-args {
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     font-family: var(--font-mono, monospace);
     font-size: 11px;
     margin: 0;
     padding: 4px 6px;
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
     border-radius: var(--border-radius-sm);
     max-height: 120px;
     overflow-y: auto;

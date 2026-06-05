@@ -40,14 +40,14 @@
     padding: 8px 14px;
     font-size: 13px;
     border-radius: var(--border-radius-lg);
-    background: var(--color-surface-inverse, #1f2937);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-surface-inverse);
+    color: var(--color-text-inverse);
     box-shadow: var(--shadow-sm);
   }
   .img-upload-spinner {
     width: 14px;
     height: 14px;
-    border: 2px solid var(--color-text-inverse, #ffffff);
+    border: 2px solid var(--color-text-inverse);
     border-top-color: transparent;
     border-radius: 50%;
     animation: spin 0.6s linear infinite;
@@ -58,12 +58,12 @@
     }
   }
   .img-upload-error {
-    color: var(--color-text-inverse, #ffffff);
+    color: var(--color-text-inverse);
   }
   .img-upload-dismiss {
     background: transparent;
     border: none;
-    color: var(--color-text-inverse, #ffffff);
+    color: var(--color-text-inverse);
     cursor: pointer;
     font-size: 12px;
     padding: 0 2px;

@@ -36,7 +36,7 @@
     font-size: 14px;
     border-radius: var(--border-radius-sm);
     line-height: 1;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -44,12 +44,12 @@
   }
 
   .theme-toggle-btn:hover {
-    background: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover-strong);
+    color: var(--color-text-primary);
   }
 
   .theme-toggle-btn:focus-visible {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: 2px;
   }
 

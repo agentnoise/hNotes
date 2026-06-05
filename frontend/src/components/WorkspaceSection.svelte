@@ -312,7 +312,7 @@
   .section-heading {
     font-size: 18px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     margin: 0 0 16px 0;
   }
 
@@ -329,19 +329,19 @@
     justify-content: space-between;
     padding: 10px 12px;
     border-radius: var(--border-radius-md);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-primary, #ffffff);
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-surface-primary);
     cursor: pointer;
     transition: background 0.1s ease;
   }
 
   .workspace-item:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .workspace-item.active {
-    background: var(--color-surface-active, #eff6ff);
-    border-color: var(--color-border-focus, #3b82f6);
+    background: var(--color-surface-active);
+    border-color: var(--color-border-focus);
   }
 
   .workspace-info {
@@ -354,7 +354,7 @@
   .workspace-name {
     font-size: 14px;
     font-weight: 500;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -363,9 +363,9 @@
   .active-badge {
     font-size: 11px;
     font-weight: 600;
-    color: var(--color-primary, #6366f1);
-    background: var(--color-surface-active, #eff6ff);
-    border: 1px solid var(--color-border-focus, #3b82f6);
+    color: var(--color-primary);
+    background: var(--color-surface-active);
+    border: 1px solid var(--color-border-focus);
     border-radius: var(--border-radius-sm);
     padding: 1px 6px;
     line-height: 1;
@@ -374,7 +374,7 @@
 
   .workspace-path {
     font-size: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -395,21 +395,21 @@
     border-radius: var(--border-radius-sm);
     line-height: 1;
     transition: background 0.1s ease;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .action-btn:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .delete-btn:hover {
-    color: var(--color-danger, #dc2626);
-    background: var(--color-danger-light, #fef2f2);
+    color: var(--color-danger);
+    background: var(--color-danger-light);
   }
 
   .workspace-empty {
     font-size: 14px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-style: italic;
     padding: 16px 0;
     text-align: center;
@@ -420,30 +420,30 @@
     padding: 10px 16px;
     font-size: 14px;
     font-weight: 500;
-    color: var(--color-primary, #6366f1);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px dashed var(--color-border-focus, #3b82f6);
+    color: var(--color-primary);
+    background: var(--color-surface-primary);
+    border: 1px dashed var(--color-border-focus);
     border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: background 0.15s ease;
   }
 
   .create-btn:hover {
-    background: var(--color-surface-active, #eff6ff);
+    background: var(--color-surface-active);
   }
 
   .workspace-form {
     margin-top: 16px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-lg);
     padding: 16px;
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
   }
 
   .form-title {
     font-size: 15px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     margin: 0 0 12px 0;
   }
 
@@ -455,7 +455,7 @@
     display: block;
     font-size: 13px;
     font-weight: 500;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     margin-bottom: 4px;
   }
 
@@ -463,28 +463,28 @@
     width: 100%;
     padding: 8px 12px;
     font-size: 14px;
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md);
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     box-sizing: border-box;
   }
 
   .form-input:focus {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: 2px;
   }
 
   .form-hint {
     display: block;
     font-size: 12px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     margin-top: 4px;
   }
 
   .error-text {
     font-size: 13px;
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
     margin: 0 0 12px 0;
   }
 
@@ -499,16 +499,16 @@
     padding: 8px 16px;
     font-size: 14px;
     font-weight: 500;
-    color: var(--color-text-secondary, #6b7280);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    color: var(--color-text-secondary);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md);
     cursor: pointer;
     transition: background 0.15s ease;
   }
 
   .cancel-btn:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .cancel-btn:disabled {
@@ -520,8 +520,8 @@
     padding: 8px 16px;
     font-size: 14px;
     font-weight: 500;
-    color: var(--color-text-inverse, #ffffff);
-    background: var(--color-primary, #6366f1);
+    color: var(--color-text-inverse);
+    background: var(--color-primary);
     border: none;
     border-radius: var(--border-radius-md);
     cursor: pointer;
@@ -529,7 +529,7 @@
   }
 
   .save-btn:hover:not(:disabled) {
-    background: var(--color-primary-dark, #4338ca);
+    background: var(--color-primary-dark);
   }
 
   .save-btn:disabled {
@@ -551,9 +551,9 @@
     padding: 8px 14px;
     font-size: 13px;
     font-weight: 500;
-    color: var(--color-text-primary, #374151);
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-primary, #e5e7eb);
+    color: var(--color-text-primary);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md);
     cursor: pointer;
     white-space: nowrap;
@@ -561,6 +561,6 @@
   }
 
   .choose-folder-btn:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 </style>

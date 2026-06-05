@@ -213,7 +213,7 @@
   .modal-description {
     margin: 0 0 16px;
     font-size: 14px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     line-height: 1.5;
   }
 
@@ -227,14 +227,14 @@
   }
 
   .attributes-empty {
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-size: 14px;
     font-style: italic;
     margin: 0;
   }
 
   .attributes-empty-note {
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-size: 12px;
     margin: 4px 0 0;
   }
@@ -248,11 +248,11 @@
   .attribute-key {
     font-size: 13px;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     width: 120px;
     flex-shrink: 0;
     padding: 6px 8px;
-    background: var(--color-surface-tertiary, #f3f4f6);
+    background: var(--color-surface-tertiary);
     border-radius: var(--border-radius-sm);
   }
 
@@ -269,7 +269,7 @@
   .attribute-remove-btn {
     background: none;
     border: none;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     cursor: pointer;
     padding: 4px 6px;
     font-size: 14px;
@@ -279,19 +279,19 @@
   }
 
   .attribute-remove-btn:hover {
-    color: var(--color-danger, #dc2626);
-    background: var(--color-danger-light, #fef2f2);
+    color: var(--color-danger);
+    background: var(--color-danger-light);
   }
 
   .attribute-add-section {
     padding-top: 8px;
-    border-top: 1px solid var(--color-border-secondary, #d1d5db);
+    border-top: 1px solid var(--color-border-secondary);
     margin-bottom: 16px;
   }
 
   .btn-add-attribute {
-    background: var(--color-interactive, #3b82f6);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-interactive);
+    color: var(--color-text-inverse);
     border: none;
     border-radius: var(--border-radius-md);
     padding: 6px 14px;
@@ -302,6 +302,6 @@
   }
 
   .btn-add-attribute:hover {
-    background: var(--color-interactive-hover, #2563eb);
+    background: var(--color-interactive-hover);
   }
 </style>

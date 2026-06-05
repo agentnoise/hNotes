@@ -227,7 +227,7 @@
 
   .note-viewer__modified {
     font-size: 0.75rem;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     white-space: nowrap;
   }
 
@@ -245,15 +245,15 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     gap: 1rem;
   }
 
   .note-viewer__spinner {
     width: 2rem;
     height: 2rem;
-    border: 3px solid var(--color-spinner-border, #e5e7eb);
-    border-top-color: var(--color-spinner-active, #3b82f6);
+    border: 3px solid var(--color-spinner-border);
+    border-top-color: var(--color-spinner-active);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
   }
@@ -267,7 +267,7 @@
   @media (prefers-reduced-motion: reduce) {
     .note-viewer__spinner {
       animation: none;
-      border-top-color: var(--color-spinner-active, #3b82f6);
+      border-top-color: var(--color-spinner-active);
     }
   }
 
@@ -278,7 +278,7 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-danger-bright, #ef4444);
+    color: var(--color-danger-bright);
     text-align: center;
   }
 
@@ -289,7 +289,7 @@
 
   .note-viewer__error p {
     margin: 0;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   /* Empty state (no note selected) */
@@ -298,7 +298,7 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   /* Empty note state (note selected but has no content) */
@@ -307,13 +307,13 @@
     align-items: center;
     justify-content: center;
     flex: 1;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     font-style: italic;
   }
 
   /* Database section */
   .note-viewer__database {
-    border-top: 2px solid var(--color-db-border, #d1d5db);
+    border-top: 2px solid var(--color-db-border);
     min-height: 200px;
     max-height: 400px;
     overflow: auto;
@@ -332,19 +332,19 @@
     margin-bottom: 0.5em;
     font-weight: 600;
     line-height: 1.3;
-    color: var(--color-text-heading, #111827);
+    color: var(--color-text-heading);
   }
 
   .prose :global(h1) {
     font-size: 2rem;
     padding-bottom: 0.3rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
   }
 
   .prose :global(h2) {
     font-size: 1.5rem;
     padding-bottom: 0.25rem;
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    border-bottom: 1px solid var(--color-border-primary);
   }
 
   .prose :global(h3) {
@@ -359,11 +359,11 @@
     margin-top: 0;
     margin-bottom: 1em;
     line-height: 1.7;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .prose :global(a) {
-    color: var(--color-text-link, #2563eb);
+    color: var(--color-text-link);
     text-decoration: none;
   }
 
@@ -373,7 +373,7 @@
 
   .prose :global(strong) {
     font-weight: 600;
-    color: var(--color-text-heading, #111827);
+    color: var(--color-text-heading);
   }
 
   .prose :global(em) {
@@ -395,9 +395,9 @@
   .prose :global(blockquote) {
     margin: 0 0 1em;
     padding: 0.5em 1em;
-    border-left: 4px solid var(--color-border-secondary, #d1d5db);
-    background: var(--color-surface-secondary, #f9fafb);
-    color: var(--color-text-primary, #374151);
+    border-left: 4px solid var(--color-border-secondary);
+    background: var(--color-surface-secondary);
+    color: var(--color-text-primary);
   }
 
   .prose :global(blockquote p) {
@@ -406,7 +406,7 @@
 
   .prose :global(hr) {
     border: none;
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    border-top: 1px solid var(--color-border-primary);
     margin: 2em 0;
   }
 
@@ -420,9 +420,9 @@
     font-family: var(--font-mono);
     font-size: 0.875em;
     padding: 0.2em 0.4em;
-    background: var(--color-surface-tertiary, #f3f4f6);
+    background: var(--color-surface-tertiary);
     border-radius: var(--border-radius-sm);
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
 
   /* Code blocks (override inline code styles) */
@@ -431,7 +431,7 @@
     padding: 1em;
     border-radius: var(--border-radius-md);
     overflow-x: auto;
-    background: var(--color-code-background, #282c34);
+    background: var(--color-code-background);
   }
 
   .prose :global(pre code) {
@@ -464,22 +464,22 @@
     margin-top: 4px;
     font-size: 0.85em;
     font-style: italic;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   /* Wikilinks — styled differently from regular links */
   .prose :global(a.wikilink) {
-    color: var(--color-text-wikilink, #7c3aed);
+    color: var(--color-text-wikilink);
     text-decoration: none;
-    border-bottom: 1px dashed var(--color-text-wikilink, #7c3aed);
+    border-bottom: 1px dashed var(--color-text-wikilink);
     cursor: pointer;
     transition: color 0.15s ease, border-color 0.15s ease;
   }
 
   .prose :global(a.wikilink:hover) {
-    color: var(--color-primary-accent-dark, #5b21b6);
+    color: var(--color-primary-accent-dark);
     border-bottom-style: solid;
-    background: var(--color-primary-subtle-hover, #f5f3ff);
+    background: var(--color-primary-subtle-hover);
     border-radius: var(--border-radius-sm);
   }
 </style>

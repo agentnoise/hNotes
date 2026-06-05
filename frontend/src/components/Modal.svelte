@@ -140,7 +140,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: var(--color-overlay, rgba(0, 0, 0, 0.5));
+    background: var(--color-overlay);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -149,13 +149,13 @@
   }
 
   .modal-dialog {
-    background: var(--color-surface-primary, #ffffff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
     border-radius: var(--modal-radius);
     padding: var(--modal-padding, 24px);
     max-width: var(--modal-max-width, 420px);
     width: 90%;
-    box-shadow: var(--shadow-modal, 0 8px 32px rgba(0, 0, 0, 0.2));
+    box-shadow: var(--shadow-modal);
     animation: modal-slide-in 0.15s ease-out;
     outline: none;
   }

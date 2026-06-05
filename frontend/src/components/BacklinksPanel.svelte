@@ -63,9 +63,9 @@
 
 <style>
   .backlinks-panel {
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
+    border-top: 1px solid var(--color-border-primary);
     padding: 0.75rem 1rem;
-    background: var(--color-surface-secondary, #f9fafb);
+    background: var(--color-surface-secondary);
     flex-shrink: 0;
     max-height: 200px;
     overflow-y: auto;
@@ -81,17 +81,17 @@
   .backlinks-panel__title {
     font-size: 0.85rem;
     font-weight: 600;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .backlinks-panel__scanning {
     font-size: 0.75rem;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .backlinks-panel__error {
     font-size: 0.8rem;
-    color: var(--color-danger-bright, #ef4444);
+    color: var(--color-danger-bright);
     padding: 0.25rem 0;
   }
 
@@ -117,7 +117,7 @@
     border: none;
     border-radius: var(--border-radius-sm);
     background: transparent;
-    color: var(--color-text-backlink, #4f46e5);
+    color: var(--color-text-backlink);
     cursor: pointer;
     font-size: 0.8rem;
     text-align: left;
@@ -126,12 +126,12 @@
   }
 
   .backlinks-panel__link:hover {
-    background: var(--color-primary-subtle, #eef2ff);
+    background: var(--color-primary-subtle);
     text-decoration: underline;
   }
 
   .backlinks-panel__link:focus-visible {
-    outline: 2px solid var(--color-border-focus, #3b82f6);
+    outline: 2px solid var(--color-border-focus);
     outline-offset: 2px;
   }
 
@@ -149,7 +149,7 @@
 
   .backlinks-panel__path {
     font-size: 0.7rem;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     margin-left: auto;
     white-space: nowrap;
     overflow: hidden;
@@ -159,7 +159,7 @@
 
   .backlinks-panel__empty {
     font-size: 0.8rem;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     padding: 0.25rem 0;
   }
 </style>

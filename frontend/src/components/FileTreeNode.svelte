@@ -464,9 +464,9 @@
     preview.style.cssText =
       'position: absolute; top: -9999px; left: -9999px;' +
       'padding: 2px 8px; border-radius: var(--border-radius-sm); font-size: 13px;' +
-      'background: var(--color-surface-primary, #ffffff);' +
-      'border: 1px solid var(--color-border-focus, #3b82f6);' +
-      'color: var(--color-text-primary, #374151);' +
+      'background: var(--color-surface-primary);' +
+      'border: 1px solid var(--color-border-focus);' +
+      'color: var(--color-text-primary);' +
       'white-space: nowrap;';
     document.body.appendChild(preview);
     e.dataTransfer.setDragImage(preview, 0, 0);
@@ -958,25 +958,25 @@
   }
 
   .node-row:hover {
-    background-color: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background-color: var(--color-surface-hover);
   }
 
   .selected .node-row {
-    background-color: var(--color-drag-over, rgba(59, 130, 246, 0.15));
+    background-color: var(--color-drag-over);
     font-weight: 500;
   }
 
   .multi-selected .node-row {
-    background-color: var(--color-surface-multi-selected, rgba(99, 102, 241, 0.12));
-    border-left: 3px solid var(--color-primary, #6366f1);
+    background-color: var(--color-surface-multi-selected);
+    border-left: 3px solid var(--color-primary);
     margin-left: -3px;
     padding-right: 8px;
   }
 
 
   .drag-over-external .node-row {
-    background-color: var(--color-drag-external, rgba(16, 185, 129, 0.2));
-    outline: 2px dashed var(--color-drag-external-border, #10b981);
+    background-color: var(--color-drag-external);
+    outline: 2px dashed var(--color-drag-external-border);
     outline-offset: -2px;
   }
 
@@ -991,7 +991,7 @@
     left: 0;
     right: 0;
     height: 2px;
-    background-color: var(--color-drag-indicator, #3b82f6);
+    background-color: var(--color-drag-indicator);
     border-radius: var(--border-radius-sm);
   }
 
@@ -1006,19 +1006,19 @@
     left: 0;
     right: 0;
     height: 2px;
-    background-color: var(--color-drag-indicator, #3b82f6);
+    background-color: var(--color-drag-indicator);
     border-radius: var(--border-radius-sm);
   }
 
   .drag-inside .node-row {
-    background-color: var(--color-drag-over, rgba(59, 130, 246, 0.15));
-    outline: 2px solid var(--color-drag-indicator, #3b82f6);
+    background-color: var(--color-drag-over);
+    outline: 2px solid var(--color-drag-indicator);
     outline-offset: -2px;
   }
 
   .drag-invalid .node-row {
-    background-color: var(--color-drag-invalid-bg, rgba(239, 68, 68, 0.15));
-    outline: 2px solid var(--color-drag-invalid-border, #dc2626);
+    background-color: var(--color-drag-invalid-bg);
+    outline: 2px solid var(--color-drag-invalid-border);
     outline-offset: -2px;
   }
 
@@ -1032,7 +1032,7 @@
     width: 16px;
     text-align: center;
     flex-shrink: 0;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .arrow {
@@ -1074,7 +1074,7 @@
     text-align: left;
     padding: 0;
     font-size: 13px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1082,12 +1082,12 @@
   }
 
   .selected .name-btn {
-    color: var(--color-interactive-active, #1d4ed8);
+    color: var(--color-interactive-active);
   }
 
   .rename-input {
     flex: 1;
-    border: 1px solid var(--color-border-focus, #3b82f6);
+    border: 1px solid var(--color-border-focus);
     border-radius: var(--border-radius-sm);
     padding: 1px 4px;
     font-size: 13px;
@@ -1099,7 +1099,7 @@
     display: flex;
     gap: 8px;
     font-size: 11px;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     flex-shrink: 0;
     margin-left: auto;
   }
@@ -1127,11 +1127,11 @@
   }
 
   .action-btn:hover {
-    background-color: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
+    background-color: var(--color-surface-hover-strong);
   }
 
   .delete-btn:hover {
-    background-color: var(--color-danger-ghost, rgba(239, 68, 68, 0.15));
+    background-color: var(--color-danger-ghost);
   }
 
   .children {
@@ -1141,10 +1141,10 @@
   /* Context menu */
   .context-menu {
     position: fixed;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-menu, #ddd);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-menu);
     border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 150px;
     z-index: var(--z-index-modal);
@@ -1159,24 +1159,24 @@
     cursor: pointer;
     text-align: left;
     font-size: 13px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .context-menu-item:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .context-menu-item.delete {
-    color: var(--color-danger, #dc2626);
+    color: var(--color-danger);
   }
 
   .context-menu-item.delete:hover {
-    background: var(--color-danger-ghost-subtle, rgba(239, 68, 68, 0.1));
+    background: var(--color-danger-ghost-subtle);
   }
 
   .context-menu-separator {
     height: 1px;
-    background: var(--color-border-primary, #e5e7eb);
+    background: var(--color-border-primary);
     margin: 4px 0;
   }
 
@@ -1185,10 +1185,10 @@
     position: absolute;
     right: 0;
     top: 100%;
-    background: var(--color-surface-primary, #ffffff);
-    border: 1px solid var(--color-border-menu, #ddd);
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-menu);
     border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-dropdown, 0 4px 12px rgba(0, 0, 0, 0.15));
+    box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 150px;
     z-index: var(--z-index-modal);
@@ -1203,16 +1203,16 @@
     cursor: pointer;
     text-align: left;
     font-size: 13px;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
   }
 
   .add-menu-item:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .add-menu-separator {
     height: 1px;
-    background: var(--color-border-primary, #e5e7eb);
+    background: var(--color-border-primary);
     margin: 4px 0;
   }
 </style>

@@ -218,17 +218,17 @@
 
 <style>
   .kanban-card {
-    background: var(--color-db-kanban-card-bg, #ffffff);
-    border: 1px solid var(--color-db-kanban-card-border, #e5e7eb);
+    background: var(--color-db-kanban-card-bg);
+    border: 1px solid var(--color-db-kanban-card-border);
     border-radius: var(--border-radius-md);
-    box-shadow: var(--color-db-kanban-card-shadow, 0 1px 3px rgba(0, 0, 0, 0.1));
+    box-shadow: var(--color-db-kanban-card-shadow);
     margin-bottom: 8px;
     cursor: grab;
     transition: box-shadow 0.15s ease, transform 0.15s ease;
   }
 
   .kanban-card:hover {
-    box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1));
+    box-shadow: var(--shadow-md);
   }
 
   .kanban-card--expanded {
@@ -242,7 +242,7 @@
   .kanban-card-title {
     font-size: 13px;
     font-weight: 500;
-    color: var(--color-text-primary, #374151);
+    color: var(--color-text-primary);
     margin-bottom: 4px;
     word-break: break-word;
   }
@@ -263,13 +263,13 @@
   }
 
   .kanban-badge--select {
-    background: var(--color-db-select-bg, #e0e7ff);
-    color: var(--color-db-select-text, #3730a3);
+    background: var(--color-db-select-bg);
+    color: var(--color-db-select-text);
   }
 
   .kanban-badge--multiselect {
-    background: var(--color-db-multiselect-bg, #dbeafe);
-    color: var(--color-db-multiselect-text, #1e40af);
+    background: var(--color-db-multiselect-bg);
+    color: var(--color-db-multiselect-text);
   }
 
   .kanban-card-meta {
@@ -278,7 +278,7 @@
     gap: 6px;
     align-items: center;
     font-size: 11px;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
   }
 
   .kanban-card-checkbox {
@@ -288,7 +288,7 @@
   }
 
   .kanban-card-checkbox--checked {
-    color: var(--color-success-text, #059669);
+    color: var(--color-success-text);
   }
 
   .kanban-card-checkbox-label {
@@ -315,7 +315,7 @@
   .kanban-card-expanded-title {
     font-size: 14px;
     font-weight: 600;
-    color: var(--color-text-heading, #111827);
+    color: var(--color-text-heading);
   }
 
   .kanban-card-close {
@@ -324,14 +324,14 @@
     font-size: 16px;
     line-height: 1;
     cursor: pointer;
-    color: var(--color-text-secondary, #6b7280);
+    color: var(--color-text-secondary);
     padding: 2px 4px;
     border-radius: var(--border-radius-sm);
     transition: background 0.15s ease;
   }
 
   .kanban-card-close:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
+    background: var(--color-surface-hover);
   }
 
   .kanban-card-fields {
@@ -351,7 +351,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
   }
 
   .kanban-card-field-value {

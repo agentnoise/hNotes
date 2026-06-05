@@ -45,10 +45,10 @@
     align-items: center;
     gap: 12px;
     padding: 10px 16px;
-    background: var(--color-surface-toast, #1f2937);
-    color: var(--color-text-toast, #ffffff);
+    background: var(--color-surface-toast);
+    color: var(--color-text-toast);
     border-radius: var(--border-radius-lg);
-    box-shadow: var(--shadow-toast, 0 4px 16px rgba(0, 0, 0, 0.25));
+    box-shadow: var(--shadow-toast);
     z-index: var(--z-index-toast);
     font-size: 14px;
     animation: slide-up 0.25s ease-out;
@@ -61,13 +61,13 @@
   }
 
   .toast-error {
-    color: var(--color-text-danger-soft, #fca5a5);
+    color: var(--color-text-danger-soft);
     font-size: 13px;
   }
 
   .toast-undo-btn {
-    background: var(--color-interactive, #3b82f6);
-    color: var(--color-text-inverse, #ffffff);
+    background: var(--color-interactive);
+    color: var(--color-text-inverse);
     border: none;
     border-radius: var(--border-radius-sm);
     padding: 4px 12px;
@@ -79,7 +79,7 @@
   }
 
   .toast-undo-btn:hover:not(:disabled) {
-    background: var(--color-interactive-hover, #2563eb);
+    background: var(--color-interactive-hover);
   }
 
   .toast-undo-btn:disabled {
@@ -90,7 +90,7 @@
   .toast-dismiss-btn {
     background: none;
     border: none;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     cursor: pointer;
     font-size: 16px;
     padding: 0 2px;
@@ -99,7 +99,7 @@
   }
 
   .toast-dismiss-btn:hover {
-    color: var(--color-border-primary, #e5e7eb);
+    color: var(--color-border-primary);
   }
 
   @keyframes slide-up {

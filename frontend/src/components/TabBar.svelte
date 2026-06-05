@@ -91,8 +91,8 @@
     align-items: stretch;
     min-height: 36px;
     max-height: 36px;
-    background: var(--color-surface-secondary, #f9fafb);
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+    background: var(--color-surface-secondary);
+    border-bottom: 1px solid var(--color-border-primary);
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: thin;
@@ -114,9 +114,9 @@
     min-width: 0;
     max-width: 180px;
     border: none;
-    border-right: 1px solid var(--color-border-primary, #e5e7eb);
-    background: var(--color-surface-secondary, #f9fafb);
-    color: var(--color-text-secondary, #6b7280);
+    border-right: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
+    color: var(--color-text-secondary);
     font-size: 13px;
     font-family: var(--font-sans);
     cursor: pointer;
@@ -127,13 +127,13 @@
   }
 
   .tab:hover {
-    background: var(--color-surface-hover, rgba(0, 0, 0, 0.05));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
   }
 
   .tab.active {
-    background: var(--color-surface-active, #eff6ff);
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-active);
+    color: var(--color-text-primary);
   }
 
   .tab-icon {
@@ -159,13 +159,13 @@
     border-radius: var(--border-radius-sm, 4px);
     font-size: 16px;
     line-height: 1;
-    color: var(--color-text-tertiary, #9ca3af);
+    color: var(--color-text-tertiary);
     flex-shrink: 0;
     transition: background 0.1s ease, color 0.1s ease;
   }
 
   .tab-close:hover {
-    background: var(--color-surface-hover-strong, rgba(0, 0, 0, 0.08));
-    color: var(--color-text-primary, #374151);
+    background: var(--color-surface-hover-strong);
+    color: var(--color-text-primary);
   }
 </style>
