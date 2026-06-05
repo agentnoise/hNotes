@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import type { DatavizChartType } from '@app-types/index';
 import {
   parseDatavizFence,
   generateDatavizSQL,
@@ -91,64 +92,31 @@ describe('parseDatavizFence', () => {
 });
 
 describe('generateDatavizSQL', () => {
-  it('generates GROUP BY for Count aggregation', () => {
-    const sql = generateDatavizSQL({ chart: 'bar', x: 'Status', y: 'Count' });
-    expect(sql).toBe('SELECT Status, COUNT(*) AS Count FROM data GROUP BY Status');
+  it.each([
+    ['Count', 'COUNT'],
+    ['Avg', 'AVG'],
+    ['Sum', 'SUM'],
+    ['Min', 'MIN'],
+    ['Max', 'MAX'],
+  ])('generates GROUP BY for %s aggregation', (alias, fn) => {
+    const sql = generateDatavizSQL({ chart: 'bar', x: 'Status', y: alias });
+    expect(sql).toBe(`SELECT Status, ${fn}(*) AS ${alias} FROM data GROUP BY Status`);
   });
 
-  it('generates AVG aggregation', () => {
-    const sql = generateDatavizSQL({ chart: 'bar', x: 'Category', y: 'Avg' });
-    expect(sql).toBe('SELECT Category, AVG(*) AS Avg FROM data GROUP BY Category');
-  });
-
-  it('generates SUM aggregation', () => {
-    const sql = generateDatavizSQL({ chart: 'bar', x: 'Dept', y: 'Sum' });
-    expect(sql).toBe('SELECT Dept, SUM(*) AS Sum FROM data GROUP BY Dept');
-  });
-
-  it('generates MIN aggregation', () => {
-    const sql = generateDatavizSQL({ chart: 'line', x: 'Date', y: 'Min' });
-    expect(sql).toBe('SELECT Date, MIN(*) AS Min FROM data GROUP BY Date');
-  });
-
-  it('generates MAX aggregation', () => {
-    const sql = generateDatavizSQL({ chart: 'line', x: 'Date', y: 'Max' });
-    expect(sql).toBe('SELECT Date, MAX(*) AS Max FROM data GROUP BY Date');
-  });
-
-  it('generates simple SELECT for non-aggregate y', () => {
-    const sql = generateDatavizSQL({ chart: 'scatter', x: 'Lat', y: 'Lng' });
-    expect(sql).toBe('SELECT Lat, Lng FROM data');
-  });
+  // Non-aggregate chart types all produce the same `SELECT x, y FROM data`.
+  // One parameterized case documents that the chart-type enum has no effect
+  // here without 5 near-identical bodies.
+  it.each<DatavizChartType>(['scatter', 'pie', 'line', 'area', 'heatmap', 'treemap'])(
+    'generates "SELECT x, y FROM data" for non-aggregate chart %s',
+    (chart) => {
+      const sql = generateDatavizSQL({ chart, x: 'A', y: 'B' });
+      expect(sql).toBe('SELECT A, B FROM data');
+    },
+  );
 
   it('generates SELECT * for table chart', () => {
     const sql = generateDatavizSQL({ chart: 'table', x: 'anything', y: 'anything' });
     expect(sql).toBe('SELECT * FROM data');
-  });
-
-  it('generates simple SELECT for pie with non-aggregate y', () => {
-    const sql = generateDatavizSQL({ chart: 'pie', x: 'Status', y: 'Value' });
-    expect(sql).toBe('SELECT Status, Value FROM data');
-  });
-
-  it('generates simple SELECT for line chart', () => {
-    const sql = generateDatavizSQL({ chart: 'line', x: 'Date', y: 'Revenue' });
-    expect(sql).toBe('SELECT Date, Revenue FROM data');
-  });
-
-  it('generates simple SELECT for area chart', () => {
-    const sql = generateDatavizSQL({ chart: 'area', x: 'Month', y: 'Total' });
-    expect(sql).toBe('SELECT Month, Total FROM data');
-  });
-
-  it('generates simple SELECT for heatmap', () => {
-    const sql = generateDatavizSQL({ chart: 'heatmap', x: 'X', y: 'Y' });
-    expect(sql).toBe('SELECT X, Y FROM data');
-  });
-
-  it('generates simple SELECT for treemap', () => {
-    const sql = generateDatavizSQL({ chart: 'treemap', x: 'Category', y: 'Size' });
-    expect(sql).toBe('SELECT Category, Size FROM data');
   });
 
   it('quotes column names with spaces', () => {
