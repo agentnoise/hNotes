@@ -1,15 +1,87 @@
-//! Shared storage helpers for JSON "canvas" files.
+//! Shared storage helpers, types, and HTTP handlers for JSON "canvas" files.
 //!
 //! A canvas file is a plain JSON document carrying a top-level `"kind"`
 //! discriminator (e.g. `"whiteboard"`, `"diagram"`) so the backend can
 //! validate the file type without parsing its internal schema. Whiteboards
 //! (Fabric.js) and diagrams (Svelte Flow) both use these helpers; only the
-//! file extension and the expected `kind` differ.
+//! file extension, the expected `kind`, and the empty-document template
+//! differ.
+//!
+//! Both `whiteboards.rs` and `diagrams.rs` are thin spec + delegation
+//! modules: each defines its `CanvasSpec` constant and three handler
+//! functions that delegate to `handle_create` / `handle_get` /
+//! `handle_update` here. File management (rename, move, trash, delete)
+//! reuses the note CRUD endpoints since they operate on any path
+//! regardless of extension.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use axum::{
+    http::{header, StatusCode},
+    response::Response,
+    Json,
+};
+use serde::{Deserialize, Serialize};
+
+use super::blocking;
+use super::error::AppError;
+use super::helpers::resolve_effective_root;
+use super::state::AppState;
+
 pub use crate::storage::slug_from_name;
+
+// ─── Per-type configuration ───────────────────────────────────────────────────
+
+/// Per-canvas-type configuration consumed by the shared handlers. Each
+/// canvas-style file format (whiteboard, diagram, and future mindmap)
+/// owns a `'static CanvasSpec` constant in its module.
+pub struct CanvasSpec {
+    /// File extension without the dot, e.g. `"whiteboard"`.
+    pub ext: &'static str,
+    /// Expected value of the top-level `kind` field inside the JSON.
+    pub kind: &'static str,
+    /// Capitalised display name used in error messages, e.g. `"Whiteboard"`.
+    pub friendly: &'static str,
+    /// Default name when the create request omits one. Should include the
+    /// friendly word, e.g. `"Untitled Whiteboard"`.
+    pub default_name: &'static str,
+    /// JSON document written to disk when a new canvas is created. Must
+    /// pass `validate_canvas_json(template, kind)`.
+    pub empty_template: &'static str,
+}
+
+// ─── Request / Response types ─────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct CanvasCreateRequest {
+    /// Human-readable name. Defaults to `spec.default_name` when empty/absent.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Folder path relative to workspace root. Defaults to root.
+    #[serde(default)]
+    pub parent_path: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CanvasCreateResponse {
+    /// Relative path to the created file, including extension.
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CanvasUpdateRequest {
+    /// Raw canvas JSON string. Must parse and carry the expected `kind`.
+    pub data: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct CanvasQuery {
+    /// Optional workspace root for scoping.
+    pub root: Option<String>,
+}
+
+// ─── Low-level file primitives ────────────────────────────────────────────────
 
 /// Build a unique `<base_slug>.<ext>` path under `parent_dir`, appending
 /// `-N` (2..=99) before the extension if a file already exists.
@@ -71,6 +143,164 @@ pub fn write_canvas_atomic(path: &Path, data: &str) -> io::Result<()> {
     std::fs::rename(&tmp_path, path)?;
     Ok(())
 }
+
+// ─── Shared HTTP handlers ─────────────────────────────────────────────────────
+
+/// POST /api/v1/<canvas-type> — create a new canvas file of `spec.ext`.
+///
+/// Each canvas module (whiteboards/diagrams) wraps this with a thin
+/// adapter that passes its own `&'static CanvasSpec`. The body is the
+/// shared [`CanvasCreateRequest`]; the response is the shared
+/// [`CanvasCreateResponse`].
+pub async fn handle_create(
+    spec: &'static CanvasSpec,
+    state: AppState,
+    query: CanvasQuery,
+    req: CanvasCreateRequest,
+) -> Result<(StatusCode, Json<CanvasCreateResponse>), AppError> {
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
+    let name = req
+        .name
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| spec.default_name.to_string());
+    let parent = req.parent_path.unwrap_or_default();
+
+    let response = blocking(move || -> io::Result<CanvasCreateResponse> {
+        let base_slug = slug_from_name(&name);
+        if base_slug.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} name produces an empty slug", spec.friendly),
+            ));
+        }
+
+        // Resolve and validate the parent directory
+        let parent_dir = if parent.trim().is_empty() {
+            effective_root.clone()
+        } else {
+            crate::storage::PathUtil::sanitize_path(&effective_root, &parent)?
+        };
+
+        if !parent_dir.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Parent directory '{}' does not exist", parent),
+            ));
+        }
+
+        let file_path = unique_canvas_path(&parent_dir, &base_slug, spec.ext)?;
+        write_canvas_atomic(&file_path, spec.empty_template)?;
+
+        // Build relative path from effective_root
+        let rel = file_path
+            .strip_prefix(&effective_root)
+            .unwrap_or(&file_path)
+            .to_string_lossy()
+            .into_owned();
+
+        Ok(CanvasCreateResponse { path: rel })
+    })
+    .await??;
+
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// GET /api/v1/<canvas-type>/*path — return the raw canvas JSON.
+///
+/// Validates the file exists, has the expected extension, and parses as
+/// JSON (catches corruption early without committing to a schema). Sets
+/// `Cache-Control: no-store` so an in-flight save doesn't fight with a
+/// CDN cache.
+pub async fn handle_get(
+    spec: &'static CanvasSpec,
+    state: AppState,
+    query: CanvasQuery,
+    path: String,
+) -> Result<Response, AppError> {
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
+    let data = blocking(move || -> io::Result<String> {
+        let file_path = crate::storage::PathUtil::sanitize_path(&effective_root, &path)?;
+
+        if !file_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{} not found", spec.friendly),
+            ));
+        }
+        if file_path.extension().and_then(|s| s.to_str()) != Some(spec.ext) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Path does not point to a .{} file", spec.ext),
+            ));
+        }
+
+        // Read and validate the JSON to catch corrupt files early
+        let content = std::fs::read_to_string(&file_path)?;
+        let _: serde_json::Value = serde_json::from_str(&content).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Corrupt {} JSON: {}", spec.kind, e),
+            )
+        })?;
+        Ok(content)
+    })
+    .await??;
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("application/json"),
+        )
+        .header(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
+        )
+        .body(data.into())
+        .map_err(|e| {
+            AppError::new(std::io::Error::other(format!(
+                "Failed to build response: {}",
+                e
+            )))
+        })
+}
+
+/// PUT /api/v1/<canvas-type>/*path — overwrite the canvas with validated JSON.
+///
+/// The body's `data` field must parse as JSON and carry the expected
+/// `kind`; write_canvas_atomic ensures partial writes don't surface to a
+/// concurrent reader.
+pub async fn handle_update(
+    spec: &'static CanvasSpec,
+    state: AppState,
+    query: CanvasQuery,
+    path: String,
+    req: CanvasUpdateRequest,
+) -> Result<StatusCode, AppError> {
+    let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
+    blocking(move || -> io::Result<()> {
+        let file_path = crate::storage::PathUtil::sanitize_path(&effective_root, &path)?;
+
+        if file_path.extension().and_then(|s| s.to_str()) != Some(spec.ext) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Path does not point to a .{} file", spec.ext),
+            ));
+        }
+
+        validate_canvas_json(&req.data, spec.kind)?;
+        write_canvas_atomic(&file_path, &req.data)?;
+        Ok(())
+    })
+    .await??;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ─── Tests ────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
