@@ -14,14 +14,7 @@
    */
   import type { ColumnType, ColumnDef } from '@app-types/index';
   import { defaultCellValue } from '@app-types/index';
-  import CellEditorText from './CellEditorText.svelte';
-  import CellEditorNumber from './CellEditorNumber.svelte';
-  import CellEditorSelect from './CellEditorSelect.svelte';
-  import CellEditorMultiSelect from './CellEditorMultiSelect.svelte';
-  import CellEditorDate from './CellEditorDate.svelte';
-  import CellEditorCheckbox from './CellEditorCheckbox.svelte';
-  import CellEditorUrl from './CellEditorUrl.svelte';
-  import CellEditorNoteLink from './CellEditorNoteLink.svelte';
+  import CellEditor from './CellEditor.svelte';
 
   interface Row {
     id: string;
@@ -129,65 +122,11 @@
           <tr class="db-row">
             {#each columns as column}
               <td class="db-td">
-                {#if column.type === 'text'}
-                  <CellEditorText
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: string) => onCellSave(row.id, column.id, val)}
-                  />
-                {:else if column.type === 'number'}
-                  <CellEditorNumber
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: number) => onCellSave(row.id, column.id, val)}
-                  />
-                {:else if column.type === 'select'}
-                  <CellEditorSelect
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: string) => onCellSave(row.id, column.id, val)}
-                  />
-                {:else if column.type === 'multi_select'}
-                  <CellEditorMultiSelect
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: string[]) => onCellSave(row.id, column.id, val)}
-                  />
-                {:else if column.type === 'date'}
-                  <CellEditorDate
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: string) => onCellSave(row.id, column.id, val)}
-                  />
-                {:else if column.type === 'checkbox'}
-                  <CellEditorCheckbox
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: boolean) => onCellSave(row.id, column.id, val)}
-                  />
-                {:else if column.type === 'url'}
-                  <CellEditorUrl
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: string) => onCellSave(row.id, column.id, val)}
-                  />
-                {:else if column.type === 'note_link'}
-                  <CellEditorNoteLink
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: string) => onCellSave(row.id, column.id, val)}
-                  />
-                {:else}
-                  <!-- Fallback for any future column type — never trips
-                       today but keeps the table renderable if a new
-                       type lands in the schema before the editor here
-                       gets updated. -->
-                  <CellEditorText
-                    value={getCellValue(row.fields, column)}
-                    {column}
-                    onSave={(val: string) => onCellSave(row.id, column.id, val)}
-                  />
-                {/if}
+                <CellEditor
+                  value={getCellValue(row.fields, column)}
+                  {column}
+                  onSave={(val) => onCellSave(row.id, column.id, val)}
+                />
               </td>
             {/each}
             <td class="db-td db-td--actions"></td>

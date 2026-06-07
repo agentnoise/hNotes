@@ -10,14 +10,7 @@
   import {
     updateCell as storeUpdateCell,
   } from '@stores/database.svelte';
-  import CellEditorText from './CellEditorText.svelte';
-  import CellEditorNumber from './CellEditorNumber.svelte';
-  import CellEditorSelect from './CellEditorSelect.svelte';
-  import CellEditorMultiSelect from './CellEditorMultiSelect.svelte';
-  import CellEditorDate from './CellEditorDate.svelte';
-  import CellEditorCheckbox from './CellEditorCheckbox.svelte';
-  import CellEditorUrl from './CellEditorUrl.svelte';
-  import CellEditorNoteLink from './CellEditorNoteLink.svelte';
+  import CellEditor from './CellEditor.svelte';
 
   interface Props {
     row: DatabaseRow;
@@ -153,61 +146,11 @@
           <div class="kanban-card-field">
             <label class="kanban-card-field-label">{column.name}</label>
             <div class="kanban-card-field-value">
-              {#if column.type === 'text'}
-                <CellEditorText
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: string) => handleCellSave(column.id, val)}
-                />
-              {:else if column.type === 'number'}
-                <CellEditorNumber
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: number) => handleCellSave(column.id, val)}
-                />
-              {:else if column.type === 'select'}
-                <CellEditorSelect
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: string) => handleCellSave(column.id, val)}
-                />
-              {:else if column.type === 'multi_select'}
-                <CellEditorMultiSelect
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: string[]) => handleCellSave(column.id, val)}
-                />
-              {:else if column.type === 'date'}
-                <CellEditorDate
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: string) => handleCellSave(column.id, val)}
-                />
-              {:else if column.type === 'checkbox'}
-                <CellEditorCheckbox
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: boolean) => handleCellSave(column.id, val)}
-                />
-              {:else if column.type === 'url'}
-                <CellEditorUrl
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: string) => handleCellSave(column.id, val)}
-                />
-              {:else if column.type === 'note_link'}
-                <CellEditorNoteLink
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: string) => handleCellSave(column.id, val)}
-                />
-              {:else}
-                <CellEditorText
-                  value={getCellValue(column)}
-                  {column}
-                  onSave={(val: string) => handleCellSave(column.id, val)}
-                />
-              {/if}
+              <CellEditor
+                value={getCellValue(column)}
+                {column}
+                onSave={(val) => handleCellSave(column.id, val)}
+              />
             </div>
           </div>
         {/each}

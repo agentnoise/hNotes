@@ -13,14 +13,7 @@
   import { getDbRevision, updateCell, getWorkspaceRoot } from '@stores/database.svelte';
   import type { DbQueryColumn, DbQueryResponse, ColumnDef, ColumnType } from '@app-types/index';
 
-  import CellEditorText from './CellEditorText.svelte';
-  import CellEditorNumber from './CellEditorNumber.svelte';
-  import CellEditorSelect from './CellEditorSelect.svelte';
-  import CellEditorMultiSelect from './CellEditorMultiSelect.svelte';
-  import CellEditorDate from './CellEditorDate.svelte';
-  import CellEditorCheckbox from './CellEditorCheckbox.svelte';
-  import CellEditorUrl from './CellEditorUrl.svelte';
-  import CellEditorNoteLink from './CellEditorNoteLink.svelte';
+  import CellEditor from './CellEditor.svelte';
 
   interface Props {
     path: string;
@@ -182,58 +175,11 @@
                   {@const cellValue = row[ci]}
                   <td>
                     {#if r.editable && isEditableColumn(col)}
-                      {@const colDef = toColumnDef(col)}
-                      {#if col.type === 'text'}
-                        <CellEditorText
-                          value={cellValue}
-                          column={colDef}
-                          onSave={(v) => handleSave(rowIdx, ci, v)}
-                        />
-                      {:else if col.type === 'number'}
-                        <CellEditorNumber
-                          value={cellValue}
-                          column={colDef}
-                          onSave={(v) => handleSave(rowIdx, ci, v)}
-                        />
-                      {:else if col.type === 'select'}
-                        <CellEditorSelect
-                          value={cellValue}
-                          column={colDef}
-                          onSave={(v) => handleSave(rowIdx, ci, v)}
-                        />
-                      {:else if col.type === 'multi_select'}
-                        <CellEditorMultiSelect
-                          value={cellValue}
-                          column={colDef}
-                          onSave={(v) => handleSave(rowIdx, ci, v)}
-                        />
-                      {:else if col.type === 'date'}
-                        <CellEditorDate
-                          value={cellValue}
-                          column={colDef}
-                          onSave={(v) => handleSave(rowIdx, ci, v)}
-                        />
-                      {:else if col.type === 'checkbox'}
-                        <CellEditorCheckbox
-                          value={cellValue}
-                          column={colDef}
-                          onSave={(v) => handleSave(rowIdx, ci, v)}
-                        />
-                      {:else if col.type === 'url'}
-                        <CellEditorUrl
-                          value={cellValue}
-                          column={colDef}
-                          onSave={(v) => handleSave(rowIdx, ci, v)}
-                        />
-                      {:else if col.type === 'note_link'}
-                        <CellEditorNoteLink
-                          value={cellValue}
-                          column={colDef}
-                          onSave={(v) => handleSave(rowIdx, ci, v)}
-                        />
-                      {:else}
-                        {renderReadOnly(cellValue)}
-                      {/if}
+                      <CellEditor
+                        value={cellValue}
+                        column={toColumnDef(col)}
+                        onSave={(v) => handleSave(rowIdx, ci, v)}
+                      />
                     {:else}
                       {renderReadOnly(cellValue)}
                     {/if}
