@@ -29,10 +29,8 @@
 > at-rest AI key, workspace-path consent token, isAuthEndpoint
 > tightening, CellEditorUrl XSS, URL-safety helpers) landed.
 >
-> Patterns 1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 15, 16, 17 are now
-> extracted, documented, or accepted as closed; Pattern 8 frontend is
-> also closed; Patterns 10 and 18 are watch-only or observational
-> (not actionable refactor items).
+> All 18 patterns are now closed, accepted, documented, or
+> classified as watch-only/observational.
 > Pattern 1 (atomic write) closed via P1-B; Pattern 4 (SSRF guard) via
 > the dedicated extraction; Patterns 2, 5, 12 closed in Sprint 4;
 > Patterns 6, 9, 11, 13, 14 closed in Sprint 6 P3 polish; Pattern 7
@@ -47,10 +45,16 @@
 > residual out-of-band-edit gap is subsumed by the workspace-settings-
 > cache latent issue); Pattern 8 backend `auth.rs` (707 LOC) split
 > 2026-06-06 into 7 per-concern modules (handlers/middleware/
-> rate_limit/types/responses/cookies/utils) + barrel. Pattern 8
-> backend `notes.rs` documented as NOT a real god file (475 LOC of
-> tidy small functions); only `databases.rs` remains as a real
-> Pattern 8 target. Patterns 10 and 18 are watch-only/observational.
+> rate_limit/types/responses/cookies/utils) + barrel; Pattern 8
+> backend `databases.rs` (990 LOC) split 2026-06-07 into 5
+> per-concern modules + barrel, with the two real god-functions
+> (`handle_update_database` 130-line mutation gauntlet,
+> `post_database_subpath` 147-line body-parse-and-dispatch)
+> decomposed into named helpers. Pattern 8 backend `notes.rs`
+> documented as NOT a real god file (475 LOC of tidy small
+> functions). Patterns 10 and 18 are watch-only/observational
+> (storage-helper-usage contract; test/production LOC ratio
+> observation — neither actionable as refactor items).
 >
 > Sprint 5 (P2 UX/performance) and Sprint 6 (P3 polish) both closed.
 > Sprint 6 added the semantic theme parity test, fixed the
@@ -256,13 +260,12 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
     outcome accumulator inside the bulk-import loop — `Ok(Err)` pushes
     to the `failed` array rather than short-circuiting. Not boilerplate.
 
-### Pattern 8: God components — ✅ FRONTEND FULLY CLOSED 2026-06-06
-- **Backend (still open)**: `api/notes.rs`, `api/databases.rs`, `api/auth.rs`
-  (Section 1). With Pattern 7's premise corrected — notes.rs and
-  databases.rs are *not* dominated by triple-match boilerplate; they
-  already use `??` propagation — the file-size argument for splitting
-  them rests on actual size (notes.rs 475 LOC, databases.rs 990 LOC,
-  auth.rs 707 LOC) and not on boilerplate ratio.
+### Pattern 8: God components — ✅ FULLY CLOSED 2026-06-07
+- **Backend (✅ closed)**: With Pattern 7's premise corrected —
+  notes.rs and databases.rs were not dominated by triple-match
+  boilerplate; they already use `??` propagation — the file-size
+  argument for splitting `notes.rs` (475 LOC), `databases.rs` (990
+  LOC), and `auth.rs` (707 LOC) was evaluated on its own merits.
   - ✅ **auth.rs split 2026-06-06**: 707 LOC monolith → 7 modules
     + 33 LOC barrel. handlers.rs (353), middleware.rs (149),
     rate_limit.rs (83), types.rs (53), responses.rs (51),
@@ -271,17 +274,30 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
     `require_permission`, each handler) preserved via mod.rs
     re-exports. Pure structural — no behavior change; the auth
     handlers' Pattern 7 outlier status (custom per-ErrorKind
-    mapping + side effects) is unchanged. Backend tests 953/953.
+    mapping + side effects) is unchanged.
   - ⚠️ **notes.rs (475 LOC) audit**: handlers are 44–95 LOC each,
     helpers are ≤15 LOC. No monster functions, no boilerplate
     domination. The "god file" label was a size count that didn't
     survive inspection — splitting it would be busy work without
     a real navigability win. Documented as NOT a Pattern 8 target.
-  - ⏳ **databases.rs (990 LOC)** still open. Real god-functions
-    inside: `update_database` (207 LOC) and
-    `post_database_subpath` (331 LOC). The win there is
-    *decomposing* those two handlers, not just a file split —
-    leave for a separate sprint.
+  - ✅ **databases.rs split + god-function decomposition
+    2026-06-07**: 990 LOC monolith → 5 per-concern modules +
+    barrel. types.rs (215), path.rs (289), crud.rs (147),
+    update.rs (270), subpath.rs (169), mod.rs (38). The real
+    win was inside the file — two god-functions decomposed:
+    - `handle_update_database` (was 130-line `mut db` mutation
+      gauntlet for name/add/rename/remove/reorder/update_columns/
+      view/sort/filters/row_updates) → 13-line orchestrator
+      delegating to 10 `apply_*` helpers, each owning its own
+      validation. Adding a new optional mutation field is now
+      one new helper + one orchestrator line.
+    - `post_database_subpath` (was 147-line body-parse-and-
+      dispatch for /rows, /reorder, /query with nested arms)
+      → 12-line match → `handle_create_row` / `handle_reorder` /
+      `handle_query`, with body parsing extracted to a generic
+      `read_body_as<T>(body, label)` helper. Multi-source query
+      split out as its own `handle_multi_source_query`.
+  - Backend tests 953/953 after both splits.
 - **Frontend (✅ closed)**: All 5 god components + the API client
   shipped refactors between Goal 49 and Sprint 6:
   - `App.svelte` 756 → 212 LOC (Goal 49)
