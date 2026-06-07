@@ -76,10 +76,17 @@ The biggest issues are:
 Documented in the factory's module comment. Future numeric-persisted preferences (zoom level, etc.) are now ~10 LOC of factory call; the next non-numeric simple-value preference can extend the factory with a `persistedJson<T>` companion.
 
 #### [P2-007] `resetStore` is duplicated 30+ times
-**Status:** Open
-**Files:** All `.svelte.ts` stores have a `resetStore()` function
+**Status:** ✅ Closed 2026-06-07 — accepted as contract, not duplication
+**Files:** 35 `.svelte.ts` stores export `resetStore()` (verified 2026-06-07)
 **Issue:** Every store has a `resetStore()` function for test isolation. The implementation is always the same: reset all `$state` variables to their initial values. Could be a `resetAllStores()` orchestrator.
-**Fix:** Per-domain test helpers that reset just the stores they touch.
+**Fix:** **Audit 2026-06-07 found this is interface compliance, not DRY duplication.** Sampling 5 representative implementations (`toast`, `aiSlashLoading`, `sidebar`, `tabs`, `noteEditor`) shows each `resetStore` does store-specific work — clears the store's own `$state` vars to their initial values AND cleans up store-specific side effects (debounce timers, dismiss timers, auto-save flush, in-flight promises). The `$state` vars themselves are private to each store's module, so:
+- A shared `resetAllStores()` orchestrator would just be a list of `resetX()` imports + calls — the same code, in one file instead of N, with no abstraction win.
+- A "registry of state + initial-value tuples" approach would require more code per store (every state variable would need to register itself) and would lose the timer/promise cleanup the current implementations handle inline.
+- The cr_section's proposed "per-domain test helpers that reset just the stores they touch" is what test files already do today via per-`describe` `beforeEach(resetStore)` calls.
+
+Each store knowing its own initial state and cleanup is the *correct* model for test isolation. The 35 `resetStore` functions are not "the same logic in 35 places" (DRY's target) — they're "35 stores complying with the same interface" (which is fine and desirable). The visible duplication is the function name, not the function body.
+
+**Outcome:** no code change. Documenting the audit so future contributors don't try to extract a shared helper that would lose information.
 
 #### [P2-008] Modal stores (`createDatabaseModal`, `createDiagramModal`, `createWhiteboardModal`, `createItemModal`, `aiPromptModal`, `attributesModal`, `imagePicker`, `wikilinkCreate`) have nearly identical shape
 **Status:** ✅ Closed 2026-06-07 (sprint7-modal-store-factory) — partial scope
