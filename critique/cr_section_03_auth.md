@@ -149,18 +149,13 @@ Use in both `set_pincode` and `verify_pincode`.
 ### DRY (Don't Repeat Yourself)
 
 #### [P2-012] `to_hex` function duplicated between `keys.rs` and `session.rs`
-**Status:** Open
+**Status:** ✅ Closed 2026-06-07 (sprint7-dry-trivial-bundle)
 **Files:** `src/auth/keys.rs:41-43`, `src/auth/session.rs:35` (inline)
 **Issue:** `to_hex(bytes)` in keys.rs is exactly the same as the inline `.iter().map(|b| format!("{:02x}", b)).collect()` in session.rs:35. Both modules generate hex from random bytes.
-**Fix:** Move to `auth/mod.rs` or a new `auth/util.rs`:
-```rust
-pub(crate) fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
-}
-```
+**Fix:** Extracted `pub(super) fn to_hex(bytes: &[u8]) -> String` to a new `src/auth/util.rs`. `keys.rs::generate_api_key`/`hash_key` and `session.rs::generate_session_token` now share it.
 
 #### [P2-013] `load_*` and `save_*` boilerplate duplicated across 3 auth modules
-**Status:** Open
+**Status:** ✅ Closed (Sprint 4, Pattern 12 — `load_or_default<T>` / `load_required<T>` extracted to `storage::helpers`; auth/{pincode,session,keys} migrated)
 **Files:** `src/auth/pincode.rs:79-91,23-49`, `src/auth/session.rs:91-108`, `src/auth/keys.rs:76-90`
 **Issue:** All three modules have:
 - A `load_*` function: read file, parse JSON, return Config
@@ -189,18 +184,10 @@ Each module creates `static PINCODE_FILE: JsonConfigFile<PincodeConfig> = JsonCo
 **Fix:** Use a generic `JsonConfig<T>` wrapper. Or accept the duplication and ensure consistency in how they handle defaults.
 
 #### [P2-015] `auth::is_valid_session` and `auth::is_key_expired` duplicate the "now < expires_at" logic
-**Status:** Open
-**Files:** `src/auth/session.rs:54-63`, `src/auth/keys.rs:69-74`
-**Issue:** Both check `Option<DateTime<Utc>>` against `Utc::now()`. Same logic.
-**Fix:** Extract a helper:
-```rust
-pub(crate) fn is_expired(expires_at: Option<DateTime<Utc>>) -> bool {
-    match expires_at {
-        Some(exp) => Utc::now() > exp,
-        None => false,  // No expiry = never expires
-    }
-}
-```
+**Status:** ✅ Closed 2026-06-07 (sprint7-dry-trivial-bundle)
+**Files:** `src/auth/session.rs:54-63`, `src/auth/keys.rs:69-74`, plus `src/auth/session.rs:80-88` (`cleanup_expired_sessions`, found on re-audit — 3 sites total).
+**Issue:** All three sites check `Option<DateTime<Utc>>` against `Utc::now()`. Same logic.
+**Fix:** Extracted `pub(super) fn is_expired(expires_at: Option<DateTime<Utc>>) -> bool` to `src/auth/util.rs`. None = "never expires" (matches existing semantics for both permanent admin keys and non-remembered sessions).
 
 ---
 

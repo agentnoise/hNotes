@@ -123,10 +123,9 @@ permissions: plugin.manifest.permissions.iter().map(|p| match p {
 ### DRY (Don't Repeat Yourself)
 
 #### [P2-008] Plugin storage load/save pattern duplicated 4×
-**Status:** Open
+**Status:** ✅ Closed (Sprint 4, Pattern 12 — `load_or_default<T>` + `load_or_default_lossy<T>` extracted to `storage::helpers`; all 4 plugin storage call sites migrated alongside auth)
 **File:** `src/plugins/storage.rs:328-346` (`load_plugin_state`/`save_plugin_state`) + `load_plugin_settings`/`save_plugin_settings` (lines 252-290)
 **Issue:** Same `if !path.exists() { return default; }` + `fs::read_to_string` + `serde_json::from_str` pattern in 4 functions. The auth module has the same duplication (Section 3 P2-013). This is now a project-wide pattern.
-**Fix:** Reuse the `JsonConfigFile<T>` helper proposed in Section 3, OR a more generic `read_or_default<T: Default + DeserializeOwned>(path)`. Apply to all 4 plugin storage functions.
 
 #### [P2-009] `validate_plugin_id` called in every storage function
 **Status:** Open
@@ -137,10 +136,9 @@ permissions: plugin.manifest.permissions.iter().map(|p| match p {
 - Or rely on the API layer (`api/plugins.rs`) to validate first (it already does on line 106, 209, 284, 312, 332, 358, 385) and remove the redundant storage-layer validation
 
 #### [P2-010] `blocking()` triple-match pattern duplicated 6× in `api/plugins.rs`
-**Status:** Open
+**Status:** ✅ Closed 2026-06-06 (Pattern 7 — all 6 `api/plugins.rs` triple-matches migrated to `Result<_, AppError>` + `??` propagation; per-file helpers folded into AppError's stock mapping)
 **File:** `src/api/plugins.rs:60-68, 115-153, 178-202, 222-277, 296-305, 316-325, 336-345, 363-372, 391-438`
 **Issue:** Same `match blocking(...).await { Ok(Ok(x)) => ..., Ok(Err(e)) => AppError::new(e).into_response(), Err(e) => e.into_response() }` pattern in 9 places. Section 1 flagged this as a project-wide pattern.
-**Fix:** Same proposal: a `blocking_handler` macro that expands to the triple-match, or a helper trait `IntoHandlerResult<T>` that handles the three cases.
 
 #### [P2-011] `PluginSummary::from` rebuilds the status string
 **Status:** Open

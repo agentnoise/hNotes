@@ -191,10 +191,9 @@ Each handles hidden directories slightly differently. The plugin walker doesn't 
 **Fix:** Unify the traversal into a single `walk_workspace(root, predicate, callback)` helper.
 
 #### [P2-012] `validate_endpoint_url` and `is_url_allowed_with_perms` (Section 4) duplicate SSRF logic
-**Status:** Open (cross-section with Section 4)
+**Status:** ✅ Closed (Pattern 4 — `src/security/url.rs` extracted with `OutboundPolicy` + `check_url_static` + `check_url`. AI manager + plugin runtime collapsed to ~5-line wrappers; -257 LOC at call sites)
 **Files:** `src/ai/manager.rs:30-88`, `src/plugins/runtime.rs:1057-1096`
 **Issue:** Both check: scheme is http/https, host is not loopback/private/.local/.localhost. The plugin version allows `host.containers.internal` (Section 4 P2-003 not flagged, but the AI manager allows the same). The plugin version uses `url::Url::parse`; the AI manager uses string manipulation.
-**Fix:** Extract a single `is_safe_outbound_url(url: &str, allow_local: bool) -> bool` helper in a new `src/security/url.rs` module. Both modules use it.
 
 ---
 

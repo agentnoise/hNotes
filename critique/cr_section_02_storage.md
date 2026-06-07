@@ -132,10 +132,10 @@ pub fn sidecar_paths_for(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
 **Fix:** `const NOTE_EXT: &str = "md";` in `storage/types.rs`. Use in all 3 places. Also consider adding similar constants for `DATABASE_EXT`, `WHITEBOARD_EXT`, `DIAGRAM_EXT` — currently hardcoded in `whiteboards.rs:31` and `diagrams.rs:32`.
 
 #### [P2-010] Format-relative-path duplicated between `list_md_files_at` and `walk_md_files`
-**Status:** Open
+**Status:** ✅ Closed 2026-06-07 (sprint7-dry-trivial-bundle)
 **Files:** `src/storage/crud.rs:320-329`, `src/storage/crud.rs:351-358`
 **Issue:** Two slightly different code blocks for canonicalize + strip_prefix + components + join("/"). Should be one helper.
-**Fix:** After P2-006, both call `path_to_forward_slash(strip_prefix)`.
+**Fix:** Extracted `forward_slash_relative(canonical_path, canonical_root, fallback)` as a private helper at the bottom of `crud.rs`. Both branches pass their own fallback (recursive uses the original abs_path; non-recursive uses dir-relative); the helper takes &Path and returns String.
 
 ---
 
