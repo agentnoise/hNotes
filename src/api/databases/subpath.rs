@@ -1,0 +1,169 @@
+// POST /api/v1/databases/*path handler.
+//
+// Three sub-actions share the route, distinguished by parsed-path suffix:
+//   * `/rows`     — create a new row
+//   * `/reorder`  — reorder existing rows
+//   * `/query`    — run an embed-SQL query (single-DB or multi-source)
+//
+// The dispatcher reads the request body once, then delegates to a
+// per-action helper. Each helper owns its own body deserialization
+// because the three body shapes (CreateRowRequest, ReorderRowsRequest,
+// DbQueryRequest) are distinct.
+
+use crate::api::error::AppError;
+use crate::api::helpers::resolve_effective_root;
+use crate::api::state::{blocking, AppState};
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    Json,
+};
+
+use super::path::{parse_database_path, DatabasePathAction};
+use super::types::{CreateRowRequest, DatabaseQuery, DbQueryRequest, ReorderRowsRequest};
+
+/// 10 MiB cap on request bodies for POST sub-actions. Embed-queries with
+/// large `from` lists are the realistic case; the cap exists mainly to
+/// keep an accidental file-upload from being treated as JSON.
+const POST_BODY_LIMIT_BYTES: usize = 10 * 1024 * 1024;
+
+/// POST /api/v1/databases/*path - Create a row, reorder rows, or run a query.
+pub async fn post_database_subpath(
+    State(state): State<AppState>,
+    Path(wildcard_path): Path<String>,
+    Query(query): Query<DatabaseQuery>,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let action = parse_database_path(&wildcard_path)?;
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+
+    match action {
+        DatabasePathAction::Rows { db_path } => handle_create_row(root_dir, db_path, body).await,
+        DatabasePathAction::Reorder { db_path } => handle_reorder(root_dir, db_path, body).await,
+        DatabasePathAction::Query { db_path } => handle_query(root_dir, db_path, body).await,
+        _ => Err(AppError::user(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "POST only supports /rows, /reorder, or /query sub-paths",
+            ),
+            "POST only supports /rows, /reorder, or /query sub-paths".to_string(),
+        )),
+    }
+}
+
+async fn read_body_as<T: serde::de::DeserializeOwned>(
+    body: axum::body::Body,
+    label: &'static str,
+) -> Result<T, AppError> {
+    let bytes = axum::body::to_bytes(body, POST_BODY_LIMIT_BYTES)
+        .await
+        .map_err(|e| AppError::new(std::io::Error::other(format!("Failed to read body: {}", e))))?;
+    serde_json::from_slice(&bytes).map_err(|e| {
+        AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidData, e),
+            format!("Invalid request body for {}", label),
+        )
+    })
+}
+
+async fn handle_create_row(
+    root_dir: std::path::PathBuf,
+    db_path: String,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let req: CreateRowRequest = read_body_as(body, "create row").await?;
+    let fields = req.fields;
+    let row = blocking(move || crate::databases::storage::create_row(&root_dir, &db_path, fields))
+        .await??;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::to_value(&row).map_err(|e| {
+            AppError::new(std::io::Error::other(format!("Serialization error: {}", e)))
+        })?),
+    ))
+}
+
+async fn handle_reorder(
+    root_dir: std::path::PathBuf,
+    db_path: String,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let req: ReorderRowsRequest = read_body_as(body, "reorder").await?;
+    if req.row_ids.is_empty() {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "row_ids cannot be empty"),
+            "row_ids cannot be empty".to_string(),
+        ));
+    }
+
+    let row_ids = req.row_ids;
+    blocking(move || crate::databases::storage::reorder_rows(&root_dir, &db_path, &row_ids))
+        .await??;
+
+    Ok((StatusCode::OK, Json(serde_json::json!({}))))
+}
+
+async fn handle_query(
+    root_dir: std::path::PathBuf,
+    db_path: String,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let req: DbQueryRequest = read_body_as(body, "query").await?;
+
+    if !req.from.is_empty() {
+        return handle_multi_source_query(root_dir, req).await;
+    }
+
+    // Single-DB editable embed. Validate + (when editable) inject _row_id
+    // before going to the blocking pool. analyze_select returns
+    // user-facing error messages.
+    let analysis = crate::databases::query::analyze_select(&req.sql).map_err(|msg| {
+        AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.clone()),
+            msg,
+        )
+    })?;
+
+    let result = blocking(move || {
+        crate::databases::storage::query_database(&root_dir, &db_path, &analysis)
+    })
+    .await??;
+
+    Ok((StatusCode::OK, Json(result)))
+}
+
+/// Multi-source embed query: `from` is a list of @from entries (literal
+/// paths or globs). The URL `db_path` is unused — typically it's just the
+/// first match from the user's `@from` line. Multi-source results are
+/// never editable, so analyze_select is called WITHOUT _row_id injection.
+async fn handle_multi_source_query(
+    root_dir: std::path::PathBuf,
+    req: DbQueryRequest,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let on_missing = match req.on_missing.as_deref() {
+        Some("error") => crate::databases::storage::OnMissing::Error,
+        _ => crate::databases::storage::OnMissing::Skip,
+    };
+    let sql_validated =
+        crate::databases::query::analyze_select_no_inject(&req.sql).map_err(|msg| {
+            AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.clone()),
+                msg,
+            )
+        })?;
+    let from_patterns = req.from.clone();
+    let result = blocking(move || -> std::io::Result<serde_json::Value> {
+        let paths =
+            crate::databases::path_resolve::expand_patterns(&root_dir, &from_patterns)?;
+        crate::databases::storage::query_databases_multi(
+            &root_dir,
+            &paths,
+            &sql_validated,
+            on_missing,
+        )
+    })
+    .await??;
+
+    Ok((StatusCode::OK, Json(result)))
+}
