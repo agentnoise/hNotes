@@ -121,10 +121,10 @@ fn iter_columns(
 Then `read_rows` and `read_single_row` differ only in iteration source (table scan vs `WHERE _row_id = ?`).
 
 #### [P2-006] `validate_canvas_json` is duplicated logic for "kind" field check
-**Status:** Open
+**Status:** ✅ Closed 2026-06-07 — accepted as designed
 **File:** `src/api/canvas_files.rs:63-76`
 **Issue:** The function is small but it's used by both whiteboards and diagrams. The pattern of "parse JSON, check top-level kind field" could be a one-liner if inlined at each call site, but the abstraction is fine. The duplication concern is that the *frontend* (Section 11) probably also has a similar check.
-**Fix:** Document the contract; trust the abstraction.
+**Fix:** The fix itself was "Document the contract; trust the abstraction." Audit 2026-06-07 confirmed: `validate_canvas_json` is the single backend implementation already, and after sprint7-canvas-diagram-dry the handlers in `whiteboards.rs` and `diagrams.rs` no longer need to invoke it directly — the shared `handle_get`/`handle_update` in `canvas_files.rs` own the call. Frontend has its own validation (separate trust domain). No code change needed; the entry was always a "watch for drift" note rather than an actionable refactor.
 
 #### [P2-007] `slug_from_name` exists in 3 places (also P1-001)
 **Status:** Open

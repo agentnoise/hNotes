@@ -188,10 +188,10 @@ pub fn sidecar_paths_for(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
 **Fix:** `kind: FileKind` instead of three booleans. Breaking change for frontend types, but cleaner.
 
 #### [P2-017] Canvas file creation is duplicated between whiteboards and diagrams
-**Status:** Open
+**Status:** ✅ Closed 2026-06-07 (sprint7-canvas-diagram-dry)
 **Files:** `src/api/whiteboards.rs:74-126`, `src/api/diagrams.rs:51-...` (implied, same structure)
 **Issue:** Both implement `create_*` with: validate path, resolve root, sanitize, unique_canvas_path, write_canvas_atomic. The only differences are the extension, the kind, and the empty template. This was identified in Section 1 as [P3-003] but the fix is in `canvas_files.rs` not `api/whiteboards.rs`.
-**Fix:** `canvas_files::create_canvas_file(name, parent, ext, kind, empty_template)` returns a `(StatusCode, Json<Response>)` directly. Both handlers become 5 lines.
+**Fix:** Closed together with §01 P3-003. `canvas_files.rs` now owns a generic `CanvasSpec` struct (ext + kind + friendly + default_name + empty_template) and three shared handlers — `handle_create`, `handle_get`, `handle_update`. `whiteboards.rs` and `diagrams.rs` collapse to 82 LOC each: a per-type `CanvasSpec` constant + three handler shells that delegate. Adding a future mindmap/sticky-note canvas type is now ~80 LOC of adapter, not a copy-paste of a 211-LOC trio.
 
 #### [P3-003] Hardcoded `"md"`, `"whiteboard"`, `"diagram"`, `"hnotesdb"` extension strings
 **Status:** Open

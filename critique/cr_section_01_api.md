@@ -203,10 +203,10 @@ Then `Path(ValidatedPath)` everywhere.
 **Fix:** Add `utoipa` annotations to each handler, generate an OpenAPI spec, and have the frontend client consume it. Significant investment; lower priority.
 
 #### [P3-003] `Canvas` and `Diagram` handlers duplicate the create/get/update logic
-**Status:** Open
+**Status:** ✅ Closed 2026-06-07 (sprint7-canvas-diagram-dry; tracked with §02 P2-017)
 **Files:** `src/api/whiteboards.rs:74-193`, `src/api/diagrams.rs:74-211`
 **Issue:** Both files implement `create_*`, `get_*`, `update_*` with the same flow: validate path, resolve root, sanitize, atomic write, validate JSON. The only differences are the file extension, the `kind` discriminator, and the empty template string.
-**Fix:** Generic `create_canvas_file<F: Fn() -> String>(...)` helper in `canvas_files.rs` that takes the kind, extension, and template as parameters. Have both `whiteboards` and `diagrams` call the helper.
+**Fix:** `canvas_files.rs` owns a `CanvasSpec` struct (ext + kind + friendly + default_name + empty_template) and three shared generic handlers — `handle_create`, `handle_get`, `handle_update` — that take a `&'static CanvasSpec` and template the differences. `whiteboards.rs` and `diagrams.rs` are now 82 LOC each (spec + 3 delegating shells); the shared logic landed in `canvas_files.rs`. Wire format unchanged.
 
 ---
 
