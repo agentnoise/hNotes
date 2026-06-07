@@ -63,29 +63,17 @@ The biggest issues are:
 ### DRY (Don't Repeat Yourself)
 
 #### [P2-006] Many small stores follow the same `Arc<RwLock<T>>` + `safeSetItem` pattern
-**Status:** Open
+**Status:** ✅ Closed 2026-06-07 (sprint7-persisted-state-factory) — partial scope
 **Files:** `chatPanelWidth.svelte.ts`, `sidebarWidth.svelte.ts`, `theme.svelte.ts` (localStorage part), `settings.svelte.ts`, `workspaceStore.svelte.ts` (localStorage part)
-**Issue:** Each of these stores:
-- Declares a `$state` variable
-- Reads from localStorage on init
-- Writes to localStorage on change
-- Exports getter functions
-- Exports setter functions that mutate the state AND persist
+**Issue:** Each of these stores: declares a `$state` variable, reads from localStorage on init, writes on change, exports getter/setter functions. The pattern is identical for simple values.
+**Fix:** Extracted `persistedNumber(key, { default, min, max })` factory in a new `stores/persistedState.svelte.ts`. `chatPanelWidth` and `sidebarWidth` migrated.
 
-The pattern is identical. Could be a `persistedState<T>(key, defaultValue)` factory:
-```ts
-function persistedState<T>(key: string, defaultValue: T) {
-  let value = $state<T>(loadFromStorage(key, defaultValue));
-  return {
-    get: () => value,
-    set: (newValue: T) => {
-      value = newValue;
-      safeSetItem(key, JSON.stringify(newValue));
-    }
-  };
-}
-```
-This is a P2 because the duplication is small (~20 lines per store × 5 stores = 100 lines) but the abstraction would prevent drift.
+**Scope correction**: only 2 of the 5 cited stores actually fit the simple factory. Audit 2026-06-07 found the other 3 have load-bearing logic that doesn't fit a generic factory:
+- `theme.svelte.ts` — multi-source priority (localStorage > prefers-color-scheme > default) + system listener + backend sync
+- `workspaceStore.svelte.ts` — multi-source priority (backend > localStorage > first workspace) + cross-store workspace-list validation
+- `settings.svelte.ts` — persists an id validated against a dynamic section registry, not a simple value
+
+Documented in the factory's module comment. Future numeric-persisted preferences (zoom level, etc.) are now ~10 LOC of factory call; the next non-numeric simple-value preference can extend the factory with a `persistedJson<T>` companion.
 
 #### [P2-007] `resetStore` is duplicated 30+ times
 **Status:** Open
