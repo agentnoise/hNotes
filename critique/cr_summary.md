@@ -30,16 +30,18 @@
 > tightening, CellEditorUrl XSS, URL-safety helpers) landed.
 >
 > Patterns 1, 2, 4, 5, 6, 7, 9, 11, 12, 13, 14, 17 are now extracted
-> or documented as closed. Pattern 1 (atomic write) closed via P1-B;
-> Pattern 4 (SSRF guard) via the dedicated extraction; Patterns 2, 5,
-> 12 closed in Sprint 4; Patterns 6, 9, 11, 13, 14 closed in Sprint 6
-> P3 polish; Pattern 7 closed 2026-06-06 (scope corrected and 9 simple
-> sites migrated to `Result<_, AppError>` + `??` propagation; auth.rs's
-> 7 sites and import.rs's 1 site documented as intentional); Pattern 17
-> accepted 2026-06-06 (3 `as T` casts in `request<T>()` are the trust
-> contract — Zod-at-the-boundary not worth the cost). Patterns 3, 8
-> (frontend), 10, 15, 16, 18 remain as future refactor candidates of
-> varying urgency.
+> or documented as closed; Pattern 8 frontend is also closed.
+> Pattern 1 (atomic write) closed via P1-B; Pattern 4 (SSRF guard) via
+> the dedicated extraction; Patterns 2, 5, 12 closed in Sprint 4;
+> Patterns 6, 9, 11, 13, 14 closed in Sprint 6 P3 polish; Pattern 7
+> closed 2026-06-06 (scope corrected and 9 simple sites migrated to
+> `Result<_, AppError>` + `??` propagation; auth.rs's 7 sites and
+> import.rs's 1 site documented as intentional); Pattern 17 accepted
+> 2026-06-06 (3 `as T` casts in `request<T>()` are the trust contract
+> — Zod-at-the-boundary not worth the cost); Pattern 8 frontend
+> `api/client.ts` (1,151 LOC) split 2026-06-06 into a 126 LOC barrel
+> plus 13 per-domain modules. Patterns 3, 8 (backend god files), 10,
+> 15, 16, 18 remain as future refactor candidates of varying urgency.
 >
 > Sprint 5 (P2 UX/performance) and Sprint 6 (P3 polish) both closed.
 > Sprint 6 added the semantic theme parity test, fixed the
@@ -245,7 +247,7 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
     outcome accumulator inside the bulk-import loop — `Ok(Err)` pushes
     to the `failed` array rather than short-circuiting. Not boilerplate.
 
-### Pattern 8: God components — PARTIALLY CLOSED
+### Pattern 8: God components — ✅ FRONTEND FULLY CLOSED 2026-06-06
 - **Backend (still open)**: `api/notes.rs`, `api/databases.rs`, `api/auth.rs`
   (Section 1). With Pattern 7's premise corrected — notes.rs and
   databases.rs are *not* dominated by triple-match boilerplate; they
@@ -253,16 +255,20 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   them rests on actual size (notes.rs 475 LOC, databases.rs 990 LOC,
   auth.rs 707 LOC) and not on boilerplate ratio. Lower priority than
   previously assumed.
-- **Frontend (✅ closed)**: All 5 god components shipped refactors
-  between Goal 49 and P1-Q/R:
+- **Frontend (✅ closed)**: All 5 god components + the API client
+  shipped refactors between Goal 49 and Sprint 6:
   - `App.svelte` 756 → 212 LOC (Goal 49)
   - `WhiteboardEditor.svelte` 1,249 → 812 LOC (P1-P, 3 passes)
   - `DatabaseViewer.svelte` 1,246 → 582 LOC (P1-S, 2 passes)
   - `NoteEditor.svelte` 763 → 736 LOC (P1-Q)
   - `EditorToolbar.svelte` 458 → 366 LOC (P1-R)
-- **Still in play**: `frontend/src/api/client.ts` (1,136 LOC). Pattern is
-  the same — split by domain (notes/databases/whiteboards/etc.) — but
-  this is a no-runtime-impact refactor so it's been deprioritised.
+  - `api/client.ts` 1,151 → 126 LOC barrel + 13 per-domain modules
+    (http/system/notes/assets/search/importExport/databases/whiteboards/
+    diagrams/templates/icons/apiKeys/authClient/plugins). Avg domain
+    module ~76 LOC, largest is `http.ts` at 254 LOC. The barrel
+    re-export preserves the `@api/client` import path used by ~50
+    callers and the colocated `client.test.ts` integration suite
+    (1,757 LOC) without modification. Zero behavior change.
 
 ### Pattern 9: `untrack()` overuse — ✅ AUDITED 2026-06-05; CURRENT SITES ACCEPTED
 - **Status**: Audit complete. Real count: **12** actual `untrack(()` call
