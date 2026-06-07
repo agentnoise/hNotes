@@ -6,6 +6,8 @@ use std::path::Path;
 
 use crate::storage::helpers::{atomic_write_json, load_or_default};
 
+use super::util::{is_expired, to_hex};
+
 pub const SESSIONS_FILE: &str = ".sessions.json";
 pub const DEFAULT_SESSION_MAX_AGE_HOURS: i64 = 720; // 30 days
 
@@ -31,7 +33,7 @@ pub fn generate_session_token() -> String {
     let mut bytes = [0u8; SESSION_TOKEN_BYTES];
     rng.fill(&mut bytes)
         .expect("secure random generation failed");
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+    to_hex(&bytes)
 }
 
 pub fn create_session(remember: bool, max_age_hours: i64) -> SessionToken {
@@ -51,14 +53,10 @@ pub fn create_session(remember: bool, max_age_hours: i64) -> SessionToken {
 }
 
 pub fn is_valid_session(token: &str, config: &SessionsConfig) -> bool {
-    let now = Utc::now();
-    config.sessions.iter().any(|s| {
-        s.token == token
-            && match s.expires_at {
-                Some(exp) => now < exp,
-                None => true,
-            }
-    })
+    config
+        .sessions
+        .iter()
+        .any(|s| s.token == token && !is_expired(s.expires_at))
 }
 
 pub fn add_session(session: SessionToken, root: &Path) -> io::Result<()> {
@@ -78,12 +76,8 @@ pub fn delete_session(token: &str, root: &Path) -> io::Result<()> {
 }
 
 pub fn cleanup_expired_sessions(config: &mut SessionsConfig) -> bool {
-    let now = Utc::now();
     let before = config.sessions.len();
-    config.sessions.retain(|s| match s.expires_at {
-        Some(exp) => now < exp,
-        None => true,
-    });
+    config.sessions.retain(|s| !is_expired(s.expires_at));
     config.sessions.len() != before
 }
 
