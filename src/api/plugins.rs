@@ -8,11 +8,27 @@ use axum::{
     body::Bytes,
     extract::{Multipart, State},
     http::{Method, StatusCode},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
+    Json,
 };
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io;
+
+/// Maps `validate_plugin_id`'s `String` error to a 400 AppError.
+fn invalid_plugin_id(msg: String) -> AppError {
+    AppError::user(
+        io::Error::new(io::ErrorKind::InvalidInput, msg.clone()),
+        msg,
+    )
+}
+
+fn not_found(msg: &str) -> AppError {
+    AppError::user(
+        io::Error::new(io::ErrorKind::NotFound, msg.to_string()),
+        msg.to_string(),
+    )
+}
 
 #[derive(Debug, Serialize)]
 pub struct PluginSummary {
@@ -52,20 +68,15 @@ pub struct ListPluginsResponse {
 
 pub async fn list_plugins(
     State(state): State<AppState>,
-) -> axum::response::Response {
-    match blocking(move || -> std::io::Result<Vec<InstalledPlugin>> {
+) -> Result<(StatusCode, Json<ListPluginsResponse>), AppError> {
+    let plugins = blocking(move || -> io::Result<Vec<InstalledPlugin>> {
         let root = state.storage.root_dir();
         plugins::list_plugins(root)
     })
-    .await
-    {
-        Ok(Ok(plugins)) => {
-            let summaries: Vec<PluginSummary> = plugins.iter().map(PluginSummary::from).collect();
-            (StatusCode::OK, axum::Json(ListPluginsResponse { plugins: summaries })).into_response()
-        }
-        Ok(Err(e)) => AppError::new(e).into_response(),
-        Err(e) => e.into_response(),
-    }
+    .await??;
+
+    let summaries: Vec<PluginSummary> = plugins.iter().map(PluginSummary::from).collect();
+    Ok((StatusCode::OK, Json(ListPluginsResponse { plugins: summaries })))
 }
 
 #[derive(Debug, Serialize)]
@@ -102,188 +113,181 @@ pub struct PluginDetailResponse {
 pub async fn get_plugin_detail(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
-) -> axum::response::Response {
-    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
-        return bad_request_json(&e);
-    }
+) -> Result<(StatusCode, Json<PluginDetailResponse>), AppError> {
+    plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
     let state_for_settings = state.clone();
-    let result = blocking(move || -> std::io::Result<Option<InstalledPlugin>> {
+    let plugin = blocking(move || -> io::Result<Option<InstalledPlugin>> {
         let root = state.storage.root_dir();
         plugins::get_plugin(root, &plugin_id)
     })
-    .await;
+    .await??
+    .ok_or_else(|| not_found("Plugin not found"))?;
 
-    match result {
-        Ok(Ok(Some(plugin))) => {
-            let plugin_id_for_settings = plugin.manifest.id.clone();
-            let settings = blocking(move || -> std::io::Result<HashMap<String, String>> {
-                let root = state_for_settings.storage.root_dir();
-                plugins::load_plugin_settings(root, &plugin_id_for_settings)
-            })
-            .await;
-            let settings = match settings {
-                Ok(Ok(s)) => s,
-                _ => HashMap::new(),
-            };
-            let detail = PluginDetailResponse {
-                id: plugin.manifest.id.clone(),
-                name: plugin.manifest.name.clone(),
-                version: plugin.manifest.version.clone(),
-                description: plugin.manifest.description.clone(),
-                permissions: plugin.manifest.permissions.iter().map(|p| format!("{:?}", p).to_lowercase()).collect(),
-                enabled: plugin.enabled,
-                status: match &plugin.status {
-                    PluginStatus::Enabled => "enabled".to_string(),
-                    PluginStatus::Disabled => "disabled".to_string(),
-                    PluginStatus::Error(e) => format!("error: {}", e),
-                },
-                has_server: plugin.manifest.server.is_some(),
-                has_client: plugin.manifest.client.is_some(),
-                settings,
-                server: plugin.manifest.server.clone(),
-                client: plugin.manifest.client.clone(),
-                setting_defs: plugin.manifest.settings.clone(),
-            };
-            (StatusCode::OK, axum::Json(detail)).into_response()
-        }
-        Ok(Ok(None)) => not_found_json("Plugin not found"),
-        Ok(Err(e)) => AppError::new(e).into_response(),
-        Err(e) => e.into_response(),
-    }
+    // Settings are best-effort: a load failure (corrupt JSON, missing file)
+    // shouldn't 500 the detail endpoint — the UI degrades gracefully to an
+    // empty bag.
+    let plugin_id_for_settings = plugin.manifest.id.clone();
+    let settings = blocking(move || -> io::Result<HashMap<String, String>> {
+        let root = state_for_settings.storage.root_dir();
+        plugins::load_plugin_settings(root, &plugin_id_for_settings)
+    })
+    .await
+    .ok()
+    .and_then(|r| r.ok())
+    .unwrap_or_default();
+
+    let detail = PluginDetailResponse {
+        id: plugin.manifest.id.clone(),
+        name: plugin.manifest.name.clone(),
+        version: plugin.manifest.version.clone(),
+        description: plugin.manifest.description.clone(),
+        permissions: plugin
+            .manifest
+            .permissions
+            .iter()
+            .map(|p| format!("{:?}", p).to_lowercase())
+            .collect(),
+        enabled: plugin.enabled,
+        status: match &plugin.status {
+            PluginStatus::Enabled => "enabled".to_string(),
+            PluginStatus::Disabled => "disabled".to_string(),
+            PluginStatus::Error(e) => format!("error: {}", e),
+        },
+        has_server: plugin.manifest.server.is_some(),
+        has_client: plugin.manifest.client.is_some(),
+        settings,
+        server: plugin.manifest.server.clone(),
+        client: plugin.manifest.client.clone(),
+        setting_defs: plugin.manifest.settings.clone(),
+    };
+    Ok((StatusCode::OK, Json(detail)))
 }
 
 pub async fn upload_plugin(
     State(state): State<AppState>,
     mut multipart: Multipart,
-) -> axum::response::Response {
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let mut zip_data: Option<Vec<u8>> = None;
 
     while let Ok(Some(field)) = multipart.next_field().await {
         if field.name() == Some("file") {
-            match field.bytes().await {
-                Ok(bytes) => zip_data = Some(bytes.to_vec()),
-                Err(e) => {
-                    return bad_request_json(&format!("Failed to read file: {}", e));
-                }
-            }
+            let bytes = field.bytes().await.map_err(|e| {
+                AppError::user(
+                    io::Error::new(io::ErrorKind::InvalidInput, e.to_string()),
+                    format!("Failed to read file: {}", e),
+                )
+            })?;
+            zip_data = Some(bytes.to_vec());
         }
     }
 
-    let zip_bytes = match zip_data {
-        Some(data) => data,
-        None => return bad_request_json("No file provided"),
-    };
+    let zip_bytes = zip_data.ok_or_else(|| {
+        AppError::user(
+            io::Error::new(io::ErrorKind::InvalidInput, "no file"),
+            "No file provided".to_string(),
+        )
+    })?;
 
-    match blocking(move || -> std::io::Result<InstalledPlugin> {
+    // install_plugin's io::ErrorKind already encodes AlreadyExists → 409
+    // and InvalidData → 400, which match the previous hand-written mapping.
+    let plugin = blocking(move || -> io::Result<InstalledPlugin> {
         let root = state.storage.root_dir();
         plugins::install_plugin(root, &zip_bytes)
     })
-    .await
-    {
-        Ok(Ok(plugin)) => {
-            (StatusCode::CREATED, axum::Json(serde_json::json!({
-                "id": plugin.manifest.id,
-                "name": plugin.manifest.name,
-                "version": plugin.manifest.version,
-                "enabled": plugin.enabled,
-            })))
-            .into_response()
-        }
-        Ok(Err(e)) => {
-            let status = match e.kind() {
-                std::io::ErrorKind::AlreadyExists => StatusCode::CONFLICT,
-                std::io::ErrorKind::InvalidData => StatusCode::BAD_REQUEST,
-                _ => StatusCode::INTERNAL_SERVER_ERROR,
-            };
-            (status, axum::Json(serde_json::json!({ "error": e.to_string() }))).into_response()
-        }
-        Err(e) => e.into_response(),
-    }
+    .await??;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "id": plugin.manifest.id,
+            "name": plugin.manifest.name,
+            "version": plugin.manifest.version,
+            "enabled": plugin.enabled,
+        })),
+    ))
 }
 
 pub async fn enable_plugin(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
-) -> axum::response::Response {
-    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
-        return bad_request_json(&e);
-    }
+) -> Result<(StatusCode, Json<PluginSummary>), AppError> {
+    plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
     let storage = state.storage.clone();
     let runtime = state.plugin_runtime.clone();
 
-    let plugin_result = {
+    let plugin = {
         let storage = storage.clone();
         let pid = plugin_id.clone();
-        blocking(move || -> std::io::Result<InstalledPlugin> {
+        blocking(move || -> io::Result<InstalledPlugin> {
             let root = storage.root_dir();
             plugins::set_plugin_enabled(root, &pid, true)
         })
-        .await
+        .await??
     };
 
-    match plugin_result {
-        Ok(Ok(plugin)) => {
-            let plugin_id_for_wasm = plugin.manifest.id.clone();
-            let has_server = plugin.manifest.server.is_some();
-            let perms = plugin.manifest.permissions.clone();
-            let root_path = storage.root_dir().to_path_buf();
+    if plugin.manifest.server.is_some() {
+        let plugin_id_for_wasm = plugin.manifest.id.clone();
+        let perms = plugin.manifest.permissions.clone();
+        let root_path = storage.root_dir().to_path_buf();
+        let storage_for_wasm = storage.clone();
+        let wasm_bytes_result = blocking(move || -> io::Result<Vec<u8>> {
+            let root = storage_for_wasm.root_dir();
+            plugins::get_plugin_wasm_bytes(root, &plugin_id_for_wasm)
+        })
+        .await;
 
-            if has_server {
-                let storage_for_wasm = storage.clone();
-                let wasm_bytes_result = blocking(move || -> std::io::Result<Vec<u8>> {
-                    let root = storage_for_wasm.root_dir();
-                    plugins::get_plugin_wasm_bytes(root, &plugin_id_for_wasm)
-                })
-                .await;
-
-                match wasm_bytes_result {
-                    Ok(Ok(wasm_bytes)) => {
-                        let pid = plugin.manifest.id.clone();
-                        if let Some(ref server_config) = plugin.manifest.server {
-                            let endpoints = server_config.endpoints.clone();
-
-                            let schedule = server_config.schedule.clone();
-                            match runtime
-                                .load_plugin(&pid, &wasm_bytes, &PluginServerConfig {
-                                    wasm: String::new(),
-                                    endpoints,
-                                    schedule,
-                                }, &perms, &root_path)
-                                .await
-                            {
-                                Ok(()) => {
-                                    tracing::info!("Plugin '{}' WASM loaded", pid);
-                                }
-                                Err(e) => {
-                                    tracing::warn!("Plugin '{}' WASM load failed: {}", pid, e);
-                                }
-                            }
-                        }
-                    }
-                    Ok(Err(e)) => {
-                        tracing::warn!("Plugin '{}' WASM bytes read failed: {}", plugin.manifest.id, e);
-                    }
-                    Err(e) => {
-                        tracing::warn!("Plugin '{}' WASM retrieval failed: {:?}", plugin.manifest.id, e);
+        match wasm_bytes_result {
+            Ok(Ok(wasm_bytes)) => {
+                let pid = plugin.manifest.id.clone();
+                if let Some(ref server_config) = plugin.manifest.server {
+                    let endpoints = server_config.endpoints.clone();
+                    let schedule = server_config.schedule.clone();
+                    match runtime
+                        .load_plugin(
+                            &pid,
+                            &wasm_bytes,
+                            &PluginServerConfig {
+                                wasm: String::new(),
+                                endpoints,
+                                schedule,
+                            },
+                            &perms,
+                            &root_path,
+                        )
+                        .await
+                    {
+                        Ok(()) => tracing::info!("Plugin '{}' WASM loaded", pid),
+                        Err(e) => tracing::warn!("Plugin '{}' WASM load failed: {}", pid, e),
                     }
                 }
             }
-            (StatusCode::OK, axum::Json(PluginSummary::from(&plugin))).into_response()
+            Ok(Err(e)) => {
+                tracing::warn!(
+                    "Plugin '{}' WASM bytes read failed: {}",
+                    plugin.manifest.id,
+                    e
+                );
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "Plugin '{}' WASM retrieval failed: {:?}",
+                    plugin.manifest.id,
+                    e
+                );
+            }
         }
-        Ok(Err(e)) => AppError::new(e).into_response(),
-        Err(e) => e.into_response(),
     }
+
+    Ok((StatusCode::OK, Json(PluginSummary::from(&plugin))))
 }
 
 pub async fn disable_plugin(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
-) -> axum::response::Response {
-    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
-        return bad_request_json(&e);
-    }
+) -> Result<(StatusCode, Json<PluginSummary>), AppError> {
+    plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
     let pid_for_runtime = plugin_id.clone();
     let runtime = state.plugin_runtime.clone();
@@ -293,56 +297,43 @@ pub async fn disable_plugin(
         tracing::debug!("Plugin '{}' unload note: {}", pid_for_runtime, e);
     }
 
-    match blocking(move || -> std::io::Result<InstalledPlugin> {
+    let plugin = blocking(move || -> io::Result<InstalledPlugin> {
         let root = storage.root_dir();
         plugins::set_plugin_enabled(root, &plugin_id, false)
     })
-    .await
-    {
-        Ok(Ok(plugin)) => (StatusCode::OK, axum::Json(PluginSummary::from(&plugin))).into_response(),
-        Ok(Err(e)) => AppError::new(e).into_response(),
-        Err(e) => e.into_response(),
-    }
+    .await??;
+
+    Ok((StatusCode::OK, Json(PluginSummary::from(&plugin))))
 }
 
 pub async fn delete_plugin(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
-) -> axum::response::Response {
-    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
-        return bad_request_json(&e);
-    }
+) -> Result<StatusCode, AppError> {
+    plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
-    match blocking(move || -> std::io::Result<()> {
+    blocking(move || -> io::Result<()> {
         let root = state.storage.root_dir();
         plugins::remove_plugin(root, &plugin_id)
     })
-    .await
-    {
-        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Err(e)) => AppError::user(e, "Plugin not found".to_string()).into_response(),
-        Err(e) => e.into_response(),
-    }
+    .await??;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn get_plugin_settings(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
-) -> axum::response::Response {
-    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
-        return bad_request_json(&e);
-    }
+) -> Result<(StatusCode, Json<HashMap<String, String>>), AppError> {
+    plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
-    match blocking(move || -> std::io::Result<HashMap<String, String>> {
+    let settings = blocking(move || -> io::Result<HashMap<String, String>> {
         let root = state.storage.root_dir();
         plugins::load_plugin_settings(root, &plugin_id)
     })
-    .await
-    {
-        Ok(Ok(settings)) => (StatusCode::OK, axum::Json(settings)).into_response(),
-        Ok(Err(e)) => AppError::new(e).into_response(),
-        Err(e) => e.into_response(),
-    }
+    .await??;
+
+    Ok((StatusCode::OK, Json(settings)))
 }
 
 #[derive(serde::Deserialize)]
@@ -353,23 +344,18 @@ pub struct UpdateSettingsRequest {
 pub async fn update_plugin_settings(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
-    axum::Json(req): axum::Json<UpdateSettingsRequest>,
-) -> axum::response::Response {
-    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
-        return bad_request_json(&e);
-    }
+    Json(req): Json<UpdateSettingsRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
     let settings = req.settings;
-    match blocking(move || -> std::io::Result<()> {
+    blocking(move || -> io::Result<()> {
         let root = state.storage.root_dir();
         plugins::save_plugin_settings(root, &plugin_id, &settings)
     })
-    .await
-    {
-        Ok(Ok(())) => (StatusCode::OK, axum::Json(serde_json::json!({ "status": "ok" }))).into_response(),
-        Ok(Err(e)) => AppError::new(e).into_response(),
-        Err(e) => e.into_response(),
-    }
+    .await??;
+
+    Ok((StatusCode::OK, Json(serde_json::json!({ "status": "ok" }))))
 }
 
 /// GET /api/v1/plugins/:id/client/*filename
@@ -381,14 +367,12 @@ pub async fn update_plugin_settings(
 pub async fn serve_plugin_client(
     State(state): State<AppState>,
     axum::extract::Path((plugin_id, filename)): axum::extract::Path<(String, String)>,
-) -> axum::response::Response {
-    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
-        return bad_request_json(&e);
-    }
+) -> Result<Response, AppError> {
+    plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
     let pid = plugin_id.clone();
     let storage = state.storage.clone();
-    let result = blocking(move || -> io::Result<Option<Vec<u8>>> {
+    let bytes = blocking(move || -> io::Result<Option<Vec<u8>>> {
         let root = storage.root_dir();
         let plugin = match plugins::get_plugin(root, &pid)? {
             Some(p) => p,
@@ -416,26 +400,21 @@ pub async fn serve_plugin_client(
         let bytes = std::fs::read(&safe)?;
         Ok(Some(bytes))
     })
-    .await;
+    .await??
+    .ok_or_else(|| not_found("Plugin not found"))?;
 
-    match result {
-        Ok(Ok(Some(bytes))) => (
-            StatusCode::OK,
-            [
-                (
-                    axum::http::header::CONTENT_TYPE,
-                    "text/javascript; charset=utf-8",
-                ),
-                (axum::http::header::CACHE_CONTROL, "no-store"),
-            ],
-            bytes,
-        )
-            .into_response(),
-        Ok(Ok(None)) => not_found_json("Plugin not found"),
-        Ok(Err(e)) if e.kind() == io::ErrorKind::NotFound => not_found_json(&e.to_string()),
-        Ok(Err(e)) => AppError::new(e).into_response(),
-        Err(e) => e.into_response(),
-    }
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/javascript; charset=utf-8",
+            ),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 /// ANY /api/v1/plugins/:id/*endpoint_path
@@ -454,54 +433,41 @@ pub async fn dispatch_plugin_endpoint(
     axum::extract::Query(query): axum::extract::Query<super::notes::NoteQuery>,
     method: Method,
     body: Bytes,
-) -> axum::response::Response {
-    if let Err(e) = plugins::validate_plugin_id(&plugin_id) {
-        return bad_request_json(&e);
-    }
+) -> Result<Response, AppError> {
+    plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
     // Resolve the workspace root from `?root=` so the plugin's note/file/db
     // host functions operate on the active workspace (where the user's notes
     // live), not the global data dir. Falls back to data dir when no root is
     // given.
-    let workspace_root = match super::helpers::resolve_effective_root(
-        &state.storage.root_dir,
-        &query.root,
-    ) {
-        Ok(r) => r,
-        Err(e) => return e.into_response(),
-    };
+    let workspace_root =
+        super::helpers::resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let pid = plugin_id.clone();
     let storage = state.storage.clone();
-    let result = blocking(move || -> io::Result<Option<InstalledPlugin>> {
+    let plugin = blocking(move || -> io::Result<Option<InstalledPlugin>> {
         let root = storage.root_dir();
         plugins::get_plugin(root, &pid)
     })
-    .await;
-
-    let plugin = match result {
-        Ok(Ok(Some(p))) => p,
-        Ok(Ok(None)) => return not_found_json("Plugin not found"),
-        Ok(Err(e)) => return AppError::new(e).into_response(),
-        Err(e) => return e.into_response(),
-    };
+    .await??
+    .ok_or_else(|| not_found("Plugin not found"))?;
 
     if !plugin.enabled {
-        return (
-            StatusCode::CONFLICT,
-            axum::Json(serde_json::json!({ "error": "Plugin is not enabled" })),
-        )
-            .into_response();
+        return Err(AppError::user(
+            io::Error::new(io::ErrorKind::AlreadyExists, "plugin disabled"),
+            "Plugin is not enabled".to_string(),
+        ));
     }
-    let server: &PluginServerConfig = match plugin.manifest.server.as_ref() {
-        Some(s) => s,
-        None => return not_found_json("Plugin has no server-side"),
-    };
+    let server: &PluginServerConfig = plugin
+        .manifest
+        .server
+        .as_ref()
+        .ok_or_else(|| not_found("Plugin has no server-side"))?;
     if !server.endpoints.iter().any(|e| e == &endpoint_path) {
-        return not_found_json(&format!(
+        return Err(not_found(&format!(
             "Endpoint '{}' is not declared in manifest",
             endpoint_path
-        ));
+        )));
     }
 
     // Body is passed to the WASM as a UTF-8 string. Binary bodies are
@@ -510,7 +476,7 @@ pub async fn dispatch_plugin_endpoint(
     let body_str = String::from_utf8_lossy(&body).to_string();
     let runtime = state.plugin_runtime.clone();
     let http = Some(state.plugin_http_client.clone());
-    match runtime
+    let payload = runtime
         .call_handle_request(
             &plugin_id,
             method.as_str(),
@@ -520,36 +486,17 @@ pub async fn dispatch_plugin_endpoint(
             http,
         )
         .await
-    {
-        Ok(payload) => (
-            StatusCode::OK,
-            [(
-                axum::http::header::CONTENT_TYPE,
-                "application/json; charset=utf-8",
-            )],
-            payload,
-        )
-            .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            axum::Json(serde_json::json!({ "error": format!("Plugin call failed: {}", e) })),
-        )
-            .into_response(),
-    }
-}
+        .map_err(|e| {
+            AppError::new(io::Error::other(format!("Plugin call failed: {}", e)))
+        })?;
 
-fn bad_request_json(msg: &str) -> axum::response::Response {
-    (
-        StatusCode::BAD_REQUEST,
-        axum::Json(serde_json::json!({ "error": msg })),
+    Ok((
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/json; charset=utf-8",
+        )],
+        payload,
     )
-        .into_response()
-}
-
-fn not_found_json(msg: &str) -> axum::response::Response {
-    (
-        StatusCode::NOT_FOUND,
-        axum::Json(serde_json::json!({ "error": msg })),
-    )
-        .into_response()
+        .into_response())
 }
