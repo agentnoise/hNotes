@@ -1,30 +1,25 @@
-import { safeGetItem, safeSetItem } from '@utils/storage';
+/**
+ * Sidebar width store — persists the file-tree sidebar width to localStorage.
+ * Mirrors chatPanelWidth.svelte.ts; both run through `persistedNumber` so
+ * the load/clamp/save dance is defined once.
+ */
+import { persistedNumber } from './persistedState.svelte';
 
-const STORAGE_KEY = 'hnotes-sidebar-width';
-const DEFAULT_WIDTH = 280;
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 600;
 
-function loadStoredWidth(): number {
-  const stored = safeGetItem(STORAGE_KEY);
-  if (stored) {
-    const parsed = Number(stored);
-    if (!isNaN(parsed) && parsed >= MIN_WIDTH && parsed <= MAX_WIDTH) {
-      return parsed;
-    }
-  }
-  return DEFAULT_WIDTH;
-}
-
-let width = $state<number>(loadStoredWidth());
+const width = persistedNumber('hnotes-sidebar-width', {
+  default: 280,
+  min: MIN_WIDTH,
+  max: MAX_WIDTH,
+});
 
 export function getSidebarWidth(): number {
-  return width;
+  return width.get();
 }
 
 export function setSidebarWidth(value: number): void {
-  width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, value));
-  safeSetItem(STORAGE_KEY, String(width));
+  width.set(value);
 }
 
 export function getMinWidth(): number {

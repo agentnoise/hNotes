@@ -1,34 +1,25 @@
 /**
  * Chat panel width store — persists the AI chat panel width to localStorage.
- * Mirrors the same pattern as sidebarWidth.svelte.ts.
+ * Mirrors the same pattern as sidebarWidth.svelte.ts; both run through
+ * `persistedNumber` so the load/clamp/save dance is defined once.
  */
-import { safeGetItem, safeSetItem } from '@utils/storage';
+import { persistedNumber } from './persistedState.svelte';
 
-const STORAGE_KEY = 'hnotes-chat-panel-width';
-const DEFAULT_WIDTH = 380;
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 600;
 
-function loadStoredWidth(): number {
-  const stored = safeGetItem(STORAGE_KEY);
-  if (stored) {
-    const parsed = Number(stored);
-    if (!isNaN(parsed) && parsed >= MIN_WIDTH && parsed <= MAX_WIDTH) {
-      return parsed;
-    }
-  }
-  return DEFAULT_WIDTH;
-}
-
-let width = $state<number>(loadStoredWidth());
+const width = persistedNumber('hnotes-chat-panel-width', {
+  default: 380,
+  min: MIN_WIDTH,
+  max: MAX_WIDTH,
+});
 
 export function getChatPanelWidth(): number {
-  return width;
+  return width.get();
 }
 
 export function setChatPanelWidth(value: number): void {
-  width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, value));
-  safeSetItem(STORAGE_KEY, String(width));
+  width.set(value);
 }
 
 export function getChatPanelMinWidth(): number {
