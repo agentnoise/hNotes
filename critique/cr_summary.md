@@ -29,8 +29,10 @@
 > at-rest AI key, workspace-path consent token, isAuthEndpoint
 > tightening, CellEditorUrl XSS, URL-safety helpers) landed.
 >
-> Patterns 1, 2, 4, 5, 6, 7, 9, 11, 12, 13, 14, 17 are now extracted
-> or documented as closed; Pattern 8 frontend is also closed.
+> Patterns 1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 15, 16, 17 are now
+> extracted, documented, or accepted as closed; Pattern 8 frontend is
+> also closed; Patterns 10 and 18 are watch-only or observational
+> (not actionable refactor items).
 > Pattern 1 (atomic write) closed via P1-B; Pattern 4 (SSRF guard) via
 > the dedicated extraction; Patterns 2, 5, 12 closed in Sprint 4;
 > Patterns 6, 9, 11, 13, 14 closed in Sprint 6 P3 polish; Pattern 7
@@ -40,8 +42,12 @@
 > 2026-06-06 (3 `as T` casts in `request<T>()` are the trust contract
 > — Zod-at-the-boundary not worth the cost); Pattern 8 frontend
 > `api/client.ts` (1,151 LOC) split 2026-06-06 into a 126 LOC barrel
-> plus 13 per-domain modules. Patterns 3, 8 (backend god files), 10,
-> 15, 16, 18 remain as future refactor candidates of varying urgency.
+> plus 13 per-domain modules; Pattern 15 sub-4 audit closed 2026-06-06
+> (frontend already notifies backend on every theme mutation; the
+> residual out-of-band-edit gap is subsumed by the workspace-settings-
+> cache latent issue). Only Pattern 8 backend god files (`api/notes.rs`,
+> `api/databases.rs`, `api/auth.rs`) remain as a real refactor candidate;
+> Patterns 10 and 18 are watch-only/observational.
 >
 > Sprint 5 (P2 UX/performance) and Sprint 6 (P3 polish) both closed.
 > Sprint 6 added the semantic theme parity test, fixed the
@@ -353,8 +359,8 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   `var(--color-x, ...)` in a `.svelte` file fails CI. Unused helpers
   (`extractThemePropertyValues`, `normalizeCssValue`) removed.
 
-### Pattern 15: Plugin hot-reload / state sync — ✅ MOSTLY CLOSED
-- **Status**: 3 of 4 sub-items closed.
+### Pattern 15: Plugin hot-reload / state sync — ✅ CLOSED 2026-06-06
+- **Status**: All 4 sub-items closed.
   1. ✅ Plugin enabled/disabled: `PluginsSection.svelte` (lines 21, 30, 91)
      calls `syncPluginClients()` on install / uninstall / toggle —
      refresh is no longer required.
@@ -363,10 +369,22 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   3. ✅ `active_workspace` change & tree cache: the Sprint 5 file-tree
      cache keys by `rootPath`, so each workspace has its own cache entry
      and they don't collide.
-  4. ⚠️ Theme change doesn't notify backend (Section 6 P2-029) — still
-     open. Theme is mostly client-side CSS variables; the gap is that
-     per-workspace theme overrides held on disk aren't refreshed if
-     edited out of band. Low priority.
+  4. ✅ Theme change → backend (audit closed 2026-06-06). The original
+     entry was misdescribed:
+     - Audit found the frontend already calls backend on every theme
+       mutation: `createTheme`/`updateTheme`/`deleteTheme` →
+       `/themes` CRUD; `selectTheme` → PUT `/themes/active`;
+       `setScope` → PUT `/themes/active/scope`;
+       `persistThemeToWorkspace` → PUT `/workspaces/:id`. The named
+       gap doesn't exist.
+     - The residual "per-workspace theme overrides held on disk aren't
+       refreshed if edited out of band" is the same bug class as the
+       documented workspace-settings-cache latent issue (sidebar/tabs).
+       Tracking it under both Pattern 15 sub-4 and the workspace-
+       settings-cache note is redundant — keep the latter as the
+       single source of truth. There's no file watcher anywhere in
+       the app (deliberate design choice); broadening that to theme
+       files specifically would be a new feature, not a closure.
 
 ### Pattern 16: Query parameter validation — ⚠️ NOT A SECURITY GAP IN CURRENT MODEL
 - **Status**: `?root=` does not validate against the user's workspace
