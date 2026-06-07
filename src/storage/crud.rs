@@ -316,16 +316,7 @@ fn walk_md_files(
             let canonical_path = abs_path
                 .canonicalize()
                 .unwrap_or_else(|_| abs_path.to_path_buf());
-            let rel = match canonical_path.strip_prefix(canonical_root) {
-                Ok(r) => r.to_path_buf(),
-                Err(_) => abs_path.to_path_buf(),
-            };
-            let rel_str = rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join("/");
-            out.push(rel_str);
+            out.push(forward_slash_relative(&canonical_path, canonical_root, abs_path));
         })?;
     } else {
         // Non-recursive: list only immediate children that are `.md` files.
@@ -345,17 +336,25 @@ fn walk_md_files(
                 continue;
             }
             let canonical_path = path.canonicalize().unwrap_or_else(|_| path.clone());
-            let rel = match canonical_path.strip_prefix(canonical_root) {
-                Ok(r) => r.to_path_buf(),
-                Err(_) => path.strip_prefix(dir).unwrap_or(&path).to_path_buf(),
-            };
-            let rel_str = rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join("/");
-            out.push(rel_str);
+            let fallback = path.strip_prefix(dir).unwrap_or(&path);
+            out.push(forward_slash_relative(&canonical_path, canonical_root, fallback));
         }
     }
     Ok(())
+}
+
+/// Convert `canonical_path` to a forward-slash relative path under
+/// `canonical_root`. If `strip_prefix` fails (because the canonical path
+/// is on a different volume or symlink chain than the root), fall back
+/// to `fallback` — the recursive walker uses the original absolute path,
+/// the non-recursive lister uses the dir-relative path. Either way the
+/// caller gets a stable, OS-portable forward-slash string.
+fn forward_slash_relative(canonical_path: &Path, canonical_root: &Path, fallback: &Path) -> String {
+    let rel: &Path = canonical_path
+        .strip_prefix(canonical_root)
+        .unwrap_or(fallback);
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
 }

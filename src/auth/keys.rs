@@ -37,9 +37,7 @@ pub struct ApiKeysConfig {
     pub keys: Vec<ApiKey>,
 }
 
-fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
-}
+use super::util::{is_expired, to_hex};
 
 pub fn generate_api_key() -> (String, String, String) {
     let rng = SystemRandom::new();
@@ -66,10 +64,7 @@ pub fn verify_key(raw_key: &str, stored_hash: &str) -> bool {
 }
 
 pub fn is_key_expired(key: &ApiKey) -> bool {
-    match key.expires_at {
-        Some(exp) => Utc::now() > exp,
-        None => false,
-    }
+    is_expired(key.expires_at)
 }
 
 pub fn load_api_keys(root: &Path) -> io::Result<ApiKeysConfig> {

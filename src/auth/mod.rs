@@ -3,6 +3,7 @@ mod keys;
 mod pincode;
 #[allow(dead_code)]
 mod session;
+mod util;
 
 #[allow(unused_imports)]
 pub use keys::{
