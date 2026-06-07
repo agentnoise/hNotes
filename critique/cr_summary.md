@@ -29,14 +29,16 @@
 > at-rest AI key, workspace-path consent token, isAuthEndpoint
 > tightening, CellEditorUrl XSS, URL-safety helpers) landed.
 >
-> Patterns 1, 2, 4, 5, 6, 7, 9, 11, 12, 13, 14 are now extracted or
-> documented as closed. Pattern 1 (atomic write) closed via P1-B;
+> Patterns 1, 2, 4, 5, 6, 7, 9, 11, 12, 13, 14, 17 are now extracted
+> or documented as closed. Pattern 1 (atomic write) closed via P1-B;
 > Pattern 4 (SSRF guard) via the dedicated extraction; Patterns 2, 5,
 > 12 closed in Sprint 4; Patterns 6, 9, 11, 13, 14 closed in Sprint 6
 > P3 polish; Pattern 7 closed 2026-06-06 (scope corrected and 9 simple
 > sites migrated to `Result<_, AppError>` + `??` propagation; auth.rs's
-> 7 sites and import.rs's 1 site documented as intentional). Patterns
-> 3, 8 (frontend), 10, 15–18 remain as future refactor candidates of
+> 7 sites and import.rs's 1 site documented as intentional); Pattern 17
+> accepted 2026-06-06 (3 `as T` casts in `request<T>()` are the trust
+> contract — Zod-at-the-boundary not worth the cost). Patterns 3, 8
+> (frontend), 10, 15, 16, 18 remain as future refactor candidates of
 > varying urgency.
 >
 > Sprint 5 (P2 UX/performance) and Sprint 6 (P3 polish) both closed.
@@ -372,14 +374,24 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   enforces a floor).
 - `?page=` / `?limit=` — no pagination in current API.
 
-### Pattern 17: TypeScript `as T` casts — ⚠️ JUDGMENT CALL
-- **Locations** (verified 2026-06-05): 3 sites in `api/client.ts` —
-  `undefined as T` twice for null-body responses and `JSON.parse(text)
-  as T` once. All in the generic `request<T>()` wrapper where the
-  caller specifies the response shape.
-- **Refactor**: Either Zod the API boundary (large project; introduces
-  a runtime dep) or accept the trust contract (caller-declared `T`
-  matches the endpoint's actual shape). The status quo is the latter.
+### Pattern 17: TypeScript `as T` casts — ✅ ACCEPTED 2026-06-06
+- **Locations** (verified 2026-06-05): 3 sites in `api/client.ts:257-266`
+  — `undefined as T` twice (204 No Content + empty body) and
+  `JSON.parse(text) as T` once. All inside the generic `request<T>()`
+  wrapper where the caller specifies the response shape.
+- **Decision**: accept as the trust contract. Each caller of
+  `request<T>()` declares `T` from the API contract and is responsible
+  for that being correct. The alternative — Zod at the boundary —
+  duplicates type declarations into runtime schemas across ~80
+  endpoints, introduces a runtime dependency, and makes the boundary
+  noisier without catching anything the existing TS types don't
+  already encode. The attack surface for "backend returns the wrong
+  shape" is internal-only (no third-party API ingestion), so the
+  runtime check buys little.
+- **Watch for**: a 4th `as T` in `request<T>()` would indicate the
+  generic is being used outside its narrow "null-body or JSON-body"
+  shape — flag and rework. The 3 existing casts are bounded; new
+  ones are the smell.
 
 ### Pattern 18: Test/production LOC ratio — HIGH
 - **Production**: ~10,000 LOC stores
