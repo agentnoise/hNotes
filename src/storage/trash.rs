@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 
@@ -8,6 +8,19 @@ use super::helpers::rename_with_fallback;
 use super::path_util::PathUtil;
 use super::types::{TrashEntry, TRASH_DIR_NAME, TRASH_METADATA_FILE};
 use super::StorageEngine;
+
+/// SQLite WAL-mode sidecar extensions paired with `.hnotesdb` databases.
+/// `with_extension("hnotesdb-wal")` on `foo.hnotesdb` produces
+/// `foo.hnotesdb-wal`, which matches what SQLite writes alongside the main
+/// database file.
+const SIDECAR_EXTS: &[&str] = &["hnotesdb-wal", "hnotesdb-shm"];
+
+/// Yields the WAL/SHM sidecar paths a `.hnotesdb` file could have, whether
+/// or not they currently exist. Callers filter on `.exists()` and decide
+/// the action (move / restore / delete).
+fn sidecar_paths(base: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    SIDECAR_EXTS.iter().map(move |ext| base.with_extension(ext))
+}
 
 impl StorageEngine {
     /// Returns the path to the .trash directory.
@@ -174,19 +187,18 @@ impl StorageEngine {
         // These must be moved together with the main file for the database to be
         // functional after restoration.
         if !is_dir {
-            for ext in &["-wal", "-shm"] {
-                let sidecar = safe_path.with_extension(format!("hnotesdb{}", ext));
-                if sidecar.exists() {
-                    let sidecar_dest = trash_dest.with_extension(format!("hnotesdb{}", ext));
-                    // Best-effort: if sidecar move fails, log but don't fail
-                    // the trash operation. The main file is already in trash.
-                    if let Err(e) = rename_with_fallback(&sidecar, &sidecar_dest) {
-                        tracing::warn!(
-                            path = %sidecar.display(),
-                            error = %e,
-                            "Failed to move sidecar file to trash"
-                        );
-                    }
+            for (src_sidecar, dst_sidecar) in sidecar_paths(&safe_path).zip(sidecar_paths(&trash_dest)) {
+                if !src_sidecar.exists() {
+                    continue;
+                }
+                // Best-effort: if sidecar move fails, log but don't fail
+                // the trash operation. The main file is already in trash.
+                if let Err(e) = rename_with_fallback(&src_sidecar, &dst_sidecar) {
+                    tracing::warn!(
+                        path = %src_sidecar.display(),
+                        error = %e,
+                        "Failed to move sidecar file to trash"
+                    );
                 }
             }
         }
@@ -324,19 +336,20 @@ impl StorageEngine {
         // SQLite WAL-mode databases have .hnotesdb-wal and .hnotesdb-shm sidecars
         // that were moved to trash alongside the main file.
         if !entry.is_dir {
-            for ext in &["-wal", "-shm"] {
-                let sidecar_in_trash = trash_item_path.with_extension(format!("hnotesdb{}", ext));
-                if sidecar_in_trash.exists() {
-                    let sidecar_dest = restore_path.with_extension(format!("hnotesdb{}", ext));
-                    // Best-effort: if sidecar restore fails, log but don't fail
-                    // the restore operation. The main file is already restored.
-                    if let Err(e) = rename_with_fallback(&sidecar_in_trash, &sidecar_dest) {
-                        tracing::warn!(
-                            path = %sidecar_in_trash.display(),
-                            error = %e,
-                            "Failed to restore sidecar file from trash"
-                        );
-                    }
+            for (src_sidecar, dst_sidecar) in
+                sidecar_paths(&trash_item_path).zip(sidecar_paths(&restore_path))
+            {
+                if !src_sidecar.exists() {
+                    continue;
+                }
+                // Best-effort: if sidecar restore fails, log but don't fail
+                // the restore operation. The main file is already restored.
+                if let Err(e) = rename_with_fallback(&src_sidecar, &dst_sidecar) {
+                    tracing::warn!(
+                        path = %src_sidecar.display(),
+                        error = %e,
+                        "Failed to restore sidecar file from trash"
+                    );
                 }
             }
         }
@@ -412,9 +425,9 @@ impl StorageEngine {
             } else if item_path.exists() {
                 fs::remove_file(&item_path)?;
             }
-            // Also remove sidecar files
-            for ext in &["-wal", "-shm"] {
-                let sidecar = item_path.with_extension(format!("hnotesdb{}", ext));
+            // Also remove sidecar files (best-effort; quiet on failure since
+            // the metadata entry is about to disappear either way).
+            for sidecar in sidecar_paths(&item_path) {
                 if sidecar.exists() {
                     let _ = fs::remove_file(&sidecar);
                 }
