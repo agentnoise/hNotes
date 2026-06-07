@@ -9,26 +9,24 @@
  * so there is no conflict from shared state.
  */
 
-import { getTree } from '@stores/fileTree.svelte';
+import { getTree, createNewNote } from '@stores/fileTree.svelte';
 import { openTab } from '@stores/tabs.svelte';
-import { createNewNote } from '@stores/fileTree.svelte';
 import { resolveWikilink } from '@utils/wikilinkResolver';
 import { showToast } from '@stores/toast.svelte';
+import { createModalStore } from './modalStore.svelte';
 
-let isOpen = $state(false);
-let targetName = $state('');
+const store = createModalStore<string>();
 
 export function getIsOpen(): boolean {
-  return isOpen;
+  return store.getIsOpen();
 }
 
 export function getTargetName(): string {
-  return targetName;
+  return store.getPayload() ?? '';
 }
 
 export function openWikilinkCreate(name: string): void {
-  targetName = name;
-  isOpen = true;
+  store.open(name);
 }
 
 /** Resolve a wikilink target: navigate if it exists, otherwise open the create modal.
@@ -54,8 +52,8 @@ export function resolveWikilinkClick(wikilinkTarget: string): boolean {
 
 /** Confirm creation — create the note and navigate to it */
 export function handleConfirmCreate(): void {
-  const name = targetName;
-  isOpen = false;
+  const name = store.getPayload() ?? '';
+  store.close();
   createNewNote(null, name).then((newPath: string | null) => {
     if (newPath) {
       openTab(newPath);
@@ -67,5 +65,5 @@ export function handleConfirmCreate(): void {
 
 /** Cancel the modal */
 export function handleCancelCreate(): void {
-  isOpen = false;
+  store.close();
 }

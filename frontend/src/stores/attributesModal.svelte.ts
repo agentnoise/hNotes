@@ -1,32 +1,30 @@
 /**
  * AttributesModal store — manages the open/close state for the attributes modal.
- * Uses Svelte 5 runes for shared reactive state.
  *
  * The attributes modal is accessible from:
  * - The "Attributes" toolbar button in EditorToolbar
  * - The /attributes slash command
  * - The "Attributes" context menu item on file tree nodes
+ *
+ * Pure open/close — no payload — so this is the canonical example of
+ * the `createModalStore<void>` shape.
  */
+import { createModalStore } from './modalStore.svelte';
 
-/** Whether the attributes modal is open */
-let isOpen = $state<boolean>(false);
+const store = createModalStore<void>();
 
-/** Get whether the attributes modal is open */
 export function getIsOpen(): boolean {
-  return isOpen;
+  return store.getIsOpen();
 }
 
-/** Open the attributes modal */
 export function openAttributesModal(): void {
-  isOpen = true;
+  store.openEmpty();
 }
 
-/** Close the attributes modal */
 export function closeAttributesModal(): void {
-  isOpen = false;
+  store.close();
 }
 
-/** Reset store state (for testing) */
 export function resetStore(): void {
-  isOpen = false;
+  store.resetStore();
 }

@@ -1,62 +1,46 @@
 /**
  * CreateWhiteboardModal store — state for the "create whiteboard" modal.
  *
- * Follows the createItemModal pattern: open/close state, parent path,
- * and an optional afterCreate callback that fires BEFORE navigation
- * (so the caller can insert a [[wikilink]] into the current editor).
+ * Built on `createCanvasModalStore`, which bakes in the shared flow with
+ * createDiagramModal: open with optional parent path + afterCreate
+ * callback, confirm with name → default-name fallback → backend create →
+ * strip extension → callback → refreshTree → navigate.
  */
 
 import { createWhiteboard } from './whiteboard.svelte';
-import { refreshTree } from './fileTree.svelte';
 import { navigateToWhiteboard } from './router.svelte';
+import { createCanvasModalStore } from './canvasModalStore.svelte';
 
-let isOpen = $state(false);
-let parentPath = $state<string | undefined>(undefined);
-let afterCreateCallback = $state<((whiteboardName: string) => void) | null>(null);
+const store = createCanvasModalStore({
+  defaultName: 'Untitled Whiteboard',
+  extension: 'whiteboard',
+  create: createWhiteboard,
+  navigate: navigateToWhiteboard,
+});
 
 export function getIsOpen(): boolean {
-  return isOpen;
+  return store.getIsOpen();
 }
 
 export function getParentPath(): string | undefined {
-  return parentPath;
+  return store.getParentPath();
 }
 
 export function openCreateWhiteboardModal(
   folderPath?: string,
   callback?: (whiteboardName: string) => void,
 ): void {
-  parentPath = folderPath;
-  afterCreateCallback = callback ?? null;
-  isOpen = true;
+  store.open(folderPath, callback);
 }
 
 export function closeCreateWhiteboardModal(): void {
-  isOpen = false;
-  parentPath = undefined;
-  afterCreateCallback = null;
+  store.close();
 }
 
 export async function confirmCreateWhiteboard(name: string): Promise<void> {
-  isOpen = false;
-  const cb = afterCreateCallback;
-  afterCreateCallback = null;
-
-  const rawName = name.trim() || 'Untitled Whiteboard';
-  const res = await createWhiteboard(rawName, parentPath);
-  if (!res) return;
-
-  if (cb) {
-    const wbName = res.path.split('/').pop()?.replace(/\.whiteboard$/, '') ?? rawName;
-    cb(wbName);
-  }
-
-  await refreshTree();
-  navigateToWhiteboard(res.path);
+  await store.confirm(name);
 }
 
 export function resetStore(): void {
-  isOpen = false;
-  parentPath = undefined;
-  afterCreateCallback = null;
+  store.resetStore();
 }
