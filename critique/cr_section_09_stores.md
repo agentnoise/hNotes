@@ -82,17 +82,22 @@ Documented in the factory's module comment. Future numeric-persisted preferences
 **Fix:** Per-domain test helpers that reset just the stores they touch.
 
 #### [P2-008] Modal stores (`createDatabaseModal`, `createDiagramModal`, `createWhiteboardModal`, `createItemModal`, `aiPromptModal`, `attributesModal`, `imagePicker`, `wikilinkCreate`) have nearly identical shape
-**Status:** Open
-**Files:** `frontend/src/stores/createDatabaseModal.svelte.ts`, `createDiagramModal.svelte.ts`, `createWhiteboardModal.svelte.ts`, `createItemModal.svelte.ts`, `aiPromptModal.svelte.ts`, `attributesModal.svelte.ts`
-**Issue:** Each modal store has:
-- `isOpen()` getter
-- `open(...)` function
-- `close()` function
-- Optional payload state
-- Optional validation state
+**Status:** ✅ Closed 2026-06-07 (sprint7-modal-store-factory) — partial scope
+**Files:** `frontend/src/stores/createDatabaseModal.svelte.ts`, `createDiagramModal.svelte.ts`, `createWhiteboardModal.svelte.ts`, `createItemModal.svelte.ts`, `aiPromptModal.svelte.ts`, `attributesModal.svelte.ts`, `imagePicker.svelte.ts`, `wikilinkCreate.svelte.ts`
+**Issue:** Each modal store has: `isOpen()` getter, `open(...)` function, `close()` function, optional payload state.
+**Fix:** Two new factories landed:
+- `createModalStore<Payload>()` in `modalStore.svelte.ts` — generic isOpen + payload + open/close/reset.
+- `createCanvasModalStore(spec)` in `canvasModalStore.svelte.ts` — pairs the whiteboard/diagram modals via a `CanvasModalSpec` (defaultName, ext, backend create fn, navigate fn). Mirrors the backend's CanvasSpec layout.
 
-The factory pattern from Section 7 (`createFloatingMenuStore<T>`) is referenced in AGENTS.md. The modal stores should use the same factory.
-**Fix:** Refactor each modal to use `createFloatingMenuStore<Payload>()`.
+**Scope correction:** the cr_section recommended reusing `createFloatingMenuStore<T>`, but on audit that factory is shaped for keyboard-navigable list menus (items[], selectedIndex, commandCallback, decorationNode for positioning). Modals don't have any of those. New factories are the right abstraction.
+
+**Migrated (6):** attributesModal, imagePicker, wikilinkCreate, aiPromptModal, createWhiteboardModal, createDiagramModal. Public API of each preserved → all 6 test suites pass without modification.
+
+**NOT migrated (2 — documented in `modalStore.svelte.ts`):**
+- `createItemModal` — template-vs-blank async branching with folder-vs-note recovery paths dominates the confirm path (~10 LOC of factory-able boilerplate against ~80 LOC of custom logic).
+- `createDatabaseModal` — database-specific template instantiation has partial-success recovery (verify-after-create) that doesn't fit the generic confirm flow.
+
+Forcing those two through the factory would hide the complexity rather than remove it.
 
 #### [P2-009] `tags.svelte.ts` and `tagsEditor.svelte.ts` are split but related
 **Status:** Open
