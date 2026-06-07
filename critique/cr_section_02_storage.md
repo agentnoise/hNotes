@@ -108,16 +108,15 @@ let rel_str = rel
 **Fix:** Extract to `helpers.rs` as `pub fn path_to_forward_slash(path: &Path) -> String`.
 
 #### [P2-007] Sidecar file handling duplicated in `move_to_trash_at` and `restore_from_trash`
-**Status:** Open
+**Status:** ✅ Closed 2026-06-07 (sprint7-trash-sidecar-dry)
 **Files:** `src/storage/trash.rs:177-192`, `src/storage/trash.rs:327-342`, `src/storage/trash.rs:416-421`
 **Issue:** The `["-wal", "-shm"]` sidecar extension list and the loop that moves/restores/deletes them appears 3 times. Each occurrence has slightly different error handling.
-**Fix:** Extract to `helpers.rs`:
+**Fix:** Extracted as module-local helpers in `trash.rs`:
 ```rust
-pub const SIDECAR_EXTS: &[&str] = &["wal", "shm"];
-pub fn sidecar_paths_for(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
-    SIDECAR_EXTS.iter().map(move |ext| path.with_extension(format!("hnotesdb-{}", ext)))
-}
+const SIDECAR_EXTS: &[&str] = &["hnotesdb-wal", "hnotesdb-shm"];
+fn sidecar_paths(base: &Path) -> impl Iterator<Item = PathBuf> + '_ { ... }
 ```
+Each callsite filters on `.exists()` and applies its own action — pair-iteration via `.zip()` aligns src→dst for move/restore, single iteration for delete. Kept module-local because no caller outside `trash.rs` references the sidecar suffix list (the original suggestion targeted `helpers.rs` but that would broaden the scope without a second consumer).
 
 #### [P2-008] `walk_md_files` has two implementations
 **Status:** Open
