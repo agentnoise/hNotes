@@ -86,7 +86,7 @@ It's hard to navigate, hard to test, hard to extend. Adding a new view type requ
 **Fix:** Extract a `useResize(startWidthRef, setWidth, isActiveRef, directionSign = 1)` hook or just a single `startResize(direction)` that handles both.
 
 #### [P2-005] Popstate handler and `deepLinkTab` duplicate view-to-tab mapping
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-07 — duplication no longer exists in App.svelte
 **Files:** `frontend/src/App.svelte:244-261` (deepLinkTab) and `frontend/src/App.svelte:380-406` (onPopstate callback)
 **Issue:** Both contain:
 ```ts
@@ -96,7 +96,7 @@ if (view === 'whiteboard') return wbPath;
 if (view === 'diagram') return dgPath;
 return path;
 ```
-**Fix:** Extract to a `mapViewToTab()` function in the router store; both call sites use it.
+**Audit 2026-06-07:** Neither block exists in current App.svelte (233 LOC, post-§49 refactor). `deepLinkTab` was removed during the god-component split — see `App.svelte:116-125`, `handleInitialDeepLink` is now a stub that just calls `refreshTree()` with a comment that "full deep-link validation is left as future work." The `onPopstate` callback (lines 197-205) receives a `path` and `void`s it; the router store + AppRouter's `$derived` chain handles re-render without any per-view branching at the App layer. The only place the original view-to-tab mapping still lives is the test file `frontend/src/stores/appInitDeepLink.test.ts:79-86`, where it's an **inline copy** in `deepLinkTab()`. See P2-023 below for the larger concern this exposes.
 
 #### [P2-006] Five `untrack` calls to break reactive dependency tracking
 **Status:** Open
@@ -228,6 +228,15 @@ const VIEW_HANDLERS = {
 **File:** (no BroadcastChannel usage)
 **Issue:** A user with two tabs open will have desynced state. The router doesn't broadcast.
 **Fix:** Optional BroadcastChannel for state sync. Or document the limitation.
+
+#### [P2-023] Deep-link reconciliation regressed during §49; test silently passes
+**Status:** Open — surfaced 2026-06-07 (sprint7-view-to-tab-dry audit)
+**Files:** `frontend/src/App.svelte:116-125` (stub), `frontend/src/stores/appInitDeepLink.test.ts:79-107` (inline copy of the production logic)
+**Issue:** The §49 refactor removed `deepLinkTab` + the full `handleInitialDeepLink` reconciliation logic from `App.svelte`. The current `handleInitialDeepLink` is a no-op stub that calls `refreshTree()` and returns; the comment says full deep-link validation is "left as future work." So when a user reloads on a URL whose path belongs to a different workspace than the saved active workspace, the original bug §07 P3-001 was meant to prevent (loading the URL path against the wrong workspace root) can resurface — the activeTab→loadNote effect runs against the active workspace's root regardless of what the URL points at.
+
+The regression test `appInitDeepLink.test.ts` does NOT catch this. It defines its own `deepLinkTab()` and `handleInitialDeepLink()` inline (lines 79-96) and calls them from `driveReload()`. The test never imports or invokes the production App.svelte handler — it asserts behavior of its own copy of the logic. As a result the test passes whether or not the production code is correct, which makes it a documentation artifact rather than a regression guard.
+
+**Fix:** Either (a) restore the deep-link reconciliation in App.svelte by introducing a `currentRouteAsTabId()` helper in the router store, calling it from a real `handleInitialDeepLink`, and updating the test to drive the production helper instead of its inline copy; OR (b) explicitly document that deep-link reconciliation was dropped in §49 (no UX regression in practice for single-workspace users) and remove the now-meaningless inline-copy test. Pick one based on whether the multi-workspace reload-URL UX is a feature we want to keep.
 
 ---
 
