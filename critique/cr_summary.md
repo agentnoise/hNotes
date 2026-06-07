@@ -45,9 +45,12 @@
 > plus 13 per-domain modules; Pattern 15 sub-4 audit closed 2026-06-06
 > (frontend already notifies backend on every theme mutation; the
 > residual out-of-band-edit gap is subsumed by the workspace-settings-
-> cache latent issue). Only Pattern 8 backend god files (`api/notes.rs`,
-> `api/databases.rs`, `api/auth.rs`) remain as a real refactor candidate;
-> Patterns 10 and 18 are watch-only/observational.
+> cache latent issue); Pattern 8 backend `auth.rs` (707 LOC) split
+> 2026-06-06 into 7 per-concern modules (handlers/middleware/
+> rate_limit/types/responses/cookies/utils) + barrel. Pattern 8
+> backend `notes.rs` documented as NOT a real god file (475 LOC of
+> tidy small functions); only `databases.rs` remains as a real
+> Pattern 8 target. Patterns 10 and 18 are watch-only/observational.
 >
 > Sprint 5 (P2 UX/performance) and Sprint 6 (P3 polish) both closed.
 > Sprint 6 added the semantic theme parity test, fixed the
@@ -259,8 +262,26 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   databases.rs are *not* dominated by triple-match boilerplate; they
   already use `??` propagation — the file-size argument for splitting
   them rests on actual size (notes.rs 475 LOC, databases.rs 990 LOC,
-  auth.rs 707 LOC) and not on boilerplate ratio. Lower priority than
-  previously assumed.
+  auth.rs 707 LOC) and not on boilerplate ratio.
+  - ✅ **auth.rs split 2026-06-06**: 707 LOC monolith → 7 modules
+    + 33 LOC barrel. handlers.rs (353), middleware.rs (149),
+    rate_limit.rs (83), types.rs (53), responses.rs (51),
+    cookies.rs (36), utils.rs (20). External imports
+    (`crate::api::auth::AuthInfo`, `RateLimiter`,
+    `require_permission`, each handler) preserved via mod.rs
+    re-exports. Pure structural — no behavior change; the auth
+    handlers' Pattern 7 outlier status (custom per-ErrorKind
+    mapping + side effects) is unchanged. Backend tests 953/953.
+  - ⚠️ **notes.rs (475 LOC) audit**: handlers are 44–95 LOC each,
+    helpers are ≤15 LOC. No monster functions, no boilerplate
+    domination. The "god file" label was a size count that didn't
+    survive inspection — splitting it would be busy work without
+    a real navigability win. Documented as NOT a Pattern 8 target.
+  - ⏳ **databases.rs (990 LOC)** still open. Real god-functions
+    inside: `update_database` (207 LOC) and
+    `post_database_subpath` (331 LOC). The win there is
+    *decomposing* those two handlers, not just a file split —
+    leave for a separate sprint.
 - **Frontend (✅ closed)**: All 5 god components + the API client
   shipped refactors between Goal 49 and Sprint 6:
   - `App.svelte` 756 → 212 LOC (Goal 49)
