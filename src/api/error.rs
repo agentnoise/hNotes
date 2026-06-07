@@ -22,6 +22,10 @@ pub struct AppError {
     /// `"code"`. Lets the frontend disambiguate "this 4xx means X" without
     /// string-matching against the human-readable `message`.
     pub code: Option<&'static str>,
+    /// Override the HTTP status code derived from `io::ErrorKind`. Used for
+    /// statuses with no matching `ErrorKind` (e.g., 401 Unauthorized). When
+    /// `None`, the mapping in [`IntoResponse`] applies.
+    pub status: Option<StatusCode>,
 }
 
 impl AppError {
@@ -35,6 +39,7 @@ impl AppError {
             error,
             message: None,
             code: None,
+            status: None,
         }
     }
 
@@ -53,6 +58,19 @@ impl AppError {
             error,
             message: Some(message),
             code: None,
+            status: None,
+        }
+    }
+
+    /// Constructs a 401 Unauthorized response. `io::ErrorKind` has no
+    /// `Unauthorized` variant, so this uses a status override; the embedded
+    /// error is `PermissionDenied` purely for tracing/logging consistency.
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self {
+            error: io::Error::new(io::ErrorKind::PermissionDenied, "unauthorized"),
+            message: Some(message.into()),
+            code: None,
+            status: Some(StatusCode::UNAUTHORIZED),
         }
     }
 
@@ -85,6 +103,16 @@ impl From<io::Error> for AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        if let Some(status) = self.status {
+            let message = self
+                .message
+                .unwrap_or_else(|| self.error.to_string());
+            let mut body = serde_json::json!({ "error": message });
+            if let Some(code) = self.code {
+                body["code"] = serde_json::Value::String(code.to_string());
+            }
+            return (status, Json(body)).into_response();
+        }
         let (status, message) = match self.error.kind() {
             io::ErrorKind::NotFound => (
                 StatusCode::NOT_FOUND,
