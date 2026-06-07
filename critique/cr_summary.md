@@ -29,12 +29,15 @@
 > at-rest AI key, workspace-path consent token, isAuthEndpoint
 > tightening, CellEditorUrl XSS, URL-safety helpers) landed.
 >
-> Patterns 1, 2, 4, 5, 12 are now extracted. Pattern 1 (atomic write)
-> closed via P1-B; Pattern 4 (SSRF guard) via the dedicated extraction;
-> Patterns 2, 5, 12 closed in Sprint 4. Patterns 3, 6–11, 13–18 remain
-> as future refactor candidates of varying urgency — Pattern 7
-> (`blocking()` triple-match macro) is the most impactful still open
-> since it unblocks the backend god-file split.
+> Patterns 1, 2, 4, 5, 6, 7, 9, 11, 12, 13, 14 are now extracted or
+> documented as closed. Pattern 1 (atomic write) closed via P1-B;
+> Pattern 4 (SSRF guard) via the dedicated extraction; Patterns 2, 5,
+> 12 closed in Sprint 4; Patterns 6, 9, 11, 13, 14 closed in Sprint 6
+> P3 polish; Pattern 7 closed 2026-06-06 (scope corrected and 9 simple
+> sites migrated to `Result<_, AppError>` + `??` propagation; auth.rs's
+> 7 sites and import.rs's 1 site documented as intentional). Patterns
+> 3, 8 (frontend), 10, 15–18 remain as future refactor candidates of
+> varying urgency.
 >
 > Sprint 5 (P2 UX/performance) and Sprint 6 (P3 polish) both closed.
 > Sprint 6 added the semantic theme parity test, fixed the
@@ -203,8 +206,8 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
   their human filename; user-named whiteboards/databases get a URL-safe
   slug.
 
-### Pattern 7: `blocking()` triple-match — 30+ INSTANCES
-- **Location**: All `api/*` handlers. Pattern:
+### Pattern 7: `blocking()` triple-match — ✅ CLOSED 2026-06-06
+- **Original claim**: "30+ instances" of
   ```rust
   match blocking(move || ...).await {
       Ok(Ok(x)) => { /* success */ }
@@ -212,13 +215,42 @@ The review was committed at 08:05–08:27 on 2026-06-02. Goals 47, 48, and 49 sh
       Err(e) => e.into_response(),
   }
   ```
-- **Refactor**: `blocking_handler!` macro or a `BlockingResult<T>` trait with `.into_response()`.
+  with a proposed `blocking_handler!` macro fix.
+- **Reality on inspection**: only **17** literal triple-match sites; the
+  other ~73 `blocking()` uses are already `blocking(...).await??` propagation
+  in handlers that return `Result<_, AppError>` (notes.rs, databases.rs,
+  whiteboards.rs, etc.). Those needed no work. The macro fix proposed in
+  the original doc was the wrong tool — `??` propagation in
+  `Result<_, AppError>` handlers already removes the boilerplate.
+- **Fix shipped**: migrated the 9 simple sites in `api_keys.rs` (3) and
+  `plugins.rs` (6) to return `Result<_, AppError>` and use `??`. Added
+  `AppError::unauthorized(msg)` constructor + a `status: Option<StatusCode>`
+  override field on `AppError` for cases where `io::ErrorKind` has no
+  matching variant (currently only 401). Replaced the per-file
+  `bad_request_json` / `forbidden_json` / `unauthorized_json` / `not_found_json`
+  helpers with `AppError::user(...)` / `AppError::unauthorized(...)` calls
+  that flow through the existing `IntoResponse` mapping. Net: ~150 LOC
+  removed across api_keys.rs + plugins.rs, behavior preserved (status
+  codes verified by tests; "Plugin call failed: {e}" inner-error leak in
+  dispatch_plugin_endpoint replaced with the standard generic 500 message
+  — strictly safer).
+- **Not migrated** (intentionally):
+  - `auth.rs` (7 sites): custom per-`io::ErrorKind` mapping, nested
+    blocking, side effects (rate-limiter reset, AI manager unlock,
+    cookie set, custom JSON error shapes) that don't fit `AppError`'s
+    stock mapping. Touching these risks the auth flow; leave as-is.
+  - `import.rs` (1 site): the triple-match is a deliberate per-file
+    outcome accumulator inside the bulk-import loop — `Ok(Err)` pushes
+    to the `failed` array rather than short-circuiting. Not boilerplate.
 
 ### Pattern 8: God components — PARTIALLY CLOSED
 - **Backend (still open)**: `api/notes.rs`, `api/databases.rs`, `api/auth.rs`
-  (Section 1). Each is dominated by the `blocking()` triple-match
-  boilerplate (Pattern 7) so the natural split is the macro extraction,
-  not a file split.
+  (Section 1). With Pattern 7's premise corrected — notes.rs and
+  databases.rs are *not* dominated by triple-match boilerplate; they
+  already use `??` propagation — the file-size argument for splitting
+  them rests on actual size (notes.rs 475 LOC, databases.rs 990 LOC,
+  auth.rs 707 LOC) and not on boilerplate ratio. Lower priority than
+  previously assumed.
 - **Frontend (✅ closed)**: All 5 god components shipped refactors
   between Goal 49 and P1-Q/R:
   - `App.svelte` 756 → 212 LOC (Goal 49)
