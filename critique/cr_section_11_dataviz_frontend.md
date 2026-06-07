@@ -160,9 +160,9 @@ The pattern is similar but the type-specific logic differs. A generic `CellEdito
 **Fix:** Extract `@xyflow/svelte` wrappers to a `lib/xyflow/` directory.
 
 #### [P2-013] `DatabaseViewer` handles 8 column types via switch — no per-type logic in the cell editor
-**Status:** Open (positive pattern)
+**Status:** ✅ Closed (sprint7-dbquery-embed-dry, 2026-06-07) — further improved
 **Issue:** Good — the column type logic is in the backend (Section 5); the frontend just renders.
-**Fix:** None.
+**Resolution:** The 8-way per-type switch the entry flagged as a *positive* pattern was further consolidated by sprint7's `<CellEditor>` dispatcher extraction (§11 P2-007). Previously the same switch appeared in DbQueryEmbed, DatabaseTableView, and KanbanCard; now all three render through a single `<CellEditor>` that owns the switch. The "frontend just renders" positive pattern still holds; the dispatch now lives in exactly one place.
 
 ---
 

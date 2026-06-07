@@ -85,32 +85,16 @@ before calling `resolve_effective_root` (which also calls `validate_root_path` i
 ### DRY (Don't Repeat Yourself)
 
 #### [P2-006] Three near-identical `unauthorized_json` / `forbidden_json` / `bad_request_json` / `not_found_json` helpers
-**Status:** Open
+**Status:** ✅ Closed (Pattern 7, 2026-06-06) — partial
 **Files:** `src/api/auth.rs:549-568`, `src/api/api_keys.rs:47-69`, `src/api/plugins.rs:541-555`
 **Issue:** The same JSON error response builders are reimplemented in 3+ files. The auth.rs versions have `WWW_AUTHENTICATE` header, api_keys.rs is bare, plugins.rs has its own `bad_request_json` and `not_found_json`. Total: 4 functions across 3 files that do the same thing.
-**Fix:** Move all four to `src/api/error.rs` (or a new `src/api/responses.rs` module) as `pub fn error_response(status, msg)`, `pub fn not_found(msg)`, `pub fn unauthorized(msg)`, `pub fn forbidden(msg)`, `pub fn bad_request(msg)`. Have them all set `WWW_AUTHENTICATE` when the status is 401.
+**Resolution:** Pattern 7 replaced the api_keys.rs and plugins.rs helpers entirely — both files now use `AppError::user(...)` / `AppError::unauthorized(...)` calls that flow through the existing `IntoResponse` mapping, with no per-file response builders. The auth.rs helpers were intentionally kept and live in `src/api/auth/responses.rs` (Pattern 8 backend split, 2026-06-06) because they carry wire-format details — `WWW-Authenticate` header on 401s and the frontend-contract `retry_after_seconds` JSON field on 429s — that `AppError`'s stock mapping doesn't emit. Documented as intentional outliers.
 
 #### [P2-007] `Ok(Ok(...)) / Ok(Err(...)) / Err(...)` triple-match pattern repeated 20+ times
-**Status:** Open
+**Status:** ✅ Closed (Pattern 7, 2026-06-06)
 **Files:** `src/api/auth.rs:188-238` (setup), `src/api/auth.rs:251-302` (login), `src/api/auth.rs:323-377` (change), `src/api/api_keys.rs:94-117`, `src/api/api_keys.rs:140-168`, `src/api/api_keys.rs:183-203`, `src/api/plugins.rs:56-69`, `src/api/plugins.rs:117-154`, `src/api/plugins.rs:178-203`, `src/api/plugins.rs:226-278`, `src/api/plugins.rs:296-306`, `src/api/plugins.rs:316-326`, `src/api/plugins.rs:336-346`, `src/api/plugins.rs:363-373`, `src/api/plugins.rs:391-439`, etc.
-**Issue:** Every handler that calls `blocking()` has to match `Result<Result<T, io::Error>, JoinError>` and construct the response. This is verbose and error-prone. Example:
-```rust
-match blocking(move || ...).await {
-    Ok(Ok(resp)) => (StatusCode::OK, axum::Json(resp)).into_response(),
-    Ok(Err(e)) => AppError::new(e).into_response(),
-    Err(e) => e.into_response(),
-}
-```
-**Fix:** Add a `blocking_json` helper to `state.rs` that returns a `Result<Response, AppError>`:
-```rust
-pub async fn blocking_json<F, T>(f: F) -> Result<axum::response::Response, AppError>
-where F: FnOnce() -> T + Send + 'static, T: Serialize + Send + 'static
-{
-    let r = blocking(f).await??;
-    Ok((StatusCode::OK, axum::Json(r)).into_response())
-}
-```
-This eliminates 20+ match arms.
+**Issue:** Every handler that calls `blocking()` has to match `Result<Result<T, io::Error>, JoinError>` and construct the response.
+**Resolution:** Pattern 7 audited the actual count and found 17 literal triple-matches (not 20+). Migrated 9 sites in api_keys.rs (3) + plugins.rs (6) to `Result<_, AppError>` returns using `??` propagation — the same pattern notes.rs/databases.rs/whiteboards.rs already used. Auth.rs (7 sites) and import.rs (1 site) intentionally left as-is: auth has custom per-`io::ErrorKind` mapping + side effects (rate-limiter reset, AI manager unlock/rotate, cookie set, custom JSON shapes); import.rs's triple-match is a deliberate per-file outcome accumulator inside the bulk-import loop. Both documented as intentional outliers.
 
 #### [P2-008] `validate_path` is reimplemented in notes.rs instead of calling `helpers::validate_root_path` or `PathUtil::validate_user_path`
 **Status:** Open

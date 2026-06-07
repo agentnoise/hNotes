@@ -127,10 +127,10 @@ Then `read_rows` and `read_single_row` differ only in iteration source (table sc
 **Fix:** The fix itself was "Document the contract; trust the abstraction." Audit 2026-06-07 confirmed: `validate_canvas_json` is the single backend implementation already, and after sprint7-canvas-diagram-dry the handlers in `whiteboards.rs` and `diagrams.rs` no longer need to invoke it directly — the shared `handle_get`/`handle_update` in `canvas_files.rs` own the call. Frontend has its own validation (separate trust domain). No code change needed; the entry was always a "watch for drift" note rather than an actionable refactor.
 
 #### [P2-007] `slug_from_name` exists in 3 places (also P1-001)
-**Status:** Open
+**Status:** ✅ Closed (P1-E, Sprint 1)
 **Files:** `src/databases/mod.rs:173`, `src/api/canvas_files.rs:14`, plus likely a similar function in `src/api/notes.rs` (need to check Section 6)
 **Issue:** Three implementations of the same concept. Section 1 flagged this as the most-duplicated utility.
-**Fix:** Single canonical implementation in `src/storage/path_util.rs` or a new `src/util/slug.rs`. Import from there.
+**Resolution:** P1-E (Sprint 1) extracted the canonical `slug_from_name` to `src/storage/helpers.rs:214`. Verified 2026-06-07: `src/databases/mod.rs:166` and `src/api/canvas_files.rs:32` both `pub use crate::storage::slug_from_name;` — they're re-exports, not duplicate implementations. The canonical helper is the single source.
 
 #### [P2-008] `column_type_str` and `sqlite_affinity` both pattern-match `ColumnType`
 **Status:** Open

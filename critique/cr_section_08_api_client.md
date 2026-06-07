@@ -95,10 +95,10 @@ export function encodePathSegments(path: string): string {
 ```
 
 #### [P2-005] 1136-line client.ts is itself a god file
-**Status:** Open
+**Status:** ✅ Closed (Pattern 8 frontend, sprint6-pattern8-client-split 2026-06-06)
 **File:** `frontend/src/api/client.ts`
 **Issue:** The single file contains: generic `request`/`requestText`/`requestStream`, health, system, file tree, notes CRUD, move/rename, trash, batch ops, databases, whiteboards, diagrams, search, import, assets, icons, API keys, themes, auth, plugins. This is the API client version of the `App.svelte` god component problem.
-**Fix:** Split by domain: `notes.ts`, `databases.ts`, `whiteboards.ts`, etc. Keep `request<T>()` in `client.ts` (the generic wrapper).
+**Resolution:** Pattern 8 frontend split (sprint6). The 1,151-LOC monolith became a 126-LOC barrel re-export plus 13 per-domain modules: http.ts (254), system.ts (34), notes.ts (138), assets.ts (44), search.ts (19), importExport.ts (97), databases.ts (146), whiteboards.ts (51), diagrams.ts (51), templates.ts (54), icons.ts (84), apiKeys.ts (34), authClient.ts (59), plugins.ts (82). The `@api/client` import path is preserved via the barrel so ~50 caller files and the 1,757-LOC client.test.ts integration suite compile unchanged.
 
 #### [P2-006] `ai.ts`, `themes.ts`, `workspace.ts` re-implement similar patterns
 **Status:** Open
@@ -107,16 +107,16 @@ export function encodePathSegments(path: string): string {
 **Fix:** Consider a `api/<domain>/<entity>.ts` structure with index files re-exporting.
 
 #### [P2-007] Type imports in client.ts span 60 types
-**Status:** Open
+**Status:** ✅ Closed-by-subsumption (Pattern 8 frontend split, 2026-06-06)
 **File:** `frontend/src/api/client.ts:14-75`
-**Issue:** 60 type imports from `@app-types/index` in a single file. The types are well-organized in `index.ts` (884 LOC, single file).
-**Fix:** Split `types/index.ts` into per-domain type files (notes.ts, databases.ts, etc.) with a barrel re-export.
+**Issue:** 60 type imports from `@app-types/index` in a single file.
+**Resolution:** Subsumed by P2-005's client.ts split. The 60 type imports were redistributed across the 13 per-domain modules — each module imports only the types it needs (e.g., notes.ts imports the notes-related types, databases.ts imports the database types). The current barrel client.ts (126 LOC) has no type imports of its own; it just re-exports the public surface. The cr_section's recommended follow-up (splitting `types/index.ts` itself into per-domain type files) wasn't done — but it's a separate concern, no longer about client.ts being burdened with 60 imports. If you want that follow-up, file it as a new entry against §12 or types/index.ts.
 
 #### [P2-008] The `ApiError` type is referenced but not defined in this file
-**Status:** Open
+**Status:** ✅ Closed as accepted-by-design at review time
 **File:** `frontend/src/api/client.ts:25, 83`
 **Issue:** `body: ApiError | null` — `ApiError` is imported from `@app-types/index`. Good practice, but the type is centralized.
-**Fix:** None needed; this is correct.
+**Resolution:** The entry's own Fix line was "None needed; this is correct." Marking closed-as-accepted to clear it from the open backlog. The reviewer flagged it as visible cross-file reference but concluded it was correct cross-file reference. `ApiError` still lives in `@app-types/index` and is imported from `http.ts` (post-split) — the contract that types are centralized was never in dispute.
 
 #### [P2-009] `DEFAULT_TIMEOUT_MS = 10_000` is hardcoded
 **Status:** Open

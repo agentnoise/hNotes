@@ -99,10 +99,10 @@ return path;
 **Audit 2026-06-07:** Neither block exists in current App.svelte (233 LOC, post-§49 refactor). `deepLinkTab` was removed during the god-component split — see `App.svelte:116-125`, `handleInitialDeepLink` is now a stub that just calls `refreshTree()` with a comment that "full deep-link validation is left as future work." The `onPopstate` callback (lines 197-205) receives a `path` and `void`s it; the router store + AppRouter's `$derived` chain handles re-render without any per-view branching at the App layer. The only place the original view-to-tab mapping still lives is the test file `frontend/src/stores/appInitDeepLink.test.ts:79-86`, where it's an **inline copy** in `deepLinkTab()`. See P2-023 below for the larger concern this exposes.
 
 #### [P2-006] Five `untrack` calls to break reactive dependency tracking
-**Status:** Open
+**Status:** ✅ Closed (Pattern 9 audit, 2026-06-05)
 **File:** `frontend/src/App.svelte:155, 167, 177, 185, 191, 197, 203` (7 occurrences)
 **Issue:** `untrack` is used to read reactive state without subscribing. Used heavily around `switchNote`, `flushAutoSave`, `navigateToPath`, etc. This is a code smell — usually means the reactive model is being fought.
-**Fix:** Identify which calls truly need to be untracked (write effects) vs which can use `untrack` for cleanup. The 7 untracks may be reducible to 1-2 with a better reactive model.
+**Resolution:** Pattern 9 audit confirmed each App.svelte `untrack` site is inside the activeTab→loadNote dispatch effect (the 7 sites are still there in current code, lines 140-185). They're used to insulate each tab-kind branch's navigation + clear calls from the dep graph — defensive but cheap insurance against a future call adding a transitive `getActiveTab()` read. The "growth" signal was misleading; each site is a deliberate tool, not paranoia. See [[pattern_9_untrack_audit]] in cr_summary.md for the verdict.
 
 #### [P2-007] The 5 view dispatches in the template (lines 462-491) are parallel branches
 **Status:** Open

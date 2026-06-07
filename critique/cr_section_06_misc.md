@@ -181,14 +181,14 @@ The code is similar but the storage is different (Tantivy vs HashMap). The walk-
 **Fix:** Extract the `walk_files_for_indexing(roots, callback)` pattern (already in `storage::helpers::walk_md_files`). Both indexes use it.
 
 #### [P2-011] `walk_for_databases` (Section 5) and `walk_md_files` (storage) both walk the workspace
-**Status:** Open (cross-section with Section 5)
+**Status:** ✅ Closed (Pattern 5, Sprint 4)
 **Issue:** Three different "walk the workspace" implementations:
 - `walk_md_files` in `storage/helpers.rs` — collects `.md` files
 - `walk_for_databases` in `databases/storage.rs` — collects `.hnotesdb` files
 - (Implicit) plugin `walk_dir` in `runtime.rs:716` — collects all non-hidden files
 
 Each handles hidden directories slightly differently. The plugin walker doesn't filter extensions, just hidden.
-**Fix:** Unify the traversal into a single `walk_workspace(root, predicate, callback)` helper.
+**Resolution:** Pattern 5 (Sprint 4) extracted the canonical `walk_workspace<F>` in `storage/helpers.rs`. Verified 2026-06-07: `walk_for_databases` (databases/storage.rs:678-686) and the plugin walker (runtime.rs:795) both delegate to `crate::storage::walk_workspace`. `walk_md_files` is a thin `walk_workspace` + `.md` extension filter. Dot-entry skipping and recursion semantics live in one place; per-call-site filtering stays at the call site. No more divergence risk.
 
 #### [P2-012] `validate_endpoint_url` and `is_url_allowed_with_perms` (Section 4) duplicate SSRF logic
 **Status:** ✅ Closed (Pattern 4 — `src/security/url.rs` extracted with `OutboundPolicy` + `check_url_static` + `check_url`. AI manager + plugin runtime collapsed to ~5-line wrappers; -257 LOC at call sites)

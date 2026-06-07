@@ -95,7 +95,7 @@ The error message is generic and doesn't include the path. Also, the `else` bran
 **Fix:** Single `atomic_write(path, bytes)` function in `helpers.rs` that takes a path and raw bytes. Use a stable temp suffix: `path.with_extension("tmp.partial")` or use `path.with_file_name(format!(".tmp.{}.partial", uuid))`. All four callers use the same helper.
 
 #### [P2-006] Path-to-forward-slash conversion repeated
-**Status:** Open
+**Status:** ✅ Closed (subsumed by P2-010, sprint7-dry-trivial-bundle 2026-06-07)
 **Files:** `src/storage/crud.rs:325-328`, `src/storage/crud.rs:353-357`
 **Issue:** Both in `walk_md_files`:
 ```rust
@@ -105,7 +105,7 @@ let rel_str = rel
     .collect::<Vec<_>>()
     .join("/");
 ```
-**Fix:** Extract to `helpers.rs` as `pub fn path_to_forward_slash(path: &Path) -> String`.
+**Resolution:** Subsumed by P2-010's `forward_slash_relative(canonical_path, canonical_root, fallback)` helper. That helper contains the components+join("/") logic plus the strip_prefix fallback handling — both walk_md_files branches now route through it, so the standalone path-to-forward-slash extraction this entry called for is already covered. Kept as a private fn in crud.rs rather than promoting to helpers.rs because no caller outside crud.rs uses it.
 
 #### [P2-007] Sidecar file handling duplicated in `move_to_trash_at` and `restore_from_trash`
 **Status:** ✅ Closed 2026-06-07 (sprint7-trash-sidecar-dry)
