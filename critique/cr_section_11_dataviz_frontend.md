@@ -122,10 +122,12 @@ The pattern is similar but the type-specific logic differs. A generic `CellEdito
 **Fix:** Split into `<ColumnNameEditor>`, `<ColumnTypeEditor>`, `<ColumnOptionsEditor>`.
 
 #### [P2-007] `DbQueryEmbed` (345 LOC) duplicates SQL/result rendering
-**Status:** Open
+**Status:** ✅ Closed 2026-06-07 (sprint7-dbquery-embed-dry) — scope corrected
 **File:** `frontend/src/components/database/DbQueryEmbed.svelte` (345 LOC)
 **Issue:** The embed reads a code block, parses the SQL, calls the API, renders the result. Similar to a "notebook cell" in Jupyter. The result rendering is similar to `DatabaseViewer` but read-only.
-**Fix:** Extract a `<QueryResultTable>` component shared between DatabaseViewer and DbQueryEmbed.
+**Fix:** Audit found the real duplication wasn't "DbQueryEmbed vs DatabaseViewer" result-table layout — those genuinely differ (read-only badges/meta in DbQueryEmbed vs sortable/filterable headers in DatabaseTableView vs kanban-card field-stack in KanbanCard). The actual shared shape is the **8-way per-column-type editor dispatch ladder**, and it appeared in *three* components: DbQueryEmbed (51 LOC), DatabaseTableView (58 LOC), KanbanCard (55 LOC). Extracted `<CellEditor value column onSave>` to `frontend/src/components/database/CellEditor.svelte` (70 LOC). All three sites collapsed to single-line dispatch calls and dropped 8 per-editor imports each.
+
+**Net:** -96 LOC across 4 files. Adding a new column type is now one branch + one editor component, not three parallel edits across the dispatch sites. The cr_section's proposed `<QueryResultTable>` extraction would have been a forced abstraction; the dispatch ladder is the actual duplication.
 
 #### [P2-008] `KanbanCard` (359 LOC) and `KanbanView` (428 LOC) are tightly coupled
 **Status:** Open
