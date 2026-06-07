@@ -3,38 +3,44 @@
  *
  * Used by /ask, /write, and /translate commands to collect user input
  * before sending to the AI completion endpoint.
+ *
+ * Built on `createModalStore<PromptPayload>` — the payload carries both
+ * the display fields (title/message/placeholder/submitLabel) AND the
+ * Promise resolver, so submit/cancel can resolve the in-flight prompt
+ * without a separate module-level ref.
  */
 
-let isOpen = $state<boolean>(false);
-let title = $state<string>('');
-let message = $state<string>('');
-let placeholder = $state<string>('');
-let submitLabel = $state<string>('OK');
-let pendingResolve: ((value: string | null) => void) | null = null;
+import { createModalStore } from './modalStore.svelte';
 
-/** Get whether the prompt modal is open */
+interface PromptPayload {
+  title: string;
+  message: string;
+  placeholder: string;
+  submitLabel: string;
+  /** Resolves with the trimmed input value, or null for cancel/empty. */
+  resolve: (value: string | null) => void;
+}
+
+const store = createModalStore<PromptPayload>();
+
 export function getIsOpen(): boolean {
-  return isOpen;
+  return store.getIsOpen();
 }
 
-/** Get the modal title */
 export function getTitle(): string {
-  return title;
+  return store.getPayload()?.title ?? '';
 }
 
-/** Get the modal message */
 export function getMessage(): string {
-  return message;
+  return store.getPayload()?.message ?? '';
 }
 
-/** Get the input placeholder */
 export function getPlaceholder(): string {
-  return placeholder;
+  return store.getPayload()?.placeholder ?? '';
 }
 
-/** Get the submit button label */
 export function getSubmitLabel(): string {
-  return submitLabel;
+  return store.getPayload()?.submitLabel ?? 'OK';
 }
 
 /**
@@ -47,44 +53,34 @@ export function openPromptModal(options: {
   placeholder?: string;
   submitLabel?: string;
 }): Promise<string | null> {
-  title = options.title;
-  message = options.message;
-  placeholder = options.placeholder ?? '';
-  submitLabel = options.submitLabel ?? 'OK';
-  isOpen = true;
-
   return new Promise((resolve) => {
-    pendingResolve = resolve;
+    store.open({
+      title: options.title,
+      message: options.message,
+      placeholder: options.placeholder ?? '',
+      submitLabel: options.submitLabel ?? 'OK',
+      resolve,
+    });
   });
 }
 
 /** Submit the prompt with the given value */
 export function submitPromptModal(value: string): void {
-  isOpen = false;
-  if (pendingResolve) {
-    pendingResolve(value.trim() || null);
-    pendingResolve = null;
-  }
+  const payload = store.getPayload();
+  store.close();
+  payload?.resolve(value.trim() || null);
 }
 
 /** Cancel the prompt modal */
 export function cancelPromptModal(): void {
-  isOpen = false;
-  if (pendingResolve) {
-    pendingResolve(null);
-    pendingResolve = null;
-  }
+  const payload = store.getPayload();
+  store.close();
+  payload?.resolve(null);
 }
 
-/** Reset store state (for test isolation) */
+/** Reset store state (for test isolation). Resolves any in-flight prompt with null. */
 export function resetStore(): void {
-  if (pendingResolve) {
-    pendingResolve(null);
-  }
-  isOpen = false;
-  title = '';
-  message = '';
-  placeholder = '';
-  submitLabel = 'OK';
-  pendingResolve = null;
+  const payload = store.getPayload();
+  store.resetStore();
+  payload?.resolve(null);
 }

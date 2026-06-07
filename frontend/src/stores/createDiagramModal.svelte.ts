@@ -1,62 +1,46 @@
 /**
  * CreateDiagramModal store — state for the "create diagram" modal.
  *
- * Follows the createItemModal pattern: open/close state, parent path,
- * and an optional afterCreate callback that fires BEFORE navigation
- * (so the caller can insert a [[wikilink]] into the current editor).
+ * Built on `createCanvasModalStore`, which bakes in the shared flow with
+ * createWhiteboardModal: open with optional parent path + afterCreate
+ * callback, confirm with name → default-name fallback → backend create →
+ * strip extension → callback → refreshTree → navigate.
  */
 
 import { createDiagram } from './diagram.svelte';
-import { refreshTree } from './fileTree.svelte';
 import { navigateToDiagram } from './router.svelte';
+import { createCanvasModalStore } from './canvasModalStore.svelte';
 
-let isOpen = $state(false);
-let parentPath = $state<string | undefined>(undefined);
-let afterCreateCallback = $state<((diagramName: string) => void) | null>(null);
+const store = createCanvasModalStore({
+  defaultName: 'Untitled Diagram',
+  extension: 'diagram',
+  create: createDiagram,
+  navigate: navigateToDiagram,
+});
 
 export function getIsOpen(): boolean {
-  return isOpen;
+  return store.getIsOpen();
 }
 
 export function getParentPath(): string | undefined {
-  return parentPath;
+  return store.getParentPath();
 }
 
 export function openCreateDiagramModal(
   folderPath?: string,
   callback?: (diagramName: string) => void,
 ): void {
-  parentPath = folderPath;
-  afterCreateCallback = callback ?? null;
-  isOpen = true;
+  store.open(folderPath, callback);
 }
 
 export function closeCreateDiagramModal(): void {
-  isOpen = false;
-  parentPath = undefined;
-  afterCreateCallback = null;
+  store.close();
 }
 
 export async function confirmCreateDiagram(name: string): Promise<void> {
-  isOpen = false;
-  const cb = afterCreateCallback;
-  afterCreateCallback = null;
-
-  const rawName = name.trim() || 'Untitled Diagram';
-  const res = await createDiagram(rawName, parentPath);
-  if (!res) return;
-
-  if (cb) {
-    const dgName = res.path.split('/').pop()?.replace(/\.diagram$/, '') ?? rawName;
-    cb(dgName);
-  }
-
-  await refreshTree();
-  navigateToDiagram(res.path);
+  await store.confirm(name);
 }
 
 export function resetStore(): void {
-  isOpen = false;
-  parentPath = undefined;
-  afterCreateCallback = null;
+  store.resetStore();
 }

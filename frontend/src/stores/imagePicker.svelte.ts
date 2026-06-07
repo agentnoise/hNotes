@@ -1,6 +1,5 @@
 /**
  * ImagePicker store — open/close state for the in-note image picker modal.
- * Uses Svelte 5 runes. Mirrors attributesModal.svelte.ts.
  *
  * The TipTap editor instance is NOT held here — it is recreated on every
  * note switch, so a module-level ref would go stale. NoteEditor.svelte
@@ -12,23 +11,20 @@
 
 import type { Editor } from '@tiptap/core';
 import type { ImageAlignment } from '@utils/imageNode';
+import { createModalStore } from './modalStore.svelte';
 
-/** Whether the image picker modal is open. */
-let isOpen = $state<boolean>(false);
+const store = createModalStore<void>();
 
-/** Get whether the image picker modal is open. */
 export function getIsOpen(): boolean {
-  return isOpen;
+  return store.getIsOpen();
 }
 
-/** Open the image picker modal. */
 export function openImagePicker(): void {
-  isOpen = true;
+  store.openEmpty();
 }
 
-/** Close the image picker modal. */
 export function closeImagePicker(): void {
-  isOpen = false;
+  store.close();
 }
 
 /**
@@ -51,10 +47,9 @@ export function insertImage(
       alignment: attrs?.alignment ?? 'left',
     })
     .run();
-  isOpen = false;
+  store.close();
 }
 
-/** Reset store state (for testing). */
 export function resetStore(): void {
-  isOpen = false;
+  store.resetStore();
 }
