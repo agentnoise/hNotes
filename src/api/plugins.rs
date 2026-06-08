@@ -2,7 +2,7 @@ use crate::api::error::AppError;
 use crate::api::state::blocking;
 use crate::api::AppState;
 use crate::plugins::{
-    self, InstalledPlugin, PluginClientConfig, PluginServerConfig, PluginSettingDef, PluginStatus,
+    self, InstalledPlugin, PluginClientConfig, PluginServerConfig, PluginSettingDef,
 };
 use axum::{
     body::Bytes,
@@ -50,11 +50,7 @@ impl From<&InstalledPlugin> for PluginSummary {
             version: p.manifest.version.clone(),
             description: p.manifest.description.clone(),
             enabled: p.enabled,
-            status: match &p.status {
-                PluginStatus::Enabled => "enabled".to_string(),
-                PluginStatus::Disabled => "disabled".to_string(),
-                PluginStatus::Error(e) => format!("error: {}", e),
-            },
+            status: p.status.to_string(),
             has_server: p.manifest.server.is_some(),
             has_client: p.manifest.client.is_some(),
         }
@@ -149,11 +145,7 @@ pub async fn get_plugin_detail(
             .map(|p| p.to_string())
             .collect(),
         enabled: plugin.enabled,
-        status: match &plugin.status {
-            PluginStatus::Enabled => "enabled".to_string(),
-            PluginStatus::Disabled => "disabled".to_string(),
-            PluginStatus::Error(e) => format!("error: {}", e),
-        },
+        status: plugin.status.to_string(),
         has_server: plugin.manifest.server.is_some(),
         has_client: plugin.manifest.client.is_some(),
         settings,
@@ -234,17 +226,12 @@ pub async fn enable_plugin(
             Ok(Ok(wasm_bytes)) => {
                 let pid = plugin.manifest.id.clone();
                 if let Some(ref server_config) = plugin.manifest.server {
-                    let endpoints = server_config.endpoints.clone();
-                    let schedule = server_config.schedule.clone();
                     match runtime
                         .load_plugin(
                             &pid,
                             &wasm_bytes,
-                            &PluginServerConfig {
-                                wasm: String::new(),
-                                endpoints,
-                                schedule,
-                            },
+                            &server_config.endpoints,
+                            server_config.schedule.as_ref(),
                             &perms,
                             &root_path,
                         )

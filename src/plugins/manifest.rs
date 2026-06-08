@@ -113,6 +113,16 @@ pub enum PluginStatus {
     Error(String),
 }
 
+impl std::fmt::Display for PluginStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PluginStatus::Enabled => f.write_str("enabled"),
+            PluginStatus::Disabled => f.write_str("disabled"),
+            PluginStatus::Error(e) => write!(f, "error: {}", e),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledPlugin {
     pub manifest: PluginManifest,
@@ -434,5 +444,26 @@ mod tests {
                 p
             );
         }
+    }
+
+    #[test]
+    fn test_plugin_status_display_matches_wire_strings() {
+        // Wire format for PluginStatus is the string emitted into
+        // PluginSummary.status / PluginDetailResponse.status — kept stable
+        // for the frontend, which switches on it (see PluginsSection.svelte).
+        // PluginStatus has #[serde(rename_all = "snake_case")] but the enum
+        // is never directly serialized — it's first converted to a String
+        // by Display. So this test pins the Display output, not serde JSON.
+        assert_eq!(PluginStatus::Enabled.to_string(), "enabled");
+        assert_eq!(PluginStatus::Disabled.to_string(), "disabled");
+        assert_eq!(
+            PluginStatus::Error("boom".to_string()).to_string(),
+            "error: boom"
+        );
+        assert_eq!(
+            PluginStatus::Error(String::new()).to_string(),
+            "error: ",
+            "empty error message still uses the `error: ` prefix"
+        );
     }
 }
