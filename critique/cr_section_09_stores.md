@@ -119,7 +119,7 @@ Forcing those two through the factory would hide the complexity rather than remo
 **Fix:** Consolidate, or document the distinction.
 
 #### [P2-011] `database.svelte.ts` and `diagram.svelte.ts` and `whiteboard.svelte.ts` all manage canvas-style state
-**Status:** Open
+**Status:** ✅ Closed partial (sprint8-canvas-store-factory, 2026-06-08) — whiteboard + diagram only
 **Files:** `frontend/src/stores/database.svelte.ts` (327 LOC), `frontend/src/stores/diagram.svelte.ts` (193 LOC), `frontend/src/stores/whiteboard.svelte.ts` (200 LOC)
 **Issue:** All three manage:
 - Current entity (load/save)
@@ -128,7 +128,13 @@ Forcing those two through the factory would hide the complexity rather than remo
 - UI state (pan, zoom, etc.)
 
 The pattern is similar but the data is different. Could be a generic `editableEntityStore<T>(loadFn, saveFn)` factory.
-**Fix:** Factory pattern. P3 because the data shapes are different enough that the factory might end up needing too many type parameters.
+**Resolution:** Audit corrected the framing: whiteboard.svelte.ts and diagram.svelte.ts were 95% line-for-line identical (same $state shape, same debounced-save loop, same 404-aware load error mapping, only the TData/TCreateResponse types, the three API functions, and the friendly label differed). `database.svelte.ts` is fundamentally different — per-row mutation, kanban/table view selector, `dbRevision` re-render counter, no debounced-whole-doc save. Including database in a factory would mean optional parameters + conditional logic that beats the win. So scope = whiteboard + diagram only; database stays as-is with a documented carve-out in the factory file.
+
+Created `frontend/src/stores/canvasStore.svelte.ts` exposing `createCanvasStore<TData, TCreateResponse>({ label, apiGet, apiUpdate, apiCreate })` — generic getters/setters + load/create/scheduleSave/flushSave/clearCanvas/resetStore methods, with friendly error messages built from `label` (e.g. "Whiteboard not found"). Per-call $state inside the function gives each instance an isolated reactive scope — same pattern `createModalStore` already used. Rewrote whiteboard.svelte.ts (200 → 38 LOC) and diagram.svelte.ts (193 → 37 LOC) as thin wrappers: instantiate the factory + re-export each method with the consumer's existing domain-specific name (`loadWhiteboard` → `store.loadCanvas` etc.) so `WhiteboardEditor.svelte` and `DiagramEditor.svelte` need no edits.
+
+**Subtle fix during integration:** the wrappers lazy-wrap the API function bindings (`apiGet: (path, root) => apiGetWhiteboard(path, root)`) rather than passing them by reference. Direct pass-by-reference dereferences the imported binding at module-init time, which broke `EmptyWorkspaceCTA.test.ts` because that test partially mocks `@api/client` without `getWhiteboard` (the old code only dereferenced lazily inside `loadWhiteboard`). Lazy closures preserve the original deferred-deref behavior.
+
+Net **-318 LOC** across the two wrappers; +220 LOC factory (with extensive doc explaining why database is excluded). 2689/2689 frontend tests pass — the existing 8+8 whiteboard/diagram tests exercise the factory through both wrappers, matching the codebase convention that factories are tested via their consumers, not in isolation.
 
 #### [P2-012] `noteViewer.svelte.ts` and `noteEditor.svelte.ts` could share a base
 **Status:** Open
