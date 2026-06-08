@@ -14,7 +14,7 @@
 //! reuses the note CRUD endpoints since they operate on any path
 //! regardless of extension.
 
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use axum::{
@@ -85,7 +85,7 @@ pub struct CanvasUpdateRequest {
 /// where another request could create the same file between the exists check
 /// and the write. For canvas files, the window is small and the worst case
 /// is a 409 conflict on the write (which the caller should handle). For
-/// stronger atomicity, the caller can use `write_canvas_atomic` (which uses
+/// stronger atomicity, the caller can use `atomic_write_bytes` (which uses
 /// `create_new(true)`) and retry with the next suffix on `AlreadyExists`.
 pub fn unique_canvas_path(parent_dir: &Path, base_slug: &str, ext: &str) -> io::Result<PathBuf> {
     let candidate = parent_dir.join(format!("{}.{}", base_slug, ext));
@@ -119,23 +119,6 @@ pub fn validate_canvas_json(data: &str, expected_kind: &str) -> io::Result<()> {
             ),
         )),
     }
-}
-
-/// Atomically write `data` to `path` by writing a sibling temp file and
-/// renaming it over the target. The temp file is the target path with a
-/// `.tmp` suffix, so it stays on the same filesystem as the destination.
-pub fn write_canvas_atomic(path: &Path, data: &str) -> io::Result<()> {
-    let tmp_path = path.with_extension("tmp");
-    {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)?;
-        file.write_all(data.as_bytes())?;
-        file.sync_all()?;
-    }
-    std::fs::rename(&tmp_path, path)?;
-    Ok(())
 }
 
 // ─── Shared HTTP handlers ─────────────────────────────────────────────────────
@@ -184,7 +167,7 @@ pub async fn handle_create(
         }
 
         let file_path = unique_canvas_path(&parent_dir, &base_slug, spec.ext)?;
-        write_canvas_atomic(&file_path, spec.empty_template)?;
+        crate::storage::atomic_write_bytes(&file_path, spec.empty_template.as_bytes())?;
 
         // Build relative path from effective_root
         let rel = file_path
@@ -264,7 +247,7 @@ pub async fn handle_get(
 /// PUT /api/v1/<canvas-type>/*path — overwrite the canvas with validated JSON.
 ///
 /// The body's `data` field must parse as JSON and carry the expected
-/// `kind`; write_canvas_atomic ensures partial writes don't surface to a
+/// `kind`; atomic_write_bytes ensures partial writes don't surface to a
 /// concurrent reader.
 pub async fn handle_update(
     spec: &'static CanvasSpec,
@@ -286,7 +269,7 @@ pub async fn handle_update(
         }
 
         validate_canvas_json(&req.data, spec.kind)?;
-        write_canvas_atomic(&file_path, &req.data)?;
+        crate::storage::atomic_write_bytes(&file_path, req.data.as_bytes())?;
         Ok(())
     })
     .await??;
@@ -331,18 +314,5 @@ mod tests {
         assert!(validate_canvas_json(r#"{"version":1}"#, "whiteboard").is_err());
         // Empty object
         assert!(validate_canvas_json("{}", "whiteboard").is_err());
-    }
-
-    #[test]
-    fn test_write_canvas_atomic() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("test.whiteboard");
-        write_canvas_atomic(&file, r#"{"kind":"whiteboard"}"#).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&file).unwrap(),
-            r#"{"kind":"whiteboard"}"#
-        );
-        // No temp file left behind
-        assert!(!dir.path().join("test.whiteboard.tmp").exists());
     }
 }

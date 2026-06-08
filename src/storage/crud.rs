@@ -1,9 +1,9 @@
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::helpers::{overview_note_name, rename_exclusive, rename_with_fallback};
+use super::helpers::{atomic_write_bytes_unique, overview_note_name, rename_exclusive};
 use super::path_util::PathUtil;
 use super::types::WRITE_CONFLICT_PREFIX;
 use super::StorageEngine;
@@ -241,20 +241,7 @@ impl StorageEngine {
             }
         }
 
-        let parent_dir = final_path.parent().unwrap_or(root);
-        let temp_file_name = format!(".tmp_{}.md", uuid::Uuid::new_v4());
-        let temp_path = parent_dir.join(temp_file_name);
-
-        {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp_path)?;
-            file.write_all(content.as_bytes())?;
-            file.sync_all()?;
-        }
-
-        rename_with_fallback(&temp_path, &final_path)?;
+        atomic_write_bytes_unique(&final_path, content.as_bytes())?;
 
         Ok(final_path)
     }

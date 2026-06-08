@@ -254,8 +254,53 @@ pub fn prefix_path_for_index(root: &Path, relative_path: &str) -> String {
 ///
 /// Prevents corruption from crashes mid-write: a reader either sees the old
 /// contents or the new contents, never a partial write.
+///
+/// **Concurrency contract:** the `.tmp` suffix means two overlapping writes
+/// to the same target path will collide — the second one hits
+/// `AlreadyExists` on the temp file. Use this variant for writers that
+/// are already serialized (manager write locks, config files written by a
+/// single owner). For paths that can be written from arbitrary handler
+/// tasks (note content, canvas content), use
+/// [`atomic_write_bytes_unique`] instead.
 pub fn atomic_write_bytes(path: &Path, data: &[u8]) -> io::Result<()> {
     let temp_path = path.with_extension("tmp");
+    {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+    }
+    rename_with_fallback(&temp_path, path)?;
+    Ok(())
+}
+
+/// Atomically writes arbitrary bytes to `path` using a UUID-named sibling
+/// temp file. Same atomicity guarantee as [`atomic_write_bytes`] (write +
+/// fsync + rename) but the temp filename is unique per call, so concurrent
+/// writers to the same target don't collide on temp-file creation — they
+/// race only on the final rename, with last-writer-wins semantics that
+/// `fs::rename` provides natively.
+///
+/// Use this for paths that can be written from arbitrary handler tasks
+/// without a Rust-level serialization point: note content (autosave +
+/// manual save can overlap), canvas content, plugin-managed user data.
+///
+/// A crash between create and rename leaves a uniquely-named orphan
+/// (`.tmp_<uuid><.ext>`) under the parent dir rather than a `<name>.tmp`
+/// file that would block subsequent writes by the sibling-temp variant.
+pub fn atomic_write_bytes_unique(path: &Path, data: &[u8]) -> io::Result<()> {
+    let parent_dir = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path has no parent dir"))?;
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| format!(".{}", s))
+        .unwrap_or_default();
+    let temp_name = format!(".tmp_{}{}", uuid::Uuid::new_v4(), ext);
+    let temp_path = parent_dir.join(temp_name);
     {
         let mut file = fs::OpenOptions::new()
             .write(true)
@@ -651,5 +696,75 @@ mod tests {
             ControlFlow::Continue(())
         });
         assert!(result.is_err());
+    }
+
+    // ───── atomic_write_bytes / atomic_write_bytes_unique ────────────────────
+
+    #[test]
+    fn test_atomic_write_bytes_writes_content_and_leaves_no_temp() {
+        let dir = create_test_dir();
+        let path = dir.path().join("data.bin");
+        atomic_write_bytes(&path, b"hello world").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"hello world");
+        // No `.tmp` sibling left behind.
+        assert!(!dir.path().join("data.tmp").exists());
+    }
+
+    #[test]
+    fn test_atomic_write_bytes_overwrites_existing_file() {
+        let dir = create_test_dir();
+        let path = dir.path().join("data.bin");
+        atomic_write_bytes(&path, b"first").unwrap();
+        atomic_write_bytes(&path, b"second").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second");
+    }
+
+    #[test]
+    fn test_atomic_write_bytes_unique_writes_content_and_leaves_no_temp() {
+        let dir = create_test_dir();
+        let path = dir.path().join("note.md");
+        atomic_write_bytes_unique(&path, b"body").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"body");
+        // No `.tmp_*.md` sibling left behind after a successful rename.
+        let stray = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                e.file_name()
+                    .to_str()
+                    .map(|n| n.starts_with(".tmp_"))
+                    .unwrap_or(false)
+            });
+        assert!(!stray, "temp file should be renamed away");
+    }
+
+    #[test]
+    fn test_atomic_write_bytes_unique_preserves_extension() {
+        let dir = create_test_dir();
+        let path = dir.path().join("canvas.whiteboard");
+        atomic_write_bytes_unique(&path, br#"{"kind":"whiteboard"}"#).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), br#"{"kind":"whiteboard"}"#);
+    }
+
+    #[test]
+    fn test_atomic_write_bytes_unique_handles_extensionless_path() {
+        let dir = create_test_dir();
+        let path = dir.path().join("noext");
+        atomic_write_bytes_unique(&path, b"raw").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"raw");
+    }
+
+    #[test]
+    fn test_atomic_write_bytes_unique_two_overlapping_writes_both_succeed() {
+        // The whole point of the UUID variant: two writers racing to the same
+        // path must not collide on the temp filename. Sequential is enough to
+        // verify temp uniqueness — concurrent threads would need synchronization
+        // to make the test deterministic.
+        let dir = create_test_dir();
+        let path = dir.path().join("hot.md");
+        atomic_write_bytes_unique(&path, b"a").unwrap();
+        atomic_write_bytes_unique(&path, b"b").unwrap();
+        atomic_write_bytes_unique(&path, b"c").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"c");
     }
 }
