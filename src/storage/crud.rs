@@ -284,50 +284,36 @@ impl StorageEngine {
 }
 
 /// Collect `.md` file paths under `dir`, returning paths relative
-/// to `canonical_root` with forward-slash separators.
-///
-/// Uses the shared `walk_md_files` helper for recursive mode, applying the
-/// same dot-entry skip + `.md` filter. For non-recursive mode, only lists
-/// `.md` files in `dir` itself (no subdirectory walk).
+/// to `canonical_root` with forward-slash separators. Dispatches between
+/// the two canonical walkers in `storage::helpers` based on `recursive`;
+/// both arms apply the same dot-entry skip + `.md` filter (the helpers
+/// own that policy).
 fn walk_md_files(
     dir: &Path,
     canonical_root: &Path,
     recursive: bool,
     out: &mut Vec<String>,
 ) -> io::Result<()> {
+    let mut collect = |abs_path: &Path, fallback: &Path| {
+        let canonical_path = abs_path
+            .canonicalize()
+            .unwrap_or_else(|_| abs_path.to_path_buf());
+        out.push(forward_slash_relative(
+            &canonical_path,
+            canonical_root,
+            fallback,
+        ));
+    };
     if recursive {
-        // Use the shared walker for recursive mode — it handles dot-entry
-        // skipping, directory recursion, and `.md` filtering. We just need
-        // to canonicalize each path and convert to forward-slash relative.
         crate::storage::helpers::walk_md_files(dir, canonical_root, |abs_path, _rel, _meta| {
-            let canonical_path = abs_path
-                .canonicalize()
-                .unwrap_or_else(|_| abs_path.to_path_buf());
-            out.push(forward_slash_relative(&canonical_path, canonical_root, abs_path));
-        })?;
+            collect(abs_path, abs_path);
+        })
     } else {
-        // Non-recursive: list only immediate children that are `.md` files.
-        let entries = fs::read_dir(dir)?;
-        for entry in entries {
-            let entry = entry?;
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            if name_str.starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            if path.is_dir() {
-                continue;
-            }
-            if path.extension().and_then(|s| s.to_str()) != Some("md") {
-                continue;
-            }
-            let canonical_path = path.canonicalize().unwrap_or_else(|_| path.clone());
-            let fallback = path.strip_prefix(dir).unwrap_or(&path);
-            out.push(forward_slash_relative(&canonical_path, canonical_root, fallback));
-        }
+        crate::storage::helpers::walk_md_files_in_dir(dir, |abs_path| {
+            let fallback = abs_path.strip_prefix(dir).unwrap_or(abs_path);
+            collect(abs_path, fallback);
+        })
     }
-    Ok(())
 }
 
 /// Convert `canonical_path` to a forward-slash relative path under

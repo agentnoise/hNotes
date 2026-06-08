@@ -19,7 +19,7 @@ pub mod types;
 pub use helpers::{
     atomic_write_bytes, atomic_write_bytes_unique, atomic_write_json, copy_dir_recursive,
     is_write_conflict, overview_note_name, prefix_path_for_index, rename_exclusive,
-    rename_with_fallback, slug_from_name, walk_md_files, walk_workspace,
+    rename_with_fallback, slug_from_name, walk_md_files, walk_md_files_in_dir, walk_workspace,
 };
 #[allow(unused_imports)]
 pub use path_util::PathUtil;
