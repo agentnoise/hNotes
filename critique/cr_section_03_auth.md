@@ -178,10 +178,19 @@ impl<T: Default + Serialize + DeserializeOwned> JsonConfigFile<T> {
 Each module creates `static PINCODE_FILE: JsonConfigFile<PincodeConfig> = JsonConfigFile { filename: ".pincode.json", _phantom: PhantomData };`. Then `pincode::load_pincode(root)` becomes `PINCODE_FILE.load(root)`.
 
 #### [P2-014] PincodeConfig, SessionsConfig, ApiKeysConfig all have the same wrapper shape
-**Status:** Open
+**Status:** ✅ Closed as not-worth-doing 2026-06-08
 **Files:** `src/auth/pincode.rs:17-21`, `src/auth/session.rs:15-22`, `src/auth/keys.rs:15-39`
 **Issue:** All three Config structs wrap the actual data with `#[serde(default)]` and a single field. They're effectively named tuples. Could be unified.
-**Fix:** Use a generic `JsonConfig<T>` wrapper. Or accept the duplication and ensure consistency in how they handle defaults.
+**Audit 2026-06-08:** The cr's framing is factually wrong about PincodeConfig and the unification doesn't earn its keep for the other two.
+
+1. **PincodeConfig is not a wrapper.** It has two fields (`pin_hash` + `created_at`), no `#[serde(default)]`, no `Default` impl, and is loaded via `load_required` (not `load_or_default`). It's the actual pincode data, not a single-field shell.
+2. **SessionsConfig and ApiKeysConfig ARE single-field wrappers** (`{ sessions: Vec<SessionToken> }` / `{ keys: Vec<ApiKey> }`), but:
+   - **SessionsConfig** doesn't fit the [[P2-008]] `ConfigCollection` trait — SessionToken has no id/name (the 64-char hex token IS the identifier), `delete_session` keys on token with `NotFound` semantics that `delete_in` doesn't produce, and `load_sessions` auto-runs `cleanup_expired_sessions` on every call — a side effect no other manager has.
+   - **ApiKeysConfig**: ApiKey has id + label (could be a NamedItem) but there is no `ApiKeyManager`. `api/api_keys.rs` does `load + mutate + save` inside a `blocking()` closure on each request — no in-memory `Arc<RwLock<Config>>` cache. To fit ConfigCollection we'd need to introduce `ApiKeyManager` + plumb it into `AppState` — substantial auth architecture change for ~5 LOC of struct-definition savings.
+3. **A generic `JsonConfig<T>` newtype adds zero value over `Vec<T>` directly.** Every caller would go from `config.sessions.push(s)` to `config.0.push(s)` or `config.items.push(s)` — strictly worse readability, no behavior change.
+4. **The cr's own fix text already hedged** with "Or accept the duplication and ensure consistency in how they handle defaults" — low confidence from the original author.
+
+The literal duplication is ~10 LOC of struct definitions. Below the bar for any abstraction that wouldn't make the code worse. Accept the duplication; tracked here for the record so a future audit doesn't re-open it on the same shallow reading.
 
 #### [P2-015] `auth::is_valid_session` and `auth::is_key_expired` duplicate the "now < expires_at" logic
 **Status:** ✅ Closed 2026-06-07 (sprint7-dry-trivial-bundle)
