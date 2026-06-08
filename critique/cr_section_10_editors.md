@@ -116,46 +116,51 @@ All in one file. The toolbar is mounted in NoteEditor, but each group of buttons
 **Fix:** Split into `<MarkdownToolbar>`, `<LinkToolbar>`, `<CodeToolbar>`, etc. Each is a horizontal flex of buttons.
 
 #### [P2-004] Banner picker's `setBannerPath` is in NoteEditor, not in a store
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-08 — already fixed via `useNoteBannerModals` hook
 **File:** `frontend/src/components/NoteEditor.svelte:83-89`
 **Issue:** `handleBannerPromptSubmit` calls `setBannerPath(content, path)` (from `@utils/frontmatter`) and then `setEditorContent(updated)`. The frontmatter manipulation logic is in a util, not a store. The state mutation is in the component.
-**Fix:** Move to `noteEditor.svelte.ts` as `setBanner(path)`.
+**Audit 2026-06-08:** Already resolved. The banner flow now goes through `createBannerModalHandlers` from `@hooks/useNoteBannerModals.ts` (94 LOC). The component (NoteEditor.svelte:76-89) only constructs the hook with the modal state + getters/setters; all mutation logic lives in the hook. The component owns only the runes (Svelte 5 `$state` requires a `.svelte` file). The "state mutation in the component" concern the entry raised is gone.
 
 #### [P2-005] `getModified` and `getCurrentPath` are imported in different places
-**Status:** Open
+**Status:** ✅ Closed as accepted-by-design 2026-06-08
 **File:** `frontend/src/components/NoteEditor.svelte:35, 40`
 **Issue:** Line 35 imports `getModified` from `noteViewer.svelte.ts`; line 40 imports `getModified` from `noteEditor.svelte.ts`. Two different `getModified` functions from two different stores. The component uses both, which is confusing.
-**Fix:** Document which `getModified` is which; consider unifying (the viewer's modified time is the "loaded" time, the editor's is the "last saved" time).
+**Audit 2026-06-08:** The dual existence is the producer/consumer pattern documented in [[P2-012 §09]]'s close — `noteViewer` produces (loads) `{path, content, modified, banner}`, `noteEditor` consumes via `startEditing(...)`. Both need their own `modified` field: viewer's is the value from `X-Modified-Time` at load; editor's is the value the store tracks for OCC after each successful save. They diverge over time as the user edits + autosaves. The component imports both (lines 35 + 40) with the viewer aliased as `getViewerModified` — the alias resolves the surface-level "two functions with the same name" confusion the entry flagged. Accepted as the correct architecture.
 
 #### [P2-006] `getWorkspaceRoot as getEditorWorkspaceRoot` rename is a smell
-**Status:** Open
+**Status:** ✅ Closed as accepted-by-design 2026-06-08
 **File:** `frontend/src/components/NoteEditor.svelte:33`
 **Issue:** Importing as a different name suggests name collision or conceptual confusion.
-**Fix:** Use the same name; clarify what each is.
+**Audit 2026-06-08:** The rename is **intentional clarity, not a smell**. The editor maintains its own `editingWorkspaceRoot` captured at `startEditing` time so that flushing unsaved changes during a workspace switch targets the workspace where the note was originally loaded — same race-isolation pattern documented in [[P2-012 §09]]'s close. Aliasing the import to `getEditorWorkspaceRoot` makes the local usage explicit at every call site (vs the workspace store's `getWorkspaceRoot` which returns the *current* user-selected workspace). Without the alias the two would collide in scope and obscure the distinction. The rename is the right call.
 
 #### [P2-007] `getScrollPosition`, `saveScrollPosition`, etc. are imported from router
-**Status:** Open
+**Status:** ✅ Closed as not-DRY 2026-06-08 — separation-of-concerns concern, not duplication
 **File:** `frontend/src/components/NoteEditor.svelte:62`
 **Issue:** The router store is responsible for scroll/cursor position. The editor uses these for restoration. The router store is doing double duty: URL routing AND UI state. A `useScrollRestoration` hook would be cleaner.
-**Fix:** Extract a `scrollPositions` store.
+**Audit 2026-06-08:** Mis-classified under DRY. The real concern is architectural (router store has two responsibilities: navigation + per-path scroll/cursor state). Not duplication — there's only one implementation of each. router.svelte.ts is 372 LOC with 7 navigation functions + 6 scroll/cursor functions; the scroll/cursor surface is ~30 LOC of that. Extracting a separate `scrollPositions` store would split the per-path state cache across two stores for marginal isolation gain — consumers (NoteEditor) would still need to import both. If/when an extensibility entry calls for separating navigation from session-UI state, this would be the place to track it. Closed under DRY; recategorize if/when worth doing under Extensibility.
 
 #### [P2-008] Three places have a "prompt user for path/name" flow
-**Status:** Open
+**Status:** ✅ Closed as already-factored 2026-06-08
 **Files:** `frontend/src/components/NoteEditor.svelte:75-94` (banner), `frontend/src/components/BannerImagePicker.svelte`, `frontend/src/components/PromptModal.svelte` (general)
 **Issue:** The pattern of "open prompt, submit, do something" is repeated. A `usePrompt()` hook or a dedicated store would unify.
-**Fix:** Already exists: `aiPromptModal.svelte.ts` could be the model.
+**Audit 2026-06-08:** The three sites aren't duplicates of the same flow — they're complementary pieces of the prompt subsystem that's already factored:
+- `PromptModal.svelte` (113 LOC) — the UI component (one source of truth).
+- `aiPromptModal.svelte.ts` (86 LOC) — the store backing AI prompts (rich state: title/message/placeholder/submitLabel/submitting).
+- `useNoteBannerModals.ts` (94 LOC) — the hook for banner-specific prompt + confirm flows (slim state: 2 boolean flags).
+
+The banner case needs only `promptOpen` + `removeConfirmOpen` flags; the AI case needs richer state for the multi-shot conversation flow. Unifying under one store would either bloat the banner case or strip semantics from the AI case. The factor split is correct — accepted by design.
 
 #### [P2-009] `getAllNoteNames` and `filterNoteNames` are exported from a util
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-08 — fix already in place
 **File:** `frontend/src/utils/wikilinkResolver.ts`
 **Issue:** The resolver reads from the file tree. The file tree state is in a store. The util reads from the store, which is a circular dependency risk.
-**Fix:** Inject the tree as a parameter; the util should be pure.
+**Audit 2026-06-08:** Already pure. `getAllNoteNames(tree: FileNode[])` at `wikilinkResolver.ts:144` takes the tree as a parameter — the util is free of store imports. NoteEditor (`:63-64`) imports both `getTree` from the file-tree store and `getAllNoteNames` from the util, then passes the tree result into the call. Exactly the cr's proposed fix is already in place. The util does NOT import from any store — only types from `@app-types/index`. No circular-dependency risk.
 
 #### [P2-010] TabBar is 171 LOC, all in one file
-**Status:** Open
+**Status:** ✅ Closed as not-DRY 2026-06-08 — file-size concern, not duplication
 **File:** `frontend/src/components/TabBar.svelte`
 **Issue:** Manages tab display, drag-reorder, close button, context menu. 171 LOC is small but the function density suggests it could be split.
-**Fix:** Extract `<TabItem>` as a sub-component.
+**Audit 2026-06-08:** Mis-classified under DRY. The entry's own framing ("171 LOC is small but the function density suggests it could be split") admits this isn't duplication — it's a file-size concern, same pattern as [[P2-006 §11]] / [[P2-005 §12]] / etc. 171 LOC is genuinely small. The component is already focused (one tab strip, one set of handlers). Extracting `<TabItem>` would force prop drilling for `getActiveTab()` / `switchTab` / `handleClose` / `getTabIcon` — and there's no per-tab duplication within the file (each tab is rendered once in the `{#each}` block). No code reduction possible; just relocation with overhead. Closed under DRY.
 
 ---
 
