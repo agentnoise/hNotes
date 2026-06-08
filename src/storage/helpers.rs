@@ -3,7 +3,7 @@ use std::io;
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use super::types::EXDEV_ERROR_CODE;
+use super::types::{EXDEV_ERROR_CODE, NOTE_EXT};
 
 use std::io::Write;
 
@@ -85,7 +85,7 @@ pub fn walk_md_files(
     mut callback: impl FnMut(&Path, &Path, Option<fs::Metadata>),
 ) -> io::Result<()> {
     walk_workspace(current_dir, root_dir, |abs, rel, entry| {
-        if abs.extension().and_then(|s| s.to_str()) == Some("md") {
+        if abs.extension().and_then(|s| s.to_str()) == Some(NOTE_EXT) {
             callback(abs, rel, entry.metadata().ok());
         }
         ControlFlow::Continue(())
@@ -119,7 +119,7 @@ pub fn walk_md_files_in_dir(
         if path.is_dir() {
             continue;
         }
-        if path.extension().and_then(|s| s.to_str()) != Some("md") {
+        if path.extension().and_then(|s| s.to_str()) != Some(NOTE_EXT) {
             continue;
         }
         callback(&path);

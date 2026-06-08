@@ -4,6 +4,23 @@ pub const TRASH_DIR_NAME: &str = ".trash";
 pub const TRASH_METADATA_FILE: &str = ".trash_metadata.json";
 pub const WRITE_CONFLICT_PREFIX: &str = "Write conflict:";
 
+/// File extension (bare, no dot) for markdown note files.
+/// Use with `Path::extension()` which returns the extension without the
+/// leading dot. For `ends_with(".md")`-style checks, callers compose the
+/// dotted form inline since they typically also accept `.markdown`.
+pub const NOTE_EXT: &str = "md";
+
+/// File extension (bare, no dot) for Fabric.js whiteboard files.
+/// The on-disk file is `<name>.whiteboard` containing JSON tagged
+/// `{"kind":"whiteboard"}`. The bare form is what `Path::extension()`
+/// returns; for filename composition use `format!("{}.{}", stem, WHITEBOARD_EXT)`.
+pub const WHITEBOARD_EXT: &str = "whiteboard";
+
+/// File extension (bare, no dot) for Svelte Flow diagram files.
+/// The on-disk file is `<name>.diagram` containing JSON tagged
+/// `{"kind":"diagram"}`. Same shape semantics as [`WHITEBOARD_EXT`].
+pub const DIAGRAM_EXT: &str = "diagram";
+
 // Cross-device link error code varies by platform
 #[cfg(unix)]
 pub const EXDEV_ERROR_CODE: i32 = 18; // EXDEV on Linux/macOS

@@ -29,7 +29,7 @@ use axum::{
 /// background. The template must pass `validate_canvas_json` for the
 /// `whiteboard` kind, which is asserted by the test below.
 const SPEC: CanvasSpec = CanvasSpec {
-    ext: "whiteboard",
+    ext: crate::storage::WHITEBOARD_EXT,
     kind: "whiteboard",
     friendly: "Whiteboard",
     default_name: "Untitled Whiteboard",

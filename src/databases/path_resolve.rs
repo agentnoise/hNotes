@@ -123,7 +123,7 @@ fn walk_collect(
             walk_collect(&path, root, matchers, out)?;
             continue;
         }
-        if path.extension().and_then(|s| s.to_str()) != Some("hnotesdb") {
+        if path.extension().and_then(|s| s.to_str()) != Some(crate::databases::HNOTESDB_EXT_BARE) {
             continue;
         }
         let rel = match path.strip_prefix(root) {

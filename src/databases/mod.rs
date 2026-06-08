@@ -22,8 +22,15 @@ pub const COL_ID_PREFIX: &str = "col_";
 /// Prefix for row IDs.
 pub const ROW_ID_PREFIX: &str = "row_";
 
-/// File extension for hnotes database files.
+/// File extension for hnotes database files, with leading dot. Use for
+/// `ends_with(HNOTESDB_EXT)` / `strip_suffix(HNOTESDB_EXT)` over full
+/// filenames.
 pub const HNOTESDB_EXT: &str = ".hnotesdb";
+
+/// Bare file extension for hnotes database files, no leading dot. Use
+/// with `Path::extension()` which returns the suffix without the dot.
+/// Kept in lockstep with [`HNOTESDB_EXT`].
+pub const HNOTESDB_EXT_BARE: &str = "hnotesdb";
 
 /// HTTP-shaped representation of a database — what `get_database` returns and
 /// what the API serves to the frontend.

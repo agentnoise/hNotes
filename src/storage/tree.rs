@@ -5,8 +5,9 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use super::helpers::overview_note_name;
-use super::types::FileNode;
+use super::types::{FileNode, DIAGRAM_EXT, NOTE_EXT, WHITEBOARD_EXT};
 use super::StorageEngine;
+use crate::databases::HNOTESDB_EXT_BARE;
 
 /// Convert a SystemTime to epoch seconds as u64.
 /// Returns None if the time is before the epoch or conversion fails.
@@ -108,15 +109,15 @@ impl StorageEngine {
                     });
                 } else {
                     let ext = path.extension().and_then(|s| s.to_str());
-                    if ext == Some("md")
-                        || ext == Some("hnotesdb")
-                        || ext == Some("whiteboard")
-                        || ext == Some("diagram")
+                    if ext == Some(NOTE_EXT)
+                        || ext == Some(HNOTESDB_EXT_BARE)
+                        || ext == Some(WHITEBOARD_EXT)
+                        || ext == Some(DIAGRAM_EXT)
                     {
                         let relative_path = self.relative_path_from(&path, canonical_base);
-                        let is_database = ext == Some("hnotesdb");
-                        let is_whiteboard = ext == Some("whiteboard");
-                        let is_diagram = ext == Some("diagram");
+                        let is_database = ext == Some(HNOTESDB_EXT_BARE);
+                        let is_whiteboard = ext == Some(WHITEBOARD_EXT);
+                        let is_diagram = ext == Some(DIAGRAM_EXT);
 
                         let (modified, created, size) = fs::metadata(&path)
                             .map(|m| {
