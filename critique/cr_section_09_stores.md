@@ -330,7 +330,7 @@ The size is justified by the many responsibilities, but the file is hard to navi
 **Fix:** Inline a `<script>` in `index.html` that reads the saved theme and sets `data-theme` before any rendering.
 
 #### [P2-032] Load-error mapping cascade duplicated across 3 stores
-**Status:** Open (logged 2026-06-08 during [[P2-012]] audit)
+**Status:** ✅ Closed (sprint8-load-error-helper, 2026-06-08)
 **Files:** `frontend/src/stores/noteViewer.svelte.ts:94-110`, `frontend/src/stores/database.svelte.ts:118-122`, `frontend/src/stores/canvasStore.svelte.ts:163-178` (the last already encapsulates it for whiteboard + diagram)
 **Issue:** The same `unknown` → user-facing error cascade appears in three places:
 ```ts
@@ -344,7 +344,19 @@ if (err instanceof Error && 'status' in err) {
 }
 ```
 canvasStore already extracted this into its `buildMessages(label)` + load body during the §09 P2-011 factory work. The same shape lives independently in noteViewer and database.
-**Fix:** Extract a free helper `apiLoadErrorMessage(err, { notFound, failedFallback })` in a shared location (probably `@stores/storeHelpers.ts` or co-located with canvasStore's `buildMessages`). Migrate noteViewer + database. Three callers, identical algorithm — clear DRY win, small surface, no semantic change.
+**Resolution:** Created `frontend/src/utils/apiErrors.ts` exposing `parseLoadError(err, { notFound, failedFallback })`. Follows the `authErrors.ts` precedent — uses `instanceof ApiRequestError` for the type check (tighter than the duck-typed `'status' in err` callers were using; safe because all three call sites wrap API functions whose only thrown error type is `ApiRequestError`). Migrated:
+- `noteViewer.svelte.ts`: 17 lines → 4 (preserves the `if (currentPath === path)` race-safety guard around the assignment).
+- `database.svelte.ts`: 8 lines → 4.
+- `canvasStore.svelte.ts`: load cascade routes through `parseLoadError`; `buildMessages` keeps `notFound` + `failedToLoad` as labels + retains `failedToCreate` / `failedToSave` for the non-404-aware create/save paths. Removed the now-unused `errorPrefix` function.
+
++5 unit tests in `apiErrors.test.ts` (404 / non-404 status / plain Error / non-Error / per-call labels). 2694/2694 frontend tests pass.
+
+**Three other store sites surfaced by the migration grep but explicitly NOT migrated** — they have superficially similar `'status' in err` checks but distinct cascades:
+- `import.svelte.ts:110` — pulls `apiError.body?.error` (backend error string), no 404 special case.
+- `search.svelte.ts:128` — handles 400 → "Please enter a search query" + body-based message.
+- `noteEditor.svelte.ts:348` (saveNote) — handles 409 → "Conflict: Note was modified" + `Error ${status}: ${message}`.
+
+Each handles an operation-specific status code (400 for search, 409 for save, body-error for import). Generalizing `parseLoadError` to cover all of them would mean a kitchen-sink helper with conditional status-specific messages. Left as-is. If a future refactor wants to unify save-cascades or generic API-error parsing, the precedent + structure are now established.
 
 ---
 

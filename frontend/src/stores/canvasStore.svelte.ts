@@ -21,13 +21,16 @@
  * was the right intuition but database needs its own state machine.
  */
 
+import { parseLoadError } from '@utils/apiErrors';
+
 /** Debounce window for auto-save, in milliseconds. */
 const SAVE_DEBOUNCE_MS = 1000;
 
-/** Friendly status / error messages, with the document label injected. */
+/** Friendly status / error messages, with the document label injected.
+ *  The load cascade itself is delegated to `parseLoadError` — this
+ *  struct only carries the labels each call site hands it. */
 interface CanvasMessages {
   notFound: string;
-  errorPrefix: (status: number, message: string) => string;
   failedToLoad: string;
   failedToCreate: string;
   failedToSave: string;
@@ -37,7 +40,6 @@ function buildMessages(label: string): CanvasMessages {
   const cap = label.charAt(0).toUpperCase() + label.slice(1);
   return {
     notFound: `${cap} not found`,
-    errorPrefix: (status, message) => `Error ${status}: ${message}`,
     failedToLoad: `Failed to load ${label}`,
     failedToCreate: `Failed to create ${label}`,
     failedToSave: `Failed to save ${label}`,
@@ -163,17 +165,10 @@ export function createCanvasStore<TData, TCreateResponse>(
         currentData = data;
         currentPath = path;
       } catch (err) {
-        if (err instanceof Error && 'status' in err) {
-          const apiErr = err as Error & { status: number };
-          error =
-            apiErr.status === 404
-              ? messages.notFound
-              : messages.errorPrefix(apiErr.status, err.message);
-        } else if (err instanceof Error) {
-          error = err.message;
-        } else {
-          error = messages.failedToLoad;
-        }
+        error = parseLoadError(err, {
+          notFound: messages.notFound,
+          failedFallback: messages.failedToLoad,
+        });
       } finally {
         loading = false;
       }

@@ -19,6 +19,7 @@ import type {
   DatabaseRow,
   ColumnDefRequest,
 } from '@app-types/index';
+import { parseLoadError } from '@utils/apiErrors';
 
 /** Currently loaded database (null if none loaded) */
 let currentDatabase = $state<HnotesDatabase | null>(null);
@@ -115,14 +116,10 @@ export async function loadDatabase(dbPath: string): Promise<void> {
     currentDatabase = db;
     currentDatabasePath = dbPath;
   } catch (err) {
-    if (err instanceof Error && 'status' in err) {
-      const apiErr = err as Error & { status: number };
-      error = apiErr.status === 404 ? 'Database not found' : `Error ${apiErr.status}: ${err.message}`;
-    } else if (err instanceof Error) {
-      error = err.message;
-    } else {
-      error = 'Failed to load database';
-    }
+    error = parseLoadError(err, {
+      notFound: 'Database not found',
+      failedFallback: 'Failed to load database',
+    });
   } finally {
     loading = false;
   }
