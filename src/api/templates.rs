@@ -1,6 +1,6 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::resolve_effective_root;
+use super::helpers::{resolve_effective_root, WorkspaceQuery};
 use super::state::AppState;
 use crate::templates::storage;
 use crate::templates::{
@@ -12,16 +12,10 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::Deserialize;
-
-#[derive(Debug, Deserialize, Default)]
-pub struct TemplatesQuery {
-    pub root: Option<String>,
-}
 
 pub async fn list_templates(
     State(state): State<AppState>,
-    Query(query): Query<TemplatesQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<ListTemplatesResponse>, AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let entries = blocking(move || storage::list_templates(&effective_root)).await??;
@@ -30,7 +24,7 @@ pub async fn list_templates(
 
 pub async fn create_template(
     State(state): State<AppState>,
-    Query(query): Query<TemplatesQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<CreateTemplateRequest>,
 ) -> Result<(StatusCode, Json<crate::templates::CreateTemplateResponse>), AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
@@ -46,7 +40,7 @@ pub async fn create_template(
 pub async fn delete_template(
     State(state): State<AppState>,
     Path(path): Path<String>,
-    Query(query): Query<TemplatesQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<axum::http::StatusCode, AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     blocking(move || storage::delete_template(&effective_root, &path)).await??;
@@ -55,7 +49,7 @@ pub async fn delete_template(
 
 pub async fn instantiate_template(
     State(state): State<AppState>,
-    Query(query): Query<TemplatesQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<InstantiateTemplateRequest>,
 ) -> Result<(StatusCode, Json<InstantiateTemplateResponse>), AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;

@@ -6,7 +6,7 @@
 
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, tag_index_path, validate_path};
+use super::helpers::{resolve_effective_root, tag_index_path, validate_path, WorkspaceQuery};
 use super::state::AppState;
 use crate::tags::collect_md_contents;
 use axum::extract::{Query, State};
@@ -15,13 +15,6 @@ use serde::{Deserialize, Serialize};
 
 /// Maximum number of paths allowed in a single batch request.
 const BATCH_PATH_LIMIT: usize = 100;
-
-/// Query parameters for batch endpoints (workspace root scoping).
-#[derive(Debug, Deserialize, Default)]
-pub struct BatchQuery {
-    /// Optional workspace root path for workspace-scoped operations.
-    pub root: Option<String>,
-}
 
 /// Request body for `POST /api/v1/batch/trash`.
 #[derive(Debug, Deserialize)]
@@ -75,7 +68,7 @@ pub struct BatchFailure {
 /// Supports workspace scoping via `?root=` query parameter.
 pub async fn batch_trash(
     State(state): State<AppState>,
-    Query(query): Query<BatchQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<BatchTrashRequest>,
 ) -> Result<Json<BatchTrashResponse>, AppError> {
     if body.paths.is_empty() {
@@ -153,7 +146,7 @@ pub async fn batch_trash(
 /// Supports workspace scoping via `?root=` query parameter.
 pub async fn batch_move(
     State(state): State<AppState>,
-    Query(query): Query<BatchQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<BatchMoveRequest>,
 ) -> Result<Json<BatchMoveResponse>, AppError> {
     if body.paths.is_empty() {

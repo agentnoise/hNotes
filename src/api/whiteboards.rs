@@ -12,8 +12,9 @@
 
 use super::canvas_files::{
     handle_create, handle_get, handle_update, CanvasCreateRequest, CanvasCreateResponse,
-    CanvasQuery, CanvasSpec, CanvasUpdateRequest,
+    CanvasSpec, CanvasUpdateRequest,
 };
+use super::helpers::WorkspaceQuery;
 use super::error::AppError;
 use super::state::AppState;
 use axum::{
@@ -39,7 +40,7 @@ const SPEC: CanvasSpec = CanvasSpec {
 /// POST /api/v1/whiteboards — create a new `.whiteboard` file.
 pub async fn create_whiteboard(
     State(state): State<AppState>,
-    Query(query): Query<CanvasQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(req): Json<CanvasCreateRequest>,
 ) -> Result<(StatusCode, Json<CanvasCreateResponse>), AppError> {
     handle_create(&SPEC, state, query, req).await
@@ -48,7 +49,7 @@ pub async fn create_whiteboard(
 /// GET /api/v1/whiteboards/*path — return the raw whiteboard JSON.
 pub async fn get_whiteboard(
     State(state): State<AppState>,
-    Query(query): Query<CanvasQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Path(path): Path<String>,
 ) -> Result<Response, AppError> {
     handle_get(&SPEC, state, query, path).await
@@ -57,7 +58,7 @@ pub async fn get_whiteboard(
 /// PUT /api/v1/whiteboards/*path — overwrite the whiteboard with validated JSON.
 pub async fn update_whiteboard(
     State(state): State<AppState>,
-    Query(query): Query<CanvasQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Path(path): Path<String>,
     Json(req): Json<CanvasUpdateRequest>,
 ) -> Result<StatusCode, AppError> {

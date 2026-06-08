@@ -103,17 +103,10 @@ before calling `resolve_effective_root` (which also calls `validate_root_path` i
 **Resolution:** Audit corrected the framing — `notes::validate_path` was NOT a duplicate. `helpers::validate_root_path` validates `?root=` query parameters (different rules — allows absolute paths starting with `/`, rejects relative roots), and `path_util::validate_user_path` returns `io::Result<()>` rather than `Result<_, AppError>`. `notes::validate_path` was the canonical `AppError`-returning wrapper for note/asset paths, used by `batch`, `icons`, `import`, `export`, `ai`, and `notes` itself. The real cleanup: **moved** the function from `notes.rs` (where it was tucked alongside private content validators) to `helpers.rs` (alongside `validate_root_path`, where it belongs). Added to the `pub use helpers::{...}` re-export in `mod.rs`. Updated 6 caller imports (batch, icons, import, export, ai, notes itself) to `super::helpers::validate_path`. Updated the doc-comment in `ai/tools.rs:335` that referenced the old location. Added 4 tests covering accepts-relative / rejects-traversal / rejects-absolute / rejects-empty-and-null. Wire behavior unchanged.
 
 #### [P2-009] `?root=` query struct is defined in 6+ files with slightly different fields
-**Status:** Open
+**Status:** ✅ Closed (sprint8-workspace-query-unify, 2026-06-08)
 **Files:** `src/api/notes.rs:111-114` (NoteQuery), `src/api/databases.rs:48-51` (DatabaseQuery), `src/api/whiteboards.rs:67-70` (WhiteboardQuery), `src/api/diagrams.rs` (implied), `src/api/import.rs` (WorkspaceQuery), `src/api/export.rs` (WorkspaceQuery), `src/api/plugins.rs:454` (uses `super::notes::NoteQuery`)
 **Issue:** Each file defines its own `{ root: Option<String> }` query struct. The plugins handler even imports `notes::NoteQuery` to avoid the duplication. Six files doing the same thing.
-**Fix:** Move to `helpers.rs`:
-```rust
-#[derive(Debug, Deserialize, Default, Clone)]
-pub struct WorkspaceQuery {
-    pub root: Option<String>,
-}
-```
-Replace all per-file structs with `WorkspaceQuery`. The plugins handler already does this (importing `NoteQuery`); formalize it.
+**Resolution:** Audit found **11** per-file copies of `{ root: Option<String> }`: NoteQuery, FilesQuery, TagsQuery, TrashQuery, AssetsQuery, TemplatesQuery, CanvasQuery, AiQuery, BatchQuery, IconsQuery, DatabaseQuery. Defined a single canonical `WorkspaceQuery { root: Option<String> }` in `src/api/helpers.rs` with `Debug + Deserialize + Default + Clone` and re-exported it from `api::`. Replaced all 11 per-file structs (definition + every `Query<XxxQuery>` extraction site) with `Query<WorkspaceQuery>`. Cross-module imports cleaned up: `import.rs` and `plugins.rs` no longer reach into `notes::NoteQuery`; `whiteboards.rs` / `diagrams.rs` no longer re-export from `canvas_files`. 14 files modified; 396 api tests pass. SearchQuery (q+root) and ExportQuery (format+root+path) kept their typed multi-field shapes — they're not pure root-only queries. Wire format unchanged on every endpoint.
 
 #### [P2-010] `PluginSummary` exists but a similar ad-hoc summary is built in 2 other places
 **Status:** Open

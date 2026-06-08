@@ -1,6 +1,6 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, validate_path};
+use super::helpers::{resolve_effective_root, validate_path, WorkspaceQuery};
 use super::state::AppState;
 use crate::icons::storage;
 use crate::icons::{
@@ -12,12 +12,6 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::Deserialize;
-
-#[derive(Debug, Deserialize, Default)]
-pub struct IconsQuery {
-    pub root: Option<String>,
-}
 
 fn validate_emoji_set_id(id: &str) -> Result<(), AppError> {
     if id.is_empty() || id.trim().is_empty() {
@@ -46,7 +40,7 @@ fn validate_emoji_set_id(id: &str) -> Result<(), AppError> {
 
 pub async fn get_all_icons(
     State(state): State<AppState>,
-    Query(query): Query<IconsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<IconsMap>, AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let icons = blocking(move || storage::get_all_icons(&effective_root)).await??;
@@ -56,7 +50,7 @@ pub async fn get_all_icons(
 pub async fn set_icon(
     State(state): State<AppState>,
     Path(path): Path<String>,
-    Query(query): Query<IconsQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<SetIconRequest>,
 ) -> Result<(StatusCode, Json<crate::icons::IconEntry>), AppError> {
     validate_path(&path)?;
@@ -71,7 +65,7 @@ pub async fn set_icon(
 pub async fn remove_icon(
     State(state): State<AppState>,
     Path(path): Path<String>,
-    Query(query): Query<IconsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<StatusCode, AppError> {
     validate_path(&path)?;
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
@@ -82,7 +76,7 @@ pub async fn remove_icon(
 
 pub async fn list_emoji_sets(
     State(state): State<AppState>,
-    Query(query): Query<IconsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<Vec<EmojiSetSummary>>, AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let summaries = blocking(move || storage::list_emoji_sets(&effective_root)).await??;
@@ -92,7 +86,7 @@ pub async fn list_emoji_sets(
 pub async fn get_emoji_set(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Query(query): Query<IconsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<EmojiSet>, AppError> {
     validate_emoji_set_id(&id)?;
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
@@ -103,7 +97,7 @@ pub async fn get_emoji_set(
 
 pub async fn create_emoji_set(
     State(state): State<AppState>,
-    Query(query): Query<IconsQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<CreateEmojiSetRequest>,
 ) -> Result<(StatusCode, Json<EmojiSet>), AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
@@ -115,7 +109,7 @@ pub async fn create_emoji_set(
 pub async fn update_emoji_set(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Query(query): Query<IconsQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<UpdateEmojiSetRequest>,
 ) -> Result<Json<EmojiSet>, AppError> {
     validate_emoji_set_id(&id)?;
@@ -129,7 +123,7 @@ pub async fn update_emoji_set(
 pub async fn delete_emoji_set(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Query(query): Query<IconsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<StatusCode, AppError> {
     validate_emoji_set_id(&id)?;
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;

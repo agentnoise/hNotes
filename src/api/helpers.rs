@@ -6,9 +6,26 @@
 
 use super::error::AppError;
 use axum::http::{header::HeaderName, HeaderMap};
+use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::str::FromStr;
+
+/// Shared query-string struct for endpoints scoped to a single workspace.
+///
+/// Wire shape: `?root=<absolute-workspace-path>`. The `root` field is
+/// `Option<String>` so missing or empty values fall back to the default
+/// storage root via [`resolve_effective_root`].
+///
+/// Use this directly with `Query<WorkspaceQuery>` for endpoints whose
+/// only query parameter is `root`. Endpoints with additional query
+/// parameters can either define their own struct or `#[serde(flatten)]`
+/// this one.
+#[derive(Debug, Deserialize, Default, Clone)]
+pub struct WorkspaceQuery {
+    /// Optional workspace root path for scoping.
+    pub root: Option<String>,
+}
 
 /// Validates a `?root=` query parameter for `..` segments and empty segments.
 ///

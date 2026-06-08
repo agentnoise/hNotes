@@ -1,19 +1,10 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, validate_root_path};
+use super::helpers::{resolve_effective_root, validate_root_path, WorkspaceQuery};
 use super::state::AppState;
 use crate::storage::FileNode;
 use axum::extract::{Query, State};
 use axum::Json;
-use serde::Deserialize;
-
-/// Query parameters for GET /api/v1/files
-#[derive(Debug, Deserialize, Default)]
-pub struct FilesQuery {
-    /// Optional workspace root path to scope the tree.
-    /// Must be an absolute filesystem path (e.g., /home/user/MyNotes).
-    pub root: Option<String>,
-}
 
 /// GET /api/v1/files - Returns the file/folder tree.
 /// Requires a `root` query parameter to scope the tree to a workspace.
@@ -21,7 +12,7 @@ pub struct FilesQuery {
 /// never be exposed to users; only workspace-scoped data is shown.
 pub async fn get_file_tree(
     State(state): State<AppState>,
-    Query(query): Query<FilesQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<Vec<FileNode>>, AppError> {
     // No workspace root = no data to show. Return empty tree immediately
     // instead of falling through to the data_dir (which would leak internal

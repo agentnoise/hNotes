@@ -18,13 +18,6 @@ pub struct CreateDatabaseResponse {
     pub database: crate::databases::HnotesDatabase,
 }
 
-/// Query parameters for database endpoints.
-#[derive(Debug, Deserialize, Default)]
-pub struct DatabaseQuery {
-    /// Optional workspace root path for scoping.
-    pub root: Option<String>,
-}
-
 /// Request body for creating a new database.
 #[derive(Debug, Deserialize)]
 pub struct CreateDatabaseRequest {
