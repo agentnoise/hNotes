@@ -62,6 +62,15 @@
 > sweeps, and produced [`contracts.md`](contracts.md) — the
 > cross-section contracts inventory.
 >
+> 2026-06-08: §12 DRY subsection audit reclassified 11 of 12
+> entries (P2-005, P2-006, P2-008..P2-016) into a new
+> **File Layout & Splitting** subsection — they describe file-size,
+> directory-shape, testing-ratio, or extensibility concerns, not
+> code duplication. Only P2-007 (`aiSlashCommands` vs
+> `slashCommandItems`) remains a real DRY entry in §12. P2 totals
+> are unchanged (entries moved, not closed); cross-section
+> real-open DRY count drops from ~56 to ~45.
+>
 > See the closure tables below for resolving-commit references and
 > the per-item summaries.
 

@@ -89,6 +89,29 @@ The biggest issues are:
 
 ### DRY (Don't Repeat Yourself)
 
+> **Reclassification note (2026-06-08):** All entries originally
+> filed here except P2-007 were miscategorized — they describe
+> file-layout, file-size, testing, or extensibility concerns, not
+> code duplication. They have been moved to the new **File Layout
+> & Splitting** subsection below. Their fix text still describes
+> the underlying concern (extension registry, test ratio audit,
+> etc.) — the move is purely a category fix so the cross-section
+> DRY count is accurate. Only P2-007 remains a real DRY entry.
+
+#### [P2-007] `aiSlashCommands.ts` (252 LOC) and `slashCommandItems.ts` (likely 200+ LOC) — similar
+**Status:** Open
+**Files:** `frontend/src/utils/aiSlashCommands.ts` (252 LOC), `slashCommandItems.ts` (likely 200+ LOC)
+**Issue:** Both provide slash command items for the editor. AI commands are a subset. They could be unified.
+**Fix:** Single `slashCommandItems` registry with a flag for "AI" vs "user".
+
+---
+
+### File Layout & Splitting
+
+> Entries previously misfiled under DRY. These are file-layout
+> concerns (directory shape, file size, related-but-separate
+> modules) — not code duplication.
+
 #### [P2-005] 60+ util files in a flat directory
 **Status:** Open
 **File:** `frontend/src/utils/`
@@ -107,12 +130,6 @@ The biggest issues are:
 **File:** All util files
 **Issue:** Many utils have a 1:1 test file (`directoryTree.ts:129` and `directoryTree.test.ts:134`). Test LOC equals or exceeds production LOC. This is unusual; either the production code is complex (justified) or the tests are over-specified (need review).
 **Fix:** Audit `directoryTree.test.ts:134` to see if all 134 lines are needed.
-
-#### [P2-007] `aiSlashCommands.ts` (252 LOC) and `slashCommandItems.ts` (likely 200+ LOC) — similar
-**Status:** Open
-**Files:** `frontend/src/utils/aiSlashCommands.ts` (252 LOC), `slashCommandItems.ts` (likely 200+ LOC)
-**Issue:** Both provide slash command items for the editor. AI commands are a subset. They could be unified.
-**Fix:** Single `slashCommandItems` registry with a flag for "AI" vs "user".
 
 #### [P2-008] `imageFiles.ts`, `imageNode.ts`, `imagePaste.ts`, `imageDrop.ts` — image handling is split
 **Status:** Open
