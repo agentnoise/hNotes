@@ -165,14 +165,31 @@ async function fetchWithRetry(
   throw new Error('fetchWithRetry exhausted without returning');
 }
 
+/** Internal helper shared by `request`/`requestText`/`requestStream`. Resolves
+ *  the path against `API_BASE`, runs the retry-aware fetch, and converts any
+ *  non-OK status into a thrown `ApiRequestError` (with the auth-aware lock
+ *  screen side-effect). On success, returns the live `Response` so the
+ *  caller can choose its own parser. */
+async function fetchOk(
+  path: string,
+  options: RequestInit,
+  config: RequestOptions,
+): Promise<Response> {
+  const url = `${API_BASE}${path}`;
+  const response = await fetchWithRetry(url, options, config);
+  if (!response.ok) {
+    return handleErrorResponse(response, url);
+  }
+  return response;
+}
+
 export async function request<T>(
   path: string,
   options: RequestInit = {},
   config: RequestOptions = {},
 ): Promise<T> {
-  const url = `${API_BASE}${path}`;
-  const response = await fetchWithRetry(
-    url,
+  const response = await fetchOk(
+    path,
     {
       ...options,
       cache: 'no-store',
@@ -183,10 +200,6 @@ export async function request<T>(
     },
     config,
   );
-
-  if (!response.ok) {
-    return handleErrorResponse(response, url);
-  }
 
   // Handle 204 No Content
   if (response.status === 204) {
@@ -207,13 +220,7 @@ export async function requestText(
   options: RequestInit = {},
   config: RequestOptions = {},
 ): Promise<string> {
-  const url = `${API_BASE}${path}`;
-  const response = await fetchWithRetry(url, options, config);
-
-  if (!response.ok) {
-    return handleErrorResponse(response, url);
-  }
-
+  const response = await fetchOk(path, options, config);
   return response.text();
 }
 
@@ -222,21 +229,9 @@ export async function requestStream(
   options: RequestInit = {},
   config: RequestOptions = {},
 ): Promise<{ content: string; modified: number | null; banner: string | null }> {
-  const url = `${API_BASE}${path}`;
   // Force no-cache to prevent stale X-Modified-Time from browser HTTP cache
   // (causes false 409 Conflict on OCC-protected saves)
-  const response = await fetchWithRetry(
-    url,
-    {
-      ...options,
-      cache: 'no-store',
-    },
-    config,
-  );
-
-  if (!response.ok) {
-    return handleErrorResponse(response, url);
-  }
+  const response = await fetchOk(path, { ...options, cache: 'no-store' }, config);
 
   const content = await response.text();
   const modifiedHeader = response.headers.get('X-Modified-Time');

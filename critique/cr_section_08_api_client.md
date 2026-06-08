@@ -125,8 +125,8 @@ export function encodePathSegments(path: string): string {
 **Fix:** Per-function timeout override. The signature already supports it (`fetchWithTimeout(url, options, timeoutMs)`), but the callers always pass the default.
 
 #### [P2-010] `request` and `requestText` have 90% identical error handling
-**Status:** Open
-**File:** `frontend/src/api/client.ts:138-168, 170-182`
+**Status:** ✅ Closed (sprint8-http-request-unify, 2026-06-08)
+**File:** `frontend/src/api/client.ts:138-168, 170-182` (now `frontend/src/api/http.ts` after the Pattern 8 frontend split)
 **Issue:** Both:
 - Build URL with `${API_BASE}${path}`
 - Call `fetchWithTimeout`
@@ -134,7 +134,7 @@ export function encodePathSegments(path: string): string {
 - Return different body parsers
 
 The only difference is the body parser (JSON.parse vs response.text()).
-**Fix:** Generic `request<T>(path, options, parser)`.
+**Resolution:** Extracted an internal `fetchOk(path, options, config)` helper in `http.ts` that owns the shared prelude — URL build, retry-aware fetch, throw-on-!ok via `handleErrorResponse` (preserving the auth-aware lock-screen side effect). The three public wrappers (`request<T>`, `requestText`, `requestStream`) now delegate to `fetchOk` and contribute only their own response parser plus their wrapper-specific request mutations (e.g. `request<T>` still adds `cache: 'no-store'` + auto JSON Content-Type; `requestStream` still adds `cache: 'no-store'` to defeat the OCC-409 cache bug). Public signatures unchanged, so the 14 per-domain modules consuming `request`/`requestText` need no changes. Considered the proposed `request<T>(path, options, parser)` shape but kept three named wrappers — `request<T>`'s JSON-body Content-Type injection is meaningfully different from the text/stream ones, so collapsing them under one signature would mean leaking those defaults to every caller. 2689/2689 frontend tests pass (including 161 in client.test.ts that exercise the public surface).
 
 #### [P2-011] `requestStream` has a comment "P2-001" referring to an issue — but no longer relevant
 **Status:** Open
