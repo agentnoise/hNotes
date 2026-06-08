@@ -137,7 +137,7 @@ Created `frontend/src/stores/canvasStore.svelte.ts` exposing `createCanvasStore<
 Net **-318 LOC** across the two wrappers; +220 LOC factory (with extensive doc explaining why database is excluded). 2689/2689 frontend tests pass — the existing 8+8 whiteboard/diagram tests exercise the factory through both wrappers, matching the codebase convention that factories are tested via their consumers, not in isolation.
 
 #### [P2-012] `noteViewer.svelte.ts` and `noteEditor.svelte.ts` could share a base
-**Status:** Open
+**Status:** ✅ Closed as accepted-by-design 2026-06-08
 **Files:** `frontend/src/stores/noteViewer.svelte.ts` (137 LOC), `frontend/src/stores/noteEditor.svelte.ts` (450 LOC)
 **Issue:** Viewer is the read-only state; editor is the read+write state. They both have:
 - Current note path
@@ -147,7 +147,17 @@ Net **-318 LOC** across the two wrappers; +220 LOC factory (with extensive doc e
 - Error state
 
 The editor extends the viewer with auto-save, dirty tracking, etc. The relationship could be explicit: `noteEditor` imports `noteViewer` and adds methods.
-**Fix:** Document the relationship; consider a class hierarchy or a single module with read-only and read-write modes.
+**Resolution:** The cr's "viewer is the read-only state, editor adds read+write" framing is misleading. The actual relationship is **producer/consumer**, not inheritance: `noteViewer.loadNote` LOADS notes from `getNote` API; `noteEditor.startEditing(path, content, modifiedTime)` CONSUMES that loaded data. `NoteViewer.svelte:148` makes the handoff explicit — after the viewer's load resolves, the component calls `startEditing(currentPath, content, modified)` to install the data into the editor's state machine. The viewer never edits; the editor never loads (with one narrow exception: `reloadNote` uses `getNote` for discard-changes, but it's keyed by `editingPath`, not the viewer's `currentPath`).
+
+The literal field overlap is just `modified` and `workspaceRoot` — and the editor maintains an `editingWorkspaceRoot` (captured at `startEditing` time) **on purpose**, because flushing unsaved changes during a workspace switch must target the workspace where the note was loaded, not the one the user just switched to. Sharing the field with the viewer would break that race-safety. The viewer also has its own race-safety check (`if (currentPath === path)` after every await in `loadNote`) which an editor-style state machine doesn't need because it never re-enters load.
+
+Other "shared" fields are deceptively different:
+- viewer's `banner` comes from the `X-Banner` HTTP header (server pre-parses frontmatter once).
+- editor's `currentBanner` comes from `extractBannerPath(editorContent)` re-parsed on every edit.
+
+Forcing both under a class hierarchy or shared base would obscure: (1) the producer/consumer flow, (2) the deliberate race-isolation between viewer state and editor state, (3) the dual-source banner pattern. Accepted by design.
+
+**Real DRY win surfaced by the audit:** the 404 → "X not found" / `Error ${status}: ${message}` / `err.message` / "Failed to load X" cascade appears in 3 stores (noteViewer, database, canvasStore via the factory). canvasStore already centralized the pattern for whiteboard+diagram; extending the helper to cover noteViewer + database is a separate, smaller DRY entry — logged as [[P2-032]] below.
 
 ---
 
@@ -318,6 +328,23 @@ The size is justified by the many responsibilities, but the file is hard to navi
 **File:** `frontend/index.html` (need to check) and `theme.svelte.ts`
 **Issue:** The initial HTML is rendered with the default theme. The `initTheme` call updates it. The first paint uses the wrong theme.
 **Fix:** Inline a `<script>` in `index.html` that reads the saved theme and sets `data-theme` before any rendering.
+
+#### [P2-032] Load-error mapping cascade duplicated across 3 stores
+**Status:** Open (logged 2026-06-08 during [[P2-012]] audit)
+**Files:** `frontend/src/stores/noteViewer.svelte.ts:94-110`, `frontend/src/stores/database.svelte.ts:118-122`, `frontend/src/stores/canvasStore.svelte.ts:163-178` (the last already encapsulates it for whiteboard + diagram)
+**Issue:** The same `unknown` → user-facing error cascade appears in three places:
+```ts
+if (err instanceof Error && 'status' in err) {
+  const apiErr = err as Error & { status: number };
+  error = apiErr.status === 404 ? `${Label} not found` : `Error ${apiErr.status}: ${err.message}`;
+} else if (err instanceof Error) {
+  error = err.message;
+} else {
+  error = `Failed to load ${label}`;
+}
+```
+canvasStore already extracted this into its `buildMessages(label)` + load body during the §09 P2-011 factory work. The same shape lives independently in noteViewer and database.
+**Fix:** Extract a free helper `apiLoadErrorMessage(err, { notFound, failedFallback })` in a shared location (probably `@stores/storeHelpers.ts` or co-located with canvasStore's `buildMessages`). Migrate noteViewer + database. Three callers, identical algorithm — clear DRY win, small surface, no semantic change.
 
 ---
 
