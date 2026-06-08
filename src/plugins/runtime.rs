@@ -24,7 +24,7 @@
 //!   - `hnotes_query_database(path_ptr, path_len, sql_ptr, sql_len, out_ptr, out_cap)`
 //!   - `hnotes_http_fetch(url_ptr, url_len, method_ptr, method_len, headers_ptr, headers_len, body_ptr, body_len, out_ptr, out_cap)`
 
-use super::manifest::{PluginPermission, PluginScheduleConfig, PluginServerConfig, SCHEDULE_MIN_SECONDS};
+use super::manifest::{PluginPermission, PluginScheduleConfig, SCHEDULE_MIN_SECONDS};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -127,11 +127,20 @@ impl PluginRuntime {
         })
     }
 
+    /// Compile + pre-instantiate the WASM module and (optionally) spawn the
+    /// scheduler tick task.
+    ///
+    /// `endpoints` is used only to count the permitted endpoints for the
+    /// startup log line — there is no per-endpoint registration here, since
+    /// every request goes through `call_handle_request` and the runtime
+    /// does not gate by endpoint at the WASM layer. Pass `&server.endpoints`
+    /// when you have a `PluginServerConfig` handy.
     pub async fn load_plugin(
         &self,
         plugin_id: &str,
         wasm_bytes: &[u8],
-        server_config: &PluginServerConfig,
+        endpoints: &[String],
+        schedule: Option<&PluginScheduleConfig>,
         permissions: &[PluginPermission],
         plugins_root: &Path,
     ) -> Result<(), RuntimeError> {
@@ -151,7 +160,7 @@ impl PluginRuntime {
 
         // Spawn the scheduler before inserting into the instances map — if it
         // fails we want to bail without leaving a half-registered entry.
-        let scheduler_handle = server_config.schedule.clone().map(|schedule| {
+        let scheduler_handle = schedule.cloned().map(|schedule| {
             spawn_scheduler(
                 self.engine.clone(),
                 instance_pre.clone(),
@@ -174,7 +183,7 @@ impl PluginRuntime {
         tracing::info!(
             "Plugin '{}' WASM loaded with {} permitted endpoints",
             plugin_id,
-            server_config.endpoints.len()
+            endpoints.len()
         );
 
         Ok(())
@@ -220,16 +229,12 @@ impl PluginRuntime {
                     continue;
                 }
             };
-            let load_config = PluginServerConfig {
-                wasm: String::new(),
-                endpoints: server_config.endpoints.clone(),
-                schedule: server_config.schedule.clone(),
-            };
             match self
                 .load_plugin(
                     &plugin_id,
                     &wasm_bytes,
-                    &load_config,
+                    &server_config.endpoints,
+                    server_config.schedule.as_ref(),
                     &plugin.manifest.permissions,
                     root,
                 )
@@ -1347,14 +1352,10 @@ mod tests {
 
         // Boot the runtime and load the plugin with both note permissions.
         let runtime = PluginRuntime::new().unwrap();
-        let server_cfg = PluginServerConfig {
-            wasm: "module.wasm".to_string(),
-            endpoints: vec!["go".to_string()],
-            schedule: None,
-        };
+        let endpoints = vec!["go".to_string()];
         let perms = vec![PluginPermission::ReadNotes, PluginPermission::WriteNotes];
         runtime
-            .load_plugin("read-write-test", &wasm, &server_cfg, &perms, tmp.path())
+            .load_plugin("read-write-test", &wasm, &endpoints, None, &perms, tmp.path())
             .await
             .expect("load_plugin");
 
@@ -1410,17 +1411,13 @@ mod tests {
         let wasm = wat::parse_str(wat_src).unwrap();
 
         let runtime = PluginRuntime::new().unwrap();
-        let server_cfg = PluginServerConfig {
-            wasm: "m.wasm".to_string(),
-            endpoints: vec!["go".to_string()],
-            schedule: None,
-        };
+        let endpoints = vec!["go".to_string()];
         // Load with NO permissions — hnotes_read_note must return -3 and not
         // touch the filesystem. The WASM doesn't trap and we get the literal
         // "denied" string back proving the host call completed cleanly.
         let perms: Vec<PluginPermission> = vec![];
         runtime
-            .load_plugin("no-perms", &wasm, &server_cfg, &perms, tmp.path())
+            .load_plugin("no-perms", &wasm, &endpoints, None, &perms, tmp.path())
             .await
             .unwrap();
 
@@ -1536,14 +1533,10 @@ mod tests {
         let wasm = wat::parse_str(&wat_src).expect("WAT should compile");
 
         let runtime = PluginRuntime::new().unwrap();
-        let server_cfg = PluginServerConfig {
-            wasm: "m.wasm".to_string(),
-            endpoints: vec!["go".to_string()],
-            schedule: None,
-        };
+        let endpoints = vec!["go".to_string()];
         let perms = vec![PluginPermission::WriteDatabases];
         runtime
-            .load_plugin("db-write-test", &wasm, &server_cfg, &perms, tmp.path())
+            .load_plugin("db-write-test", &wasm, &endpoints, None, &perms, tmp.path())
             .await
             .expect("load_plugin");
 
@@ -1606,17 +1599,13 @@ mod tests {
         let wasm = wat::parse_str(&wat_src).unwrap();
 
         let runtime = PluginRuntime::new().unwrap();
-        let server_cfg = PluginServerConfig {
-            wasm: "m.wasm".to_string(),
-            endpoints: vec!["go".to_string()],
-            schedule: None,
-        };
+        let endpoints = vec!["go".to_string()];
         // Empty permissions → create_database must return -3 and NOT create
         // the file. The WASM still returns "done"; we verify the side-effect
         // absence on disk.
         let perms: Vec<PluginPermission> = vec![];
         runtime
-            .load_plugin("no-db-perms", &wasm, &server_cfg, &perms, tmp.path())
+            .load_plugin("no-db-perms", &wasm, &endpoints, None, &perms, tmp.path())
             .await
             .unwrap();
         let result = runtime
@@ -1688,17 +1677,21 @@ mod tests {
         // Runtime with a 50ms floor — much shorter than the 30s production
         // floor — so the test runs in ~200ms.
         let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
-        let server_cfg = PluginServerConfig {
-            wasm: "m.wasm".to_string(),
-            endpoints: vec!["tick".to_string()],
-            schedule: Some(PluginScheduleConfig {
-                every_seconds: 0, // every_seconds.max(min_interval) → 50ms
-                endpoint: "tick".to_string(),
-            }),
+        let endpoints = vec!["tick".to_string()];
+        let schedule = PluginScheduleConfig {
+            every_seconds: 0, // every_seconds.max(min_interval) → 50ms
+            endpoint: "tick".to_string(),
         };
         let perms = vec![PluginPermission::WriteNotes];
         runtime
-            .load_plugin("sched-test", &wasm, &server_cfg, &perms, &plugins_root)
+            .load_plugin(
+                "sched-test",
+                &wasm,
+                &endpoints,
+                Some(&schedule),
+                &perms,
+                &plugins_root,
+            )
             .await
             .expect("load_plugin");
 
@@ -1749,19 +1742,17 @@ mod tests {
         let wasm = wat::parse_str(wat_src).unwrap();
 
         let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
-        let server_cfg = PluginServerConfig {
-            wasm: "m.wasm".to_string(),
-            endpoints: vec!["tick".to_string()],
-            schedule: Some(PluginScheduleConfig {
-                every_seconds: 0,
-                endpoint: "tick".to_string(),
-            }),
+        let endpoints = vec!["tick".to_string()];
+        let schedule = PluginScheduleConfig {
+            every_seconds: 0,
+            endpoint: "tick".to_string(),
         };
         runtime
             .load_plugin(
                 "no-settings",
                 &wasm,
-                &server_cfg,
+                &endpoints,
+                Some(&schedule),
                 &[PluginPermission::WriteNotes],
                 &plugins_root,
             )

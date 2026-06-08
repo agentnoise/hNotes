@@ -128,12 +128,10 @@ permissions: plugin.manifest.permissions.iter().map(|p| match p {
 **Issue:** Same `if !path.exists() { return default; }` + `fs::read_to_string` + `serde_json::from_str` pattern in 4 functions. The auth module has the same duplication (Section 3 P2-013). This is now a project-wide pattern.
 
 #### [P2-009] `validate_plugin_id` called in every storage function
-**Status:** Open
+**Status:** ✅ Closed (sprint8-plugin-internals, 2026-06-08)
 **File:** `src/plugins/storage.rs:72, 204, 222, 253, 278`
 **Issue:** Same `validate_plugin_id(plugin_id).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?` in 5 functions. The pattern is identical.
-**Fix:** Either:
-- A small helper `fn plugin_dir(root: &Path, plugin_id: &str) -> io::Result<PathBuf>` that combines validate + path join
-- Or rely on the API layer (`api/plugins.rs`) to validate first (it already does on line 106, 209, 284, 312, 332, 358, 385) and remove the redundant storage-layer validation
+**Resolution:** Extracted `fn plugin_dir(root: &Path, plugin_id: &str) -> io::Result<PathBuf>` in `storage.rs` combining the validate + `root.join(PLUGINS_DIR).join(plugin_id)` step. Five callers (`get_plugin`, `remove_plugin`, `set_plugin_enabled`, `load_plugin_settings`, `save_plugin_settings`) each lose 2 lines of boilerplate. Did NOT remove storage-layer validation in favor of API-layer pre-validation — the storage functions are also called transitively from the WASM runtime (`reload_enabled_plugins` → `list_plugins`; `get_plugin_wasm_bytes` from `enable_plugin`) where API-layer pre-validation isn't the contract. Storage owns its own input safety. The helper does NOT verify directory existence — each caller keeps its own contract (`get_plugin` returns `Ok(None)`, the others return `Err(NotFound)`). Net **-10 LOC**; 977/977 backend tests pass.
 
 #### [P2-010] `blocking()` triple-match pattern duplicated 6× in `api/plugins.rs`
 **Status:** ✅ Closed 2026-06-06 (Pattern 7 — all 6 `api/plugins.rs` triple-matches migrated to `Result<_, AppError>` + `??` propagation; per-file helpers folded into AppError's stock mapping)
@@ -141,16 +139,16 @@ permissions: plugin.manifest.permissions.iter().map(|p| match p {
 **Issue:** Same `match blocking(...).await { Ok(Ok(x)) => ..., Ok(Err(e)) => AppError::new(e).into_response(), Err(e) => e.into_response() }` pattern in 9 places. Section 1 flagged this as a project-wide pattern.
 
 #### [P2-011] `PluginSummary::from` rebuilds the status string
-**Status:** Open
+**Status:** ✅ Closed (sprint8-plugin-internals, 2026-06-08)
 **File:** `src/api/plugins.rs:29-46`
 **Issue:** The `status` field is converted to a string in `From<&InstalledPlugin>`. The same conversion is also done inline in `get_plugin_detail:136-140` and `dispatch_plugin_endpoint:138`. Three places convert `PluginStatus` to display string.
-**Fix:** Add `impl Display for PluginStatus` (or a `fn as_str(&self) -> &str`) and use it in all three places.
+**Resolution:** Audit found 2 sites in the current code (the dispatch_plugin_endpoint inline match was removed during prior P2-010 cleanup). Added `impl std::fmt::Display for PluginStatus` in `src/plugins/manifest.rs` matching the existing wire strings (`"enabled"`, `"disabled"`, `"error: <msg>"`). Replaced both 4-line match blocks in `api/plugins.rs` with `p.status.to_string()`. Added drift-guard unit test `test_plugin_status_display_matches_wire_strings` pinning the exact strings — `PluginStatus` has `#[serde(rename_all = "snake_case")]` but the enum is never directly serialized; Display owns the wire format, so the test asserts Display output rather than serde. Note: PluginStatus's wire format is INTENTIONALLY different from `PluginPermission`'s (§01 P2-011 case) — Permission uses serde-snake-case, Status uses Display because the `Error(String)` variant needs a non-serde encoding. Both now have drift-guard tests pinning their respective contracts. Net **-6 LOC**; 977/977 backend tests pass.
 
 #### [P2-012] Server config reconstruction in `enable_plugin` is fragile
-**Status:** Open
+**Status:** ✅ Closed (sprint8-plugin-internals, 2026-06-08)
 **File:** `src/api/plugins.rs:248-253`
 **Issue:** `runtime.load_plugin(&pid, &wasm_bytes, &PluginServerConfig { wasm: String::new(), endpoints, schedule }, &perms, &root_path)` — the `wasm` field is set to empty string because it's not used by the runtime (it just needs to be present for the struct). This is a code smell — the runtime should accept only the fields it needs.
-**Fix:** Refactor `load_plugin` to accept `endpoints: Vec<String>, schedule: Option<PluginScheduleConfig>` directly, eliminating the `PluginServerConfig` re-construction.
+**Resolution:** Audit found 2 production reconstruction sites (the cr called out `api/plugins.rs::enable_plugin`; also `runtime::reload_enabled_plugins` at startup), plus 6 test sites building the same placeholder. Changed `PluginRuntime::load_plugin` signature from `&PluginServerConfig` to `endpoints: &[String], schedule: Option<&PluginScheduleConfig>` — the two fields the function actually reads. Both production sites now pass `&server_config.endpoints, server_config.schedule.as_ref()` directly. 6 test sites drop their `PluginServerConfig { wasm: "m.wasm".to_string(), ... }` placeholders in favor of a plain `endpoints` vec + optional `schedule` — tests read more honestly now (they always built the `wasm:` field as a fake dummy because the runtime ignored it). Doc comment on `load_plugin` records that `endpoints` is used only to count permitted endpoints for the startup log line; there is no per-endpoint registration at the WASM layer. The `PluginServerConfig` struct itself is unchanged (still used by manifest parsing and HTTP responses). Net **-26 LOC** across runtime.rs + api/plugins.rs; 977/977 backend tests pass including the 6 migrated WASM tests.
 
 ---
 

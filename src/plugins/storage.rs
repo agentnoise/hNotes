@@ -5,7 +5,7 @@ use crate::storage::helpers::{atomic_write_json, load_or_default, load_or_defaul
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const PLUGINS_DIR: &str = ".plugins";
 pub const PLUGIN_MANIFEST_FILE: &str = "manifest.json";
@@ -15,6 +15,18 @@ const PLUGIN_STATE_FILE: &str = "state.json";
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct PluginState {
     enabled: bool,
+}
+
+/// Resolves the on-disk directory for `plugin_id` under `root`.
+///
+/// Runs `validate_plugin_id` and joins `PLUGINS_DIR / plugin_id`. Does NOT
+/// verify the directory exists — that contract is owned by each caller:
+/// `get_plugin` returns `Ok(None)` on missing, the others return
+/// `NotFound`. Replaces the validate + join boilerplate that was open-
+/// coded in 5 functions.
+fn plugin_dir(root: &Path, plugin_id: &str) -> io::Result<PathBuf> {
+    validate_plugin_id(plugin_id).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    Ok(root.join(PLUGINS_DIR).join(plugin_id))
 }
 
 pub fn list_plugins(root: &Path) -> io::Result<Vec<InstalledPlugin>> {
@@ -78,9 +90,7 @@ pub fn list_plugins(root: &Path) -> io::Result<Vec<InstalledPlugin>> {
 }
 
 pub fn get_plugin(root: &Path, plugin_id: &str) -> io::Result<Option<InstalledPlugin>> {
-    validate_plugin_id(plugin_id).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-
-    let plugin_dir = root.join(PLUGINS_DIR).join(plugin_id);
+    let plugin_dir = plugin_dir(root, plugin_id)?;
     if !plugin_dir.exists() {
         return Ok(None);
     }
@@ -253,9 +263,7 @@ fn install_into_staging(staging_dir: &Path, zip_bytes: &[u8]) -> io::Result<()> 
 }
 
 pub fn remove_plugin(root: &Path, plugin_id: &str) -> io::Result<()> {
-    validate_plugin_id(plugin_id).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-
-    let plugin_dir = root.join(PLUGINS_DIR).join(plugin_id);
+    let plugin_dir = plugin_dir(root, plugin_id)?;
     if !plugin_dir.exists() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -271,9 +279,7 @@ pub fn set_plugin_enabled(
     plugin_id: &str,
     enabled: bool,
 ) -> io::Result<InstalledPlugin> {
-    validate_plugin_id(plugin_id).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-
-    let plugin_dir = root.join(PLUGINS_DIR).join(plugin_id);
+    let plugin_dir = plugin_dir(root, plugin_id)?;
     if !plugin_dir.exists() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -302,12 +308,7 @@ pub fn set_plugin_enabled(
 }
 
 pub fn load_plugin_settings(root: &Path, plugin_id: &str) -> io::Result<HashMap<String, String>> {
-    validate_plugin_id(plugin_id).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-
-    let settings_path = root
-        .join(PLUGINS_DIR)
-        .join(plugin_id)
-        .join(PLUGIN_SETTINGS_FILE);
+    let settings_path = plugin_dir(root, plugin_id)?.join(PLUGIN_SETTINGS_FILE);
     load_or_default(&settings_path)
 }
 
@@ -316,9 +317,7 @@ pub fn save_plugin_settings(
     plugin_id: &str,
     settings: &HashMap<String, String>,
 ) -> io::Result<()> {
-    validate_plugin_id(plugin_id).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-
-    let plugin_dir = root.join(PLUGINS_DIR).join(plugin_id);
+    let plugin_dir = plugin_dir(root, plugin_id)?;
     if !plugin_dir.exists() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
