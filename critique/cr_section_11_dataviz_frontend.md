@@ -116,10 +116,24 @@ The pattern is similar but the type-specific logic differs. A generic `CellEdito
 **Fix:** Generate from the same source (or document the contract).
 
 #### [P2-006] `ColumnEditor` (536 LOC) and `ColumnEditor` modal are the same
-**Status:** Open
+**Status:** ✅ Closed (sprint8-column-editor-snippets, 2026-06-08) — entry mis-framed; real DRY surfaced + addressed
 **File:** `frontend/src/components/database/ColumnEditor.svelte` (536 LOC)
 **Issue:** The column editor is also large. It edits name, type, options (for select/multi_select), position. 536 LOC suggests it's doing a lot.
-**Fix:** Split into `<ColumnNameEditor>`, `<ColumnTypeEditor>`, `<ColumnOptionsEditor>`.
+**Audit 2026-06-08:** The cr entry is mis-framed (same pattern as §12 reclassification):
+1. **Title typo:** "ColumnEditor and ColumnEditor modal are the same" implies two components but only ONE file exists at the named path.
+2. **Issue is pure file-size:** "536 LOC suggests it's doing a lot" — file-size concern, not DRY.
+3. **Proposed fix is split-into-3-components**, which is Extensibility/file-layout, not DRY duplication:
+   - The 3 sub-components would still share state (`columns`, `newColumn*`, `renamingColumnId`, `editingOptions*`) → prop-drilling overhead.
+   - 536 LOC = ~170 TS + ~170 template + ~200 CSS. Splitting wouldn't reduce code, just move it.
+   - The component is already focused (one Modal, one feature: column management).
+
+**Real DRY pattern the cr missed:** two near-identical options-editor markup blocks (lines 190-213 "Add Column" + 304-330 "Edit existing column"), each ~22 LOC of pill list + input row. Same shape, different state variables.
+
+**Resolution:** Extracted the shared markup as a Svelte 5 `{#snippet optionsListAndInput(...)}` declared at component scope and called with `{@render ...}` from both sites. Switched the input from `bind:value` to `value=` + `oninput=` callback since snippets receive args by value (functionally equivalent for the input). This introduces the **first `{#snippet}` declaration in the codebase** — the pattern was set up for, but not yet used outside, `{@render children()}` slot wrapping in `Modal.svelte` / `FloatingMenu.svelte`.
+
+**Honest LOC outcome:** the snippet refactor came in at **+4 LOC net** (536 → 540), not the ~22-30 LOC I projected during audit. The explicit type annotations on the snippet parameters + the multi-line `@render` call sites added back what the markup consolidation removed. The win is drift-resistance (pill+input layout is in one place now), not file size. The cr's underlying "536 LOC is a lot" complaint is unchanged.
+
+Did NOT extract the `addNewOption`/`addEditingOption` and `removeNewOption`/`removeEditingOption` pairs — each is 1-5 lines and the abstraction (generic `appendUniqueTrimmed` with nullable-return-on-no-change semantics) would have been longer than the duplication. 2694/2694 frontend tests pass.
 
 #### [P2-007] `DbQueryEmbed` (345 LOC) duplicates SQL/result rendering
 **Status:** ✅ Closed 2026-06-07 (sprint7-dbquery-embed-dry) — scope corrected

@@ -168,6 +168,36 @@
   }
 </script>
 
+{#snippet optionsListAndInput(
+  options: string[],
+  inputValue: string,
+  setInputValue: (value: string) => void,
+  onAdd: () => void,
+  onRemove: (index: number) => void,
+)}
+  <div class="column-options-list">
+    {#each options as opt, i}
+      <span class="column-option-pill">
+        {opt}
+        <button class="column-option-remove" onclick={() => onRemove(i)}>✕</button>
+      </span>
+    {/each}
+  </div>
+  <div class="column-option-input-row">
+    <input
+      class="modal-input column-option-input"
+      type="text"
+      placeholder="Add option"
+      value={inputValue}
+      oninput={(e) => setInputValue(e.currentTarget.value)}
+      onkeydown={(e) => e.key === 'Enter' && onAdd()}
+    />
+    <button class="btn-confirm column-option-add-btn" onclick={onAdd}>
+      Add
+    </button>
+  </div>
+{/snippet}
+
 <Modal {isOpen} onClose={() => { resetFormState(); onClose(); }} dialogClass="column-editor-modal">
   <h3 class="modal-title">Column Manager</h3>
 
@@ -189,26 +219,13 @@
     </div>
     {#if showOptionsEditor}
       <div class="column-options-editor">
-        <div class="column-options-list">
-          {#each newColumnOptions as opt, i}
-            <span class="column-option-pill">
-              {opt}
-              <button class="column-option-remove" onclick={() => removeNewOption(i)}>✕</button>
-            </span>
-          {/each}
-        </div>
-        <div class="column-option-input-row">
-          <input
-            class="modal-input column-option-input"
-            type="text"
-            placeholder="Add option"
-            bind:value={newOptionInput}
-            onkeydown={(e) => e.key === 'Enter' && addNewOption()}
-          />
-          <button class="btn-confirm column-option-add-btn" onclick={addNewOption}>
-            Add
-          </button>
-        </div>
+        {@render optionsListAndInput(
+          newColumnOptions,
+          newOptionInput,
+          (v) => { newOptionInput = v; },
+          addNewOption,
+          removeNewOption,
+        )}
       </div>
     {/if}
     <button
@@ -302,26 +319,13 @@
       <!-- Options editor for this column -->
       {#if editingOptionsColumnId === column.id}
         <div class="column-options-editor column-options-editor--inline">
-          <div class="column-options-list">
-            {#each editingOptionsValue as opt, i}
-              <span class="column-option-pill">
-                {opt}
-                <button class="column-option-remove" onclick={() => removeEditingOption(i)}>✕</button>
-              </span>
-            {/each}
-          </div>
-          <div class="column-option-input-row">
-            <input
-              class="modal-input column-option-input"
-              type="text"
-              placeholder="Add option"
-              bind:value={editingOptionInput}
-              onkeydown={(e) => e.key === 'Enter' && addEditingOption()}
-            />
-            <button class="btn-confirm column-option-add-btn" onclick={addEditingOption}>
-              Add
-            </button>
-          </div>
+          {@render optionsListAndInput(
+            editingOptionsValue,
+            editingOptionInput,
+            (v) => { editingOptionInput = v; },
+            addEditingOption,
+            removeEditingOption,
+          )}
           <div class="column-options-actions">
             <button class="btn-cancel" onclick={cancelEditOptions}>Close</button>
             <button class="btn-confirm" onclick={saveEditingOptions}>Done</button>
