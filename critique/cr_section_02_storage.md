@@ -83,7 +83,7 @@ The error message is generic and doesn't include the path. Also, the `else` bran
 ### DRY (Don't Repeat Yourself)
 
 #### [P2-005] Four different atomic-write implementations
-**Status:** Open
+**Status:** ✅ Closed (sprint8-atomic-write-unify, 2026-06-08)
 **Files:** `src/storage/crud.rs:248-258` (`write_note_at`), `src/storage/trash.rs:75-86` (`save_trash_metadata`), `src/storage/helpers.rs:193-207` (`atomic_write_json`), `src/api/canvas_files.rs:81-93` (`write_canvas_atomic`)
 **Issue:** Four functions all do the same thing — write to a temp file, fsync, then rename. But with subtle differences:
 - `write_note_at`: temp name = `.tmp_<uuid>.md` (UUID-based)
@@ -92,7 +92,22 @@ The error message is generic and doesn't include the path. Also, the `else` bran
 - `write_canvas_atomic`: temp name = `path.with_extension("tmp")` (path-based)
 
 **Critical bug in `save_trash_metadata`**: `with_extension("json.tmp")` is wrong. `with_extension` REPLACES the extension. So if the file is `.trash_metadata.json`, the temp becomes `.trash_metadata.json.tmp`? No wait — `with_extension("json.tmp")` means replace "json" with "json.tmp", so the result is `.trash_metadata.json.tmp` — actually correct. But if the file is `foo.json`, `with_extension("json.tmp")` makes it `foo.json.tmp`. For our case it works but it's a fragile pattern.
-**Fix:** Single `atomic_write(path, bytes)` function in `helpers.rs` that takes a path and raw bytes. Use a stable temp suffix: `path.with_extension("tmp.partial")` or use `path.with_file_name(format!(".tmp.{}.partial", uuid))`. All four callers use the same helper.
+**Resolution:** Audit found the four impls were actually two distinct **patterns**, not just stylistic copies:
+- **Sibling-`.tmp` pattern** (`atomic_write_bytes`, `write_canvas_atomic`, `save_trash_metadata`): assumes the writer is serialized (manager lock, single-owner config). Concurrent writes would collide on the temp file (`AlreadyExists`).
+- **UUID-temp pattern** (`write_note_at`): note content can be written from arbitrary handler tasks (autosave + manual save + AI tool loop + plugin endpoint), so two writes to the same path must not collide on temp creation.
+
+Captured both as explicit primitives in `src/storage/helpers.rs`:
+- `atomic_write_bytes(path, data)` — sibling-`.tmp` (existing, now with explicit concurrency contract in the doc).
+- `atomic_write_bytes_unique(path, data)` — NEW, UUID-named sibling temp; preserves the extension so a crash leaves `.tmp_<uuid>.md` rather than a stray `.tmp` that would block sibling-variant writers.
+
+Then:
+- `write_note_at` collapsed from 14 lines of inline write/fsync/rename to a single call to `atomic_write_bytes_unique`. Behavior unchanged.
+- `write_canvas_atomic` **deleted** (was a 13-line near-duplicate of `atomic_write_bytes` that used bare `fs::rename` instead of `rename_with_fallback` — strictly less safe). Two call sites switched to `atomic_write_bytes`. Behavior unchanged except cross-filesystem `EXDEV` is now handled (previously would have errored).
+- `save_trash_metadata` collapsed from 22 lines to 2 — uses `atomic_write_json(&metadata_path, entries)` directly. Drops the fragile `with_extension("json.tmp")` pattern.
+
++6 unit tests in `helpers.rs` covering both helpers (writes content + leaves no temp + overwrites + preserves extension + extensionless path + repeated writes). 972/972 backend tests pass.
+
+Net **-30 LOC** across the three call sites. The atomic-write algorithm now has exactly two named primitives, and the choice between them is explicit at the call site.
 
 #### [P2-006] Path-to-forward-slash conversion repeated
 **Status:** ✅ Closed (subsumed by P2-010, sprint7-dry-trivial-bundle 2026-06-07)

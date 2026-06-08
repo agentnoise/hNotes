@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
@@ -77,26 +77,7 @@ impl StorageEngine {
     /// Persists the trash metadata to disk atomically.
     fn save_trash_metadata(&self, entries: &[TrashEntry]) -> io::Result<()> {
         self.ensure_trash_dir()?;
-        let metadata_path = self.trash_metadata_path();
-        let content = serde_json::to_string_pretty(entries).map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("Failed to serialize trash metadata: {}", e),
-            )
-        })?;
-
-        // Atomic write: temp file then rename
-        let temp_path = metadata_path.with_extension("json.tmp");
-        {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp_path)?;
-            file.write_all(content.as_bytes())?;
-            file.sync_all()?;
-        }
-        fs::rename(&temp_path, &metadata_path)?;
-        Ok(())
+        crate::storage::atomic_write_json(&self.trash_metadata_path(), &entries)
     }
 
     /// Moves a file or folder to the .trash directory and records its original path.
