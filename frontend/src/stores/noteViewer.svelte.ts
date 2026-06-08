@@ -6,6 +6,7 @@
  */
 
 import { getNote } from '@api/client';
+import { parseLoadError } from '@utils/apiErrors';
 
 /** Current note path being viewed */
 let currentPath = $state<string | null>(null);
@@ -94,19 +95,10 @@ export async function loadNote(path: string): Promise<void> {
   } catch (err) {
     // Only set error if this is still the current request
     if (currentPath === path) {
-      if (err instanceof Error && 'status' in err) {
-        // ApiRequestError
-        const apiErr = err as Error & { status: number };
-        if (apiErr.status === 404) {
-          error = 'Note not found';
-        } else {
-          error = `Error ${apiErr.status}: ${err.message}`;
-        }
-      } else if (err instanceof Error) {
-        error = err.message;
-      } else {
-        error = 'Failed to load note';
-      }
+      error = parseLoadError(err, {
+        notFound: 'Note not found',
+        failedFallback: 'Failed to load note',
+      });
     }
   } finally {
     if (currentPath === path) {
