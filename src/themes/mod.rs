@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use tokio::sync::RwLock;
 
 use crate::storage::managed::{
-    ensure_name_unique, load_or_default_lossy_async, persist_json_async, NamedItem,
+    create_in, delete_in, load_or_default_lossy_async, persist_json_async, update_in,
+    ConfigCollection, NamedItem,
 };
 
 pub const BUILTIN_MODES: &[&str] = &["light", "dark", "peaches", "midnight-mint", "ancient-bronze"];
@@ -37,6 +38,16 @@ impl NamedItem for Theme {
 #[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
 pub struct ThemesConfig {
     pub themes: Vec<Theme>,
+}
+
+impl ConfigCollection for ThemesConfig {
+    type Item = Theme;
+    fn items(&self) -> &[Theme] {
+        &self.themes
+    }
+    fn items_mut(&mut self) -> &mut Vec<Theme> {
+        &mut self.themes
+    }
 }
 
 /// The currently active theme selection.
@@ -117,10 +128,7 @@ impl ThemeManager {
     /// Atomically creates a new theme, checks for duplicate name under write lock,
     /// writes to disk, and updates memory.
     pub async fn create_theme(&self, theme: Theme) -> std::io::Result<()> {
-        let mut guard = self.config.write().await;
-        ensure_name_unique(&guard.themes, &theme.name, None, "theme")?;
-        guard.themes.push(theme);
-        self.persist_themes(&guard).await
+        create_in(&self.config, theme, "theme", self.themes_path()).await
     }
 
     /// Atomically updates an existing theme by id, checks for duplicate name
@@ -139,30 +147,13 @@ impl ThemeManager {
     where
         F: FnOnce(&mut Theme),
     {
-        let mut guard = self.config.write().await;
-        if let Some(name) = new_name {
-            ensure_name_unique(&guard.themes, name, Some(id), "theme")?;
-        }
-        if let Some(t) = guard.themes.iter_mut().find(|t| t.id == id) {
-            f(t);
-            self.persist_themes(&guard).await?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        update_in(&self.config, id, new_name, "theme", self.themes_path(), f).await
     }
 
     /// Atomically deletes a theme by id, writes to disk, and updates memory.
     /// Returns true if theme was found and removed.
     pub async fn delete_theme(&self, id: &str) -> std::io::Result<bool> {
-        let mut guard = self.config.write().await;
-        if let Some(idx) = guard.themes.iter().position(|t| t.id == id) {
-            guard.themes.remove(idx);
-            self.persist_themes(&guard).await?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        delete_in(&self.config, id, self.themes_path(), |_| {}).await
     }
 
     /// Replaces the active theme and persists it to disk atomically.
@@ -185,10 +176,8 @@ impl ThemeManager {
         Ok(())
     }
 
-    /// Persists themes config to disk atomically (write to temp then rename).
-    /// Caller must hold the write lock when calling this.
-    async fn persist_themes(&self, config: &ThemesConfig) -> std::io::Result<()> {
-        persist_json_async(self.data_dir.join(THEMES_CONFIG_FILE), config.clone()).await
+    fn themes_path(&self) -> PathBuf {
+        self.data_dir.join(THEMES_CONFIG_FILE)
     }
 
     async fn load_themes_config(data_dir: PathBuf) -> ThemesConfig {

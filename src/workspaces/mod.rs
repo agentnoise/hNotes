@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use tokio::sync::RwLock;
 
 use crate::storage::managed::{
-    ensure_name_unique, load_or_default_lossy_async, persist_json_async, NamedItem,
+    create_in, delete_in, load_or_default_lossy_async, persist_json_async, update_in,
+    ConfigCollection, NamedItem,
 };
 
 /// Path to the workspaces configuration file relative to the data directory.
@@ -53,6 +54,16 @@ impl NamedItem for Workspace {
 pub struct WorkspacesConfig {
     pub workspaces: Vec<Workspace>,
     pub active_workspace_id: Option<String>,
+}
+
+impl ConfigCollection for WorkspacesConfig {
+    type Item = Workspace;
+    fn items(&self) -> &[Workspace] {
+        &self.workspaces
+    }
+    fn items_mut(&mut self) -> &mut Vec<Workspace> {
+        &mut self.workspaces
+    }
 }
 
 /// Manages workspace configuration and persistence.
@@ -147,10 +158,7 @@ impl WorkspaceManager {
     /// Atomically creates a new workspace, checks for duplicate name under
     /// write lock, writes to disk, and updates memory.
     pub async fn create_workspace(&self, workspace: Workspace) -> std::io::Result<()> {
-        let mut guard = self.config.write().await;
-        ensure_name_unique(&guard.workspaces, &workspace.name, None, "workspace")?;
-        guard.workspaces.push(workspace);
-        self.persist(&guard).await
+        create_in(&self.config, workspace, "workspace", self.config_path()).await
     }
 
     /// Atomically updates an existing workspace by id, checks for duplicate
@@ -169,17 +177,7 @@ impl WorkspaceManager {
     where
         F: FnOnce(&mut Workspace),
     {
-        let mut guard = self.config.write().await;
-        if let Some(name) = new_name {
-            ensure_name_unique(&guard.workspaces, name, Some(id), "workspace")?;
-        }
-        if let Some(w) = guard.workspaces.iter_mut().find(|w| w.id == id) {
-            f(w);
-            self.persist(&guard).await?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        update_in(&self.config, id, new_name, "workspace", self.config_path(), f).await
     }
 
     /// Atomically deletes a workspace by id, writes to disk, and updates memory.
@@ -188,18 +186,13 @@ impl WorkspaceManager {
     /// Automatically clears the active workspace preference if the deleted
     /// workspace was the active one, preventing a dangling reference.
     pub async fn delete_workspace(&self, id: &str) -> std::io::Result<bool> {
-        let mut guard = self.config.write().await;
-        if let Some(idx) = guard.workspaces.iter().position(|w| w.id == id) {
-            guard.workspaces.remove(idx);
+        delete_in(&self.config, id, self.config_path(), |cfg| {
             // Auto-clear active workspace if it was the deleted one
-            if guard.active_workspace_id.as_deref() == Some(id) {
-                guard.active_workspace_id = None;
+            if cfg.active_workspace_id.as_deref() == Some(id) {
+                cfg.active_workspace_id = None;
             }
-            self.persist(&guard).await?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        })
+        .await
     }
 
     /// Sets the active workspace preference and persists to disk.
@@ -214,7 +207,7 @@ impl WorkspaceManager {
             ));
         }
         guard.active_workspace_id = Some(workspace_id);
-        self.persist(&guard).await
+        persist_json_async(self.config_path(), guard.clone()).await
     }
 
     /// Clears the active workspace preference and persists to disk.
@@ -222,7 +215,7 @@ impl WorkspaceManager {
     pub async fn clear_active(&self) -> std::io::Result<()> {
         let mut guard = self.config.write().await;
         guard.active_workspace_id = None;
-        self.persist(&guard).await
+        persist_json_async(self.config_path(), guard.clone()).await
     }
 
     /// Returns the active workspace id, or None if not set.
@@ -230,10 +223,8 @@ impl WorkspaceManager {
         self.config.read().await.active_workspace_id.clone()
     }
 
-    /// Persists workspaces config to disk atomically (write to temp then rename).
-    /// Caller must hold the write lock.
-    async fn persist(&self, config: &WorkspacesConfig) -> std::io::Result<()> {
-        persist_json_async(self.data_dir.join(WORKSPACES_CONFIG_FILE), config.clone()).await
+    fn config_path(&self) -> PathBuf {
+        self.data_dir.join(WORKSPACES_CONFIG_FILE)
     }
 
     async fn load_config(data_dir: PathBuf) -> WorkspacesConfig {
