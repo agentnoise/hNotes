@@ -9,8 +9,8 @@
 /// Supports workspace scoping via the `?root=` query parameter.
 use super::blocking;
 use super::error::AppError;
-use super::helpers::resolve_effective_root;
-use super::notes::{validate_path, NoteQuery};
+use super::helpers::{resolve_effective_root, validate_path};
+use super::notes::NoteQuery;
 use super::state::AppState;
 use axum::{
     extract::{Multipart, Query, State},

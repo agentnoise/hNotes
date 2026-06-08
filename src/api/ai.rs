@@ -5,7 +5,7 @@ use crate::ai::manager::{validate_conversation_id, AiConfig};
 use crate::ai::provider::{ChatRequest, CompletionRequest, ProviderError};
 use crate::ai::tool_loop::{run_tool_loop, LoopOutput, ToolLoopContext};
 use crate::ai::tools;
-use crate::api::notes::validate_path;
+use crate::api::helpers::validate_path;
 use axum::{
     extract::{Path, Query, State},
     http::{StatusCode, header},

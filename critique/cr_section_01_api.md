@@ -97,10 +97,10 @@ before calling `resolve_effective_root` (which also calls `validate_root_path` i
 **Resolution:** Pattern 7 audited the actual count and found 17 literal triple-matches (not 20+). Migrated 9 sites in api_keys.rs (3) + plugins.rs (6) to `Result<_, AppError>` returns using `??` propagation — the same pattern notes.rs/databases.rs/whiteboards.rs already used. Auth.rs (7 sites) and import.rs (1 site) intentionally left as-is: auth has custom per-`io::ErrorKind` mapping + side effects (rate-limiter reset, AI manager unlock/rotate, cookie set, custom JSON shapes); import.rs's triple-match is a deliberate per-file outcome accumulator inside the bulk-import loop. Both documented as intentional outliers.
 
 #### [P2-008] `validate_path` is reimplemented in notes.rs instead of calling `helpers::validate_root_path` or `PathUtil::validate_user_path`
-**Status:** Open
+**Status:** ✅ Closed (sprint8-validate-path-relocate, 2026-06-08)
 **File:** `src/api/notes.rs:73-76`
 **Issue:** The function wraps `path_util::validate_user_path` with a generic error message. Other files (`helpers.rs:19-24`, `mod.rs:38`) re-export the same function. Three slightly different entry points for path validation.
-**Fix:** Pick one canonical function in `helpers.rs` (or `path_util::validate_user_path`) and import it consistently. Remove the wrapper in `notes.rs`.
+**Resolution:** Audit corrected the framing — `notes::validate_path` was NOT a duplicate. `helpers::validate_root_path` validates `?root=` query parameters (different rules — allows absolute paths starting with `/`, rejects relative roots), and `path_util::validate_user_path` returns `io::Result<()>` rather than `Result<_, AppError>`. `notes::validate_path` was the canonical `AppError`-returning wrapper for note/asset paths, used by `batch`, `icons`, `import`, `export`, `ai`, and `notes` itself. The real cleanup: **moved** the function from `notes.rs` (where it was tucked alongside private content validators) to `helpers.rs` (alongside `validate_root_path`, where it belongs). Added to the `pub use helpers::{...}` re-export in `mod.rs`. Updated 6 caller imports (batch, icons, import, export, ai, notes itself) to `super::helpers::validate_path`. Updated the doc-comment in `ai/tools.rs:335` that referenced the old location. Added 4 tests covering accepts-relative / rejects-traversal / rejects-absolute / rejects-empty-and-null. Wire behavior unchanged.
 
 #### [P2-009] `?root=` query struct is defined in 6+ files with slightly different fields
 **Status:** Open

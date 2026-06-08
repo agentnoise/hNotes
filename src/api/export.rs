@@ -13,8 +13,7 @@
 /// Both modes support workspace scoping via `?root=` and path scoping via `?path=`.
 use super::blocking;
 use super::error::AppError;
-use super::helpers::resolve_effective_root;
-use super::notes::validate_path;
+use super::helpers::{resolve_effective_root, validate_path};
 use super::state::AppState;
 use axum::{
     extract::{Query, State},

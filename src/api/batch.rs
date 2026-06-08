@@ -6,8 +6,7 @@
 
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, tag_index_path};
-use super::notes::validate_path;
+use super::helpers::{resolve_effective_root, tag_index_path, validate_path};
 use super::state::AppState;
 use crate::tags::collect_md_contents;
 use axum::extract::{Query, State};
