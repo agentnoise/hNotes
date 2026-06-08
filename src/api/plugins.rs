@@ -146,7 +146,7 @@ pub async fn get_plugin_detail(
             .manifest
             .permissions
             .iter()
-            .map(|p| format!("{:?}", p).to_lowercase())
+            .map(|p| p.to_string())
             .collect(),
         enabled: plugin.enabled,
         status: match &plugin.status {
@@ -167,7 +167,7 @@ pub async fn get_plugin_detail(
 pub async fn upload_plugin(
     State(state): State<AppState>,
     mut multipart: Multipart,
-) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+) -> Result<(StatusCode, Json<PluginSummary>), AppError> {
     let mut zip_data: Option<Vec<u8>> = None;
 
     while let Ok(Some(field)) = multipart.next_field().await {
@@ -197,15 +197,7 @@ pub async fn upload_plugin(
     })
     .await??;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(serde_json::json!({
-            "id": plugin.manifest.id,
-            "name": plugin.manifest.name,
-            "version": plugin.manifest.version,
-            "enabled": plugin.enabled,
-        })),
-    ))
+    Ok((StatusCode::CREATED, Json(PluginSummary::from(&plugin))))
 }
 
 pub async fn enable_plugin(
