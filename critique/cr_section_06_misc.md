@@ -131,7 +131,7 @@ This is also cross-section with Section 1 P2-007 which already noted that the `?
 ### DRY (Don't Repeat Yourself)
 
 #### [P2-008] `WorkspaceManager` and `ThemeManager` are nearly identical
-**Status:** Open
+**Status:** ✅ Closed (sprint8-config-manager-unify, 2026-06-08)
 **Files:** `src/workspaces/mod.rs:50-209`, `src/themes/mod.rs:65-228`
 **Issue:** Both have:
 - `Arc<RwLock<Config>>` field
@@ -148,25 +148,13 @@ The only differences:
 - Theme has `save_active` (which Workspace doesn't need)
 - The duplicate-name check is the same code
 
-**Fix:** Extract a `JsonConfigManager<T: ConfigWithNamedItems>` trait or struct that handles load, save, create-with-unique-name, update-with-name-check, delete-by-id. Each domain wraps it with the domain-specific methods.
-```rust
-trait NamedConfigItem {
-    fn id(&self) -> &str;
-    fn name(&self) -> &str;
-}
-
-struct JsonConfigManager<T: Serialize + DeserializeOwned + Default + NamedConfigItem> {
-    data_dir: PathBuf,
-    config: Arc<RwLock<Vec<T>>>,
-    filename: &'static str,
-}
-```
+**Resolution:** Added a `ConfigCollection` trait to `src/storage/managed.rs` exposing `items()` / `items_mut()` over the manager's `Vec<NamedItem>`, plus three generic helpers — `create_in`, `update_in`, `delete_in` — that own the write-lock + duplicate-name-check + persist loop. Implemented `ConfigCollection` for `WorkspacesConfig` and `ThemesConfig`. Each manager's `create_*` / `update_*` / `delete_*` is now a single-line forwarder; the shared algorithm lives in one place. `delete_in` takes an `after_delete: FnOnce(&mut C)` closure run inside the write lock before persist, so `WorkspaceManager::delete_workspace` can still clear `active_workspace_id` atomically. `WorkspaceManager::set_active` / `clear_active` and `ThemeManager::save_active` kept as bespoke methods — the active-id pointer lives in a different shape per manager (inside `WorkspacesConfig` for Workspace; separate `Arc<RwLock<ActiveTheme>>` file for Theme) and `save_active` has rollback-on-disk-failure semantics that don't fit the generic CRUD shape. Net **-72 LOC** across the two managers; +7 new unit tests on the helpers (covering create-persists, create-rejects-dup, update-applies / update-missing-id / update-name-collision, delete-runs-after-delete, delete-missing-id). 967/967 backend tests pass.
 
 #### [P2-009] `AiManager` has the same pattern again (third instance)
-**Status:** Open
+**Status:** Open — out of scope for the Workspace/Theme unification
 **Files:** `src/ai/manager.rs:123-329`
 **Issue:** Same shape as ThemeManager and WorkspaceManager. The `update_config` and `save_conversation_internal` are also similar. This is a strong DRY case.
-**Fix:** Same as P2-008.
+**Fix:** AiManager doesn't fit the `ConfigCollection`-trait shape that P2-008 introduced — it has an unlock/rotate/locked-state lifecycle (P1-G encryption-at-rest), `update_config` is a full-config replacement rather than a NamedItem-collection mutation, and the encrypted persist path goes through `persist_locked` / `persist_metadata_only` rather than the generic `persist_json_async`. Honest closure would be either (a) document AiManager as a deliberate outlier with a different shape, or (b) extract a smaller `EncryptedConfigManager` abstraction that captures just the AiManager-specific load/persist/rotate triad. Lower priority than the Workspace/Theme win was — defer until there's a third encrypted manager to share the abstraction with.
 
 #### [P2-010] `SearchIndex` and `TagIndex` are both in-memory indexes built by re-scanning
 **Status:** Open
