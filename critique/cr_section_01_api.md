@@ -109,16 +109,16 @@ before calling `resolve_effective_root` (which also calls `validate_root_path` i
 **Resolution:** Audit found **11** per-file copies of `{ root: Option<String> }`: NoteQuery, FilesQuery, TagsQuery, TrashQuery, AssetsQuery, TemplatesQuery, CanvasQuery, AiQuery, BatchQuery, IconsQuery, DatabaseQuery. Defined a single canonical `WorkspaceQuery { root: Option<String> }` in `src/api/helpers.rs` with `Debug + Deserialize + Default + Clone` and re-exported it from `api::`. Replaced all 11 per-file structs (definition + every `Query<XxxQuery>` extraction site) with `Query<WorkspaceQuery>`. Cross-module imports cleaned up: `import.rs` and `plugins.rs` no longer reach into `notes::NoteQuery`; `whiteboards.rs` / `diagrams.rs` no longer re-export from `canvas_files`. 14 files modified; 396 api tests pass. SearchQuery (q+root) and ExportQuery (format+root+path) kept their typed multi-field shapes — they're not pure root-only queries. Wire format unchanged on every endpoint.
 
 #### [P2-010] `PluginSummary` exists but a similar ad-hoc summary is built in 2 other places
-**Status:** Open
+**Status:** ✅ Closed (sprint8-plugin-response-cleanup, 2026-06-08)
 **Files:** `src/api/plugins.rs:17-46` (PluginSummary struct + From impl), `src/api/plugins.rs:184-191` (ad-hoc `serde_json::json!` summary in `upload_plugin` response)
 **Issue:** `PluginSummary` is a typed struct with a `From<InstalledPlugin>` impl. The `upload_plugin` handler bypasses it and returns a raw `serde_json::json!` object with the same fields. The enable_plugin response also uses `PluginSummary::from(&plugin)` correctly, so this is inconsistent within the same file.
-**Fix:** Convert the `upload_plugin` response to use `PluginSummary::from(&plugin)`. Or define a unified `CreatePluginResponse` that shares the summary logic.
+**Resolution:** Hidden contract violation — the frontend's `uploadPlugin()` is typed as `Promise<PluginSummary>` (8 fields), but the backend was returning only `{id, name, version, enabled}` (4 fields). The `as PluginSummary` cast in `frontend/src/api/plugins.ts:38` was masking the runtime mismatch. Switched `upload_plugin` to return `Json<PluginSummary>` via `PluginSummary::from(&plugin)`, matching `enable_plugin` and `disable_plugin`. Added regression test `test_upload_plugin_returns_full_plugin_summary` asserting all 8 fields are present in the wire response.
 
 #### [P2-011] `permissions: Vec<Permission>` debug-formatted and lowercased in plugin response
-**Status:** Open
+**Status:** ✅ Closed (sprint8-plugin-response-cleanup, 2026-06-08)
 **File:** `src/api/plugins.rs:134`
 **Issue:** `plugin.manifest.permissions.iter().map(|p| format!("{:?}", p).to_lowercase()).collect()` — relying on `Debug` for serialization is fragile. If a new variant is added to `Permission`, the output format could change. Use serde or an explicit display impl.
-**Fix:** Add `impl Display for Permission` or use `serde::Serialize` and pass through a `to_string()` method.
+**Resolution:** Audit found this was not just fragile — it was a real user-visible bug. `PluginPermission` has `#[serde(rename_all = "snake_case")]`, so the wire contract is `"read_notes"`, `"write_notes"`, `"http_fetch"`, etc. But `format!("{:?}", PluginPermission::ReadNotes).to_lowercase()` produced `"readnotes"` (underscores stripped). The frontend's `permissionDescription(perm)` switch in `PluginsSection.svelte:217-229` matches snake_case — every plugin permission was falling through to the default arm and showing the raw permission string instead of the friendly description. Fix: added `impl std::fmt::Display for PluginPermission` (exhaustive match) and changed the call site to `p.to_string()`. Drift-guard test `test_plugin_permission_display_matches_serde` asserts `Display` output matches serde JSON for every variant, so a future variant must wire both. Regression test `test_get_plugin_detail_permissions_use_snake_case` exercises the full HTTP round-trip and pins the snake_case wire format with explicit negative assertions against the broken `"readnotes"` form.
 
 ---
 

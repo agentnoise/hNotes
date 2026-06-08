@@ -9530,3 +9530,96 @@ async fn test_get_plugin_detail_exposes_client_path() {
     assert_eq!(body["server"]["wasm"], "server/index.wasm");
     assert_eq!(body["server"]["endpoints"][0], "ping");
 }
+
+#[tokio::test]
+async fn test_get_plugin_detail_permissions_use_snake_case() {
+    // Regression: GET /plugins/{id} used to emit permissions via
+    // `format!("{:?}", p).to_lowercase()`, which produced "readnotes"
+    // / "writenotes" / "httpfetch" (underscores stripped). The frontend's
+    // permissionDescription switch expects snake_case ("read_notes",
+    // "http_fetch", etc.) and fell through to the default arm. Fix:
+    // route through `Display`, which is asserted to match serde's
+    // snake_case wire format.
+    let (app, _tmp) = test_app();
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "perms-test",
+            "name": "Perms Test",
+            "version": "1.0.0",
+            "permissions": ["read_notes", "write_notes", "http_fetch"],
+            "client": { "js": "client/index.js" }
+        }),
+        &[("client/index.js", b"export {};")],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+
+    let req = Request::builder()
+        .uri("/api/v1/plugins/perms-test")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    let perms = body["permissions"].as_array().expect("permissions array");
+    let strs: Vec<&str> = perms.iter().map(|v| v.as_str().unwrap()).collect();
+    assert!(strs.contains(&"read_notes"), "{:?}", strs);
+    assert!(strs.contains(&"write_notes"), "{:?}", strs);
+    assert!(strs.contains(&"http_fetch"), "{:?}", strs);
+    // Negative: the broken form had no underscores.
+    assert!(!strs.iter().any(|s| s == &"readnotes"), "{:?}", strs);
+    assert!(!strs.iter().any(|s| s == &"httpfetch"), "{:?}", strs);
+}
+
+#[tokio::test]
+async fn test_upload_plugin_returns_full_plugin_summary() {
+    // Regression: upload_plugin used to return an ad-hoc 4-field
+    // serde_json::json!({ id, name, version, enabled }), but the
+    // frontend's `uploadPlugin` is typed as returning PluginSummary
+    // (8 fields). The `as PluginSummary` cast masked the runtime
+    // mismatch. Fix: return PluginSummary::from(&plugin).
+    let (app, _tmp) = test_app();
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "summary-test",
+            "name": "Summary Test",
+            "version": "1.0.0",
+            "description": "A plugin to verify the upload wire shape.",
+            "client": { "js": "client/index.js" }
+        }),
+        &[("client/index.js", b"export {};")],
+    );
+    let boundary = "----TestBoundary";
+    let mut body = Vec::new();
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"file\"; filename=\"plugin.zip\"\r\n",
+    );
+    body.extend_from_slice(b"Content-Type: application/zip\r\n\r\n");
+    body.extend_from_slice(&zip);
+    body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins")
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let json: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    // PluginSummary's 8 fields must all be present.
+    assert_eq!(json["id"], "summary-test");
+    assert_eq!(json["name"], "Summary Test");
+    assert_eq!(json["version"], "1.0.0");
+    assert_eq!(json["description"], "A plugin to verify the upload wire shape.");
+    assert_eq!(json["enabled"], false);
+    assert_eq!(json["status"], "disabled");
+    assert_eq!(json["has_server"], false);
+    assert_eq!(json["has_client"], true);
+}

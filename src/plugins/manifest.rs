@@ -34,6 +34,20 @@ pub enum PluginPermission {
     LocalHttpFetch,
 }
 
+impl std::fmt::Display for PluginPermission {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            PluginPermission::ReadNotes => "read_notes",
+            PluginPermission::WriteNotes => "write_notes",
+            PluginPermission::ReadDatabases => "read_databases",
+            PluginPermission::WriteDatabases => "write_databases",
+            PluginPermission::HttpFetch => "http_fetch",
+            PluginPermission::LocalHttpFetch => "local_http_fetch",
+        };
+        f.write_str(s)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginServerConfig {
     pub wasm: String,
@@ -399,5 +413,26 @@ mod tests {
         let sched = m.server.as_ref().unwrap().schedule.as_ref().unwrap();
         assert_eq!(sched.every_seconds, 60);
         assert_eq!(sched.endpoint, "poll");
+    }
+
+    #[test]
+    fn test_plugin_permission_display_matches_serde() {
+        for p in [
+            PluginPermission::ReadNotes,
+            PluginPermission::WriteNotes,
+            PluginPermission::ReadDatabases,
+            PluginPermission::WriteDatabases,
+            PluginPermission::HttpFetch,
+            PluginPermission::LocalHttpFetch,
+        ] {
+            let serde_repr = serde_json::to_value(&p).unwrap();
+            let serde_str = serde_repr.as_str().expect("serializes as JSON string");
+            assert_eq!(
+                p.to_string(),
+                serde_str,
+                "Display must match serde wire format for {:?}",
+                p
+            );
+        }
     }
 }
