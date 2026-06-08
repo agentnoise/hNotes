@@ -332,7 +332,7 @@ fn execute_search(
 // ---- helpers -------------------------------------------------------------
 
 /// Reject paths that contain traversal sequences, null bytes, or are absolute
-/// — same rules `api::notes::validate_path` enforces at the HTTP layer.
+/// — same rules `api::helpers::validate_path` enforces at the HTTP layer.
 fn validate_tool_path(path: &str) -> Result<(), String> {
     if path.is_empty() || path.trim().is_empty() {
         return Err("Path cannot be empty".to_string());

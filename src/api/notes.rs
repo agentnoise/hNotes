@@ -1,6 +1,6 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, tag_index_path, validate_root_path};
+use super::helpers::{resolve_effective_root, tag_index_path, validate_path, validate_root_path};
 use super::state::AppState;
 use crate::frontmatter;
 use crate::storage::TrashEntry;
@@ -65,14 +65,6 @@ pub struct UpdateNoteResponse {
     pub path: String,
     /// Modification time as Unix epoch seconds after the write.
     pub modified: u64,
-}
-
-/// Validates a note/path string for basic sanity.
-/// Rejects empty paths, whitespace-only paths, paths containing `..`
-/// traversal components, and paths containing null bytes.
-pub fn validate_path(path: &str) -> Result<(), AppError> {
-    crate::storage::path_util::validate_user_path(path, false)
-        .map_err(|e| { let msg = e.to_string(); AppError::user(e, msg) })
 }
 
 /// Validates note content for basic sanity.

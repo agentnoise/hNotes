@@ -26,6 +26,22 @@ pub fn validate_root_path(root: &str) -> Result<(), AppError> {
     })
 }
 
+/// Validates a note/asset path string for basic sanity.
+///
+/// Wraps `path_util::validate_user_path(path, false)` to convert
+/// `io::Result` into an `AppError` so handlers can use `?` directly.
+/// Rejects empty paths, whitespace-only paths, `..` traversal segments,
+/// absolute paths, Windows drive prefixes, and null bytes.
+///
+/// This is the canonical user-path validator at the API layer — used
+/// by notes, batch, icons, import, export, and AI handlers.
+pub fn validate_path(path: &str) -> Result<(), AppError> {
+    crate::storage::path_util::validate_user_path(path, false).map_err(|e| {
+        let msg = e.to_string();
+        AppError::user(e, msg)
+    })
+}
+
 /// Resolve the effective root directory for workspace-scoped operations.
 ///
 /// All workspace root paths must be **absolute** (starting with `/`).
@@ -250,6 +266,32 @@ mod tests {
     fn test_validate_root_path_empty_segments() {
         assert!(validate_root_path("/foo//bar").is_err());
         assert!(validate_root_path("foo\\\\bar").is_err());
+    }
+
+    #[test]
+    fn test_validate_path_accepts_relative_paths() {
+        assert!(validate_path("foo.md").is_ok());
+        assert!(validate_path("folder/note.md").is_ok());
+        assert!(validate_path("a/b/c.md").is_ok());
+    }
+
+    #[test]
+    fn test_validate_path_rejects_traversal() {
+        assert!(validate_path("../etc").is_err());
+        assert!(validate_path("foo/../bar").is_err());
+        assert!(validate_path("..\\etc").is_err());
+    }
+
+    #[test]
+    fn test_validate_path_rejects_absolute() {
+        assert!(validate_path("/etc/passwd").is_err());
+    }
+
+    #[test]
+    fn test_validate_path_rejects_empty_and_null() {
+        assert!(validate_path("").is_err());
+        assert!(validate_path("   ").is_err());
+        assert!(validate_path("foo\0bar").is_err());
     }
 
     #[test]

@@ -35,7 +35,7 @@ pub mod plugins;
 
 // Re-export shared security helpers for convenient access from handler modules
 #[allow(unused_imports)]
-pub use helpers::{join_root, resolve_effective_root, validate_root_path};
+pub use helpers::{join_root, resolve_effective_root, validate_path, validate_root_path};
 
 // Re-export state for convenience
 pub use state::blocking;
