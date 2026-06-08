@@ -5,7 +5,8 @@ use std::time::SystemTime;
 
 use super::helpers::{atomic_write_bytes_unique, overview_note_name, rename_exclusive};
 use super::path_util::PathUtil;
-use super::types::WRITE_CONFLICT_PREFIX;
+use super::types::{NOTE_EXT, WRITE_CONFLICT_PREFIX};
+use crate::databases::HNOTESDB_EXT_BARE;
 use super::StorageEngine;
 
 impl StorageEngine {
@@ -18,8 +19,8 @@ impl StorageEngine {
     pub fn create_note_at(&self, root: &Path, user_path: &str) -> io::Result<PathBuf> {
         let safe_path = PathUtil::sanitize_path(root, user_path)?;
         let mut final_path = safe_path;
-        if final_path.extension().and_then(|s| s.to_str()) != Some("md") {
-            final_path.set_extension("md");
+        if final_path.extension().and_then(|s| s.to_str()) != Some(NOTE_EXT) {
+            final_path.set_extension(NOTE_EXT);
         }
         if let Some(parent) = final_path.parent() {
             fs::create_dir_all(parent)?;
@@ -129,7 +130,7 @@ impl StorageEngine {
         }
         if !old_safe_path.is_dir() {
             let new_ext = new_safe_path.extension().and_then(|s| s.to_str());
-            if new_ext != Some("md") && new_ext != Some("hnotesdb") {
+            if new_ext != Some(NOTE_EXT) && new_ext != Some(HNOTESDB_EXT_BARE) {
                 // Neither .md nor .hnotesdb — preserve the source extension so that
                 // renaming a .hnotesdb database file keeps its extension instead of
                 // being forced to .md.
@@ -138,7 +139,7 @@ impl StorageEngine {
                         new_safe_path.set_extension(ext);
                     }
                     None => {
-                        new_safe_path.set_extension("md");
+                        new_safe_path.set_extension(NOTE_EXT);
                     }
                 }
             }
@@ -212,8 +213,8 @@ impl StorageEngine {
         let safe_path = PathUtil::sanitize_path(root, user_path)?;
 
         let mut final_path = safe_path;
-        if final_path.extension().and_then(|s| s.to_str()) != Some("md") {
-            final_path.set_extension("md");
+        if final_path.extension().and_then(|s| s.to_str()) != Some(NOTE_EXT) {
+            final_path.set_extension(NOTE_EXT);
         }
 
         if let Some(expected) = expected_modified {

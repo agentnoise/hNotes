@@ -140,10 +140,18 @@ Each callsite filters on `.exists()` and applies its own action — pair-iterati
 **Resolution:** Audit rejected the proposed `recursive: bool` parameter on the canonical `walk_md_files` — all 3 production callers (`tags::index`, `search::index`, `crud::walk_md_files` recursive arm) and 6 test callers want recursive, so threading a flag would add noise to every existing call site for one new caller's benefit. Instead, added a sibling **`walk_md_files_in_dir(dir, callback)`** to `storage::helpers` — non-recursive, same dot-skip + `.md` filter as the recursive walker, no `root` argument (the caller decides how to relate `dir` to the workspace). Re-exported alongside `walk_md_files` from `storage::mod`. Refactored `crud::walk_md_files` to dispatch between the two helpers — both arms now share a single per-entry closure (canonicalize → forward-slash → push), with the recursive vs non-recursive choice expressed solely by which helper is called. The local read_dir+filter loop in the non-recursive arm is gone; the `.md` extension filter and dot-prefix skip now live only in `helpers.rs`. Net **-19 LOC** in `crud.rs`; +18 LOC in `helpers.rs` (new helper + doc); +4 unit tests covering immediate-children listing, dot/non-md skip, subdirectory skip (including the misleading `dir-named-foo.md` case), and missing-dir error. 976/976 backend tests pass.
 
 #### [P2-009] `.md` extension enforcement scattered
-**Status:** Open
+**Status:** ✅ Closed (sprint8-ext-constants, 2026-06-08)
 **Files:** `src/storage/crud.rs:21-23` (`create_note_at`), `src/storage/crud.rs:215-217` (`write_note_at`), `src/storage/crud.rs:130-144` (`move_or_rename_at`)
 **Issue:** The pattern `if final_path.extension().and_then(|s| s.to_str()) != Some("md") { final_path.set_extension("md"); }` appears 3 times. The hard-coded `"md"` should be a constant.
-**Fix:** `const NOTE_EXT: &str = "md";` in `storage/types.rs`. Use in all 3 places. Also consider adding similar constants for `DATABASE_EXT`, `WHITEBOARD_EXT`, `DIAGRAM_EXT` — currently hardcoded in `whiteboards.rs:31` and `diagrams.rs:32`.
+**Resolution:** Audit found bare-form ext literals at **15 production sites** across 7 files — not just the 3 the cr called out. Added `NOTE_EXT = "md"`, `WHITEBOARD_EXT = "whiteboard"`, `DIAGRAM_EXT = "diagram"` to `src/storage/types.rs` and re-exported from `storage::mod`. Added `HNOTESDB_EXT_BARE = "hnotesdb"` to `src/databases/mod.rs` as a const-context companion to the existing dotted `HNOTESDB_EXT` (since `trim_start_matches` isn't const-fn). Migrated all bare-form sites:
+- `crud.rs` (6 sites in 3 fns — create_note_at, move_or_rename_at, write_note_at)
+- `helpers.rs` (2 walkers — `walk_md_files`, `walk_md_files_in_dir`)
+- `tree.rs` (4 sites in the file-tree builder — md/hnotesdb/whiteboard/diagram tagging)
+- `databases/path_resolve.rs` (1 site — DB file extension filter)
+- `api/trash.rs` (1 site — tag-index re-tagging on restore)
+- `api/whiteboards.rs` + `api/diagrams.rs` — `CanvasSpec.ext` now reads `WHITEBOARD_EXT` / `DIAGRAM_EXT` instead of inline literals
+
+**Scope decision: dotted-form sites left alone.** The codebase has ~9 sites using `.ends_with(".md")` / `.strip_suffix(".md")` in API/templates code, some of which also handle `.markdown` (e.g. `export.rs:214`). Adding a `NOTE_EXT_DOT` and migrating them was tempting but not what the cr asked for and risks regressing the `.md OR .markdown` accept logic. Out of scope. Final sanity grep confirms zero bare-form `Some("md")` / `Some("hnotesdb")` / `Some("whiteboard")` / `Some("diagram")` literals remain in production code (only tests/fixtures retain them). 976/976 backend tests pass.
 
 #### [P2-010] Format-relative-path duplicated between `list_md_files_at` and `walk_md_files`
 **Status:** ✅ Closed 2026-06-07 (sprint7-dry-trivial-bundle)

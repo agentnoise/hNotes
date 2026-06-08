@@ -97,7 +97,7 @@ pub async fn restore_trash(
         None
     };
 
-    if Path::new(&path_str).extension().and_then(|s| s.to_str()) == Some("md") {
+    if Path::new(&path_str).extension().and_then(|s| s.to_str()) == Some(crate::storage::NOTE_EXT) {
         let full_path = restore_base.join(&path_str);
         let content = blocking(move || std::fs::read_to_string(&full_path))
             .await?

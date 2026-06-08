@@ -30,7 +30,7 @@ use axum::{
 /// pass `validate_canvas_json` for the `diagram` kind, which is
 /// asserted by the test below.
 const SPEC: CanvasSpec = CanvasSpec {
-    ext: "diagram",
+    ext: crate::storage::DIAGRAM_EXT,
     kind: "diagram",
     friendly: "Diagram",
     default_name: "Untitled Diagram",
