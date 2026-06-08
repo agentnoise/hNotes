@@ -73,7 +73,7 @@ It's hard to navigate, hard to test, hard to extend. Adding a new view type requ
 - The 240 lines of CSS should move to `theme.css` or a new `app.css` (see Section 12 theme compliance).
 
 #### [P2-004] `startResize` and `startChatResize` are 90% identical
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-08 — resolved by Goal 49 (`02fa496`)
 **File:** `frontend/src/App.svelte:92-133`
 **Issue:** Both functions:
 - `event.preventDefault()`
@@ -83,7 +83,7 @@ It's hard to navigate, hard to test, hard to extend. Adding a new view type requ
 - On move: `setXxxWidth(startWidth + delta)` (delta is just negated in one)
 - On up: remove listeners, set `isXxxResizing = false`
 
-**Fix:** Extract a `useResize(startWidthRef, setWidth, isActiveRef, directionSign = 1)` hook or just a single `startResize(direction)` that handles both.
+**Audit 2026-06-08:** Already fixed in `02fa496` (Goal 49 App.svelte god-component split). Both handlers were extracted into `frontend/src/hooks/useResize.ts:54-77` whose own doc comment says "Replaces the two duplicated `startResize` / `startChatResize` handlers that previously lived in App.svelte." The hook takes a `direction: 1 | -1` plus `getWidth`/`setWidth`/`setResizing` and returns `{ startResize }`. `AppShell.svelte:63-78` now calls it twice — `sidebarResize = useResize({ direction: 1, ... })` and `chatResize = useResize({ direction: -1, ... })` — and the `onmousedown` bindings at lines 166 and 190 attach `sidebarResize.startResize` and `chatResize.startResize`. The hook has its own 13 tests in `useResize.test.ts` (drag-direction, resizing state, cleanup, edge cases). Closure was missed when Goal 49 shipped.
 
 #### [P2-005] Popstate handler and `deepLinkTab` duplicate view-to-tab mapping
 **Status:** ✅ Closed as stale 2026-06-07 — duplication no longer exists in App.svelte
