@@ -8,7 +8,7 @@
 /// All endpoints support workspace scoping via the `?root=` query parameter.
 use super::blocking;
 use super::error::AppError;
-use super::helpers::resolve_effective_root;
+use super::helpers::{resolve_effective_root, WorkspaceQuery};
 use super::state::AppState;
 use super::{ASSETS_DIR, MAX_UPLOAD_SIZE};
 use axum::{
@@ -18,7 +18,7 @@ use axum::{
     response::Response,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::path::PathBuf;
 
 /// Supported image MIME types mapped from file extensions.
@@ -33,14 +33,6 @@ const IMAGE_TYPES: &[(&str, &str)] = &[
 
 /// Maximum depth for recursive directory traversal in visit_dir.
 const MAX_VISIT_DEPTH: u32 = 2;
-
-/// Query parameters for the assets endpoint.
-#[derive(Debug, Deserialize, Default)]
-pub struct AssetsQuery {
-    /// Optional workspace root path. When provided, the asset path is
-    /// resolved relative to the workspace directory.
-    pub root: Option<String>,
-}
 
 /// Response body for a successful upload.
 #[derive(Debug, Serialize)]
@@ -82,7 +74,7 @@ pub struct AssetListResponse {
 pub async fn get_asset(
     State(state): State<AppState>,
     Path(path): Path<String>,
-    Query(query): Query<AssetsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Response, AppError> {
     // Validate the path is not empty
     if path.is_empty() || path.trim().is_empty() {
@@ -178,7 +170,7 @@ pub async fn get_asset(
 /// Maximum file size: 10 MB.
 pub async fn upload_asset(
     State(state): State<AppState>,
-    Query(query): Query<AssetsQuery>,
+    Query(query): Query<WorkspaceQuery>,
     mut multipart: Multipart,
 ) -> Result<Json<UploadResponse>, AppError> {
     // Find the file field in the multipart form
@@ -280,7 +272,7 @@ pub async fn upload_asset(
 /// Only lists files with supported image extensions.
 pub async fn list_assets(
     State(state): State<AppState>,
-    Query(query): Query<AssetsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<AssetListResponse>, AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let assets_dir = effective_root.join(ASSETS_DIR);

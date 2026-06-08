@@ -1,6 +1,6 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, tag_index_path, validate_root_path};
+use super::helpers::{resolve_effective_root, tag_index_path, validate_root_path, WorkspaceQuery};
 use super::state::AppState;
 use crate::storage::TrashEntry;
 use crate::tags::collect_md_contents;
@@ -10,14 +10,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-
-/// Query parameters for trash API endpoints
-#[derive(Debug, Deserialize, Default)]
-pub struct TrashQuery {
-    /// Optional workspace root path to scope results.
-    /// When provided, only trash entries from this workspace are included.
-    pub root: Option<String>,
-}
 
 /// Request body for restoring a trashed item.
 #[derive(Debug, Deserialize)]
@@ -42,7 +34,7 @@ pub struct RestoreResponse {
 /// When `root` is absent, all trash entries are returned (legacy behavior).
 pub async fn list_trash(
     State(state): State<AppState>,
-    Query(query): Query<TrashQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<Vec<TrashEntry>>, AppError> {
     if let Some(ref root) = query.root {
         let root_trimmed = root.trim();
@@ -78,7 +70,7 @@ pub async fn list_trash(
 /// `?root=` parameter (if the entry has no workspace root).
 pub async fn restore_trash(
     State(state): State<AppState>,
-    Query(query): Query<TrashQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<RestoreRequest>,
 ) -> Result<Json<RestoreResponse>, AppError> {
     if let Some(ref root) = query.root {
@@ -144,7 +136,7 @@ pub async fn restore_trash(
 /// deleted (legacy behavior).
 pub async fn empty_trash(
     State(state): State<AppState>,
-    Query(query): Query<TrashQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<StatusCode, AppError> {
     if let Some(ref root) = query.root {
         let root_trimmed = root.trim();

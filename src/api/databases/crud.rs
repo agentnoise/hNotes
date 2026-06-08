@@ -2,7 +2,7 @@
 // Delete also handles `/rows/<id>` because both DELETE shapes share a route.
 
 use crate::api::error::AppError;
-use crate::api::helpers::resolve_effective_root;
+use crate::api::helpers::{resolve_effective_root, WorkspaceQuery};
 use crate::api::state::{blocking, AppState};
 use crate::databases::{ColumnDef, HnotesDatabase};
 use axum::{
@@ -13,14 +13,12 @@ use axum::{
 };
 
 use super::path::{parse_database_path, DatabasePathAction};
-use super::types::{
-    CreateDatabaseRequest, CreateDatabaseResponse, DatabaseQuery,
-};
+use super::types::{CreateDatabaseRequest, CreateDatabaseResponse};
 
 /// POST /api/v1/databases - Create a new database.
 pub async fn create_database(
     State(state): State<AppState>,
-    Query(query): Query<DatabaseQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<CreateDatabaseRequest>,
 ) -> Result<(StatusCode, Json<CreateDatabaseResponse>), AppError> {
     super::path::validate_database_name(&body.name)?;
@@ -70,7 +68,7 @@ pub async fn create_database(
 pub async fn get_database(
     State(state): State<AppState>,
     Path(wildcard_path): Path<String>,
-    Query(query): Query<DatabaseQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<HnotesDatabase>, AppError> {
     let action = parse_database_path(&wildcard_path)?;
 
@@ -109,7 +107,7 @@ pub async fn get_database(
 pub async fn delete_database(
     State(state): State<AppState>,
     Path(wildcard_path): Path<String>,
-    Query(query): Query<DatabaseQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Response, AppError> {
     let action = parse_database_path(&wildcard_path)?;
 

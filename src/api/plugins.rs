@@ -430,7 +430,7 @@ pub async fn serve_plugin_client(
 pub async fn dispatch_plugin_endpoint(
     State(state): State<AppState>,
     axum::extract::Path((plugin_id, endpoint_path)): axum::extract::Path<(String, String)>,
-    axum::extract::Query(query): axum::extract::Query<super::notes::NoteQuery>,
+    axum::extract::Query(query): axum::extract::Query<super::helpers::WorkspaceQuery>,
     method: Method,
     body: Bytes,
 ) -> Result<Response, AppError> {

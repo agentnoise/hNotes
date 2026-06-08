@@ -1,6 +1,8 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, tag_index_path, validate_path, validate_root_path};
+use super::helpers::{
+    resolve_effective_root, tag_index_path, validate_path, validate_root_path, WorkspaceQuery,
+};
 use super::state::AppState;
 use crate::frontmatter;
 use crate::storage::TrashEntry;
@@ -98,13 +100,6 @@ fn format_http_date(time: std::time::SystemTime) -> String {
     dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
-/// Query parameters for note read/update/delete endpoints.
-#[derive(Debug, Deserialize, Default)]
-pub struct NoteQuery {
-    /// Optional workspace root path for scoping.
-    pub root: Option<String>,
-}
-
 /// GET /api/v1/notes/*path - Read a note's content as a streaming markdown response.
 ///
 /// Returns the note content with Content-Type: text/markdown; charset=utf-8,
@@ -115,7 +110,7 @@ pub struct NoteQuery {
 pub async fn get_note(
     State(state): State<AppState>,
     Path(path): Path<String>,
-    Query(query): Query<NoteQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Response, AppError> {
     // Validate the path before processing
     validate_path(&path)?;
@@ -206,7 +201,7 @@ pub async fn get_note(
 /// Supports workspace scoping via `?root=` query parameter.
 pub async fn create_note(
     State(state): State<AppState>,
-    Query(query): Query<NoteQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<CreateNoteRequest>,
 ) -> Result<(StatusCode, Json<CreateNoteResponse>), AppError> {
     // Validate the path before proceeding
@@ -272,7 +267,7 @@ pub async fn create_note(
 pub async fn update_note(
     State(state): State<AppState>,
     Path(path): Path<String>,
-    Query(query): Query<NoteQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<UpdateNoteRequest>,
 ) -> Result<Json<UpdateNoteResponse>, AppError> {
     validate_path(&path)?;
@@ -327,7 +322,7 @@ pub async fn update_note(
 pub async fn delete_note(
     State(state): State<AppState>,
     Path(path): Path<String>,
-    Query(query): Query<NoteQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<TrashEntry>, AppError> {
     validate_path(&path)?;
 
@@ -371,7 +366,7 @@ pub async fn delete_note(
 /// Supports workspace scoping via `?root=` query parameter.
 pub async fn move_note(
     State(state): State<AppState>,
-    Query(query): Query<NoteQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<MoveRequest>,
 ) -> Result<(StatusCode, Json<MoveResponse>), AppError> {
     validate_path(&body.old_path)?;

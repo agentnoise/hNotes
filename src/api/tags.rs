@@ -1,5 +1,5 @@
 use super::error::AppError;
-use super::helpers::validate_root_path;
+use super::helpers::{validate_root_path, WorkspaceQuery};
 use super::state::AppState;
 use crate::tags::{path_to_title, NoteInfo, TagCount};
 /// Tag API handlers for listing tags and querying notes by tag.
@@ -14,16 +14,6 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::Deserialize;
-
-/// Query parameters for tag API endpoints
-#[derive(Debug, Deserialize, Default)]
-pub struct TagsQuery {
-    /// Optional workspace root path to scope results to a subdirectory.
-    /// When provided, only tags from notes under this root are returned,
-    /// and paths are relative to this root rather than the full data directory.
-    pub root: Option<String>,
-}
 
 /// GET /api/v1/tags — Return all unique tags with note counts.
 ///
@@ -34,7 +24,7 @@ pub struct TagsQuery {
 /// are returned, and counts reflect only those notes.
 pub async fn list_tags(
     State(state): State<AppState>,
-    Query(query): Query<TagsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<Vec<TagCount>>, AppError> {
     // Validate root parameter for early rejection if present
     if let Some(ref root) = query.root {
@@ -83,7 +73,7 @@ pub async fn list_tags(
 pub async fn get_notes_for_tag(
     State(state): State<AppState>,
     Path(tag): Path<String>,
-    Query(query): Query<TagsQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<(StatusCode, Json<Vec<NoteInfo>>), AppError> {
     if tag.trim().is_empty() {
         return Err(AppError::user(

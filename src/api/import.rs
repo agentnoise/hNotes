@@ -9,8 +9,7 @@
 /// Supports workspace scoping via the `?root=` query parameter.
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, validate_path};
-use super::notes::NoteQuery;
+use super::helpers::{resolve_effective_root, validate_path, WorkspaceQuery};
 use super::state::AppState;
 use axum::{
     extract::{Multipart, Query, State},
@@ -64,7 +63,7 @@ pub struct ImportFailure {
 /// Returns 400 for path traversal attempts, empty filenames, or invalid paths.
 pub async fn import_notes(
     State(state): State<AppState>,
-    Query(query): Query<NoteQuery>,
+    Query(query): Query<WorkspaceQuery>,
     mut multipart: Multipart,
 ) -> Result<(StatusCode, Json<ImportResponse>), AppError> {
     // Collect all fields: one text field (target_path) + file parts

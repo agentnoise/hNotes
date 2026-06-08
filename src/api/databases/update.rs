@@ -8,7 +8,7 @@
 // via a small per-concern `apply_*` helper.
 
 use crate::api::error::AppError;
-use crate::api::helpers::resolve_effective_root;
+use crate::api::helpers::{resolve_effective_root, WorkspaceQuery};
 use crate::api::state::{blocking, AppState};
 use crate::databases::HnotesDatabase;
 use axum::{
@@ -20,14 +20,14 @@ use std::collections::HashSet;
 
 use super::path::{parse_database_path, DatabasePathAction};
 use super::types::{
-    ColumnDefRequest, ColumnUpdateRequest, DatabaseQuery, RowUpdate, UpdateDatabaseRequest,
+    ColumnDefRequest, ColumnUpdateRequest, RowUpdate, UpdateDatabaseRequest,
 };
 
 /// PUT /api/v1/databases/*path - Update database or a row.
 pub async fn update_database(
     State(state): State<AppState>,
     Path(wildcard_path): Path<String>,
-    Query(query): Query<DatabaseQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<UpdateDatabaseRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let action = parse_database_path(&wildcard_path)?;

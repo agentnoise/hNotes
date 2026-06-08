@@ -11,7 +11,7 @@
 // DbQueryRequest) are distinct.
 
 use crate::api::error::AppError;
-use crate::api::helpers::resolve_effective_root;
+use crate::api::helpers::{resolve_effective_root, WorkspaceQuery};
 use crate::api::state::{blocking, AppState};
 use axum::{
     extract::{Path, Query, State},
@@ -20,7 +20,7 @@ use axum::{
 };
 
 use super::path::{parse_database_path, DatabasePathAction};
-use super::types::{CreateRowRequest, DatabaseQuery, DbQueryRequest, ReorderRowsRequest};
+use super::types::{CreateRowRequest, DbQueryRequest, ReorderRowsRequest};
 
 /// 10 MiB cap on request bodies for POST sub-actions. Embed-queries with
 /// large `from` lists are the realistic case; the cap exists mainly to
@@ -31,7 +31,7 @@ const POST_BODY_LIMIT_BYTES: usize = 10 * 1024 * 1024;
 pub async fn post_database_subpath(
     State(state): State<AppState>,
     Path(wildcard_path): Path<String>,
-    Query(query): Query<DatabaseQuery>,
+    Query(query): Query<WorkspaceQuery>,
     body: axum::body::Body,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let action = parse_database_path(&wildcard_path)?;

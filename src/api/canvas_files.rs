@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::blocking;
 use super::error::AppError;
-use super::helpers::resolve_effective_root;
+use super::helpers::{resolve_effective_root, WorkspaceQuery};
 use super::state::AppState;
 
 pub use crate::storage::slug_from_name;
@@ -73,12 +73,6 @@ pub struct CanvasCreateResponse {
 pub struct CanvasUpdateRequest {
     /// Raw canvas JSON string. Must parse and carry the expected `kind`.
     pub data: String,
-}
-
-#[derive(Debug, Deserialize, Default)]
-pub struct CanvasQuery {
-    /// Optional workspace root for scoping.
-    pub root: Option<String>,
 }
 
 // ─── Low-level file primitives ────────────────────────────────────────────────
@@ -155,7 +149,7 @@ pub fn write_canvas_atomic(path: &Path, data: &str) -> io::Result<()> {
 pub async fn handle_create(
     spec: &'static CanvasSpec,
     state: AppState,
-    query: CanvasQuery,
+    query: WorkspaceQuery,
     req: CanvasCreateRequest,
 ) -> Result<(StatusCode, Json<CanvasCreateResponse>), AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
@@ -215,7 +209,7 @@ pub async fn handle_create(
 pub async fn handle_get(
     spec: &'static CanvasSpec,
     state: AppState,
-    query: CanvasQuery,
+    query: WorkspaceQuery,
     path: String,
 ) -> Result<Response, AppError> {
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
@@ -275,7 +269,7 @@ pub async fn handle_get(
 pub async fn handle_update(
     spec: &'static CanvasSpec,
     state: AppState,
-    query: CanvasQuery,
+    query: WorkspaceQuery,
     path: String,
     req: CanvasUpdateRequest,
 ) -> Result<StatusCode, AppError> {

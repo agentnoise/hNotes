@@ -5,7 +5,7 @@ use crate::ai::manager::{validate_conversation_id, AiConfig};
 use crate::ai::provider::{ChatRequest, CompletionRequest, ProviderError};
 use crate::ai::tool_loop::{run_tool_loop, LoopOutput, ToolLoopContext};
 use crate::ai::tools;
-use crate::api::helpers::validate_path;
+use crate::api::helpers::{validate_path, WorkspaceQuery};
 use axum::{
     extract::{Path, Query, State},
     http::{StatusCode, header},
@@ -53,11 +53,6 @@ fn no_store_json_response<T: serde::Serialize>(data: &T) -> Result<Response, App
         .map_err(|e| AppError::new(std::io::Error::other(format!("Failed to build response: {}", e))))
 }
 
-#[derive(Debug, Deserialize, Default)]
-pub struct AiQuery {
-    pub root: Option<String>,
-}
-
 pub async fn get_config(
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
@@ -93,7 +88,7 @@ pub async fn list_models(
 
 pub async fn list_conversations(
     State(state): State<AppState>,
-    Query(query): Query<AiQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Response, AppError> {
     let workspace_id = resolve_workspace_id(&state, &query.root).await?;
     let conversations = state.ai_manager.list_conversations(&workspace_id).await;
@@ -102,7 +97,7 @@ pub async fn list_conversations(
 
 pub async fn create_conversation(
     State(state): State<AppState>,
-    Query(query): Query<AiQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<CreateConversationRequest>,
 ) -> Result<(StatusCode, Json<Conversation>), AppError> {
     let workspace_id = resolve_workspace_id(&state, &query.root).await?;
@@ -115,7 +110,7 @@ pub async fn create_conversation(
 pub async fn get_conversation(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Query(query): Query<AiQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<Response, AppError> {
     validate_conversation_id(&id).map_err(|e| {
         AppError::user(
@@ -135,7 +130,7 @@ pub async fn get_conversation(
 pub async fn delete_conversation(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Query(query): Query<AiQuery>,
+    Query(query): Query<WorkspaceQuery>,
 ) -> Result<StatusCode, AppError> {
     validate_conversation_id(&id).map_err(|e| {
         AppError::user(
@@ -166,7 +161,7 @@ pub struct ChatRequestApi {
 
 pub async fn chat(
     State(state): State<AppState>,
-    Query(query): Query<AiQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<ChatRequestApi>,
 ) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, AppError> {
     // Validate content length to prevent excessive memory allocation
@@ -439,7 +434,7 @@ pub async fn complete(
     State(state): State<AppState>,
     // _query is accepted for forward compatibility with ?root= workspace
     // scoping (matching the chat handler). Currently unused.
-    Query(_query): Query<AiQuery>,
+    Query(_query): Query<WorkspaceQuery>,
     Json(body): Json<CompleteRequestApi>,
 ) -> Result<Json<CompleteResponseApi>, AppError> {
     // Validate field lengths to prevent excessive memory allocation
@@ -513,7 +508,7 @@ pub struct UpdateConversationRequest {
 pub async fn update_conversation(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Query(query): Query<AiQuery>,
+    Query(query): Query<WorkspaceQuery>,
     Json(body): Json<UpdateConversationRequest>,
 ) -> Result<Json<Conversation>, AppError> {
     validate_conversation_id(&id).map_err(|e| {
