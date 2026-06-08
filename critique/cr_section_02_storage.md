@@ -134,10 +134,10 @@ fn sidecar_paths(base: &Path) -> impl Iterator<Item = PathBuf> + '_ { ... }
 Each callsite filters on `.exists()` and applies its own action — pair-iteration via `.zip()` aligns src→dst for move/restore, single iteration for delete. Kept module-local because no caller outside `trash.rs` references the sidecar suffix list (the original suggestion targeted `helpers.rs` but that would broaden the scope without a second consumer).
 
 #### [P2-008] `walk_md_files` has two implementations
-**Status:** Open
+**Status:** ✅ Closed (sprint8-walk-md-non-recursive, 2026-06-08)
 **Files:** `src/storage/helpers.rs:23-58` (canonical walker, recursive only), `src/storage/crud.rs:305-361` (local copy with non-recursive support)
 **Issue:** The `list_md_files_at` function in crud.rs has its own copy of the walk logic with a "non-recursive" branch. The shared `walk_md_files` only does recursive. The local copy duplicates the recursive logic and the path conversion.
-**Fix:** Extend `walk_md_files` with a `recursive: bool` parameter. Have `list_md_files_at` use the shared function with `recursive=false`.
+**Resolution:** Audit rejected the proposed `recursive: bool` parameter on the canonical `walk_md_files` — all 3 production callers (`tags::index`, `search::index`, `crud::walk_md_files` recursive arm) and 6 test callers want recursive, so threading a flag would add noise to every existing call site for one new caller's benefit. Instead, added a sibling **`walk_md_files_in_dir(dir, callback)`** to `storage::helpers` — non-recursive, same dot-skip + `.md` filter as the recursive walker, no `root` argument (the caller decides how to relate `dir` to the workspace). Re-exported alongside `walk_md_files` from `storage::mod`. Refactored `crud::walk_md_files` to dispatch between the two helpers — both arms now share a single per-entry closure (canonicalize → forward-slash → push), with the recursive vs non-recursive choice expressed solely by which helper is called. The local read_dir+filter loop in the non-recursive arm is gone; the `.md` extension filter and dot-prefix skip now live only in `helpers.rs`. Net **-19 LOC** in `crud.rs`; +18 LOC in `helpers.rs` (new helper + doc); +4 unit tests covering immediate-children listing, dot/non-md skip, subdirectory skip (including the misleading `dir-named-foo.md` case), and missing-dir error. 976/976 backend tests pass.
 
 #### [P2-009] `.md` extension enforcement scattered
 **Status:** Open

@@ -74,6 +74,9 @@ fn walk_workspace_inner(
 /// tag/search indexing and the storage listing API so they don't have to
 /// re-state the extension filter at every call site.
 ///
+/// For a single-directory listing without recursion, use
+/// [`walk_md_files_in_dir`] instead.
+///
 /// # Errors
 /// Returns an error if `read_dir` fails on any directory.
 pub fn walk_md_files(
@@ -88,6 +91,40 @@ pub fn walk_md_files(
         ControlFlow::Continue(())
     })
     .map(|_| ())
+}
+
+/// Non-recursive sibling of [`walk_md_files`]: lists immediate children of
+/// `dir` that are `.md` files, skipping dot-prefixed names and
+/// subdirectories. Same filter semantics as the recursive walker, just one
+/// level deep.
+///
+/// The callback receives the absolute path of each matching file. No root
+/// argument because there's nothing to strip — the caller decides how to
+/// relate `dir` to its containing root.
+///
+/// # Errors
+/// Returns an error if `read_dir(dir)` fails. Per-entry errors are
+/// surfaced; this is consistent with [`walk_workspace`].
+pub fn walk_md_files_in_dir(
+    dir: &Path,
+    mut callback: impl FnMut(&Path),
+) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            continue;
+        }
+        if path.extension().and_then(|s| s.to_str()) != Some("md") {
+            continue;
+        }
+        callback(&path);
+    }
+    Ok(())
 }
 
 /// Checks whether an io::Error represents a write conflict detected by
@@ -695,6 +732,66 @@ mod tests {
         let result = walk_workspace(&missing, &missing, |_abs, _rel, _entry| {
             ControlFlow::Continue(())
         });
+        assert!(result.is_err());
+    }
+
+    // ───── walk_md_files_in_dir (non-recursive) ──────────────────────────────
+
+    #[test]
+    fn test_walk_md_files_in_dir_lists_only_immediate_children() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "a.md", "a");
+        write_file(dir.path(), "b.md", "b");
+        write_file(dir.path(), "sub/nested.md", "nested");
+
+        let mut found = Vec::new();
+        walk_md_files_in_dir(dir.path(), |path| {
+            found.push(path.file_name().unwrap().to_string_lossy().into_owned());
+        })
+        .unwrap();
+
+        found.sort();
+        assert_eq!(found, vec!["a.md".to_string(), "b.md".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_md_files_in_dir_skips_dot_entries_and_non_md() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "visible.md", "v");
+        write_file(dir.path(), ".hidden.md", "h");
+        write_file(dir.path(), "readme.txt", "r");
+        write_file(dir.path(), "data.json", "j");
+
+        let mut found = Vec::new();
+        walk_md_files_in_dir(dir.path(), |path| {
+            found.push(path.file_name().unwrap().to_string_lossy().into_owned());
+        })
+        .unwrap();
+
+        assert_eq!(found, vec!["visible.md".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_md_files_in_dir_skips_subdirectories() {
+        let dir = create_test_dir();
+        write_file(dir.path(), "note.md", "n");
+        // Empty subdir — must not be returned even if its name ends in `.md`.
+        std::fs::create_dir(dir.path().join("misleading.md")).unwrap();
+
+        let mut found = Vec::new();
+        walk_md_files_in_dir(dir.path(), |path| {
+            found.push(path.file_name().unwrap().to_string_lossy().into_owned());
+        })
+        .unwrap();
+
+        assert_eq!(found, vec!["note.md".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_md_files_in_dir_errors_on_missing_dir() {
+        let dir = create_test_dir();
+        let missing = dir.path().join("does-not-exist");
+        let result = walk_md_files_in_dir(&missing, |_path| {});
         assert!(result.is_err());
     }
 
