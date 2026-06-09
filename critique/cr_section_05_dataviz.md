@@ -107,18 +107,11 @@ Or detect and clean up the partial state on open.
 ### DRY (Don't Repeat Yourself)
 
 #### [P2-005] Three row-iteration patterns: `read_rows`, `read_single_row`, plus the inline iteration in `query_database`
-**Status:** Open
-**Files:** `src/databases/storage.rs:363-406` (`read_rows`), `src/databases/storage.rs:723-768` (`read_single_row`), `src/databases/storage.rs:856-871` (inline in `query_database`)
+**Status:** ✅ Closed 2026-06-09 (sprint8-section05-p2-005) — extracted shared projection helper between `read_rows` + `read_single_row`. The cr's third site was mis-classified.
+**Files:** `src/databases/storage.rs:375-417` (`read_rows`), `src/databases/storage.rs:802-846` (`read_single_row`); cr's claimed third site at storage.rs:935-950 (inside `query_database`) was wrong
 **Issue:** All three iterate SQLite row columns, skip `_row_id`/`_created_at`/`_updated_at`/`_position`, and decode cells via `col_type_map`. The logic is duplicated three times.
-**Fix:** Extract a helper:
-```rust
-fn iter_columns(
-    row: &rusqlite::Row<'_>,
-    names: &[String],
-    col_type_map: &HashMap<String, ColumnType>,
-) -> rusqlite::Result<HashMap<String, serde_json::Value>> { ... }
-```
-Then `read_rows` and `read_single_row` differ only in iteration source (table scan vs `WHERE _row_id = ?`).
+**Audit 2026-06-09:** Only two of the cr's three sites were genuine duplicates. `read_rows` (lines 392-409) and `read_single_row` (lines 823-840) had byte-for-byte identical inner loops — same column skipping, same `DatabaseRow { id, fields, created_at, updated_at }` projection, same `decode_cell` dispatch. **`query_database`'s inline iteration was NOT a third site of the same pattern**: it preserves `_row_id`/`_created_at`/`_updated_at` columns (users can SELECT them in custom SQL), uses `decode_cell_untyped` for unknown columns instead of skipping them, and returns positional `Vec<serde_json::Value>` arrays rather than `DatabaseRow` structs. Different output shape entirely; the cr conflated "iterates a SQLite row" with "projects into DatabaseRow."
+**Resolution:** Extracted `fn project_row(row, names, col_type_map) -> io::Result<DatabaseRow>` and migrated both real callers. `read_rows` and `read_single_row` now differ only in iteration source (table scan via `SELECT * ORDER BY` vs single-row lookup via `WHERE _row_id = ?`) — exactly the cr's predicted shape. Net delta: helper +33 LOC, removed duplicated bodies -47 LOC (-14 net). 977/977 backend tests pass.
 
 #### [P2-006] `validate_canvas_json` is duplicated logic for "kind" field check
 **Status:** ✅ Closed 2026-06-07 — accepted as designed

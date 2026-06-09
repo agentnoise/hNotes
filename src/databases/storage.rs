@@ -372,6 +372,41 @@ fn read_columns(conn: &Connection) -> io::Result<Vec<ColumnDef>> {
     Ok(cols)
 }
 
+/// Project a single SQLite row into a `DatabaseRow`, skipping the `_position`
+/// system column and decoding user-defined cells via `col_type_map`. Shared
+/// inner loop between `read_rows` (table scan) and `read_single_row`
+/// (WHERE _row_id = ?), which otherwise differed only in iteration source.
+fn project_row(
+    row: &rusqlite::Row<'_>,
+    names: &[String],
+    col_type_map: &HashMap<String, ColumnType>,
+) -> io::Result<DatabaseRow> {
+    let mut id = String::new();
+    let mut created_at = String::new();
+    let mut updated_at = String::new();
+    let mut fields = serde_json::Map::new();
+    for (idx, name) in names.iter().enumerate() {
+        match name.as_str() {
+            "_row_id" => id = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
+            "_created_at" => created_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
+            "_updated_at" => updated_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
+            "_position" => {}
+            other => {
+                if let Some(ct) = col_type_map.get(other) {
+                    let val = decode_cell(row, idx, ct).map_err(rusqlite_to_io)?;
+                    fields.insert(other.to_string(), val);
+                }
+            }
+        }
+    }
+    Ok(DatabaseRow {
+        id,
+        fields,
+        created_at,
+        updated_at,
+    })
+}
+
 fn read_rows(
     conn: &Connection,
     col_type_map: &HashMap<String, ColumnType>,
@@ -389,30 +424,7 @@ fn read_rows(
     let mut rows_iter = stmt.query([]).map_err(rusqlite_to_io)?;
     let mut result = Vec::new();
     while let Some(row) = rows_iter.next().map_err(rusqlite_to_io)? {
-        let mut row_id = String::new();
-        let mut created_at = String::new();
-        let mut updated_at = String::new();
-        let mut fields = serde_json::Map::new();
-        for (idx, name) in names.iter().enumerate() {
-            match name.as_str() {
-                "_row_id" => row_id = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
-                "_created_at" => created_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
-                "_updated_at" => updated_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
-                "_position" => {}
-                other => {
-                    if let Some(ct) = col_type_map.get(other) {
-                        let val = decode_cell(row, idx, ct).map_err(rusqlite_to_io)?;
-                        fields.insert(other.to_string(), val);
-                    }
-                }
-            }
-        }
-        result.push(DatabaseRow {
-            id: row_id,
-            fields,
-            created_at,
-            updated_at,
-        });
+        result.push(project_row(row, &names, col_type_map)?);
     }
     Ok(result)
 }
@@ -820,30 +832,7 @@ fn read_single_row(
         .map_err(rusqlite_to_io)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Row not found"))?;
 
-    let mut id = String::new();
-    let mut created_at = String::new();
-    let mut updated_at = String::new();
-    let mut fields = serde_json::Map::new();
-    for (idx, name) in names.iter().enumerate() {
-        match name.as_str() {
-            "_row_id" => id = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
-            "_created_at" => created_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
-            "_updated_at" => updated_at = row.get::<_, String>(idx).map_err(rusqlite_to_io)?,
-            "_position" => {}
-            other => {
-                if let Some(ct) = col_type_map.get(other) {
-                    let val = decode_cell(row, idx, ct).map_err(rusqlite_to_io)?;
-                    fields.insert(other.to_string(), val);
-                }
-            }
-        }
-    }
-    Ok(DatabaseRow {
-        id,
-        fields,
-        created_at,
-        updated_at,
-    })
+    project_row(row, &names, col_type_map)
 }
 
 /// Delete a row from a database.
