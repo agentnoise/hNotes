@@ -139,10 +139,12 @@ Or detect and clean up the partial state on open.
 **Fix:** Use a connection pool (r2d2-sqlite) or a per-task cache.
 
 #### [P2-010] `query_databases_multi` shares name-resolution with `query_database`
-**Status:** Open
-**Files:** `src/databases/storage.rs:824-826` and `src/databases/storage.rs:973-988`
+**Status:** ✅ Closed 2026-06-09 (sprint8-section05-p2-010) — extracted `prepare_db_query` helper
+**Files:** `src/databases/storage.rs:872-894` (`query_database` prelude) and `src/databases/storage.rs:1031-1056` (`query_databases_multi` per-iteration prelude)
 **Issue:** Both call `build_name_to_id` + `resolve_sql` + `read_columns` + `open_db_readonly`. The pattern is the same.
-**Fix:** Extract a `fn prepare_db_query(root, db_path, sql) -> (Connection, columns, resolved_sql)` helper.
+**Audit 2026-06-09:** The cr was right about the shared prelude (5 calls in sequence with same args). The divergent error handling (single-bubble via `?` vs per-step skip-or-bubble via the multi version's macro) was the main consideration — encapsulating those 5 calls into one helper means the multi caller wraps the *whole helper call* in `skip_or_bubble!`, which produces the same skip/bubble behavior because both error paths funnel through the macro's `err.to_string()` skip-reason / `format!("{} (in {})", err, db_path)` bubble-message. The previously-special-cased `resolve_sql` block (which emitted its String error as `io::Error::new(InvalidInput, msg)` separately) now goes through the same macro path — same end-user-visible error messages, verified by 977/977 tests passing.
+**Refinement on cr's signature:** Returned `(Connection, HashMap<String, ColumnDef>, String)` (`col_lookup` directly, not the raw `columns: Vec<ColumnDef>` the cr suggested) — both callers immediately built the lookup, so doing it inside the helper avoids a duplicate rebuild step and shrinks the public surface.
+**Resolution:** -23 LOC net (20 ins / 43 del). `query_database`'s 18-line prelude → 1-line helper call. `query_databases_multi`'s 26-line per-iteration prelude → 2-line helper call (via `skip_or_bubble!`). 977/977 backend tests pass.
 
 ---
 
