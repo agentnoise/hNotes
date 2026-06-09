@@ -869,29 +869,33 @@ pub fn delete_row(root: &Path, db_path: &str, row_id: &str) -> io::Result<()> {
 /// matches a known `col_<uuid>` are decoded with that column's logical type
 /// (multi_select arrays parsed, checkbox booleans, etc.), other projections
 /// fall back to generic SQLite affinity decoding.
+/// Shared prelude for `query_database` and `query_databases_multi`. Resolves
+/// the workspace-relative db_path, opens a read-only connection, reads the
+/// column definitions, builds a `col_id → ColumnDef` lookup, and resolves
+/// `[Name]` references in the SQL via the per-db name-to-id map. Returns
+/// `(conn, col_lookup, resolved_sql)` ready for `conn.prepare(&resolved_sql)`.
+fn prepare_db_query(
+    root: &Path,
+    db_path: &str,
+    sql: &str,
+) -> io::Result<(Connection, HashMap<String, ColumnDef>, String)> {
+    let file_path = resolve_and_require_db(root, db_path)?;
+    let conn = open_db_readonly(&file_path)?;
+    let columns = read_columns(&conn)?;
+    let col_lookup: HashMap<String, ColumnDef> =
+        columns.iter().map(|c| (c.id.clone(), c.clone())).collect();
+    let name_to_id = crate::databases::query::build_name_to_id(&columns);
+    let resolved_sql = crate::databases::query::resolve_sql(sql, &name_to_id)
+        .map_err(|msg| io::Error::new(io::ErrorKind::InvalidInput, msg))?;
+    Ok((conn, col_lookup, resolved_sql))
+}
+
 pub fn query_database(
     root: &Path,
     db_path: &str,
     analysis: &AnalyzedQuery,
 ) -> io::Result<serde_json::Value> {
-    let file_path = resolve_and_require_db(root, db_path)?;
-    let conn = open_db_readonly(&file_path)?;
-
-    // Pull column metadata so we can resolve `col_<uuid>` projections back to
-    // their logical types and options. The readonly authorizer allows READ on
-    // any table, so this query goes through fine.
-    let columns = read_columns(&conn)?;
-    let col_lookup: HashMap<String, ColumnDef> =
-        columns.iter().map(|c| (c.id.clone(), c.clone())).collect();
-
-    // Resolve `[Name]` column references against this database's columns
-    // (display name → col_<uuid>). Bare `col_<uuid>` identifiers in the SQL
-    // are untouched, so existing queries keep working. Unknown `[Name]`s
-    // surface as a clear "Unknown column" error instead of an opaque SQLite
-    // "no such column: col_<uuid>".
-    let name_to_id = crate::databases::query::build_name_to_id(&columns);
-    let resolved_sql = crate::databases::query::resolve_sql(&analysis.sql, &name_to_id)
-        .map_err(|msg| io::Error::new(io::ErrorKind::InvalidInput, msg))?;
+    let (conn, col_lookup, resolved_sql) = prepare_db_query(root, db_path, &analysis.sql)?;
 
     let mut stmt = conn.prepare(&resolved_sql).map_err(rusqlite_to_io)?;
     let count = stmt.column_count();
@@ -989,11 +993,8 @@ pub fn query_databases_multi(
     sql: &str,
     on_missing: OnMissing,
 ) -> io::Result<serde_json::Value> {
-    use crate::databases::query::{build_name_to_id, resolve_sql};
     use crate::databases::sqlite::{decode_cell, decode_cell_untyped};
 
-    // Helper that either records a `skipped` entry and returns Ok(()), or
-    // bubbles the error up — depending on `on_missing`.
     let mut skipped: Vec<serde_json::Value> = Vec::new();
     let mut name_order: Vec<String> = Vec::new();
     // display name → (type-string, options-union)
@@ -1028,32 +1029,8 @@ pub fn query_databases_multi(
             };
         }
 
-        let file_path = skip_or_bubble!(resolve_and_require_db(root, db_path));
-        let conn = skip_or_bubble!(open_db_readonly(&file_path));
-        let columns = skip_or_bubble!(read_columns(&conn));
-
-        let col_lookup: HashMap<String, ColumnDef> = columns
-            .iter()
-            .map(|c| (c.id.clone(), c.clone()))
-            .collect();
-        let name_to_id = build_name_to_id(&columns);
-
-        let resolved_sql = match resolve_sql(sql, &name_to_id) {
-            Ok(s) => s,
-            Err(msg) => {
-                if on_missing == OnMissing::Error {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("{} (in {})", msg, db_path),
-                    ));
-                }
-                skipped.push(serde_json::json!({
-                    "path": db_path,
-                    "reason": msg,
-                }));
-                continue 'outer;
-            }
-        };
+        let (conn, col_lookup, resolved_sql) =
+            skip_or_bubble!(prepare_db_query(root, db_path, sql));
 
         let mut stmt = skip_or_bubble!(conn.prepare(&resolved_sql).map_err(rusqlite_to_io));
         let count = stmt.column_count();
