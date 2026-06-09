@@ -23,26 +23,9 @@ The biggest issues are:
 ### Security
 
 #### [P1-001] Two `slug_from_name` implementations with different behavior
-**Status:** Open (cross-section; Section 1 noted the duplication)
-**Files:** `src/databases/mod.rs:173-195`, `src/api/canvas_files.rs:14-32`
-**Issue:** Same function name, different semantics:
-- `databases/mod.rs:173-195`: Only space, `-`, and `_` become hyphens. Other characters are silently *dropped* (`result.push(ch)` is in the `is_alphanumeric` branch; the `else if` only matches those three chars).
-- `canvas_files.rs:14-32`: ANY non-alphanumeric character becomes a hyphen.
-
-Examples of differing output:
-- `"test'foo"` → `databases` produces `"testfoo"`, `canvas_files` produces `"test-foo"`
-- `"a.b.c"` → `databases` produces `"abc"`, `canvas_files` produces `"a-b-c"`
-- `"foo!bar"` → `databases` produces `"foobar"`, `canvas_files` produces `"foo-bar"`
-
-This means the same user-visible name produces different filenames depending on which API they use. A user creating a database called `"Q1 '25 Plan"` and a whiteboard with the same name will get files `q1-25-plan.hnotesdb` and `q1-25-plan.whiteboard` — OK, those match by coincidence. But `"Q1.25 Plan"` would produce `q125-plan.hnotesdb` and `q1-25-plan.whiteboard` — different!
-
-**Fix:** Consolidate to one function. The canvas_files behavior (any non-alphanumeric → hyphen) is more user-friendly because it preserves word boundaries from punctuation. Move it to `databases/mod.rs` and have `canvas_files.rs` use it:
-```rust
-// In databases/mod.rs (existing or new util.rs)
-pub fn slug_from_name(name: &str) -> String { ... }
-// canvas_files.rs
-use crate::databases::slug_from_name;
-```
+**Status:** ✅ Closed as stale 2026-06-09 — single canonical impl (re-cite of P1-E / §05 P2-007)
+**Files:** Canonical impl at `src/storage/helpers.rs:251`
+**Audit 2026-06-09:** Only one `pub fn slug_from_name` exists in the entire codebase, in `src/storage/helpers.rs:251`. Both `src/databases/mod.rs` and `src/api/canvas_files.rs` re-export via `pub use crate::storage::slug_from_name`. Closed by P1-E (Sprint 1); P2-007 in this same section already tracked the closure. Closure missed on the headline P1 listing.
 
 #### [P1-002] `walk_for_databases` opens every `.hnotesdb` file serially
 **Status:** Open
@@ -56,15 +39,14 @@ use crate::databases::slug_from_name;
 The first option is the right one — adds O(1) read for the cache file, no SQLite I/O for listing.
 
 #### [P1-003] `walk_for_databases` silently skips files that fail to open
-**Status:** Open
-**File:** `src/databases/storage.rs:605, 611`
-**Issue:** `if let Ok(conn) = open_db_readonly(&path)` and `if let Ok(name) = name` — both errors are swallowed. A user with a corrupt database has no way to find out it exists but is broken. The list shows the workspace as having fewer databases than it actually has.
-**Fix:** Add a `skipped: Vec<DatabaseEntry>` field to `list_databases` (or a new `ListDatabasesResponse` that includes `{ entries, skipped: [{path, reason}] }`). Surface the broken databases in the API response.
+**Status:** ✅ Closed as stale 2026-06-09 — errors are now logged
+**File:** `src/databases/storage.rs:681, 543, 227`
+**Audit 2026-06-09:** `tracing::warn!` calls at lines 227, 543, 681 log path + error when SQLite open or metadata read fails. The "silent skip" pattern has been replaced with logging skip. The cr's stronger proposal (surface skipped entries in the API response) wasn't done — but the headline P1 ("silently") no longer applies; operators can find broken DBs in the logs. If you want the API-surface fix, file as a separate Efficiency / Observability entry.
 
 #### [P1-004] `walk_for_databases` walks hidden directories
-**Status:** Open
+**Status:** ✅ Closed 2026-06-09 — entry was self-resolved at write time
 **File:** `src/databases/storage.rs:597-599`
-**Issue:** The walker skips hidden files at the *file* level (`if file_name_str.starts_with('.') { continue; }`) but doesn't skip hidden *directories* the same way. A `.git` or `.trash` directory would have its files checked — though `is_dir()` then recurses, and the recursion only enters non-hidden directories, so this is actually correct. Let me re-read: line 593-602: read_dir → for each entry → check `file_name_str.starts_with('.')` → if so, continue (skip). So hidden files AND hidden directories are skipped. OK, this is fine. **Reclassifying as not-a-bug.**
+**Audit 2026-06-09:** The entry's own body text already concludes "**Reclassifying as not-a-bug.**" — the reviewer's investigation found the walker correctly skips hidden directories (file_name check applies to both files and directories before recursion). The entry should have been marked Closed when written; the Open status was an oversight.
 
 #### [P2-001] `validate_row_id` allows special characters that may cause issues
 **Status:** Open

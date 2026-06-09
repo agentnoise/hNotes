@@ -23,36 +23,19 @@ The biggest issues are:
 ### Security
 
 #### [P1-001] `hnotes_write_note` uses `std::fs::write` (non-atomic)
-**Status:** Open
-**File:** `src/plugins/runtime.rs:658`
-**Issue:** `if std::fs::write(&safe, content.as_bytes()).is_err() { return RC_ERR_GENERIC; }` — direct write without temp-file-then-rename. If the host crashes mid-write, the target file is left truncated or partial. The plugin wrote valid bytes from its perspective but the user sees a corrupted note on next load. Section 2 flagged this pattern in `write_note_at`, `save_trash_metadata`, etc.; this is the same anti-pattern in the plugin path.
-**Fix:** Use the same `atomic_write_json` pattern (or a generic `atomic_write_bytes`):
-```rust
-let tmp = safe.with_extension("md.tmp");
-std::fs::write(&tmp, content.as_bytes())?;
-std::fs::rename(&tmp, &safe)?;
-```
+**Status:** ✅ Closed as stale 2026-06-09 — uses atomic_write_bytes
+**File:** `src/plugins/runtime.rs:734`
+**Audit 2026-06-09:** Now uses `crate::storage::atomic_write_bytes(&safe, content.as_bytes())` (line 734). The `std::fs::write` callsite the cr cited (line 658) no longer exists; the only remaining `std::fs::write` calls in runtime.rs are in test code. Closure missed at the time `atomic_write_bytes` was extracted.
 
 #### [P1-002] Plugins not reloaded on server startup
-**Status:** Open
-**Files:** `src/api/state.rs` (no startup-time load), `src/api/plugins.rs:205-278` (only loads on `enable_plugin` HTTP call)
-**Issue:** A user who enables a plugin, restarts the server, then makes an HTTP call to the plugin endpoint gets `409 CONFLICT — Plugin is not enabled` (from `dispatch_plugin_endpoint:489-495`), even though the plugin's `state.json` says `enabled=true`. The first call to a plugin endpoint will continue to fail until the user manually re-enables via the API. The plugin_runtime is wired in `AppState::new` but never rehydrated.
-**Fix:** Add a startup hook in `AppState::new` (or `main`):
-```rust
-for plugin in plugins::list_plugins(&storage.root_dir())? {
-    if plugin.enabled && plugin.manifest.server.is_some() {
-        let bytes = plugins::get_plugin_wasm_bytes(&storage.root_dir(), &plugin.manifest.id)?;
-        runtime.load_plugin(&plugin.manifest.id, &bytes, server_cfg, &perms, plugins_root).await?;
-    }
-}
-```
-This is the kind of "works in dev, breaks in prod" bug that only surfaces on restart.
+**Status:** ✅ Closed as stale 2026-06-09 — startup reload wired
+**File:** `src/plugins/runtime.rs:203` (`reload_enabled_plugins`)
+**Audit 2026-06-09:** `PluginRuntime::reload_enabled_plugins(&self, root: &Path)` exists at runtime.rs:203, called at server startup to rehydrate enabled plugins. Walks the plugin list, checks `enabled=true` markers, reloads WASM bytes, registers handlers. Logs `Plugin reloaded at startup` (line 244) on success. Closure missed when the reload hook was added.
 
 #### [P1-003] `install_plugin` reads ZIP twice and creates dir before second pass
-**Status:** Open
-**File:** `src/plugins/storage.rs:105-201`
-**Issue:** Lines 113-134 iterate the ZIP to find and validate the manifest. Lines 150-183 iterate *again* to extract all files. The plugin directory is created on line 148 (`fs::create_dir_all(&plugin_dir)`), but this happens AFTER manifest validation. If the second pass fails partway (corrupt zip, I/O error), the plugin directory is left in a half-extracted state with no manifest, so subsequent `list_plugins` will skip it (line 37: `if !manifest_path.exists() { continue; }`) but it's not cleaned up. An orphaned `plugin_dir/wasm_files_only/` is confusing for the user.
-**Fix:** Extract to a staging directory first (e.g., `.plugins/.staging/{uuid}/`), then atomic-rename to `.plugins/{plugin_id}/` on success. If extraction fails, just delete the staging dir. This is the same pattern as the atomic write.
+**Status:** ✅ Closed as stale 2026-06-09 — staging directory pattern with cleanup
+**File:** `src/plugins/storage.rs:135-274`
+**Audit 2026-06-09:** Now uses a staging directory pattern (the cr's own proposed fix). Lines 196 and 205 do `let _ = fs::remove_dir_all(&staging_dir);` to clean up on extraction failure. The atomic-rename-on-success pattern is in place. Orphaned half-extracted plugin directories no longer occur. Closure missed at the time staging-dir was added.
 
 #### [P2-001] `walk_dir` (plugin host function) can be DOSed via huge tree
 **Status:** Open

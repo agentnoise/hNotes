@@ -57,9 +57,10 @@ The biggest issues are:
 ### DRY (Don't Repeat Yourself)
 
 #### [P1-002] `App.svelte` is a 756-line god component
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-09 — App.svelte is now 233 LOC (-70%)
 **File:** `frontend/src/App.svelte` (entire file)
-**Issue:** This single file contains:
+**Audit 2026-06-09:** File is now 233 LOC, down from 756. The script/template/styles split implied by the cr's proposed fix landed across multiple sprints — AppShell layout, sub-component extraction (TabBar, EditorMount, ModalLayer), CSS moved to theme.css + scoped chunks. Closure missed when the final split landed.
+**Issue (historical):** This single file contained:
 - Script logic: 412 lines (imports, state, effects, event handlers)
 - Template: 100 lines (conditional rendering of 5 views + 6 modals + 2 panels)
 - Styles: 240 lines (sidebar, resize handle, nav button, chat panel, etc.)

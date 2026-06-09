@@ -29,10 +29,9 @@ The biggest issues are:
 **Fix:** Use a more specific check (`url.startsWith(API_BASE + '/auth/')`), and document the side effect in the function's JSDoc. Alternative: return the 401 to the caller and let the caller decide. But the current pattern is reasonable for an SPA where 401 always means "session expired".
 
 #### [P1-002] `credentials: 'same-origin'` is correct, but URL is hardcoded
-**Status:** Open
-**File:** `frontend/src/api/client.ts:77, 126`
-**Issue:** `const API_BASE = '/api/v1';` is a relative URL. The Vite dev proxy (per the comment) routes it to the backend. In production, the same origin assumption requires the frontend and backend to share a host. This is a deployment constraint, not a code bug.
-**Fix:** Document the deployment requirement in a README or env config.
+**Status:** ✅ Closed as not-a-bug 2026-06-09 — entry was self-resolved at write time
+**File:** `frontend/src/api/url.ts:1` (post-Pattern-8 split; was `frontend/src/api/client.ts:77, 126`)
+**Audit 2026-06-09:** The entry's own body acknowledges "This is a deployment constraint, not a code bug." Same-origin coupling is the chosen architecture, not a defect. Misfiled as a P1; should have been Closed at write time. The proposed fix ("Document the deployment requirement in a README") is documentation work, not code.
 
 #### [P2-001] `cache: 'no-store'` is set in `request` but not `requestText` or raw `fetch`
 **Status:** Open

@@ -23,16 +23,9 @@ The biggest issues are:
 ### Security
 
 #### [P1-001] `ApiKey` stored plaintext in `AiConfig`
-**Status:** Open
-**File:** `src/ai/manager.rs:117`
-**Issue:** `pub api_key: Option<String>` — serde-defaulted, no encryption, written to `.ai-config.json` on disk. The `#[allow(dead_code)]` constant `AI_CONFIG_FILE: &str = ".ai-config.json"` (line 102) confirms this is a planned pattern.
-**Issue:** A read of the data dir (e.g., through the plugin sandbox, or a backup leak) exposes the Anthropic key. Compared to API key auth (Section 3, which uses SHA-256 hashes), the AI key is treated as the lowest-sensitivity item.
-**Fix:** Either:
-- Use the API key auth module's pattern: hash the key on store, retrieve a one-time copy on use, never persist cleartext
-- Or: encrypt with a key derived from the pincode (which the user knows)
-- Or: prompt the user for the API key on each session and don't persist (UX cost)
-
-For an MVP, plaintext with filesystem permissions is acceptable, but the comment on line 116 ("protect via filesystem permissions") is insufficient. The data dir is commonly world-readable on misconfigured setups.
+**Status:** ✅ Closed as stale 2026-06-09 — encryption-at-rest shipped (P1-G)
+**File:** `src/ai/manager.rs` — `api_key_encrypted: Option<EncryptedSecret>` at line 84
+**Audit 2026-06-09:** The cr's preferred fix ("encrypt with a key derived from the pincode") was implemented. `OnDiskAiConfig` (manager.rs:81+) carries `api_key_encrypted: Option<crate::security::secret::EncryptedSecret>` — the plaintext is never written. The in-memory `AiConfig.api_key: Option<String>` field is documented at lines 50-62 as "in memory; encrypted at rest. See `OnDiskAiConfig`." Persist path goes through `persist_locked(plain_key, key, salt)` at line 303 which encrypts under a per-workspace key derived from the user's pincode (Argon2id). Pincode rotation re-encrypts via `change_pincode → ai_manager.rotate_pin` (auth/handlers.rs:313). Closure missed at the time P1-G landed.
 
 #### [P1-002] `validate_endpoint_url` allows `localhost`/`127.0.0.1`/`::1`
 **Status:** Open (by design)
@@ -47,10 +40,9 @@ For an MVP, plaintext with filesystem permissions is acceptable, but the comment
 For an MVP this is acceptable, but the `host.docker.internal` bypass (line 64) is a real path that any compromised container could use to reach the host's internal services.
 
 #### [P1-003] `validate_endpoint_url` doesn't resolve DNS
-**Status:** Open
-**File:** `src/ai/manager.rs:30-88`
-**Issue:** The validator checks if the literal hostname is in the private ranges, but doesn't resolve the hostname. A user can configure `https://internal.evil.com/` where `evil.com` is a DNS that resolves to `127.0.0.1`. The validator returns `Ok(())` because the hostname is not a private IP. The actual HTTP request then resolves the DNS and reaches the private network.
-**Fix:** Resolve the hostname (via `tokio::net::lookup_host` or `resolve` crate) and check the resolved IP. Same TOCTOU concern as Section 4 P2-003 (redirect resolution), but worse because the attacker controls the DNS.
+**Status:** ✅ Closed as stale 2026-06-09 — DNS resolution wired via OutboundPolicy.resolve_dns
+**File:** `src/security/url.rs:70` (`resolve_dns` field on `OutboundPolicy`)
+**Audit 2026-06-09:** `validate_endpoint_url` (ai/manager.rs:37) now delegates to `crate::security::url::check_url` with `OutboundPolicy::ai_endpoint()`. The policy has `resolve_dns: bool` (url.rs:70) and uses `tokio::net::lookup_host` with a configurable timeout to resolve hostnames; "Hostnames whose ANY resolved address is blocked are rejected" (url.rs:32). DNS-rebind attacks via `evil.com → 127.0.0.1` are blocked at policy evaluation time. The Pattern 4 close note on §06 P2-012 noted this; the headline P1 closure was missed.
 
 #### [P1-004] `AiManager.update_config` writes to disk without holding the write lock
 **Status:** Open

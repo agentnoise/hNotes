@@ -26,16 +26,14 @@ The biggest risks are:
 ### Security
 
 #### [P1-001] Login endpoint has no rate limiting despite RateLimiter being implemented
-**Status:** Open
-**File:** `src/api/auth.rs:241-302` (`login` handler)
-**Issue:** `RateLimiter` is constructed in `AppState::new()` (line 89-93) with configurable `max_attempts` and `lockout_secs` from `config.yaml`. The rate limiter exposes `check_and_incr(ip)` and `reset(ip)` methods. However, the `login` handler never calls `check_and_incr` on failed attempts. An attacker can brute-force the 4–32 digit pincode without throttling. The same applies to `setup_pincode` (line 170) and `change_pincode` (line 316).
-**Fix:** Before `auth::verify_pincode`, extract the client IP from the request (e.g., via a `ConnectInfo<SocketAddr>` extractor on the State, or `axum::extract::ConnectInfo`) and call `state.rate_limiter.check_and_incr(ip)`. Return 429 with `Retry-After` header on lockout. Call `reset(ip)` on successful login.
+**Status:** ✅ Closed as stale 2026-06-09 — rate limiting fully wired (re-cite of §03 P1-001)
+**File:** `src/api/auth/handlers.rs:79, 175, 272` (formerly `src/api/auth.rs`)
+**Audit 2026-06-09:** `state.rate_limiter.check_and_incr(client_ip)` is called at the top of all three handlers — `setup_pincode` (line 79), `login` (line 175), `change_pincode` (line 272). Returns 429 with `Retry-After` on lockout. Closure missed at the time the auth module was split from `auth.rs` to `auth/handlers.rs`.
 
 #### [P1-002] Pincode never reset on successful login
-**Status:** Open
-**File:** `src/api/auth.rs:241-302`
-**Issue:** Related to P1-001. After successful login, the failed-attempt counter must be reset. The `RateLimiter::reset()` method exists but is never called.
-**Fix:** In the `Ok(Ok(true))` branch of the `login` handler, after session creation, call `state.rate_limiter.reset(&ip)`.
+**Status:** ✅ Closed as stale 2026-06-09 — reset is called on success
+**File:** `src/api/auth/handlers.rs:107, 191, 306`
+**Audit 2026-06-09:** `state.rate_limiter.reset(&client_ip)` is called in the success branch of all three handlers (setup at 107, login at 191, change_pincode at 306). Closure missed alongside P1-001 above.
 
 #### [P2-001] `into_response` paths can leak `e.to_string()` of internal io::Error
 **Status:** Open

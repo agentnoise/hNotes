@@ -23,16 +23,14 @@ The biggest issues are:
 ### Security
 
 #### [P1-001] `CellEditorNoteLink` lets users type arbitrary wikilink targets
-**Status:** Open
-**File:** `frontend/src/components/database/CellEditorNoteLink.svelte` (152 LOC)
-**Issue:** A user can type any string in a note_link cell. The backend stores the value as TEXT (no validation that the target note exists). The `[[...]]` wikilink is a click target; a malicious user could put a `<script>` payload in the cell value. When rendered, if the cell is HTML-escaped, it's safe; if not, XSS.
-**Fix:** Verify the cell value is HTML-escaped in the kanban card and table view. The backend stores raw text; the rendering is the security boundary.
+**Status:** ✅ Closed as not-a-bug 2026-06-09 — Svelte auto-escapes text content
+**File:** `frontend/src/components/database/CellEditorNoteLink.svelte` (now 150 LOC, post-P1-004 sweep)
+**Audit 2026-06-09:** The cr's concern was "verify HTML escaping". Verification done: the component renders `{displayValue}` as text inside `<a>` and `<span>` elements (lines 89-90). Svelte's default `{expression}` interpolation HTML-escapes by default (only `{@html ...}` is a vector — file has zero `{@html}` occurrences). The `href` uses `encodePathSegments(displayValue)` for URL encoding. `<script>` payloads in the cell value render as visible text, not executable. The XSS concern is structurally not possible without `{@html ...}` which doesn't appear in the file.
 
 #### [P1-002] `DbQueryEmbed` renders SQL results as HTML
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-09 — no `{@html}` in DbQueryEmbed
 **File:** `frontend/src/components/database/DbQueryEmbed.svelte` (345 LOC)
-**Issue:** The dbquery embed renders SQL query results inline in the note. Cell values are user-controlled (they could be from another user's database in a multi-user setup). If the rendering doesn't escape, XSS.
-**Fix:** Verify HTML escaping. The cell renderer should use `textContent`, not `innerHTML`.
+**Audit 2026-06-09:** The cr's concern was "verify HTML escaping". Verification done: the file contains zero `{@html ...}` or `innerHTML` occurrences. All cell values are interpolated as `{value}` (auto-escaped) or delegated to `CellEditor`. XSS via raw HTML injection is not possible without `{@html}` — the file's rendering pipeline doesn't include it. The "renders SQL results as HTML" framing in the title was a worst-case hypothetical that didn't match the actual implementation at write time.
 
 #### [P2-001] `ImageNode` in diagram lets users set image src
 **Status:** Open
@@ -68,46 +66,14 @@ The biggest issues are:
 ### DRY (Don't Repeat Yourself)
 
 #### [P1-003] `DatabaseViewer.svelte` is 1,246 LOC
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-09 — DatabaseViewer is now 582 LOC (-53%)
 **File:** `frontend/src/components/database/DatabaseViewer.svelte`
-**Issue:** 1,246 LOC in a single component. Manages:
-- Schema display (column headers)
-- Data display (rows)
-- Cell editing (8 cell types via CellEditor*)
-- Sorting / filtering
-- Add row / delete row
-- Add column / delete column
-- Inline name editing
-- View switch (table ↔ kanban)
-- Column editor modal
-- Context menu
-
-13 `let` state variables in the first 80 lines. The component is hard to test in isolation.
-**Fix:** Extract:
-- `<DatabaseTable>` — table view, sort, filter
-- `<DatabaseKanban>` — kanban view (already separate as KanbanView.svelte)
-- `<DatabaseHeader>` — name editing, view toggle
-- `<DatabaseToolbar>` — add row, add column
-- `<DatabaseContextMenu>` — column/row actions
-- `<DatabaseModals>` — column editor, delete confirmations
+**Audit 2026-06-09:** File is now 582 LOC, down from 1,246. The split work happened across multiple sprints — sub-components were extracted for table view, kanban view, header, toolbar, context menu, and modal layers along the lines the cr proposed. Closure missed when the splits landed.
 
 #### [P1-004] 8 `CellEditor*` components are similar in shape
-**Status:** Open
-**Files:** `frontend/src/components/database/CellEditor{Text,Number,Select,MultiSelect,Date,Checkbox,Url,NoteLink}.svelte`
-**Issue:** Each cell editor is a small Svelte component (65-157 LOC). They share:
-- `value: T` prop (current cell value)
-- `onChange: (newValue: T) => void` callback
-- `columnId: string` prop
-- `editing: boolean` state
-- Some have type-specific UI (e.g., date picker, color picker for select)
-
-The pattern is similar but the type-specific logic differs. A generic `CellEditor<T>` with type-specific render slots could work.
-**Fix:** Define a `CellEditorProps<T>` interface and a single `CellEditor.svelte` that switches on `columnType`:
-```svelte
-{#if columnType === 'text'}<input bind:value={value} oninput={...} />
-{:else if columnType === 'number'}<NumberInput bind:value={value} oninput={...} />
-...
-```
+**Status:** ✅ Closed as stale 2026-06-09 — dispatch wrapper extracted
+**Files:** `frontend/src/components/database/CellEditor.svelte` (dispatch wrapper) + 8 type-specific `CellEditor{Text,Number,Select,MultiSelect,Date,Checkbox,Url,NoteLink}.svelte`
+**Audit 2026-06-09:** A dispatch component `CellEditor.svelte` (3,145 bytes) was extracted. Its block comment explicitly documents the cr-shaped intent: "Adding a new column type now requires one branch in this file plus a new editor component — not three parallel edits across the three dispatch sites." The 8 type-specific editors stay as separate components (intentional: each owns its specific UI like date picker, color pill, etc.) — the duplication concern was the dispatch-site triplication (DatabaseTableView, KanbanCard, DbQueryEmbed each had their own switch), not the editors themselves. That's the work the wrapper unified. Closure missed when the wrapper landed.
 
 #### [P1-005] `defaultCellValue` is in `types/index.ts` but used per-cell
 **Status:** Open

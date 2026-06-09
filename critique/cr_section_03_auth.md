@@ -24,10 +24,9 @@ The biggest issues are:
 ### Security
 
 #### [P1-001] Rate limiter never called in login/setup/change-pincode
-**Status:** Open (re-cited from Section 1)
-**Files:** `src/api/auth.rs:170-239` (setup_pincode), `src/api/auth.rs:241-302` (login), `src/api/auth.rs:316-378` (change_pincode)
-**Issue:** `RateLimiter::with_config` is called in `AppState::new()` with `rate_limit_max_attempts` and `rate_limit_lockout_seconds` from `config.yaml`. The `rate_limiter` field is in `AppState`. But `login`, `setup_pincode`, and `change_pincode` never call `state.rate_limiter.check_and_incr()`. An attacker can brute-force 4-digit pincodes (only 10,000 combinations) without any throttling.
-**Fix:** Before `auth::verify_pincode`, extract the client IP from `ConnectInfo<SocketAddr>` and call `state.rate_limiter.check_and_incr(ip)`. Return 429 with `Retry-After` header on lockout. On success, call `state.rate_limiter.reset(ip)`.
+**Status:** ✅ Closed as stale 2026-06-09 — rate limiting fully wired
+**Files:** `src/api/auth/handlers.rs:79, 107, 175, 191, 272, 306` (formerly `src/api/auth.rs`)
+**Audit 2026-06-09:** `state.rate_limiter.check_and_incr(client_ip)` is called at the top of all three handlers (setup_pincode:79, login:175, change_pincode:272). `state.rate_limiter.reset(&client_ip)` is called on each success path (107, 191, 306). `ConnectInfo<SocketAddr>` extractor is wired via `extract_client_ip` (handlers.rs:267). Lockout returns 429 via `rate_limited_response(retry_after)`. Closure missed at the time the auth module was split from `auth.rs` to `auth/{handlers,rate_limit,...}.rs`.
 
 #### [P1-002] 4-digit pincode easily brute-forced
 **Status:** Open
