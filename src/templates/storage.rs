@@ -4,7 +4,7 @@ use super::{
     TEMPLATES_DIR,
 };
 use crate::databases::sqlite::{
-    column_type_str, open_db, open_db_readonly, quote_ident, rusqlite_to_io, sqlite_affinity,
+    open_db, open_db_readonly, quote_ident, rusqlite_to_io,
     FORMAT_VERSION,
 };
 use crate::databases::storage::{get_database, upsert_meta};
@@ -550,7 +550,7 @@ fn write_schema_only_db(target_path: &Path, db: &HnotesDatabase) -> io::Result<(
                 params![
                     col.id,
                     col.name,
-                    column_type_str(&col.column_type),
+                    col.column_type.storage_name(),
                     serde_json::to_string(&col.options).unwrap_or_else(|_| "[]".to_string()),
                     i as i64
                 ],
@@ -559,7 +559,7 @@ fn write_schema_only_db(target_path: &Path, db: &HnotesDatabase) -> io::Result<(
                 &format!(
                     "ALTER TABLE data ADD COLUMN {} {}",
                     quote_ident(&col.id),
-                    sqlite_affinity(&col.column_type)
+                    col.column_type.sqlite_affinity()
                 ),
                 [],
             )?;

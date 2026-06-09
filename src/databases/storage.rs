@@ -16,8 +16,8 @@ const DBQUERY_ROW_LIMIT: usize = 500;
 
 use super::query::AnalyzedQuery;
 use super::sqlite::{
-    column_type_from_str, column_type_str, decode_cell, decode_cell_untyped, encode_cell, open_db,
-    open_db_readonly, quote_ident, rusqlite_to_io, sqlite_affinity,
+    column_type_from_str, decode_cell, decode_cell_untyped, encode_cell, open_db, open_db_readonly,
+    quote_ident, rusqlite_to_io,
 };
 use super::*;
 use crate::storage::path_util::PathUtil;
@@ -195,7 +195,7 @@ pub fn create_database_with_columns(
                 params![
                     col.id,
                     col.name,
-                    column_type_str(&col.column_type),
+                    col.column_type.storage_name(),
                     serde_json::to_string(&col.options).unwrap_or_else(|_| "[]".to_string()),
                     i as i64
                 ],
@@ -204,7 +204,7 @@ pub fn create_database_with_columns(
                 &format!(
                     "ALTER TABLE data ADD COLUMN {} {}",
                     quote_ident(&col.id),
-                    sqlite_affinity(&col.column_type)
+                    col.column_type.sqlite_affinity()
                 ),
                 [],
             )?;
@@ -485,7 +485,7 @@ pub fn write_database_atomic(root: &Path, db_path: &str, db: &HnotesDatabase) ->
                     "UPDATE _hnotesdb_columns SET name = ?, type = ?, options = ?, position = ? WHERE id = ?",
                     params![
                         col.name,
-                        column_type_str(&col.column_type),
+                        col.column_type.storage_name(),
                         options_json,
                         i as i64,
                         col.id
@@ -497,7 +497,7 @@ pub fn write_database_atomic(root: &Path, db_path: &str, db: &HnotesDatabase) ->
                     params![
                         col.id,
                         col.name,
-                        column_type_str(&col.column_type),
+                        col.column_type.storage_name(),
                         options_json,
                         i as i64
                     ],
@@ -506,7 +506,7 @@ pub fn write_database_atomic(root: &Path, db_path: &str, db: &HnotesDatabase) ->
                     &format!(
                         "ALTER TABLE data ADD COLUMN {} {}",
                         quote_ident(&col.id),
-                        sqlite_affinity(&col.column_type)
+                        col.column_type.sqlite_affinity()
                     ),
                     [],
                 )?;
@@ -920,7 +920,7 @@ pub fn query_database(
             Some(c) => serde_json::json!({
                 "name": &c.name,
                 "col_id": &c.id,
-                "type": column_type_str(&c.column_type),
+                "type": c.column_type.storage_name(),
                 "options": &c.options,
             }),
             None => serde_json::json!({
@@ -1001,7 +1001,7 @@ pub fn query_databases_multi(
     on_missing: OnMissing,
 ) -> io::Result<serde_json::Value> {
     use crate::databases::query::{build_name_to_id, resolve_sql};
-    use crate::databases::sqlite::{column_type_str, decode_cell, decode_cell_untyped};
+    use crate::databases::sqlite::{decode_cell, decode_cell_untyped};
 
     // Helper that either records a `skipped` entry and returns Ok(()), or
     // bubbles the error up — depending on `on_missing`.
@@ -1091,7 +1091,7 @@ pub fn query_databases_multi(
         for (i, display) in display_names.iter().enumerate() {
             let raw = &raw_names[i];
             let (type_str, options): (String, Vec<String>) = match col_lookup.get(raw) {
-                Some(c) => (column_type_str(&c.column_type).to_string(), c.options.clone()),
+                Some(c) => (c.column_type.storage_name().to_string(), c.options.clone()),
                 None => ("text".to_string(), Vec::new()),
             };
             match name_meta.get_mut(display) {
