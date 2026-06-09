@@ -601,6 +601,115 @@ These are the P1s that recur across sections or are most impactful:
   `datavizConfig.test.ts` had two enum sweeps consolidated via
   `it.each` (-32 LOC, same coverage).
 
+### Sprint 8: P2 DRY sweep + P1 stale audit — closed 2026-06-09
+
+The final sweep across all open P2 DRY entries plus a wholesale
+stale-audit of the headline P1 backlog. Two main findings:
+
+1. **The P2 DRY backlog effectively reached zero across §01-§08.**
+   Real DRY items closed: §01 P2-008/009/010/011 (validate_path
+   relocate, WorkspaceQuery unify, plugin response cleanup);
+   §02 P2-005/008/009 (atomic write helpers, walk_md_files variants,
+   extension constants); §03 P2-014 (critique-only); §04 P2-009/011/012
+   (plugin path helper + impl Display + load_plugin signature);
+   §05 P2-005/008/010 (project_row helper, ColumnType impl methods,
+   prepare_db_query helper); §06 P2-008/010 (ConfigCollection trait,
+   walk-and-scan critique-only close); §07 P2-004 (already closed via
+   Goal 49); §08 P1-003/004 P2-006/009/011 (rootQuery+
+   encodePathSegments+ai.ts complete() collapse); §09 P2-011/012/032
+   (canvas store factory + parseLoadError helper); §10 P2-004..010
+   (bulk audit close); §11 P2-006 (ColumnEditor snippet).
+2. **80% audit-corrects-cr rate held across sections.** Of ~24 DRY
+   audits, 21 produced critique corrections (mis-framed entries,
+   already-fixed items, premature abstractions). The pattern was
+   load-bearing — the cr review consistently identified "something
+   structural here" but rarely proposed the right fix. The audit-
+   before-refactor workflow is the durable lesson from this work.
+
+### Sprint 8 closures (2026-06-09)
+
+- ~~§09 P2-011 (canvas store factory)~~ — closed; whiteboard and
+  diagram stores collapsed from 200+193 LOC to 38+37 LOC via
+  `createCanvasStore<TData, TCreateResponse>` factory.
+- ~~§08 P1-003 (?root= sprawl)~~ — closed as stale; `rootQuery()`
+  already existed in `frontend/src/api/url.ts:12`.
+- ~~§08 P1-004 (path-encode duplication)~~ — closed; 6 outlier
+  callsites migrated to `encodePathSegments` helper. ai.ts gap
+  closed in follow-up §08 P2-006 sweep.
+- ~~§08 P2-006 (ai.ts/themes.ts/workspace.ts)~~ — closed as
+  mis-classified (file organization, not DRY); ai.ts cleanup
+  surfaced 4 missed `rootQuery` sites + `complete()` 33→6 LOC
+  collapse via `request<T>({ timeoutMs: 300_000 })` delegation.
+- ~~§05 P2-008 (ColumnType pattern-match drift)~~ — closed via
+  impl-methods refactor (not the cr's tuple shape).
+  `ColumnType::storage_name()` + `ColumnType::sqlite_affinity()`
+  + closed test gap (sqlite_affinity test 4 of 8 → 8 of 8 variants).
+- ~~§05 P2-005 (read_rows + read_single_row duplication)~~ —
+  closed; extracted `fn project_row(row, names, col_type_map)`.
+  cr's third site (`query_database`) closed as mis-classified
+  (different output shape, positional arrays vs DatabaseRow struct).
+- ~~§05 P2-010 (query_database / query_databases_multi prelude)~~ —
+  closed; extracted `fn prepare_db_query(root, db_path, sql) ->
+  (Connection, HashMap<String, ColumnDef>, String)`. cr's proposed
+  `columns: Vec<ColumnDef>` return-shape refined to `col_lookup`
+  directly (both callers built the lookup immediately).
+- ~~§06 P2-010 (SearchIndex + TagIndex walk pattern)~~ — closed
+  as stale (Pattern 5 / Sprint 4 already extracted walk_md_files;
+  cr's own fix text acknowledged the helper existed).
+
+**Stale-sweep of P1 headlines (2026-06-09):** 18 stale P1 entries
+closed with audit notes across §01 (×2), §03 (×1), §04 (×3),
+§05 (×3), §06 (×2), §07 (×1), §08 (×1), §10 (×2), §11 (×4).
+The "DatabaseViewer is 1,246 LOC" / "App.svelte is 756 LOC" /
+"DbQueryEmbed renders SQL as HTML" classes of headline P1
+were all already-resolved at audit time. Closure had simply
+been missed during the multi-sprint splits and security work.
+
+### Sprint 8 sweep deltas
+
+- ~~All §01 DRY closed.~~
+- ~~All §08 DRY closed.~~ ai.ts cleanup included as P2-006
+  audit by-product.
+- ~~§05 DRY effectively closed.~~ Remaining open P2s in §05 are
+  Efficiency (connection pool, list caching, walk parallelism)
+  or Extensibility (ColumnType migrations, view concepts).
+- ~~§06 DRY closed for the workspace/theme manager unification
+  (ConfigCollection trait) + walk-and-scan stale close.~~
+  P2-009 (AiManager) documented as deliberate outlier
+  (encrypted lifecycle, doesn't fit ConfigCollection shape).
+
+### Residual after Sprint 8
+
+The cr review is effectively complete. Remaining open items
+split into:
+
+- **Accepted-by-design:** §03 P1-002 (4-digit pincode policy
+  — mitigated by rate limit), §06 P1-002 (validate_endpoint_url
+  allows localhost — required for Ollama), §08 P1-001
+  (handleErrorResponse 401 lock-screen side effect — chosen
+  architecture for SPA session expiry).
+- **Efficiency** (need profiling before action): §05 P1-002
+  (list_databases serial walk), §11 P1-006/007 (DatabaseViewer
+  re-render, DbQueryEmbed debounce); §03 P2-017 (session re-parse),
+  §06 P2-013/014 (index rebuild on startup, no caching).
+- **Code organization** (polish): §07 P1-001 (lazy-load error
+  boundary), §07 P1-003 (App.svelte color fallbacks), §10
+  P1-004..009 (NoteEditor/WhiteboardEditor still large),
+  §11 P1-005 (defaultCellValue contract drift).
+- **Multi-user-prep** (defer until concern is active): §03
+  P1-003 (change_pincode session invalidation), §06 P1-004
+  (AiManager update_config write-without-lock window), §09
+  P1-001 (setRateLimitedUntil prod gap), §10 P1-001
+  (wikilink user-controlled target), §10 P1-003 (banner
+  arbitrary path).
+- **Investigation notes** (§12 P1-001..P1-006 marked "purpose
+  unclear" by the reviewer): out of scope for an audit sweep;
+  not actual P1 bugs.
+
+The cr docs are being archived in `critique/archive/` as part
+of this closure. Open in archive for historical reference;
+new findings get fresh entries, not appended to the archive.
+
 ---
 
 ## Architecture-Level Observations
