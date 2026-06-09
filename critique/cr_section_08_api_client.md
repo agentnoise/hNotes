@@ -110,10 +110,14 @@ Sanity grep across `frontend/src/` confirms only `url.ts:18` (the canonical help
 **Resolution:** Pattern 8 frontend split (sprint6). The 1,151-LOC monolith became a 126-LOC barrel re-export plus 13 per-domain modules: http.ts (254), system.ts (34), notes.ts (138), assets.ts (44), search.ts (19), importExport.ts (97), databases.ts (146), whiteboards.ts (51), diagrams.ts (51), templates.ts (54), icons.ts (84), apiKeys.ts (34), authClient.ts (59), plugins.ts (82). The `@api/client` import path is preserved via the barrel so ~50 caller files and the 1,757-LOC client.test.ts integration suite compile unchanged.
 
 #### [P2-006] `ai.ts`, `themes.ts`, `workspace.ts` re-implement similar patterns
-**Status:** Open
-**Files:** `frontend/src/api/ai.ts` (240 LOC), `frontend/src/api/themes.ts` (67 LOC), `frontend/src/api/workspace.ts` (59 LOC)
+**Status:** ✅ Closed as mis-classified 2026-06-09 — file-organization concern, not DRY (real DRY items extracted + fixed in same commit)
+**Files:** `frontend/src/api/ai.ts` (236→208 LOC), `frontend/src/api/themes.ts` (67 LOC), `frontend/src/api/workspace.ts` (66 LOC)
 **Issue:** Each module has its own `request` calls. The pattern is consistent, but each file re-imports `request` and constructs URLs. Could be grouped better.
-**Fix:** Consider a `api/<domain>/<entity>.ts` structure with index files re-exporting.
+**Audit 2026-06-09:** The entry's framing — "each file re-imports `request` and constructs URLs" — describes the module system working as intended. Single-line shared imports are not duplication, and per-domain URL paths (`/themes`, `/workspaces`, `/ai/...`) are inherently different strings. The entry's own evidence ("the pattern is consistent") is the abstraction. The proposed fix (`api/<domain>/<entity>.ts` index files re-exporting) is a file-organization preference, not DRY removal — it would add nesting without eliminating duplication. `themes.ts` and `workspace.ts` audited clean: both already use `request<T>` correctly with no inlined patterns.
+**Real DRY uncovered while auditing (fixed in same commit):**
+  - `ai.ts` had 4 inlined `?root=${encodeURIComponent(root)}` sites (lines 70, 79, 91, 118) — direct misses from the P1-004 `rootQuery` sweep. The file already imported `rootQuery` and used it on 2 sites, so the inconsistency was internal to the file. Migrated all 4 to `rootQuery(root)`.
+  - `ai.ts` `complete()` (lines 205-237, 33 LOC) reimplemented the full `request<T>` flow (AbortController + timeout + ApiError parsing + throw) only because it needed a 5-minute timeout instead of the default 10s. Post-Pattern-8 `request<T>` accepts `{ timeoutMs }` config — so `complete()` collapsed to 6 LOC by delegating: `request<CompletionResponseApi>(path, options, { timeoutMs: 300_000 })`. `streamChat()` left standalone (SSE generator + caller-controlled abort genuinely can't share `fetchOk`'s buffered response path).
+**Resolution:** ai.ts: -28 LOC (236→208) via 4 rootQuery migrations + complete() collapse. themes.ts/workspace.ts unchanged (no real DRY found there). 2694/2694 frontend tests pass.
 
 #### [P2-007] Type imports in client.ts span 60 types
 **Status:** ✅ Closed-by-subsumption (Pattern 8 frontend split, 2026-06-06)

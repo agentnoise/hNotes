@@ -67,8 +67,7 @@ export async function getConversation(
   id: string,
   root?: string,
 ): Promise<Conversation> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
-  return request<Conversation>(`${AI_BASE}/conversations/${encodeURIComponent(id)}${query}`);
+  return request<Conversation>(`${AI_BASE}/conversations/${encodeURIComponent(id)}${rootQuery(root)}`);
 }
 
 /** Delete a conversation */
@@ -76,8 +75,7 @@ export async function deleteConversation(
   id: string,
   root?: string,
 ): Promise<void> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
-  return request<void>(`${AI_BASE}/conversations/${encodeURIComponent(id)}${query}`, {
+  return request<void>(`${AI_BASE}/conversations/${encodeURIComponent(id)}${rootQuery(root)}`, {
     method: 'DELETE',
   });
 }
@@ -88,8 +86,7 @@ export async function updateConversation(
   data: { title?: string },
   root?: string,
 ): Promise<Conversation> {
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
-  return request<Conversation>(`${AI_BASE}/conversations/${encodeURIComponent(id)}${query}`, {
+  return request<Conversation>(`${AI_BASE}/conversations/${encodeURIComponent(id)}${rootQuery(root)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   });
@@ -115,11 +112,10 @@ export function streamChat(
   abort: () => void;
 } {
   const controller = new AbortController();
-  const query = root ? `?root=${encodeURIComponent(root)}` : '';
   const timeoutId = setTimeout(() => controller.abort(), 300_000);
 
   const chunks = (async function* (): AsyncGenerator<ChatChunk> {
-    const response = await fetch(`/api/v1${AI_BASE}/chat${query}`, {
+    const response = await fetch(`/api/v1${AI_BASE}/chat${rootQuery(root)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -199,39 +195,15 @@ export function streamChat(
 // ============================================================
 
 /** Send a non-streaming completion request (for slash commands).
- *  Uses its own fetch with a 5-minute timeout, bypassing the
- *  10-second default in request() which is too short for LLM responses.
+ *  Overrides the default 10s timeout to 5 minutes — LLM completions
+ *  for long prompts can take well past the default window.
  */
 export async function complete(
   data: CompletionRequestApi,
 ): Promise<CompletionResponseApi> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 300_000);
-
-  try {
-    const response = await fetch(`/api/v1${AI_BASE}/complete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      let errorBody: ApiError | null = null;
-      try {
-        errorBody = await response.json();
-      } catch {
-        // Non-JSON error body
-      }
-      throw new ApiRequestError(response.status, errorBody);
-    }
-
-    return await response.json() as CompletionResponseApi;
-  } catch (error) {
-    clearTimeout(timeoutId);
-    throw error;
-  }
+  return request<CompletionResponseApi>(
+    `${AI_BASE}/complete`,
+    { method: 'POST', body: JSON.stringify(data) },
+    { timeoutMs: 300_000 },
+  );
 }
