@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ColumnType, ColumnDef, ColumnDefRequest, DatabaseSchema } from '@app-types/index';
 import { isColumnType, defaultCellValue } from '@app-types/index';
+import { encodePathSegments } from '@api/url';
 
 // --- Column type guard and default value tests ---
 
@@ -636,12 +637,10 @@ describe('CellEditorNoteLink path validation', () => {
   });
 
   it('encodes path segments for href', () => {
-    // Simulating the encodedPath function from CellEditorNoteLink
-    function encodedPath(path: string): string {
-      return path.split('/').map(encodeURIComponent).join('/');
-    }
-    expect(encodedPath('folder/my note.md')).toBe('folder/my%20note.md');
-    expect(encodedPath('notes/special#char.md')).toBe('notes/special%23char.md');
+    // Pins CellEditorNoteLink's href-encoding contract — both sites now
+    // route through the canonical `encodePathSegments` helper.
+    expect(encodePathSegments('folder/my note.md')).toBe('folder/my%20note.md');
+    expect(encodePathSegments('notes/special#char.md')).toBe('notes/special%23char.md');
   });
 });
 
