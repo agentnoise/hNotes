@@ -157,7 +157,7 @@ The only differences:
 **Fix:** AiManager doesn't fit the `ConfigCollection`-trait shape that P2-008 introduced — it has an unlock/rotate/locked-state lifecycle (P1-G encryption-at-rest), `update_config` is a full-config replacement rather than a NamedItem-collection mutation, and the encrypted persist path goes through `persist_locked` / `persist_metadata_only` rather than the generic `persist_json_async`. Honest closure would be either (a) document AiManager as a deliberate outlier with a different shape, or (b) extract a smaller `EncryptedConfigManager` abstraction that captures just the AiManager-specific load/persist/rotate triad. Lower priority than the Workspace/Theme win was — defer until there's a third encrypted manager to share the abstraction with.
 
 #### [P2-010] `SearchIndex` and `TagIndex` are both in-memory indexes built by re-scanning
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-09 — walk-and-scan already extracted (Pattern 5, Sprint 4); parallel-API framing is not DRY
 **Files:** `src/search/index.rs`, `src/tags/index.rs`
 **Issue:** Both have:
 - `build_from_workspace_roots(roots)` method that clears + scans + populates
@@ -166,7 +166,10 @@ The only differences:
 - `*` query method
 
 The code is similar but the storage is different (Tantivy vs HashMap). The walk-and-read pattern is shared.
-**Fix:** Extract the `walk_files_for_indexing(roots, callback)` pattern (already in `storage::helpers::walk_md_files`). Both indexes use it.
+**Audit 2026-06-09:** Two findings, both already addressed or mis-classified:
+  1. **Walk-and-scan pattern** — already extracted. `search/index.rs:401` (`collect_md_contents_for_search`) and `tags/index.rs:34` (`collect_md_contents`) both call `crate::storage::helpers::walk_md_files` directly. The cr's proposed `walk_files_for_indexing(roots, callback)` IS `walk_md_files` — and the cr's own fix text acknowledges this ("already in `storage::helpers::walk_md_files`. Both indexes use it"). Closure missed in the post-Pattern-5 sweep; same closure as P2-011 directly below should have applied here too.
+  2. **Similar `update_note` / `remove_path` APIs** — parallel APIs, not shared logic. Same signatures, completely different bodies (SearchIndex uses Tantivy `delete_term` + `add_document`; TagIndex parses tags into a `HashMap<String, HashSet<String>>`). Unifying would require inventing a generic "incremental index" trait abstracting two storage backends — the kind of premature abstraction this audit pattern catches. Not real DRY.
+**Resolution:** Critique-only close. No code change. Walk extraction landed in Pattern 5; `walk_md_files` is a thin `walk_workspace` + `.md`-extension filter and is used by both index modules.
 
 #### [P2-011] `walk_for_databases` (Section 5) and `walk_md_files` (storage) both walk the workspace
 **Status:** ✅ Closed (Pattern 5, Sprint 4)
