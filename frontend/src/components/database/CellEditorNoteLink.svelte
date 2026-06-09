@@ -7,6 +7,7 @@
    */
   import type { ColumnDef } from '@app-types/index';
   import { openTab } from '@stores/tabs.svelte';
+  import { encodePathSegments } from '@api/url';
 
   interface Props {
     value: unknown;
@@ -69,10 +70,6 @@
     }
   }
 
-  /** Encode the path for use in an href attribute (split-map-join pattern) */
-  function encodedPath(path: string): string {
-    return path.split('/').map(encodeURIComponent).join('/');
-  }
 </script>
 
 {#if editing}
@@ -88,7 +85,7 @@
 {:else if displayValue}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <span class="db-notelink-wrapper">
-    <a class="db-notelink" href="/notes/{encodedPath(displayValue)}" onclick={handleLinkClick}>
+    <a class="db-notelink" href="/notes/{encodePathSegments(displayValue)}" onclick={handleLinkClick}>
       [[{displayValue}]]
     </a>
     <span class="db-cell-edit-trigger" onclick={startEdit} role="button" tabindex="0">

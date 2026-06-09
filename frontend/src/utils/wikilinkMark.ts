@@ -18,14 +18,18 @@
 
 import { Mark } from '@tiptap/core';
 
+import { encodePathSegments } from '@api/url';
+
 /**
  * Encode a wikilink target for use in a URL path.
- * Encodes each path segment separately, preserving '/' separators.
- * This ensures path-based wikilinks like [[folder/note]] produce
- * /notes/folder/note instead of /notes/folder%2Fnote.
+ * Delegates to `encodePathSegments` so path-based wikilinks like
+ * [[folder/note]] produce /notes/folder/note instead of
+ * /notes/folder%2Fnote. Kept as a named wrapper because its dedicated
+ * regression tests (`wikilinkMark.test.ts`) document the path-based
+ * encoding contract independently of the shared helper.
  */
 export function encodeWikilinkPath(target: string): string {
-  return target.split('/').map(encodeURIComponent).join('/');
+  return encodePathSegments(target);
 }
 
 

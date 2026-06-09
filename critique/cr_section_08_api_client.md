@@ -68,31 +68,40 @@ The biggest issues are:
 ### DRY (Don't Repeat Yourself)
 
 #### [P1-003] `?root=${encodeURIComponent(root)}` duplicated 15+ times
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-08 — already addressed
 **File:** `frontend/src/api/client.ts:264, 274, 288, 298, 310, 324, 357, 366, 375, 383, ...`
 **Issue:** Every function with an optional `root` parameter has the same pattern:
 ```ts
 const query = root ? `?root=${encodeURIComponent(root)}` : '';
 ```
 The pattern is also used in `ai.ts`, `themes.ts`, `workspace.ts`.
-**Fix:** Extract a helper:
+**Audit 2026-06-08:** Already addressed (and missed in the cr_summary). The `rootQuery()` helper was extracted to `frontend/src/api/url.ts:12` during the Pattern 8 frontend split — exact signature the entry proposed:
 ```ts
-function rootQuery(root?: string): string {
+export function rootQuery(root?: string): string {
   return root ? `?root=${encodeURIComponent(root)}` : '';
 }
 ```
+Sanity grep across `frontend/src/api/` returns **zero** direct `?root=${encodeURIComponent` occurrences — every per-domain module imports `rootQuery` and uses it consistently. Headline P1 cleared from audit.
 
 #### [P1-004] `path.split('/').map(encodeURIComponent).join('/')` duplicated 4+ times
-**Status:** Open
+**Status:** ✅ Closed (sprint8-section08-bundle, 2026-06-08)
 **File:** `frontend/src/api/client.ts:265, 289, 299`
 **Issue:** AGENTS.md rule: "Path parameters use split-map-join encoding: split on `/`, encode each segment individually with `encodeURIComponent`, rejoin. This preserves `/` separators." The rule is followed, but the implementation is duplicated.
-**Fix:** Extract a helper:
-```ts
-// @utils/pathEncoding.ts
-export function encodePathSegments(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/');
-}
-```
+**Resolution:** The `encodePathSegments()` helper was already in place at `frontend/src/api/url.ts:17` (extracted during the Pattern 8 frontend split, alongside `rootQuery`). The 14 per-domain `api/*` modules were already using it. But audit found **6 outlier sites** still inlining `path.split('/').map(encodeURIComponent).join('/')` outside `api/*`:
+- `stores/router.svelte.ts` (4 sites: 1 `pathToUrl()` wrapper + 3 direct inline calls)
+- `components/database/CellEditorNoteLink.svelte` (1 — local `encodedPath()` wrapper)
+- `utils/assetUrls.ts` (1 — inline in `getAssetUrl`)
+- `utils/wikilinkMark.ts` (1 — exported `encodeWikilinkPath()` wrapper)
+- `components/database/DatabaseViewer.test.ts` (1 — test-local copy mirroring production)
+
+Migrated:
+- **`router.svelte.ts`**: `pathToUrl()` body → `encodePathSegments(path)`; 3 direct inline calls → `pathToUrl(...)` (consistent with the existing 2 sites using the wrapper). `pathToUrl` kept as the public router-internal name because 14+ existing tests reference it.
+- **`wikilinkMark.ts`**: `encodeWikilinkPath()` body → `encodePathSegments(target)`. Kept the wrapper because its dedicated regression tests (`wikilinkMark.test.ts`) document path-based wikilinks independently.
+- **`CellEditorNoteLink.svelte`**: deleted the local `encodedPath()` wrapper; href now uses `encodePathSegments(displayValue)` directly.
+- **`assetUrls.ts::getAssetUrl`**: now uses `encodePathSegments(path)` AND `rootQuery(root)` — drops both inline patterns at once. Function body collapses from 6 lines to 1.
+- **`DatabaseViewer.test.ts`**: the inline test wrapper deleted; assertions call `encodePathSegments` directly to keep the test in lockstep with production.
+
+Sanity grep across `frontend/src/` confirms only `url.ts:18` (the canonical helper definition) contains the inline pattern. 2694/2694 frontend tests pass.
 
 #### [P2-005] 1136-line client.ts is itself a god file
 **Status:** ✅ Closed (Pattern 8 frontend, sprint6-pattern8-client-split 2026-06-06)
@@ -119,10 +128,10 @@ export function encodePathSegments(path: string): string {
 **Resolution:** The entry's own Fix line was "None needed; this is correct." Marking closed-as-accepted to clear it from the open backlog. The reviewer flagged it as visible cross-file reference but concluded it was correct cross-file reference. `ApiError` still lives in `@app-types/index` and is imported from `http.ts` (post-split) — the contract that types are centralized was never in dispute.
 
 #### [P2-009] `DEFAULT_TIMEOUT_MS = 10_000` is hardcoded
-**Status:** Open
+**Status:** ✅ Closed as not-DRY 2026-06-08 — mis-classified
 **File:** `frontend/src/api/client.ts:78`
 **Issue:** All requests have a 10s timeout. AI streaming requests can take minutes (especially with thinking). File uploads for large banners can take longer.
-**Fix:** Per-function timeout override. The signature already supports it (`fetchWithTimeout(url, options, timeoutMs)`), but the callers always pass the default.
+**Audit 2026-06-08:** Mis-classified under DRY. This is a single magic-number / per-call-override concern, not duplication — there's exactly one `DEFAULT_TIMEOUT_MS` constant declared at one site. The cr's own fix acknowledges the override mechanism already exists (`fetchWithTimeout(url, options, timeoutMs)`), so the real concern is "audit callers that take long enough to need higher timeouts" — an Efficiency/per-callsite tuning concern, not DRY. Closed under DRY; if a long-form AI/upload timeout audit is warranted, file it under Efficiency.
 
 #### [P2-010] `request` and `requestText` have 90% identical error handling
 **Status:** ✅ Closed (sprint8-http-request-unify, 2026-06-08)
@@ -137,9 +146,10 @@ The only difference is the body parser (JSON.parse vs response.text()).
 **Resolution:** Extracted an internal `fetchOk(path, options, config)` helper in `http.ts` that owns the shared prelude — URL build, retry-aware fetch, throw-on-!ok via `handleErrorResponse` (preserving the auth-aware lock-screen side effect). The three public wrappers (`request<T>`, `requestText`, `requestStream`) now delegate to `fetchOk` and contribute only their own response parser plus their wrapper-specific request mutations (e.g. `request<T>` still adds `cache: 'no-store'` + auto JSON Content-Type; `requestStream` still adds `cache: 'no-store'` to defeat the OCC-409 cache bug). Public signatures unchanged, so the 14 per-domain modules consuming `request`/`requestText` need no changes. Considered the proposed `request<T>(path, options, parser)` shape but kept three named wrappers — `request<T>`'s JSON-body Content-Type injection is meaningfully different from the text/stream ones, so collapsing them under one signature would mean leaking those defaults to every caller. 2689/2689 frontend tests pass (including 161 in client.test.ts that exercise the public surface).
 
 #### [P2-011] `requestStream` has a comment "P2-001" referring to an issue — but no longer relevant
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-08 — comments already removed
 **File:** `frontend/src/api/client.ts:203, 209`
 **Issue:** The comments `// P2-001: Guard against NaN from non-numeric header values` and `// Guard: treat empty/whitespace-only banner headers as null (P1-001)` reference internal issue IDs. These are useful for the original review but become noise in production.
+**Audit 2026-06-08:** Already cleaned. Sanity grep for "P2-001" / "P1-001" in `frontend/src/api/http.ts` (the current home of `requestStream` post-split) returns zero matches. The comments were stripped during the Pattern 8 frontend split or one of the subsequent passes. Closure missed in the cr_summary.
 **Fix:** Either rename the issues to public-facing names or strip the IDs in a follow-up cleanup.
 
 ---

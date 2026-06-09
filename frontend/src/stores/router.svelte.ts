@@ -16,6 +16,7 @@
 export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'diagram';
 
 import { clearSelection } from '@stores/selectedNote.svelte';
+import { encodePathSegments } from '@api/url';
 
 /** Current note path derived from the browser URL (null = root/empty state or trash view) */
 let currentPath = $state<string | null>(null);
@@ -66,7 +67,7 @@ let popstateHandler: (() => void) | null = null;
 
 /** Convert a note path to a URL path segment, encoding special characters in each segment */
 function pathToUrl(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/');
+  return encodePathSegments(path);
 }
 
 /** Convert a URL path segment back to a note path, decoding special characters */
@@ -207,7 +208,7 @@ export function navigateToDatabase(dbPath: string): void {
   if (currentView === 'database' && currentDatabasePath === dbPath) {
     return;
   }
-  const urlPath = dbPath.split('/').map(encodeURIComponent).join('/');
+  const urlPath = pathToUrl(dbPath);
   window.history.pushState({}, '', `/databases/${urlPath}`);
   currentPath = null;
   currentView = 'database';
@@ -225,7 +226,7 @@ export function navigateToWhiteboard(wbPath: string): void {
   if (currentView === 'whiteboard' && currentWhiteboardPath === wbPath) {
     return;
   }
-  const urlPath = wbPath.split('/').map(encodeURIComponent).join('/');
+  const urlPath = pathToUrl(wbPath);
   window.history.pushState({}, '', `/whiteboards/${urlPath}`);
   currentPath = null;
   currentView = 'whiteboard';
@@ -243,7 +244,7 @@ export function navigateToDiagram(dgPath: string): void {
   if (currentView === 'diagram' && currentDiagramPath === dgPath) {
     return;
   }
-  const urlPath = dgPath.split('/').map(encodeURIComponent).join('/');
+  const urlPath = pathToUrl(dgPath);
   window.history.pushState({}, '', `/diagrams/${urlPath}`);
   currentPath = null;
   currentView = 'diagram';
