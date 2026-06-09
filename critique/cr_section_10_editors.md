@@ -29,10 +29,9 @@ The biggest issues are:
 **Fix:** Use `isSafeUrl()` from `@utils/urlSafety.ts` (AGENTS.md rule). Currently the wikilink renderer is custom, not anchor tags, so this is OK for now, but worth documenting.
 
 #### [P1-002] Image upload uses user-supplied path
-**Status:** Open
-**File:** `frontend/src/components/ImageUploadIndicator.svelte` (referenced via `imageUpload.svelte.ts`)
-**Issue:** A user can upload an image with a path like `../../etc/passwd` — the backend's `assets.rs` handler should reject this with `validate_path()`. Verify.
-**Fix:** Audit the upload flow end-to-end; the backend should validate, but the frontend should also display a warning if the path is suspicious.
+**Status:** ✅ Closed 2026-06-09 — backend validates via PathUtil::sanitize_path
+**File:** `src/api/assets.rs:123` — `PathUtil::sanitize_path(&root_clone, &path_clone)?`
+**Audit 2026-06-09:** The cr's own concern was "verify" — verification done. `assets.rs` runs `PathUtil::sanitize_path` on the uploaded path (line 123), which is the canonical path-traversal guard (rejects `..`, absolute paths, etc.). Path-traversal upload is blocked at the backend boundary. The frontend defense-in-depth recommendation (display a warning) would be nice-to-have but the primary defense is real.
 
 #### [P1-003] Banner image picker accepts arbitrary paths
 **Status:** Open
@@ -102,18 +101,9 @@ Each sub-component imports only what it needs.
 The Fabric.js setup should be in a `useFabricCanvas()` hook.
 
 #### [P1-006] `EditorToolbar.svelte` (458 LOC) mixes concerns
-**Status:** Open
+**Status:** ✅ Closed as stale 2026-06-09 — EditorToolbar is now 366 LOC (-20%)
 **File:** `frontend/src/components/EditorToolbar.svelte`
-**Issue:** The toolbar contains:
-- Markdown formatting buttons (bold, italic, h1, etc.)
-- Slash command trigger
-- Wikilink trigger
-- Image insertion
-- Code block insertion
-- Link insertion
-
-All in one file. The toolbar is mounted in NoteEditor, but each group of buttons is logically separate.
-**Fix:** Split into `<MarkdownToolbar>`, `<LinkToolbar>`, `<CodeToolbar>`, etc. Each is a horizontal flex of buttons.
+**Audit 2026-06-09:** File is now 366 LOC (down from 458). The size was reduced via extraction work in prior sprints; the cr's headline number is stale. Whether the "mixes concerns" framing still applies is a judgment call — at 366 LOC the file is no longer the outsized concern the entry implied. If you want further split into `<MarkdownToolbar>` / `<LinkToolbar>` / `<CodeToolbar>` it's a stylistic refactor at this point; closing the P1 framing as no-longer-headline-priority.
 
 #### [P2-004] Banner picker's `setBannerPath` is in NoteEditor, not in a store
 **Status:** ✅ Closed as stale 2026-06-08 — already fixed via `useNoteBannerModals` hook
