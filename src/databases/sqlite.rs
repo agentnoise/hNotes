@@ -164,35 +164,8 @@ pub fn rusqlite_to_io(e: rusqlite::Error) -> io::Error {
     io::Error::other(e)
 }
 
-/// Map a logical column type to its SQLite affinity for `ALTER TABLE ADD COLUMN`.
-pub fn sqlite_affinity(ct: &ColumnType) -> &'static str {
-    match ct {
-        ColumnType::Number => "REAL",
-        ColumnType::Checkbox => "INTEGER",
-        ColumnType::Text
-        | ColumnType::Select
-        | ColumnType::MultiSelect
-        | ColumnType::Date
-        | ColumnType::Url
-        | ColumnType::NoteLink => "TEXT",
-    }
-}
-
-/// Serialize a `ColumnType` to the string stored in `_hnotesdb_columns.type`.
-pub fn column_type_str(ct: &ColumnType) -> &'static str {
-    match ct {
-        ColumnType::Text => "text",
-        ColumnType::Number => "number",
-        ColumnType::Select => "select",
-        ColumnType::MultiSelect => "multi_select",
-        ColumnType::Date => "date",
-        ColumnType::Checkbox => "checkbox",
-        ColumnType::Url => "url",
-        ColumnType::NoteLink => "note_link",
-    }
-}
-
 /// Parse the string from `_hnotesdb_columns.type` back into a `ColumnType`.
+/// Inverse of [`ColumnType::storage_name`].
 pub fn column_type_from_str(s: &str) -> io::Result<ColumnType> {
     match s {
         "text" => Ok(ColumnType::Text),
@@ -344,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn column_type_str_roundtrip() {
+    fn storage_name_roundtrip() {
         let cases = [
             ColumnType::Text,
             ColumnType::Number,
@@ -356,7 +329,7 @@ mod tests {
             ColumnType::NoteLink,
         ];
         for ct in &cases {
-            let s = column_type_str(ct);
+            let s = ct.storage_name();
             let back = column_type_from_str(s).unwrap();
             assert_eq!(&back, ct);
         }
@@ -364,9 +337,13 @@ mod tests {
 
     #[test]
     fn sqlite_affinity_maps_correctly() {
-        assert_eq!(sqlite_affinity(&ColumnType::Number), "REAL");
-        assert_eq!(sqlite_affinity(&ColumnType::Checkbox), "INTEGER");
-        assert_eq!(sqlite_affinity(&ColumnType::Text), "TEXT");
-        assert_eq!(sqlite_affinity(&ColumnType::MultiSelect), "TEXT");
+        assert_eq!(ColumnType::Text.sqlite_affinity(), "TEXT");
+        assert_eq!(ColumnType::Number.sqlite_affinity(), "REAL");
+        assert_eq!(ColumnType::Select.sqlite_affinity(), "TEXT");
+        assert_eq!(ColumnType::MultiSelect.sqlite_affinity(), "TEXT");
+        assert_eq!(ColumnType::Date.sqlite_affinity(), "TEXT");
+        assert_eq!(ColumnType::Checkbox.sqlite_affinity(), "INTEGER");
+        assert_eq!(ColumnType::Url.sqlite_affinity(), "TEXT");
+        assert_eq!(ColumnType::NoteLink.sqlite_affinity(), "TEXT");
     }
 }

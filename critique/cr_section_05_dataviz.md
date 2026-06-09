@@ -133,15 +133,11 @@ Then `read_rows` and `read_single_row` differ only in iteration source (table sc
 **Resolution:** P1-E (Sprint 1) extracted the canonical `slug_from_name` to `src/storage/helpers.rs:214`. Verified 2026-06-07: `src/databases/mod.rs:166` and `src/api/canvas_files.rs:32` both `pub use crate::storage::slug_from_name;` — they're re-exports, not duplicate implementations. The canonical helper is the single source.
 
 #### [P2-008] `column_type_str` and `sqlite_affinity` both pattern-match `ColumnType`
-**Status:** Open
+**Status:** ✅ Closed 2026-06-09 (sprint8-section05-p2-008) — applied alternate impl-methods refactor, not the tuple shape the entry proposed
 **Files:** `src/databases/sqlite.rs:168-179` and `src/databases/sqlite.rs:182-193`
 **Issue:** Two functions pattern-match the same enum. Adding a new `ColumnType` variant requires updating both. Could be a single `ColumnType::to_sql_properties() -> (&str, &str)` returning `(column_type_str, sqlite_affinity)`.
-**Fix:** Combine into a single method on `ColumnType`:
-```rust
-impl ColumnType {
-    pub fn to_sql_properties(&self) -> (&'static str, &'static str) { ... }
-}
-```
+**Audit 2026-06-09:** The drift framing is partially overstated — Rust's exhaustive `match` makes incomplete coverage a compile error, so the practical "adding a variant requires updating both" risk is enforced by the compiler, not a maintenance hazard. The cr's proposed `to_sql_properties() -> (&str, &str)` tuple shape was rejected as suboptimal: it forces tuple destructuring at every callsite, doesn't help the 2 standalone `column_type_str` callsites (storage.rs:923 JSON serialization, storage.rs:1094 test util), and conflates two semantically distinct mappings (wire identifier vs SQL affinity). Applied instead a `impl ColumnType` methods refactor: `storage_name()` (replaces `column_type_str`) + `sqlite_affinity()` (same name, now a method) — co-located on the type, semantically separate, idiomatic Rust. Also closed an unrelated test-gap surfaced during audit: `sqlite_affinity_maps_correctly` previously tested only 4 of 8 ColumnType variants (Number/Checkbox/Text/MultiSelect); expanded to all 8 (matching the existing exhaustive `storage_name_roundtrip` coverage). 7 production callsites + 2 import statements migrated mechanically (1:1 substitution). `column_type_from_str` left standalone as the inverse of `storage_name` — moving it to a method was out of scope.
+**Resolution:** -29 LOC net across `mod.rs` (+33), `sqlite.rs` (-30), `storage.rs` (-2 import + 5 call substitutions), `templates/storage.rs` (-1 import + 2 call substitutions). 977/977 backend tests pass.
 
 #### [P2-009] `apply_pragmas` and `install_readonly_authorizer` are init-time but called per-connection
 **Status:** Open

@@ -105,6 +105,40 @@ pub enum ColumnType {
     NoteLink,
 }
 
+impl ColumnType {
+    /// Storage identifier — the string written to `_hnotesdb_columns.type` and
+    /// returned in JSON responses. Must round-trip via [`ColumnType::from_storage_name`].
+    /// Matches the `#[serde(rename = "...")]` annotations on each variant.
+    pub const fn storage_name(&self) -> &'static str {
+        match self {
+            ColumnType::Text => "text",
+            ColumnType::Number => "number",
+            ColumnType::Select => "select",
+            ColumnType::MultiSelect => "multi_select",
+            ColumnType::Date => "date",
+            ColumnType::Checkbox => "checkbox",
+            ColumnType::Url => "url",
+            ColumnType::NoteLink => "note_link",
+        }
+    }
+
+    /// SQLite type affinity for `ALTER TABLE ADD COLUMN`. Many variants map
+    /// to the same affinity (e.g. all text-like variants → TEXT) because
+    /// affinity is a many-to-one projection of the logical type.
+    pub const fn sqlite_affinity(&self) -> &'static str {
+        match self {
+            ColumnType::Number => "REAL",
+            ColumnType::Checkbox => "INTEGER",
+            ColumnType::Text
+            | ColumnType::Select
+            | ColumnType::MultiSelect
+            | ColumnType::Date
+            | ColumnType::Url
+            | ColumnType::NoteLink => "TEXT",
+        }
+    }
+}
+
 /// Sort configuration for a database view.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SortConfig {
