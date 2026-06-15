@@ -26,6 +26,7 @@
     getCurrentDatabasePath,
     getCurrentWhiteboardPath,
     getCurrentDiagramPath,
+    getCurrentNotebookPath,
   } from '@stores/router.svelte';
 
   // Lazy loaders. Re-invoking the arrow function re-runs the import(),
@@ -42,11 +43,13 @@
   let currentDatabasePath = $derived(getCurrentDatabasePath());
   let currentWhiteboardPath = $derived(getCurrentWhiteboardPath());
   let currentDiagramPath = $derived(getCurrentDiagramPath());
+  let currentNotebookPath = $derived(getCurrentNotebookPath());
 
   // Force-reload counters for the error boundary's Retry button. Bumping
   // the number re-keys the {#await} block and re-runs the import.
   let whiteboardRetry = $state(0);
   let diagramRetry = $state(0);
+  let notebookRetry = $state(0);
 </script>
 
 {#if getWorkspaces().length === 0}
@@ -81,6 +84,25 @@
       <div class="app-empty-state" role="alert">
         <p>Failed to load the diagram editor.</p>
         <button class="retry-btn" onclick={() => diagramRetry++}>
+          Retry
+        </button>
+      </div>
+    {/await}
+  {/key}
+{:else if activeTabKind === 'notebook' && currentNotebookPath}
+  <!-- §58 — notebooks reuse the WhiteboardEditor in `mode="notebook"`.
+       Restricted layout (ruled bg, locked zoom, no shapes/images/frames)
+       is enforced inside the editor; the file's own saved `mode` field
+       takes precedence over the prop when the JSON loads. -->
+  {#key notebookRetry}
+    {#await loadWhiteboardEditor() then { default: WhiteboardEditor }}
+      {#key currentNotebookPath}
+        <WhiteboardEditor path={currentNotebookPath} mode="notebook" />
+      {/key}
+    {:catch}
+      <div class="app-empty-state" role="alert">
+        <p>Failed to load the notebook editor.</p>
+        <button class="retry-btn" onclick={() => notebookRetry++}>
           Retry
         </button>
       </div>

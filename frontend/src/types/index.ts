@@ -22,6 +22,10 @@ export interface FileNode {
   /** True if this is a .diagram (Svelte Flow) node/edge diagram file. False for
    *  notes, databases, whiteboards, and directories. */
   is_diagram?: boolean;
+  /** True if this is a .notebook (restricted whiteboard) file. Notebooks
+   *  reuse the whiteboard editor in a layout that swaps the dotted bg for
+   *  ruled paper and hides shape / image / frame tools. */
+  is_notebook?: boolean;
   /** Custom emoji icon for display in the file tree (e.g., "🎯").
    *  None/null means use the default icon (📄 for notes, 📁/📂 for folders). */
   icon?: string | null;
@@ -402,7 +406,30 @@ export type WhiteboardData = {
   /** §46 — `[a, b, c, d, e, f]` viewport transform restored on load.
    *  Optional for boards saved before pan/zoom was added. */
   viewport?: number[];
+  /** §58 — `'notebook'` for files served from the `.notebook` route,
+   *  absent (= `'standard'`) for regular whiteboards. The editor
+   *  uses this to switch into restricted notebook layout. */
+  mode?: 'standard' | 'notebook';
 };
+
+/** Request body for POST /api/v1/notebooks — create a new .notebook file. */
+export interface CreateNotebookRequest {
+  /** Human-readable name. Defaults to "Untitled Notebook" server-side. */
+  name?: string;
+  /** Folder path relative to workspace root. Defaults to root. */
+  parent_path?: string;
+}
+
+/** Response from POST /api/v1/notebooks — the created file's relative path. */
+export interface CreateNotebookResponse {
+  /** Relative path including extension, e.g. "projects/my-notebook.notebook". */
+  path: string;
+}
+
+/** Notebook JSON shape — identical to a whiteboard, with `mode: 'notebook'`
+ *  baked in by the create endpoint's template. Aliased to keep the API
+ *  client free of `as` casts. */
+export type NotebookData = WhiteboardData;
 
 /** Request body for POST /api/v1/diagrams — create a new .diagram file */
 export interface CreateDiagramRequest {

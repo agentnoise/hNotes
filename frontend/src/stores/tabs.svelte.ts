@@ -24,12 +24,13 @@ export const TAB_TRASH = '__trash__';
 const PERSIST_DEBOUNCE_MS = 500;
 
 /** Determine the kind of a tab from its path */
-export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'diagram' | 'trash' {
+export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'diagram' | 'notebook' | 'trash' {
   if (path === TAB_TRASH) return 'trash';
   const lower = path.toLowerCase();
   if (lower.endsWith('.hnotesdb')) return 'database';
   if (lower.endsWith('.whiteboard')) return 'whiteboard';
   if (lower.endsWith('.diagram')) return 'diagram';
+  if (lower.endsWith('.notebook')) return 'notebook';
   return 'note';
 }
 

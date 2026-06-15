@@ -21,6 +21,7 @@
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
   import CreateDiagramModal from '@components/CreateDiagramModal.svelte';
+  import CreateNotebookModal from '@components/CreateNotebookModal.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
   import {
@@ -42,6 +43,7 @@
     navigateToDatabase,
     navigateToWhiteboard,
     navigateToDiagram,
+    navigateToNotebook,
     navigateToTrash,
     isRouterInitialized,
   } from '@stores/router.svelte';
@@ -177,6 +179,11 @@
         clearSelection();
         navigateToDiagram(active);
       });
+    } else if (kind === 'notebook') {
+      untrack(() => {
+        clearSelection();
+        navigateToNotebook(active);
+      });
     } else if (kind === 'trash') {
       untrack(() => {
         clearSelection();
@@ -228,6 +235,7 @@
 <CreateDatabaseModal />
 <CreateWhiteboardModal />
 <CreateDiagramModal />
+<CreateNotebookModal />
 {#if isMindmapOpen()}
   {#await import('@components/mindmap/MindmapOverlay.svelte') then { default: MindmapOverlay }}
     <MindmapOverlay />
