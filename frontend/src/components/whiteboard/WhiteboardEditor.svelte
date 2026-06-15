@@ -16,6 +16,8 @@
   import {
     DEFAULT_PEN_TYPE,
     PEN_PRESETS,
+    PEN_TYPES,
+    SIZE_PRESETS,
     type PenType,
   } from './penPresets';
   import {
@@ -622,6 +624,76 @@
     applyTool(restore);
   }
 
+  // §50 — keyboard shortcuts. Single-key bindings only; anything
+  // requiring a modifier is left to the browser / OS so we don't shadow
+  // Cmd+Z, Cmd+S, etc. Skipped while the user is typing in an input or
+  // contenteditable so 'p' inside a sticky-note text edit doesn't
+  // hijack to "pen tool".
+  function onWindowKeyDownForShortcuts(e: KeyboardEvent): void {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) {
+      return;
+    }
+    // Digits 1..5 pick the corresponding pen type and auto-engage the
+    // pen tool, so hitting "3" while in select mode lands you in
+    // Marker without needing a separate tool tap.
+    const digit = e.key.charCodeAt(0) - 49; // '1' → 0, '2' → 1, ...
+    if (digit >= 0 && digit < PEN_TYPES.length && e.key.length === 1) {
+      if (tool !== 'pen') applyTool('pen');
+      setPenType(PEN_TYPES[digit]);
+      e.preventDefault();
+      return;
+    }
+    switch (e.key) {
+      case 'p':
+      case 'P':
+        applyTool('pen');
+        e.preventDefault();
+        return;
+      case 'e':
+      case 'E':
+        applyTool('eraser');
+        e.preventDefault();
+        return;
+      case 's':
+      case 'S':
+        applyTool('select');
+        e.preventDefault();
+        return;
+      case '[':
+        stepPenSize(-1);
+        e.preventDefault();
+        return;
+      case ']':
+        stepPenSize(1);
+        e.preventDefault();
+        return;
+    }
+  }
+
+  /** Step the active pen-type's width to the next preset chip. If the
+   *  current width matches a chip exactly we move by index; otherwise
+   *  we snap to the nearest chip in the chosen direction so the slider's
+   *  custom values still feel responsive to [ / ]. */
+  function stepPenSize(dir: -1 | 1): void {
+    const sizes = PEN_PRESETS[penType].sizes;
+    const chips = SIZE_PRESETS.map((s) => sizes[s]);
+    const idx = chips.indexOf(penWidth);
+    let next: number;
+    if (idx >= 0) {
+      const ni = Math.max(0, Math.min(chips.length - 1, idx + dir));
+      next = chips[ni];
+    } else if (dir < 0) {
+      const smaller = chips.filter((w) => w < penWidth);
+      next = smaller.length ? smaller[smaller.length - 1] : chips[0];
+    } else {
+      const larger = chips.find((w) => w > penWidth);
+      next = larger ?? chips[chips.length - 1];
+    }
+    setPenWidth(next);
+  }
+
   // §49 — eraser tool state + handlers. `erasing` is the drag latch:
   // mouse-down arms it, mouse-up disarms. Each pointer position while
   // armed hit-tests and removes the topmost target (unless it's a
@@ -861,6 +933,8 @@
       window.addEventListener('keydown', onWindowKeyDown);
       window.addEventListener('keyup', onWindowKeyUp);
       window.addEventListener('blur', onWindowBlur);
+      // §50 — single-key tool / pen-type / size shortcuts.
+      window.addEventListener('keydown', onWindowKeyDownForShortcuts);
 
       // §49 — stylus pointer routing. Capture phase on wrapEl so we
       // run before Fabric's own pointerdown handler on upperCanvasEl
@@ -938,6 +1012,7 @@
     window.removeEventListener('keydown', onWindowKeyDown);
     window.removeEventListener('keyup', onWindowKeyUp);
     window.removeEventListener('blur', onWindowBlur);
+    window.removeEventListener('keydown', onWindowKeyDownForShortcuts);
     window.removeEventListener('pointerup', onWindowPointerUpRestore);
     window.removeEventListener('pointercancel', onWindowPointerUpRestore);
     wrapEl?.removeEventListener('pointerdown', onWrapPointerDown, true);

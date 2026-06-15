@@ -73,12 +73,12 @@
     class="wb-tool"
     class:active={tool === 'pen'}
     onclick={() => applyTool('pen')}
-    title="Pen">✏️ Pen</button>
+    title="Pen (P) — 1..5 to switch pen types, [ / ] to step size">✏️ Pen</button>
   <button
     class="wb-tool"
     class:active={tool === 'eraser'}
     onclick={() => applyTool('eraser')}
-    title="Eraser — click or drag over a stroke to remove it (frames skipped)">⌫ Eraser</button>
+    title="Eraser (E) — click or drag over a stroke to remove it (frames skipped)">⌫ Eraser</button>
   <span class="wb-sep">|</span>
   <span class="wb-section">Shapes</span>
   <button class="wb-tool" onclick={() => applyTool('rect')} title="Rectangle">▢ Rect</button>
@@ -106,7 +106,7 @@
     class="wb-tool"
     class:active={tool === 'select'}
     onclick={() => applyTool('select')}
-    title="Select">▭ Select</button>
+    title="Select (S)">▭ Select</button>
   <button class="wb-tool wb-tool-danger" onclick={deleteSelected} title="Delete selected">🗑️ Delete</button>
   <span class="wb-sep">|</span>
   <!-- §45 — global default: newly-created shapes are born sketchy

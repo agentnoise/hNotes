@@ -84,14 +84,14 @@
 {#if tool === 'pen'}
   <div class="wb-prop-bar">
     <span class="wb-section">Pen</span>
-    {#each PEN_TYPES as t (t)}
+    {#each PEN_TYPES as t, i (t)}
       {@const prev = previewStroke(t)}
       <button
         class="wb-pen-btn"
         class:wb-active={penType === t}
         onclick={() => setPenType(t)}
-        title={PEN_PRESETS[t].description}
-        aria-label={PEN_PRESETS[t].label}
+        title={`${PEN_PRESETS[t].description} (${i + 1})`}
+        aria-label={`${PEN_PRESETS[t].label} (${i + 1})`}
         aria-pressed={penType === t}
       >
         <span class="wb-pen-label">{PEN_PRESETS[t].label}</span>
@@ -110,7 +110,7 @@
         class="wb-size-chip"
         class:wb-active={activeChip === s}
         onclick={() => setPenWidth(preset.sizes[s])}
-        title="{s.toUpperCase()} — {preset.sizes[s]}px"
+        title={`${s.toUpperCase()} — ${preset.sizes[s]}px ([ / ] to step)`}
         aria-label="Size {s.toUpperCase()}"
       >{s.toUpperCase()}</button>
     {/each}
