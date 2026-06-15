@@ -39,6 +39,7 @@
   import PromptModal from '@components/PromptModal.svelte';
   import WhiteboardToolbar from './WhiteboardToolbar.svelte';
   import WhiteboardPropertyBar from './WhiteboardPropertyBar.svelte';
+  import WhiteboardFloatingPropertyBar from './WhiteboardFloatingPropertyBar.svelte';
   import {
     loadWhiteboardPrefs,
     saveWhiteboardPrefs,
@@ -88,6 +89,16 @@
   let wrapEl: HTMLDivElement;
   let canvas = $state<Canvas | null>(null);
   let ready = false;
+
+  // Dotted background — mirrors the diagram's `<Background />` from
+  // @xyflow/svelte. The Fabric canvas itself is transparent (see below);
+  // the dots live on the wrap div via CSS, and these vars project the
+  // viewport transform onto background-position/size so the dots pan
+  // and zoom in lockstep with the canvas contents.
+  const BG_GAP = 20;
+  let bgX = $state(0);
+  let bgY = $state(0);
+  let bgSize = $state(BG_GAP);
 
   let tool = $state<Tool>('select');
   const loading = $derived(isLoading());
@@ -139,9 +150,14 @@
   }
   const activeObj = $derived(getActiveObj());
 
-  const isGroupOrAS = $derived(
-    activeObj?.type === 'group' || activeObj?.type === 'activeselection',
-  );
+  // Hide the per-object inspector only for multi-select (Fabric's
+  // ActiveSelection). Plain Groups are legitimate single-object
+  // selections (the arrow tool builds a Group of [shaft, head]; the
+  // legacy Group button wraps multiple objects in a Group + frame).
+  // The setters already handle Groups — setFillStyle / toggleSketchy
+  // iterate children via forEachRoughTarget — so the gate was the
+  // only thing missing.
+  const isMultiSelect = $derived(activeObj?.type === 'activeselection');
 
   const curFill = $derived(typeof (activeObj as any)?.fill === 'string' ? (activeObj as any).fill : '');
   const curFillStyle = $derived<SketchyFillStyle>(
@@ -445,7 +461,6 @@
   function cssVar(name: string, fallback: string): string {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   }
-  function themeBackground(): string { return cssVar('--color-surface-primary', getCurrentMode() === 'dark' ? '#1f2937' : '#ffffff'); }
   function themeInk(): string { return cssVar('--color-text-primary', '#374151'); }
   function serialize(): string {
     if (!canvas) return '';
@@ -551,7 +566,9 @@
     (async () => {
       await loadWhiteboard(path);
       if (disposed) return;
-      canvas = new Canvas(canvasEl, { backgroundColor: themeBackground(), preserveObjectStacking: true, selection: true });
+      // §47 — Fabric canvas is transparent; the wrap div paints the
+      // theme background color + dot pattern (matches diagram visuals).
+      canvas = new Canvas(canvasEl, { backgroundColor: 'transparent', preserveObjectStacking: true, selection: true });
       // §45 — RoughCanvas bound to the same lower-canvas. Stashed on the
       // fabric canvas so the prototype-level _render patch can reach it.
       roughCanvas = new RoughCanvas(canvasEl);
@@ -571,7 +588,12 @@
           if (Array.isArray(data.viewport) && data.viewport.length === 6) {
             canvas.setViewportTransform(data.viewport as any);
           }
-          canvas.backgroundColor = themeBackground();
+          // §47 — older boards persisted Fabric's `backgroundColor` as
+          // the resolved theme surface (opaque white in light mode).
+          // loadFromJSON restores that, which would paint over the wrap
+          // div's dotted CSS background. Force it back to transparent
+          // post-load so the dots show through on legacy boards too.
+          canvas.backgroundColor = 'transparent';
           canvas.requestRenderAll();
         } catch {}
       }
@@ -687,6 +709,12 @@
       canvas.on('mouse:move', onCanvasMouseMoveForPan);
       canvas.on('mouse:up', onCanvasMouseUpForPan);
 
+      // Re-project the dot pattern after every render — cheap (just
+      // assigns three numbers) and catches every pan/zoom path
+      // (mouse wheel, spacebar drag, setViewportTransform, etc).
+      canvas.on('after:render', syncBgFromViewport);
+      syncBgFromViewport();
+
       window.addEventListener('resize', handleResize);
       window.addEventListener('keydown', onWindowKeyDown);
       window.addEventListener('keyup', onWindowKeyUp);
@@ -697,8 +725,32 @@
 
   $effect(() => {
     void getCurrentMode();
-    if (canvas && ready) { canvas.backgroundColor = themeBackground(); canvas.requestRenderAll(); }
+    // The wrap div re-reads its theme tokens automatically; we only need
+    // to nudge Fabric to repaint so any token-dependent object colors
+    // (e.g. ink ones resolved at draw time) refresh.
+    if (canvas && ready) canvas.requestRenderAll();
   });
+
+  // Pan/zoom-track the dotted background so the dots feel anchored to
+  // the world plane (the same way xyflow's `<Background />` does in
+  // the diagram). Subscribed alongside the other canvas listeners and
+  // torn down when the component unmounts.
+  //
+  // Octave step on the world-space gap: at very low zoom a fixed
+  // gap would collapse into solid gray (2px tiles, ~2px dots). We
+  // double the gap until each tile is at least MIN_SCREEN_GAP px
+  // wide, so the dots remain visually distinct at any zoom level.
+  function syncBgFromViewport(): void {
+    if (!canvas) return;
+    const vt = canvas.viewportTransform;
+    const zoom = vt[0];
+    const MIN_SCREEN_GAP = 12;
+    let gapWorld = BG_GAP;
+    while (gapWorld * zoom < MIN_SCREEN_GAP) gapWorld *= 2;
+    bgSize = gapWorld * zoom;
+    bgX = vt[4];
+    bgY = vt[5];
+  }
 
   // §44/§45 — persist prefs whenever any of them change.
   $effect(() => {
@@ -762,28 +814,38 @@
       bind:penWidth
       bind:penStyle
       palette={PALETTE}
-      dashOptions={DASH_OPTIONS}
       resolveInk={themeInk}
-      activeShown={!!activeObj && !isGroupOrAS}
-      {curFill}
-      {curFillStyle}
-      {curSketchy}
-      {curStroke}
-      {curOpacity}
-      {curStrokeWidth}
-      {setFill}
-      {setStroke}
-      {setStrokeWidth}
-      {setOpacity}
-      {setDashStyle}
-      {setFillStyle}
-      {toggleSketchy}
-      onApplyGradient={applyGradient}
-      onApplyPattern={applyPattern}
     />
 
-    <div class="wb-canvas-wrap" bind:this={wrapEl}>
+    <div
+      class="wb-canvas-wrap"
+      bind:this={wrapEl}
+      style:background-position="{bgX}px {bgY}px"
+      style:background-size="{bgSize}px {bgSize}px"
+    >
       <canvas bind:this={canvasEl}></canvas>
+      <WhiteboardFloatingPropertyBar
+        {canvas}
+        {activeObj}
+        activeShown={!!activeObj && !isMultiSelect}
+        palette={PALETTE}
+        dashOptions={DASH_OPTIONS}
+        {curFill}
+        {curFillStyle}
+        {curSketchy}
+        {curStroke}
+        {curOpacity}
+        {curStrokeWidth}
+        {setFill}
+        {setStroke}
+        {setStrokeWidth}
+        {setOpacity}
+        {setDashStyle}
+        {setFillStyle}
+        {toggleSketchy}
+        onApplyGradient={applyGradient}
+        onApplyPattern={applyPattern}
+      />
     </div>
   </div>
 </div>
@@ -808,5 +870,17 @@
   .wb-error { color: var(--color-danger); }
   .wb-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .wb-hidden { display: none; }
-  .wb-canvas-wrap { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+  .wb-canvas-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+    background-color: var(--color-surface-primary);
+    /* Matches the diagram's xyflow `<Background />` dots variant.
+       The dot color uses a mid-tone text token so it reads in every
+       theme; the slight color → transparent step gives the dot a soft
+       antialiased edge. */
+    background-image: radial-gradient(circle at center, var(--color-text-tertiary) 1.2px, transparent 1.6px);
+    background-repeat: repeat;
+  }
 </style>
