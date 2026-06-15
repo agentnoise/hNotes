@@ -39,6 +39,10 @@
     /** Active stroke color, already resolved (slot value > preset
      *  default > theme ink). */
     penColor: string;
+    /** §57 — resolved color for every pen type. Used by the pen-type
+     *  picker buttons so each preview swatch shows that pen's own
+     *  color, not the active pen's color. */
+    penColorByType: Record<PenType, string>;
     /** Color palette used for the pen-color popup. */
     palette: readonly string[];
     /** Setters. Parent funnels these into its $state. */
@@ -64,6 +68,7 @@
     penType,
     penWidth,
     penColor,
+    penColorByType,
     palette,
     setPenType,
     setPenWidth,
@@ -140,7 +145,7 @@
         <span class="wb-pen-label">{PEN_PRESETS[t].label}</span>
         <span
           class="wb-pen-preview"
-          style="height: {Math.min(prev.width, 10)}px; background-color: {penColor || 'currentColor'}; opacity: {prev.opacity};"
+          style="height: {Math.min(prev.width, 10)}px; background-color: {penColorByType[t] || 'currentColor'}; opacity: {prev.opacity};"
         ></span>
       </button>
     {/each}
