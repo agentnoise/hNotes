@@ -48,6 +48,13 @@
     deleteSelected: () => void;
     zoomBy: (factor: number) => void;
     resetViewport: () => void;
+    /** §52 — undo/redo wiring. The flags drive the disabled state of
+     *  the buttons; the callbacks are fire-and-forget (the editor's
+     *  undo/redo are async but the toolbar doesn't await them). */
+    canUndo: boolean;
+    canRedo: boolean;
+    undo: () => void;
+    redo: () => void;
   }
 
   let {
@@ -64,6 +71,10 @@
     deleteSelected,
     zoomBy,
     resetViewport,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
   }: Props = $props();
 </script>
 
@@ -108,6 +119,18 @@
     onclick={() => applyTool('select')}
     title="Select (S)">▭ Select</button>
   <button class="wb-tool wb-tool-danger" onclick={deleteSelected} title="Delete selected">🗑️ Delete</button>
+  <span class="wb-sep">|</span>
+  <span class="wb-section">History</span>
+  <button
+    class="wb-tool"
+    onclick={undo}
+    disabled={!canUndo}
+    title="Undo (Ctrl/Cmd+Z)">↶ Undo</button>
+  <button
+    class="wb-tool"
+    onclick={redo}
+    disabled={!canRedo}
+    title="Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)">↷ Redo</button>
   <span class="wb-sep">|</span>
   <!-- §45 — global default: newly-created shapes are born sketchy
        when this is on. Existing shapes are not retroactively touched. -->

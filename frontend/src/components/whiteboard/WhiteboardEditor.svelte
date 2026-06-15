@@ -65,6 +65,7 @@
     syncRoughCaching,
   } from '@hooks/useSketchyHelpers';
   import { createFrameDraw, nextFrameName } from '@hooks/useFrameDraw';
+  import { WhiteboardHistory } from '@hooks/useWhiteboardHistory';
 
   registerFrame();
   registerFrameIdProperty();
@@ -172,6 +173,64 @@
   }
   function setPenColor(c: string): void {
     penColor = c;
+  }
+
+  // §52 — undo/redo. The class itself isn't reactive; we mirror its
+  // can-undo/can-redo flags into $state so the toolbar buttons disable
+  // automatically. `snapshot()` is the only entry point Fabric event
+  // handlers should call — it pulls the current serialize() and pushes.
+  const history = new WhiteboardHistory();
+  let canUndo = $state<boolean>(false);
+  let canRedo = $state<boolean>(false);
+  function refreshHistoryState(): void {
+    canUndo = history.canUndo;
+    canRedo = history.canRedo;
+  }
+  function snapshot(): void {
+    if (!ready) return;
+    history.snapshot(serialize());
+    refreshHistoryState();
+  }
+
+  /** Re-hydrate the canvas from a serialized snapshot. Wrapped in
+   *  `withSuppressionAsync` so the per-object `object:added` events
+   *  fired during loadFromJSON don't record the replay as a new edit.
+   *  Same shape as the initial load path, minus the legacy hatch
+   *  migration (the saved state in the stack is already migrated). */
+  async function restoreFromSnapshot(state: string): Promise<void> {
+    if (!canvas) return;
+    let parsed: { fabric?: object; viewport?: number[] } | null = null;
+    try {
+      parsed = JSON.parse(state) as { fabric?: object; viewport?: number[] };
+    } catch {
+      return;
+    }
+    if (!parsed?.fabric) return;
+    await history.withSuppressionAsync(async () => {
+      await canvas!.loadFromJSON(parsed!.fabric as object);
+      if (Array.isArray(parsed!.viewport) && parsed!.viewport.length === 6) {
+        canvas!.setViewportTransform(parsed!.viewport as any);
+      }
+      canvas!.backgroundColor = 'transparent';
+      canvas!.requestRenderAll();
+      rebuildMemberIndex();
+      bumpActive();
+    });
+    persist();
+  }
+
+  async function undo(): Promise<void> {
+    const state = history.undo();
+    if (state === null) return;
+    refreshHistoryState();
+    await restoreFromSnapshot(state);
+  }
+
+  async function redo(): Promise<void> {
+    const state = history.redo();
+    if (state === null) return;
+    refreshHistoryState();
+    await restoreFromSnapshot(state);
   }
 
   // §43 frame-rename modal state. `renameFrameId` is the target frame's
@@ -627,11 +686,28 @@
   // contenteditable so 'p' inside a sticky-note text edit doesn't
   // hijack to "pen tool".
   function onWindowKeyDownForShortcuts(e: KeyboardEvent): void {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tgt = e.target as HTMLElement | null;
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) {
       return;
     }
+    // §52 — undo / redo. Ctrl+Z (Win/Linux) or Cmd+Z (Mac) for undo,
+    // Ctrl+Shift+Z / Cmd+Shift+Z or Ctrl+Y for redo. Handled before
+    // the "no modifier" guard below since these are modifier-only
+    // shortcuts.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        void undo();
+        e.preventDefault();
+        return;
+      }
+      if ((k === 'z' && e.shiftKey) || k === 'y') {
+        void redo();
+        e.preventDefault();
+        return;
+      }
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     // Digits 1..5 pick the corresponding pen type and auto-engage the
     // pen tool, so hitting "3" while in select mode lands you in
     // Marker without needing a separate tool tap.
@@ -811,10 +887,15 @@
       rebuildMemberIndex();
       nextFrameName(canvas); // seed counter
       ready = true;
+      // §52 — seed the undo baseline after initial hydration; this is
+      // the bottom of the stack the user can undo back to.
+      history.initialize(serialize());
+      refreshHistoryState();
 
-      canvas.on('object:added', persist);
+      canvas.on('object:added', () => { persist(); snapshot(); });
       canvas.on('object:modified', (e: any) => {
         persist();
+        snapshot();
         const obj = e.target;
         if (!obj || !ready) return;
         if (!isFrameObject(obj)) {
@@ -843,7 +924,7 @@
         }
         bumpActive();
       });
-      canvas.on('object:removed', () => { rebuildMemberIndex(); persist(); });
+      canvas.on('object:removed', () => { rebuildMemberIndex(); persist(); snapshot(); });
       canvas.on('path:created', persist);
 
       // Frame drag propagation. Arm the stash on mouse:down, translate
@@ -1042,6 +1123,10 @@
       {deleteSelected}
       {zoomBy}
       {resetViewport}
+      {canUndo}
+      {canRedo}
+      undo={() => { void undo(); }}
+      redo={() => { void redo(); }}
     />
 
     <WhiteboardPropertyBar
