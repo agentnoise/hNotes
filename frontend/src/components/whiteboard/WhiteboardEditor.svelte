@@ -196,6 +196,17 @@
     return penColors[t] || PEN_PRESETS[t].defaultColor || themeInk();
   }
   const penColor = $derived(resolvePenColor(penType));
+  /** §57 — resolved color for every pen type, so the prop bar can
+   *  render an accurate preview swatch on each pen-type button.
+   *  Reading `penColors` triggers the dep so the record refreshes
+   *  whenever any slot changes. */
+  const penColorByType = $derived<Record<PenType, string>>({
+    pen: resolvePenColor('pen'),
+    pencil: resolvePenColor('pencil'),
+    marker: resolvePenColor('marker'),
+    highlighter: resolvePenColor('highlighter'),
+    brush: resolvePenColor('brush'),
+  });
   // §54 — color popup is lifted out of WhiteboardPropertyBar so the
   // C shortcut can toggle it. Bindable so swatch clicks inside the
   // popup still close it.
@@ -1358,6 +1369,7 @@
       {penType}
       {penWidth}
       {penColor}
+      {penColorByType}
       {setPenType}
       {setPenWidth}
       {setPenColor}
