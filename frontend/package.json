@@ -66,6 +66,7 @@
     "highlight.js": "^11.11.1",
     "lowlight": "^3.3.0",
     "marked": "^15.0.0",
+    "perfect-freehand": "^1.2.3",
     "roughjs": "^4.6.6",
     "sql.js": "^1.14.1",
     "svelte-tiptap": "^3.0.1",

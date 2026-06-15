@@ -2,7 +2,6 @@
   import { onMount, onDestroy } from 'svelte';
   import {
     Canvas,
-    PencilBrush,
     Rect,
     Ellipse,
     IText,
@@ -13,6 +12,12 @@
     Gradient,
     Pattern,
   } from 'fabric';
+  import { FreehandBrush } from './brushes/FreehandBrush';
+  import {
+    DEFAULT_PEN_TYPE,
+    PEN_PRESETS,
+    type PenType,
+  } from './penPresets';
   import {
     loadWhiteboard,
     scheduleSave,
@@ -50,7 +55,6 @@
   } from '@hooks/useWhiteboardViewport';
   import { createFrameMembership } from '@hooks/useFrameMembership';
   import {
-    applyPenStyleToPath,
     forEachRoughTarget,
     isFabricGroup,
     migrateLegacyHatchFields,
@@ -112,16 +116,39 @@
   // canvas.getActiveObject() / canvas.getZoom() to re-evaluate.
   let activeKey = $state(0);
 
-  // ── Pen prefs (§44) + global sketchy default (§45) ──
+  // ── Pen prefs (§44 + §48) + global sketchy default (§45) ──
   // Persisted to localStorage via `useWhiteboardPrefs`. The hook owns
   // the storage keys and the legacy-key migration; we just keep the
   // rune state here so the rest of this component can read/write it
   // directly.
-  type PenStyle = 'solid' | 'dashed' | 'dotted';
-  let penWidth = $state<number>(3);
+  //
+  // §48 — penType + per-type widths. Each pen remembers its own last
+  // size, so switching from Marker (12px) to Pencil (2px) and back
+  // restores 12px. `penStyle` (solid/dashed/dotted) was dropped here:
+  // FreehandBrush emits filled polygons, not stroked lines, so dash
+  // patterns no longer apply.
+  let penType = $state<PenType>(DEFAULT_PEN_TYPE);
+  let penWidths = $state<Record<PenType, number>>({
+    pen: PEN_PRESETS.pen.sizes[PEN_PRESETS.pen.defaultSize],
+    pencil: PEN_PRESETS.pencil.sizes[PEN_PRESETS.pencil.defaultSize],
+    marker: PEN_PRESETS.marker.sizes[PEN_PRESETS.marker.defaultSize],
+    highlighter:
+      PEN_PRESETS.highlighter.sizes[PEN_PRESETS.highlighter.defaultSize],
+    brush: PEN_PRESETS.brush.sizes[PEN_PRESETS.brush.defaultSize],
+  });
+  const penWidth = $derived(penWidths[penType]);
   let penColor = $state<string>('');
-  let penStyle = $state<PenStyle>('solid');
   let globalSketchy = $state<boolean>(false);
+
+  function setPenType(t: PenType): void {
+    penType = t;
+  }
+  function setPenWidth(w: number): void {
+    penWidths = { ...penWidths, [penType]: w };
+  }
+  function setPenColor(c: string): void {
+    penColor = c;
+  }
 
   // §43 frame-rename modal state. `renameFrameId` is the target frame's
   // id — we look it up at submit time so a stale reference can't
@@ -486,7 +513,8 @@
     canvas.isDrawingMode = next === 'pen';
     canvas.selection = next === 'select';
     if (next === 'pen') {
-      const brush = new PencilBrush(canvas);
+      const brush = new FreehandBrush(canvas);
+      brush.setPenType(penType);
       brush.width = penWidth;
       brush.color = penColor || themeInk();
       canvas.freeDrawingBrush = brush;
@@ -557,10 +585,17 @@
     // §44 + §45 prefs hydration. The hook handles the legacy-key
     // migration; we only have to thread the result into our rune state.
     const stored = loadWhiteboardPrefs();
-    if (stored.width !== undefined) penWidth = stored.width;
     if (stored.color !== undefined) penColor = stored.color;
-    if (stored.style !== undefined) penStyle = stored.style;
     if (stored.globalSketchy !== undefined) globalSketchy = stored.globalSketchy;
+    if (stored.penType !== undefined) penType = stored.penType;
+    // Per-type widths first; fall back to the legacy `width` field so a
+    // single saved width seeds the active pen's slot for §44 → §48
+    // migrations.
+    if (stored.penWidths) {
+      penWidths = { ...penWidths, ...stored.penWidths };
+    } else if (stored.width !== undefined) {
+      penWidths = { ...penWidths, [penType]: stored.width };
+    }
     if (!penColor) penColor = themeInk();
 
     (async () => {
@@ -600,15 +635,6 @@
       rebuildMemberIndex();
       nextFrameName(canvas); // seed counter
       ready = true;
-
-      // §44 — apply current pen dash style to each new Path *before*
-      // persist() serializes it. Registering this before persist ensures
-      // the dash properties are baked into the saved JSON for the stroke.
-      // The hook's helper takes the path + pen prefs explicitly; we
-      // close over the rune state here.
-      canvas.on('path:created', (e: { path?: unknown }) =>
-        applyPenStyleToPath(e.path, penWidth, penStyle),
-      );
 
       canvas.on('object:added', persist);
       canvas.on('object:modified', (e: any) => {
@@ -752,22 +778,28 @@
     bgY = vt[5];
   }
 
-  // §44/§45 — persist prefs whenever any of them change.
+  // §44/§45/§48 — persist prefs whenever any of them change. `width`
+  // mirrors the active pen-type's current width so a build that hasn't
+  // learned about §48 still finds a usable single-width value.
   $effect(() => {
     saveWhiteboardPrefs({
       width: penWidth,
       color: penColor,
-      style: penStyle,
       globalSketchy,
+      penType,
+      penWidths,
     });
   });
 
-  // §44 — push live pen settings to the brush while pen is active so
+  // §48 — push live pen settings to the brush while pen is active so
   // the next stroke picks up changes without requiring a tool re-pick.
+  // Includes swapping pen type, which re-reads the per-type preset
+  // inside FreehandBrush on the next stroke.
   $effect(() => {
     if (!canvas || tool !== 'pen') return;
     const brush = canvas.freeDrawingBrush;
-    if (!brush) return;
+    if (!brush || !(brush instanceof FreehandBrush)) return;
+    brush.setPenType(penType);
     brush.width = penWidth;
     brush.color = penColor || themeInk();
   });
@@ -810,9 +842,12 @@
 
     <WhiteboardPropertyBar
       {tool}
-      bind:penColor
-      bind:penWidth
-      bind:penStyle
+      {penType}
+      {penWidth}
+      {penColor}
+      {setPenType}
+      {setPenWidth}
+      {setPenColor}
       palette={PALETTE}
       resolveInk={themeInk}
     />
