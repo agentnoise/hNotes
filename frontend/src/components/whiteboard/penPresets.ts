@@ -45,6 +45,11 @@ export interface PenPreset {
   /** Canvas globalCompositeOperation when rendering. Highlighter uses
    *  `multiply` so overlapping strokes deepen instead of stacking. */
   blendMode: GlobalCompositeOperation;
+  /** §54 — default stroke color for this pen type. `null` means "use
+   *  the theme ink color" (resolved at runtime so dark mode swaps
+   *  with the theme). Highlighter ships yellow because nobody draws
+   *  highlighter in black ink. */
+  defaultColor: string | null;
 }
 
 export const PEN_PRESETS: Record<PenType, PenPreset> = {
@@ -57,6 +62,7 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
     maxWidth: 12,
     opacity: 1,
     blendMode: 'source-over',
+    defaultColor: null,
     strokeOptions: {
       thinning: 0.5,
       smoothing: 0.5,
@@ -76,6 +82,7 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
     maxWidth: 10,
     opacity: 0.85,
     blendMode: 'source-over',
+    defaultColor: '#6b7280',
     strokeOptions: {
       thinning: 0.65,
       smoothing: 0.5,
@@ -95,6 +102,7 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
     maxWidth: 24,
     opacity: 1,
     blendMode: 'source-over',
+    defaultColor: null,
     strokeOptions: {
       thinning: 0,
       smoothing: 0.5,
@@ -114,6 +122,7 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
     maxWidth: 36,
     opacity: 0.3,
     blendMode: 'multiply',
+    defaultColor: '#fde047',
     strokeOptions: {
       thinning: 0,
       smoothing: 0.3,
@@ -133,6 +142,7 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
     maxWidth: 40,
     opacity: 1,
     blendMode: 'source-over',
+    defaultColor: null,
     strokeOptions: {
       thinning: 0.8,
       smoothing: 0.6,

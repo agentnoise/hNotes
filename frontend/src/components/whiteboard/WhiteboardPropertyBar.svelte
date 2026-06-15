@@ -32,33 +32,38 @@
     /** Active pen's width, in pixels. The parent stores per-type
      *  widths and threads through the current one. */
     penWidth: number;
-    /** Active stroke color. */
+    /** Active stroke color, already resolved (slot value > preset
+     *  default > theme ink). */
     penColor: string;
     /** Color palette used for the pen-color popup. */
     palette: readonly string[];
-    /** Resolves the "default ink" color used by the popup's Default
-     *  button. The parent supplies this so the bar doesn't reach into
-     *  the DOM for theme tokens. */
-    resolveInk: () => string;
     /** Setters. Parent funnels these into its $state. */
     setPenType: (t: PenType) => void;
     setPenWidth: (w: number) => void;
     setPenColor: (c: string) => void;
+    /** §54 — color popup state lifted to parent so the C shortcut
+     *  can toggle it. Bindable: swatch clicks inside the popup still
+     *  close it. */
+    colorPopupOpen: boolean;
   }
 
-  const {
+  let {
     tool,
     penType,
     penWidth,
     penColor,
     palette,
-    resolveInk,
     setPenType,
     setPenWidth,
     setPenColor,
+    colorPopupOpen = $bindable(),
   }: Props = $props();
 
-  let showPenColorPopup = $state(false);
+  /** Hidden native color input — `<input type="color">` opens the OS
+   *  HSV picker, which gives us a wheel / hex / sliders for free
+   *  without bringing in a third-party widget. We click() it from
+   *  the Custom button. */
+  let customColorInput: HTMLInputElement | null = $state(null);
 
   const preset = $derived(PEN_PRESETS[penType]);
 
@@ -131,28 +136,46 @@
     <span class="wb-section">Color</span>
     <button
       class="wb-prop-btn"
-      onclick={() => { showPenColorPopup = !showPenColorPopup; }}
-      title="Pen color"
+      onclick={() => { colorPopupOpen = !colorPopupOpen; }}
+      title="Pen color (C)"
       aria-label="Pen color"
     >
       <span class="wb-swatch" style="background-color: {penColor || 'transparent'}"></span>
     </button>
-    {#if showPenColorPopup}
+    {#if colorPopupOpen}
       <div class="wb-popup">
         <button
           class="wb-popup-none"
-          onclick={() => { setPenColor(resolveInk()); showPenColorPopup = false; }}
+          onclick={() => { setPenColor(''); colorPopupOpen = false; }}
+          title="Clear color override — uses this pen's default"
         >Default</button>
         {#each palette as c (c)}
           <button
             class="wb-popup-swatch"
             style="background-color: {c}"
-            onclick={() => { setPenColor(c); showPenColorPopup = false; }}
+            onclick={() => { setPenColor(c); colorPopupOpen = false; }}
             aria-label="Pick color {c}"
           ></button>
         {/each}
+        <button
+          class="wb-popup-custom"
+          onclick={() => customColorInput?.click()}
+          title="Open the OS color picker for a fully-custom color"
+        >Custom…</button>
       </div>
     {/if}
+    <!-- §54 — hidden native color input. Click via the Custom button
+         opens the OS color wheel; `oninput` fires live while the user
+         drags so the brush updates without waiting for commit. -->
+    <input
+      type="color"
+      bind:this={customColorInput}
+      class="wb-color-input-hidden"
+      value={penColor}
+      oninput={(e) => setPenColor(e.currentTarget.value)}
+      tabindex="-1"
+      aria-hidden="true"
+    />
   </div>
 {/if}
 
@@ -277,6 +300,30 @@
     cursor: pointer;
   }
   .wb-popup-swatch:hover { transform: scale(1.15); }
+
+  .wb-popup-custom {
+    padding: 2px 8px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 4px;
+    background: var(--color-surface-primary);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    font-size: 11px;
+  }
+  .wb-popup-custom:hover { background: var(--color-surface-hover); }
+
+  /* The native color input is invisible but kept in the DOM so .click()
+     can open the OS picker. Pointer events disabled so a stray click
+     anywhere on the strip doesn't trigger it. */
+  .wb-color-input-hidden {
+    position: absolute;
+    width: 0;
+    height: 0;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
 
   .wb-slider { width: 80px; }
   .wb-prop-val {

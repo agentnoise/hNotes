@@ -41,6 +41,9 @@ export interface WhiteboardPrefs {
   /** §48 — per-pen-type last-used widths. The editor remembers the size
    *  for each pen independently so switching tools doesn't reset it. */
   penWidths?: Partial<Record<PenType, number>>;
+  /** §54 — per-pen-type last-used colors. Same per-pen memory pattern
+   *  as widths; lets Highlighter stay yellow while Pen stays black. */
+  penColors?: Partial<Record<PenType, string>>;
 }
 
 const PREFS_STORAGE_KEY = 'hnotes_wb_prefs';
@@ -64,6 +67,21 @@ function sanitizePenWidths(
     const w = (v as Record<string, unknown>)[k];
     if (typeof w === 'number' && w > 0 && w <= 100) {
       out[k] = w;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizePenColors(
+  v: unknown,
+): Partial<Record<PenType, string>> | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const out: Partial<Record<PenType, string>> = {};
+  for (const k of Object.keys(v as Record<string, unknown>)) {
+    if (!isPenType(k)) continue;
+    const c = (v as Record<string, unknown>)[k];
+    if (typeof c === 'string' && c.length > 0 && c.length <= 32) {
+      out[k] = c;
     }
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -106,6 +124,8 @@ export function loadWhiteboardPrefs(): WhiteboardPrefs {
   if (isPenType(parsed.penType)) out.penType = parsed.penType;
   const sanitizedWidths = sanitizePenWidths(parsed.penWidths);
   if (sanitizedWidths) out.penWidths = sanitizedWidths;
+  const sanitizedColors = sanitizePenColors(parsed.penColors);
+  if (sanitizedColors) out.penColors = sanitizedColors;
 
   if (migrating) {
     safeSetItem(PREFS_STORAGE_KEY, JSON.stringify(out));
