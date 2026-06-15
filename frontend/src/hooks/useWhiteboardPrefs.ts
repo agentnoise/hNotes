@@ -21,14 +21,26 @@
  */
 
 import { safeGetItem, safeRemoveItem, safeSetItem } from '@utils/storage';
+import {
+  PEN_TYPES,
+  type PenType,
+} from '../components/whiteboard/penPresets';
 
 /** Storage shape. Every field is optional on read so legacy / partial
- *  entries are tolerated. */
+ *  entries are tolerated. `style` is preserved on read for backward
+ *  compatibility with §44 saves but is no longer consumed by the
+ *  editor — FreehandBrush produces filled polygons that don't dash. */
 export interface WhiteboardPrefs {
   width?: number;
   color?: string;
   style?: 'solid' | 'dashed' | 'dotted';
   globalSketchy?: boolean;
+  /** §48 — currently-selected pen type (Phase 1 of the handwritten-notes
+   *  initiative). */
+  penType?: PenType;
+  /** §48 — per-pen-type last-used widths. The editor remembers the size
+   *  for each pen independently so switching tools doesn't reset it. */
+  penWidths?: Partial<Record<PenType, number>>;
 }
 
 const PREFS_STORAGE_KEY = 'hnotes_wb_prefs';
@@ -36,6 +48,25 @@ const LEGACY_PEN_STORAGE_KEY = 'hnotes_wb_pen';
 
 function isPenStyle(v: unknown): v is WhiteboardPrefs['style'] {
   return v === 'solid' || v === 'dashed' || v === 'dotted';
+}
+
+function isPenType(v: unknown): v is PenType {
+  return typeof v === 'string' && (PEN_TYPES as readonly string[]).includes(v);
+}
+
+function sanitizePenWidths(
+  v: unknown,
+): Partial<Record<PenType, number>> | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const out: Partial<Record<PenType, number>> = {};
+  for (const k of Object.keys(v as Record<string, unknown>)) {
+    if (!isPenType(k)) continue;
+    const w = (v as Record<string, unknown>)[k];
+    if (typeof w === 'number' && w > 0 && w <= 100) {
+      out[k] = w;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**
@@ -72,6 +103,9 @@ export function loadWhiteboardPrefs(): WhiteboardPrefs {
   if (typeof parsed.color === 'string') out.color = parsed.color;
   if (isPenStyle(parsed.style)) out.style = parsed.style;
   if (typeof parsed.globalSketchy === 'boolean') out.globalSketchy = parsed.globalSketchy;
+  if (isPenType(parsed.penType)) out.penType = parsed.penType;
+  const sanitizedWidths = sanitizePenWidths(parsed.penWidths);
+  if (sanitizedWidths) out.penWidths = sanitizedWidths;
 
   if (migrating) {
     safeSetItem(PREFS_STORAGE_KEY, JSON.stringify(out));
