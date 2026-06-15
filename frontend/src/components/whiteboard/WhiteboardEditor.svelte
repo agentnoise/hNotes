@@ -101,19 +101,31 @@
   const ERASER_CURSOR =
     'url(\'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" fill="white" stroke="black" stroke-width="1.5"/></svg>\') 8 8, crosshair';
 
-  /** §49 — pen cursor. Hollow circle sized to the active pen's width,
-   *  outlined in the active stroke color so the user can see the
-   *  stroke footprint before they put it down. Capped to a sensible
-   *  range so giant brushes don't produce overscale cursors. */
+  /** §49 — pen cursor. Three concentric stroked circles sized to the
+   *  active pen's width: a black outer border, a white halo, and the
+   *  pen color innermost. The triple ring stays readable on any
+   *  background — dark pens on light bgs, light pens on dark bgs —
+   *  while the inner band still cues the user to the active color.
+   *  Capped to a sensible range so giant brushes don't blow up. */
   function buildPenCursor(width: number, color: string): string {
     const r = Math.min(24, Math.max(3, Math.round(width / 2) + 2));
-    const size = r * 2 + 4;
+    // Outer border + halo add ~3px of slop on each side; leave a 1px
+    // breathing margin so the cursor isn't clipped by the cursor sprite.
+    const size = r * 2 + 8;
+    const cx = size / 2;
+    const cy = size / 2;
     const c = encodeURIComponent(color || '#000');
+    // Stroke widths are stacked: each layer overwrites the inside of
+    // the layer below. Keep the outer black > halo white > color
+    // ordering with ~0.75px steps so each band stays visible at the
+    // end. Color band lands at 3px so the pen's color reads clearly.
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
-      `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${c}" stroke-width="1.5"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="black" stroke-width="6"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="white" stroke-width="4.5"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c}" stroke-width="3"/>` +
       `</svg>`;
-    return `url('data:image/svg+xml;utf8,${svg}') ${size / 2} ${size / 2}, crosshair`;
+    return `url('data:image/svg+xml;utf8,${svg}') ${cx} ${cy}, crosshair`;
   }
 
   let canvasEl: HTMLCanvasElement;
