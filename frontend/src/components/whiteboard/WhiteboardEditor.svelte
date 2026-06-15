@@ -164,7 +164,24 @@
     brush: PEN_PRESETS.brush.sizes[PEN_PRESETS.brush.defaultSize],
   });
   const penWidth = $derived(penWidths[penType]);
-  let penColor = $state<string>('');
+  // §54 — per-pen-type colors. Empty slot means "use the pen's
+  // preset defaultColor, falling back to the theme ink". Saves
+  // empty strings out of the persisted shape via the sanitizer.
+  let penColors = $state<Record<PenType, string>>({
+    pen: '',
+    pencil: '',
+    marker: '',
+    highlighter: '',
+    brush: '',
+  });
+  function resolvePenColor(t: PenType): string {
+    return penColors[t] || PEN_PRESETS[t].defaultColor || themeInk();
+  }
+  const penColor = $derived(resolvePenColor(penType));
+  // §54 — color popup is lifted out of WhiteboardPropertyBar so the
+  // C shortcut can toggle it. Bindable so swatch clicks inside the
+  // popup still close it.
+  let colorPopupOpen = $state<boolean>(false);
   let globalSketchy = $state<boolean>(false);
 
   function setPenType(t: PenType): void {
@@ -174,7 +191,7 @@
     penWidths = { ...penWidths, [penType]: w };
   }
   function setPenColor(c: string): void {
-    penColor = c;
+    penColors = { ...penColors, [penType]: c };
   }
 
   // §52 — undo/redo. The class itself isn't reactive; we mirror its
@@ -748,6 +765,15 @@
         applyTool('lasso');
         e.preventDefault();
         return;
+      case 'c':
+      case 'C':
+        // The color popup lives inside the pen-tool property bar, so
+        // engage the pen tool first if we aren't already there — that
+        // way the popup actually has somewhere to anchor.
+        if (tool !== 'pen') applyTool('pen');
+        colorPopupOpen = !colorPopupOpen;
+        e.preventDefault();
+        return;
       case '[':
         stepPenSize(-1);
         e.preventDefault();
@@ -933,7 +959,6 @@
     // §44 + §45 prefs hydration. The hook handles the legacy-key
     // migration; we only have to thread the result into our rune state.
     const stored = loadWhiteboardPrefs();
-    if (stored.color !== undefined) penColor = stored.color;
     if (stored.globalSketchy !== undefined) globalSketchy = stored.globalSketchy;
     if (stored.penType !== undefined) penType = stored.penType;
     // Per-type widths first; fall back to the legacy `width` field so a
@@ -944,7 +969,14 @@
     } else if (stored.width !== undefined) {
       penWidths = { ...penWidths, [penType]: stored.width };
     }
-    if (!penColor) penColor = themeInk();
+    // §54 — same migration shape for colors. Legacy single `color`
+    // field seeds the active pen's slot; new `penColors` fully
+    // populates whichever slots were saved.
+    if (stored.penColors) {
+      penColors = { ...penColors, ...stored.penColors };
+    } else if (stored.color !== undefined) {
+      penColors = { ...penColors, [penType]: stored.color };
+    }
 
     (async () => {
       await loadWhiteboard(path);
@@ -1170,9 +1202,10 @@
     bgY = vt[5];
   }
 
-  // §44/§45/§48 — persist prefs whenever any of them change. `width`
-  // mirrors the active pen-type's current width so a build that hasn't
-  // learned about §48 still finds a usable single-width value.
+  // §44/§45/§48/§54 — persist prefs whenever any of them change.
+  // `width` and `color` mirror the active pen-type's current values so
+  // a build that hasn't learned about per-type slots still finds usable
+  // single values.
   $effect(() => {
     saveWhiteboardPrefs({
       width: penWidth,
@@ -1180,6 +1213,7 @@
       globalSketchy,
       penType,
       penWidths,
+      penColors,
     });
   });
 
@@ -1252,7 +1286,7 @@
       {setPenWidth}
       {setPenColor}
       palette={PALETTE}
-      resolveInk={themeInk}
+      bind:colorPopupOpen
     />
 
     <div
