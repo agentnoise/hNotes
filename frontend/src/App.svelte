@@ -22,7 +22,7 @@
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
   import CreateDiagramModal from '@components/CreateDiagramModal.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
-  import { initWorkspaces } from '@stores/workspaceStore.svelte';
+  import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
   import {
     checkAuthStatus,
     getAuthenticated,
@@ -212,7 +212,9 @@
 
 {#if appInitialized}
   <AppShell />
-  <EmptyWorkspaceCTA />
+  {#if getWorkspaces().length === 0}
+    <EmptyWorkspaceCTA />
+  {/if}
 {/if}
 
 <!-- Auth overlays: full-page, render on top of the main app (or in place
