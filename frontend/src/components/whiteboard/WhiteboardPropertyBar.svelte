@@ -17,9 +17,13 @@
    * a $derived (which can't be $bindable).
    */
   import {
+    ADVANCED_DEFAULT_EASING,
+    EASING_NAMES,
     PEN_PRESETS,
     PEN_TYPES,
     SIZE_PRESETS,
+    type EasingName,
+    type PenAdvancedOverrides,
     type PenType,
     type SizePreset,
   } from './penPresets';
@@ -45,6 +49,14 @@
      *  can toggle it. Bindable: swatch clicks inside the popup still
      *  close it. */
     colorPopupOpen: boolean;
+    /** §55 — advanced stroke-shape overrides for the active pen
+     *  type (thinning / smoothing / streamline / easing). Undefined
+     *  fields fall back to the preset's defaults at draw time. */
+    advanced: PenAdvancedOverrides;
+    setAdvanced: (next: PenAdvancedOverrides) => void;
+    /** §55 — visibility of the Advanced popup. Bindable so the
+     *  gear button can toggle it and outside clicks can close it. */
+    advancedPopupOpen: boolean;
   }
 
   let {
@@ -57,6 +69,9 @@
     setPenWidth,
     setPenColor,
     colorPopupOpen = $bindable(),
+    advanced,
+    setAdvanced,
+    advancedPopupOpen = $bindable(),
   }: Props = $props();
 
   /** Hidden native color input — `<input type="color">` opens the OS
@@ -66,6 +81,29 @@
   let customColorInput: HTMLInputElement | null = $state(null);
 
   const preset = $derived(PEN_PRESETS[penType]);
+
+  /** Resolved values for the Advanced sliders: user overrides take
+   *  precedence; otherwise the active preset's strokeOptions provide
+   *  the falsy-friendly defaults. */
+  const effThinning = $derived(
+    advanced.thinning ?? (preset.strokeOptions.thinning ?? 0.5),
+  );
+  const effSmoothing = $derived(
+    advanced.smoothing ?? (preset.strokeOptions.smoothing ?? 0.5),
+  );
+  const effStreamline = $derived(
+    advanced.streamline ?? (preset.strokeOptions.streamline ?? 0.5),
+  );
+  const effEasing = $derived<EasingName>(
+    advanced.easing ?? ADVANCED_DEFAULT_EASING,
+  );
+
+  function updateAdvanced(patch: PenAdvancedOverrides): void {
+    setAdvanced({ ...advanced, ...patch });
+  }
+  function resetAdvanced(): void {
+    setAdvanced({});
+  }
 
   /** True when the current width matches one of the preset chips, used
    *  to highlight the matching button. Custom slider values won't
@@ -176,6 +214,67 @@
       tabindex="-1"
       aria-hidden="true"
     />
+
+    <span class="wb-sep">|</span>
+
+    <!-- §55 — Advanced popup: thinning / smoothing / streamline /
+         easing. Overrides empty by default; Reset clears them so the
+         pen falls back to its preset. -->
+    <button
+      class="wb-prop-btn"
+      onclick={() => { advancedPopupOpen = !advancedPopupOpen; }}
+      title="Advanced stroke options for this pen"
+      aria-label="Advanced options"
+    >⚙</button>
+    {#if advancedPopupOpen}
+      <div class="wb-popup wb-advanced-popup">
+        <div class="wb-advanced-row">
+          <label for="wb-adv-thinning">Thinning</label>
+          <input
+            id="wb-adv-thinning"
+            type="range" min="-1" max="1" step="0.05"
+            value={effThinning}
+            oninput={(e) => updateAdvanced({ thinning: Number(e.currentTarget.value) })}
+          />
+          <span class="wb-advanced-val">{effThinning.toFixed(2)}</span>
+        </div>
+        <div class="wb-advanced-row">
+          <label for="wb-adv-smoothing">Smoothing</label>
+          <input
+            id="wb-adv-smoothing"
+            type="range" min="0" max="1" step="0.05"
+            value={effSmoothing}
+            oninput={(e) => updateAdvanced({ smoothing: Number(e.currentTarget.value) })}
+          />
+          <span class="wb-advanced-val">{effSmoothing.toFixed(2)}</span>
+        </div>
+        <div class="wb-advanced-row">
+          <label for="wb-adv-streamline">Streamline</label>
+          <input
+            id="wb-adv-streamline"
+            type="range" min="0" max="1" step="0.05"
+            value={effStreamline}
+            oninput={(e) => updateAdvanced({ streamline: Number(e.currentTarget.value) })}
+          />
+          <span class="wb-advanced-val">{effStreamline.toFixed(2)}</span>
+        </div>
+        <div class="wb-advanced-row">
+          <label for="wb-adv-easing">Easing</label>
+          <select
+            id="wb-adv-easing"
+            value={effEasing}
+            onchange={(e) => updateAdvanced({ easing: e.currentTarget.value as EasingName })}
+          >
+            {#each EASING_NAMES as name (name)}
+              <option value={name}>{name}</option>
+            {/each}
+          </select>
+        </div>
+        <div class="wb-advanced-row wb-advanced-actions">
+          <button class="wb-popup-custom" onclick={resetAdvanced} title="Clear overrides — falls back to the pen's preset">Reset</button>
+        </div>
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -323,6 +422,48 @@
     border: 0;
     opacity: 0;
     pointer-events: none;
+  }
+
+  /* §55 — Advanced popup. Stacks the four override rows vertically
+     so the labels line up. Wider than the color popup because the
+     sliders are 120px each. */
+  .wb-advanced-popup {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 240px;
+  }
+  .wb-advanced-row {
+    display: grid;
+    grid-template-columns: 80px 1fr 40px;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--color-text-secondary);
+  }
+  .wb-advanced-row label {
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .wb-advanced-row input[type='range'] {
+    width: 100%;
+  }
+  .wb-advanced-row select {
+    grid-column: 2 / -1;
+    padding: 2px 4px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 4px;
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    font-size: 11px;
+  }
+  .wb-advanced-val {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .wb-advanced-actions {
+    grid-template-columns: 1fr;
+    justify-items: end;
   }
 
   .wb-slider { width: 80px; }
