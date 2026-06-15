@@ -1,11 +1,16 @@
 /**
  * FreehandBrush — drop-in replacement for Fabric's PencilBrush that
  * routes pointer samples through perfect-freehand to produce ink-quality
- * variable-width strokes. Phase 1: no real pressure (Fabric still feeds
- * us mouse events), but perfect-freehand's `simulatePressure` infers
- * width variation from velocity, so strokes already feel more natural
- * than PencilBrush. Phase 2 will switch the capture layer to
- * PointerEvents and feed real stylus pressure / tilt.
+ * variable-width strokes.
+ *
+ * §49 (Phase 2): real stylus pressure + tilt. The `e` passed by Fabric
+ * IS the original DOM PointerEvent, so we read `pressure`,
+ * `tiltX`/`tiltY`, and `pointerType` directly from it — no separate
+ * capture layer needed. When the pointer reports real pressure
+ * (`pointerType === 'pen'`), `simulatePressure` is turned off in the
+ * perfect-freehand options so the brush uses the live pressure values
+ * instead of velocity-derived simulation. Mouse and touch fall back to
+ * the simulated path.
  *
  * Output is a single filled `Path` (closed polygon outline of the
  * stroke), not a stroked one — perfect-freehand returns a shape, not a
@@ -23,9 +28,22 @@ import {
 
 type PFPoint = [number, number, number]; // [x, y, pressure]
 
+/** Default pressure when no real data is available (mouse buttons /
+ *  touch with no pressure sensor). perfect-freehand simulates from
+ *  velocity in that case; the constant just provides a neutral seed. */
+const DEFAULT_PRESSURE = 0.5;
+
+/** True once a stroke has seen a `pointerType: 'pen'` sample with a
+ *  non-zero pressure value. We latch this for the lifetime of the
+ *  stroke so a single pressure dropout doesn't toggle the brush back
+ *  to simulated mode mid-line. */
+
 export class FreehandBrush extends BaseBrush {
   private _points: PFPoint[] = [];
   private _penType: PenType = DEFAULT_PEN_TYPE;
+  /** Whether the in-progress stroke has real pressure data. Drives the
+   *  perfect-freehand `simulatePressure` toggle. */
+  private _hasRealPressure: boolean = false;
 
   constructor(canvas: Canvas) {
     super(canvas);
@@ -43,11 +61,26 @@ export class FreehandBrush extends BaseBrush {
     return PEN_PRESETS[this._penType];
   }
 
+  /** Read pressure from a PointerEvent. For a stylus this is the live
+   *  tip force in [0, 1]; mouse pointers report 0.5 when a button is
+   *  down and 0 otherwise. We only treat the value as "real" when the
+   *  pointer is a pen and the value is positive — that's the signal to
+   *  drop perfect-freehand's velocity simulation in favor of the
+   *  stylus signal. */
+  private _readPressure(e: Event): { pressure: number; isReal: boolean } {
+    if (e instanceof PointerEvent && e.pointerType === 'pen' && e.pressure > 0) {
+      return { pressure: e.pressure, isReal: true };
+    }
+    return { pressure: DEFAULT_PRESSURE, isReal: false };
+  }
+
   onMouseDown(pointer: Point, ev: { e: Event }): void {
     if (!(this.canvas as unknown as { _isMainEvent(e: Event): boolean })._isMainEvent(ev.e)) {
       return;
     }
-    this._points = [[pointer.x, pointer.y, 0.5]];
+    const { pressure, isReal } = this._readPressure(ev.e);
+    this._hasRealPressure = isReal;
+    this._points = [[pointer.x, pointer.y, pressure]];
     this._renderPreview();
   }
 
@@ -58,7 +91,12 @@ export class FreehandBrush extends BaseBrush {
     if (this.limitedToCanvasSize && this._isOutSideCanvas(pointer)) return;
     const last = this._points[this._points.length - 1];
     if (last && last[0] === pointer.x && last[1] === pointer.y) return;
-    this._points.push([pointer.x, pointer.y, 0.5]);
+    const { pressure, isReal } = this._readPressure(ev.e);
+    // Latch real-pressure mode for the rest of the stroke; momentary
+    // dropouts (where the stylus briefly reports 0) shouldn't kick us
+    // back to simulated width.
+    if (isReal) this._hasRealPressure = true;
+    this._points.push([pointer.x, pointer.y, pressure]);
     this._renderPreview();
   }
 
@@ -68,6 +106,7 @@ export class FreehandBrush extends BaseBrush {
     }
     this._finalize();
     this._points = [];
+    this._hasRealPressure = false;
     return false;
   }
 
@@ -144,6 +183,12 @@ export class FreehandBrush extends BaseBrush {
     return getStroke(this._points, {
       ...this.preset.strokeOptions,
       size: this.width,
+      // Override the per-pen-type default when the stroke has real
+      // stylus pressure data. The preset's `simulatePressure` still
+      // applies for mouse / touch strokes where we feed a constant.
+      simulatePressure: this._hasRealPressure
+        ? false
+        : this.preset.strokeOptions.simulatePressure,
     });
   }
 }

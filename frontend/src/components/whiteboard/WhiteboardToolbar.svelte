@@ -17,6 +17,7 @@
   type Tool =
     | 'select'
     | 'pen'
+    | 'eraser'
     | 'rect'
     | 'ellipse'
     | 'diamond'
@@ -73,6 +74,11 @@
     class:active={tool === 'pen'}
     onclick={() => applyTool('pen')}
     title="Pen">✏️ Pen</button>
+  <button
+    class="wb-tool"
+    class:active={tool === 'eraser'}
+    onclick={() => applyTool('eraser')}
+    title="Eraser — click or drag over a stroke to remove it (frames skipped)">⌫ Eraser</button>
   <span class="wb-sep">|</span>
   <span class="wb-section">Shapes</span>
   <button class="wb-tool" onclick={() => applyTool('rect')} title="Rectangle">▢ Rect</button>
