@@ -589,31 +589,28 @@
     }
   }
 
-  // §49 — pen-pointer tool override. When a stylus pointerdown lands
-  // on the canvas, we may temporarily flip the active tool for the
-  // duration of that stroke:
-  //   - eraser-end (Wacom button 5 / `buttons & 32`) or barrel button
-  //     (`button === 2` / `buttons & 2`) → 'eraser'
-  //   - normal tip while tool === 'select' → 'pen' (Wacom convention:
-  //     touching the pen draws, even from the select tool)
+  // §49 — pen-pointer tool override (§51 refined). When a stylus
+  // pointerdown lands on the canvas, we temporarily flip the active
+  // tool to 'eraser' for the duration of that stroke iff the stylus
+  // reports eraser-end (Wacom button 5 / `buttons & 32`) or barrel
+  // button (`button === 2` / `buttons & 2`). The default stylus tip
+  // respects whatever tool the user picked — including Select, so the
+  // pen can be used to grab and move objects without auto-engaging
+  // pen mode. Earlier Phase 2 also force-engaged pen from Select, but
+  // that turned out to make Select unusable with the stylus.
   //
   // `preStrokeTool` holds the value we'll restore on pointerup; null
   // means no override is active. The listener runs in capture phase on
-  // wrapEl so it fires before Fabric's mouse-down handler on
+  // wrapEl so it fires before Fabric's pointerdown handler on
   // upperCanvasEl and the swap is visible by the time Fabric dispatches.
   let preStrokeTool: Tool | null = null;
   function onWrapPointerDown(e: PointerEvent): void {
     if (e.pointerType !== 'pen') return;
     const isEraserEnd = (e.buttons & 32) !== 0 || e.button === 5;
     const isBarrel = (e.buttons & 2) !== 0 || e.button === 2;
-    if (isEraserEnd || isBarrel) {
-      if (tool !== 'eraser') {
-        preStrokeTool = tool;
-        applyTool('eraser');
-      }
-    } else if (tool === 'select') {
+    if ((isEraserEnd || isBarrel) && tool !== 'eraser') {
       preStrokeTool = tool;
-      applyTool('pen');
+      applyTool('eraser');
     }
   }
   function onWindowPointerUpRestore(e: PointerEvent): void {
