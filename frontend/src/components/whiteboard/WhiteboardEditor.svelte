@@ -75,7 +75,7 @@
   }
   let { path }: Props = $props();
 
-  type Tool = 'select' | 'pen' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame';
+  type Tool = 'select' | 'pen' | 'eraser' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame';
 
   const PALETTE = [
     '#ffffff', '#e5e7eb', '#9ca3af', '#374151',
@@ -88,6 +88,28 @@
     { label: 'Dashed', val: [8, 4] as number[] },
     { label: 'Dotted', val: [2, 4] as number[] },
   ];
+
+  // §49 — eraser tool cursor. Small SVG of an eraser-tip square so the
+  // user can see exactly where the deletion will hit. URL-encoded as a
+  // data URI; the trailing "8 8" places the hotspot at the centre of
+  // the 16px sprite.
+  const ERASER_CURSOR =
+    'url(\'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" fill="white" stroke="black" stroke-width="1.5"/></svg>\') 8 8, crosshair';
+
+  /** §49 — pen cursor. Hollow circle sized to the active pen's width,
+   *  outlined in the active stroke color so the user can see the
+   *  stroke footprint before they put it down. Capped to a sensible
+   *  range so giant brushes don't produce overscale cursors. */
+  function buildPenCursor(width: number, color: string): string {
+    const r = Math.min(24, Math.max(3, Math.round(width / 2) + 2));
+    const size = r * 2 + 4;
+    const c = encodeURIComponent(color || '#000');
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
+      `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${c}" stroke-width="1.5"/>` +
+      `</svg>`;
+    return `url('data:image/svg+xml;utf8,${svg}') ${size / 2} ${size / 2}, crosshair`;
+  }
 
   let canvasEl: HTMLCanvasElement;
   let wrapEl: HTMLDivElement;
@@ -512,12 +534,24 @@
     if (!canvas) return;
     canvas.isDrawingMode = next === 'pen';
     canvas.selection = next === 'select';
+    // §49 — eraser uses Fabric's per-object hit-testing instead of free
+    // drawing or selection. The cursor doubles as the feedback that the
+    // tool is armed; the deletion happens in the mouse:down/move
+    // listeners installed alongside the other event wiring below.
+    if (next === 'eraser') {
+      canvas.defaultCursor = ERASER_CURSOR;
+      canvas.hoverCursor = ERASER_CURSOR;
+    } else {
+      canvas.defaultCursor = 'default';
+      canvas.hoverCursor = 'move';
+    }
     if (next === 'pen') {
       const brush = new FreehandBrush(canvas);
       brush.setPenType(penType);
       brush.width = penWidth;
       brush.color = penColor || themeInk();
       canvas.freeDrawingBrush = brush;
+      canvas.freeDrawingCursor = buildPenCursor(penWidth, brush.color);
       return;
     }
     if (next === 'rect') {
@@ -551,6 +585,69 @@
     } else if (next === 'frame') {
       setupFrameDraw();
     }
+  }
+
+  // §49 — pen-pointer tool override. When a stylus pointerdown lands
+  // on the canvas, we may temporarily flip the active tool for the
+  // duration of that stroke:
+  //   - eraser-end (Wacom button 5 / `buttons & 32`) or barrel button
+  //     (`button === 2` / `buttons & 2`) → 'eraser'
+  //   - normal tip while tool === 'select' → 'pen' (Wacom convention:
+  //     touching the pen draws, even from the select tool)
+  //
+  // `preStrokeTool` holds the value we'll restore on pointerup; null
+  // means no override is active. The listener runs in capture phase on
+  // wrapEl so it fires before Fabric's mouse-down handler on
+  // upperCanvasEl and the swap is visible by the time Fabric dispatches.
+  let preStrokeTool: Tool | null = null;
+  function onWrapPointerDown(e: PointerEvent): void {
+    if (e.pointerType !== 'pen') return;
+    const isEraserEnd = (e.buttons & 32) !== 0 || e.button === 5;
+    const isBarrel = (e.buttons & 2) !== 0 || e.button === 2;
+    if (isEraserEnd || isBarrel) {
+      if (tool !== 'eraser') {
+        preStrokeTool = tool;
+        applyTool('eraser');
+      }
+    } else if (tool === 'select') {
+      preStrokeTool = tool;
+      applyTool('pen');
+    }
+  }
+  function onWindowPointerUpRestore(e: PointerEvent): void {
+    if (e.pointerType !== 'pen') return;
+    if (preStrokeTool === null) return;
+    const restore = preStrokeTool;
+    preStrokeTool = null;
+    applyTool(restore);
+  }
+
+  // §49 — eraser tool state + handlers. `erasing` is the drag latch:
+  // mouse-down arms it, mouse-up disarms. Each pointer position while
+  // armed hit-tests and removes the topmost target (unless it's a
+  // frame). Frames are skipped here because dragging across a frame
+  // shouldn't delete an entire workspace section — explicit Ungroup
+  // / Delete buttons own that destructive path.
+  let erasing = false;
+  function eraseHit(opt: { target?: unknown }): void {
+    if (!canvas) return;
+    const t = opt.target as { type?: string } | undefined;
+    if (!t) return;
+    if (isFrameObject(t as any)) return;
+    canvas.remove(t as any);
+    bumpActive();
+  }
+  function onCanvasMouseDownForErase(opt: { target?: unknown; e?: Event }): void {
+    if (tool !== 'eraser') return;
+    erasing = true;
+    eraseHit(opt);
+  }
+  function onCanvasMouseMoveForErase(opt: { target?: unknown }): void {
+    if (tool !== 'eraser' || !erasing) return;
+    eraseHit(opt);
+  }
+  function onCanvasMouseUpForErase(): void {
+    erasing = false;
   }
 
   function deleteSelected(): void {
@@ -735,6 +832,15 @@
       canvas.on('mouse:move', onCanvasMouseMoveForPan);
       canvas.on('mouse:up', onCanvasMouseUpForPan);
 
+      // §49 — eraser tool. Object-level delete: hit-test the target
+      // under the pointer on mouse down + every mouse move while a
+      // button is held. Frames stay (use the Delete button or the
+      // Ungroup tool to remove them) so the user can erase scribbles
+      // without nuking the frame they live in.
+      canvas.on('mouse:down', onCanvasMouseDownForErase);
+      canvas.on('mouse:move', onCanvasMouseMoveForErase);
+      canvas.on('mouse:up', onCanvasMouseUpForErase);
+
       // Re-project the dot pattern after every render — cheap (just
       // assigns three numbers) and catches every pan/zoom path
       // (mouse wheel, spacebar drag, setViewportTransform, etc).
@@ -745,6 +851,16 @@
       window.addEventListener('keydown', onWindowKeyDown);
       window.addEventListener('keyup', onWindowKeyUp);
       window.addEventListener('blur', onWindowBlur);
+
+      // §49 — stylus pointer routing. Capture phase on wrapEl so we
+      // run before Fabric's own pointerdown handler on upperCanvasEl
+      // and the tool swap is already in place when Fabric dispatches
+      // to its brush. The restore listener lives on window so it
+      // catches release events that happen after the pointer leaves
+      // the canvas area.
+      wrapEl.addEventListener('pointerdown', onWrapPointerDown, true);
+      window.addEventListener('pointerup', onWindowPointerUpRestore);
+      window.addEventListener('pointercancel', onWindowPointerUpRestore);
     })();
     return () => { disposed = true; };
   });
@@ -795,6 +911,8 @@
   // the next stroke picks up changes without requiring a tool re-pick.
   // Includes swapping pen type, which re-reads the per-type preset
   // inside FreehandBrush on the next stroke.
+  // §49 — also refresh the free-drawing cursor so its diameter and
+  // color track the active pen.
   $effect(() => {
     if (!canvas || tool !== 'pen') return;
     const brush = canvas.freeDrawingBrush;
@@ -802,6 +920,7 @@
     brush.setPenType(penType);
     brush.width = penWidth;
     brush.color = penColor || themeInk();
+    canvas.freeDrawingCursor = buildPenCursor(penWidth, penColor || themeInk());
   });
 
   onDestroy(() => {
@@ -809,6 +928,9 @@
     window.removeEventListener('keydown', onWindowKeyDown);
     window.removeEventListener('keyup', onWindowKeyUp);
     window.removeEventListener('blur', onWindowBlur);
+    window.removeEventListener('pointerup', onWindowPointerUpRestore);
+    window.removeEventListener('pointercancel', onWindowPointerUpRestore);
+    wrapEl?.removeEventListener('pointerdown', onWrapPointerDown, true);
     teardownFrameDraw();
     void flushSave();
     canvas?.dispose();
