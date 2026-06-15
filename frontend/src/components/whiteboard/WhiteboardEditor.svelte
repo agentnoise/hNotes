@@ -700,7 +700,17 @@
       if (disposed) return;
       // §47 — Fabric canvas is transparent; the wrap div paints the
       // theme background color + dot pattern (matches diagram visuals).
-      canvas = new Canvas(canvasEl, { backgroundColor: 'transparent', preserveObjectStacking: true, selection: true });
+      // §49 — `enablePointerEvents: true` makes Fabric register
+      // `pointerdown`/move/up instead of `mousedown`/move/up on the
+      // upper canvas. The brush sees the real PointerEvent — without
+      // this, `ev.e` is a MouseEvent and `pressure`/`tiltX`/`pointerType`
+      // are all undefined, which silently kills Wacom pressure support.
+      canvas = new Canvas(canvasEl, {
+        backgroundColor: 'transparent',
+        preserveObjectStacking: true,
+        selection: true,
+        enablePointerEvents: true,
+      });
       // §45 — RoughCanvas bound to the same lower-canvas. Stashed on the
       // fabric canvas so the prototype-level _render patch can reach it.
       roughCanvas = new RoughCanvas(canvasEl);
