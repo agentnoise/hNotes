@@ -12,6 +12,7 @@
     Gradient,
     Pattern,
     ActiveSelection,
+    FabricImage,
   } from 'fabric';
   import { selectByLasso, type Point2D } from './lassoMath';
   import { FreehandBrush } from './brushes/FreehandBrush';
@@ -34,7 +35,10 @@
     isDirty,
     getError,
     getCurrentData,
+    getWorkspaceRoot,
   } from '@stores/whiteboard.svelte';
+  import AssetPickerModal from '@components/AssetPickerModal.svelte';
+  import { getAssetUrl } from '@utils/assetUrls';
   import { getCurrentMode } from '@stores/theme.svelte';
   import {
     Frame,
@@ -283,6 +287,39 @@
   let renameOpen = $state<boolean>(false);
   let renameDefault = $state<string>('');
   let renameFrameId = $state<string | null>(null);
+
+  // §56 — image picker modal state. Click-to-insert: the Image
+  // toolbar button (or `I` shortcut) opens the asset picker; on
+  // submit we load the asset as a FabricImage and add it at the
+  // canvas top-left with a sensible default scale.
+  let imagePickerOpen = $state<boolean>(false);
+  function addImage(): void {
+    imagePickerOpen = true;
+  }
+  async function insertImageFromAsset(path: string): Promise<void> {
+    imagePickerOpen = false;
+    if (!canvas || !path) return;
+    const url = getAssetUrl(path, getWorkspaceRoot());
+    try {
+      const img = await FabricImage.fromURL(url, { crossOrigin: 'anonymous' });
+      // Scale so the longest side is ~300px so a tall photo doesn't
+      // dominate the board on first drop; the user can resize from
+      // there with the normal Fabric controls.
+      const maxDim = 300;
+      const longest = Math.max(img.width ?? maxDim, img.height ?? maxDim);
+      const scale = longest > maxDim ? maxDim / longest : 1;
+      img.set({ left: 80, top: 80, scaleX: scale, scaleY: scale });
+      // Keep the in-canvas asset path so future re-resolution (e.g.
+      // moving workspaces) can rebuild the URL without re-uploading.
+      (img as unknown as { assetPath?: string }).assetPath = path;
+      (img as any).frameId = null;
+      canvas.add(img);
+      canvas.setActiveObject(img);
+      bumpActive();
+    } catch (err) {
+      console.warn('[Whiteboard] image insert failed:', err);
+    }
+  }
 
   // RoughCanvas lives in onMount; bound to the same lower-canvas as
   // fabric. The prototype-level _render patch reaches it via the fabric
@@ -800,6 +837,11 @@
         colorPopupOpen = !colorPopupOpen;
         e.preventDefault();
         return;
+      case 'i':
+      case 'I':
+        addImage();
+        e.preventDefault();
+        return;
       case '[':
         stepPenSize(-1);
         e.preventDefault();
@@ -1302,6 +1344,7 @@
       {groupSelected}
       {ungroupSelected}
       {deleteSelected}
+      {addImage}
       {zoomBy}
       {resetViewport}
       {canUndo}
@@ -1366,6 +1409,23 @@
   placeholder="Frame name"
   onSubmit={onRenameSubmit}
   onCancel={onRenameCancel}
+/>
+
+<AssetPickerModal
+  isOpen={imagePickerOpen}
+  onClose={() => { imagePickerOpen = false; }}
+  title="Add image"
+  description="Upload a new image or pick one from the workspace to drop onto the whiteboard."
+  workspaceRoot={getWorkspaceRoot()}
+  defaultTab="upload"
+  showPathInput={false}
+  showCaption={false}
+  showPreviewStatus={false}
+  previewObjectFit="contain"
+  submitLabel="Add"
+  showRemove={false}
+  autoUploadSubmit={false}
+  onSubmit={(path) => { void insertImageFromAsset(path); }}
 />
 
 <style>

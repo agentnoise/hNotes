@@ -47,6 +47,10 @@
     groupSelected: () => void;
     ungroupSelected: () => void;
     deleteSelected: () => void;
+    /** §56 — opens the image picker; the editor then loads and adds
+     *  a FabricImage to the canvas. Modeled as a command, not a tool
+     *  mode, because it requires async user input before placement. */
+    addImage: () => void;
     zoomBy: (factor: number) => void;
     resetViewport: () => void;
     /** §52 — undo/redo wiring. The flags drive the disabled state of
@@ -70,6 +74,7 @@
     groupSelected,
     ungroupSelected,
     deleteSelected,
+    addImage,
     zoomBy,
     resetViewport,
     canUndo,
@@ -96,6 +101,7 @@
   <button class="wb-tool" onclick={() => applyTool('rect')} title="Rectangle">▢ Rect</button>
   <button class="wb-tool" onclick={() => applyTool('ellipse')} title="Ellipse">◯ Ellipse</button>
   <button class="wb-tool" onclick={() => applyTool('diamond')} title="Diamond">◇ Diamond</button>
+  <button class="wb-tool" onclick={addImage} title="Insert image (I)">🖼 Image</button>
   <span class="wb-sep">|</span>
   <span class="wb-section">Lines</span>
   <button class="wb-tool" onclick={() => applyTool('line')} title="Line">╱ Line</button>
