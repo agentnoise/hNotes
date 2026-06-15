@@ -22,7 +22,10 @@
 
 import { safeGetItem, safeRemoveItem, safeSetItem } from '@utils/storage';
 import {
+  EASING_NAMES,
   PEN_TYPES,
+  type EasingName,
+  type PenAdvancedOverrides,
   type PenType,
 } from '../components/whiteboard/penPresets';
 
@@ -44,6 +47,10 @@ export interface WhiteboardPrefs {
   /** §54 — per-pen-type last-used colors. Same per-pen memory pattern
    *  as widths; lets Highlighter stay yellow while Pen stays black. */
   penColors?: Partial<Record<PenType, string>>;
+  /** §55 — per-pen-type advanced stroke-shape overrides
+   *  (thinning / smoothing / streamline / easing). Empty / missing
+   *  fields fall back to the pen's preset defaults. */
+  penAdvanced?: Partial<Record<PenType, PenAdvancedOverrides>>;
 }
 
 const PREFS_STORAGE_KEY = 'hnotes_wb_prefs';
@@ -87,6 +94,42 @@ function sanitizePenColors(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function isEasingName(v: unknown): v is EasingName {
+  return typeof v === 'string' && (EASING_NAMES as readonly string[]).includes(v);
+}
+
+function sanitizeAdvancedEntry(v: unknown): PenAdvancedOverrides | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const src = v as Record<string, unknown>;
+  const out: PenAdvancedOverrides = {};
+  if (typeof src.thinning === 'number' && src.thinning >= -1 && src.thinning <= 1) {
+    out.thinning = src.thinning;
+  }
+  if (typeof src.smoothing === 'number' && src.smoothing >= 0 && src.smoothing <= 1) {
+    out.smoothing = src.smoothing;
+  }
+  if (typeof src.streamline === 'number' && src.streamline >= 0 && src.streamline <= 1) {
+    out.streamline = src.streamline;
+  }
+  if (isEasingName(src.easing)) {
+    out.easing = src.easing;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizePenAdvanced(
+  v: unknown,
+): Partial<Record<PenType, PenAdvancedOverrides>> | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const out: Partial<Record<PenType, PenAdvancedOverrides>> = {};
+  for (const k of Object.keys(v as Record<string, unknown>)) {
+    if (!isPenType(k)) continue;
+    const entry = sanitizeAdvancedEntry((v as Record<string, unknown>)[k]);
+    if (entry) out[k] = entry;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /**
  * Read the persisted prefs. Returns `{}` when nothing is stored or the
  * stored value is unparseable — the caller falls back to its compiled-in
@@ -126,6 +169,8 @@ export function loadWhiteboardPrefs(): WhiteboardPrefs {
   if (sanitizedWidths) out.penWidths = sanitizedWidths;
   const sanitizedColors = sanitizePenColors(parsed.penColors);
   if (sanitizedColors) out.penColors = sanitizedColors;
+  const sanitizedAdvanced = sanitizePenAdvanced(parsed.penAdvanced);
+  if (sanitizedAdvanced) out.penAdvanced = sanitizedAdvanced;
 
   if (migrating) {
     safeSetItem(PREFS_STORAGE_KEY, JSON.stringify(out));

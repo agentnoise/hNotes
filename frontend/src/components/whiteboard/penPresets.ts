@@ -56,10 +56,10 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
   pen: {
     label: 'Pen',
     description: 'Smooth ballpoint — uniform-ish ink with slight endpoint taper.',
-    sizes: { xs: 1, s: 2, m: 3, l: 5, xl: 8 },
+    sizes: { xs: 1, s: 2, m: 3, l: 8, xl: 16 },
     defaultSize: 'm',
     minWidth: 1,
-    maxWidth: 12,
+    maxWidth: 24,
     opacity: 1,
     blendMode: 'source-over',
     defaultColor: null,
@@ -76,10 +76,10 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
   pencil: {
     label: 'Pencil',
     description: 'Lighter, softer — good for sketching.',
-    sizes: { xs: 1, s: 2, m: 3, l: 4, xl: 6 },
+    sizes: { xs: 1, s: 2, m: 3, l: 6, xl: 12 },
     defaultSize: 's',
     minWidth: 1,
-    maxWidth: 10,
+    maxWidth: 20,
     opacity: 0.85,
     blendMode: 'source-over',
     defaultColor: '#6b7280',
@@ -96,10 +96,10 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
   marker: {
     label: 'Marker',
     description: 'Wide, opaque — for emphasis and labels.',
-    sizes: { xs: 4, s: 6, m: 9, l: 12, xl: 16 },
+    sizes: { xs: 4, s: 6, m: 9, l: 18, xl: 32 },
     defaultSize: 'm',
     minWidth: 3,
-    maxWidth: 24,
+    maxWidth: 48,
     opacity: 1,
     blendMode: 'source-over',
     defaultColor: null,
@@ -116,10 +116,10 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
   highlighter: {
     label: 'Highlighter',
     description: 'Semi-transparent — overlapping strokes deepen via multiply blend.',
-    sizes: { xs: 6, s: 10, m: 14, l: 18, xl: 24 },
+    sizes: { xs: 6, s: 10, m: 14, l: 28, xl: 48 },
     defaultSize: 'm',
     minWidth: 4,
-    maxWidth: 36,
+    maxWidth: 72,
     opacity: 0.3,
     blendMode: 'multiply',
     defaultColor: '#fde047',
@@ -136,10 +136,10 @@ export const PEN_PRESETS: Record<PenType, PenPreset> = {
   brush: {
     label: 'Brush',
     description: 'Strongly pressure-responsive — paint-like.',
-    sizes: { xs: 2, s: 4, m: 8, l: 14, xl: 22 },
+    sizes: { xs: 2, s: 4, m: 8, l: 22, xl: 44 },
     defaultSize: 'm',
     minWidth: 1,
-    maxWidth: 40,
+    maxWidth: 80,
     opacity: 1,
     blendMode: 'source-over',
     defaultColor: null,
@@ -164,3 +164,58 @@ export function sizeForPreset(type: PenType, preset: SizePreset): number {
 }
 
 export const DEFAULT_PEN_TYPE: PenType = 'pen';
+
+/* ──────────────────────────────────────────────────────────────────
+ * §55 — Advanced per-pen tunables
+ *
+ * Four parameters the user can override per pen type via the
+ * Advanced popup in the prop bar. Defaults live in
+ * `strokeOptions` above. Overrides live in editor state and
+ * persist via `useWhiteboardPrefs`.
+ *
+ * `thinning` accepts [-1, 1]:
+ *   negative → strokes get THICKER with pressure
+ *    zero    → no width variation
+ *   positive → strokes get THINNER with hard pressure
+ *
+ * `smoothing` and `streamline` are both [0, 1].
+ *
+ * `easing` is a named curve resolved to a function at draw time.
+ * Stored as a name (not a function) because functions aren't
+ * JSON-serializable and we have to round-trip through localStorage.
+ * ──────────────────────────────────────────────────────────────── */
+
+export type EasingName = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
+
+export const EASING_NAMES: readonly EasingName[] = [
+  'linear',
+  'easeIn',
+  'easeOut',
+  'easeInOut',
+] as const;
+
+export const EASINGS: Record<EasingName, (t: number) => number> = {
+  linear: (t) => t,
+  easeIn: (t) => t * t,
+  easeOut: (t) => t * (2 - t),
+  easeInOut: (t) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t),
+};
+
+export interface PenAdvancedOverrides {
+  thinning?: number;
+  smoothing?: number;
+  streamline?: number;
+  easing?: EasingName;
+}
+
+export const ADVANCED_DEFAULT_EASING: EasingName = 'linear';
+
+/** All-empty per-pen overrides — what the editor starts with before
+ *  any user tweaks land. */
+export const EMPTY_PEN_ADVANCED: Record<PenType, PenAdvancedOverrides> = {
+  pen: {},
+  pencil: {},
+  marker: {},
+  highlighter: {},
+  brush: {},
+};

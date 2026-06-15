@@ -21,7 +21,9 @@ import { BaseBrush, Path, Point, type Canvas } from 'fabric';
 import { getStroke } from 'perfect-freehand';
 import {
   DEFAULT_PEN_TYPE,
+  EASINGS,
   PEN_PRESETS,
+  type PenAdvancedOverrides,
   type PenPreset,
   type PenType,
 } from '../penPresets';
@@ -41,6 +43,9 @@ const DEFAULT_PRESSURE = 0.5;
 export class FreehandBrush extends BaseBrush {
   private _points: PFPoint[] = [];
   private _penType: PenType = DEFAULT_PEN_TYPE;
+  /** §55 — per-pen user overrides on top of the preset's defaults.
+   *  Empty object means "use the preset as-is". */
+  private _advanced: PenAdvancedOverrides = {};
   /** Whether the in-progress stroke has real pressure data. Drives the
    *  perfect-freehand `simulatePressure` toggle. */
   private _hasRealPressure: boolean = false;
@@ -55,6 +60,12 @@ export class FreehandBrush extends BaseBrush {
 
   getPenType(): PenType {
     return this._penType;
+  }
+
+  /** §55 — set the user's per-pen advanced override. Fields are
+   *  merged over the preset's `strokeOptions` at draw time. */
+  setStrokeOverrides(overrides: PenAdvancedOverrides): void {
+    this._advanced = overrides;
   }
 
   private get preset(): PenPreset {
@@ -180,8 +191,16 @@ export class FreehandBrush extends BaseBrush {
   }
 
   private _strokePolygon(): number[][] {
+    const adv = this._advanced;
     return getStroke(this._points, {
       ...this.preset.strokeOptions,
+      // §55 — apply user overrides. Each field individually because
+      // we want unset (undefined) overrides to fall through to the
+      // preset, not zero them out.
+      ...(adv.thinning !== undefined ? { thinning: adv.thinning } : {}),
+      ...(adv.smoothing !== undefined ? { smoothing: adv.smoothing } : {}),
+      ...(adv.streamline !== undefined ? { streamline: adv.streamline } : {}),
+      ...(adv.easing ? { easing: EASINGS[adv.easing] } : {}),
       size: this.width,
       // Override the per-pen-type default when the stroke has real
       // stylus pressure data. The preset's `simulatePressure` still

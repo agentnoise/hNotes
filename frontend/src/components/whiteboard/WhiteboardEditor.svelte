@@ -17,9 +17,11 @@
   import { FreehandBrush } from './brushes/FreehandBrush';
   import {
     DEFAULT_PEN_TYPE,
+    EMPTY_PEN_ADVANCED,
     PEN_PRESETS,
     PEN_TYPES,
     SIZE_PRESETS,
+    type PenAdvancedOverrides,
     type PenType,
   } from './penPresets';
   import {
@@ -194,6 +196,14 @@
   // C shortcut can toggle it. Bindable so swatch clicks inside the
   // popup still close it.
   let colorPopupOpen = $state<boolean>(false);
+  // §55 — per-pen advanced overrides. Each slot is a partial of
+  // {thinning, smoothing, streamline, easing}. Empty / missing
+  // fields fall back to the pen's preset defaults at draw time.
+  let penAdvanced = $state<Record<PenType, PenAdvancedOverrides>>({
+    ...EMPTY_PEN_ADVANCED,
+  });
+  let advancedPopupOpen = $state<boolean>(false);
+  const penAdvancedCurrent = $derived(penAdvanced[penType]);
   let globalSketchy = $state<boolean>(false);
 
   function setPenType(t: PenType): void {
@@ -204,6 +214,9 @@
   }
   function setPenColor(c: string): void {
     penColors = { ...penColors, [penType]: c };
+  }
+  function setPenAdvanced(overrides: PenAdvancedOverrides): void {
+    penAdvanced = { ...penAdvanced, [penType]: overrides };
   }
 
   // §52 — undo/redo. The class itself isn't reactive; we mirror its
@@ -647,6 +660,7 @@
     if (next === 'pen') {
       const brush = new FreehandBrush(canvas);
       brush.setPenType(penType);
+      brush.setStrokeOverrides(penAdvancedCurrent);
       brush.width = penWidth;
       brush.color = penColor || themeInk();
       canvas.freeDrawingBrush = brush;
@@ -989,6 +1003,11 @@
     } else if (stored.color !== undefined) {
       penColors = { ...penColors, [penType]: stored.color };
     }
+    // §55 — advanced overrides. Missing entries fall back to empty,
+    // which means "use the preset as-is".
+    if (stored.penAdvanced) {
+      penAdvanced = { ...penAdvanced, ...stored.penAdvanced };
+    }
 
     (async () => {
       await loadWhiteboard(path);
@@ -1214,7 +1233,7 @@
     bgY = vt[5];
   }
 
-  // §44/§45/§48/§54 — persist prefs whenever any of them change.
+  // §44/§45/§48/§54/§55 — persist prefs whenever any of them change.
   // `width` and `color` mirror the active pen-type's current values so
   // a build that hasn't learned about per-type slots still finds usable
   // single values.
@@ -1226,6 +1245,7 @@
       penType,
       penWidths,
       penColors,
+      penAdvanced,
     });
   });
 
@@ -1240,6 +1260,7 @@
     const brush = canvas.freeDrawingBrush;
     if (!brush || !(brush instanceof FreehandBrush)) return;
     brush.setPenType(penType);
+    brush.setStrokeOverrides(penAdvancedCurrent);
     brush.width = penWidth;
     brush.color = penColor || themeInk();
     canvas.freeDrawingCursor = buildPenCursor(penWidth, penColor || themeInk());
@@ -1299,6 +1320,9 @@
       {setPenColor}
       palette={PALETTE}
       bind:colorPopupOpen
+      advanced={penAdvancedCurrent}
+      setAdvanced={setPenAdvanced}
+      bind:advancedPopupOpen
     />
 
     <div
