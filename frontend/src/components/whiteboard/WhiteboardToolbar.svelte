@@ -18,6 +18,7 @@
     | 'select'
     | 'pen'
     | 'eraser'
+    | 'lasso'
     | 'rect'
     | 'ellipse'
     | 'diamond'
@@ -118,6 +119,11 @@
     class:active={tool === 'select'}
     onclick={() => applyTool('select')}
     title="Select (S)">▭ Select</button>
+  <button
+    class="wb-tool"
+    class:active={tool === 'lasso'}
+    onclick={() => applyTool('lasso')}
+    title="Lasso (L) — drag a loop around objects to select them">◌ Lasso</button>
   <button class="wb-tool wb-tool-danger" onclick={deleteSelected} title="Delete selected">🗑️ Delete</button>
   <span class="wb-sep">|</span>
   <span class="wb-section">History</span>

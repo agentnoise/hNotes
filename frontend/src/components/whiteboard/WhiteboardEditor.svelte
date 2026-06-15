@@ -11,7 +11,9 @@
     Group,
     Gradient,
     Pattern,
+    ActiveSelection,
   } from 'fabric';
+  import { selectByLasso, type Point2D } from './lassoMath';
   import { FreehandBrush } from './brushes/FreehandBrush';
   import {
     DEFAULT_PEN_TYPE,
@@ -78,7 +80,7 @@
   }
   let { path }: Props = $props();
 
-  type Tool = 'select' | 'pen' | 'eraser' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame';
+  type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame';
 
   const PALETTE = [
     '#ffffff', '#e5e7eb', '#9ca3af', '#374151',
@@ -599,9 +601,16 @@
     // drawing or selection. The cursor doubles as the feedback that the
     // tool is armed; the deletion happens in the mouse:down/move
     // listeners installed alongside the other event wiring below.
+    // §53 — lasso shares the cursor treatment but uses its own polygon
+    // capture instead of per-object hit-testing.
     if (next === 'eraser') {
       canvas.defaultCursor = ERASER_CURSOR;
       canvas.hoverCursor = ERASER_CURSOR;
+    } else if (next === 'lasso') {
+      canvas.defaultCursor = 'crosshair';
+      canvas.hoverCursor = 'crosshair';
+      lassoing = false;
+      lassoPoints = [];
     } else {
       canvas.defaultCursor = 'default';
       canvas.hoverCursor = 'move';
@@ -734,6 +743,11 @@
         applyTool('select');
         e.preventDefault();
         return;
+      case 'l':
+      case 'L':
+        applyTool('lasso');
+        e.preventDefault();
+        return;
       case '[':
         stepPenSize(-1);
         e.preventDefault();
@@ -774,6 +788,98 @@
   // shouldn't delete an entire workspace section — explicit Ungroup
   // / Delete buttons own that destructive path.
   let erasing = false;
+
+  // §53 — lasso state + handlers. Captures a free-form polygon in
+  // scene-plane coords; mouse:up tests every object's world-space
+  // center against the polygon and builds an ActiveSelection from the
+  // matches. The dashed preview is drawn on contextTop each move so
+  // the user can see the loop closing as they draw it.
+  let lassoing = false;
+  let lassoPoints: Point2D[] = [];
+  function drawLassoPreview(): void {
+    if (!canvas) return;
+    const ctx = canvas.contextTop;
+    canvas.clearContext(ctx);
+    if (lassoPoints.length < 2) return;
+    const vt = canvas.viewportTransform;
+    ctx.save();
+    ctx.transform(vt[0], vt[1], vt[2], vt[3], vt[4], vt[5]);
+    ctx.strokeStyle = themeInk();
+    ctx.lineWidth = 1 / vt[0]; // keep visually 1px regardless of zoom
+    ctx.setLineDash([6 / vt[0], 4 / vt[0]]);
+    ctx.beginPath();
+    ctx.moveTo(lassoPoints[0].x, lassoPoints[0].y);
+    for (let i = 1; i < lassoPoints.length; i++) {
+      ctx.lineTo(lassoPoints[i].x, lassoPoints[i].y);
+    }
+    // Hint at the closing edge so the user knows the lasso will close.
+    ctx.lineTo(lassoPoints[0].x, lassoPoints[0].y);
+    ctx.stroke();
+    ctx.restore();
+  }
+  function finishLasso(): void {
+    if (!canvas) return;
+    canvas.clearContext(canvas.contextTop);
+    if (lassoPoints.length < 3) {
+      lassoPoints = [];
+      return;
+    }
+    // Map every object on the canvas (except frames-as-frames are
+    // skipped because lasso-around-everything happens routinely; users
+    // can still grab a frame by clicking its border with Select) and
+    // hit-test the lasso polygon against each center point.
+    const candidates = canvas
+      .getObjects()
+      .filter((o) => !isFrameObject(o))
+      .map((o) => {
+        const c = o.getCenterPoint();
+        return { id: '', center: { x: c.x, y: c.y }, ref: o };
+      });
+    const matches = selectByLasso(candidates, lassoPoints).map((m) => m.ref);
+    lassoPoints = [];
+    canvas.discardActiveObject();
+    if (matches.length === 0) {
+      canvas.requestRenderAll();
+      return;
+    }
+    if (matches.length === 1) {
+      canvas.setActiveObject(matches[0]);
+    } else {
+      const sel = new ActiveSelection(matches, { canvas });
+      canvas.setActiveObject(sel);
+    }
+    // Drop back to Select so the user can immediately manipulate the
+    // selection — the lasso has done its job.
+    applyTool('select');
+    canvas.requestRenderAll();
+    bumpActive();
+  }
+  // The Fabric event types for mouse:down/move don't expose a stable
+  // `pointer` field on their narrowed TS shape; we read it loosely
+  // since Fabric attaches the scene-plane point at runtime.
+  function onCanvasMouseDownForLasso(opt: any): void {
+    if (tool !== 'lasso') return;
+    const p = opt?.pointer ?? opt?.scenePoint;
+    if (!p) return;
+    lassoing = true;
+    lassoPoints = [{ x: p.x, y: p.y }];
+    drawLassoPreview();
+  }
+  function onCanvasMouseMoveForLasso(opt: any): void {
+    if (tool !== 'lasso' || !lassoing) return;
+    const p = opt?.pointer ?? opt?.scenePoint;
+    if (!p) return;
+    const last = lassoPoints[lassoPoints.length - 1];
+    if (last && last.x === p.x && last.y === p.y) return;
+    lassoPoints.push({ x: p.x, y: p.y });
+    drawLassoPreview();
+  }
+  function onCanvasMouseUpForLasso(): void {
+    if (tool !== 'lasso' || !lassoing) return;
+    lassoing = false;
+    finishLasso();
+  }
+
   function eraseHit(opt: { target?: unknown }): void {
     if (!canvas) return;
     const t = opt.target as { type?: string } | undefined;
@@ -1000,6 +1106,14 @@
       canvas.on('mouse:down', onCanvasMouseDownForErase);
       canvas.on('mouse:move', onCanvasMouseMoveForErase);
       canvas.on('mouse:up', onCanvasMouseUpForErase);
+
+      // §53 — lasso tool. Free-form polygon capture; mouse:up closes
+      // the loop, hit-tests object centers, and constructs an
+      // ActiveSelection from the matches. See finishLasso for the
+      // detailed semantics.
+      canvas.on('mouse:down', onCanvasMouseDownForLasso);
+      canvas.on('mouse:move', onCanvasMouseMoveForLasso);
+      canvas.on('mouse:up', onCanvasMouseUpForLasso);
 
       // Re-project the dot pattern after every render — cheap (just
       // assigns three numbers) and catches every pan/zoom path
