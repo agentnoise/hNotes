@@ -25,18 +25,8 @@
     type PenAdvancedOverrides,
     type PenType,
   } from './penPresets';
-  import {
-    loadWhiteboard,
-    scheduleSave,
-    flushSave,
-    clearWhiteboard,
-    isLoading,
-    isSaving,
-    isDirty,
-    getError,
-    getCurrentData,
-    getWorkspaceRoot,
-  } from '@stores/whiteboard.svelte';
+  import * as wbStore from '@stores/whiteboard.svelte';
+  import * as nbStore from '@stores/notebook.svelte';
   import AssetPickerModal from '@components/AssetPickerModal.svelte';
   import { getAssetUrl } from '@utils/assetUrls';
   import { getCurrentMode } from '@stores/theme.svelte';
@@ -93,6 +83,22 @@
     mode?: 'standard' | 'notebook';
   }
   let { path, mode: modeProp = 'standard' }: Props = $props();
+  // §58 — notebooks and whiteboards share the same on-canvas editor
+  // but live in their own stores (so a Whiteboard tab and a Notebook
+  // tab don't trample each other's loaded data). Pick the store off
+  // the file extension; the path doesn't change for the lifetime of
+  // the component instance so a one-shot selection is safe.
+  const isNotebookFile = path.endsWith('.notebook');
+  const loadFile = isNotebookFile ? nbStore.loadNotebook : wbStore.loadWhiteboard;
+  const clearFile = isNotebookFile ? nbStore.clearNotebook : wbStore.clearWhiteboard;
+  const scheduleSave = isNotebookFile ? nbStore.scheduleSave : wbStore.scheduleSave;
+  const flushSave = isNotebookFile ? nbStore.flushSave : wbStore.flushSave;
+  const isLoading = isNotebookFile ? nbStore.isLoading : wbStore.isLoading;
+  const isSaving = isNotebookFile ? nbStore.isSaving : wbStore.isSaving;
+  const isDirty = isNotebookFile ? nbStore.isDirty : wbStore.isDirty;
+  const getError = isNotebookFile ? nbStore.getError : wbStore.getError;
+  const getCurrentData = isNotebookFile ? nbStore.getCurrentData : wbStore.getCurrentData;
+  const getWorkspaceRoot = isNotebookFile ? nbStore.getWorkspaceRoot : wbStore.getWorkspaceRoot;
   /** Effective mode after reading the saved JSON. The saved value
    *  wins over the prop so a file's own `mode` field is authoritative
    *  on reload; if missing, the prop default applies. */
@@ -1081,7 +1087,7 @@
     }
 
     (async () => {
-      await loadWhiteboard(path);
+      await loadFile(path);
       if (disposed) return;
       // §47 — Fabric canvas is transparent; the wrap div paints the
       // theme background color + dot pattern (matches diagram visuals).
@@ -1373,7 +1379,7 @@
     void flushSave();
     canvas?.dispose();
     canvas = null;
-    clearWhiteboard();
+    clearFile();
   });
 </script>
 

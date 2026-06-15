@@ -26,6 +26,7 @@ pub mod templates;
 mod tests;
 pub mod themes;
 pub mod trash;
+pub mod notebooks;
 pub mod whiteboards;
 pub mod workspaces;
 pub mod ai;
@@ -119,6 +120,9 @@ pub fn router(state: AppState) -> Router {
         .route("/diagrams", post(diagrams::create_diagram))
         .route("/diagrams/*path", get(diagrams::get_diagram))
         .route("/diagrams/*path", put(diagrams::update_diagram))
+        .route("/notebooks", post(notebooks::create_notebook))
+        .route("/notebooks/*path", get(notebooks::get_notebook))
+        .route("/notebooks/*path", put(notebooks::update_notebook))
         .route("/templates", get(templates::list_templates))
         .route("/templates", post(templates::create_template))
         .route("/templates/instantiate", post(templates::instantiate_template))
