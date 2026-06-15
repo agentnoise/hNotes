@@ -59,6 +59,10 @@ export interface ViewportContext {
    *  threads through several non-viewport concerns (frame member
    *  bookkeeping, group disposal). */
   deleteSelected: () => void;
+  /** §58 — true when the editor is in notebook mode. Locks zoom at
+   *  1, confines pan to the vertical axis, and ignores wheel-zoom
+   *  shortcuts. Optional so older callers keep working as standard. */
+  isNotebook?: () => boolean;
 }
 
 /** Bound to the policy: never let the zoom escape [ZOOM_MIN, ZOOM_MAX]. */
@@ -91,7 +95,10 @@ export function createWhiteboardViewport(ctx: ViewportContext) {
   let panLast = { x: 0, y: 0 };
   let panPrevSelection = true;
 
+  const inNotebook = (): boolean => ctx.isNotebook?.() ?? false;
+
   function zoomBy(factor: number): void {
+    if (inNotebook()) return; // §58 — zoom locked at 1
     const canvas = ctx.getCanvas();
     if (!canvas) return;
     const next = clampZoom(canvas.getZoom() * factor);
@@ -105,6 +112,8 @@ export function createWhiteboardViewport(ctx: ViewportContext) {
   function resetViewport(): void {
     const canvas = ctx.getCanvas();
     if (!canvas) return;
+    // §58 — notebook only resets vertical pan; zoom is already 1 and
+    // horizontal pan is always 0.
     canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
     canvas.requestRenderAll();
     ctx.bumpActive();
@@ -117,6 +126,17 @@ export function createWhiteboardViewport(ctx: ViewportContext) {
     const e = opt.e;
     e.preventDefault();
     e.stopPropagation();
+    // §58 — notebook: zoom ignored, only vertical pan from wheel /
+    // two-finger scroll. Treat any vertical delta as scroll-down /
+    // up; horizontal deltas dropped.
+    if (inNotebook()) {
+      if (e.deltaY !== 0) {
+        canvas.relativePan({ x: 0, y: -e.deltaY } as any);
+        ctx.bumpActive();
+        ctx.schedulePersist();
+      }
+      return;
+    }
     // Trackpad pinch comes in as Ctrl+wheel from the OS. Treat plain
     // wheel (mouse) and Ctrl+wheel (trackpad pinch) both as zoom.
     // Shift+wheel pans the X axis. Plain trackpad two-finger scroll
@@ -208,7 +228,8 @@ export function createWhiteboardViewport(ctx: ViewportContext) {
     const dx = e.clientX - panLast.x;
     const dy = e.clientY - panLast.y;
     panLast = { x: e.clientX, y: e.clientY };
-    canvas.relativePan({ x: dx, y: dy } as any);
+    // §58 — notebook locks horizontal pan; only vertical scroll moves.
+    canvas.relativePan({ x: inNotebook() ? 0 : dx, y: dy } as any);
     ctx.bumpActive();
   }
 

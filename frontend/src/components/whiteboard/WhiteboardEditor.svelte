@@ -83,8 +83,21 @@
 
   interface Props {
     path: string;
+    /** §58 — restricted layout for hand-written notebook files.
+     *  'standard' keeps the existing whiteboard UX; 'notebook' swaps
+     *  the dotted bg for ruled paper, locks zoom at 1, hides shape /
+     *  image / frame tools, and confines pan to the vertical axis.
+     *  Read from / written to the saved JSON's `mode` field so files
+     *  saved as notebooks reload as notebooks regardless of the
+     *  caller's default. */
+    mode?: 'standard' | 'notebook';
   }
-  let { path }: Props = $props();
+  let { path, mode: modeProp = 'standard' }: Props = $props();
+  /** Effective mode after reading the saved JSON. The saved value
+   *  wins over the prop so a file's own `mode` field is authoritative
+   *  on reload; if missing, the prop default applies. */
+  let mode = $state<'standard' | 'notebook'>(modeProp);
+  const isNotebook = $derived(mode === 'notebook');
 
   type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame';
 
@@ -145,6 +158,9 @@
   // viewport transform onto background-position/size so the dots pan
   // and zoom in lockstep with the canvas contents.
   const BG_GAP = 20;
+  /** §58 — notebook mode uses ruled-paper line spacing. Fixed (no
+   *  zoom scaling) because zoom is locked. */
+  const NOTEBOOK_LINE_GAP = 32;
   let bgX = $state(0);
   let bgY = $state(0);
   let bgSize = $state(BG_GAP);
@@ -421,6 +437,7 @@
     schedulePersist,
     persist: () => persist(),
     deleteSelected: () => deleteSelected(),
+    isNotebook: () => isNotebook,
   });
   const {
     zoomBy,
@@ -675,6 +692,7 @@
     return JSON.stringify({
       kind: 'whiteboard',
       version: 1,
+      mode,
       fabric: canvas.toObject(HNOTES_CUSTOM_PROPS),
       viewport: canvas.viewportTransform,
     });
@@ -1084,8 +1102,16 @@
       (canvas as unknown as { __roughCanvas: RoughCanvas }).__roughCanvas = roughCanvas;
       fitCanvasToWrap();
       const data = getCurrentData() as
-        | { fabric?: object; viewport?: number[] }
+        | { fabric?: object; viewport?: number[]; mode?: 'standard' | 'notebook' }
         | null;
+      // §58 — pick up the saved mode first so subsequent setup
+      // (viewport restore, toolbar gating, bg swap) sees the right
+      // value. Legacy data without a `mode` field falls back to the
+      // prop default, which is 'standard' unless the caller asks for
+      // notebook (the new file-kind route will).
+      if (data?.mode === 'notebook' || data?.mode === 'standard') {
+        mode = data.mode;
+      }
       if (data?.fabric) {
         try {
           await canvas.loadFromJSON(data.fabric);
@@ -1096,6 +1122,12 @@
           // §46 lack this field; fall through to identity.
           if (Array.isArray(data.viewport) && data.viewport.length === 6) {
             canvas.setViewportTransform(data.viewport as any);
+            // §58 — notebook mode locks zoom at 1; if the saved
+            // viewport had a different zoom it gets clamped here.
+            if (isNotebook) {
+              const vt = canvas.viewportTransform;
+              canvas.setViewportTransform([1, 0, 0, 1, 0, vt[5]] as any);
+            }
           }
           // §47 — older boards persisted Fabric's `backgroundColor` as
           // the resolved theme surface (opaque white in light mode).
@@ -1277,6 +1309,15 @@
   function syncBgFromViewport(): void {
     if (!canvas) return;
     const vt = canvas.viewportTransform;
+    // §58 — notebook mode skips zoom math (zoom is locked at 1) and
+    // skips horizontal pan-tracking (no horizontal scroll). Lines just
+    // ride the vertical pan offset.
+    if (isNotebook) {
+      bgX = 0;
+      bgY = vt[5];
+      bgSize = NOTEBOOK_LINE_GAP;
+      return;
+    }
     const zoom = vt[0];
     const MIN_SCREEN_GAP = 12;
     let gapWorld = BG_GAP;
@@ -1351,6 +1392,7 @@
       zoomStep={ZOOM_STEP}
       {saving}
       {dirty}
+      {mode}
       {applyTool}
       {groupSelected}
       {ungroupSelected}
@@ -1382,6 +1424,7 @@
 
     <div
       class="wb-canvas-wrap"
+      class:wb-canvas-wrap--notebook={isNotebook}
       bind:this={wrapEl}
       style:background-position="{bgX}px {bgY}px"
       style:background-size="{bgSize}px {bgSize}px"
@@ -1462,5 +1505,17 @@
        antialiased edge. */
     background-image: radial-gradient(circle at center, var(--color-text-tertiary) 1.2px, transparent 1.6px);
     background-repeat: repeat;
+  }
+  /* §58 — notebook mode: ruled paper. Horizontal lines via a
+     linear-gradient; spacing comes from background-size (set
+     inline). The thin gradient stop produces a crisp 1px line
+     at the top of each tile. */
+  .wb-canvas-wrap--notebook {
+    background-image: linear-gradient(
+      to bottom,
+      var(--color-text-tertiary) 0,
+      var(--color-text-tertiary) 1px,
+      transparent 1px
+    );
   }
 </style>
