@@ -120,7 +120,6 @@ pub fn resolve_effective_root(
 /// If `root` already ends with `/`, concatenates directly; otherwise,
 /// inserts a `/` between them. Replaces raw `format!("{}/{}", root, path)`
 /// concatenation with a consistent helper.
-#[allow(dead_code)]
 pub fn join_root(root: &str, path: &str) -> String {
     if root.ends_with('/') {
         format!("{}{}", root, path)

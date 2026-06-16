@@ -63,7 +63,7 @@ impl TagIndex {
     /// Creates a new empty tag index without persistence. Used by tests
     /// and by call sites that don't need a disk snapshot; production
     /// startup goes through [`with_snapshot_path`] instead.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
     }
@@ -143,7 +143,7 @@ impl TagIndex {
     ///
     /// Uses `collect_md_contents` to walk the directory, then indexes tags
     /// from each file's content.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn build_from_dir(&mut self, data_dir: &Path) -> io::Result<()> {
         self.index.clear();
         let contents = collect_md_contents(data_dir, data_dir)?;
@@ -289,8 +289,9 @@ impl TagIndex {
         self.index.len()
     }
 
-    /// Returns true if the index is empty.
-    #[allow(dead_code)]
+    /// Test-only shortcut; production code reads `len()` via direct
+    /// inspection or doesn't need to inspect the index at all.
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.index.is_empty()
     }

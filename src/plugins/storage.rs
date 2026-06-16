@@ -348,7 +348,6 @@ pub fn get_plugin_wasm_bytes(root: &Path, plugin_id: &str) -> io::Result<Vec<u8>
     fs::read(&full_path)
 }
 
-#[allow(dead_code)]
 fn load_plugin_state(plugin_dir: &Path) -> PluginState {
     load_or_default_lossy(&plugin_dir.join(PLUGIN_STATE_FILE))
 }

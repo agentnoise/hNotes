@@ -417,19 +417,6 @@ impl Provider for OllamaProvider {
         })
     }
 
-    fn test_connection(&self) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<()>> + Send + '_>> {
-        Box::pin(async {
-            let url = format!("{}/api/tags", self.endpoint);
-            let response = self.client.get(&url)
-                .timeout(Duration::from_secs(5))
-                .send()
-                .await;
-            match response {
-                Ok(_) => Ok(()),
-                Err(e) => Err(classify_reqwest_error(e, &self.endpoint)),
-            }
-        })
-    }
 }
 
 #[cfg(test)]

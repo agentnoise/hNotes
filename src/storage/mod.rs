@@ -12,22 +12,19 @@ pub mod trash;
 pub mod tree;
 pub mod types;
 
-// Re-export public items for backward compatibility
-// Some re-exports are used by downstream consumers or tests;
-// suppress unused-import warnings at the module level.
-#[allow(unused_imports)]
+// Only items actually consumed through `storage::*` are re-exported.
+// Submodule-path consumers (`storage::helpers::*`, `storage::types::*`)
+// don't need a shortcut and the unused re-exports just confused the
+// dead-code lint after §60's marker sweep.
 pub use helpers::{
-    atomic_write_bytes, atomic_write_bytes_unique, atomic_write_json, copy_dir_recursive,
-    is_write_conflict, overview_note_name, prefix_path_for_index, rename_exclusive,
-    rename_with_fallback, slug_from_name, walk_md_files, walk_md_files_in_dir, walk_workspace,
+    atomic_write_bytes, atomic_write_json, is_write_conflict, slug_from_name, walk_workspace,
 };
-#[allow(unused_imports)]
 pub use path_util::PathUtil;
-#[allow(unused_imports)]
-pub use types::{
-    FileNode, TrashEntry, DIAGRAM_EXT, EXDEV_ERROR_CODE, NOTE_EXT, TRASH_DIR_NAME,
-    TRASH_METADATA_FILE, WHITEBOARD_EXT, WNOTE_EXT, WRITE_CONFLICT_PREFIX,
-};
+pub use types::{FileNode, TrashEntry, DIAGRAM_EXT, NOTE_EXT, WHITEBOARD_EXT, WNOTE_EXT};
+// Storage tests reach these constants through `storage::*`; production
+// code uses them via `storage::types::*` directly.
+#[cfg(test)]
+pub use types::{TRASH_DIR_NAME, TRASH_METADATA_FILE};
 
 /// StorageEngine handles the mapping of the filesystem to the application's note tree.
 pub struct StorageEngine {
@@ -56,11 +53,10 @@ impl StorageEngine {
         }
     }
 
-    /// Converts an absolute filesystem path to a relative path from root_dir.
-    /// Returns the original path if stripping the prefix fails.
-    /// Handles the case where root_dir is relative but abs_path is absolute
-    /// (or vice versa) by canonicalizing both paths before comparison.
-    #[allow(dead_code)]
+    /// Test-only shortcut that converts an absolute filesystem path to a
+    /// relative path from the engine's own `root_dir`. Production code
+    /// passes an explicit base via `relative_path_from`.
+    #[cfg(test)]
     pub fn relative_path(&self, abs_path: &std::path::Path) -> String {
         self.relative_path_from(abs_path, &self.root_dir)
     }

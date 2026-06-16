@@ -14,7 +14,7 @@
 //   rate_limit.rs  — RateLimiter (per-IP, configurable)
 //   cookies.rs     — Set-Cookie build/clear + parse hnotes_session
 //   responses.rs   — hand-rolled 401/403/429 JSON builders
-//   types.rs       — AuthInfo, AuthSource, request/response structs
+//   types.rs       — AuthInfo, request/response structs
 //   utils.rs       — require_permission
 
 mod cookies;

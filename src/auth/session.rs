@@ -9,7 +9,8 @@ use crate::storage::helpers::{atomic_write_json, load_or_default};
 use super::util::{is_expired, to_hex};
 
 pub const SESSIONS_FILE: &str = ".sessions.json";
-pub const DEFAULT_SESSION_MAX_AGE_HOURS: i64 = 720; // 30 days
+#[cfg(test)]
+const DEFAULT_SESSION_MAX_AGE_HOURS: i64 = 720; // 30 days
 
 const SESSION_TOKEN_BYTES: usize = 32;
 

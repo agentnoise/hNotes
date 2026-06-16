@@ -1,6 +1,4 @@
 use crate::ai::AiManager;
-#[allow(unused_imports)]
-use crate::auth::{self, ApiKeysConfig};
 use crate::api::helpers::IpNet;
 use crate::plugins::PluginRuntime;
 use crate::search::SearchIndex;
@@ -55,7 +53,6 @@ pub struct AppState {
     pub ai_manager: AiManager,
     pub plugin_runtime: Arc<PluginRuntime>,
     pub session_max_age_hours: u64,
-    #[allow(dead_code)]
     pub rate_limiter: crate::api::auth::RateLimiter,
     /// Blocking HTTP client passed to plugin host functions so
     /// `hnotes_http_fetch` can issue outbound requests. Process-wide
@@ -103,11 +100,6 @@ impl AppState {
         }
     }
 
-    #[allow(dead_code)]
-    pub fn load_api_keys(&self) -> Result<ApiKeysConfig, std::io::Error> {
-        let root = self.storage.root_dir();
-        auth::load_api_keys(root)
-    }
 }
 
 /// Parse a list of CIDR strings into `IpNet` values. Invalid entries are

@@ -106,7 +106,7 @@ impl ThemeManager {
     }
 
     /// Creates a ThemeManager from existing config + active (sync, for tests).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn from_config(data_dir: PathBuf, config: ThemesConfig, active: ActiveTheme) -> Self {
         Self {
             data_dir,

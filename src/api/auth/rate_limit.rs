@@ -74,10 +74,4 @@ impl RateLimiter {
         entries.remove(ip);
     }
 
-    /// Test/diagnostic helper: number of distinct IPs currently tracked.
-    /// Not used in production paths.
-    #[allow(dead_code)]
-    pub fn tracked_count(&self) -> usize {
-        self.entries.lock().unwrap().len()
-    }
 }

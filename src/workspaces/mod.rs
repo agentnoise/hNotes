@@ -142,7 +142,7 @@ impl WorkspaceManager {
     }
 
     /// Creates a WorkspaceManager from existing config (sync, for tests).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn from_config(data_dir: PathBuf, config: WorkspacesConfig) -> Self {
         Self {
             data_dir,
@@ -210,13 +210,6 @@ impl WorkspaceManager {
         persist_json_async(self.config_path(), guard.clone()).await
     }
 
-    /// Clears the active workspace preference and persists to disk.
-    #[allow(dead_code)]
-    pub async fn clear_active(&self) -> std::io::Result<()> {
-        let mut guard = self.config.write().await;
-        guard.active_workspace_id = None;
-        persist_json_async(self.config_path(), guard.clone()).await
-    }
 
     /// Returns the active workspace id, or None if not set.
     pub async fn active_workspace_id(&self) -> Option<String> {
