@@ -21,13 +21,15 @@ pub const WHITEBOARD_EXT: &str = "whiteboard";
 /// `{"kind":"diagram"}`. Same shape semantics as [`WHITEBOARD_EXT`].
 pub const DIAGRAM_EXT: &str = "diagram";
 
-/// File extension (bare, no dot) for hand-written notebook files.
-/// Notebooks share the Fabric.js whiteboard storage shape — the file
-/// contents validate as `{"kind":"whiteboard"}` — but carry a
+/// File extension (bare, no dot) for hand-written ("written") notes.
+/// Written notes share the Fabric.js whiteboard storage shape — the
+/// file contents validate as `{"kind":"whiteboard"}` — but carry a
 /// `"mode":"notebook"` field that gates the editor into restricted
 /// notebook layout (ruled bg, locked zoom, no shapes/images/frames).
-/// The on-disk file is `<name>.notebook`.
-pub const NOTEBOOK_EXT: &str = "notebook";
+/// The on-disk file is `<name>.wnote`. Originally called "notebooks";
+/// renamed in the §59 rebrand to fold the type into the existing
+/// "New Note" flow as a Markdown / Handwritten sub-option.
+pub const WNOTE_EXT: &str = "wnote";
 
 // Cross-device link error code varies by platform
 #[cfg(unix)]
@@ -71,13 +73,13 @@ pub struct FileNode {
     /// The frontend uses this to display the 🔀 icon and navigate to the diagram editor.
     #[serde(default)]
     pub is_diagram: bool,
-    /// Whether this file is a `.notebook` (restricted whiteboard) file.
-    /// Notebooks reuse the whiteboard editor in a mode that swaps the
-    /// dotted bg for ruled paper, locks zoom, and hides shape/image/
-    /// frame tools. The frontend uses this to display the 📓 icon and
-    /// route opens to the notebook view.
+    /// Whether this file is a `.wnote` (restricted whiteboard) file —
+    /// a "written note". Reuses the whiteboard editor in a mode that
+    /// swaps the dotted bg for ruled paper, locks zoom, and hides
+    /// shape/image/frame tools. The frontend uses this to display the
+    /// 📓 icon and route opens to the written-note view.
     #[serde(default)]
-    pub is_notebook: bool,
+    pub is_written_note: bool,
     /// Custom emoji icon for display in the file tree (e.g., "🎯").
     /// None means use the default icon (📄 for notes, 📁/📂 for folders).
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -22,10 +22,11 @@ export interface FileNode {
   /** True if this is a .diagram (Svelte Flow) node/edge diagram file. False for
    *  notes, databases, whiteboards, and directories. */
   is_diagram?: boolean;
-  /** True if this is a .notebook (restricted whiteboard) file. Notebooks
-   *  reuse the whiteboard editor in a layout that swaps the dotted bg for
-   *  ruled paper and hides shape / image / frame tools. */
-  is_notebook?: boolean;
+  /** True if this is a .wnote ("written note") file — a restricted
+   *  whiteboard. Written notes reuse the whiteboard editor in a layout
+   *  that swaps the dotted bg for ruled paper and hides shape / image
+   *  / frame tools. */
+  is_written_note?: boolean;
   /** Custom emoji icon for display in the file tree (e.g., "🎯").
    *  None/null means use the default icon (📄 for notes, 📁/📂 for folders). */
   icon?: string | null;
@@ -412,24 +413,26 @@ export type WhiteboardData = {
   mode?: 'standard' | 'notebook';
 };
 
-/** Request body for POST /api/v1/notebooks — create a new .notebook file. */
-export interface CreateNotebookRequest {
-  /** Human-readable name. Defaults to "Untitled Notebook" server-side. */
+/** Request body for POST /api/v1/written-notes — create a new .wnote file. */
+export interface CreateWrittenNoteRequest {
+  /** Human-readable name. Defaults to "Untitled Written Note" server-side. */
   name?: string;
   /** Folder path relative to workspace root. Defaults to root. */
   parent_path?: string;
 }
 
-/** Response from POST /api/v1/notebooks — the created file's relative path. */
-export interface CreateNotebookResponse {
-  /** Relative path including extension, e.g. "projects/my-notebook.notebook". */
+/** Response from POST /api/v1/written-notes — the created file's relative path. */
+export interface CreateWrittenNoteResponse {
+  /** Relative path including extension, e.g. "projects/my-note.wnote". */
   path: string;
 }
 
-/** Notebook JSON shape — identical to a whiteboard, with `mode: 'notebook'`
- *  baked in by the create endpoint's template. Aliased to keep the API
- *  client free of `as` casts. */
-export type NotebookData = WhiteboardData;
+/** Written-note JSON shape — identical to a whiteboard, with
+ *  `mode: 'notebook'` baked in by the create endpoint's template.
+ *  The mode value is kept as the string "notebook" for backward
+ *  compatibility with the editor's branching. Aliased so the API
+ *  client stays free of `as` casts. */
+export type WrittenNoteData = WhiteboardData;
 
 /** Request body for POST /api/v1/diagrams — create a new .diagram file */
 export interface CreateDiagramRequest {

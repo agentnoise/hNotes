@@ -19,7 +19,15 @@ import { createNewNote, createNewFolder } from './fileTree.svelte';
 import { refreshTree, findNodeByPath } from './fileTree.svelte';
 import { setSelectedPath } from './selectedNote.svelte';
 import { instantiateTemplate as storeInstantiateTemplate } from './templates.svelte';
+import { createWrittenNote } from './writtenNote.svelte';
+import { navigateToWrittenNote } from './router.svelte';
+import { openTab } from './tabs.svelte';
 import type { TemplateEntry } from '@app-types/index';
+
+/** §59 — note subtype picked in the modal: Markdown (regular `.md`)
+ *  vs Handwritten (`.wnote`, restricted Fabric.js canvas). Only
+ *  meaningful when `type === 'note'`. */
+export type NoteSubtype = 'markdown' | 'handwritten';
 
 /** Strip .md extension if present, returning the base note name */
 function stripMd(name: string): string {
@@ -28,6 +36,7 @@ function stripMd(name: string): string {
 
 let isOpen = $state(false);
 let type = $state<'note' | 'folder'>('note');
+let noteSubtype = $state<NoteSubtype>('markdown');
 let parentPath = $state<string | null>(null);
 let selectedTemplate = $state<TemplateEntry | null>(null);
 let afterCreateCallback = $state<((noteName: string) => void) | null>(null);
@@ -40,6 +49,14 @@ export function getType(): 'note' | 'folder' {
   return type;
 }
 
+export function getNoteSubtype(): NoteSubtype {
+  return noteSubtype;
+}
+
+export function setNoteSubtype(next: NoteSubtype): void {
+  noteSubtype = next;
+}
+
 export function getParentPath(): string | null {
   return parentPath;
 }
@@ -50,6 +67,10 @@ export function getSelectedTemplate(): TemplateEntry | null {
 
 export function openCreateItemModal(itemType: 'note' | 'folder', parent: string | null, callback?: (noteName: string) => void): void {
   type = itemType;
+  // §59 — every open starts on Markdown; the user picks Handwritten
+  // per modal session. Persisting the last choice across sessions
+  // would be confusing in a generic "+" flow.
+  noteSubtype = 'markdown';
   parentPath = parent;
   selectedTemplate = null;
   afterCreateCallback = callback ?? null;
@@ -100,6 +121,22 @@ export async function confirmCreateItem(name: string): Promise<void> {
     }
   } else {
     if (type === 'note') {
+      // §59 — branch on subtype: 'markdown' keeps the existing
+      // `.md` note flow; 'handwritten' creates a `.wnote` file via
+      // the written-note API, opens its tab, and navigates.
+      if (noteSubtype === 'handwritten') {
+        const subParent = parentPath ?? undefined;
+        // Strip any trailing .md the user / template tacked on —
+        // the written-note name shouldn't carry the markdown ext.
+        const baseName = name.endsWith('.md') ? name.slice(0, -3) : name;
+        const result = await createWrittenNote(baseName, subParent);
+        if (result) {
+          await refreshTree();
+          openTab(result.path);
+          navigateToWrittenNote(result.path);
+        }
+        return;
+      }
       // Fire the callback BEFORE createNewNote navigates away,
       // so the caller can insert content into the current editor.
       if (cb) {
@@ -115,6 +152,7 @@ export async function confirmCreateItem(name: string): Promise<void> {
 export function resetStore(): void {
   isOpen = false;
   type = 'note';
+  noteSubtype = 'markdown';
   parentPath = null;
   selectedTemplate = null;
   afterCreateCallback = null;

@@ -26,7 +26,7 @@
     type PenType,
   } from './penPresets';
   import * as wbStore from '@stores/whiteboard.svelte';
-  import * as nbStore from '@stores/notebook.svelte';
+  import * as wnStore from '@stores/writtenNote.svelte';
   import AssetPickerModal from '@components/AssetPickerModal.svelte';
   import { getAssetUrl } from '@utils/assetUrls';
   import { getCurrentMode } from '@stores/theme.svelte';
@@ -73,37 +73,40 @@
 
   interface Props {
     path: string;
-    /** §58 — restricted layout for hand-written notebook files.
+    /** §58/§59 — restricted layout for hand-written ("written") notes.
      *  'standard' keeps the existing whiteboard UX; 'notebook' swaps
      *  the dotted bg for ruled paper, locks zoom at 1, hides shape /
      *  image / frame tools, and confines pan to the vertical axis.
      *  Read from / written to the saved JSON's `mode` field so files
-     *  saved as notebooks reload as notebooks regardless of the
-     *  caller's default. */
+     *  saved in restricted layout reload that way regardless of the
+     *  caller's default.
+     *  The string value stays as `'notebook'` (rather than tracking
+     *  the §59 rename to "written note") for backward compatibility
+     *  with the on-disk JSON format. */
     mode?: 'standard' | 'notebook';
   }
   let { path, mode: modeProp = 'standard' }: Props = $props();
-  // §58 — notebooks and whiteboards share the same on-canvas editor
-  // but live in their own stores (so a Whiteboard tab and a Notebook
+  // §58 — writtenNotes and whiteboards share the same on-canvas editor
+  // but live in their own stores (so a Whiteboard tab and a WrittenNote
   // tab don't trample each other's loaded data). Pick the store off
   // the file extension; the path doesn't change for the lifetime of
   // the component instance so a one-shot selection is safe.
-  const isNotebookFile = path.endsWith('.notebook');
-  const loadFile = isNotebookFile ? nbStore.loadNotebook : wbStore.loadWhiteboard;
-  const clearFile = isNotebookFile ? nbStore.clearNotebook : wbStore.clearWhiteboard;
-  const scheduleSave = isNotebookFile ? nbStore.scheduleSave : wbStore.scheduleSave;
-  const flushSave = isNotebookFile ? nbStore.flushSave : wbStore.flushSave;
-  const isLoading = isNotebookFile ? nbStore.isLoading : wbStore.isLoading;
-  const isSaving = isNotebookFile ? nbStore.isSaving : wbStore.isSaving;
-  const isDirty = isNotebookFile ? nbStore.isDirty : wbStore.isDirty;
-  const getError = isNotebookFile ? nbStore.getError : wbStore.getError;
-  const getCurrentData = isNotebookFile ? nbStore.getCurrentData : wbStore.getCurrentData;
-  const getWorkspaceRoot = isNotebookFile ? nbStore.getWorkspaceRoot : wbStore.getWorkspaceRoot;
+  const isWrittenNoteFile = path.endsWith('.wnote');
+  const loadFile = isWrittenNoteFile ? wnStore.loadWrittenNote : wbStore.loadWhiteboard;
+  const clearFile = isWrittenNoteFile ? wnStore.clearWrittenNote : wbStore.clearWhiteboard;
+  const scheduleSave = isWrittenNoteFile ? wnStore.scheduleSave : wbStore.scheduleSave;
+  const flushSave = isWrittenNoteFile ? wnStore.flushSave : wbStore.flushSave;
+  const isLoading = isWrittenNoteFile ? wnStore.isLoading : wbStore.isLoading;
+  const isSaving = isWrittenNoteFile ? wnStore.isSaving : wbStore.isSaving;
+  const isDirty = isWrittenNoteFile ? wnStore.isDirty : wbStore.isDirty;
+  const getError = isWrittenNoteFile ? wnStore.getError : wbStore.getError;
+  const getCurrentData = isWrittenNoteFile ? wnStore.getCurrentData : wbStore.getCurrentData;
+  const getWorkspaceRoot = isWrittenNoteFile ? wnStore.getWorkspaceRoot : wbStore.getWorkspaceRoot;
   /** Effective mode after reading the saved JSON. The saved value
    *  wins over the prop so a file's own `mode` field is authoritative
    *  on reload; if missing, the prop default applies. */
   let mode = $state<'standard' | 'notebook'>(modeProp);
-  const isNotebook = $derived(mode === 'notebook');
+  const isWrittenNote = $derived(mode === 'notebook');
 
   type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame';
 
@@ -164,9 +167,14 @@
   // viewport transform onto background-position/size so the dots pan
   // and zoom in lockstep with the canvas contents.
   const BG_GAP = 20;
-  /** §58 — notebook mode uses ruled-paper line spacing. Fixed (no
+  /** §58 — writtenNote mode uses ruled-paper line spacing. Fixed (no
    *  zoom scaling) because zoom is locked. */
   const NOTEBOOK_LINE_GAP = 32;
+  /** §58 — writtenNote ruled-line background as a CSS `url(...)`. The
+   *  SVG is generated in TS with the resolved theme color baked in
+   *  because data-URI SVGs don't inherit `currentColor` from the
+   *  host element. Recomputed whenever the theme mode changes. */
+  let writtenNoteLineBg = $state<string>('');
   let bgX = $state(0);
   let bgY = $state(0);
   let bgSize = $state(BG_GAP);
@@ -443,7 +451,7 @@
     schedulePersist,
     persist: () => persist(),
     deleteSelected: () => deleteSelected(),
-    isNotebook: () => isNotebook,
+    isWrittenNote: () => isWrittenNote,
   });
   const {
     zoomBy,
@@ -687,6 +695,17 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   }
   function themeInk(): string { return cssVar('--color-text-primary', '#374151'); }
+  /** §58 — build the writtenNote ruled-line SVG with the resolved theme
+   *  color baked into the `fill` attribute. `<rect>` with
+   *  `shape-rendering="crispEdges"` and `preserveAspectRatio="none"`
+   *  is what gives us guaranteed-uniform 1px horizontal lines no
+   *  matter how the tile stretches. Colour gets URL-encoded so the
+   *  `#` doesn't break the data URI. */
+  function buildWrittenNoteLineBg(): string {
+    const color = cssVar('--color-text-tertiary', '#9ca3af');
+    const safeColor = encodeURIComponent(color);
+    return `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 32' preserveAspectRatio='none' shape-rendering='crispEdges'><rect width='1' height='1' fill='${safeColor}'/></svg>")`;
+  }
   function serialize(): string {
     if (!canvas) return '';
     // toObject(propsToInclude) — required for §45's sketchy/fillStyle/
@@ -1114,7 +1133,7 @@
       // (viewport restore, toolbar gating, bg swap) sees the right
       // value. Legacy data without a `mode` field falls back to the
       // prop default, which is 'standard' unless the caller asks for
-      // notebook (the new file-kind route will).
+      // notebook (the written-note route does).
       if (data?.mode === 'notebook' || data?.mode === 'standard') {
         mode = data.mode;
       }
@@ -1128,9 +1147,9 @@
           // §46 lack this field; fall through to identity.
           if (Array.isArray(data.viewport) && data.viewport.length === 6) {
             canvas.setViewportTransform(data.viewport as any);
-            // §58 — notebook mode locks zoom at 1; if the saved
+            // §58 — writtenNote mode locks zoom at 1; if the saved
             // viewport had a different zoom it gets clamped here.
-            if (isNotebook) {
+            if (isWrittenNote) {
               const vt = canvas.viewportTransform;
               canvas.setViewportTransform([1, 0, 0, 1, 0, vt[5]] as any);
             }
@@ -1301,6 +1320,11 @@
     // to nudge Fabric to repaint so any token-dependent object colors
     // (e.g. ink ones resolved at draw time) refresh.
     if (canvas && ready) canvas.requestRenderAll();
+    // §58 — the writtenNote SVG bg has its colour baked in (currentColor
+    // doesn't inherit into data-URI SVGs), so rebuild it on every
+    // theme change. Also covers the initial mount before any
+    // theme-switch event fires.
+    writtenNoteLineBg = buildWrittenNoteLineBg();
   });
 
   // Pan/zoom-track the dotted background so the dots feel anchored to
@@ -1315,12 +1339,18 @@
   function syncBgFromViewport(): void {
     if (!canvas) return;
     const vt = canvas.viewportTransform;
-    // §58 — notebook mode skips zoom math (zoom is locked at 1) and
+    // §58 — writtenNote mode skips zoom math (zoom is locked at 1) and
     // skips horizontal pan-tracking (no horizontal scroll). Lines just
     // ride the vertical pan offset.
-    if (isNotebook) {
+    if (isWrittenNote) {
       bgX = 0;
-      bgY = vt[5];
+      // §58 — round to integer device px so the ruled-line pattern
+      // stays pixel-aligned. Without this, fractional pan deltas put
+      // some tiles at e.g. y=100.4 and others at y=132.4; browsers
+      // anti-alias the 1px gradient stop across two device pixels for
+      // the fractional positions, making every ~Nth line appear
+      // thicker than its neighbours.
+      bgY = Math.round(vt[5]);
       bgSize = NOTEBOOK_LINE_GAP;
       return;
     }
@@ -1430,10 +1460,12 @@
 
     <div
       class="wb-canvas-wrap"
-      class:wb-canvas-wrap--notebook={isNotebook}
+      class:wb-canvas-wrap--writtenNote={isWrittenNote}
       bind:this={wrapEl}
-      style:background-position="{bgX}px {bgY}px"
-      style:background-size="{bgSize}px {bgSize}px"
+      style:--wb-bg-x="{bgX}px"
+      style:--wb-bg-y="{bgY}px"
+      style:--wb-bg-size="{bgSize}px"
+      style:--wb-writtenNote-line-bg={writtenNoteLineBg}
     >
       <canvas bind:this={canvasEl}></canvas>
       <WhiteboardFloatingPropertyBar
@@ -1510,18 +1542,37 @@
        theme; the slight color → transparent step gives the dot a soft
        antialiased edge. */
     background-image: radial-gradient(circle at center, var(--color-text-tertiary) 1.2px, transparent 1.6px);
+    background-position: var(--wb-bg-x, 0) var(--wb-bg-y, 0);
+    background-size: var(--wb-bg-size, 20px) var(--wb-bg-size, 20px);
     background-repeat: repeat;
   }
-  /* §58 — notebook mode: ruled paper. Horizontal lines via a
-     linear-gradient; spacing comes from background-size (set
-     inline). The thin gradient stop produces a crisp 1px line
-     at the top of each tile. */
-  .wb-canvas-wrap--notebook {
-    background-image: linear-gradient(
-      to bottom,
-      var(--color-text-tertiary) 0,
-      var(--color-text-tertiary) 1px,
-      transparent 1px
-    );
+  /* §58 — writtenNote mode: college-ruled paper.
+     Two stacked layers:
+       1. vertical margin line at x=60px (no pan, fixed to the
+          viewport's left edge — like real college-ruled paper)
+       2. horizontal ruled lines via an SVG data URI. `<rect>` with
+          `shape-rendering="crispEdges"` is the only way to get
+          guaranteed uniform 1px lines — CSS linear-gradients antialias
+          horizontal stops differently depending on tile rendering,
+          which we saw as "every Nth line looks thicker". The SVG
+          ships `fill="currentColor"` so we can theme it via the
+          `color` property below without hardcoding a hex inline.
+     The horizontal layer uses `background-size: 100% Npx` + `repeat-y`
+     so each tile spans the full canvas width, eliminating
+     width-dependent tile boundaries entirely. */
+  .wb-canvas-wrap--writtenNote {
+    background-image:
+      linear-gradient(
+        to right,
+        transparent 0,
+        transparent 60px,
+        var(--color-danger) 60px,
+        var(--color-danger) 61px,
+        transparent 61px
+      ),
+      var(--wb-writtenNote-line-bg);
+    background-position: 0 0, 0 var(--wb-bg-y, 0);
+    background-size: 100% 100%, 100% var(--wb-bg-size, 32px);
+    background-repeat: no-repeat, repeat-y;
   }
 </style>
