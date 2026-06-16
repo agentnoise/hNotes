@@ -4,20 +4,12 @@ use std::pin::Pin;
 use std::time::Duration;
 use tokio_stream::wrappers::ReceiverStream;
 
-#[allow(dead_code)]
 pub struct OllamaProvider {
     pub endpoint: String,
     pub client: reqwest::Client,
 }
 
 impl OllamaProvider {
-    #[allow(dead_code)]
-    pub fn new(endpoint: String) -> Self {
-        // Delegate to new_with_client so that both constructors share a
-        // single connection pool rather than each creating their own.
-        Self::new_with_client(endpoint, reqwest::Client::new())
-    }
-
     pub fn new_with_client(endpoint: String, client: reqwest::Client) -> Self {
         Self { endpoint, client }
     }
@@ -560,8 +552,11 @@ mod tests {
     }
 
     #[test]
-    fn test_ollama_provider_new() {
-        let provider = OllamaProvider::new("http://localhost:11434".to_string());
+    fn test_ollama_provider_new_with_client() {
+        let provider = OllamaProvider::new_with_client(
+            "http://localhost:11434".to_string(),
+            reqwest::Client::new(),
+        );
         assert_eq!(provider.endpoint, "http://localhost:11434");
     }
 }

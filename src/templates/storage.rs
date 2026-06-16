@@ -866,7 +866,7 @@ fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::databases::storage::{create_database, create_database_with_columns, create_row};
+    use crate::databases::storage::{create_database_with_columns, create_row};
     use crate::databases::{ColumnDef, ColumnType};
     use tempfile::TempDir;
 
@@ -1094,7 +1094,7 @@ mod tests {
         let tmp = setup();
         let root = tmp.path();
 
-        create_database(root, "My DB", None).unwrap();
+        create_database_with_columns(root, "My DB", None, None).unwrap();
         let result = create_template(root, &"my-db", &TemplateType::Database).unwrap();
 
         delete_template(root, &result.template.path).unwrap();

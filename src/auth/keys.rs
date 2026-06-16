@@ -55,14 +55,6 @@ pub fn hash_key(raw_key: &str) -> String {
     to_hex(hash.as_ref())
 }
 
-#[allow(dead_code)]
-pub fn verify_key(raw_key: &str, stored_hash: &str) -> bool {
-    let computed = hash_key(raw_key);
-    #[allow(deprecated)]
-    ring::constant_time::verify_slices_are_equal(computed.as_bytes(), stored_hash.as_bytes())
-        .is_ok()
-}
-
 pub fn is_key_expired(key: &ApiKey) -> bool {
     is_expired(key.expires_at)
 }
@@ -78,11 +70,6 @@ pub fn save_api_keys(root: &Path, config: &ApiKeysConfig) -> io::Result<()> {
 
 pub fn find_key_by_hash<'a>(keys: &'a [ApiKey], key_hash: &str) -> Option<&'a ApiKey> {
     keys.iter().find(|k| k.key_hash == key_hash)
-}
-
-#[allow(dead_code)]
-pub fn find_key_by_id<'a>(keys: &'a [ApiKey], id: &str) -> Option<&'a ApiKey> {
-    keys.iter().find(|k| k.id == id)
 }
 
 pub fn validate_key_id(id: &str) -> io::Result<()> {
@@ -143,18 +130,6 @@ mod tests {
         let h1 = hash_key("key-a");
         let h2 = hash_key("key-b");
         assert_ne!(h1, h2);
-    }
-
-    #[test]
-    fn test_verify_key_correct() {
-        let (raw, hash, _) = generate_api_key();
-        assert!(verify_key(&raw, &hash));
-    }
-
-    #[test]
-    fn test_verify_key_incorrect() {
-        let (_, hash, _) = generate_api_key();
-        assert!(!verify_key("wrong-key-value", &hash));
     }
 
     #[test]
@@ -266,18 +241,4 @@ mod tests {
         assert!(find_key_by_hash(&keys, "hash-b").is_none());
     }
 
-    #[test]
-    fn test_find_key_by_id() {
-        let keys = vec![ApiKey {
-            id: "id-1".to_string(),
-            label: "a".to_string(),
-            key_hash: "h".to_string(),
-            key_prefix: "p".to_string(),
-            permissions: vec![Permission::Read],
-            created_at: Utc::now(),
-            expires_at: None,
-        }];
-        assert!(find_key_by_id(&keys, "id-1").is_some());
-        assert!(find_key_by_id(&keys, "id-2").is_none());
-    }
 }

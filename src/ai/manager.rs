@@ -41,9 +41,7 @@ pub async fn validate_endpoint_url(url_str: &str) -> Result<(), ProviderError> {
         .map_err(ProviderError::Other)
 }
 
-#[allow(dead_code)]
 const AI_CONFIG_FILE: &str = ".ai-config.json";
-#[allow(dead_code)]
 const CONVERSATIONS_DIR: &str = ".ai/conversations";
 
 /// In-memory + API-request shape. The `api_key` field is always plaintext
@@ -143,29 +141,30 @@ impl AiManager {
         }
     }
 
-    /// Creates an AiManager from existing config (sync, for tests). The
-    /// resulting manager is NOT unlocked — `update_config` won't persist
-    /// the api_key to disk until `unlock` is called. Tests that don't
-    /// care about disk persistence can ignore this; tests that do should
-    /// call `unlock` with a dummy pincode after construction.
-    #[allow(dead_code)]
-    pub fn from_config(data_dir: PathBuf, config: AiConfig) -> Self {
-        Self {
-            data_dir,
-            config: Arc::new(RwLock::new(config)),
-            encryption_key: Arc::new(RwLock::new(None)),
-            encryption_salt: Arc::new(RwLock::new(None)),
-            client: reqwest::Client::new(),
-        }
-    }
-
     pub async fn config(&self) -> AiConfig {
         self.config.read().await.clone()
     }
 
+    /// Construct an AiManager from existing config without touching disk.
+    /// The resulting manager is NOT unlocked — `update_config` won't
+    /// persist the api_key until `unlock` is called. Used only by tests
+    /// that want to drive the manager without going through the file
+    /// system, so the constructor is gated to test builds.
+    #[cfg(test)]
+    pub fn from_config(data_dir: std::path::PathBuf, config: AiConfig) -> Self {
+        Self {
+            data_dir,
+            config: std::sync::Arc::new(tokio::sync::RwLock::new(config)),
+            encryption_key: std::sync::Arc::new(tokio::sync::RwLock::new(None)),
+            encryption_salt: std::sync::Arc::new(tokio::sync::RwLock::new(None)),
+            client: reqwest::Client::new(),
+        }
+    }
+
     /// True iff the manager has cached a pincode-derived encryption key
-    /// and is ready to encrypt api_key writes.
-    #[allow(dead_code)]
+    /// and is ready to encrypt api_key writes. Test-only observability;
+    /// production callers don't branch on lock state.
+    #[cfg(test)]
     pub async fn is_unlocked(&self) -> bool {
         self.encryption_key.read().await.is_some()
     }
