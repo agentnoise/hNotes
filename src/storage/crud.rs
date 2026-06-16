@@ -10,7 +10,7 @@ use crate::databases::HNOTESDB_EXT_BARE;
 use super::StorageEngine;
 
 impl StorageEngine {
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn create_note(&self, user_path: &str) -> io::Result<PathBuf> {
         self.create_note_at(&self.root_dir, user_path)
     }
@@ -42,7 +42,7 @@ impl StorageEngine {
         Ok(final_path)
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn create_folder(&self, user_path: &str) -> io::Result<PathBuf> {
         self.create_folder_at(&self.root_dir, user_path)
     }
@@ -88,7 +88,7 @@ impl StorageEngine {
     ///
     /// **Note**: Not currently called from API handlers (get_note reads bytes directly
     /// for frontmatter parsing). Retained for unit tests and potential future streaming use.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn open_note(&self, user_path: &str) -> io::Result<(std::fs::File, SystemTime, u64)> {
         let safe_path = PathUtil::sanitize_path(&self.root_dir, user_path)?;
         if !safe_path.is_file() {
@@ -108,7 +108,7 @@ impl StorageEngine {
     /// For directories, the destination path is used as-is.
     ///
     /// Uses `rename_exclusive` to avoid TOCTOU races on the destination check.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn move_or_rename(&self, old_user_path: &str, new_user_path: &str) -> io::Result<PathBuf> {
         self.move_or_rename_at(&self.root_dir, old_user_path, new_user_path)
     }
@@ -192,7 +192,7 @@ impl StorageEngine {
     /// returned. Use `is_write_conflict()` to detect this error at the API layer.
     ///
     /// Pass `None` to skip the concurrency check (unconditional write).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn write_note(
         &self,
         user_path: &str,

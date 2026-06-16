@@ -538,25 +538,6 @@ impl Provider for AnthropicProvider {
         })
     }
 
-    fn test_connection(
-        &self,
-    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<()>> + Send + '_>> {
-        Box::pin(async {
-            let url = format!("{}/models", API_BASE);
-            let mut req = self.client.get(&url).timeout(Duration::from_secs(10));
-            for (k, v) in self.auth_headers() {
-                req = req.header(k, v);
-            }
-            let response = req.send().await.map_err(classify_reqwest_error)?;
-            if response.status().is_success() {
-                Ok(())
-            } else {
-                let status = response.status().as_u16();
-                let body = response.text().await.unwrap_or_default();
-                Err(classify_status_error(status, &body))
-            }
-        })
-    }
 }
 
 #[cfg(test)]

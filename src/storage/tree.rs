@@ -34,7 +34,7 @@ impl StorageEngine {
     /// Recursively builds the file tree scoped to the data root (no workspace).
     /// Returns paths relative to root_dir instead of absolute filesystem paths.
     /// Used when no workspace is active.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn get_file_tree(&self) -> io::Result<Vec<FileNode>> {
         let canonical_root = self.root_dir.canonicalize()?;
         let icons =

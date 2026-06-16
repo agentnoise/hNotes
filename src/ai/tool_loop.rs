@@ -381,11 +381,6 @@ mod tests {
             })
         }
 
-        fn test_connection(
-            &self,
-        ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<()>> + Send + '_>> {
-            Box::pin(async { Ok(()) })
-        }
     }
 
     fn text_chunk(content: &str, done: bool) -> ChatChunk {

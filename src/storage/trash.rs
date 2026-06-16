@@ -85,7 +85,7 @@ impl StorageEngine {
     ///
     /// Uses metadata_lock to serialize load-modify-save sequences and
     /// TOCTOU hardening to verify the path still exists immediately before rename.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn move_to_trash(&self, user_path: &str) -> io::Result<TrashEntry> {
         self.move_to_trash_at(&self.root_dir, user_path)
     }

@@ -13,7 +13,7 @@ use std::io;
 
 use super::cookies::extract_session_token;
 use super::responses::{forbidden_response, unauthorized_response};
-use super::types::{AuthInfo, AuthSource};
+use super::types::AuthInfo;
 use super::utils::require_permission;
 
 pub async fn auth_middleware(
@@ -44,9 +44,7 @@ pub async fn auth_middleware(
         {
             Ok(Ok(true)) => {
                 let info = AuthInfo {
-                    key_id: String::new(),
                     permissions: vec![Permission::Admin],
-                    source: AuthSource::Session,
                 };
                 let mut req = req;
                 req.extensions_mut().insert(info);
@@ -90,9 +88,7 @@ pub async fn auth_middleware(
                     return unauthorized_response("API key has expired");
                 }
                 let info = AuthInfo {
-                    key_id: key.id.clone(),
                     permissions: key.permissions.clone(),
-                    source: AuthSource::ApiKey,
                 };
                 let mut req = req;
                 req.extensions_mut().insert(info);

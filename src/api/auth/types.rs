@@ -1,23 +1,12 @@
-// Request / response types for the auth endpoints, plus `AuthInfo` and
-// `AuthSource` carried in request extensions by the middleware.
+// Request / response types for the auth endpoints, plus `AuthInfo`
+// carried in request extensions by the middleware.
 
 use crate::auth::Permission;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AuthSource {
-    Session,
-    ApiKey,
-}
-
 #[derive(Clone)]
-#[allow(dead_code)]
 pub struct AuthInfo {
-    pub key_id: String,
-    #[allow(dead_code)]
     pub permissions: Vec<Permission>,
-    #[allow(dead_code)]
-    pub source: AuthSource,
 }
 
 #[derive(Deserialize)]

@@ -10,7 +10,6 @@ pub enum ProviderError {
     ConnectionFailed(String),
     ModelNotFound(String),
     Timeout,
-    #[allow(dead_code)]
     RateLimited,
     InvalidResponse(String),
     ConfigMissing,
@@ -140,8 +139,4 @@ pub trait Provider: Send + Sync {
         &self,
         request: CompletionRequest,
     ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<CompletionResponse>> + Send + '_>>;
-    #[allow(dead_code)]
-    fn test_connection(
-        &self,
-    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<()>> + Send + '_>>;
 }
