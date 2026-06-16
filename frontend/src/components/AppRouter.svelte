@@ -26,7 +26,7 @@
     getCurrentDatabasePath,
     getCurrentWhiteboardPath,
     getCurrentDiagramPath,
-    getCurrentNotebookPath,
+    getCurrentWrittenNotePath,
   } from '@stores/router.svelte';
 
   // Lazy loaders. Re-invoking the arrow function re-runs the import(),
@@ -43,13 +43,13 @@
   let currentDatabasePath = $derived(getCurrentDatabasePath());
   let currentWhiteboardPath = $derived(getCurrentWhiteboardPath());
   let currentDiagramPath = $derived(getCurrentDiagramPath());
-  let currentNotebookPath = $derived(getCurrentNotebookPath());
+  let currentWrittenNotePath = $derived(getCurrentWrittenNotePath());
 
   // Force-reload counters for the error boundary's Retry button. Bumping
   // the number re-keys the {#await} block and re-runs the import.
   let whiteboardRetry = $state(0);
   let diagramRetry = $state(0);
-  let notebookRetry = $state(0);
+  let writtenNoteRetry = $state(0);
 </script>
 
 {#if getWorkspaces().length === 0}
@@ -89,20 +89,23 @@
       </div>
     {/await}
   {/key}
-{:else if activeTabKind === 'notebook' && currentNotebookPath}
-  <!-- §58 — notebooks reuse the WhiteboardEditor in `mode="notebook"`.
-       Restricted layout (ruled bg, locked zoom, no shapes/images/frames)
-       is enforced inside the editor; the file's own saved `mode` field
-       takes precedence over the prop when the JSON loads. -->
-  {#key notebookRetry}
+{:else if activeTabKind === 'writtenNote' && currentWrittenNotePath}
+  <!-- §58/§59 — written notes (formerly "notebooks") reuse the
+       WhiteboardEditor in `mode="notebook"`. The mode string is kept
+       as "notebook" for compatibility with the editor's branching —
+       only the user-facing terminology changed. Restricted layout
+       (ruled bg, locked zoom, no shapes/images/frames) is enforced
+       inside the editor; the file's own saved `mode` field takes
+       precedence over the prop when the JSON loads. -->
+  {#key writtenNoteRetry}
     {#await loadWhiteboardEditor() then { default: WhiteboardEditor }}
-      {#key currentNotebookPath}
-        <WhiteboardEditor path={currentNotebookPath} mode="notebook" />
+      {#key currentWrittenNotePath}
+        <WhiteboardEditor path={currentWrittenNotePath} mode="notebook" />
       {/key}
     {:catch}
       <div class="app-empty-state" role="alert">
-        <p>Failed to load the notebook editor.</p>
-        <button class="retry-btn" onclick={() => notebookRetry++}>
+        <p>Failed to load the written-note editor.</p>
+        <button class="retry-btn" onclick={() => writtenNoteRetry++}>
           Retry
         </button>
       </div>

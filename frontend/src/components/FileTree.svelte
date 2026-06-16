@@ -16,6 +16,8 @@
     getParentPath as getCreateModalParent,
     getSelectedTemplate as getCreateModalSelectedTemplate,
     setSelectedTemplate as setCreateModalSelectedTemplate,
+    getNoteSubtype as getCreateModalNoteSubtype,
+    setNoteSubtype as setCreateModalNoteSubtype,
     openCreateItemModal,
     closeCreateItemModal,
     confirmCreateItem,
@@ -447,6 +449,8 @@
 <CreateItemModal
   isOpen={getCreateModalOpen()}
   type={getCreateModalType()}
+  noteSubtype={getCreateModalNoteSubtype()}
+  setNoteSubtype={setCreateModalNoteSubtype}
   parentPath={getCreateModalParent()}
   selectedTemplate={getCreateModalSelectedTemplate()}
   onTemplateSelect={setCreateModalSelectedTemplate}

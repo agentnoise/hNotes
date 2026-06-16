@@ -59,10 +59,11 @@ export interface ViewportContext {
    *  threads through several non-viewport concerns (frame member
    *  bookkeeping, group disposal). */
   deleteSelected: () => void;
-  /** §58 — true when the editor is in notebook mode. Locks zoom at
-   *  1, confines pan to the vertical axis, and ignores wheel-zoom
-   *  shortcuts. Optional so older callers keep working as standard. */
-  isNotebook?: () => boolean;
+  /** §58 — true when the editor is in restricted ("written-note")
+   *  layout. Locks zoom at 1, confines pan to the vertical axis, and
+   *  ignores wheel-zoom shortcuts. Optional so older callers keep
+   *  working as standard. */
+  isWrittenNote?: () => boolean;
 }
 
 /** Bound to the policy: never let the zoom escape [ZOOM_MIN, ZOOM_MAX]. */
@@ -95,10 +96,10 @@ export function createWhiteboardViewport(ctx: ViewportContext) {
   let panLast = { x: 0, y: 0 };
   let panPrevSelection = true;
 
-  const inNotebook = (): boolean => ctx.isNotebook?.() ?? false;
+  const inWrittenNote = (): boolean => ctx.isWrittenNote?.() ?? false;
 
   function zoomBy(factor: number): void {
-    if (inNotebook()) return; // §58 — zoom locked at 1
+    if (inWrittenNote()) return; // §58 — zoom locked at 1
     const canvas = ctx.getCanvas();
     if (!canvas) return;
     const next = clampZoom(canvas.getZoom() * factor);
@@ -126,10 +127,10 @@ export function createWhiteboardViewport(ctx: ViewportContext) {
     const e = opt.e;
     e.preventDefault();
     e.stopPropagation();
-    // §58 — notebook: zoom ignored, only vertical pan from wheel /
+    // §58 — written-note: zoom ignored, only vertical pan from wheel /
     // two-finger scroll. Treat any vertical delta as scroll-down /
     // up; horizontal deltas dropped.
-    if (inNotebook()) {
+    if (inWrittenNote()) {
       if (e.deltaY !== 0) {
         canvas.relativePan({ x: 0, y: -e.deltaY } as any);
         ctx.bumpActive();
@@ -228,8 +229,8 @@ export function createWhiteboardViewport(ctx: ViewportContext) {
     const dx = e.clientX - panLast.x;
     const dy = e.clientY - panLast.y;
     panLast = { x: e.clientX, y: e.clientY };
-    // §58 — notebook locks horizontal pan; only vertical scroll moves.
-    canvas.relativePan({ x: inNotebook() ? 0 : dx, y: dy } as any);
+    // §58 — written-note locks horizontal pan; only vertical scroll moves.
+    canvas.relativePan({ x: inWrittenNote() ? 0 : dx, y: dy } as any);
     ctx.bumpActive();
   }
 

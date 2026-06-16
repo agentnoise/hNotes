@@ -13,7 +13,7 @@
  */
 
 /** Current view type */
-export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'diagram' | 'notebook';
+export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'diagram' | 'writtenNote';
 
 import { clearSelection } from '@stores/selectedNote.svelte';
 import { encodePathSegments } from '@api/url';
@@ -39,10 +39,10 @@ let currentWhiteboardPath = $state<string | null>(null);
  *  "projects/flow.diagram" — same convention as whiteboards. */
 let currentDiagramPath = $state<string | null>(null);
 
-/** Current notebook path when viewing a notebook (null otherwise).
- *  Full file path INCLUDING the .notebook extension, e.g.
- *  "projects/meeting.notebook" — same convention as whiteboards. */
-let currentNotebookPath = $state<string | null>(null);
+/** Current written-note path when viewing a written note (null otherwise).
+ *  Full file path INCLUDING the .wnote extension, e.g.
+ *  "projects/meeting.wnote" — same convention as whiteboards. */
+let currentWrittenNotePath = $state<string | null>(null);
 
 /** Whether the router has been initialized */
 let initialized = $state(false);
@@ -106,7 +106,7 @@ function parseUrlView(): AppView {
   if (pathname.startsWith('/databases/')) return 'database';
   if (pathname.startsWith('/whiteboards/')) return 'whiteboard';
   if (pathname.startsWith('/diagrams/')) return 'diagram';
-  if (pathname.startsWith('/notebooks/')) return 'notebook';
+  if (pathname.startsWith('/written-notes/')) return 'writtenNote';
   return 'notes';
 }
 
@@ -130,11 +130,11 @@ function parseWhiteboardPath(): string | null {
   return match[1].split('/').map(decodeURIComponent).join('/');
 }
 
-/** Extract notebook path from /notebooks/:path* URL.
- *  The path can be multi-segment and includes the .notebook extension. */
-function parseNotebookPath(): string | null {
+/** Extract written-note path from /written-notes/:path* URL.
+ *  The path can be multi-segment and includes the .wnote extension. */
+function parseWrittenNotePath(): string | null {
   const pathname = window.location.pathname;
-  const match = pathname.match(/^\/notebooks\/(.+)$/);
+  const match = pathname.match(/^\/written-notes\/(.+)$/);
   if (!match) return null;
   return match[1].split('/').map(decodeURIComponent).join('/');
 }
@@ -171,10 +171,10 @@ export function getCurrentWhiteboardPath(): string | null {
   return currentWhiteboardPath;
 }
 
-/** Get the current notebook path (null when not viewing a notebook).
- *  The path includes the .notebook extension. */
-export function getCurrentNotebookPath(): string | null {
-  return currentNotebookPath;
+/** Get the current written-note path (null when not viewing a written note).
+ *  The path includes the .wnote extension. */
+export function getCurrentWrittenNotePath(): string | null {
+  return currentWrittenNotePath;
 }
 
 /** Get the current diagram path (null when not viewing a diagram).
@@ -205,7 +205,7 @@ export function navigateToPath(path: string | null): void {
   currentDatabasePath = null;
   currentWhiteboardPath = null;
   currentDiagramPath = null;
-  currentNotebookPath = null;
+  currentWrittenNotePath = null;
 }
 
 /** Navigate to the trash view */
@@ -220,7 +220,7 @@ export function navigateToTrash(): void {
   currentDatabasePath = null;
   currentWhiteboardPath = null;
   currentDiagramPath = null;
-  currentNotebookPath = null;
+  currentWrittenNotePath = null;
   clearSelection();
 }
 
@@ -238,7 +238,7 @@ export function navigateToDatabase(dbPath: string): void {
   currentDatabasePath = dbPath;
   currentWhiteboardPath = null;
   currentDiagramPath = null;
-  currentNotebookPath = null;
+  currentWrittenNotePath = null;
   clearSelection();
 }
 
@@ -257,7 +257,7 @@ export function navigateToWhiteboard(wbPath: string): void {
   currentDatabasePath = null;
   currentWhiteboardPath = wbPath;
   currentDiagramPath = null;
-  currentNotebookPath = null;
+  currentWrittenNotePath = null;
   clearSelection();
 }
 
@@ -276,25 +276,25 @@ export function navigateToDiagram(dgPath: string): void {
   currentDatabasePath = null;
   currentWhiteboardPath = null;
   currentDiagramPath = dgPath;
-  currentNotebookPath = null;
+  currentWrittenNotePath = null;
   clearSelection();
 }
 
 /** Navigate to a notebook view.
  *  nbPath is the full file path INCLUDING the .notebook extension,
  *  e.g. "projects/meeting.notebook". */
-export function navigateToNotebook(nbPath: string): void {
-  if (currentView === 'notebook' && currentNotebookPath === nbPath) {
+export function navigateToWrittenNote(nbPath: string): void {
+  if (currentView === 'writtenNote' && currentWrittenNotePath === nbPath) {
     return;
   }
   const urlPath = pathToUrl(nbPath);
-  window.history.pushState({}, '', `/notebooks/${urlPath}`);
+  window.history.pushState({}, '', `/written-notes/${urlPath}`);
   currentPath = null;
-  currentView = 'notebook';
+  currentView = 'writtenNote';
   currentDatabasePath = null;
   currentWhiteboardPath = null;
   currentDiagramPath = null;
-  currentNotebookPath = nbPath;
+  currentWrittenNotePath = nbPath;
   clearSelection();
 }
 
@@ -307,7 +307,7 @@ export function replacePath(path: string | null): void {
   currentDatabasePath = null;
   currentWhiteboardPath = null;
   currentDiagramPath = null;
-  currentNotebookPath = null;
+  currentWrittenNotePath = null;
 }
 
 /** Navigate to root (empty state) */
@@ -370,7 +370,7 @@ export function initRouter(): void {
   currentDatabasePath = parseDatabasePath();
   currentWhiteboardPath = parseWhiteboardPath();
   currentDiagramPath = parseDiagramPath();
-  currentNotebookPath = parseNotebookPath();
+  currentWrittenNotePath = parseWrittenNotePath();
 
   popstateHandler = () => {
     const path = parseUrlPath();
@@ -381,7 +381,7 @@ export function initRouter(): void {
     currentDatabasePath = dbPath;
     currentWhiteboardPath = parseWhiteboardPath();
     currentDiagramPath = parseDiagramPath();
-    currentNotebookPath = parseNotebookPath();
+    currentWrittenNotePath = parseWrittenNotePath();
     if (popstateCallback) {
       popstateCallback(path);
     }
@@ -407,7 +407,7 @@ export function resetStore(): void {
   currentDatabasePath = null;
   currentWhiteboardPath = null;
   currentDiagramPath = null;
-  currentNotebookPath = null;
+  currentWrittenNotePath = null;
   initialized = false;
   scrollPositions.clear();
   cursorPositions.clear();

@@ -25,8 +25,8 @@ pub use helpers::{
 pub use path_util::PathUtil;
 #[allow(unused_imports)]
 pub use types::{
-    FileNode, TrashEntry, DIAGRAM_EXT, EXDEV_ERROR_CODE, NOTE_EXT, NOTEBOOK_EXT,
-    TRASH_DIR_NAME, TRASH_METADATA_FILE, WHITEBOARD_EXT, WRITE_CONFLICT_PREFIX,
+    FileNode, TrashEntry, DIAGRAM_EXT, EXDEV_ERROR_CODE, NOTE_EXT, TRASH_DIR_NAME,
+    TRASH_METADATA_FILE, WHITEBOARD_EXT, WNOTE_EXT, WRITE_CONFLICT_PREFIX,
 };
 
 /// StorageEngine handles the mapping of the filesystem to the application's note tree.

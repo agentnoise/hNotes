@@ -83,10 +83,10 @@ export {
 } from './diagrams';
 
 export {
-  createNotebook,
-  getNotebook,
-  updateNotebook,
-} from './notebooks';
+  createWrittenNote,
+  getWrittenNote,
+  updateWrittenNote,
+} from './writtenNotes';
 
 export {
   listTemplates,

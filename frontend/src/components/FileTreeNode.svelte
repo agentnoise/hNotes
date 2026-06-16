@@ -45,6 +45,8 @@
     getParentPath as getCreateModalParent,
     getSelectedTemplate as getCreateModalSelectedTemplate,
     setSelectedTemplate as setCreateModalSelectedTemplate,
+    getNoteSubtype as getCreateModalNoteSubtype,
+    setNoteSubtype as setCreateModalNoteSubtype,
     openCreateItemModal,
     closeCreateItemModal,
     confirmCreateItem,
@@ -53,8 +55,7 @@
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
   import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
-  import { openCreateNotebookModal } from '@stores/createNotebookModal.svelte';
-  import { getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentDiagramPath, getCurrentNotebookPath } from '@stores/router.svelte';
+  import { getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentDiagramPath, getCurrentWrittenNotePath } from '@stores/router.svelte';
   import { openTab as openTabStore, getActiveTab } from '@stores/tabs.svelte';
   import { createTemplateFromItem, getError } from '@stores/templates.svelte';
   import { setIconForPath } from '@stores/icons.svelte';
@@ -88,7 +89,7 @@
   let isDatabase = $derived(!!node.is_database);
   let isWhiteboard = $derived(!!node.is_whiteboard);
   let isDiagram = $derived(!!node.is_diagram);
-  let isNotebook = $derived(!!node.is_notebook);
+  let isWrittenNote = $derived(!!node.is_written_note);
   let expanded = $derived(isExpanded(node.path));
   let selected = $derived(!node.is_dir && (() => {
     const active = getActiveTab();
@@ -105,8 +106,8 @@
     if (isDiagram && view === 'diagram') {
       return getCurrentDiagramPath() === node.path;
     }
-    if (isNotebook && view === 'notebook') {
-      return getCurrentNotebookPath() === node.path;
+    if (isWrittenNote && view === 'writtenNote') {
+      return getCurrentWrittenNotePath() === node.path;
     }
     return false;
   })());
@@ -120,8 +121,8 @@
           ? node.name.replace(/\.whiteboard$/, '')
           : isDiagram
             ? node.name.replace(/\.diagram$/, '')
-            : isNotebook
-              ? node.name.replace(/\.notebook$/, '')
+            : isWrittenNote
+              ? node.name.replace(/\.wnote$/, '')
               : node.name.replace(/\.md$/, ''),
   );
   let hasOverview = $derived(isFolder && !!node.overview_path);
@@ -725,11 +726,6 @@
     openCreateDiagramModal(node.path);
   }
 
-  function handleAddNotebook(): void {
-    showAddMenu = false;
-    openCreateNotebookModal(node.path);
-  }
-
   function handleCreateItem(name: string): void {
     confirmCreateItem(name);
   }
@@ -832,7 +828,7 @@
           showEmojiPicker = !showEmojiPicker;
         }
       }}
-    >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : isWhiteboard ? '🎨' : isDiagram ? '🔀' : isNotebook ? '📓' : '📄')}</span>
+    >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : isWhiteboard ? '🎨' : isDiagram ? '🔀' : isWrittenNote ? '📓' : '📄')}</span>
     {#if showEmojiPicker}
       <EmojiPicker
         x={emojiPickerPos.x}
@@ -896,7 +892,6 @@
                 <button class="add-menu-item" onclick={handleAddDatabase}>🗃️ New Database</button>
                 <button class="add-menu-item" onclick={handleAddWhiteboard}>🎨 New Whiteboard</button>
                 <button class="add-menu-item" onclick={handleAddDiagram}>🔀 New Diagram</button>
-                <button class="add-menu-item" onclick={handleAddNotebook}>📓 New Notebook</button>
                 <div class="add-menu-separator"></div>
                 <button class="add-menu-item" onclick={handleImportFilesHere}>📥 Import Files</button>
                 <button class="add-menu-item" onclick={handleImportFolderHere}>📂 Import Folder</button>
@@ -946,6 +941,8 @@
 <CreateItemModal
   isOpen={getCreateModalOpen()}
   type={getCreateModalType()}
+  noteSubtype={getCreateModalNoteSubtype()}
+  setNoteSubtype={setCreateModalNoteSubtype}
   parentPath={getCreateModalParent()}
   selectedTemplate={getCreateModalSelectedTemplate()}
   onTemplateSelect={setCreateModalSelectedTemplate}
