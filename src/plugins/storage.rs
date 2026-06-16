@@ -329,7 +329,6 @@ pub fn save_plugin_settings(
     atomic_write_json(&settings_path, settings)
 }
 
-#[allow(dead_code)]
 pub fn get_plugin_wasm_bytes(root: &Path, plugin_id: &str) -> io::Result<Vec<u8>> {
     let plugin = get_plugin(root, plugin_id)?.ok_or_else(|| {
         io::Error::new(
@@ -350,21 +349,6 @@ pub fn get_plugin_wasm_bytes(root: &Path, plugin_id: &str) -> io::Result<Vec<u8>
 }
 
 #[allow(dead_code)]
-pub fn get_plugin_client_js_path(root: &Path, plugin_id: &str) -> io::Result<String> {
-    let plugin = get_plugin(root, plugin_id)?.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("Plugin '{}' not found", plugin_id),
-        )
-    })?;
-
-    plugin
-        .manifest
-        .client
-        .map(|c| c.js)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Plugin has no client JS config"))
-}
-
 fn load_plugin_state(plugin_dir: &Path) -> PluginState {
     load_or_default_lossy(&plugin_dir.join(PLUGIN_STATE_FILE))
 }

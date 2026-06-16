@@ -56,8 +56,6 @@ struct LoadedInstance {
 #[derive(Clone, Default)]
 pub struct HostState {
     pub permissions: Vec<PluginPermission>,
-    #[allow(dead_code)]
-    pub plugin_id: String,
     /// Workspace root the plugin's note/file/database ops resolve against.
     /// This is the *active workspace* root (from the request's `?root=`),
     /// NOT the global data dir — so plugin writes land where the user's
@@ -78,10 +76,7 @@ pub struct HostState {
 pub enum RuntimeError {
     LoadError(String),
     InstantiateError(String),
-    #[allow(dead_code)]
     CallError(String),
-    #[allow(dead_code)]
-    PermissionDenied(String),
     NotFound(String),
 }
 
@@ -91,7 +86,6 @@ impl std::fmt::Display for RuntimeError {
             RuntimeError::LoadError(msg) => write!(f, "Plugin load error: {}", msg),
             RuntimeError::InstantiateError(msg) => write!(f, "Plugin instantiate error: {}", msg),
             RuntimeError::CallError(msg) => write!(f, "Plugin call error: {}", msg),
-            RuntimeError::PermissionDenied(msg) => write!(f, "Permission denied: {}", msg),
             RuntimeError::NotFound(msg) => write!(f, "Plugin not found: {}", msg),
         }
     }
@@ -275,7 +269,6 @@ impl PluginRuntime {
     /// Dispatch an HTTP request to the plugin's `handle_request` export.
     /// Host functions invoked from inside the WASM call get access to the
     /// storage + HTTP client passed here.
-    #[allow(dead_code)]
     pub async fn call_handle_request(
         &self,
         plugin_id: &str,
@@ -299,7 +292,6 @@ impl PluginRuntime {
         // allowed." The scheduler path already does this; the HTTP path
         // needs to as well.
         let engine = self.engine.clone();
-        let plugin_id = plugin_id.to_string();
         let method = method.to_string();
         let path = path.to_string();
         let body = body.to_string();
@@ -308,7 +300,6 @@ impl PluginRuntime {
                 &engine,
                 &instance_pre,
                 &permissions,
-                &plugin_id,
                 &method,
                 &path,
                 &body,
@@ -320,14 +311,13 @@ impl PluginRuntime {
         .map_err(|e| RuntimeError::CallError(format!("Plugin call task failed: {}", e)))?
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub async fn is_loaded(&self, plugin_id: &str) -> bool {
         let instances = self.instances.read().await;
         instances.contains_key(plugin_id)
     }
 }
 
-#[allow(dead_code)]
 fn build_request_args(
     func_ty: &wasmtime::FuncType,
     method: &str,
@@ -514,7 +504,6 @@ fn spawn_scheduler(
             let engine_c = engine.clone();
             let pre_c = instance_pre.clone();
             let perms_c = permissions.clone();
-            let pid_c = plugin_id.clone();
             let endpoint_c = schedule.endpoint.clone();
             let http_c = http.clone();
             let result = tokio::task::spawn_blocking(move || {
@@ -522,7 +511,6 @@ fn spawn_scheduler(
                     &engine_c,
                     &pre_c,
                     &perms_c,
-                    &pid_c,
                     "POST",
                     &endpoint_c,
                     &settings_json,
@@ -553,7 +541,6 @@ fn execute_handle_request(
     engine: &wasmtime::Engine,
     instance_pre: &wasmtime::InstancePre<HostState>,
     permissions: &[PluginPermission],
-    plugin_id: &str,
     method: &str,
     path: &str,
     body: &str,
@@ -562,7 +549,6 @@ fn execute_handle_request(
 ) -> Result<String, RuntimeError> {
     let host_state = HostState {
         permissions: permissions.to_vec(),
-        plugin_id: plugin_id.to_string(),
         root,
         http,
         body: body.as_bytes().to_vec(),
@@ -1121,7 +1107,7 @@ fn is_url_allowed_with_perms(url: &str, permissions: &[PluginPermission]) -> boo
     crate::security::url::check_url_static(url, &policy).is_ok()
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn has_permission(permissions: &[PluginPermission], required: &PluginPermission) -> bool {
     permissions.contains(required)
 }
@@ -1140,9 +1126,6 @@ mod tests {
     fn test_runtime_error_display() {
         let err = RuntimeError::LoadError("test error".to_string());
         assert!(err.to_string().contains("test error"));
-
-        let err = RuntimeError::PermissionDenied("http:fetch".to_string());
-        assert!(err.to_string().contains("http:fetch"));
 
         let err = RuntimeError::NotFound("plugin-x".to_string());
         assert!(err.to_string().contains("plugin-x"));
@@ -1279,17 +1262,6 @@ mod tests {
     async fn test_is_loaded() {
         let runtime = PluginRuntime::new().unwrap();
         assert!(!runtime.is_loaded("test-plugin").await);
-    }
-
-    #[test]
-    fn test_host_state_clone() {
-        let state = HostState {
-            permissions: vec![PluginPermission::ReadNotes],
-            plugin_id: "test".to_string(),
-            ..HostState::default()
-        };
-        let cloned = state.clone();
-        assert_eq!(cloned.plugin_id, "test");
     }
 
     #[test]
