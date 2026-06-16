@@ -33,16 +33,16 @@ use axum::{
 /// Per-type configuration for written notes. The JSON shape is shared
 /// with whiteboards (`kind: "whiteboard"`); the on-disk extension and
 /// the embedded `mode` field are what mark it as a written note. The
-/// template includes `mode: "notebook"` so a freshly-created file
+/// template includes `mode: "handwritten"` so a freshly-created file
 /// opens in restricted layout without any frontend post-processing.
-/// The `mode` value stays "notebook" for backward compatibility with
-/// already-shipped editor code that branches on that exact string.
+/// (Earlier prototypes used `mode: "notebook"`; the editor still
+/// accepts that legacy value on read for backward compat.)
 const SPEC: CanvasSpec = CanvasSpec {
     ext: crate::storage::WNOTE_EXT,
     kind: "whiteboard",
     friendly: "Written Note",
     default_name: "Untitled Written Note",
-    empty_template: r##"{"kind":"whiteboard","version":1,"mode":"notebook","fabric":{"objects":[],"background":"#ffffff"}}"##,
+    empty_template: r##"{"kind":"whiteboard","version":1,"mode":"handwritten","fabric":{"objects":[],"background":"#ffffff"}}"##,
 };
 
 /// POST /api/v1/written-notes — create a new `.wnote` file.
@@ -86,9 +86,9 @@ mod tests {
     }
 
     #[test]
-    fn test_empty_written_note_template_carries_notebook_mode() {
+    fn test_empty_written_note_template_carries_handwritten_mode() {
         // Spot-check the mode field — if the template ever drops it, a
         // freshly-created written note would open in standard layout.
-        assert!(SPEC.empty_template.contains(r#""mode":"notebook""#));
+        assert!(SPEC.empty_template.contains(r#""mode":"handwritten""#));
     }
 }

@@ -42,10 +42,10 @@
     /** Save-status badges. */
     saving: boolean;
     dirty: boolean;
-    /** §58 — when 'notebook', hide shape / image / frame / zoom UI
-     *  and the sketchy toggle. Pen / Eraser / Lasso / Select / Delete
-     *  / History stay so the user can still work with text strokes. */
-    mode?: 'standard' | 'notebook';
+    /** §58/§59 — when 'handwritten', hide shape / image / frame / zoom
+     *  UI and the sketchy toggle. Pen / Eraser / Lasso / Select /
+     *  Delete / History stay so the user can still work with strokes. */
+    mode?: 'standard' | 'handwritten';
     /** Parent-supplied callbacks. The toolbar never mutates canvas state. */
     applyTool: (next: Tool) => void;
     groupSelected: () => void;
@@ -101,7 +101,7 @@
     class:active={tool === 'eraser'}
     onclick={() => applyTool('eraser')}
     title="Eraser (E) — click or drag over a stroke to remove it (frames skipped)">⌫ Eraser</button>
-  {#if mode !== 'notebook'}
+  {#if mode !== 'handwritten'}
     <span class="wb-sep">|</span>
     <span class="wb-section">Shapes</span>
     <button class="wb-tool" onclick={() => applyTool('rect')} title="Rectangle">▢ Rect</button>
@@ -150,7 +150,7 @@
     onclick={redo}
     disabled={!canRedo}
     title="Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)">↷ Redo</button>
-  {#if mode !== 'notebook'}
+  {#if mode !== 'handwritten'}
     <span class="wb-sep">|</span>
     <!-- §45 — global default: newly-created shapes are born sketchy
          when this is on. Existing shapes are not retroactively touched. -->

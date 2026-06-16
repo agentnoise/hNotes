@@ -74,16 +74,17 @@
   interface Props {
     path: string;
     /** §58/§59 — restricted layout for hand-written ("written") notes.
-     *  'standard' keeps the existing whiteboard UX; 'notebook' swaps
-     *  the dotted bg for ruled paper, locks zoom at 1, hides shape /
-     *  image / frame tools, and confines pan to the vertical axis.
-     *  Read from / written to the saved JSON's `mode` field so files
-     *  saved in restricted layout reload that way regardless of the
-     *  caller's default.
-     *  The string value stays as `'notebook'` (rather than tracking
-     *  the §59 rename to "written note") for backward compatibility
-     *  with the on-disk JSON format. */
-    mode?: 'standard' | 'notebook';
+     *  'standard' keeps the existing whiteboard UX; 'handwritten'
+     *  swaps the dotted bg for ruled paper, locks zoom at 1, hides
+     *  shape / image / frame tools, and confines pan to the vertical
+     *  axis. Read from / written to the saved JSON's `mode` field so
+     *  files saved in restricted layout reload that way regardless
+     *  of the caller's default.
+     *  Legacy on-disk value `'notebook'` is accepted as a synonym for
+     *  `'handwritten'` on the read path (see canvas-hydration block
+     *  below) so files saved during the brief §58 prototype window
+     *  keep opening. New saves always write `'handwritten'`. */
+    mode?: 'standard' | 'handwritten';
   }
   let { path, mode: modeProp = 'standard' }: Props = $props();
   // §58 — writtenNotes and whiteboards share the same on-canvas editor
@@ -105,8 +106,8 @@
   /** Effective mode after reading the saved JSON. The saved value
    *  wins over the prop so a file's own `mode` field is authoritative
    *  on reload; if missing, the prop default applies. */
-  let mode = $state<'standard' | 'notebook'>(modeProp);
-  const isWrittenNote = $derived(mode === 'notebook');
+  let mode = $state<'standard' | 'handwritten'>(modeProp);
+  const isWrittenNote = $derived(mode === 'handwritten');
 
   type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame';
 
@@ -1127,15 +1128,19 @@
       (canvas as unknown as { __roughCanvas: RoughCanvas }).__roughCanvas = roughCanvas;
       fitCanvasToWrap();
       const data = getCurrentData() as
-        | { fabric?: object; viewport?: number[]; mode?: 'standard' | 'notebook' }
+        | { fabric?: object; viewport?: number[]; mode?: string }
         | null;
-      // §58 — pick up the saved mode first so subsequent setup
+      // §58/§59 — pick up the saved mode first so subsequent setup
       // (viewport restore, toolbar gating, bg swap) sees the right
-      // value. Legacy data without a `mode` field falls back to the
-      // prop default, which is 'standard' unless the caller asks for
-      // notebook (the written-note route does).
-      if (data?.mode === 'notebook' || data?.mode === 'standard') {
-        mode = data.mode;
+      // value. The on-disk value is `'handwritten'` (or legacy
+      // `'notebook'` from the §58 prototype window — both map to the
+      // same restricted layout). Anything else falls back to the
+      // prop default.
+      const savedMode = data?.mode;
+      if (savedMode === 'handwritten' || savedMode === 'notebook') {
+        mode = 'handwritten';
+      } else if (savedMode === 'standard') {
+        mode = 'standard';
       }
       if (data?.fabric) {
         try {
