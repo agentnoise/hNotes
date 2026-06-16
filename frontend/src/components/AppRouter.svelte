@@ -90,17 +90,15 @@
     {/await}
   {/key}
 {:else if activeTabKind === 'writtenNote' && currentWrittenNotePath}
-  <!-- §58/§59 — written notes (formerly "notebooks") reuse the
-       WhiteboardEditor in `mode="notebook"`. The mode string is kept
-       as "notebook" for compatibility with the editor's branching —
-       only the user-facing terminology changed. Restricted layout
-       (ruled bg, locked zoom, no shapes/images/frames) is enforced
-       inside the editor; the file's own saved `mode` field takes
-       precedence over the prop when the JSON loads. -->
+  <!-- §58/§59 — written notes reuse the WhiteboardEditor in
+       `mode="handwritten"`. Restricted layout (ruled bg, locked zoom,
+       no shapes/images/frames) is enforced inside the editor; the
+       file's own saved `mode` field takes precedence over the prop
+       when the JSON loads. -->
   {#key writtenNoteRetry}
     {#await loadWhiteboardEditor() then { default: WhiteboardEditor }}
       {#key currentWrittenNotePath}
-        <WhiteboardEditor path={currentWrittenNotePath} mode="notebook" />
+        <WhiteboardEditor path={currentWrittenNotePath} mode="handwritten" />
       {/key}
     {:catch}
       <div class="app-empty-state" role="alert">
