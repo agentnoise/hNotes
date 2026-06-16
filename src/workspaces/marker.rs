@@ -44,14 +44,6 @@ pub fn has_marker(root: &Path) -> bool {
     marker_path(root).exists()
 }
 
-/// Read and parse the marker at `root`. Returns `None` if the file is
-/// missing or unreadable; callers that need to distinguish "missing" from
-/// "corrupt" should use `has_marker` first.
-pub fn read_marker(root: &Path) -> Option<Marker> {
-    let bytes = std::fs::read(marker_path(root)).ok()?;
-    serde_json::from_slice(&bytes).ok()
-}
-
 /// Atomically write a marker for `workspace_id` at `root`. If the marker
 /// already exists it is overwritten (used by the startup migration to
 /// reconcile when a workspace's ID changes — though in practice IDs are
@@ -72,6 +64,14 @@ pub fn write_marker(root: &Path, workspace_id: &str) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    /// Parse the marker file directly from disk for assertions. Used
+    /// only by tests; production code calls `has_marker` (existence
+    /// check is the only thing the workspace registration flow needs).
+    fn parse_marker_for_test(root: &Path) -> Option<Marker> {
+        let bytes = std::fs::read(marker_path(root)).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
     #[test]
     fn marker_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
@@ -79,25 +79,26 @@ mod tests {
         write_marker(dir.path(), "workspace-abc").unwrap();
         assert!(has_marker(dir.path()));
 
-        let read = read_marker(dir.path()).expect("marker should parse");
-        assert_eq!(read.version, MARKER_VERSION);
-        assert_eq!(read.workspace_id, "workspace-abc");
-        assert!(read.created_at > 0);
+        let parsed = parse_marker_for_test(dir.path()).expect("marker should parse");
+        assert_eq!(parsed.version, MARKER_VERSION);
+        assert_eq!(parsed.workspace_id, "workspace-abc");
+        assert!(parsed.created_at > 0);
     }
 
     #[test]
-    fn read_marker_returns_none_when_missing() {
+    fn has_marker_false_when_missing() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(read_marker(dir.path()).is_none());
+        assert!(!has_marker(dir.path()));
     }
 
     #[test]
-    fn read_marker_returns_none_when_corrupt() {
+    fn has_marker_true_for_corrupt_file() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(marker_path(dir.path()), "not json").unwrap();
         // has_marker is a presence check — corrupt files still count.
+        // This guarantees workspace registration doesn't silently
+        // re-init over a corrupted marker.
         assert!(has_marker(dir.path()));
-        assert!(read_marker(dir.path()).is_none());
     }
 
     #[test]
@@ -105,7 +106,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_marker(dir.path(), "id-1").unwrap();
         write_marker(dir.path(), "id-2").unwrap();
-        let read = read_marker(dir.path()).unwrap();
-        assert_eq!(read.workspace_id, "id-2");
+        let parsed = parse_marker_for_test(dir.path()).unwrap();
+        assert_eq!(parsed.workspace_id, "id-2");
     }
 }

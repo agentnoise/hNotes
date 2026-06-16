@@ -1,11 +1,15 @@
 //! Encrypted-at-rest secrets, keyed by the user's pincode.
 //!
-//! Each call to [`encrypt_with_pin`] derives a fresh 256-bit key from the
-//! provided pincode via Argon2id over a random salt, then encrypts with
-//! ChaCha20-Poly1305 (via `ring::aead`). The on-disk [`EncryptedSecret`]
-//! carries the salt + nonce + ciphertext as base64-encoded blobs; that is
-//! all `decrypt_with_pin` needs to reverse the process when the pincode
-//! is re-supplied later.
+//! Callers derive a 256-bit key from the pincode + a random salt via
+//! [`derive_key`] (Argon2id), then encrypt with [`encrypt_with_key`]
+//! using ChaCha20-Poly1305 (via `ring::aead`). The on-disk
+//! [`EncryptedSecret`] carries the salt + nonce + ciphertext as
+//! base64-encoded blobs; that is all [`decrypt_with_key`] needs to
+//! reverse the process when the same pincode is re-supplied later.
+//!
+//! Production callers (e.g. `ai::manager`) split derive + encrypt into
+//! separate steps so they can amortise the Argon2id cost across
+//! multiple writes during a single unlock session.
 //!
 //! Threat model: this protects against an attacker with read access to
 //! the data directory (e.g. cloud-storage backup leak, decommissioned
@@ -58,16 +62,6 @@ pub fn derive_key(pincode: &str, salt: &[u8]) -> io::Result<[u8; KDF_KEY_LEN]> {
     Ok(key)
 }
 
-/// Encrypt `plaintext` with a key derived from `pincode`. Generates a
-/// fresh salt and nonce on every call.
-pub fn encrypt_with_pin(pincode: &str, plaintext: &[u8]) -> io::Result<EncryptedSecret> {
-    let rng = SystemRandom::new();
-    let mut salt = [0u8; SALT_LEN];
-    rng.fill(&mut salt).map_err(|_| io::Error::other("rng"))?;
-    let key = derive_key(pincode, &salt)?;
-    encrypt_with_key(&key, plaintext, &salt)
-}
-
 /// Encrypt with a pre-derived key. Used by rotation flows that already
 /// hold the key and don't want to re-pay the Argon2id cost.
 pub fn encrypt_with_key(
@@ -94,19 +88,6 @@ pub fn encrypt_with_key(
         nonce_b64: b64.encode(nonce_bytes),
         ciphertext_b64: b64.encode(&buf),
     })
-}
-
-/// Decrypt with the pincode. Returns InvalidData on AEAD tag mismatch
-/// (wrong pin, tampered ciphertext) so callers can distinguish "the
-/// pin doesn't match this blob" from genuine IO failures.
-pub fn decrypt_with_pin(pincode: &str, enc: &EncryptedSecret) -> io::Result<Vec<u8>> {
-    let salt = decode_b64(&enc.salt_b64, "salt")?;
-    let salt_array: [u8; SALT_LEN] = salt
-        .as_slice()
-        .try_into()
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad salt length"))?;
-    let key = derive_key(pincode, &salt_array)?;
-    decrypt_with_key(&key, enc)
 }
 
 /// Decrypt with a pre-derived key.
@@ -164,46 +145,74 @@ fn _aes_kept_for_callers() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ring::rand::{SecureRandom, SystemRandom};
+
+    /// Helper that mirrors the convenience-wrapper flow the production
+    /// callers (`ai::manager`) take: derive a fresh per-secret key,
+    /// then encrypt. Returns the salt alongside the blob so the
+    /// decrypt side can re-derive.
+    fn encrypt_round(pin: &str, plain: &[u8]) -> ([u8; SALT_LEN], EncryptedSecret) {
+        let rng = SystemRandom::new();
+        let mut salt = [0u8; SALT_LEN];
+        rng.fill(&mut salt).unwrap();
+        let key = derive_key(pin, &salt).unwrap();
+        let enc = encrypt_with_key(&key, plain, &salt).unwrap();
+        (salt, enc)
+    }
+
+    fn decrypt_round(pin: &str, enc: &EncryptedSecret) -> io::Result<Vec<u8>> {
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD_NO_PAD;
+        let salt_vec = b64
+            .decode(&enc.salt_b64)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "salt b64"))?;
+        let salt: [u8; SALT_LEN] = salt_vec
+            .as_slice()
+            .try_into()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "salt len"))?;
+        let key = derive_key(pin, &salt)?;
+        decrypt_with_key(&key, enc)
+    }
 
     #[test]
-    fn roundtrip_with_pin() {
-        let enc = encrypt_with_pin("1234", b"sk-ant-secretkey").unwrap();
-        let plain = decrypt_with_pin("1234", &enc).unwrap();
+    fn roundtrip_simple() {
+        let (_, enc) = encrypt_round("1234", b"sk-ant-secretkey");
+        let plain = decrypt_round("1234", &enc).unwrap();
         assert_eq!(plain, b"sk-ant-secretkey");
     }
 
     #[test]
     fn roundtrip_empty_plaintext() {
-        let enc = encrypt_with_pin("0000", b"").unwrap();
-        let plain = decrypt_with_pin("0000", &enc).unwrap();
+        let (_, enc) = encrypt_round("0000", b"");
+        let plain = decrypt_round("0000", &enc).unwrap();
         assert!(plain.is_empty());
     }
 
     #[test]
     fn roundtrip_long_plaintext() {
         let big: Vec<u8> = (0u8..255).cycle().take(64_000).collect();
-        let enc = encrypt_with_pin("987654", &big).unwrap();
-        let plain = decrypt_with_pin("987654", &enc).unwrap();
+        let (_, enc) = encrypt_round("987654", &big);
+        let plain = decrypt_round("987654", &enc).unwrap();
         assert_eq!(plain, big);
     }
 
     #[test]
     fn wrong_pin_decrypt_fails() {
-        let enc = encrypt_with_pin("1234", b"secret").unwrap();
-        let err = decrypt_with_pin("4321", &enc).unwrap_err();
+        let (_, enc) = encrypt_round("1234", b"secret");
+        let err = decrypt_round("4321", &enc).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]
     fn tampered_ciphertext_rejected() {
-        let mut enc = encrypt_with_pin("1234", b"secret").unwrap();
+        let (_, mut enc) = encrypt_round("1234", b"secret");
         // Flip the first ciphertext byte. AEAD tag check should reject.
         use base64::Engine;
         let b64 = base64::engine::general_purpose::STANDARD_NO_PAD;
         let mut bytes = b64.decode(&enc.ciphertext_b64).unwrap();
         bytes[0] ^= 0x01;
         enc.ciphertext_b64 = b64.encode(&bytes);
-        let err = decrypt_with_pin("1234", &enc).unwrap_err();
+        let err = decrypt_round("1234", &enc).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 
@@ -211,14 +220,14 @@ mod tests {
     fn distinct_encryptions_yield_different_blobs() {
         // Fresh salt + nonce each call → ciphertexts diverge even for
         // identical plaintext + pincode.
-        let a = encrypt_with_pin("1234", b"same").unwrap();
-        let b = encrypt_with_pin("1234", b"same").unwrap();
+        let (_, a) = encrypt_round("1234", b"same");
+        let (_, b) = encrypt_round("1234", b"same");
         assert_ne!(a.salt_b64, b.salt_b64);
         assert_ne!(a.nonce_b64, b.nonce_b64);
         assert_ne!(a.ciphertext_b64, b.ciphertext_b64);
         // Both still decrypt correctly.
-        assert_eq!(decrypt_with_pin("1234", &a).unwrap(), b"same");
-        assert_eq!(decrypt_with_pin("1234", &b).unwrap(), b"same");
+        assert_eq!(decrypt_round("1234", &a).unwrap(), b"same");
+        assert_eq!(decrypt_round("1234", &b).unwrap(), b"same");
     }
 
     #[test]
