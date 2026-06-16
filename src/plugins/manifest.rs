@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 /// `PluginRuntime::new_with_min_interval`.
 pub const SCHEDULE_MIN_SECONDS: u64 = 30;
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginManifest {
     pub id: String,
