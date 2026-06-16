@@ -15,7 +15,7 @@
 //   cookies.rs     — Set-Cookie build/clear + parse hnotes_session
 //   responses.rs   — hand-rolled 401/403/429 JSON builders
 //   types.rs       — AuthInfo, AuthSource, request/response structs
-//   utils.rs       — require_permission, has_any_auth, get_auth_info
+//   utils.rs       — require_permission
 
 mod cookies;
 mod handlers;
@@ -29,5 +29,4 @@ pub use handlers::{auth_status, change_pincode, login, logout, setup_pincode};
 pub use middleware::{auth_middleware, permission_guard};
 pub use rate_limit::RateLimiter;
 pub use types::AuthInfo;
-#[allow(unused_imports)]
-pub use utils::{get_auth_info, has_any_auth, require_permission};
+pub use utils::require_permission;

@@ -7,7 +7,6 @@
 /// SQLite state into; they are not serialized to disk.
 pub mod path_resolve;
 pub mod query;
-pub mod sidecar;
 pub mod sqlite;
 pub mod storage;
 
@@ -171,17 +170,6 @@ pub struct DatabaseRow {
     pub created_at: String,
     /// Last update timestamp (ISO 8601).
     pub updated_at: String,
-}
-
-/// An entry returned by `list_databases`, containing the file's relative
-/// path and display name.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[allow(dead_code)]
-pub struct DatabaseEntry {
-    /// Relative path like "projects/tracker.hnotesdb"
-    pub path: String,
-    /// Display name from the schema's "name" field
-    pub name: String,
 }
 
 /// Generate a UUID v4-based ID with a given prefix.
@@ -378,15 +366,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_database_entry_serialization() {
-        let entry = DatabaseEntry {
-            path: "projects/tracker.hnotesdb".to_string(),
-            name: "Project Tracker".to_string(),
-        };
-        let json = serde_json::to_string(&entry).unwrap();
-        let deserialized: DatabaseEntry = serde_json::from_str(&json).unwrap();
-        assert_eq!(deserialized.path, "projects/tracker.hnotesdb");
-        assert_eq!(deserialized.name, "Project Tracker");
-    }
 }

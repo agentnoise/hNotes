@@ -25,11 +25,6 @@ pub struct AnthropicProvider {
 }
 
 impl AnthropicProvider {
-    #[allow(dead_code)]
-    pub fn new(api_key: String) -> Self {
-        Self::new_with_client(api_key, reqwest::Client::new())
-    }
-
     pub fn new_with_client(api_key: String, client: reqwest::Client) -> Self {
         Self { api_key, client }
     }
