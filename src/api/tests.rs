@@ -2287,9 +2287,11 @@ async fn test_create_workspace_with_initialize_writes_marker() {
     let new_id = created["id"].as_str().unwrap().to_string();
 
     let marker_root = std::path::PathBuf::from(&root_path);
-    let read = crate::workspaces::marker::read_marker(&marker_root)
+    let bytes = std::fs::read(crate::workspaces::marker::marker_path(&marker_root))
         .expect("marker should have been written");
-    assert_eq!(read.workspace_id, new_id);
+    let marker: crate::workspaces::marker::Marker = serde_json::from_slice(&bytes)
+        .expect("marker should parse");
+    assert_eq!(marker.workspace_id, new_id);
 }
 
 #[tokio::test]

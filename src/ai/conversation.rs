@@ -1,14 +1,12 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
 pub struct TokenCount {
     pub prompt: u64,
     pub completion: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
 pub struct Message {
     pub role: String,
     pub content: String,
@@ -32,7 +30,6 @@ pub struct Message {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
 pub struct Conversation {
     pub id: String,
     pub workspace_id: String,
@@ -45,7 +42,6 @@ pub struct Conversation {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
 pub struct ConversationSummary {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
