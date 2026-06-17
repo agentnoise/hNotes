@@ -15,6 +15,26 @@
  *   Variants: primary, secondary, tertiary, hover, active, light, dark, ghost, etc.
  */
 
+/* @font-face — Newsreader serif (self-hosted, OFL).
+ * Variable axes condensed: both weights resolve to the same physical files;
+ * subsets keep the per-language network cost minimal. Used as --font-read. */
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* === Fallback :root (no data-theme attribute) === */
 :root {
   /* Surfaces */
@@ -220,9 +240,18 @@
   --color-search-result-active: #eff6ff;
   --color-search-snippet-highlight: #fef08a;
 
+  /* Icon accents — tile + glyph system (§11 redesign) */
+  --color-icon-violet: #7c3aed;     --color-icon-violet-bg: rgba(124, 58, 237, 0.20);
+  --color-icon-blue: #3b82f6;       --color-icon-blue-bg: rgba(59, 130, 246, 0.20);
+  --color-icon-green: #16a34a;      --color-icon-green-bg: rgba(22, 163, 74, 0.18);
+  --color-icon-amber: #d97706;      --color-icon-amber-bg: rgba(217, 119, 6, 0.18);
+  --color-icon-pink: #db2777;       --color-icon-pink-bg: rgba(219, 39, 119, 0.18);
+  --color-icon-neutral: #9ca3af;    --color-icon-neutral-bg: rgba(156, 163, 175, 0.14);
+
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
 }
 
 /* Border-radius scale:
@@ -416,6 +445,14 @@
    --color-search-result-active: #262626;
   --color-search-snippet-highlight: #4C3A0A;
 
+  /* Icon accents — tile + glyph system (§11 redesign) */
+  --color-icon-violet: #A78BFA;     --color-icon-violet-bg: rgba(139, 92, 246, 0.20);
+  --color-icon-blue: #60A5FA;       --color-icon-blue-bg: rgba(96, 165, 250, 0.20);
+  --color-icon-green: #4ADE80;      --color-icon-green-bg: rgba(74, 222, 128, 0.18);
+  --color-icon-amber: #FBBF24;      --color-icon-amber-bg: rgba(251, 191, 36, 0.18);
+  --color-icon-pink: #F472B6;       --color-icon-pink-bg: rgba(244, 114, 182, 0.18);
+  --color-icon-neutral: #A0A0A5;    --color-icon-neutral-bg: rgba(160, 160, 165, 0.14);
+
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
   --color-swatch-light-2: #f9fafb;
@@ -431,6 +468,7 @@
   /* Typography (same stacks for both themes) */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -632,6 +670,14 @@
   --color-search-result-active: #FFE4D1;
   --color-search-snippet-highlight: #FFE08A;
 
+  /* Icon accents — tile + glyph system (§11 redesign) */
+  --color-icon-violet: #FB8550;     --color-icon-violet-bg: rgba(251, 133, 80, 0.20);
+  --color-icon-blue: #2A6FB5;       --color-icon-blue-bg: rgba(42, 111, 181, 0.20);
+  --color-icon-green: #2F9E5A;      --color-icon-green-bg: rgba(47, 158, 90, 0.18);
+  --color-icon-amber: #C97A14;      --color-icon-amber-bg: rgba(201, 122, 20, 0.18);
+  --color-icon-pink: #D45A8C;       --color-icon-pink-bg: rgba(212, 90, 140, 0.18);
+  --color-icon-neutral: #A6907A;    --color-icon-neutral-bg: rgba(166, 144, 122, 0.14);
+
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
   --color-swatch-light-2: #f9fafb;
@@ -647,6 +693,7 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -848,6 +895,14 @@
   --color-search-result-active: #1D2825;
   --color-search-snippet-highlight: #4C3A0A;
 
+  /* Icon accents — tile + glyph system (§11 redesign) */
+  --color-icon-violet: #6EE7B7;     --color-icon-violet-bg: rgba(110, 231, 183, 0.20);
+  --color-icon-blue: #5EEAD4;       --color-icon-blue-bg: rgba(94, 234, 212, 0.20);
+  --color-icon-green: #4ADE80;      --color-icon-green-bg: rgba(74, 222, 128, 0.18);
+  --color-icon-amber: #FBBF24;      --color-icon-amber-bg: rgba(251, 191, 36, 0.18);
+  --color-icon-pink: #F0ABFC;       --color-icon-pink-bg: rgba(240, 171, 252, 0.18);
+  --color-icon-neutral: #67756F;    --color-icon-neutral-bg: rgba(103, 117, 111, 0.14);
+
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
   --color-swatch-light-2: #f9fafb;
@@ -863,6 +918,7 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -1065,6 +1121,14 @@
   --color-search-result-active: #221A11;
   --color-search-snippet-highlight: #5A3F12;
 
+  /* Icon accents — tile + glyph system (§11 redesign) */
+  --color-icon-violet: #C8853E;     --color-icon-violet-bg: rgba(200, 133, 62, 0.20);
+  --color-icon-blue: #7EC8B8;       --color-icon-blue-bg: rgba(126, 200, 184, 0.20);
+  --color-icon-green: #4FA694;      --color-icon-green-bg: rgba(79, 166, 148, 0.18);
+  --color-icon-amber: #E2A86A;      --color-icon-amber-bg: rgba(226, 168, 106, 0.18);
+  --color-icon-pink: #D2729C;       --color-icon-pink-bg: rgba(210, 114, 156, 0.18);
+  --color-icon-neutral: #6D5F47;    --color-icon-neutral-bg: rgba(109, 95, 71, 0.14);
+
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
   --color-swatch-light-2: #f9fafb;
@@ -1080,6 +1144,7 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
 
   --z-index-base: 1;
   --z-index-sticky: 10;

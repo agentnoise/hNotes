@@ -95,7 +95,7 @@
 
   .version-row dd {
     margin: 0;
-    font-family: var(--font-mono, ui-monospace, monospace);
+    font-family: var(--font-mono);
     font-size: 13px;
     color: var(--color-text-primary);
     display: flex;
@@ -109,7 +109,7 @@
   }
 
   .error {
-    color: var(--color-text-danger, #d9534f);
+    color: var(--color-danger);
   }
 
   .retry {
