@@ -67,6 +67,7 @@ pub const ASSETS_DIR: &str = ".assets/images";
 pub fn router(state: AppState) -> Router {
     let v1 = Router::new()
         .route("/health", get(health))
+        .route("/version", get(version))
         .route("/files", get(files::get_file_tree))
         .route("/tags", get(tags::list_tags))
         .route("/tags/:tag", get(tags::get_notes_for_tag))
@@ -272,6 +273,13 @@ pub fn router(state: AppState) -> Router {
 /// Health check endpoint.
 async fn health() -> &'static str {
     "OK"
+}
+
+/// Returns the backend's compiled version (from Cargo.toml at build time).
+async fn version() -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
 }
 
 /// Redirect handler for legacy /api/notes/*path routes to /api/v1/notes/*path.

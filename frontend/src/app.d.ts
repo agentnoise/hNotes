@@ -25,3 +25,6 @@ declare module 'path' {
 }
 
 declare const __dirname: string;
+
+// Injected by Vite's `define` from frontend/package.json at build time.
+declare const __APP_VERSION__: string;

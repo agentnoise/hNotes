@@ -7,7 +7,7 @@
 # Pin Rust version for reproducible builds (m4)
 FROM docker.io/library/rust:1.92-bookworm AS builder
 
-ARG VERSION=0.26.1
+ARG VERSION=0.28.1
 
 WORKDIR /usr/src/hnotes-backend
 

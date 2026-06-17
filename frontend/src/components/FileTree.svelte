@@ -98,6 +98,12 @@
       icon: '🤖',
       component: () => import('@components/AiSection.svelte'),
     });
+    registerSection({
+      id: 'about',
+      label: 'About',
+      icon: 'ℹ️',
+      component: () => import('@components/AboutSection.svelte'),
+    });
     refreshTree();
   });
 

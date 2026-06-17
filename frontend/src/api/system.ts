@@ -13,6 +13,11 @@ export async function healthCheck(): Promise<string> {
   return requestText('/health');
 }
 
+/** Get the backend's compiled version (from Cargo.toml). */
+export async function getBackendVersion(): Promise<{ version: string }> {
+  return request<{ version: string }>('/version');
+}
+
 /** List the contents of a directory on the **backend's** filesystem.
  *  When `path` is omitted, the backend defaults to its $HOME (or /). */
 export async function listDirectory(path?: string): Promise<ListDirectoryResponse> {

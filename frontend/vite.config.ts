@@ -1,9 +1,17 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import path from 'path';
+import { readFileSync } from 'fs';
+
+const pkg = JSON.parse(
+  readFileSync(path.resolve(import.meta.dirname, './package.json'), 'utf-8'),
+) as { version: string };
 
 export default defineConfig({
   plugins: [svelte()],
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   build: {
     // §61 — bump the browser baseline so esbuild allows top-level
     // `await` (used by some recent deps). Vite's default baseline
