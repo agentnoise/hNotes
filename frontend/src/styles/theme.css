@@ -241,12 +241,18 @@
   --color-search-snippet-highlight: #fef08a;
 
   /* Icon accents — tile + glyph system (§11 redesign) */
-  --color-icon-violet: #7c3aed;     --color-icon-violet-bg: rgba(124, 58, 237, 0.20);
-  --color-icon-blue: #3b82f6;       --color-icon-blue-bg: rgba(59, 130, 246, 0.20);
-  --color-icon-green: #16a34a;      --color-icon-green-bg: rgba(22, 163, 74, 0.18);
-  --color-icon-amber: #d97706;      --color-icon-amber-bg: rgba(217, 119, 6, 0.18);
-  --color-icon-pink: #db2777;       --color-icon-pink-bg: rgba(219, 39, 119, 0.18);
-  --color-icon-neutral: #9ca3af;    --color-icon-neutral-bg: rgba(156, 163, 175, 0.14);
+  --color-icon-violet: #7c3aed;
+  --color-icon-violet-bg: rgba(124, 58, 237, 0.20);
+  --color-icon-blue: #3b82f6;
+  --color-icon-blue-bg: rgba(59, 130, 246, 0.20);
+  --color-icon-green: #16a34a;
+  --color-icon-green-bg: rgba(22, 163, 74, 0.18);
+  --color-icon-amber: #d97706;
+  --color-icon-amber-bg: rgba(217, 119, 6, 0.18);
+  --color-icon-pink: #db2777;
+  --color-icon-pink-bg: rgba(219, 39, 119, 0.18);
+  --color-icon-neutral: #9ca3af;
+  --color-icon-neutral-bg: rgba(156, 163, 175, 0.14);
 
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
@@ -446,12 +452,18 @@
   --color-search-snippet-highlight: #4C3A0A;
 
   /* Icon accents — tile + glyph system (§11 redesign) */
-  --color-icon-violet: #A78BFA;     --color-icon-violet-bg: rgba(139, 92, 246, 0.20);
-  --color-icon-blue: #60A5FA;       --color-icon-blue-bg: rgba(96, 165, 250, 0.20);
-  --color-icon-green: #4ADE80;      --color-icon-green-bg: rgba(74, 222, 128, 0.18);
-  --color-icon-amber: #FBBF24;      --color-icon-amber-bg: rgba(251, 191, 36, 0.18);
-  --color-icon-pink: #F472B6;       --color-icon-pink-bg: rgba(244, 114, 182, 0.18);
-  --color-icon-neutral: #A0A0A5;    --color-icon-neutral-bg: rgba(160, 160, 165, 0.14);
+  --color-icon-violet: #A78BFA;
+  --color-icon-violet-bg: rgba(139, 92, 246, 0.20);
+  --color-icon-blue: #60A5FA;
+  --color-icon-blue-bg: rgba(96, 165, 250, 0.20);
+  --color-icon-green: #4ADE80;
+  --color-icon-green-bg: rgba(74, 222, 128, 0.18);
+  --color-icon-amber: #FBBF24;
+  --color-icon-amber-bg: rgba(251, 191, 36, 0.18);
+  --color-icon-pink: #F472B6;
+  --color-icon-pink-bg: rgba(244, 114, 182, 0.18);
+  --color-icon-neutral: #A0A0A5;
+  --color-icon-neutral-bg: rgba(160, 160, 165, 0.14);
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -671,12 +683,18 @@
   --color-search-snippet-highlight: #FFE08A;
 
   /* Icon accents — tile + glyph system (§11 redesign) */
-  --color-icon-violet: #FB8550;     --color-icon-violet-bg: rgba(251, 133, 80, 0.20);
-  --color-icon-blue: #2A6FB5;       --color-icon-blue-bg: rgba(42, 111, 181, 0.20);
-  --color-icon-green: #2F9E5A;      --color-icon-green-bg: rgba(47, 158, 90, 0.18);
-  --color-icon-amber: #C97A14;      --color-icon-amber-bg: rgba(201, 122, 20, 0.18);
-  --color-icon-pink: #D45A8C;       --color-icon-pink-bg: rgba(212, 90, 140, 0.18);
-  --color-icon-neutral: #A6907A;    --color-icon-neutral-bg: rgba(166, 144, 122, 0.14);
+  --color-icon-violet: #FB8550;
+  --color-icon-violet-bg: rgba(251, 133, 80, 0.20);
+  --color-icon-blue: #2A6FB5;
+  --color-icon-blue-bg: rgba(42, 111, 181, 0.20);
+  --color-icon-green: #2F9E5A;
+  --color-icon-green-bg: rgba(47, 158, 90, 0.18);
+  --color-icon-amber: #C97A14;
+  --color-icon-amber-bg: rgba(201, 122, 20, 0.18);
+  --color-icon-pink: #D45A8C;
+  --color-icon-pink-bg: rgba(212, 90, 140, 0.18);
+  --color-icon-neutral: #A6907A;
+  --color-icon-neutral-bg: rgba(166, 144, 122, 0.14);
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -896,12 +914,18 @@
   --color-search-snippet-highlight: #4C3A0A;
 
   /* Icon accents — tile + glyph system (§11 redesign) */
-  --color-icon-violet: #6EE7B7;     --color-icon-violet-bg: rgba(110, 231, 183, 0.20);
-  --color-icon-blue: #5EEAD4;       --color-icon-blue-bg: rgba(94, 234, 212, 0.20);
-  --color-icon-green: #4ADE80;      --color-icon-green-bg: rgba(74, 222, 128, 0.18);
-  --color-icon-amber: #FBBF24;      --color-icon-amber-bg: rgba(251, 191, 36, 0.18);
-  --color-icon-pink: #F0ABFC;       --color-icon-pink-bg: rgba(240, 171, 252, 0.18);
-  --color-icon-neutral: #67756F;    --color-icon-neutral-bg: rgba(103, 117, 111, 0.14);
+  --color-icon-violet: #6EE7B7;
+  --color-icon-violet-bg: rgba(110, 231, 183, 0.20);
+  --color-icon-blue: #5EEAD4;
+  --color-icon-blue-bg: rgba(94, 234, 212, 0.20);
+  --color-icon-green: #4ADE80;
+  --color-icon-green-bg: rgba(74, 222, 128, 0.18);
+  --color-icon-amber: #FBBF24;
+  --color-icon-amber-bg: rgba(251, 191, 36, 0.18);
+  --color-icon-pink: #F0ABFC;
+  --color-icon-pink-bg: rgba(240, 171, 252, 0.18);
+  --color-icon-neutral: #67756F;
+  --color-icon-neutral-bg: rgba(103, 117, 111, 0.14);
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -1122,12 +1146,18 @@
   --color-search-snippet-highlight: #5A3F12;
 
   /* Icon accents — tile + glyph system (§11 redesign) */
-  --color-icon-violet: #C8853E;     --color-icon-violet-bg: rgba(200, 133, 62, 0.20);
-  --color-icon-blue: #7EC8B8;       --color-icon-blue-bg: rgba(126, 200, 184, 0.20);
-  --color-icon-green: #4FA694;      --color-icon-green-bg: rgba(79, 166, 148, 0.18);
-  --color-icon-amber: #E2A86A;      --color-icon-amber-bg: rgba(226, 168, 106, 0.18);
-  --color-icon-pink: #D2729C;       --color-icon-pink-bg: rgba(210, 114, 156, 0.18);
-  --color-icon-neutral: #6D5F47;    --color-icon-neutral-bg: rgba(109, 95, 71, 0.14);
+  --color-icon-violet: #C8853E;
+  --color-icon-violet-bg: rgba(200, 133, 62, 0.20);
+  --color-icon-blue: #7EC8B8;
+  --color-icon-blue-bg: rgba(126, 200, 184, 0.20);
+  --color-icon-green: #4FA694;
+  --color-icon-green-bg: rgba(79, 166, 148, 0.18);
+  --color-icon-amber: #E2A86A;
+  --color-icon-amber-bg: rgba(226, 168, 106, 0.18);
+  --color-icon-pink: #D2729C;
+  --color-icon-pink-bg: rgba(210, 114, 156, 0.18);
+  --color-icon-neutral: #6D5F47;
+  --color-icon-neutral-bg: rgba(109, 95, 71, 0.14);
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
