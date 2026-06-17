@@ -62,11 +62,13 @@ export function mindmapLabel(name: string): string {
 }
 
 /**
- * Resolve the emoji icon for a node, mirroring the file-tree fallbacks
- * (FileTreeNode.svelte). A custom `icon` always wins.
+ * Resolve the emoji icon for a mindmap node based on file type.
+ *
+ * Note: `FileNode.icon` is no longer an emoji string post-§11 — it's an
+ * IconMeta {color, glyph}. The mindmap continues to use emoji for now;
+ * Phase 5 will swap mindmap nodes to use Tile + IconMeta like the tree.
  */
 export function nodeIconFor(node: FileNode): string {
-  if (node.icon) return node.icon;
   if (node.is_dir) return node.overview_path ? '📂' : '📁';
   if (node.is_database) return '🗃️';
   if (node.is_whiteboard) return '🎨';

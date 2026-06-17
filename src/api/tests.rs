@@ -6877,7 +6877,7 @@ async fn test_icons_set_get_remove() {
     let (app, _tmp) = test_app();
 
     // Set an icon
-    let body = serde_json::json!({ "icon": "📝" });
+    let body = serde_json::json!({ "icon": { "color": "violet", "glyph": "file-text" } });
     let req = Request::builder()
         .method(Method::PUT)
         .uri("/api/v1/icons/notes.md")
@@ -6888,7 +6888,8 @@ async fn test_icons_set_get_remove() {
     assert_eq!(resp.status(), StatusCode::OK);
     let entry: serde_json::Value = body_json(resp.into_body()).await;
     assert_eq!(entry["path"], "notes.md");
-    assert_eq!(entry["icon"], "📝");
+    assert_eq!(entry["icon"]["color"], "violet");
+    assert_eq!(entry["icon"]["glyph"], "file-text");
 
     // Get all icons
     let req = Request::builder()
@@ -6898,7 +6899,8 @@ async fn test_icons_set_get_remove() {
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let icons: serde_json::Value = body_json(resp.into_body()).await;
-    assert_eq!(icons["notes.md"], "📝");
+    assert_eq!(icons["notes.md"]["color"], "violet");
+    assert_eq!(icons["notes.md"]["glyph"], "file-text");
 
     // Remove the icon
     let req = Request::builder()
@@ -6926,7 +6928,7 @@ async fn test_icon_path_traversal_blocked() {
     let (app, _tmp) = test_app();
 
     // Traversal in SET
-    let body = serde_json::json!({ "icon": "📝" });
+    let body = serde_json::json!({ "icon": { "color": "violet", "glyph": "file-text" } });
     let req = Request::builder()
         .method(Method::PUT)
         .uri("/api/v1/icons/..%2F..%2Fetc%2Fpasswd")
@@ -6964,7 +6966,15 @@ async fn test_icon_appears_in_file_tree() {
     assert_eq!(resp.status(), StatusCode::CREATED);
 
     // Set icon directly via storage
-    crate::icons::storage::set_icon(&root, "mynote.md", Some("🎯")).unwrap();
+    crate::icons::storage::set_icon(
+        &root,
+        "mynote.md",
+        Some(crate::icons::IconMeta {
+            color: Some("blue".to_string()),
+            glyph: Some("target".to_string()),
+        }),
+    )
+    .unwrap();
 
     // Rebuild app with fresh state so file tree picks up icons
     let app = fresh_router(
@@ -6983,7 +6993,8 @@ async fn test_icon_appears_in_file_tree() {
     assert_eq!(resp.status(), StatusCode::OK);
     let tree: serde_json::Value = body_json(resp.into_body()).await;
     let note_node = tree.as_array().unwrap().iter().find(|n| n["name"] == "mynote.md").unwrap();
-    assert_eq!(note_node["icon"], "🎯");
+    assert_eq!(note_node["icon"]["color"], "blue");
+    assert_eq!(note_node["icon"]["glyph"], "target");
 }
 
 // ─── Emoji Sets ──────────────────────────────────────────────────

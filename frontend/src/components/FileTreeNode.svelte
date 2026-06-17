@@ -59,7 +59,27 @@
   import { openTab as openTabStore, getActiveTab } from '@stores/tabs.svelte';
   import { createTemplateFromItem, getError } from '@stores/templates.svelte';
   import { setIconForPath } from '@stores/icons.svelte';
-  import EmojiPicker from './EmojiPicker.svelte';
+  import Tile from './Tile.svelte';
+  import IconPicker from './IconPicker.svelte';
+  import type { IconColor, IconGlyph } from '@constants/iconGlyphs';
+  import { isIconColor, isIconGlyph } from '@constants/iconGlyphs';
+  import type { IconMeta } from '@app-types/index';
+  import ChevronDown from 'lucide-svelte/icons/chevron-down';
+  import ChevronRight from 'lucide-svelte/icons/chevron-right';
+  import Plus from 'lucide-svelte/icons/plus';
+  import Pencil from 'lucide-svelte/icons/pencil';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
+  import ClipboardList from 'lucide-svelte/icons/clipboard-list';
+  import Download from 'lucide-svelte/icons/download';
+  import Upload from 'lucide-svelte/icons/upload';
+  import FilePlus from 'lucide-svelte/icons/file-plus';
+  import FolderPlus from 'lucide-svelte/icons/folder-plus';
+  import FolderInput from 'lucide-svelte/icons/folder-input';
+  import Package from 'lucide-svelte/icons/package';
+  import DatabaseIcon from 'lucide-svelte/icons/database';
+  import ImageIcon from 'lucide-svelte/icons/image';
+  import GitForkIcon from 'lucide-svelte/icons/git-fork';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
 
   interface Props {
     node: FileNode;
@@ -78,8 +98,8 @@
   let isInvalidDrop = $state(false);
   let autoExpandTimer: ReturnType<typeof setTimeout> | null = null;
   let showAddMenu = $state(false);
-  let showEmojiPicker = $state(false);
-  let emojiPickerPos = $state<{ x: number; y: number }>({ x: 0, y: 0 });
+  let showIconPicker = $state(false);
+  let iconPickerPos = $state<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Delete confirmation modal state
   let confirmDeleteOpen = $state(false);
@@ -91,6 +111,37 @@
   let isDiagram = $derived(!!node.is_diagram);
   let isWrittenNote = $derived(!!node.is_written_note);
   let expanded = $derived(isExpanded(node.path));
+
+  // Per-item tile+glyph metadata (§11 redesign). When the user hasn't
+  // customized this row, fall back to a type-aware default: folders get
+  // a grey 'folder'/'folder-open' tile; file leaves render chip-less
+  // (color=null) with a quiet type-default glyph.
+  const customIcon = $derived((node.icon ?? null) as IconMeta | null);
+  const defaultGlyph: IconGlyph = $derived(
+    isFolder
+      ? node.overview_path
+        ? 'folder-open'
+        : 'folder'
+      : isDatabase
+        ? 'database'
+        : isWhiteboard
+          ? 'image'
+          : isDiagram
+            ? 'git-fork'
+            : isWrittenNote
+              ? 'book'
+              : 'file-text',
+  );
+  const tileColor = $derived<IconColor | null>(
+    isIconColor(customIcon?.color)
+      ? customIcon.color
+      : isFolder
+        ? 'neutral'
+        : null,
+  );
+  const tileGlyph = $derived<IconGlyph>(
+    isIconGlyph(customIcon?.glyph) ? customIcon.glyph : defaultGlyph,
+  );
   let selected = $derived(!node.is_dir && (() => {
     const active = getActiveTab();
     if (!active) return false;
@@ -742,22 +793,40 @@
       class="context-menu"
       style="left: {contextMenu.x}px; top: {contextMenu.y}px"
     >
-      <button class="context-menu-item" onclick={startRename}>✏️ Rename</button>
+      <button class="context-menu-item" onclick={startRename}>
+        <Pencil size={14} strokeWidth={1.75} /> Rename
+      </button>
       {#if !isFolder}
-        <button class="context-menu-item" onclick={handleAttributes}>📋 Attributes</button>
-        <button class="context-menu-item" onclick={handleExportNote}>⬇️ Export Note</button>
+        <button class="context-menu-item" onclick={handleAttributes}>
+          <ClipboardList size={14} strokeWidth={1.75} /> Attributes
+        </button>
+        <button class="context-menu-item" onclick={handleExportNote}>
+          <Download size={14} strokeWidth={1.75} /> Export Note
+        </button>
       {/if}
       {#if isFolder}
         <div class="context-menu-separator"></div>
-        <button class="context-menu-item" onclick={handleImportFilesHere}>📥 Import Files Here</button>
-        <button class="context-menu-item" onclick={handleImportFolderHere}>📂 Import Folder Here</button>
-        <button class="context-menu-item" onclick={handleImportZipHere}>📦 Import from ZIP Here</button>
+        <button class="context-menu-item" onclick={handleImportFilesHere}>
+          <Upload size={14} strokeWidth={1.75} /> Import Files Here
+        </button>
+        <button class="context-menu-item" onclick={handleImportFolderHere}>
+          <FolderInput size={14} strokeWidth={1.75} /> Import Folder Here
+        </button>
+        <button class="context-menu-item" onclick={handleImportZipHere}>
+          <Package size={14} strokeWidth={1.75} /> Import from ZIP Here
+        </button>
         <div class="context-menu-separator"></div>
-        <button class="context-menu-item" onclick={handleExportFolderZip}>⬇️ Export as ZIP</button>
+        <button class="context-menu-item" onclick={handleExportFolderZip}>
+          <Download size={14} strokeWidth={1.75} /> Export as ZIP
+        </button>
         <div class="context-menu-separator"></div>
       {/if}
-      <button class="context-menu-item" onclick={handleMakeTemplate}>📋 Make Template</button>
-      <button class="context-menu-item delete" onclick={handleDelete}>🗑️ Delete</button>
+      <button class="context-menu-item" onclick={handleMakeTemplate}>
+        <Sparkles size={14} strokeWidth={1.75} /> Make Template
+      </button>
+      <button class="context-menu-item delete" onclick={handleDelete}>
+        <Trash2 size={14} strokeWidth={1.75} /> Delete
+      </button>
     </div>
   </div>
 {/if}
@@ -785,7 +854,7 @@
 >
   <div
     class="node-row"
-    style="padding-left: {depth * 20 + 8}px"
+    style="padding-left: 8px"
     onmouseenter={() => (showActions = true)}
     onmouseleave={() => (showActions = false)}
   >
@@ -796,53 +865,44 @@
         aria-label={expanded ? 'Collapse' : 'Expand'}
         onclick={handleArrowClick}
       >
-        <span class="arrow" class:expanded>{expanded ? '▼' : '▶'}</span>
+        {#if expanded}
+          <ChevronDown size={14} strokeWidth={2} />
+        {:else}
+          <ChevronRight size={14} strokeWidth={2} />
+        {/if}
       </button>
     {:else}
       <span class="arrow-spacer"></span>
     {/if}
 
-    <!-- Icon -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <span
-      class="icon"
-      class:has-overview={hasOverview}
-      class:has-custom-icon={!!node.icon}
-      role="button"
-      tabindex="0"
+    <!-- Icon: tile+glyph (§11) — click to open the icon picker. -->
+    <button
+      class="icon-btn"
+      class:has-custom-icon={!!customIcon}
       aria-label="Change icon"
       aria-haspopup="dialog"
       onclick={(e) => {
         e.stopPropagation();
         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        emojiPickerPos = { x: rect.left, y: rect.bottom + 4 };
-        showEmojiPicker = !showEmojiPicker;
+        iconPickerPos = { x: rect.left, y: rect.bottom + 4 };
+        showIconPicker = !showIconPicker;
       }}
-      onkeydown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.stopPropagation();
-          e.preventDefault();
-          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          emojiPickerPos = { x: rect.left, y: rect.bottom + 4 };
-          showEmojiPicker = !showEmojiPicker;
-        }
-      }}
-    >{node.icon ?? (isFolder ? (hasOverview ? '📂' : '📁') : isDatabase ? '🗃️' : isWhiteboard ? '🎨' : isDiagram ? '🔀' : isWrittenNote ? '📓' : '📄')}</span>
-    {#if showEmojiPicker}
-      <EmojiPicker
-        x={emojiPickerPos.x}
-        y={emojiPickerPos.y}
-        currentIcon={node.icon ?? null}
-        onSelect={async (emoji: string | null) => {
+    >
+      <Tile color={tileColor} glyph={tileGlyph} size="tree" />
+    </button>
+    {#if showIconPicker}
+      <IconPicker
+        x={iconPickerPos.x}
+        y={iconPickerPos.y}
+        value={customIcon}
+        onChange={async (next: IconMeta | null) => {
           try {
-            await setIconForPath(node.path, emoji);
-            showEmojiPicker = false;
+            await setIconForPath(node.path, next);
           } catch (err) {
             showToast(err instanceof Error ? err.message : 'Failed to set icon');
           }
         }}
-        onClose={() => { showEmojiPicker = false; }}
+        onClose={() => { showIconPicker = false; }}
       />
     {/if}
 
@@ -882,28 +942,52 @@
       <span class="actions">
         {#if isFolder}
           <span class="add-menu-wrapper">
-            <button class="action-btn" onclick={toggleAddMenu} title="Add sub-item">➕</button>
+            <button class="action-btn" onclick={toggleAddMenu} aria-label="Add sub-item">
+              <Plus size={14} strokeWidth={2} />
+            </button>
             {#if showAddMenu}
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div class="click-overlay" onclick={closeAddMenu} onkeydown={handleAddMenuKeydown}></div>
               <div class="add-menu">
-                <button class="add-menu-item" onclick={handleAddNote}>📄 New Note</button>
-                <button class="add-menu-item" onclick={handleAddFolder}>📁 New Folder</button>
-                <button class="add-menu-item" onclick={handleAddDatabase}>🗃️ New Database</button>
-                <button class="add-menu-item" onclick={handleAddWhiteboard}>🎨 New Whiteboard</button>
-                <button class="add-menu-item" onclick={handleAddDiagram}>🔀 New Diagram</button>
+                <button class="add-menu-item" onclick={handleAddNote}>
+                  <FilePlus size={14} strokeWidth={1.75} /> New Note
+                </button>
+                <button class="add-menu-item" onclick={handleAddFolder}>
+                  <FolderPlus size={14} strokeWidth={1.75} /> New Folder
+                </button>
+                <button class="add-menu-item" onclick={handleAddDatabase}>
+                  <DatabaseIcon size={14} strokeWidth={1.75} /> New Database
+                </button>
+                <button class="add-menu-item" onclick={handleAddWhiteboard}>
+                  <ImageIcon size={14} strokeWidth={1.75} /> New Whiteboard
+                </button>
+                <button class="add-menu-item" onclick={handleAddDiagram}>
+                  <GitForkIcon size={14} strokeWidth={1.75} /> New Diagram
+                </button>
                 <div class="add-menu-separator"></div>
-                <button class="add-menu-item" onclick={handleImportFilesHere}>📥 Import Files</button>
-                <button class="add-menu-item" onclick={handleImportFolderHere}>📂 Import Folder</button>
-                <button class="add-menu-item" onclick={handleImportZipHere}>📦 Import from ZIP</button>
+                <button class="add-menu-item" onclick={handleImportFilesHere}>
+                  <Upload size={14} strokeWidth={1.75} /> Import Files
+                </button>
+                <button class="add-menu-item" onclick={handleImportFolderHere}>
+                  <FolderInput size={14} strokeWidth={1.75} /> Import Folder
+                </button>
+                <button class="add-menu-item" onclick={handleImportZipHere}>
+                  <Package size={14} strokeWidth={1.75} /> Import from ZIP
+                </button>
                 <div class="add-menu-separator"></div>
-                <button class="add-menu-item" onclick={handleExportFolderZip}>⬇️ Export as ZIP</button>
+                <button class="add-menu-item" onclick={handleExportFolderZip}>
+                  <Download size={14} strokeWidth={1.75} /> Export as ZIP
+                </button>
               </div>
             {/if}
           </span>
         {/if}
-        <button class="action-btn" onclick={handleRenameClick} title="Rename">✏️</button>
-        <button class="action-btn delete-btn" onclick={handleDeleteClick} title="Delete">🗑️</button>
+        <button class="action-btn" onclick={handleRenameClick} aria-label="Rename">
+          <Pencil size={14} strokeWidth={1.75} />
+        </button>
+        <button class="action-btn delete-btn" onclick={handleDeleteClick} aria-label="Delete">
+          <Trash2 size={14} strokeWidth={1.75} />
+        </button>
       </span>
     {/if}
   </div>
@@ -971,9 +1055,21 @@
     background-color: var(--color-surface-hover);
   }
 
+  /* §11 refined active state — subtle tint + accent bar + lavender label.
+     Customized items keep their own tile color even when active. */
   .selected .node-row {
-    background-color: var(--color-drag-over);
-    font-weight: 500;
+    background-color: var(--color-surface-active);
+    position: relative;
+  }
+  .selected .node-row::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 4px;
+    bottom: 4px;
+    width: 2.5px;
+    border-radius: 2px;
+    background: var(--color-interactive);
   }
 
   .multi-selected .node-row {
@@ -1037,43 +1133,36 @@
     border: none;
     cursor: pointer;
     padding: 0;
-    font-size: 10px;
     line-height: 1;
     width: 16px;
-    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    color: var(--color-text-primary);
+    color: var(--color-text-tertiary);
   }
-
-  .arrow {
-    display: inline-block;
-    transition: transform 0.15s ease;
-  }
-
-  .arrow.expanded {
-    transform: none;
-  }
+  .arrow-btn:hover { color: var(--color-text-primary); }
 
   .arrow-spacer {
     width: 16px;
     flex-shrink: 0;
   }
 
-  .icon {
-    font-size: 14px;
-    flex-shrink: 0;
-    line-height: 1;
+  /* §11 tile-glyph icon button — clickable wrapper around <Tile/>. */
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    padding: 0;
     cursor: pointer;
+    flex-shrink: 0;
     border-radius: var(--border-radius-sm);
     transition: background-color 0.15s;
   }
-
-  .icon:hover {
+  .icon-btn:hover {
     background-color: var(--color-surface-hover);
-  }
-
-  .has-custom-icon {
-    font-size: 15px;
   }
 
   .name-btn {
@@ -1092,7 +1181,8 @@
   }
 
   .selected .name-btn {
-    color: var(--color-interactive-active);
+    color: var(--color-primary);
+    font-weight: 500;
   }
 
   .rename-input {
@@ -1127,14 +1217,17 @@
   }
 
   .action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: none;
     border: none;
     cursor: pointer;
-    padding: 2px 4px;
-    font-size: 12px;
+    padding: 4px;
     border-radius: var(--border-radius-sm);
-    line-height: 1;
+    color: var(--color-text-tertiary);
   }
+  .action-btn:hover { color: var(--color-text-primary); }
 
   .action-btn:hover {
     background-color: var(--color-surface-hover-strong);
@@ -1144,8 +1237,11 @@
     background-color: var(--color-danger-ghost);
   }
 
+  /* §11 indent guides — a thin vertical line marks nested levels. */
   .children {
-    /* Children are indented via padding-left on each node-row */
+    margin-left: 19px;
+    padding-left: 3px;
+    border-left: 1px solid var(--color-border-primary);
   }
 
   /* Context menu */
@@ -1161,7 +1257,9 @@
   }
 
   .context-menu-item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     padding: 8px 12px;
     background: none;
@@ -1205,7 +1303,9 @@
   }
 
   .add-menu-item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     padding: 8px 12px;
     background: none;

@@ -80,10 +80,11 @@ pub struct FileNode {
     /// 📓 icon and route opens to the written-note view.
     #[serde(default)]
     pub is_written_note: bool,
-    /// Custom emoji icon for display in the file tree (e.g., "🎯").
-    /// None means use the default icon (📄 for notes, 📁/📂 for folders).
+    /// Per-object icon metadata for the §11 tile+glyph renderer (color + glyph).
+    /// `None` means the item uses its default rendering (grey folder-tile for
+    /// folders, quiet chip-less glyph for file leaves).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
+    pub icon: Option<crate::icons::IconMeta>,
 }
 
 /// Metadata for a single trashed item, tracking its origin and deletion time.

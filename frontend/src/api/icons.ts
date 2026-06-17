@@ -6,6 +6,7 @@ import { request } from './http';
 import type {
   IconsMap,
   IconEntry,
+  IconMeta,
   SetIconRequest,
   EmojiSetSummary,
   EmojiSet,
@@ -19,11 +20,11 @@ export async function getIcons(root?: string): Promise<IconsMap> {
 }
 
 /** Set or remove an icon for a path.
- *  Set icon to a string to assign it, or null to remove it.
+ *  Pass an IconMeta to assign, or null to remove.
  *  Returns the updated IconEntry. */
 export async function setIcon(
   path: string,
-  icon: string | null,
+  icon: IconMeta | null,
   root?: string,
 ): Promise<IconEntry> {
   return request<IconEntry>(`/icons/${encodePathSegments(path)}${rootQuery(root)}`, {

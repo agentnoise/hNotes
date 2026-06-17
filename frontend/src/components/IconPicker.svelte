@@ -14,11 +14,13 @@
   import Tile from './Tile.svelte';
   import X from 'lucide-svelte/icons/x';
   import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import { ICON_COLORS, ICON_GLYPH_NAMES } from '@constants/iconGlyphs';
-  import type { IconColor, IconGlyph, IconMeta } from '@constants/iconGlyphs';
+  import { ICON_COLORS, ICON_GLYPH_NAMES, isIconColor, isIconGlyph } from '@constants/iconGlyphs';
+  import type { IconColor, IconGlyph } from '@constants/iconGlyphs';
+  import type { IconMeta } from '@app-types/index';
 
   interface Props {
-    /** Initial selection. `null` = no custom icon. */
+    /** Initial selection. `null` = no custom icon. Loose shape because
+     *  values come from the network; we narrow with `isIconColor` / `isIconGlyph`. */
     value: IconMeta | null;
     /** Anchor position (top-left of the popover, in viewport coords). */
     x: number;
@@ -31,8 +33,8 @@
 
   let { value, x, y, onChange, onClose }: Props = $props();
 
-  let selectedColor = $state<IconColor | null>(value?.color ?? null);
-  let selectedGlyph = $state<IconGlyph | null>(value?.glyph ?? null);
+  let selectedColor = $state<IconColor | null>(isIconColor(value?.color) ? value.color : null);
+  let selectedGlyph = $state<IconGlyph | null>(isIconGlyph(value?.glyph) ? value.glyph : null);
 
   function emit(): void {
     if (selectedColor === null && selectedGlyph === null) {
