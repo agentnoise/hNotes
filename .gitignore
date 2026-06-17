@@ -5,9 +5,11 @@ goals/
 data/
 critique/
 context/
+/requirements-archive
+/moonraker-sync-plugin
+/context
 
 .dockerignore
-Cargo.lock
 
 # Deploy tarball produced ad-hoc for server uploads
 hnotes-deploy.tar.gz
