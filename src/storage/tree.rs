@@ -8,6 +8,7 @@ use super::helpers::overview_note_name;
 use super::types::{FileNode, DIAGRAM_EXT, NOTE_EXT, WHITEBOARD_EXT, WNOTE_EXT};
 use super::StorageEngine;
 use crate::databases::HNOTESDB_EXT_BARE;
+use crate::icons::IconMeta;
 
 /// Convert a SystemTime to epoch seconds as u64.
 /// Returns None if the time is before the epoch or conversion fails.
@@ -46,7 +47,7 @@ impl StorageEngine {
         &self,
         current_dir: &Path,
         canonical_base: &Path,
-        icons: &HashMap<String, String>,
+        icons: &HashMap<String, IconMeta>,
     ) -> io::Result<Vec<FileNode>> {
         let mut nodes = Vec::new();
 

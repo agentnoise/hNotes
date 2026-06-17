@@ -56,9 +56,9 @@ pub async fn set_icon(
     validate_path(&path)?;
     let effective_root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     let path_str = path.clone();
-    let icon_str = body.icon.clone();
-    let entry = blocking(move || storage::set_icon(&effective_root, &path_str, icon_str.as_deref()))
-        .await??;
+    let icon_meta = body.icon.clone();
+    let entry =
+        blocking(move || storage::set_icon(&effective_root, &path_str, icon_meta)).await??;
     Ok((StatusCode::OK, Json(entry)))
 }
 

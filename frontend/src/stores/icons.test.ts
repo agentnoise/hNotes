@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { IconMeta } from '@app-types/index';
 
 vi.mock('@api/client', () => ({
-  setIcon: vi.fn((path: string, icon: string, _root?: string) =>
+  setIcon: vi.fn((path: string, icon: IconMeta, _root?: string) =>
     Promise.resolve({ path, icon })),
   removeIcon: vi.fn(() => Promise.resolve()),
 }));
@@ -25,6 +26,8 @@ import {
 const mockSetIcon = vi.mocked(apiSetIcon);
 const mockRemoveIcon = vi.mocked(apiRemoveIcon);
 
+const lamp: IconMeta = { color: 'amber', glyph: 'lamp-desk' };
+
 describe('icons store', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -32,9 +35,9 @@ describe('icons store', () => {
   });
 
   it('calls setIcon API and refreshes tree', async () => {
-    mockSetIcon.mockResolvedValueOnce({ path: 'ideas.md', icon: '💡' });
-    await setIconForPath('ideas.md', '💡');
-    expect(mockSetIcon).toHaveBeenCalledWith('ideas.md', '💡', undefined);
+    mockSetIcon.mockResolvedValueOnce({ path: 'ideas.md', icon: lamp });
+    await setIconForPath('ideas.md', lamp);
+    expect(mockSetIcon).toHaveBeenCalledWith('ideas.md', lamp, undefined);
   });
 
   it('calls removeIcon for null icon and refreshes tree', async () => {

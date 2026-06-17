@@ -9,20 +9,17 @@
 import { setIcon, removeIcon } from '@api/client';
 import { getCurrentRootPath } from './fileTree.svelte';
 import { refreshTree } from './fileTree.svelte';
+import type { IconMeta } from '@app-types/index';
 
 /** Set (or remove) an icon for a path. Refreshes the tree on success. */
-export async function setIconForPath(path: string, icon: string | null): Promise<void> {
+export async function setIconForPath(path: string, icon: IconMeta | null): Promise<void> {
   const root = getCurrentRootPath() || undefined;
-  try {
-    if (icon === null) {
-      await removeIcon(path, root);
-    } else {
-      await setIcon(path, icon, root);
-    }
-    await refreshTree();
-  } catch (err) {
-    throw err;
+  if (icon === null) {
+    await removeIcon(path, root);
+  } else {
+    await setIcon(path, icon, root);
   }
+  await refreshTree();
 }
 
 /** Remove an icon for a path. Refreshes the tree on success. */

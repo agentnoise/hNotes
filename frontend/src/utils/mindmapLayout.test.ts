@@ -34,10 +34,8 @@ describe('mindmapLabel', () => {
 });
 
 describe('nodeIconFor', () => {
-  it('prefers a custom icon', () => {
-    expect(nodeIconFor(file('a.md', { icon: '🎯' }))).toBe('🎯');
-    expect(nodeIconFor(dir('d', [], { icon: '⭐' }))).toBe('⭐');
-  });
+  // Custom-icon override removed in §11: mindmap uses type-default emojis
+  // until Phase 5 wires it through the new Tile + IconMeta path.
   it('falls back by kind', () => {
     expect(nodeIconFor(file('a.md'))).toBe('📄');
     expect(nodeIconFor(file('a.hnotesdb', { is_database: true }))).toBe('🗃️');

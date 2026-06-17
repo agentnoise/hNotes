@@ -27,9 +27,10 @@ export interface FileNode {
    *  that swaps the dotted bg for ruled paper and hides shape / image
    *  / frame tools. */
   is_written_note?: boolean;
-  /** Custom emoji icon for display in the file tree (e.g., "🎯").
-   *  None/null means use the default icon (📄 for notes, 📁/📂 for folders). */
-  icon?: string | null;
+  /** Per-object tile+glyph metadata (§11 redesign). `null`/absent means
+   *  the item uses its default rendering: a grey folder-tile for folders,
+   *  a chip-less quiet glyph for file leaves. */
+  icon?: IconMeta | null;
 }
 
 /** Trash entry returned when deleting a note/folder or listing trash */
@@ -658,15 +659,23 @@ export function defaultCellValue(columnType: ColumnType): unknown {
 // Icon & Emoji Set types (Custom Icons feature)
 // ============================================================
 
-/** Response from GET /api/v1/icons — flat path-to-emoji map */
-export interface IconsMap {
-  [path: string]: string;
+/** §11 redesign: tile+glyph metadata per object. Both fields nullable.
+ *  Color names and glyph names are validated client-side via
+ *  `@constants/iconGlyphs` allow-lists. */
+export interface IconMeta {
+  color: string | null;
+  glyph: string | null;
 }
 
-/** Response from PUT /api/v1/icons/*path — icon entry after set/remove */
+/** Response from GET /api/v1/icons — flat path → IconMeta map. */
+export interface IconsMap {
+  [path: string]: IconMeta;
+}
+
+/** Response from PUT /api/v1/icons/*path — icon entry after set/remove. */
 export interface IconEntry {
   path: string;
-  icon: string | null;
+  icon: IconMeta | null;
 }
 
 /** A single emoji group within an emoji set */
@@ -692,7 +701,7 @@ export interface EmojiSetSummary {
 
 /** Request body for PUT /api/v1/icons/*path */
 export interface SetIconRequest {
-  icon: string | null;
+  icon: IconMeta | null;
 }
 
 /** Request body for POST /api/v1/emoji-sets */
