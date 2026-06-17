@@ -4,6 +4,15 @@ import path from 'path';
 
 export default defineConfig({
   plugins: [svelte()],
+  build: {
+    // §61 — bump the browser baseline so esbuild allows top-level
+    // `await` (used by some recent deps). Vite's default baseline
+    // (chrome87/edge88/firefox78/safari14/es2020) predates the
+    // feature and fails the production build. The app ships through
+    // a controlled-browser environment so esnext is safe; if we ever
+    // need broader compatibility, narrow to 'es2022' instead.
+    target: 'esnext',
+  },
   resolve: {
     alias: {
       '@api': path.resolve(import.meta.dirname, './src/api'),
