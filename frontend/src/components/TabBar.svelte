@@ -7,11 +7,37 @@
     tabName,
     tabKind,
   } from '@stores/tabs.svelte';
+  import { findNodeByPath } from '@stores/fileTree.svelte';
+  import { isIconColor, isIconGlyph } from '@constants/iconGlyphs';
+  import type { IconColor, IconGlyph } from '@constants/iconGlyphs';
 
-  import { KIND_ICONS } from '@constants/tabKinds';
+  import Tile from './Tile.svelte';
+  import X from 'lucide-svelte/icons/x';
 
-  function getTabIcon(path: string): string {
-    return KIND_ICONS[tabKind(path)] ?? '📄';
+  /** Map a tab kind to the Lucide glyph used as its type-default. */
+  const KIND_GLYPHS: Record<string, IconGlyph> = {
+    note: 'file-text',
+    database: 'database',
+    whiteboard: 'image',
+    diagram: 'git-fork',
+    writtenNote: 'book',
+    trash: 'trash-2',
+  };
+
+  /**
+   * Resolve the tile color + glyph for a tab. Custom IconMeta on the underlying
+   * FileNode wins; otherwise falls back to a neutral chip with the kind glyph.
+   * The chip is shown even for uncustomized tabs so each tab has a visible icon
+   * (unlike the tree where uncustomized files render chip-less).
+   */
+  function tabTile(path: string): { color: IconColor; glyph: IconGlyph } {
+    const kind = tabKind(path);
+    const defaultGlyph = KIND_GLYPHS[kind] ?? 'file-text';
+    const node = findNodeByPath(path);
+    const meta = node?.icon ?? null;
+    const color: IconColor = isIconColor(meta?.color) ? meta.color : 'neutral';
+    const glyph: IconGlyph = isIconGlyph(meta?.glyph) ? meta.glyph : defaultGlyph;
+    return { color, glyph };
   }
 
   function handleClose(event: MouseEvent, path: string): void {
@@ -56,6 +82,7 @@
 {#if tabs.length > 0}
   <div class="tab-bar" role="tablist" aria-label="Open tabs">
     {#each tabs as tabPath (tabPath)}
+      {@const t = tabTile(tabPath)}
       <button
         class="tab"
         class:active={tabPath === active}
@@ -67,7 +94,7 @@
         onkeyup={(e) => handleTabKeydown(e)}
         onmouseup={(e) => handleMiddleClick(e, tabPath)}
       >
-        <span class="tab-icon">{getTabIcon(tabPath)}</span>
+        <Tile color={t.color} glyph={t.glyph} size="tab" />
         <span class="tab-name">{tabName(tabPath)}</span>
         <span
           class="tab-close"
@@ -76,7 +103,9 @@
           aria-label="Close tab"
           onclick={(e) => handleClose(e, tabPath)}
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClose(e as unknown as MouseEvent, tabPath); } }}
-        >&times;</span>
+        >
+          <X size={13} strokeWidth={2} />
+        </span>
       </button>
     {/each}
   </div>
@@ -109,7 +138,7 @@
   .tab {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
     padding: 0 12px;
     min-width: 0;
     max-width: 180px;
@@ -136,12 +165,6 @@
     color: var(--color-text-primary);
   }
 
-  .tab-icon {
-    flex-shrink: 0;
-    font-size: 14px;
-    line-height: 1;
-  }
-
   .tab-name {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -157,8 +180,6 @@
     width: 18px;
     height: 18px;
     border-radius: var(--border-radius-sm, 4px);
-    font-size: 16px;
-    line-height: 1;
     color: var(--color-text-tertiary);
     flex-shrink: 0;
     transition: background 0.1s ease, color 0.1s ease;

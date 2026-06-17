@@ -23,7 +23,6 @@ import {
   TAB_TRASH,
   resetStore,
 } from '@stores/tabs.svelte';
-import { KIND_ICONS } from '@constants/tabKinds';
 
 beforeEach(() => {
   resetStore();
@@ -64,27 +63,9 @@ describe('TabBar component logic', () => {
     });
   });
 
-  describe('KIND_ICONS mapping', () => {
-    it('maps note to 📄', () => {
-      expect(KIND_ICONS[tabKind('notes/hello.md')]).toBe('📄');
-    });
-
-    it('maps database to 🗃️', () => {
-      expect(KIND_ICONS[tabKind('projects/tracker.hnotesdb')]).toBe('🗃️');
-    });
-
-    it('maps whiteboard to 🎨', () => {
-      expect(KIND_ICONS[tabKind('projects/ideas.whiteboard')]).toBe('🎨');
-    });
-
-    it('maps diagram to 🔀', () => {
-      expect(KIND_ICONS[tabKind('projects/flow.diagram')]).toBe('🔀');
-    });
-
-    it('maps trash to 🗑️', () => {
-      expect(KIND_ICONS[tabKind(TAB_TRASH)]).toBe('🗑️');
-    });
-  });
+  // KIND_ICONS mapping (emoji-based) removed in §11 redesign; tabs now
+  // render via the <Tile> component driven by per-file IconMeta with
+  // type-default glyph fallbacks (see TabBar.svelte's KIND_GLYPHS).
 
   describe('tabName display', () => {
     it('shows note name without .md extension', () => {
