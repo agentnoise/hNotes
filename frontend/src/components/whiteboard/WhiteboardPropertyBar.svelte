@@ -27,6 +27,7 @@
     type PenType,
     type SizePreset,
   } from './penPresets';
+  import Settings2 from 'lucide-svelte/icons/settings-2';
 
   interface Props {
     /** Drives the pen-bar visibility. */
@@ -230,7 +231,9 @@
       onclick={() => { advancedPopupOpen = !advancedPopupOpen; }}
       title="Advanced stroke options for this pen"
       aria-label="Advanced options"
-    >⚙</button>
+    >
+      <Settings2 size={14} strokeWidth={1.75} />
+    </button>
     {#if advancedPopupOpen}
       <div class="wb-popup wb-advanced-popup">
         <div class="wb-advanced-row">

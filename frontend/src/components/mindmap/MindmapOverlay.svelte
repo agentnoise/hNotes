@@ -26,6 +26,8 @@
     buildMindmapGraph,
     computeRadialLayout,
   } from '@utils/mindmapLayout';
+  import Brain from 'lucide-svelte/icons/brain';
+  import X from 'lucide-svelte/icons/x';
 
   const nodeTypes = { mindmap: MindmapNode };
 
@@ -150,11 +152,16 @@
 >
   <div class="mm-panel">
     <header class="mm-header">
-      <span class="mm-title">🧠 {getWorkspaceName()} — Mindmap</span>
+      <span class="mm-title">
+        <Brain size={16} strokeWidth={1.75} />
+        {getWorkspaceName()} — Mindmap
+      </span>
       <span class="mm-hint">
         {#if loading}Loading backlinks…{:else}Click a note to open · double-click a folder to expand/collapse{/if}
       </span>
-      <button class="mm-close" onclick={closeMindmap} aria-label="Close mindmap">✕</button>
+      <button class="mm-close" onclick={closeMindmap} aria-label="Close mindmap">
+        <X size={16} strokeWidth={2} />
+      </button>
     </header>
 
     <div class="mm-canvas">
@@ -223,6 +230,9 @@
   }
 
   .mm-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-weight: 600;
     color: var(--color-text-primary);
   }
@@ -235,9 +245,11 @@
 
   .mm-close {
     flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: none;
     background: transparent;
-    font-size: 16px;
     cursor: pointer;
     color: var(--color-text-secondary);
     padding: 4px 8px;
