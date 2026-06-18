@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { Component } from 'svelte';
 import {
   type SettingsSection,
   getRegistry,
@@ -17,6 +18,9 @@ import {
   requestOpenSettings,
   resetStore,
 } from './settings.svelte';
+
+// Stub component — the registry stores it but these tests never render.
+const TestIcon = (() => null) as unknown as Component;
 
 // Mock localStorage
 const localStorageStore: Record<string, string> = {};
@@ -53,7 +57,7 @@ describe('Settings store', () => {
       const section: SettingsSection = {
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       };
       registerSection(section);
@@ -62,20 +66,20 @@ describe('Settings store', () => {
       expect(registry).toHaveLength(1);
       expect(registry[0].id).toBe('appearance');
       expect(registry[0].label).toBe('Appearance');
-      expect(registry[0].icon).toBe('🎨');
+      expect(registry[0].icon).toBe(TestIcon);
     });
 
     it('should append multiple sections in order', () => {
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
       registerSection({
         id: 'editor',
         label: 'Editor',
-        icon: '📝',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
 
@@ -89,7 +93,7 @@ describe('Settings store', () => {
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
 
@@ -102,13 +106,13 @@ describe('Settings store', () => {
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
 
@@ -121,13 +125,13 @@ describe('Settings store', () => {
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
       registerSection({
         id: 'editor',
         label: 'Editor',
-        icon: '📝',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
     });
@@ -158,13 +162,13 @@ describe('Settings store', () => {
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
       registerSection({
         id: 'editor',
         label: 'Editor',
-        icon: '📝',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
     });
@@ -194,13 +198,13 @@ describe('Settings store', () => {
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
       registerSection({
         id: 'workspaces',
         label: 'Workspaces',
-        icon: '📁',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
     });
@@ -261,7 +265,7 @@ describe('Settings store', () => {
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
       expect(getRegistry()).toHaveLength(1);

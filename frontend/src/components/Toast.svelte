@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getToast, dismissToast, handleUndo } from '@stores/toast.svelte';
+  import X from 'lucide-svelte/icons/x';
 
   let toast = $derived(getToast());
 
@@ -31,7 +32,9 @@
         {toast.undoError ? 'Retry' : toast.undoInProgress ? 'Restoring…' : 'Undo'}
       </button>
     {/if}
-    <button class="toast-dismiss-btn" onclick={onDismiss} aria-label="Dismiss">✕</button>
+    <button class="toast-dismiss-btn" onclick={onDismiss} aria-label="Dismiss">
+      <X size={13} strokeWidth={2} />
+    </button>
   </div>
 {/if}
 

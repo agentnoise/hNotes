@@ -8,16 +8,22 @@
     setSelectedIndex,
     closeMenu,
   } from '@stores/wikilinkMenu.svelte';
+  import FileText from 'lucide-svelte/icons/file-text';
+  import DatabaseIcon from 'lucide-svelte/icons/database';
+  import ImageIcon from 'lucide-svelte/icons/image';
+  import GitForkIcon from 'lucide-svelte/icons/git-fork';
 
-  const KIND_ICONS: Record<string, string> = {
-    note: '📄',
-    database: '🗃️',
-    whiteboard: '🎨',
-    diagram: '🔀',
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const KIND_GLYPHS: Record<string, any> = {
+    note: FileText,
+    database: DatabaseIcon,
+    whiteboard: ImageIcon,
+    diagram: GitForkIcon,
   };
 
-  function getItemIcon(kind: string): string {
-    return KIND_ICONS[kind] ?? '📄';
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function getItemIcon(kind: string): any {
+    return KIND_GLYPHS[kind] ?? FileText;
   }
 
   let menuX = $state(0);
@@ -113,7 +119,9 @@
           onmouseenter={() => setSelectedIndex(index)}
           onclick={() => executeByIndex(index)}
         >
-          <span class="wikilink-menu__item-icon">{getItemIcon(item.kind)}</span>
+          <span class="wikilink-menu__item-icon">
+            <svelte:component this={getItemIcon(item.kind)} size={14} strokeWidth={1.75} />
+          </span>
           <span class="wikilink-menu__item-text">
             <span class="wikilink-menu__item-label">{item.name}</span>
             <span class="wikilink-menu__item-desc">{item.path}</span>

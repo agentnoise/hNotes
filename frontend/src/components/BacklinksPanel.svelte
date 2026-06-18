@@ -6,6 +6,8 @@
   } from '@stores/backlinks.svelte';
   import { openTab } from '@stores/tabs.svelte';
   import type { BacklinkEntry } from '@stores/backlinks.svelte';
+  import LinkIcon from 'lucide-svelte/icons/link';
+  import FileText from 'lucide-svelte/icons/file-text';
 
   interface Props {
     /** The current note path (used for navigation on backlink click) */
@@ -30,7 +32,7 @@
 {#if currentPath}
   <div class="backlinks-panel">
     <div class="backlinks-panel__header">
-      <span class="backlinks-panel__title">🔗 Backlinks</span>
+      <span class="backlinks-panel__title"><LinkIcon size={14} strokeWidth={1.75} /> Backlinks</span>
       {#if scanning}
         <span class="backlinks-panel__scanning">Scanning…</span>
       {/if}
@@ -48,7 +50,7 @@
               title="Navigate to {entry.path}"
               aria-label="Navigate to {entry.name}"
             >
-              <span class="backlinks-panel__icon">📄</span>
+              <span class="backlinks-panel__icon"><FileText size={14} strokeWidth={1.75} /></span>
               <span class="backlinks-panel__name">{entry.name}</span>
               <span class="backlinks-panel__path">{entry.path}</span>
             </button>

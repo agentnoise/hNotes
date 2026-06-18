@@ -86,7 +86,9 @@
           aria-controls="settings-section-panel"
           id="settings-tab-{section.id}"
         >
-          <span class="section-icon">{section.icon}</span>
+          <span class="section-icon">
+            <svelte:component this={section.icon} size={15} strokeWidth={1.75} />
+          </span>
           <span class="section-label">{section.label}</span>
         </button>
       {/each}

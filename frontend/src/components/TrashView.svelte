@@ -13,6 +13,18 @@
   import type { TrashEntry } from '@app-types/index';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import { formatRelativeTimeISO } from '@utils/format';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
+  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
+  import AlertCircle from 'lucide-svelte/icons/alert-circle';
+  import CheckCircle from 'lucide-svelte/icons/check-circle';
+  import Check from 'lucide-svelte/icons/check';
+  import Undo2 from 'lucide-svelte/icons/undo-2';
+  import FolderInput from 'lucide-svelte/icons/folder-input';
+  import Folder from 'lucide-svelte/icons/folder';
+  import FileText from 'lucide-svelte/icons/file-text';
+  import Database from 'lucide-svelte/icons/database';
+  import ImageIcon from 'lucide-svelte/icons/image';
+  import GitForkIcon from 'lucide-svelte/icons/git-fork';
   let showEmptyConfirm = $state(false);
   let restoreTargetPath = $state<Record<string, string>>({});
   let showCustomPath = $state<Record<string, boolean>>({});
@@ -24,13 +36,14 @@
   });
 
 
-  /** Get icon for item based on is_dir and file extension */
-  function getItemIcon(item: TrashEntry): string {
-    if (item.is_dir) return '📁';
-    if (item.original_path.endsWith('.hnotesdb')) return '🗃️';
-    if (item.original_path.endsWith('.whiteboard')) return '🎨';
-    if (item.original_path.endsWith('.diagram')) return '🔀';
-    return '📄';
+  /** Get Lucide glyph component for a trashed item based on type. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function getItemIcon(item: TrashEntry): any {
+    if (item.is_dir) return Folder;
+    if (item.original_path.endsWith('.hnotesdb')) return Database;
+    if (item.original_path.endsWith('.whiteboard')) return ImageIcon;
+    if (item.original_path.endsWith('.diagram')) return GitForkIcon;
+    return FileText;
   }
 
   function getItemKind(item: TrashEntry): string {
@@ -103,10 +116,10 @@
 
 <div class="trash-view">
   <div class="trash-header">
-    <span class="trash-title">🗑️ Trash</span>
+    <span class="trash-title"><Trash2 size={16} strokeWidth={1.75} /> Trash</span>
     <div class="trash-actions">
       <button class="icon-btn" onclick={handleRefresh} title="Refresh" aria-label="Refresh trash">
-        🔄
+        <RefreshCw size={15} strokeWidth={1.75} />
       </button>
       {#if items.length > 0}
         <button
@@ -123,15 +136,15 @@
   </div>
 
   {#if error}
-    <div class="trash-error">⚠️ {error}</div>
+    <div class="trash-error"><AlertCircle size={14} strokeWidth={1.75} /> {error}</div>
   {/if}
 
   {#if restoreError}
-    <div class="trash-error">⚠️ {restoreError}</div>
+    <div class="trash-error"><AlertCircle size={14} strokeWidth={1.75} /> {restoreError}</div>
   {/if}
 
   {#if restoreSuccess}
-    <div class="trash-success">✅ {restoreSuccess}</div>
+    <div class="trash-success"><CheckCircle size={14} strokeWidth={1.75} /> {restoreSuccess}</div>
   {/if}
 
   {#if showEmptyConfirm}
@@ -151,7 +164,7 @@
       <div class="trash-status">Loading...</div>
     {:else if items.length === 0}
       <div class="empty-trash">
-        <div class="empty-icon">🗑️</div>
+        <div class="empty-icon"><Trash2 size={48} strokeWidth={1.25} /></div>
         <p class="empty-message">Trash is empty</p>
         <p class="empty-hint">Deleted notes and folders will appear here</p>
       </div>
@@ -160,7 +173,9 @@
         {#each items as item (item.id)}
           <li class="trash-item">
             <div class="item-info">
-              <span class="item-icon">{getItemIcon(item)}</span>
+              <span class="item-icon">
+                <svelte:component this={getItemIcon(item)} size={16} strokeWidth={1.75} />
+              </span>
               <div class="item-details">
                 <span class="item-path">{item.original_path}</span>
                 <span class="item-meta">
@@ -185,7 +200,7 @@
                     title="Restore to custom path"
                     aria-label="Restore {item.original_path} to custom path"
                   >
-                    {restoringState ? '...' : '✓'}
+                    {#if restoringState}…{:else}<Check size={14} strokeWidth={2} />{/if}
                   </button>
                 </div>
               {/if}
@@ -196,7 +211,7 @@
                 title="Restore to original location"
                 aria-label="Restore {item.original_path}"
               >
-                ↩ Restore
+                <Undo2 size={14} strokeWidth={1.75} /> Restore
               </button>
               <button
                 class="icon-btn"
@@ -204,7 +219,7 @@
                 title="Restore to custom path"
                 aria-label="Set custom restore path for {item.original_path}"
               >
-                📂
+                <FolderInput size={14} strokeWidth={1.75} />
               </button>
             </div>
           </li>

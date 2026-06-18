@@ -21,6 +21,7 @@
     selectResult,
   } from '@stores/search.svelte';
   import SearchResultComponent from '@components/SearchResult.svelte';
+  import Search from 'lucide-svelte/icons/search';
 
   let inputEl: HTMLInputElement | undefined = $state();
 
@@ -71,7 +72,7 @@
   <div class="search-overlay" onclick={closeSearch}></div>
   <div class="search-panel" role="search" aria-label="Search notes">
     <div class="search-header">
-      <span class="search-icon">🔍</span>
+      <span class="search-icon"><Search size={16} strokeWidth={1.75} /></span>
       <input
         bind:this={inputEl}
         type="text"

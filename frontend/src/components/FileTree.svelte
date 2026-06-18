@@ -48,6 +48,26 @@
   import { exportWorkspace, batchTrash } from '@api/client';
   import { restoreItem } from '@stores/trash.svelte';
   import { getIsImporting } from '@stores/import.svelte';
+  import Palette from 'lucide-svelte/icons/palette';
+  import Lock from 'lucide-svelte/icons/lock';
+  import Package from 'lucide-svelte/icons/package';
+  import Key from 'lucide-svelte/icons/key';
+  import Puzzle from 'lucide-svelte/icons/puzzle';
+  import Folder from 'lucide-svelte/icons/folder';
+  import Bot from 'lucide-svelte/icons/bot';
+  import Info from 'lucide-svelte/icons/info';
+  import Settings from 'lucide-svelte/icons/settings';
+  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
+  import Plus from 'lucide-svelte/icons/plus';
+  import FilePlus from 'lucide-svelte/icons/file-plus';
+  import FolderPlus from 'lucide-svelte/icons/folder-plus';
+  import DatabaseIcon from 'lucide-svelte/icons/database';
+  import ImageIcon from 'lucide-svelte/icons/image';
+  import GitForkIcon from 'lucide-svelte/icons/git-fork';
+  import Upload from 'lucide-svelte/icons/upload';
+  import FolderInput from 'lucide-svelte/icons/folder-input';
+  import Download from 'lucide-svelte/icons/download';
+  import AlertCircle from 'lucide-svelte/icons/alert-circle';
 
   let showNewMenu = $state(false);
   let settingsModalOpen = $state(false);
@@ -59,49 +79,49 @@
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: Palette,
       component: () => import('@components/AppearanceSection.svelte'),
     });
     registerSection({
       id: 'security',
       label: 'Security',
-      icon: '🔒',
+      icon: Lock,
       component: () => import('@components/SecuritySection.svelte'),
     });
     registerSection({
       id: 'icon-packs',
       label: 'Icon Packs',
-      icon: '📦',
+      icon: Package,
       component: () => import('@components/IconPacksSection.svelte'),
     });
     registerSection({
       id: 'api-keys',
       label: 'API Keys',
-      icon: '🔑',
+      icon: Key,
       component: () => import('@components/ApiKeysSection.svelte'),
     });
     registerSection({
       id: 'plugins',
       label: 'Plugins',
-      icon: '🧩',
+      icon: Puzzle,
       component: () => import('@components/PluginsSection.svelte'),
     });
     registerSection({
       id: 'workspaces',
       label: 'Workspaces',
-      icon: '📁',
+      icon: Folder,
       component: () => import('@components/WorkspaceSection.svelte'),
     });
     registerSection({
       id: 'ai',
       label: 'AI',
-      icon: '🤖',
+      icon: Bot,
       component: () => import('@components/AiSection.svelte'),
     });
     registerSection({
       id: 'about',
       label: 'About',
-      icon: 'ℹ️',
+      icon: Info,
       component: () => import('@components/AboutSection.svelte'),
     });
     refreshTree();
@@ -397,30 +417,48 @@
     <div class="tree-actions">
       <ThemeToggle />
       <button class="icon-btn" onclick={openSettings} title="Settings" aria-label="Open settings">
-        ⚙️
+        <Settings size={15} strokeWidth={1.75} />
       </button>
       <button class="icon-btn" onclick={handleRefresh} title="Refresh" aria-label="Refresh tree">
-        🔄
+        <RefreshCw size={15} strokeWidth={1.75} />
       </button>
       <div class="new-menu-container">
         <button class="icon-btn" onclick={toggleNewMenu} title="New" aria-label="Create new item">
-          ➕
+          <Plus size={15} strokeWidth={2} />
         </button>
         {#if showNewMenu}
           <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
           <div class="click-overlay" onclick={closeNewMenu}></div>
           <div class="new-menu">
-            <button class="menu-item" onclick={handleNewNote}>📄 New Note</button>
-            <button class="menu-item" onclick={handleNewFolder}>📁 New Folder</button>
-            <button class="menu-item" onclick={handleNewDatabase}>🗃️ New Database</button>
-            <button class="menu-item" onclick={handleNewWhiteboard}>🎨 New Whiteboard</button>
-            <button class="menu-item" onclick={handleNewDiagram}>🔀 New Diagram</button>
+            <button class="menu-item" onclick={handleNewNote}>
+              <FilePlus size={14} strokeWidth={1.75} /> New Note
+            </button>
+            <button class="menu-item" onclick={handleNewFolder}>
+              <FolderPlus size={14} strokeWidth={1.75} /> New Folder
+            </button>
+            <button class="menu-item" onclick={handleNewDatabase}>
+              <DatabaseIcon size={14} strokeWidth={1.75} /> New Database
+            </button>
+            <button class="menu-item" onclick={handleNewWhiteboard}>
+              <ImageIcon size={14} strokeWidth={1.75} /> New Whiteboard
+            </button>
+            <button class="menu-item" onclick={handleNewDiagram}>
+              <GitForkIcon size={14} strokeWidth={1.75} /> New Diagram
+            </button>
             <div class="menu-separator"></div>
-            <button class="menu-item" onclick={handleImportFiles}>📥 Import Files</button>
-            <button class="menu-item" onclick={handleImportFolder}>📂 Import Folder</button>
-            <button class="menu-item" onclick={handleImportZip}>📦 Import from ZIP</button>
+            <button class="menu-item" onclick={handleImportFiles}>
+              <Upload size={14} strokeWidth={1.75} /> Import Files
+            </button>
+            <button class="menu-item" onclick={handleImportFolder}>
+              <FolderInput size={14} strokeWidth={1.75} /> Import Folder
+            </button>
+            <button class="menu-item" onclick={handleImportZip}>
+              <Package size={14} strokeWidth={1.75} /> Import from ZIP
+            </button>
             <div class="menu-separator"></div>
-            <button class="menu-item" onclick={() => handleExportZip()}>📤 Export as ZIP</button>
+            <button class="menu-item" onclick={() => handleExportZip()}>
+              <Download size={14} strokeWidth={1.75} /> Export as ZIP
+            </button>
           </div>
         {/if}
       </div>
@@ -431,7 +469,7 @@
     {#if showDropOverlay && !getIsImporting()}
       <div class="drop-overlay">
         <div class="drop-overlay-content">
-          <span class="drop-overlay-icon">📥</span>
+          <span class="drop-overlay-icon"><Upload size={32} strokeWidth={1.5} /></span>
           <span class="drop-overlay-text">Drop files to import</span>
         </div>
       </div>
@@ -439,7 +477,7 @@
     {#if isLoading()}
       <div class="tree-status">Loading...</div>
     {:else if getError()}
-      <div class="tree-error">⚠️ {getError()}</div>
+      <div class="tree-error"><AlertCircle size={14} strokeWidth={1.75} /> {getError()}</div>
     {:else if getTree().length === 0}
       <div class="tree-status">No notes yet. Create one!</div>
     {:else}
