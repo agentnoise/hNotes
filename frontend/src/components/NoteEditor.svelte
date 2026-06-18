@@ -65,9 +65,6 @@
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
   import { createBannerModalHandlers } from '@hooks/useNoteBannerModals';
-  import File from 'lucide-svelte/icons/file';
-  import CalendarDays from 'lucide-svelte/icons/calendar-days';
-  import ListChecks from 'lucide-svelte/icons/list-checks';
   import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
   import Check from 'lucide-svelte/icons/check';
   /** Scroll event listener reference for cleanup */
@@ -118,6 +115,14 @@
   /** The TipTap editor instance (svelte-tiptap Editor extends core with contentElement at mount) */
   let editor: Editor | null = $state(null);
 
+  /** Reactive mirror of `editor.isEmpty`. TipTap mutates its doc in place
+   *  rather than reassigning, so `{#if editor.isEmpty}` in the template
+   *  doesn't re-evaluate when the user types. This flag is updated from
+   *  `handleContentChange` (the editor's onUpdate hook) and reset whenever
+   *  a new note is loaded, which gives Svelte a real reactive source to
+   *  drive the blank-state visibility. */
+  let isEditorEmpty = $state(true);
+
 
   /** Previous path to detect note changes */
   let previousPath = $state<string | null>(null);
@@ -142,6 +147,14 @@
    *  so the store re-prepends the stored frontmatter before saving. */
   function handleContentChange(markdown: string): void {
     setEditorContent(markdown, true);
+    // Drive the blank-state visibility from the editor's own emptiness
+    // check rather than the markdown string — TipTap considers a doc with
+    // a single empty paragraph "empty", which the markdown serializer
+    // would render as an empty string anyway, but going through the
+    // editor keeps us aligned with what TipTap will show.
+    if (editor) {
+      isEditorEmpty = editor.isEmpty;
+    }
     // Save cursor position on content change to handle non-scrolling edits.
     if (editingPath && editor && editor.state && editor.state.selection) {
       saveCursorPosition(editingPath, editor.state.selection.from);
@@ -245,6 +258,9 @@
           resolveWikilinkClick,
         ) as Editor;
         editor = newEditor;
+        // Seed the reactive flag from the just-loaded doc; opening a note
+        // that already has content shouldn't flash the blank-state hint.
+        isEditorEmpty = newEditor.isEmpty;
 
         // Focus the editor, restore cursor position, then restore scroll position.
         // Order matters: focus() → setTextSelection() → scrollTop
@@ -420,40 +436,12 @@
            sits inside the same column. -->
       <div class="note-editor__measure">
         <EditorContent {editor} />
-        {#if editor.isEmpty}
+        {#if isEditorEmpty}
           <div class="note-editor__blank-state">
             <div class="hint">
               <span>Start writing, or press</span>
               <kbd>/</kbd>
               <span>for commands</span>
-            </div>
-            <div class="starters">
-              <button
-                class="chip"
-                onclick={() => { editor?.chain().focus().run(); }}
-                aria-label="Blank page"
-              >
-                <File size={15} strokeWidth={1.75} /> Blank page
-              </button>
-              <button
-                class="chip"
-                onclick={() => {
-                  const today = new Date().toLocaleDateString('en-US', {
-                    year: 'numeric', month: 'long', day: 'numeric',
-                  });
-                  editor?.chain().focus().insertContent(today).run();
-                }}
-                aria-label="Insert today's date as a daily note"
-              >
-                <CalendarDays size={15} strokeWidth={1.75} /> Daily note
-              </button>
-              <button
-                class="chip"
-                onclick={() => { editor?.chain().focus().toggleTaskList().run(); }}
-                aria-label="Start a task list"
-              >
-                <ListChecks size={15} strokeWidth={1.75} /> Task list
-              </button>
             </div>
           </div>
         {/if}
@@ -837,31 +825,4 @@
     line-height: 1;
   }
 
-  .note-editor__blank-state .starters {
-    margin-top: 30px;
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .note-editor__blank-state .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 13px;
-    font-size: 13px;
-    color: var(--color-text-secondary);
-    background: var(--color-surface-secondary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: 999px;
-    cursor: pointer;
-    transition: border-color 0.12s ease, color 0.12s ease;
-  }
-  .note-editor__blank-state .chip:hover {
-    border-color: var(--color-interactive);
-    color: var(--color-text-primary);
-  }
-  .note-editor__blank-state .chip :global(svg) {
-    color: var(--color-primary-medium);
-  }
 </style>
