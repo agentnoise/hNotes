@@ -8,6 +8,8 @@
   import { getError as getTemplateError } from '@stores/templates.svelte';
   import type { TemplateEntry } from '@app-types/index';
   import type { NoteSubtype } from '@stores/createItemModal.svelte';
+  import FileText from 'lucide-svelte/icons/file-text';
+  import Book from 'lucide-svelte/icons/book';
 
   interface Props {
     /** Whether the modal is open */
@@ -152,7 +154,7 @@
           setNoteSubtype('markdown');
           inputValue = 'Untitled.md';
         }}
-      >📄 Markdown</button>
+      ><FileText size={14} strokeWidth={1.75} /> Markdown</button>
       <button
         type="button"
         class="subtype-btn"
@@ -162,7 +164,7 @@
           setNoteSubtype('handwritten');
           inputValue = 'Untitled';
         }}
-      >📓 Handwritten</button>
+      ><Book size={14} strokeWidth={1.75} /> Handwritten</button>
     </div>
   {/if}
 

@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Component } from 'svelte';
 import {
   getRegistry,
   getActiveSection,
@@ -15,6 +16,9 @@ import {
   loadActiveSection,
   resetStore,
 } from '@stores/settings.svelte';
+
+// Stub icon component for the section registry — never rendered here.
+const TestIcon = (() => null) as unknown as Component;
 
 // Mock localStorage
 const localStorageStore: Record<string, string> = {};
@@ -46,7 +50,7 @@ describe('SettingsModal integration', () => {
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
 
@@ -54,14 +58,14 @@ describe('SettingsModal integration', () => {
     expect(registry).toHaveLength(1);
     expect(registry[0].id).toBe('appearance');
     expect(registry[0].label).toBe('Appearance');
-    expect(registry[0].icon).toBe('🎨');
+    expect(registry[0].icon).toBe(TestIcon);
   });
 
   it('should set Appearance as the active section by default', () => {
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
 
@@ -72,13 +76,13 @@ describe('SettingsModal integration', () => {
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
     registerSection({
       id: 'editor',
       label: 'Editor',
-      icon: '📝',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
 
@@ -91,13 +95,13 @@ describe('SettingsModal integration', () => {
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
     registerSection({
       id: 'editor',
       label: 'Editor',
-      icon: '📝',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
 
@@ -111,13 +115,13 @@ describe('SettingsModal integration', () => {
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
     registerSection({
       id: 'editor',
       label: 'Editor',
-      icon: '📝',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
 
@@ -131,7 +135,7 @@ describe('SettingsModal integration', () => {
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
 
@@ -143,7 +147,7 @@ describe('SettingsModal integration', () => {
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
 
@@ -155,7 +159,7 @@ describe('SettingsModal integration', () => {
     registerSection({
       id: 'appearance',
       label: 'Appearance',
-      icon: '🎨',
+      icon: TestIcon,
       component: async () => ({ default: {} as never }),
     });
 

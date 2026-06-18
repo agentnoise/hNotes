@@ -8,6 +8,9 @@
   import { refreshTree, getCurrentRootPath } from '@stores/fileTree.svelte';
   import { showToast } from '@stores/toast.svelte';
   import Modal from '@components/Modal.svelte';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
+  import FolderInput from 'lucide-svelte/icons/folder-input';
+  import X from 'lucide-svelte/icons/x';
 
   let moving = $state(false);
   let showMoveModal = $state(false);
@@ -76,13 +79,13 @@
     <span class="count">{count} item{count !== 1 ? 's' : ''} selected</span>
     <div class="actions">
       <button class="action-btn trash-btn" onclick={handleTrash} title="Move to trash">
-        🗑️ Trash
+        <Trash2 size={14} strokeWidth={1.75} /> Trash
       </button>
       <button class="action-btn move-btn" onclick={openMoveModal} title="Move to folder">
-        📂 Move to…
+        <FolderInput size={14} strokeWidth={1.75} /> Move to…
       </button>
-      <button class="action-btn clear-btn" onclick={handleClear} title="Clear selection">
-        ✕
+      <button class="action-btn clear-btn" onclick={handleClear} title="Clear selection" aria-label="Clear selection">
+        <X size={14} strokeWidth={2} />
       </button>
     </div>
   </div>

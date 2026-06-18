@@ -7,7 +7,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Component } from 'svelte';
 import type { Workspace } from '@app-types/index';
+
+// Stub icon component for the section registry — never rendered in tests.
+const TestIcon = (() => null) as unknown as Component;
 
 // Mock workspace store functions
 const mockGetWorkspaces = vi.fn();
@@ -275,7 +279,7 @@ describe('WorkspaceSection logic', () => {
       registerSection({
         id: 'workspaces',
         label: 'Workspaces',
-        icon: '📁',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
 
@@ -283,20 +287,20 @@ describe('WorkspaceSection logic', () => {
       const wsSection = registry.find((s) => s.id === 'workspaces');
       expect(wsSection).toBeDefined();
       expect(wsSection?.label).toBe('Workspaces');
-      expect(wsSection?.icon).toBe('📁');
+      expect(wsSection?.icon).toBe(TestIcon);
     });
 
     it('should register Workspaces alongside Appearance without restructuring', () => {
       registerSection({
         id: 'appearance',
         label: 'Appearance',
-        icon: '🎨',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
       registerSection({
         id: 'workspaces',
         label: 'Workspaces',
-        icon: '📁',
+        icon: TestIcon,
         component: async () => ({ default: {} as never }),
       });
 

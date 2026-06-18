@@ -68,6 +68,8 @@
   import File from 'lucide-svelte/icons/file';
   import CalendarDays from 'lucide-svelte/icons/calendar-days';
   import ListChecks from 'lucide-svelte/icons/list-checks';
+  import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
+  import Check from 'lucide-svelte/icons/check';
   /** Scroll event listener reference for cleanup */
   let scrollListener: (() => void) | null = null;
 
@@ -389,7 +391,9 @@
       <TagsEditor />
       <div class="note-editor__actions">
         {#if saveStatus === 'conflict'}
-          <span class="note-editor__status note-editor__status--conflict" role="alert" aria-live="assertive" title={saveError}>⚠ Conflict</span>
+          <span class="note-editor__status note-editor__status--conflict" role="alert" aria-live="assertive" title={saveError}>
+            <AlertTriangle size={12} strokeWidth={1.75} /> Conflict
+          </span>
           <button class="note-editor__btn note-editor__btn--overwrite" onclick={handleOverwrite} title="Force overwrite (ignore server changes)">
             Overwrite
           </button>
@@ -401,7 +405,9 @@
         {:else if saveStatus === 'unsaved'}
           <span class="note-editor__status note-editor__status--unsaved" aria-live="polite">● Unsaved</span>
         {:else if saveStatus === 'saved'}
-          <span class="note-editor__status note-editor__status--saved" aria-live="polite">✓ Saved</span>
+          <span class="note-editor__status note-editor__status--saved" aria-live="polite">
+            <Check size={12} strokeWidth={2} /> Saved
+          </span>
         {:else if modifiedText}
           <span class="note-editor__modified">Modified {modifiedText}</span>
         {/if}

@@ -19,6 +19,7 @@
 
   import { untrack } from 'svelte';
   import Modal from './Modal.svelte';
+  import X from 'lucide-svelte/icons/x';
   import { parseFrontmatter, setFrontmatterKey, removeFrontmatterKey, setTagsInFrontmatter, extractTags } from '@utils/frontmatter';
   import {
     getEditorContent,
@@ -186,7 +187,7 @@
           title="Remove attribute"
           aria-label="Remove {entry.key || 'new'} attribute"
         >
-          ✕
+          <X size={13} strokeWidth={2} />
         </button>
       </div>
     {/each}

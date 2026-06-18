@@ -22,6 +22,10 @@
   import TabBar from '@components/TabBar.svelte';
   import AiChatPanel from '@components/AiChatPanel.svelte';
   import AppRouter from '@components/AppRouter.svelte';
+  import Brain from 'lucide-svelte/icons/brain';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
+  import FileText from 'lucide-svelte/icons/file-text';
+  import ChevronsLeft from 'lucide-svelte/icons/chevrons-left';
   import {
     getSidebarWidth,
     setSidebarWidth,
@@ -128,8 +132,10 @@
           class="app-sidebar-collapse-btn"
           onclick={toggleSidebar}
           title="Collapse sidebar (Ctrl+B)"
-          aria-label="Collapse sidebar">≪</button
+          aria-label="Collapse sidebar"
         >
+          <ChevronsLeft size={16} strokeWidth={1.75} />
+        </button>
       </div>
       <div class="app-sidebar-top">
         <FileTree />
@@ -143,7 +149,7 @@
           title="Open workspace mindmap"
           aria-label="Open workspace mindmap"
         >
-          🧠 Mindmap
+          <Brain size={15} strokeWidth={1.75} /> Mindmap
         </button>
         <button
           class="app-nav-btn"
@@ -152,7 +158,11 @@
           title={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
           aria-label={activeTabKind === 'trash' ? 'Back to notes' : 'Open trash'}
         >
-          {activeTabKind === 'trash' ? '📝 Notes' : '🗑️ Trash'}
+          {#if activeTabKind === 'trash'}
+            <FileText size={15} strokeWidth={1.75} /> Notes
+          {:else}
+            <Trash2 size={15} strokeWidth={1.75} /> Trash
+          {/if}
         </button>
       </div>
     </div>

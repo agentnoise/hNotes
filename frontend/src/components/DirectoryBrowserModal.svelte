@@ -1,6 +1,8 @@
 <script lang="ts">
   import { listDirectory, createDirectory, ApiRequestError } from '@api/client';
   import type { DirectoryEntry } from '@app-types/index';
+  import Folder from 'lucide-svelte/icons/folder';
+  import FileText from 'lucide-svelte/icons/file-text';
 
   interface Props {
     isOpen: boolean;
@@ -250,7 +252,13 @@
               onclick={() => entry.is_dir && enter(entry)}
               title={entry.is_dir ? `Open ${entry.name}` : `${entry.name} (file)`}
             >
-              <span class="dir-icon" aria-hidden="true">{entry.is_dir ? '📁' : '📄'}</span>
+              <span class="dir-icon" aria-hidden="true">
+                {#if entry.is_dir}
+                  <Folder size={14} strokeWidth={1.75} />
+                {:else}
+                  <FileText size={14} strokeWidth={1.75} />
+                {/if}
+              </span>
               <span class="dir-name">{entry.name}</span>
             </li>
           {/each}

@@ -20,8 +20,12 @@ export interface SettingsSection {
   id: string;
   /** Display label for the sidebar */
   label: string;
-  /** Emoji or simple icon character */
-  icon: string;
+  /** Lucide-style icon component rendered into the sidebar.
+   *  Typed as `any` because lucide-svelte exports overload-rich components
+   *  that resist a strict `Component<{...}>` signature; size/strokeWidth
+   *  are passed through at the call site in SettingsModal. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  icon: any;
   /** Lazily-loaded Svelte component for the content area */
   component: () => Promise<{ default: Component }>;
 }

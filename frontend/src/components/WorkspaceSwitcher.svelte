@@ -6,6 +6,9 @@
     setActiveWorkspace as setActiveWorkspaceId,
   } from '@stores/workspaceStore.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
+  import Check from 'lucide-svelte/icons/check';
+  import Plus from 'lucide-svelte/icons/plus';
+  import Settings from 'lucide-svelte/icons/settings';
 
   let dropdownOpen = $state(false);
 
@@ -177,7 +180,7 @@
             >
               <span class="workspace-option-name">{ws.name}</span>
               {#if ws.id === activeWorkspaceId}
-                <span class="workspace-option-check" aria-hidden="true">✓</span>
+                <span class="workspace-option-check" aria-hidden="true"><Check size={14} strokeWidth={2} /></span>
               {/if}
             </button>
           </li>
@@ -194,7 +197,7 @@
             onkeydown={(e) => handleActionKeydown(e, 'create')}
             onfocus={() => (focusedIndex = CREATE_ACTION_INDEX)}
           >
-            <span class="workspace-action-icon" aria-hidden="true">➕</span>
+            <span class="workspace-action-icon" aria-hidden="true"><Plus size={14} strokeWidth={2} /></span>
             <span>Create workspace</span>
           </button>
         </li>
@@ -209,7 +212,7 @@
             onkeydown={(e) => handleActionKeydown(e, 'manage')}
             onfocus={() => (focusedIndex = MANAGE_ACTION_INDEX)}
           >
-            <span class="workspace-action-icon" aria-hidden="true">⚙️</span>
+            <span class="workspace-action-icon" aria-hidden="true"><Settings size={14} strokeWidth={1.75} /></span>
             <span>Manage workspaces</span>
           </button>
         </li>

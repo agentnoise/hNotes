@@ -9,6 +9,8 @@
     getError,
     clearError,
   } from '@stores/imageUpload.svelte';
+  import AlertCircle from 'lucide-svelte/icons/alert-circle';
+  import X from 'lucide-svelte/icons/x';
 
   const uploading = $derived(isUploading());
   const error = $derived(getError());
@@ -17,10 +19,10 @@
 {#if uploading || error}
   <div class="img-upload" role="status" aria-live="polite">
     {#if error}
-      <span class="img-upload-error">⚠ {error}</span>
-      <button class="img-upload-dismiss" onclick={clearError} aria-label="Dismiss"
-        >✕</button
-      >
+      <span class="img-upload-error"><AlertCircle size={14} strokeWidth={1.75} /> {error}</span>
+      <button class="img-upload-dismiss" onclick={clearError} aria-label="Dismiss">
+        <X size={13} strokeWidth={2} />
+      </button>
     {:else}
       <span class="img-upload-spinner"></span>
       <span>Uploading image…</span>
