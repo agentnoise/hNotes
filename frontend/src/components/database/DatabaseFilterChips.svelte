@@ -10,6 +10,7 @@
    * outer chip removes the whole filter.
    */
   import type { ActiveFilter } from '@hooks/useDatabaseSortFilter';
+  import X from 'lucide-svelte/icons/x';
 
   interface Props {
     filters: ActiveFilter[];
@@ -33,7 +34,9 @@
           {#each filter.value as opt (opt)}
             <span class="db-filter-chip-option">
               {opt}
-              <button class="db-filter-chip-remove" onclick={() => onRemoveFilterOption(filter.columnId, opt)}>✕</button>
+              <button class="db-filter-chip-remove" onclick={() => onRemoveFilterOption(filter.columnId, opt)} aria-label="Remove option">
+                <X size={11} strokeWidth={2} />
+              </button>
             </span>
           {/each}
         {:else if typeof filter.value === 'boolean'}
@@ -43,7 +46,9 @@
         {:else}
           contains "{filter.value}"
         {/if}
-        <button class="db-filter-chip-remove" onclick={() => onRemoveFilter(filter.columnId)}>✕</button>
+        <button class="db-filter-chip-remove" onclick={() => onRemoveFilter(filter.columnId)} aria-label="Remove filter">
+          <X size={11} strokeWidth={2} />
+        </button>
       </span>
     {/each}
   </div>

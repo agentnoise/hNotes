@@ -32,6 +32,8 @@
   import { getCurrentMode } from '@stores/theme.svelte';
   import { startEditing, stopEditing, getEditingNodeId } from '@stores/diagramEdit.svelte';
   import type { DiagramNodeData } from '@app-types/index';
+  import StickyNote from 'lucide-svelte/icons/sticky-note';
+  import ImageIcon from 'lucide-svelte/icons/image';
 
   const nodeTypes = {
     rect: RectNode,
@@ -184,8 +186,8 @@
         <button class="dg-tool" onclick={() => addNode('rect')} title="Add rectangle node">▭ Rect</button>
         <button class="dg-tool" onclick={() => addNode('circle')} title="Add circle node">◯ Circle</button>
         <button class="dg-tool" onclick={() => addNode('triangle')} title="Add triangle node">△ Triangle</button>
-        <button class="dg-tool" onclick={() => addNode('sticky')} title="Add sticky note">🗒 Sticky</button>
-        <button class="dg-tool" onclick={() => imagePickerOpen = true} title="Add image node">🖼 Image</button>
+        <button class="dg-tool" onclick={() => addNode('sticky')} title="Add sticky note"><StickyNote size={13} strokeWidth={1.75} /> Sticky</button>
+        <button class="dg-tool" onclick={() => imagePickerOpen = true} title="Add image node"><ImageIcon size={13} strokeWidth={1.75} /> Image</button>
         <span class="dg-sep"></span>
         <span class="dg-hint">Drag between handles to connect · Double-click to edit label · Delete key removes selection</span>
         <span class="dg-status-sep">

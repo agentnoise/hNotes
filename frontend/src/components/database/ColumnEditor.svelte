@@ -6,6 +6,10 @@
    * Supports options editor for select/multi_select columns.
    */
   import Modal from '@components/Modal.svelte';
+  import X from 'lucide-svelte/icons/x';
+  import Pencil from 'lucide-svelte/icons/pencil';
+  import Settings from 'lucide-svelte/icons/settings';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
   import type { ColumnDef, ColumnType } from '@app-types/index';
 
   interface Props {
@@ -179,7 +183,9 @@
     {#each options as opt, i}
       <span class="column-option-pill">
         {opt}
-        <button class="column-option-remove" onclick={() => onRemove(i)}>✕</button>
+        <button class="column-option-remove" onclick={() => onRemove(i)} aria-label="Remove option">
+          <X size={11} strokeWidth={2} />
+        </button>
       </span>
     {/each}
   </div>
@@ -283,8 +289,9 @@
               class="column-action-btn"
               onclick={() => startRename(column.id, column.name)}
               title="Rename"
+              aria-label="Rename column"
             >
-              ✏️
+              <Pencil size={13} strokeWidth={1.75} />
             </button>
           {/if}
           {#if (column.type === 'select' || column.type === 'multi_select') && editingOptionsColumnId !== column.id}
@@ -292,8 +299,9 @@
               class="column-action-btn"
               onclick={() => startEditOptions(column.id, column.options ?? [])}
               title="Edit options"
+              aria-label="Edit options"
             >
-              ⚙️
+              <Settings size={13} strokeWidth={1.75} />
             </button>
           {/if}
           {#if confirmDeleteColumnId === column.id}
@@ -310,8 +318,9 @@
               class="column-action-btn column-action-btn--danger"
               onclick={() => startDelete(column.id)}
               title="Delete column"
+              aria-label="Delete column"
             >
-              🗑️
+              <Trash2 size={13} strokeWidth={1.75} />
             </button>
           {/if}
         </div>

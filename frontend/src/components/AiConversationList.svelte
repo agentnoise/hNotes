@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { ConversationSummary } from '@app-types/index';
   import { formatRelativeTime } from '@utils/format';
+  import Check from 'lucide-svelte/icons/check';
+  import X from 'lucide-svelte/icons/x';
+  import Pencil from 'lucide-svelte/icons/pencil';
 
   interface Props {
     conversations: ConversationSummary[];
@@ -68,8 +71,12 @@
                 onkeydown={(e) => handleRenameKeydown(e, conv.id)}
                 aria-label="Rename conversation"
               />
-              <button class="rename-confirm" type="submit" title="Save" aria-label="Save name">✓</button>
-              <button class="rename-cancel" type="button" onclick={cancelRename} title="Cancel" aria-label="Cancel rename">✕</button>
+              <button class="rename-confirm" type="submit" title="Save" aria-label="Save name">
+                <Check size={13} strokeWidth={2} />
+              </button>
+              <button class="rename-cancel" type="button" onclick={cancelRename} title="Cancel" aria-label="Cancel rename">
+                <X size={13} strokeWidth={2} />
+              </button>
             </form>
           {:else}
             <button
@@ -90,7 +97,7 @@
                 title="Rename conversation"
                 aria-label="Rename conversation"
               >
-                ✎
+                <Pencil size={13} strokeWidth={1.75} />
               </button>
               <button
                 class="conversation-action-btn delete-btn"
@@ -98,7 +105,7 @@
                 title="Delete conversation"
                 aria-label="Delete conversation"
               >
-                ✕
+                <X size={13} strokeWidth={2} />
               </button>
             </div>
           {/if}

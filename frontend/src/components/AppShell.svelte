@@ -87,9 +87,6 @@
    */
   function handleTrashClick(): void {
     const active = getActiveTab();
-    if (active && tabKind(active) === 'note') {
-      return;
-    }
     if (active && tabKind(active) === 'trash') {
       // Find the most recent note tab to switch back to. If there are
       // none, just close the trash tab and let the empty state show.

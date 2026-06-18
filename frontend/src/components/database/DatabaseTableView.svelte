@@ -15,6 +15,7 @@
   import type { ColumnType, ColumnDef } from '@app-types/index';
   import { defaultCellValue } from '@app-types/index';
   import CellEditor from './CellEditor.svelte';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
 
   interface Row {
     id: string;
@@ -148,7 +149,7 @@
                   class="db-btn db-btn--icon"
                   onclick={() => { confirmDeleteRowId = row.id; }}
                   title="Delete row"
-                >🗑️</button>
+                ><Trash2 size={13} strokeWidth={1.75} /></button>
               {/if}
             </td>
           </tr>

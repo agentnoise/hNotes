@@ -13,6 +13,8 @@
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
   import type { PluginDetailResponse, PluginSettingDef } from '@app-types/index';
   import ConfirmModal from './ConfirmModal.svelte';
+  import Settings from 'lucide-svelte/icons/settings';
+  import Check from 'lucide-svelte/icons/check';
 
   const plugins = $derived(getPlugins());
 
@@ -303,8 +305,8 @@
           <span class="col-status">
             <span class="status-badge status-{plugin.status}">{formatStatus(plugin.status)}</span>
           </span>
-          <span class="col-server">{plugin.has_server ? '✓' : '—'}</span>
-          <span class="col-client">{plugin.has_client ? '✓' : '—'}</span>
+          <span class="col-server">{#if plugin.has_server}<Check size={13} strokeWidth={2} />{:else}—{/if}</span>
+          <span class="col-client">{#if plugin.has_client}<Check size={13} strokeWidth={2} />{:else}—{/if}</span>
           <span class="col-actions">
             <button
               class="btn-sm gear-btn"
@@ -313,7 +315,7 @@
               aria-label="Settings"
               aria-expanded={expandedPluginId === plugin.id}
               onclick={() => toggleSettings(plugin.id)}
-            >⚙️</button>
+            ><Settings size={14} strokeWidth={1.75} /></button>
             <button
               class="btn-sm toggle-btn"
               class:enabled={plugin.enabled}

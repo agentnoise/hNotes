@@ -13,6 +13,7 @@
   import type { NodeViewProps } from '@tiptap/core';
   import { getAssetUrl } from '@utils/assetUrls';
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
 
   const { node, updateAttributes, deleteNode, selected, editor }: NodeViewProps =
     $props();
@@ -171,7 +172,7 @@
         class="image-toolbar-danger"
         onclick={() => deleteNode()}
         title="Delete image"
-        aria-label="Delete image">🗑</button>
+        aria-label="Delete image"><Trash2 size={14} strokeWidth={1.75} /></button>
     </div>
   {/if}
 

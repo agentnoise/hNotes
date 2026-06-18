@@ -249,6 +249,9 @@
   }
 
   .trash-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-size: 20px;
     font-weight: 600;
     color: var(--color-text-primary);
@@ -360,9 +363,11 @@
   }
 
   .empty-icon {
-    font-size: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     margin-bottom: 16px;
-    opacity: 0.5;
+    color: var(--color-text-tertiary);
   }
 
   .empty-message {
@@ -409,9 +414,11 @@
   }
 
   .item-icon {
-    font-size: 18px;
+    display: inline-flex;
+    align-items: center;
     flex-shrink: 0;
     margin-top: 2px;
+    color: var(--color-text-secondary);
   }
 
   .item-details {
