@@ -11,6 +11,7 @@
 
 /** Allow-listed glyph names. Append-only; renames are breaking changes for persisted data. */
 export const ICON_GLYPH_NAMES = [
+  // Core file/tree (22 — original curated set)
   'folder',
   'folder-open',
   'file',
@@ -33,9 +34,118 @@ export const ICON_GLYPH_NAMES = [
   'database',
   'git-fork',
   'palette',
+  // Extended set (30 — communication / system)
+  'brain',
+  'heart',
+  'zap',
+  'bug',
+  'info',
+  'search',
+  'settings',
+  'users',
+  'lock',
+  'key',
+  'cloud',
+  'download',
+  'upload',
+  'link',
+  'mail',
+  'message-square',
+  'clock',
+  'map',
+  'compass',
+  'rocket',
+  'flask-conical',
+  'code',
+  'terminal',
+  'music',
+  'camera',
+  'video',
+  'phone',
+  'wifi',
+  'sun',
+  'moon',
+  // Productivity & workflow (24)
+  'save',
+  'copy',
+  'clipboard',
+  'share',
+  'bell',
+  'flag',
+  'award',
+  'trophy',
+  'graduation-cap',
+  'briefcase',
+  'shopping-cart',
+  'credit-card',
+  'wallet',
+  'gift',
+  'coffee',
+  'utensils',
+  'plane',
+  'car',
+  'bike',
+  'bus',
+  'footprints',
+  'activity',
+  'dumbbell',
+  'leaf',
+  // Nature, shapes, media (24)
+  'trees',
+  'flower',
+  'snowflake',
+  'umbrella',
+  'send',
+  'inbox',
+  'list',
+  'folder-tree',
+  'file-code',
+  'file-clock',
+  'file-cog',
+  'file-search',
+  'file-stack',
+  'file-symlink',
+  'hash',
+  'at-sign',
+  'circle',
+  'square',
+  'triangle',
+  'hexagon',
+  'package',
+  'layers',
+  'pen',
+  'highlighter',
 ] as const;
 
 export type IconGlyph = (typeof ICON_GLYPH_NAMES)[number];
+
+/**
+ * Page size for the IconPicker glyph grid. The allow-list is paginated
+ * (50 per page) so the popover stays compact even with 100+ glyphs.
+ */
+export const ICON_GLYPH_PAGE_SIZE = 50;
+
+/** Total number of pages required to render {@link ICON_GLYPH_NAMES}. */
+export const ICON_GLYPH_PAGE_COUNT = Math.ceil(ICON_GLYPH_NAMES.length / ICON_GLYPH_PAGE_SIZE);
+
+/** Return the slice of glyph names for the given 0-based page index. */
+export function glyphPage(page: number): readonly IconGlyph[] {
+  const p = Math.max(0, Math.min(page, ICON_GLYPH_PAGE_COUNT - 1));
+  const start = p * ICON_GLYPH_PAGE_SIZE;
+  return ICON_GLYPH_NAMES.slice(start, start + ICON_GLYPH_PAGE_SIZE);
+}
+
+/**
+ * Find the 0-based page that contains the given glyph, or 0 if the glyph
+ * is null / not in the allow-list (so the picker opens on the first page
+ * when nothing is selected).
+ */
+export function glyphPageOf(glyph: IconGlyph | null): number {
+  if (glyph === null) return 0;
+  const idx = (ICON_GLYPH_NAMES as readonly string[]).indexOf(glyph);
+  if (idx < 0) return 0;
+  return Math.floor(idx / ICON_GLYPH_PAGE_SIZE);
+}
 
 /** Type guard for runtime validation (API responses, picker input). */
 export function isIconGlyph(value: unknown): value is IconGlyph {

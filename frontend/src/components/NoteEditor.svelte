@@ -65,6 +65,9 @@
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
   import { createBannerModalHandlers } from '@hooks/useNoteBannerModals';
+  import File from 'lucide-svelte/icons/file';
+  import CalendarDays from 'lucide-svelte/icons/calendar-days';
+  import ListChecks from 'lucide-svelte/icons/list-checks';
   /** Scroll event listener reference for cleanup */
   let scrollListener: (() => void) | null = null;
 
@@ -406,7 +409,49 @@
     </div>
     <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
     <div class="note-editor__content">
-      <EditorContent {editor} />
+      <!-- §11 capped reading measure (max-width 720px, generous top padding,
+           centered). When the doc is empty the inviting blank-note state
+           sits inside the same column. -->
+      <div class="note-editor__measure">
+        <EditorContent {editor} />
+        {#if editor.isEmpty}
+          <div class="note-editor__blank-state">
+            <div class="hint">
+              <span>Start writing, or press</span>
+              <kbd>/</kbd>
+              <span>for commands</span>
+            </div>
+            <div class="starters">
+              <button
+                class="chip"
+                onclick={() => { editor?.chain().focus().run(); }}
+                aria-label="Blank page"
+              >
+                <File size={15} strokeWidth={1.75} /> Blank page
+              </button>
+              <button
+                class="chip"
+                onclick={() => {
+                  const today = new Date().toLocaleDateString('en-US', {
+                    year: 'numeric', month: 'long', day: 'numeric',
+                  });
+                  editor?.chain().focus().insertContent(today).run();
+                }}
+                aria-label="Insert today's date as a daily note"
+              >
+                <CalendarDays size={15} strokeWidth={1.75} /> Daily note
+              </button>
+              <button
+                class="chip"
+                onclick={() => { editor?.chain().focus().toggleTaskList().run(); }}
+                aria-label="Start a task list"
+              >
+                <ListChecks size={15} strokeWidth={1.75} /> Task list
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
     </div>
   {:else if selectedPath}
     <div class="note-editor__loading">
@@ -561,17 +606,38 @@
     flex-shrink: 0;
   }
 
-  /* Scrollable editor content */
+  /* Scrollable editor content — the canvas owns the scroll; the measure
+     column inside is the actual writing column. */
   .note-editor__content {
     flex: 1;
     overflow-y: auto;
-    padding: 1.5rem 2rem;
+  }
+
+  /* §11 capped reading measure: 720px column, centered, 64px top padding.
+     Body type lifts to 16.5px / 1.7 line-height for comfortable reading. */
+  .note-editor__measure {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 64px 24px;
+    position: relative;
+    font-size: 16.5px;
+    line-height: 1.7;
   }
 
   /* ProseMirror styles */
-  .note-editor__content :global(.ProseMirror) {
+  .note-editor__measure :global(.ProseMirror) {
     outline: none;
     min-height: 100%;
+  }
+
+  /* §11 — doc title: serif Newsreader, 40px / 1.15 / weight 500. */
+  .note-editor__measure :global(.ProseMirror h1) {
+    font-family: var(--font-read);
+    font-size: 40px;
+    line-height: 1.15;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--color-text-heading);
   }
 
   /* Links in the editor — show a pointer so it's obvious they're clickable.
@@ -579,11 +645,11 @@
      and [link](url) anchors look like plain text. Covers data-wikilink anchors
      too since their hover styling lives in the viewer; here we just need the
      cursor signal. */
-  .note-editor__content :global(.ProseMirror a) {
+  .note-editor__measure :global(.ProseMirror a) {
     cursor: pointer;
   }
 
-  .note-editor__content :global(.ProseMirror p.is-editor-empty:first-child::before) {
+  .note-editor__measure :global(.ProseMirror p.is-editor-empty:first-child::before) {
     color: var(--color-text-placeholder);
     content: attr(data-placeholder);
     float: left;
@@ -593,7 +659,7 @@
 
   /* Code blocks inside the editor — match the viewer's dark code-block look so
      fenced code (including ```dbquery) is visually distinct while editing. */
-  .note-editor__content :global(.ProseMirror pre) {
+  .note-editor__measure :global(.ProseMirror pre) {
     margin: 0 0 1em;
     padding: 0.85em 1em;
     border-radius: var(--border-radius-md);
@@ -605,7 +671,7 @@
     line-height: 1.5;
   }
 
-  .note-editor__content :global(.ProseMirror pre code) {
+  .note-editor__measure :global(.ProseMirror pre code) {
     padding: 0;
     background: none;
     color: inherit;
@@ -614,7 +680,7 @@
   }
 
   /* Inline code spans — light surface, monospace, accent color. */
-  .note-editor__content :global(.ProseMirror code) {
+  .note-editor__measure :global(.ProseMirror code) {
     font-family: var(--font-mono);
     font-size: 0.875em;
     padding: 0.2em 0.4em;
@@ -708,7 +774,7 @@
   }
 
   /* Wikilink styling in the editor */
-  .note-editor__content :global(a.wikilink) {
+  .note-editor__measure :global(a.wikilink) {
     color: var(--color-primary);
     text-decoration: underline;
     cursor: pointer;
@@ -717,7 +783,7 @@
     padding: 0 2px;
   }
 
-  .note-editor__content :global(a.wikilink:hover) {
+  .note-editor__measure :global(a.wikilink:hover) {
     color: var(--color-primary-medium);
     background: var(--color-primary-ghost-hover);
   }
@@ -725,12 +791,71 @@
   /* Table styling — ProseMirror tables rendered by TipTap.
      Core table styles live in theme.css (.note-editor__content :global(table), etc.).
      Only editor-specific overrides remain here. */
-  .note-editor__content :global(.tableWrapper) {
+  .note-editor__measure :global(.tableWrapper) {
     overflow-x: auto;
     margin-bottom: 1em;
   }
 
-  .note-editor__content :global(table) {
+  .note-editor__measure :global(table) {
     margin-bottom: 0;
+  }
+
+  /* §11 blank-note empty state — serif hint with a real <kbd> plus three
+     starter chips. Sits inside the measure column right below the empty
+     paragraph so it follows the writing column's width. */
+  .note-editor__blank-state {
+    margin-top: 24px;
+    pointer-events: auto;
+  }
+
+  .note-editor__blank-state .hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-read);
+    font-size: 20px;
+    color: var(--color-text-tertiary);
+    line-height: 1.6;
+    flex-wrap: wrap;
+  }
+
+  .note-editor__blank-state kbd {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-secondary);
+    border-bottom-width: 2px;
+    border-radius: var(--border-radius-md);
+    padding: 2px 7px;
+    line-height: 1;
+  }
+
+  .note-editor__blank-state .starters {
+    margin-top: 30px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .note-editor__blank-state .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 13px;
+    font-size: 13px;
+    color: var(--color-text-secondary);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.12s ease, color 0.12s ease;
+  }
+  .note-editor__blank-state .chip:hover {
+    border-color: var(--color-interactive);
+    color: var(--color-text-primary);
+  }
+  .note-editor__blank-state .chip :global(svg) {
+    color: var(--color-primary-medium);
   }
 </style>
