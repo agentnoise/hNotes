@@ -14,7 +14,16 @@
   import Tile from './Tile.svelte';
   import X from 'lucide-svelte/icons/x';
   import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
-  import { ICON_COLORS, ICON_GLYPH_NAMES, isIconColor, isIconGlyph } from '@constants/iconGlyphs';
+  import ChevronLeft from 'lucide-svelte/icons/chevron-left';
+  import ChevronRight from 'lucide-svelte/icons/chevron-right';
+  import {
+    ICON_COLORS,
+    ICON_GLYPH_PAGE_COUNT,
+    glyphPage,
+    glyphPageOf,
+    isIconColor,
+    isIconGlyph,
+  } from '@constants/iconGlyphs';
   import type { IconColor, IconGlyph } from '@constants/iconGlyphs';
   import type { IconMeta } from '@app-types/index';
 
@@ -35,6 +44,21 @@
 
   let selectedColor = $state<IconColor | null>(isIconColor(value?.color) ? value.color : null);
   let selectedGlyph = $state<IconGlyph | null>(isIconGlyph(value?.glyph) ? value.glyph : null);
+
+  // Paginated glyph grid: 50 per page. Opens on the page containing the
+  // currently-selected glyph (page 0 if none / unknown) so the user sees
+  // their active choice immediately rather than having to hunt for it.
+  let currentPage = $state(glyphPageOf(selectedGlyph));
+  const pageGlyphs = $derived(glyphPage(currentPage));
+  const canPrev = $derived(currentPage > 0);
+  const canNext = $derived(currentPage < ICON_GLYPH_PAGE_COUNT - 1);
+
+  function gotoPrev(): void {
+    if (canPrev) currentPage -= 1;
+  }
+  function gotoNext(): void {
+    if (canNext) currentPage += 1;
+  }
 
   function emit(): void {
     if (selectedColor === null && selectedGlyph === null) {
@@ -136,7 +160,7 @@
   <section class="row">
     <div class="row-label">Glyph</div>
     <div class="glyph-grid">
-      {#each ICON_GLYPH_NAMES as glyph (glyph)}
+      {#each pageGlyphs as glyph (glyph)}
         <button
           class="glyph-cell"
           class:active={selectedGlyph === glyph}
@@ -148,6 +172,29 @@
         </button>
       {/each}
     </div>
+    {#if ICON_GLYPH_PAGE_COUNT > 1}
+      <div class="pager" role="navigation" aria-label="Glyph pages">
+        <button
+          class="pager-btn"
+          onclick={gotoPrev}
+          disabled={!canPrev}
+          aria-label="Previous glyph page"
+        >
+          <ChevronLeft size={14} strokeWidth={2} />
+        </button>
+        <span class="pager-info" aria-live="polite">
+          {currentPage + 1} / {ICON_GLYPH_PAGE_COUNT}
+        </span>
+        <button
+          class="pager-btn"
+          onclick={gotoNext}
+          disabled={!canNext}
+          aria-label="Next glyph page"
+        >
+          <ChevronRight size={14} strokeWidth={2} />
+        </button>
+      </div>
+    {/if}
   </section>
 </div>
 
@@ -264,4 +311,43 @@
   }
   .glyph-cell:hover { background: var(--color-surface-hover); }
   .glyph-cell.active { border-color: var(--color-interactive); background: var(--color-surface-hover); }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .pager-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
+    border-radius: var(--border-radius-md);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.1s ease, color 0.1s ease;
+  }
+  .pager-btn:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
+  }
+  .pager-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .pager-info {
+    font-size: 11px;
+    color: var(--color-text-tertiary);
+    font-variant-numeric: tabular-nums;
+    min-width: 44px;
+    text-align: center;
+  }
 </style>

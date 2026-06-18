@@ -231,11 +231,18 @@
     white-space: nowrap;
   }
 
-  /* Scrollable content area */
+  /* Scrollable content area — §11 capped reading measure: 720px column,
+     centered, 64px top padding. Mirrors the writing column in NoteEditor
+     so a read/write toggle doesn't reflow the line breaks. */
   .note-viewer__content {
     flex: 1;
     overflow-y: auto;
-    padding: 1.5rem 2rem;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 64px 24px;
+    font-size: 16.5px;
+    line-height: 1.7;
+    width: 100%;
   }
 
   /* Loading state */
@@ -335,10 +342,17 @@
     color: var(--color-text-heading);
   }
 
+  /* §11 — doc title: serif Newsreader, 40px / 1.15 / weight 500,
+     letter-spacing -0.01em, color-text-heading, no bottom border. */
   .prose :global(h1) {
-    font-size: 2rem;
-    padding-bottom: 0.3rem;
-    border-bottom: 1px solid var(--color-border-primary);
+    font-family: var(--font-read);
+    font-size: 40px;
+    line-height: 1.15;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--color-text-heading);
+    border-bottom: none;
+    padding-bottom: 0;
   }
 
   .prose :global(h2) {
