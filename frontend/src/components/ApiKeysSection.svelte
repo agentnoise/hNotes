@@ -3,6 +3,8 @@
   import { showToast } from '@stores/toast.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import { safeSetItem } from '@utils/storage';
+  import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
+  import Check from 'lucide-svelte/icons/check';
 
   const keys = $derived(getApiKeys());
 
@@ -130,12 +132,12 @@
       <div class="reveal-card">
         <h3 class="reveal-title">API Key Created</h3>
         <p class="reveal-warning">
-          ⚠ Copy this key now. It cannot be retrieved later.
+          <AlertTriangle size={14} strokeWidth={1.75} /> Copy this key now. It cannot be retrieved later.
         </p>
         <div class="reveal-key-row">
           <code class="reveal-key-value">{revealKeyValue}</code>
           <button class="btn-confirm" onclick={copyKey}>
-            {revealCopied ? '✓ Copied' : 'Copy'}
+            {#if revealCopied}<Check size={13} strokeWidth={2} /> Copied{:else}Copy{/if}
           </button>
         </div>
         <button class="btn-cancel" onclick={closeReveal}>Close</button>

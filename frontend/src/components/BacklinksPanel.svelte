@@ -81,6 +81,9 @@
   }
 
   .backlinks-panel__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-size: 0.85rem;
     font-weight: 600;
     color: var(--color-text-primary);
@@ -138,8 +141,10 @@
   }
 
   .backlinks-panel__icon {
+    display: inline-flex;
+    align-items: center;
     flex-shrink: 0;
-    font-size: 0.75rem;
+    color: var(--color-text-secondary);
   }
 
   .backlinks-panel__name {

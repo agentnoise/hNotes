@@ -9,6 +9,7 @@
    * and hide the column editor (columns come from the template schema).
    */
   import Modal from '@components/Modal.svelte';
+  import X from 'lucide-svelte/icons/x';
   import type { ColumnType, ColumnDefRequest, TemplateEntry } from '@app-types/index';
   import {
     getIsOpen,
@@ -192,7 +193,7 @@
             disabled={columns.length <= 1}
             title="Remove column"
           >
-            ✕
+            <X size={13} strokeWidth={2} />
           </button>
         </div>
       {/each}

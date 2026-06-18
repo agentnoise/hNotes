@@ -26,6 +26,10 @@
   import { showToast } from '@stores/toast.svelte';
   import { onMount } from 'svelte';
   import type { AiConfig } from '@app-types/index';
+  import CheckCircle from 'lucide-svelte/icons/check-circle';
+  import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
+  import XCircle from 'lucide-svelte/icons/x-circle';
+  import X from 'lucide-svelte/icons/x';
 
   // Reactive state from store
   const config = $derived(getConfig());
@@ -154,9 +158,9 @@
   <!-- Configuration status -->
   <div class="config-status" class:configured={isConfigured} class:not-configured={!isConfigured}>
     {#if isConfigured}
-      ✅ AI is configured — {provider}{isAnthropic ? '' : ` at ${endpoint}`}
+      <CheckCircle size={14} strokeWidth={1.75} /> AI is configured — {provider}{isAnthropic ? '' : ` at ${endpoint}`}
     {:else}
-      ⚠️ AI is not configured — set up a provider below
+      <AlertTriangle size={14} strokeWidth={1.75} /> AI is not configured — set up a provider below
     {/if}
   </div>
 
@@ -280,11 +284,11 @@
   <!-- Test result feedback -->
   {#if testResult === 'success'}
     <div class="test-result success">
-      ✅ Connection successful — {availableModels.length} model{availableModels.length === 1 ? '' : 's'} available
+      <CheckCircle size={14} strokeWidth={1.75} /> Connection successful — {availableModels.length} model{availableModels.length === 1 ? '' : 's'} available
     </div>
   {:else if testResult === 'error'}
     <div class="test-result error">
-      ❌ {testError}
+      <XCircle size={14} strokeWidth={1.75} /> {testError}
     </div>
   {/if}
 
@@ -292,7 +296,9 @@
   {#if storeError}
     <div class="store-error" role="alert">
       {storeError}
-      <button class="error-dismiss" onclick={clearError} aria-label="Dismiss error">✕</button>
+      <button class="error-dismiss" onclick={clearError} aria-label="Dismiss error">
+        <X size={13} strokeWidth={2} />
+      </button>
     </div>
   {/if}
 </div>

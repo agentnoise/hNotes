@@ -4,6 +4,9 @@
   import { sanitizeCssColor } from '@utils/cssSafety';
   import { isValidCssColor } from '@utils/cssSafety';
   import type { DiagramNodeData } from '@app-types/index';
+  import StickyNote from 'lucide-svelte/icons/sticky-note';
+  import ImageIcon from 'lucide-svelte/icons/image';
+  import X from 'lucide-svelte/icons/x';
 
   // Color palette for diagram node fill/border pickers.
   // These are diagram-specific data values (not theme tokens) because
@@ -77,8 +80,12 @@
       <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'rect' || !data.kind} onclick={() => setShape('rect')} title="Rectangle">▭</button>
       <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'circle'} onclick={() => setShape('circle')} title="Circle">◯</button>
       <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'triangle'} onclick={() => setShape('triangle')} title="Triangle">△</button>
-      <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'sticky'} onclick={() => setShape('sticky')} title="Sticky note">🗒</button>
-      <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'image'} onclick={() => setShape('image')} title="Image">🖼</button>
+      <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'sticky'} onclick={() => setShape('sticky')} title="Sticky note" aria-label="Sticky note">
+        <StickyNote size={14} strokeWidth={1.75} />
+      </button>
+      <button class="dg-shape-btn" class:dg-shape-active={data.kind === 'image'} onclick={() => setShape('image')} title="Image" aria-label="Image">
+        <ImageIcon size={14} strokeWidth={1.75} />
+      </button>
     </div>
     {#if showOrientation}
       <div class="dg-toolbar-divider"></div>
@@ -113,7 +120,9 @@
       </button>
     </div>
     <div class="dg-toolbar-divider"></div>
-    <button class="dg-delete-btn" onclick={handleDelete} title="Delete node">✕</button>
+    <button class="dg-delete-btn" onclick={handleDelete} title="Delete node" aria-label="Delete node">
+      <X size={13} strokeWidth={2} />
+    </button>
   </div>
   {#if showFillPicker}
     <div class="dg-color-popup">

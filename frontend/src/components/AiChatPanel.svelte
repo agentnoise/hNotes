@@ -33,6 +33,12 @@
   import AiMessage from './AiMessage.svelte';
   import AiConversationList from './AiConversationList.svelte';
   import { onMount } from 'svelte';
+  import Menu from 'lucide-svelte/icons/menu';
+  import X from 'lucide-svelte/icons/x';
+  import Plus from 'lucide-svelte/icons/plus';
+  import Send from 'lucide-svelte/icons/send';
+  import Paperclip from 'lucide-svelte/icons/paperclip';
+  import FileText from 'lucide-svelte/icons/file-text';
 
   let messageInput = $state('');
   let showConversationList = $state(true);
@@ -196,11 +202,11 @@
     <div class="chat-header">
       {#if showConversationList}
         <button class="toggle-conversations-btn active" onclick={() => showConversationList = false} title="Hide conversations" aria-label="Hide conversations">
-          ☰
+          <Menu size={15} strokeWidth={1.75} />
         </button>
       {:else}
         <button class="toggle-conversations-btn" onclick={() => showConversationList = true} title="Show conversations" aria-label="Show conversations">
-          ☰
+          <Menu size={15} strokeWidth={1.75} />
         </button>
       {/if}
       {#if availableModels.length > 0}
@@ -212,10 +218,10 @@
         </select>
       {/if}
       <button class="new-chat-btn" onclick={handleNewConversation} title="New conversation" aria-label="New conversation">
-        +
+        <Plus size={15} strokeWidth={2} />
       </button>
       <button class="close-chat-btn" onclick={closeChatPanel} title="Close chat panel" aria-label="Close chat panel">
-        ✕
+        <X size={15} strokeWidth={2} />
       </button>
     </div>
 
@@ -237,7 +243,9 @@
         {#if chatError}
           <div class="chat-error" role="alert">
             {chatError}
-            <button class="error-dismiss" onclick={clearError} aria-label="Dismiss error">✕</button>
+            <button class="error-dismiss" onclick={clearError} aria-label="Dismiss error">
+              <X size={13} strokeWidth={2} />
+            </button>
           </div>
         {/if}
 
@@ -276,7 +284,9 @@
                 {#each contextNotes as notePath}
                   <span class="context-badge">
                     @{notePath}
-                    <button class="badge-remove" onclick={() => removeContextNote(notePath)} aria-label="Remove context note">✕</button>
+                    <button class="badge-remove" onclick={() => removeContextNote(notePath)} aria-label="Remove context note">
+                      <X size={11} strokeWidth={2} />
+                    </button>
                   </span>
                 {/each}}
               </div>
@@ -293,24 +303,24 @@
               ></textarea>
               {#if isStreaming}
                 <button class="send-btn cancel-btn" onclick={handleCancelStreaming} title="Cancel" aria-label="Cancel streaming">
-                  ✕
+                  <X size={15} strokeWidth={2} />
                 </button>
               {:else}
                 <button class="send-btn" onclick={handleSend} disabled={!messageInput.trim() || !activeConversationId} title="Send" aria-label="Send message">
-                  ➤
+                  <Send size={15} strokeWidth={1.75} />
                 </button>
               {/if}
             </div>
             <div class="input-actions">
               <button class="context-btn" onclick={handleAddCurrentNote} title="Add current note as context" aria-label="Add current note as context">
-                📎 Add current note
+                <Paperclip size={13} strokeWidth={1.75} /> Add current note
               </button>
             </div>
             {#if showAtMention && filteredNotes.length > 0}
               <div class="at-mention-dropdown">
                 {#each filteredNotes as note}
                   <button class="at-mention-item" onclick={() => handleNoteSelect(note.path)}>
-                    📄 {note.name}
+                    <FileText size={13} strokeWidth={1.75} /> {note.name}
                   </button>
                 {/each}
               </div>

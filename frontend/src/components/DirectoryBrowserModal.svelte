@@ -479,8 +479,10 @@
     background: transparent;
   }
   .dir-icon {
-    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
     flex-shrink: 0;
+    color: var(--color-text-secondary);
   }
   .dir-name {
     overflow: hidden;

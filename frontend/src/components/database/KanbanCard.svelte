@@ -11,6 +11,7 @@
     updateCell as storeUpdateCell,
   } from '@stores/database.svelte';
   import CellEditor from './CellEditor.svelte';
+  import X from 'lucide-svelte/icons/x';
 
   interface Props {
     row: DatabaseRow;
@@ -139,7 +140,9 @@
     <div class="kanban-card-expanded">
       <div class="kanban-card-expanded-header">
         <span class="kanban-card-expanded-title">Edit Row</span>
-        <button class="kanban-card-close" onclick={toggleExpand} title="Close">✕</button>
+        <button class="kanban-card-close" onclick={toggleExpand} title="Close" aria-label="Close">
+          <X size={13} strokeWidth={2} />
+        </button>
       </div>
       <div class="kanban-card-fields">
         {#each columns as column}

@@ -24,6 +24,9 @@
   import AssetBrowser from './AssetBrowser.svelte';
   import { openFilePicker } from '@utils/filePicker';
   import { uploadAsset } from '@api/client';
+  import Folder from 'lucide-svelte/icons/folder';
+  import Check from 'lucide-svelte/icons/check';
+  import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
   import { getAssetUrl } from '@utils/assetUrls';
   import { extractImageFiles } from '@utils/imageFiles';
 
@@ -269,7 +272,7 @@
             {#if uploading}
               <span class="asset-picker-spinner"></span> Uploading…
             {:else}
-              📁 Choose image
+              <Folder size={14} strokeWidth={1.75} /> Choose image
             {/if}
           </button>
           {#if showPathInput}
@@ -314,11 +317,11 @@
             onerror={handlePreviewError}
           />
           {#if showPreviewStatus && previewOk}
-            <div class="asset-picker-preview-ok" role="status">✓ Image found</div>
+            <div class="asset-picker-preview-ok" role="status"><Check size={13} strokeWidth={2} /> Image found</div>
           {/if}
           {#if showPreviewStatus && previewFailed}
             <div class="asset-picker-preview-error">
-              <span class="asset-picker-preview-error-icon">⚠</span>
+              <span class="asset-picker-preview-error-icon"><AlertTriangle size={14} strokeWidth={1.75} /></span>
               Image not found at this path
             </div>
           {/if}

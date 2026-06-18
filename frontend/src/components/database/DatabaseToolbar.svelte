@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Settings from 'lucide-svelte/icons/settings';
   /**
    * DatabaseToolbar — the top strip above the table / kanban view.
    *
@@ -79,7 +80,7 @@
       >Kanban</button>
     </div>
     <button class="db-btn db-btn--small" onclick={onOpenColumnEditor} title="Manage columns">
-      ⚙️ Columns
+      <Settings size={13} strokeWidth={1.75} /> Columns
     </button>
     <button class="db-btn db-btn--add-row" onclick={onAddRow}>
       + New Row

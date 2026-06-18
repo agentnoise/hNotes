@@ -550,17 +550,21 @@
   }
 
   .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: none;
     border: none;
     cursor: pointer;
     padding: 4px;
-    font-size: 14px;
     border-radius: var(--border-radius-sm);
+    color: var(--color-text-secondary);
     line-height: 1;
   }
 
   .icon-btn:hover {
     background: var(--color-surface-hover-strong);
+    color: var(--color-text-primary);
   }
 
   .new-menu-container {
@@ -581,7 +585,9 @@
   }
 
   .menu-item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     padding: 8px 12px;
     background: none;
@@ -618,6 +624,10 @@
   }
 
   .tree-error {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     padding: 16px 12px;
     font-size: 13px;
     color: var(--color-danger-bright);
@@ -643,6 +653,7 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
+    color: var(--color-text-primary);
   }
 
   .drop-overlay-icon {

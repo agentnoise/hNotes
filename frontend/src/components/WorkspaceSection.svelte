@@ -22,6 +22,8 @@
   import { isWorkspaceCreateRequested, consumeWorkspaceCreateRequest } from '@stores/settings.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import DirectoryBrowserModal from './DirectoryBrowserModal.svelte';
+  import Pencil from 'lucide-svelte/icons/pencil';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
   import type { Workspace } from '@app-types/index';
 
   // Reactive derived values from store getters
@@ -213,13 +215,13 @@
             onclick={() => openEditForm(workspace)}
             aria-label="Edit {workspace.name}"
             title="Edit"
-          >✏️</button>
+          ><Pencil size={14} strokeWidth={1.75} /></button>
           <button
             class="action-btn delete-btn"
             onclick={() => promptDelete(workspace)}
             aria-label="Delete {workspace.name}"
             title="Delete"
-          >🗑️</button>
+          ><Trash2 size={14} strokeWidth={1.75} /></button>
         </div>
       </div>
     {/each}
