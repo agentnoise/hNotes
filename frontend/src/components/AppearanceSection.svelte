@@ -593,6 +593,9 @@
   .theme-swatch[data-theme-preview="ancient-bronze"] {
     background: linear-gradient(135deg, var(--color-swatch-ancientbronze-1) 50%, var(--color-swatch-ancientbronze-2) 50%);
   }
+  .theme-swatch[data-theme-preview="concrete-mahogany"] {
+    background: linear-gradient(135deg, var(--color-swatch-concretemahogany-1) 50%, var(--color-swatch-concretemahogany-2) 50%);
+  }
 
   .theme-option-label {
     font-size: 12px;

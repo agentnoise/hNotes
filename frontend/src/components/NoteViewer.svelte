@@ -342,7 +342,7 @@
     color: var(--color-text-heading);
   }
 
-  /* §11 — doc title: serif Newsreader, 40px / 1.15 / weight 500,
+  /* §11 — doc title: serif Source Serif 4, 40px / 1.15 / weight 500,
      letter-spacing -0.01em, color-text-heading, no bottom border. */
   .prose :global(h1) {
     font-family: var(--font-read);

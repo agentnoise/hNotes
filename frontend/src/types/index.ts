@@ -140,7 +140,7 @@ export interface ThemeSummary {
 /** Active theme selection persisted by the backend */
 export interface ActiveTheme {
   theme_id: string | null;
-  mode: 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
+  mode: 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze' | 'concrete-mahogany';
   /** Theme scope — controls whether themes apply globally or per-workspace.
    *  Persisted server-side so the toggle round-trips across machines. */
   scope: 'global' | 'per-workspace';
@@ -163,7 +163,7 @@ export interface UpdateThemeRequest {
 /** Request body for setting active theme */
 export interface SetActiveThemeRequest {
   theme_id: string | null;
-  mode: 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
+  mode: 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze' | 'concrete-mahogany';
 }
 
 /** A named workspace with a root path and optional settings */

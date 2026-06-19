@@ -234,6 +234,7 @@ describe('Theme CSS Custom Properties', () => {
     expect(content).toContain('[data-theme="peaches"] {');
     expect(content).toContain('[data-theme="midnight-mint"] {');
     expect(content).toContain('[data-theme="ancient-bronze"] {');
+    expect(content).toContain('[data-theme="concrete-mahogany"] {');
   });
 
   it('dark theme overrides all properties from light theme', () => {
@@ -412,6 +413,51 @@ describe('Theme CSS Custom Properties', () => {
     if (missingOverrides.length > 0) {
       expect.fail(
         'Ancient Bronze theme is missing overrides for these light theme properties:\n  ' +
+        missingOverrides.join(', ')
+      );
+    }
+  });
+
+  it('concrete-mahogany theme overrides all properties from light theme', () => {
+    const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+
+    const lightMatch = content.match(/:root\s*\{([^}]+)\}/s);
+    expect(lightMatch).not.toBeNull();
+    const lightBlock = lightMatch![1];
+    const lightProperties = new Set<string>();
+    for (const line of lightBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          lightProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const cmMatch = content.match(/\[data-theme="concrete-mahogany"\]\s*\{([^}]+)\}/s);
+    expect(cmMatch).not.toBeNull();
+    const cmBlock = cmMatch![1];
+    const cmProperties = new Set<string>();
+    for (const line of cmBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          cmProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const missingOverrides: string[] = [];
+    for (const prop of lightProperties) {
+      if (!cmProperties.has(prop)) {
+        missingOverrides.push(prop);
+      }
+    }
+    if (missingOverrides.length > 0) {
+      expect.fail(
+        'Concrete & Mahogany theme is missing overrides for these light theme properties:\n  ' +
         missingOverrides.join(', ')
       );
     }
@@ -666,6 +712,7 @@ const BUILT_IN_THEMES: { selector: string; name: string; kind: ThemeKind }[] = [
   { selector: '[data-theme="peaches"]', name: 'peaches', kind: 'light' },
   { selector: '[data-theme="midnight-mint"]', name: 'midnight-mint', kind: 'dark' },
   { selector: '[data-theme="ancient-bronze"]', name: 'ancient-bronze', kind: 'dark' },
+  { selector: '[data-theme="concrete-mahogany"]', name: 'concrete-mahogany', kind: 'light' },
 ];
 
 const WCAG_AA_NORMAL = 4.5;

@@ -624,7 +624,7 @@
     min-height: 100%;
   }
 
-  /* §11 — doc title: serif Newsreader, 40px / 1.15 / weight 500. */
+  /* §11 — doc title: serif Source Serif 4, 40px / 1.15 / weight 500. */
   .note-editor__measure :global(.ProseMirror h1) {
     font-family: var(--font-read);
     font-size: 40px;
