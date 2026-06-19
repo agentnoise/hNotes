@@ -1557,6 +1557,17 @@
  *   properties above with reusable structural styles.
  *   ========================================================================== */
 
+/* --- Sidebar group labels (editorial redesign) --- */
+.tree-group-label {
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  padding: 16px 20px 6px;
+}
+
 /* --- Modal internals (AlertModal, ConfirmModal, CreateItemModal, PromptModal) --- */
 
 .modal-title {
@@ -2020,14 +2031,22 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: 22px 20px 14px;
   flex-shrink: 0;
 }
 
 .app-sidebar-title {
-  font-size: 13px;
+  font-family: var(--font-read);
+  font-style: italic;
+  font-size: 21px;
+  font-weight: 500;
+  color: var(--color-text-heading);
+  letter-spacing: -0.01em;
+}
+
+.app-sidebar-title b {
   font-weight: 600;
-  color: var(--color-text-primary);
+  font-style: normal;
 }
 
 .app-sidebar-collapse-btn {

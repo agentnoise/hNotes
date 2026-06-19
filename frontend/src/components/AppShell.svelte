@@ -124,7 +124,7 @@
   >
     <div class="app-sidebar-inner">
       <div class="app-sidebar-header">
-        <span class="app-sidebar-title">hnotes</span>
+        <span class="app-sidebar-title">h<b>Notes</b></span>
         <button
           class="app-sidebar-collapse-btn"
           onclick={toggleSidebar}

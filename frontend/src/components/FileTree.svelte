@@ -35,7 +35,8 @@
     consumeOpenSettingsRequest,
   } from '@stores/settings.svelte';
   import { startImport } from '@stores/import.svelte';
-  import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
+  import { getActiveWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
+  import { openOrCreateDailyNote } from '@stores/dailyNote.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
@@ -68,6 +69,7 @@
   import FolderInput from 'lucide-svelte/icons/folder-input';
   import Download from 'lucide-svelte/icons/download';
   import AlertCircle from 'lucide-svelte/icons/alert-circle';
+  import CalendarPlus from 'lucide-svelte/icons/calendar-plus';
 
   let showNewMenu = $state(false);
   let settingsModalOpen = $state(false);
@@ -117,6 +119,12 @@
       label: 'AI',
       icon: Bot,
       component: () => import('@components/AiSection.svelte'),
+    });
+    registerSection({
+      id: 'daily-notes',
+      label: 'Daily Notes',
+      icon: CalendarPlus,
+      component: () => import('@components/DailyNotesSection.svelte'),
     });
     registerSection({
       id: 'about',
@@ -290,6 +298,10 @@
     refreshTree();
   }
 
+  async function handleDailyNote(): Promise<void> {
+    await openOrCreateDailyNote();
+  }
+
   function toggleNewMenu(): void {
     showNewMenu = !showNewMenu;
   }
@@ -422,6 +434,15 @@
       <button class="icon-btn" onclick={handleRefresh} title="Refresh" aria-label="Refresh tree">
         <RefreshCw size={15} strokeWidth={1.75} />
       </button>
+      <button
+        class="icon-btn"
+        onclick={handleDailyNote}
+        disabled={getWorkspaces().length === 0}
+        title="Daily note"
+        aria-label="Open today's note"
+      >
+        <CalendarPlus size={15} strokeWidth={1.75} />
+      </button>
       <div class="new-menu-container">
         <button class="icon-btn" onclick={toggleNewMenu} title="New" aria-label="Create new item">
           <Plus size={15} strokeWidth={2} />
@@ -539,7 +560,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 12px;
+    padding: 0 14px 10px;
     border-bottom: 1px solid var(--color-border-primary);
     flex-shrink: 0;
   }
@@ -565,6 +586,15 @@
   .icon-btn:hover {
     background: var(--color-surface-hover-strong);
     color: var(--color-text-primary);
+  }
+
+  .icon-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .icon-btn:hover:disabled {
+    background: none;
+    color: var(--color-text-secondary);
   }
 
   .new-menu-container {
