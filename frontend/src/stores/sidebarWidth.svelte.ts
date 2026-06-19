@@ -9,7 +9,7 @@ const MIN_WIDTH = 200;
 const MAX_WIDTH = 600;
 
 const width = persistedNumber('hnotes-sidebar-width', {
-  default: 280,
+  default: 276,
   min: MIN_WIDTH,
   max: MAX_WIDTH,
 });

@@ -132,12 +132,12 @@
               ? 'book'
               : 'file-text',
   );
+  // Editorial default: monochrome glyph (no chip) for ALL uncustomized items.
+  // A colored tile only appears when the user explicitly assigns a color.
   const tileColor = $derived<IconColor | null>(
     isIconColor(customIcon?.color)
       ? customIcon.color
-      : isFolder
-        ? 'neutral'
-        : null,
+      : null,
   );
   const tileGlyph = $derived<IconGlyph>(
     isIconGlyph(customIcon?.glyph) ? customIcon.glyph : defaultGlyph,
@@ -1042,20 +1042,18 @@
   .node-row {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding-top: 2px;
-    padding-bottom: 2px;
-    padding-right: 8px;
-    border-radius: var(--border-radius-sm);
+    gap: 10px;
+    padding: 0 10px;
+    border-radius: var(--border-radius-md);
     cursor: pointer;
-    min-height: 28px;
+    height: 34px;
   }
 
   .node-row:hover {
     background-color: var(--color-surface-hover);
   }
 
-  /* §11 refined active state — subtle tint + accent bar + lavender label.
+  /* Editorial active state — subtle tint + 2px accent bar + brand label.
      Customized items keep their own tile color even when active. */
   .selected .node-row {
     background-color: var(--color-surface-active);
@@ -1064,10 +1062,10 @@
   .selected .node-row::before {
     content: '';
     position: absolute;
-    left: 2px;
-    top: 4px;
-    bottom: 4px;
-    width: 2.5px;
+    left: -10px;
+    top: 6px;
+    bottom: 6px;
+    width: 2px;
     border-radius: 2px;
     background: var(--color-interactive);
   }
@@ -1172,7 +1170,8 @@
     cursor: pointer;
     text-align: left;
     padding: 0;
-    font-size: 13px;
+    font-family: var(--font-ui);
+    font-size: 13.5px;
     color: var(--color-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1237,10 +1236,10 @@
     background-color: var(--color-danger-ghost);
   }
 
-  /* §11 indent guides — a thin vertical line marks nested levels. */
+  /* Editorial indent guides — thin vertical line marks nested levels. */
   .children {
-    margin-left: 19px;
-    padding-left: 3px;
+    margin-left: 17px;
+    padding-left: 6px;
     border-left: 1px solid var(--color-border-primary);
   }
 
