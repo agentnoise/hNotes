@@ -26,7 +26,7 @@ import { safeSetItem, safeGetItem } from '@utils/storage';
 const STORAGE_KEY = 'hnotes-theme-mode';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
-export type ThemeMode = 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze';
+export type ThemeMode = 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze' | 'concrete-mahogany';
 
 /**
  * Whether theme preferences are shared across all workspaces ('global')
@@ -47,9 +47,10 @@ export const BUILT_IN_THEMES: { value: ThemeMode; label: string }[] = [
   { value: 'peaches', label: 'Peaches' },
   { value: 'midnight-mint', label: 'Midnight Mint' },
   { value: 'ancient-bronze', label: 'Ancient Bronze' },
+  { value: 'concrete-mahogany', label: 'Concrete & Mahogany' },
 ];
 
-const VALID_MODES: ThemeMode[] = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze'];
+const VALID_MODES: ThemeMode[] = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze', 'concrete-mahogany'];
 
 /** Check if a string is a valid ThemeMode */
 function isValidMode(value: string): value is ThemeMode {
@@ -421,11 +422,11 @@ function setupSystemPreferenceListener(): void {
 }
 
 /**
- * Cycle through built-in themes: light → dark → peaches → midnight-mint → ancient-bronze → light.
+ * Cycle through built-in themes: light → dark → peaches → midnight-mint → ancient-bronze → concrete-mahogany → light.
  * Delegates to setMode which handles custom theme re-application.
  */
 export function toggleMode(): void {
-  const order: ThemeMode[] = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze'];
+  const order: ThemeMode[] = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze', 'concrete-mahogany'];
   const idx = order.indexOf(currentMode);
   const next = idx >= 0 ? order[(idx + 1) % order.length] : 'light';
   setMode(next);

@@ -213,8 +213,15 @@ describe('theme store', () => {
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'ancient-bronze');
     });
 
-    it('cycles from ancient-bronze back to light', () => {
+    it('cycles from ancient-bronze to concrete-mahogany', () => {
       setMode('ancient-bronze');
+      toggleMode();
+      expect(getCurrentMode()).toBe('concrete-mahogany');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'concrete-mahogany');
+    });
+
+    it('cycles from concrete-mahogany back to light', () => {
+      setMode('concrete-mahogany');
       toggleMode();
       expect(getCurrentMode()).toBe('light');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');

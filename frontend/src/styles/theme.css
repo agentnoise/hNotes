@@ -15,23 +15,138 @@
  *   Variants: primary, secondary, tertiary, hover, active, light, dark, ghost, etc.
  */
 
-/* @font-face — Newsreader serif (self-hosted, OFL).
- * Variable axes condensed: both weights resolve to the same physical files;
- * subsets keep the per-language network cost minimal. Used as --font-read. */
+/* @font-face — Source Serif 4 (self-hosted, OFL).
+ * Reading face: titles + note body. Latin + latin-ext subsets keep
+ * per-language network cost minimal. Used as --font-read. */
 @font-face {
-  font-family: 'Newsreader';
+  font-family: 'Source Serif 4';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400;
   font-display: swap;
-  src: url('/fonts/newsreader/newsreader-latin.woff2') format('woff2');
+  src: url('/fonts/source-serif-4/source-serif-4-v14-latin-regular.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: 'Newsreader';
+  font-family: 'Source Serif 4';
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 500;
   font-display: swap;
-  src: url('/fonts/newsreader/newsreader-latin-ext.woff2') format('woff2');
+  src: url('/fonts/source-serif-4/source-serif-4-v14-latin-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/source-serif-4/source-serif-4-v14-latin-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/source-serif-4/source-serif-4-v14-latin-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/source-serif-4/source-serif-4-v14-latin-ext-regular.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/source-serif-4/source-serif-4-v14-latin-ext-500.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/source-serif-4/source-serif-4-v14-latin-ext-600.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/source-serif-4/source-serif-4-v14-latin-ext-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* @font-face — Schibsted Grotesk (self-hosted, OFL).
+ * UI/chrome face: sidebar, toolbar, labels, meta. Used as --font-ui. */
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/schibsted-grotesk/schibsted-grotesk-v7-latin-regular.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/schibsted-grotesk/schibsted-grotesk-v7-latin-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/schibsted-grotesk/schibsted-grotesk-v7-latin-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/schibsted-grotesk/schibsted-grotesk-v7-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/schibsted-grotesk/schibsted-grotesk-v7-latin-ext-regular.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/schibsted-grotesk/schibsted-grotesk-v7-latin-ext-500.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/schibsted-grotesk/schibsted-grotesk-v7-latin-ext-600.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/schibsted-grotesk/schibsted-grotesk-v7-latin-ext-700.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
@@ -257,7 +372,8 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
 }
 
 /* Border-radius scale:
@@ -480,7 +596,8 @@
   /* Typography (same stacks for both themes) */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -711,7 +828,8 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -942,7 +1060,8 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -1174,7 +1293,8 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  --font-read: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -1189,6 +1309,241 @@
   --border-radius-md: 6px;
   --border-radius-lg: 8px;
   --modal-radius: 12px;
+}
+
+/* === Concrete & Mahogany theme ===
+ *   Cool concrete surfaces warmed by mahogany brand. The editorial
+ *   direction's day theme. Light surfaces, restrained accent.
+ *   Core ramp:  Canvas #FBFAF7 · Sidebar #E5E2DC · Raised #FFFFFF · Tertiary #ECE9E3 · Border #C9C3B8
+ *   Mahogany:  900 #2A0F0A · 700 #5A1F18 · 500 #8B2E22 (brand) · 300 #B85847 · 100 #E8C9C2
+ */
+[data-theme="concrete-mahogany"] {
+  /* Surfaces */
+  --color-surface-primary: #FBFAF7;
+  --color-surface-secondary: #FFFFFF;
+  --color-surface-tertiary: #ECE9E3;
+  --color-surface-sidebar: #E5E2DC;
+  --color-surface-hover: rgba(139, 46, 34, 0.05);
+  --color-surface-hover-strong: rgba(139, 46, 34, 0.09);
+  --color-surface-active: #E8C9C2;
+  --color-surface-overview: rgba(139, 46, 34, 0.05);
+  --color-surface-multi-selected: rgba(139, 46, 34, 0.16);
+  --color-surface-inverse: #1F1A16;
+  --color-surface-code: #ECE9E3;
+  --color-surface-toast: #1F1A16;
+  --color-sticky-bg: #fef9c3;
+
+  /* Text */
+  --color-text-primary: #34302B;
+  --color-text-heading: #1F1A16;
+  --color-text-secondary: #6B635A;
+  --color-text-tertiary: #948B80;
+  --color-text-inverse: #FBFAF7;
+  --color-text-menu: #34302B;
+  --color-text-meta: #6B635A;
+  --color-text-placeholder: #948B80;
+  --color-text-link: #8B2E22;
+  --color-text-wikilink: #5A1F18;
+  --color-text-backlink: #8B2E22;
+  --color-text-danger-soft: #E08A7A;
+
+  /* Borders */
+  --color-border-primary: #C9C3B8;
+  --color-border-secondary: #A8A096;
+  --color-border-menu: #C9C3B8;
+  --color-border-focus: #8B2E22;
+  --color-border-active: #B85847;
+  --color-border-disabled: #B8B0A4;
+  --color-border-danger: #E8B2A8;
+  --color-border-interactive: #8B2E22;
+
+  /* Primary (Brand — Mahogany family) */
+  --color-primary: #5A1F18;
+  --color-primary-dark: #2A0F0A;
+  --color-primary-medium: #8B2E22;
+  --color-primary-light: #E8C9C2;
+  --color-primary-ghost: rgba(139, 46, 34, 0.10);
+  --color-primary-ghost-hover: rgba(139, 46, 34, 0.18);
+  --color-primary-accent: #B85847;
+  --color-primary-accent-dark: #8B2E22;
+  --color-primary-subtle: #F6ECEA;
+  --color-primary-subtle-hover: #F0DDD9;
+
+  /* Interactive (mahogany-driven actions, focus, links) */
+  --color-interactive: #8B2E22;
+  --color-interactive-hover: #7A2820;
+  --color-interactive-active: #5A1F18;
+  --color-interactive-light: #E8C9C2;
+  --color-interactive-subtle: #F6ECEA;
+  --color-interactive-muted: #E5E2DC;
+  --color-interactive-muted-hover: #DBD7D0;
+  --color-interactive-muted-fg: #34302B;
+
+  /* Danger */
+  --color-danger: #A4322A;
+  --color-danger-bright: #C24536;
+  --color-danger-dark: #7A2018;
+  --color-danger-light: #FBEAE7;
+  --color-danger-ghost: rgba(164, 50, 42, 0.12);
+  --color-danger-ghost-subtle: rgba(164, 50, 42, 0.06);
+
+  /* Success */
+  --color-success: #4F7A3F;
+  --color-success-text: #3C5E30;
+  --color-success-light: #EAF1E6;
+  --color-success-light-alt: #DEEAD8;
+
+  /* Warning */
+  --color-warning: #B07820;
+  --color-warning-light: #FBF1DC;
+
+  /* Info */
+  --color-info: #426E92;
+  --color-info-light: #E5EDF4;
+
+  /* Icon accents — tile + glyph system (§11 redesign) */
+  --color-icon-violet: #7c3aed;
+  --color-icon-violet-bg: rgba(124, 58, 237, 0.20);
+  --color-icon-blue: #3b82f6;
+  --color-icon-blue-bg: rgba(59, 130, 246, 0.20);
+  --color-icon-green: #16a34a;
+  --color-icon-green-bg: rgba(22, 163, 74, 0.18);
+  --color-icon-amber: #d97706;
+  --color-icon-amber-bg: rgba(217, 119, 6, 0.18);
+  --color-icon-pink: #db2777;
+  --color-icon-pink-bg: rgba(219, 39, 119, 0.18);
+  --color-icon-neutral: #9ca3af;
+  --color-icon-neutral-bg: rgba(156, 163, 175, 0.14);
+
+  /* Shadows — soft, mahogany-tinted for concrete surfaces */
+  --shadow-sm: 0 1px 2px rgba(42, 15, 10, 0.08);
+  --shadow-md: 0 4px 6px -1px rgba(42, 15, 10, 0.10), 0 2px 4px -2px rgba(42, 15, 10, 0.08);
+  --shadow-lg: 0 10px 18px rgba(42, 15, 10, 0.10);
+  --shadow-dropdown: 0 4px 14px rgba(42, 15, 10, 0.16);
+  --shadow-modal: 0 12px 36px rgba(42, 15, 10, 0.20);
+  --shadow-toast: 0 4px 16px rgba(42, 15, 10, 0.20);
+  --shadow-focus-ring: 0 0 0 3px rgba(139, 46, 34, 0.22);
+
+  /* Overlays & Drag */
+  --color-overlay: rgba(31, 26, 22, 0.45);
+  --color-drag-over: rgba(139, 46, 34, 0.16);
+  --color-drag-active: rgba(139, 46, 34, 0.28);
+  --color-drag-external: rgba(79, 122, 63, 0.18);
+  --color-drag-external-border: #4F7A3F;
+  --color-drag-indicator: #8B2E22;
+  --color-drag-invalid-bg: rgba(164, 50, 42, 0.14);
+  --color-drag-invalid-border: #A4322A;
+  --color-drop-overlay-bg: rgba(79, 122, 63, 0.10);
+  --color-drop-overlay-border: #4F7A3F;
+  --color-drop-overlay-text: #3C5E30;
+
+  /* Spinner */
+  --color-spinner-border: #C9C3B8;
+  --color-spinner-active: #8B2E22;
+
+  /* Code highlighting */
+  --color-code-background: #ECE9E3;
+
+  /* Tables */
+  --color-table-border: #A8A096;
+  --color-table-header-bg: #ECE9E3;
+  --color-table-row-alt: #F2F0EC;
+  --color-table-row-bg: #FBFAF7;
+
+  /* Banner */
+  --color-banner-overlay: rgba(31, 26, 22, 0.40);
+  --color-banner-cta-bg: rgba(31, 26, 22, 0.50);
+
+  /* Database */
+  --color-db-header-bg: #ECE9E3;
+  --color-db-header-text: #1F1A16;
+  --color-db-border: #A8A096;
+  --color-db-cell-hover: rgba(139, 46, 34, 0.05);
+  --color-db-cell-active: #E8C9C2;
+  --color-db-select-bg: #E8C9C2;
+  --color-db-select-text: #5A1F18;
+  --color-db-select-border: #B85847;
+  --color-db-multiselect-bg: #E5EDF4;
+  --color-db-multiselect-text: #2E5070;
+  --color-db-checkbox-bg: #8B2E22;
+  --color-db-checkbox-border: #8B2E22;
+  --color-db-add-btn-bg: #F6ECEA;
+  --color-db-add-btn-text: #8B2E22;
+  --color-db-add-btn-hover: #E8C9C2;
+  --color-db-empty-text: #948B80;
+  --color-db-kanban-column-bg: #F2F0EC;
+  --color-db-kanban-column-border: #C9C3B8;
+  --color-db-kanban-card-bg: #FBFAF7;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(42, 15, 10, 0.10);
+  --color-db-kanban-card-border: #C9C3B8;
+  --color-db-kanban-drop-target: rgba(139, 46, 34, 0.18);
+  --color-db-kanban-drag-lift: 0.5;
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #8B2E22;
+
+  /* Search */
+  --color-search-panel-bg: #FBFAF7;
+  --color-search-panel-border: #C9C3B8;
+  --color-search-result-hover: rgba(139, 46, 34, 0.05);
+  --color-search-result-active: #E8C9C2;
+  --color-search-snippet-highlight: #FFE08A;
+  --color-search-overlay: rgba(0, 0, 0, 0.35);
+
+  /* Code */
+  --color-code-text: #34302B;
+
+  /* Chat */
+  --color-chat-user-bg: #ECE9E3;
+  --color-chat-assistant-bg: #E5E2DC;
+  --color-chat-tool-call-bg: rgba(66, 110, 146, 0.08);
+  --color-chat-tool-call-border: #426E92;
+  --color-chat-context-badge-bg: rgba(139, 46, 34, 0.12);
+  --color-chat-input-bg: #E5E2DC;
+
+  /* Status surfaces */
+  --color-surface-success: rgba(79, 122, 63, 0.10);
+  --color-surface-danger: rgba(164, 50, 42, 0.10);
+  --color-border-warning: #B07820;
+  --color-border-success: #4F7A3F;
+  --color-border-focus-light: rgba(139, 46, 34, 0.20);
+  --color-text-toast: #FBFAF7;
+
+  /* Theme swatches (appearance picker gradients) */
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+  --color-swatch-midnightmint-1: #161F1C;
+  --color-swatch-midnightmint-2: #34D399;
+  --color-swatch-ancientbronze-1: #1A140D;
+  --color-swatch-ancientbronze-2: #4FA694;
+  --color-swatch-concretemahogany-1: #FBFAF7;
+  --color-swatch-concretemahogany-2: #8B2E22;
+
+  /* Z-index scale */
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+
+  /* Border radius scale */
+  --border-radius-sm: 4px;
+  --border-radius-md: 6px;
+  --border-radius-lg: 8px;
+  --modal-radius: 12px;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
 }
 
 /* ==========================================================================
