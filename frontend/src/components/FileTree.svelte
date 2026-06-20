@@ -78,7 +78,14 @@
    *  navigator access doesn't blow up. */
   const isMac = typeof navigator !== 'undefined' &&
     /(Mac|iPhone|iPad|iPod)/i.test(navigator.platform);
-  const searchShortcut = isMac ? '⌘K' : 'Ctrl K';
+  const searchShortcut = isMac ? '⌘K' : 'Ctrl+K';
+
+  function handleSearchKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openSearch();
+    }
+  }
 
   let showNewMenu = $state(false);
   let settingsModalOpen = $state(false);
@@ -427,17 +434,21 @@
   ondragleave={handleTreeDragLeave}
   ondrop={handleTreeDrop}
 >
-  <button
-    type="button"
+  <!-- Editorial sidebar search (mockup §sidebar). Plain div so no
+       native <button> chrome leaks; cursor:text gives the input-field
+       feel. Click or Ctrl/Cmd+K opens the global search panel. -->
+  <div
     class="search-bar"
+    role="button"
+    tabindex="0"
     onclick={openSearch}
-    aria-label="Search notes"
-    title="Search notes ({searchShortcut})"
+    onkeydown={handleSearchKeydown}
+    aria-label="Search notes (press {searchShortcut})"
   >
     <Search size={15} strokeWidth={1.75} />
     <span class="search-bar__text">Search notes</span>
     <span class="search-bar__kbd" aria-hidden="true">{searchShortcut}</span>
-  </button>
+  </div>
 
   <div class="tree-header">
     <WorkspaceSwitcher />
@@ -571,11 +582,13 @@
     overflow: hidden;
   }
 
-  /* Editorial search bar (spec mockup). Click or press the shortcut to
-     open the existing global search panel. The Ctrl/Cmd+K binding is
-     already wired in AppShell — this just adds the visual entry point. */
+  /* Editorial sidebar search — literal port of the mockup's .search.
+     Plain bordered rectangle in the canvas color (slightly off from the
+     sidebar bg, so it reads as inset). No hover state — quiet. */
   .search-bar {
     display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 8px;
     margin: 4px 14px 10px;
@@ -584,16 +597,8 @@
     border: 1px solid var(--color-border-primary);
     border-radius: 8px;
     background: var(--color-surface-primary);
-    color: var(--color-text-tertiary);
     cursor: text;
-    text-align: left;
     flex-shrink: 0;
-    transition: border-color 0.12s ease, background 0.12s ease;
-  }
-
-  .search-bar:hover {
-    border-color: var(--color-border-secondary);
-    background: var(--color-surface-hover);
   }
 
   .search-bar:focus-visible {
@@ -602,21 +607,21 @@
   }
 
   .search-bar :global(svg) {
+    width: 15px;
+    height: 15px;
     flex-shrink: 0;
     color: var(--color-text-tertiary);
   }
 
   .search-bar__text {
-    flex: 1;
     font-family: var(--font-ui);
     font-size: 13px;
     color: var(--color-text-secondary);
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .search-bar__kbd {
+    margin-left: auto;
     font-family: var(--font-mono);
     font-size: 10.5px;
     letter-spacing: 0.04em;
@@ -624,7 +629,6 @@
     border: 1px solid var(--color-border-primary);
     border-radius: 4px;
     padding: 1px 5px;
-    line-height: 1.2;
   }
 
   .tree-header {
