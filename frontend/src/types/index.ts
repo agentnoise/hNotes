@@ -678,43 +678,9 @@ export interface IconEntry {
   icon: IconMeta | null;
 }
 
-/** A single emoji group within an emoji set */
-export interface EmojiGroup {
-  name: string;
-  emoji: string[];
-}
-
-/** A full emoji set with groups */
-export interface EmojiSet {
-  id: string;
-  name: string;
-  groups: EmojiGroup[];
-}
-
-/** Summary of an emoji set (returned by list endpoint) */
-export interface EmojiSetSummary {
-  id: string;
-  name: string;
-  group_count: number;
-  emoji_count: number;
-}
-
 /** Request body for PUT /api/v1/icons/*path */
 export interface SetIconRequest {
   icon: IconMeta | null;
-}
-
-/** Request body for POST /api/v1/emoji-sets */
-export interface CreateEmojiSetRequest {
-  id: string;
-  name: string;
-  groups: EmojiGroup[];
-}
-
-/** Request body for PUT /api/v1/emoji-sets/:id */
-export interface UpdateEmojiSetRequest {
-  name?: string;
-  groups?: EmojiGroup[];
 }
 
 // ============================================================
