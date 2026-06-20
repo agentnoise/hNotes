@@ -21,6 +21,32 @@
   let { editor }: Props = $props();
 
   let open = $state(false);
+  let triggerEl: HTMLButtonElement | null = $state(null);
+  let menuX = $state(0);
+  let menuY = $state(0);
+
+  // Position the menu in the viewport. The toolbar uses `overflow-x: auto`,
+  // which clips absolutely-positioned children to the toolbar box and pushes
+  // them behind sibling chrome regardless of z-index — so we pin the dropdown
+  // with `position: fixed` and recompute from the trigger's rect on open.
+  function recomputePosition(): void {
+    if (!triggerEl) return;
+    const rect = triggerEl.getBoundingClientRect();
+    menuX = rect.left;
+    menuY = rect.bottom + 4;
+  }
+
+  $effect(() => {
+    if (!open) return;
+    recomputePosition();
+    const onReflow = (): void => recomputePosition();
+    window.addEventListener('resize', onReflow);
+    window.addEventListener('scroll', onReflow, true);
+    return () => {
+      window.removeEventListener('resize', onReflow);
+      window.removeEventListener('scroll', onReflow, true);
+    };
+  });
 
   type BlockStyle =
     | { id: 'paragraph'; label: string; apply: () => void; matches: () => boolean }
@@ -102,6 +128,7 @@
 
 <div class="paragraph-menu">
   <button
+    bind:this={triggerEl}
     type="button"
     class="trigger"
     aria-haspopup="listbox"
@@ -116,7 +143,12 @@
   {#if open}
     <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
     <div class="click-overlay" onclick={() => (open = false)}></div>
-    <div class="menu" role="listbox" onkeydown={handleKeydown}>
+    <div
+      class="menu"
+      role="listbox"
+      onkeydown={handleKeydown}
+      style="left: {menuX}px; top: {menuY}px;"
+    >
       {#each styles as style (style.id)}
         {@const isActive = style.matches()}
         <button
@@ -177,21 +209,18 @@
   .click-overlay {
     position: fixed;
     inset: 0;
-    z-index: 1;
+    z-index: var(--z-index-dropdown);
   }
 
   .menu {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    margin-top: 4px;
+    position: fixed;
     min-width: 180px;
     background: var(--color-surface-primary);
     border: 1px solid var(--color-border-menu);
     border-radius: var(--border-radius-md);
     box-shadow: var(--shadow-dropdown);
     padding: 4px;
-    z-index: 2;
+    z-index: calc(var(--z-index-dropdown) + 1);
   }
 
   .item {
