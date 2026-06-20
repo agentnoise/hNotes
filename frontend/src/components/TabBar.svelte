@@ -121,7 +121,11 @@
     height: 33px;
     border: none;
     background: transparent;
-    color: var(--color-text-tertiary);
+    /* Inactive labels: use the mid (secondary) tier rather than tertiary.
+       Tertiary sat too close to the sidebar surface in dark themes; the
+       active tab still reads as different via primary text + surface
+       punch-through + the top accent bar. */
+    color: var(--color-text-secondary);
     font-family: var(--font-ui);
     font-size: 13px;
     cursor: pointer;
@@ -132,7 +136,7 @@
   }
 
   .tab:hover {
-    color: var(--color-text-secondary);
+    color: var(--color-text-primary);
   }
 
   .tab.active {
