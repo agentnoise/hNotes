@@ -357,9 +357,9 @@
   .wb-prop-btn:hover { background: var(--color-surface-hover); }
 
   .wb-active {
-    background: var(--color-primary);
+    background: var(--color-interactive);
     color: var(--color-text-inverse);
-    border-color: var(--color-primary);
+    border-color: var(--color-interactive);
   }
   .wb-active.wb-pen-btn,
   .wb-active.wb-size-chip {

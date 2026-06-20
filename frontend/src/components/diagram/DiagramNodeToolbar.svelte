@@ -184,7 +184,7 @@
 
   .dg-shape-active {
     background: var(--color-surface-active);
-    border-color: var(--color-primary);
+    border-color: var(--color-interactive);
     color: var(--color-text-primary);
   }
 
@@ -230,7 +230,7 @@
 
   .dg-delete-btn:hover {
     background: var(--color-danger);
-    color: white;
+    color: var(--color-text-inverse);
   }
 
   .dg-color-popup {
@@ -258,7 +258,7 @@
 
   .dg-color-option:hover {
     transform: scale(1.15);
-    border-color: var(--color-primary);
+    border-color: var(--color-interactive);
   }
 
   .dg-color-none {
