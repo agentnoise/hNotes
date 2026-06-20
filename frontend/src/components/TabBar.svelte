@@ -76,7 +76,7 @@
             }
           }}
         >
-          <X size={16} strokeWidth={2} />
+          <X size={13} strokeWidth={2} />
         </span>
       </button>
     {/each}
@@ -86,13 +86,18 @@
 {/if}
 
 <style>
+  /* Editorial tab strip — literal port of the mockup .tabs/.tab rules.
+     Strip sits on the dark sidebar surface; the active tab "punches
+     through" to the page (canvas) color with a top accent bar. */
   .tab-bar {
     display: flex;
     flex-direction: row;
     align-items: stretch;
-    min-height: 55px;
-    max-height: 55px;
-    background: var(--color-surface-secondary);
+    min-height: 42px;
+    max-height: 42px;
+    padding-left: 10px;
+    gap: 2px;
+    background: var(--color-surface-sidebar);
     border-bottom: 1px solid var(--color-border-primary);
     overflow-x: auto;
     overflow-y: hidden;
@@ -110,40 +115,46 @@
   .tab {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 12px;
-    min-width: 0;
-    max-width: 180px;
+    gap: 9px;
+    padding: 0 16px;
+    align-self: flex-end;
+    height: 33px;
     border: none;
-    border-right: 1px solid var(--color-border-primary);
-    background: var(--color-surface-secondary);
-    color: var(--color-text-secondary);
-    font-size: 16px;
-    font-family: var(--font-sans);
+    background: transparent;
+    color: var(--color-text-tertiary);
+    font-family: var(--font-ui);
+    font-size: 13px;
     cursor: pointer;
     white-space: nowrap;
-    overflow: hidden;
     position: relative;
-    transition:
-      background 0.15s ease,
-      color 0.15s ease;
+    border-radius: 7px 7px 0 0;
+    transition: color 0.12s ease;
   }
 
   .tab:hover {
-    background: var(--color-surface-hover);
-    color: var(--color-text-primary);
+    color: var(--color-text-secondary);
   }
 
   .tab.active {
-    background: var(--color-surface-active);
+    background: var(--color-surface-primary);
     color: var(--color-text-primary);
+  }
+
+  .tab.active::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 2px;
+    background: var(--color-interactive);
+    border-radius: 2px 2px 0 0;
   }
 
   .tab-name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    flex: 1;
     min-width: 0;
   }
 
@@ -151,18 +162,18 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
-    border-radius: var(--border-radius-sm, 4px);
-    color: var(--color-text-tertiary);
     flex-shrink: 0;
-    transition:
-      background 0.1s ease,
-      color 0.1s ease;
+    opacity: 0.4;
+    color: inherit;
+    transition: opacity 0.12s ease;
+  }
+
+  .tab-close :global(svg) {
+    width: 13px;
+    height: 13px;
   }
 
   .tab-close:hover {
-    background: var(--color-surface-hover-strong);
-    color: var(--color-text-primary);
+    opacity: 1;
   }
 </style>

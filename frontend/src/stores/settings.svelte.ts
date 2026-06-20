@@ -82,18 +82,25 @@ export function consumeWorkspaceCreateRequest(): void {
 }
 
 /**
+/**
  * Request that the settings modal be opened to a specific section.
  * Components like WorkspaceSwitcher call this; FileTree watches for
  * the request and opens the modal accordingly.
  *
- * @param sectionId - The section to switch to (e.g., 'workspaces')
+ * @param sectionId - Optional. The section to switch to (e.g.,
+ *   'workspaces'). When omitted, the modal opens at whatever section
+ *   was last active — useful for a generic "Open Settings" button.
  * @param createMode - If true, signal the section to open in create mode (e.g., workspace creation form)
  */
-export function requestOpenSettings(sectionId: string, createMode?: boolean): void {
-  openSettingsRequest = { sectionId, createMode: createMode ?? false };
-  // Switch to the requested section immediately so the modal opens to it
-  setActiveSection(sectionId);
-  if (createMode && sectionId === 'workspaces') {
+export function requestOpenSettings(sectionId?: string, createMode?: boolean): void {
+  const effectiveId = sectionId ?? activeSectionId;
+  openSettingsRequest = { sectionId: effectiveId, createMode: createMode ?? false };
+  // Only switch sections when an explicit target was passed — a
+  // section-less open should leave the last-active section in place.
+  if (sectionId) {
+    setActiveSection(sectionId);
+  }
+  if (createMode && effectiveId === 'workspaces') {
     workspaceCreateRequested = true;
   }
 }

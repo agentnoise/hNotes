@@ -25,6 +25,7 @@
   import Brain from 'lucide-svelte/icons/brain';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import FileText from 'lucide-svelte/icons/file-text';
+  import Settings from 'lucide-svelte/icons/settings';
   import ChevronsLeft from 'lucide-svelte/icons/chevrons-left';
   import {
     getSidebarWidth,
@@ -58,6 +59,7 @@
     closeSearch,
   } from '@stores/search.svelte';
   import { isFocusMode, exitFocusMode } from '@stores/focusMode.svelte';
+  import { requestOpenSettings } from '@stores/settings.svelte';
   import FocusIcon from 'lucide-svelte/icons/focus';
 
   let sidebarWidth = $derived(getSidebarWidth());
@@ -167,6 +169,14 @@
           aria-label="Open workspace mindmap"
         >
           <Brain size={15} strokeWidth={1.75} /> Mindmap
+        </button>
+        <button
+          class="app-nav-btn"
+          onclick={() => requestOpenSettings()}
+          title="Open settings"
+          aria-label="Open settings"
+        >
+          <Settings size={15} strokeWidth={1.75} /> Settings
         </button>
         <button
           class="app-nav-btn"
