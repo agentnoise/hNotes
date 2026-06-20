@@ -1,17 +1,16 @@
 <script lang="ts">
   /**
-   * ToolButton — the shared toolbar button for the §11 redesign.
+   * ToolButton — the shared toolbar button (editorial redesign).
    *
    * One control used across every editor toolbar (markdown, whiteboard,
-   * mindmap, handwritten). The spec's three forms are picked via `variant`:
-   *  - `icon-only` (30×30 square) — single Lucide glyph
-   *  - `icon-text` (icon + 13px/500 label, 6px gap)
-   *  - `text` (label only — used for headings H1/H2/H3 at weight 600)
+   * mindmap, handwritten). Three forms via `variant`:
+   *  - `icon-only` (32×32 square) — single Lucide glyph
+   *  - `icon-text` (icon + 13px/500 label, 7px gap)
+   *  - `text` (label only — used for Paragraph ▾ and headings)
    *
-   * Visual tokens: 30px height, transparent bg, `--color-text-secondary`
-   * text; hover swaps to `--color-surface-hover` + `--color-text-primary`.
-   * `accent` paints the text in `--color-primary-medium` with a ghost
-   * violet hover (used for the Chat action).
+   * Visual tokens: 32px height, transparent bg, --color-text-secondary;
+   * hover swaps to --color-surface-hover + --color-text-primary.
+   * `accent` paints text in --color-primary-medium (the lone accent action).
    */
   import type { Snippet } from 'svelte';
 
@@ -72,15 +71,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 8px;
+    gap: 7px;
+    height: 32px;
+    padding: 0 10px;
     border: none;
     background: transparent;
     color: var(--color-text-secondary);
     border-radius: var(--border-radius-md);
     cursor: pointer;
-    font-family: var(--font-sans);
+    font-family: var(--font-ui);
     font-size: 13px;
     font-weight: 500;
     line-height: 1;
