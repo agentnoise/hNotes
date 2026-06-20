@@ -318,6 +318,7 @@
   /* Banner */
   --color-banner-overlay: rgba(0, 0, 0, 0.35);
   --color-banner-cta-bg: rgba(0, 0, 0, 0.4);
+  --color-banner-cta-text: #ffffff;
 
   /* Database */
   --color-db-header-bg: #f3f4f6;
@@ -532,6 +533,7 @@
   /* Banner */
   --color-banner-overlay: rgba(0, 0, 0, 0.6);
   --color-banner-cta-bg: rgba(0, 0, 0, 0.65);
+  --color-banner-cta-text: #ffffff;
 
   /* Database */
   --color-db-header-bg: #1E2024;
@@ -766,6 +768,7 @@
   /* Banner */
   --color-banner-overlay: rgba(42, 27, 16, 0.40);
   --color-banner-cta-bg: rgba(42, 27, 16, 0.50);
+  --color-banner-cta-text: #ffffff;
 
   /* Database */
   --color-db-header-bg: #F4E9D8;
@@ -998,6 +1001,7 @@
   /* Banner */
   --color-banner-overlay: rgba(0, 0, 0, 0.6);
   --color-banner-cta-bg: rgba(0, 0, 0, 0.65);
+  --color-banner-cta-text: #ffffff;
 
   /* Database */
   --color-db-header-bg: #1D2825;
@@ -1231,6 +1235,7 @@
   /* Banner */
   --color-banner-overlay: rgba(0, 0, 0, 0.62);
   --color-banner-cta-bg: rgba(0, 0, 0, 0.68);
+  --color-banner-cta-text: #ffffff;
 
   /* Database */
   --color-db-header-bg: #221A11;
@@ -1457,6 +1462,7 @@
   /* Banner */
   --color-banner-overlay: rgba(31, 26, 22, 0.40);
   --color-banner-cta-bg: rgba(31, 26, 22, 0.50);
+  --color-banner-cta-text: #ffffff;
 
   /* Database */
   --color-db-header-bg: #ECE9E3;
