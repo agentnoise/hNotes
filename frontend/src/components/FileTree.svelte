@@ -35,6 +35,7 @@
     consumeOpenSettingsRequest,
   } from '@stores/settings.svelte';
   import { startImport } from '@stores/import.svelte';
+  import { openSearch } from '@stores/search.svelte';
   import { getActiveWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { openOrCreateDailyNote } from '@stores/dailyNote.svelte';
   import { showToast } from '@stores/toast.svelte';
@@ -70,6 +71,14 @@
   import Download from 'lucide-svelte/icons/download';
   import AlertCircle from 'lucide-svelte/icons/alert-circle';
   import CalendarPlus from 'lucide-svelte/icons/calendar-plus';
+  import Search from 'lucide-svelte/icons/search';
+
+  /** Whether to show the ⌘ glyph (macOS) vs "Ctrl" (everywhere else)
+   *  in the keyboard hint on the search bar. Guarded for SSR so
+   *  navigator access doesn't blow up. */
+  const isMac = typeof navigator !== 'undefined' &&
+    /(Mac|iPhone|iPad|iPod)/i.test(navigator.platform);
+  const searchShortcut = isMac ? '⌘K' : 'Ctrl K';
 
   let showNewMenu = $state(false);
   let settingsModalOpen = $state(false);
@@ -418,6 +427,18 @@
   ondragleave={handleTreeDragLeave}
   ondrop={handleTreeDrop}
 >
+  <button
+    type="button"
+    class="search-bar"
+    onclick={openSearch}
+    aria-label="Search notes"
+    title="Search notes ({searchShortcut})"
+  >
+    <Search size={15} strokeWidth={1.75} />
+    <span class="search-bar__text">Search notes</span>
+    <span class="search-bar__kbd" aria-hidden="true">{searchShortcut}</span>
+  </button>
+
   <div class="tree-header">
     <WorkspaceSwitcher />
     <div class="tree-actions">
@@ -548,6 +569,62 @@
     min-height: 0;
     background: var(--color-surface-sidebar);
     overflow: hidden;
+  }
+
+  /* Editorial search bar (spec mockup). Click or press the shortcut to
+     open the existing global search panel. The Ctrl/Cmd+K binding is
+     already wired in AppShell — this just adds the visual entry point. */
+  .search-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 14px 10px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 8px;
+    background: var(--color-surface-primary);
+    color: var(--color-text-tertiary);
+    cursor: text;
+    text-align: left;
+    flex-shrink: 0;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+
+  .search-bar:hover {
+    border-color: var(--color-border-secondary);
+    background: var(--color-surface-hover);
+  }
+
+  .search-bar:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: 1px;
+  }
+
+  .search-bar :global(svg) {
+    flex-shrink: 0;
+    color: var(--color-text-tertiary);
+  }
+
+  .search-bar__text {
+    flex: 1;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .search-bar__kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    color: var(--color-text-tertiary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 4px;
+    padding: 1px 5px;
+    line-height: 1.2;
   }
 
   .tree-header {
