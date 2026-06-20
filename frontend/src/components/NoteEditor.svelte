@@ -116,13 +116,6 @@
   /** The TipTap editor instance (svelte-tiptap Editor extends core with contentElement at mount) */
   let editor: Editor | null = $state(null);
 
-  /** Reactive mirror of `editor.isEmpty`. TipTap mutates its doc in place
-   *  rather than reassigning, so `{#if editor.isEmpty}` in the template
-   *  doesn't re-evaluate when the user types. This flag is updated from
-   *  `handleContentChange` (the editor's onUpdate hook) and reset whenever
-   *  a new note is loaded, which gives Svelte a real reactive source to
-   *  drive the blank-state visibility. */
-  let isEditorEmpty = $state(true);
 
 
   /** Previous path to detect note changes */
@@ -181,14 +174,6 @@
    *  so the store re-prepends the stored frontmatter before saving. */
   function handleContentChange(markdown: string): void {
     setEditorContent(markdown, true);
-    // Drive the blank-state visibility from the editor's own emptiness
-    // check rather than the markdown string — TipTap considers a doc with
-    // a single empty paragraph "empty", which the markdown serializer
-    // would render as an empty string anyway, but going through the
-    // editor keeps us aligned with what TipTap will show.
-    if (editor) {
-      isEditorEmpty = editor.isEmpty;
-    }
     // Save cursor position on content change to handle non-scrolling edits.
     if (editingPath && editor && editor.state && editor.state.selection) {
       saveCursorPosition(editingPath, editor.state.selection.from);
@@ -292,9 +277,6 @@
           resolveWikilinkClick,
         ) as Editor;
         editor = newEditor;
-        // Seed the reactive flag from the just-loaded doc; opening a note
-        // that already has content shouldn't flash the blank-state hint.
-        isEditorEmpty = newEditor.isEmpty;
 
         // Focus the editor, restore cursor position, then restore scroll position.
         // Order matters: focus() → setTextSelection() → scrollTop
@@ -478,15 +460,7 @@
             onRemoveTag={handleRemoveTag}
           />
         {/if}
-        <div class="note-editor__body">
-          <EditorContent {editor} />
-          {#if isEditorEmpty}
-            <div class="note-editor__blank-state" aria-hidden="true">
-              <span class="hint">Begin writing</span>
-              <span class="caret" aria-hidden="true"></span>
-            </div>
-          {/if}
-        </div>
+        <EditorContent {editor} />
       </div>
     </div>
   {:else if selectedPath}
@@ -788,8 +762,15 @@
     border-radius: 8px;
   }
 
+  /* TipTap Placeholder extension — renders the "Begin writing" hint
+     via data-placeholder on the first empty paragraph. Tertiary text
+     so it recedes; brand-tinted caret so the cursor matches the
+     editorial accent system. */
+  .note-editor__measure :global(.ProseMirror) {
+    caret-color: var(--color-interactive);
+  }
   .note-editor__measure :global(.ProseMirror p.is-editor-empty:first-child::before) {
-    color: var(--color-text-placeholder);
+    color: var(--color-text-tertiary);
     content: attr(data-placeholder);
     float: left;
     pointer-events: none;
@@ -937,52 +918,6 @@
 
   .note-editor__measure :global(table) {
     margin-bottom: 0;
-  }
-
-  /* Body wrap — owns the position context for the blank-state hint so
-     the hint sits at the start of the writing column (right after the
-     masthead's hairline rule), not at the top of the whole measure. */
-  .note-editor__body {
-    position: relative;
-  }
-
-  /* Editorial blank-note hint (spec §5): one serif line, "Begin writing"
-     in tertiary text, with a blinking brand-accent caret next to it.
-     pointer-events:none so the user can click "through" the hint into the
-     empty paragraph below. */
-  .note-editor__blank-state {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-family: var(--font-read);
-    font-size: 17px;
-    line-height: 1.72;
-    color: var(--color-text-tertiary);
-    pointer-events: none;
-  }
-
-  .note-editor__blank-state .caret {
-    display: inline-block;
-    width: 2px;
-    height: 1.1em;
-    background: var(--color-interactive);
-    animation: editor-caret-blink 1.1s steps(1) infinite;
-    vertical-align: text-bottom;
-  }
-
-  @keyframes editor-caret-blink {
-    0%, 49% { opacity: 1; }
-    50%, 100% { opacity: 0; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .note-editor__blank-state .caret {
-      animation: none;
-    }
   }
 
 </style>
