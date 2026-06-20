@@ -13,6 +13,7 @@
   import { scanBacklinks, clearBacklinks } from '@stores/backlinks.svelte';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import BacklinksPanel from '@components/BacklinksPanel.svelte';
+  import NoteMasthead from '@components/NoteMasthead.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import DbQueryEmbed from '@components/database/DbQueryEmbed.svelte';
   import DatavizEmbed from '@components/dataviz/DatavizEmbed.svelte';
@@ -33,6 +34,15 @@
   const renderedHtml = $derived(
     content ? renderMarkdown(content, getCurrentRootPath() || undefined) : '',
   );
+
+  /** Display title for the masthead — leaf path with the extension stripped. */
+  const mastheadTitle = $derived(deriveMastheadTitle(currentPath));
+
+  function deriveMastheadTitle(path: string | null): string {
+    if (!path) return '';
+    const leaf = path.includes('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
+    return leaf.replace(/\.(md|hnotesdb|whiteboard|diagram|wnote)$/, '');
+  }
 
   // Container for the rendered markdown body. Used to find dbquery placeholders
   // post-render and mount Svelte components into them.
@@ -191,12 +201,26 @@
           bind:this={contentEl}
           onclick={handleContentClick}
         >
+          {#if mastheadTitle}
+            <NoteMasthead
+              title={mastheadTitle}
+              updated={modified}
+              content={content}
+            />
+          {/if}
           <!-- eslint-disable-next-line svelte/no-at-html-tags -->
           {@html renderedHtml}
         </div>
       {:else}
         <div class="note-viewer__empty-note">
-          <p>This note is empty. Click Edit to add content.</p>
+          {#if mastheadTitle}
+            <NoteMasthead
+              title={mastheadTitle}
+              updated={modified}
+              content=""
+            />
+          {/if}
+          <p class="note-viewer__empty-hint">This note is empty. Click Edit to add content.</p>
         </div>
       {/if}
       <BacklinksPanel currentPath={currentPath} />
@@ -310,14 +334,22 @@
     color: var(--color-text-tertiary);
   }
 
-  /* Empty note state (note selected but has no content) */
+  /* Empty note state — same measure column as a filled note so the
+     masthead + the "click Edit to add content" hint stay aligned. */
   .note-viewer__empty-note {
-    display: flex;
-    align-items: center;
-    justify-content: center;
     flex: 1;
+    max-width: 700px;
+    margin: 0 auto;
+    padding: 72px 40px 120px;
+    width: 100%;
     color: var(--color-text-tertiary);
+  }
+
+  .note-viewer__empty-hint {
+    font-family: var(--font-ui);
+    font-size: 13px;
     font-style: italic;
+    margin: 0;
   }
 
   /* Database section */
