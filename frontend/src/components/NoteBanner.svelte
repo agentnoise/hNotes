@@ -113,7 +113,10 @@
   }
 
   .note-banner__cta {
-    color: var(--color-text-inverse);
+    /* Light text against the dark overlay scrim. Not --color-text-inverse:
+       in dark themes the "inverse" of dark surface text is itself dark,
+       which breaks contrast on the (always-dark) banner scrim. */
+    color: var(--color-banner-cta-text);
     font-size: 14px;
     font-weight: 500;
     padding: 6px 14px;
