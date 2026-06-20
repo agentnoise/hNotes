@@ -24,16 +24,20 @@ All aliases are configured in **both** `vite.config.ts` and `tsconfig.json` (pat
 
 ## Directory Purposes
 
+Each row describes *what kind of code* lives in the directory. The actual file listings and export surfaces live in the Store & Module Import Map further down — this avoids two places to keep in sync.
+
 | Directory | Purpose |
 |-----------|---------|
-| `src/components/` | Svelte UI components (PascalCase files) — modals, editor, tree, panels, toast, CTA, database viewer, cell editors, CreateDatabaseModal, CreateWhiteboardModal, CreateDiagramModal, CodeBlockNodeView, DbQueryEmbed, AiSection, AiChatPanel, AiMessage, AiConversationList, AssetBrowser, AssetPickerModal, TabBar, ApiKeysSection, `dataviz/DatavizEmbed`, `dataviz/ChartRenderer`, `whiteboard/WhiteboardEditor` (Fabric.js, lazy-loaded, supports 8 shape types + Excalidraw-style Frame containers + property editor), `whiteboard/Frame` (Fabric Rect subclass with label rendering + serialization round-trip + membership tracking via `customProperties`), `diagram/DiagramEditor` (Svelte Flow, lazy-loaded), `diagram/RectNode`, `diagram/CircleNode`, `diagram/TriangleNode`, `diagram/StickyNode`, `diagram/ImageNode` (Phase 2 will regenerate this list — many real components currently unlisted) |
-| `src/stores/` | Svelte 5 runes-based reactive stores (`.svelte.ts`) — fileTree, noteEditor, noteViewer, router, theme, tags, trash, toast, backlinks, slashMenu, wikilinkMenu, selectedNote, attributesModal, import, database, createDatabaseModal, createWhiteboardModal, createDiagramModal, icons, apiKeys, plugins, aiConfig, aiChat, aiChatPanel, chatPanelWidth, aiPromptModal, whiteboard, diagram, diagramEdit, tabs, sidebar (Phase 2 will regenerate this list — ~20 real stores currently unlisted) |
-| `src/api/` | Backend API client functions (`client.ts`, `ai.ts`) |
-| `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`) |
-| `src/utils/` | Pure utility/helper functions (no Svelte deps) — markdown rendering, editor config, wikilink resolver/extension/mark, slash command extension/items, aiSlashCommands, frontmatter parser, filePicker, zipExtractor, siyuanTree, siyuanAssets, siyuanDb (uses `randomHexId(24)` via `crypto.getRandomValues` — `crypto.randomUUID` is gated to secure contexts and fails on plain-HTTP LAN deploys), siyuanConverter, pluginLoader (dynamic-import + hook registry for plugin client JS) |
-| `src/styles/` | CSS custom properties theme file (`theme.css`) + theme tests |
-| `data/` | Test fixture data (currently empty) |
-| `public/` | Static assets served as-is |
+| `src/components/` | Svelte UI components (PascalCase files). Top-level holds the shell, editors, modals, panels, pickers, settings sections, and auth overlays. Feature subdirectories: `database/` (DatabaseViewer + CellEditor* + Kanban + DbQuery embed), `dataviz/` (chart embed + renderer), `diagram/` (Svelte Flow editor + node types), `whiteboard/` (Fabric.js editor + toolbar + property bars + Frame), `mindmap/` (radial overlay + node). |
+| `src/stores/` | Svelte 5 runes-based reactive state (`.svelte.ts`). Export getter functions and action functions; never export `$state` directly. Most are singletons; `canvasStore`, `canvasModalStore`, `modalStore`, and `floatingMenu` are factories used to build other stores (e.g. `whiteboard`/`diagram`/`writtenNote` share `canvasStore`'s surface; `slashMenu`/`wikilinkMenu` share `floatingMenu`'s). See the Store & Module Import Map below for the full list. |
+| `src/api/` | Backend API client. `client.ts` is a barrel that re-exports from 18 per-resource modules (notes, assets, search, databases, themes, workspace, system, …); call from stores either via `@api/client` or directly from `@api/<resource>`. `http.ts` owns the typed `request<T>()` wrapper + timeout + auth-redirect handling. `url.ts` provides `?root=` query + path-segment encoders. |
+| `src/utils/` | Pure utility/helper functions with no Svelte runtime deps — TipTap extensions (slash command, wikilink, image, dbquery node, placeholder config), SiYuan import (tree/assets/db/converter), rough.js helpers + render patch, image handling (files/paste/drop/node), markdown render, frontmatter, format, asset URL building, plugin loader, etc. See the Utilities import map below. Note: `siyuanDb` uses `randomHexId(24)` via `crypto.getRandomValues` because `crypto.randomUUID` is gated to secure contexts and fails on plain-HTTP LAN deploys. |
+| `src/hooks/` | Plain-TS hook-style modules — co-located `.ts` + `.test.ts` pairs. Whiteboard internals (history, prefs, viewport, frame draw/membership, sketchy helpers), shared interaction primitives (keyboard shortcuts, resize), and feature-specific orchestration (note banner modals, database sort/filter). |
+| `src/constants/` | App-wide constants. `iconGlyphs.ts` is the curated Lucide allow-list + pagination helpers for `IconPicker`; `iconGlyphComponents.ts` maps each glyph name to its `lucide-svelte/icons/<name>` import (one per glyph for tree-shaking). Append-only — renames break persisted `.icons.json` data. |
+| `src/types/` | TypeScript type definitions + ambient module declarations (`tiptap-markdown.d.ts`, `tippy.js.d.ts`, `sql-js.d.ts`). |
+| `src/styles/` | `theme.css` (CSS custom properties for the 5 built-in themes + custom themes) + theme-validation tests in `theme.test.ts`. |
+| `data/` | Test fixture data (currently empty). |
+| `public/` | Static assets served as-is. |
 
 **What does NOT belong where:**
 - No business logic in `components/` — delegate to stores/utils.
@@ -123,78 +127,10 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **Globals**: `true` (describe/it/expect available without imports).
 - **File pattern**: `src/**/*.test.ts` — test files co-located with source.
 - **Browser resolve conditions**: `vitest.config.ts` sets `resolve.conditions: ['browser']` so `svelte` resolves to its client build under jsdom. Without this, svelte-tiptap's `mount(...)` (used to instantiate node views like `DbQueryNodeView`) hits svelte's server entry and throws `lifecycle_function_unavailable` whenever a code block is present in editor tests.
-| Test file | Tests |
-|-----------|-------|
-| `src/types/index.test.ts` | Type validation tests |
-| `src/api/client.test.ts` | API client unit tests |
-| `src/api/workspace.test.ts` | Workspace API client tests |
-| `src/stores/selectedNote.test.ts` | Selected note store tests |
-| `src/stores/fileTree.test.ts` | File tree store tests |
-| `src/stores/noteViewer.test.ts` | Note viewer store tests |
-| `src/stores/noteEditor.test.ts` | Note editor store tests (auto-save, OCC) |
-| `src/stores/tiptap_probe.test.ts` | TipTap editor smoke tests |
-| `src/stores/router.test.ts` | URL router store tests |
-| `src/stores/backlinks.test.ts` | Backlinks store tests |
-| `src/stores/tags.test.ts` | Tags store tests (18 tests) |
-| `src/stores/theme.test.ts` | Theme store tests |
-| `src/stores/toast.test.ts` | Toast store tests |
-| `src/stores/trash.test.ts` | Trash store tests |
-| `src/stores/slashMenu.test.ts` | Slash menu store tests |
-| `src/stores/wikilinkMenu.test.ts` | Wikilink menu store tests |
-| `src/stores/workspaceStore.test.ts` | Workspace store tests (CRUD, init, active switching) |
-| `src/utils/format.test.ts` | Format utility tests |
-| `src/utils/markdown.test.ts` | Markdown rendering tests |
-| `src/utils/editorConfig.test.ts` | TipTap editor config tests |
-| `src/utils/slashCommandExtension.test.ts` | Slash command extension tests |
-| `src/utils/slashCommandItems.test.ts` | Slash command items tests |
-| `src/utils/slashCommand.probe.test.ts` | Slash command probe tests |
-| `src/utils/wikilinkResolver.test.ts` | Wikilink resolver tests |
-| `src/utils/wikilinkExtension.test.ts` | Wikilink extension tests |
-| `src/utils/wikilink.probe.test.ts` | Wikilink probe tests |
-| `src/utils/wikilinkMark.test.ts` | Wikilink mark tests |
-| `src/utils/frontmatter.test.ts` | Frontmatter parser + setBannerPath + stripFrontmatter tests (46 tests) |
-| `src/components/Modal.test.ts` | Modal integration tests |
-| `src/components/SlashMenu.test.ts` | Slash menu integration tests |
-| `src/components/ThemeToggle.test.ts` | Theme toggle integration tests |
-| `src/components/Toast.test.ts` | Toast component integration tests |
-| `src/components/SettingsModal.test.ts` | Settings modal integration tests |
-| `src/components/AppearanceSection.test.ts` | Appearance section integration tests |
-| `src/components/WorkspaceSection.test.ts` | Workspace section integration tests |
-| `src/components/WorkspaceSwitcher.test.ts` | Workspace switcher component tests |
-| `src/components/EmptyWorkspaceCTA.test.ts` | Empty workspace CTA component tests |
-| `src/api/themes.test.ts` | Theme API client tests |
-| `src/stores/icons.test.ts` | Icons store tests (setIcon, removeIcon, null icon) |
-| `src/constants/iconGlyphs.test.ts` | Glyph allow-list + pagination helper tests (10 tests) |
-| `src/components/IconPicker.test.ts` | IconPicker pagination state-machine logic tests (12 tests) |
-| `src/api/batch.test.ts` | Batch API client tests |
-| `src/stores/multiSelect.test.ts` | Multi-select store tests |
-| `src/stores/settings.test.ts` | Settings store tests |
-| `src/stores/attributesModal.test.ts` | Attributes modal store tests (6 tests) |
-| `src/stores/import.test.ts` | Import store tests (28 tests) |
-| `src/stores/database.test.ts` | Database store tests (CRUD, loading, error handling) |
-| `src/components/database/DatabaseViewer.test.ts` | DatabaseViewer component logic tests (38 tests) |
-| `src/utils/filePicker.test.ts` | File picker utility tests (25 tests) |
-| `src/utils/zipExtractor.test.ts` | ZIP extractor tests (17 tests) |
-| `src/utils/siyuanTree.test.ts` | SiYuan content tree → Markdown conversion tests (41 tests) |
-| `src/utils/siyuanAssets.test.ts` | SiYuan asset path rewriting tests (31 tests) |
-| `src/utils/siyuanDb.test.ts` | SiYuan AV → .hnotesdb database conversion tests (21 tests) |
-| `src/utils/siyuanConverter.test.ts` | SiYuan ZIP detection tests (7 tests) |
-| `src/styles/theme.test.ts` | CSS custom properties theme tests |
-| `src/stores/aiConfig.test.ts` | AI config store tests (load, save, fetch models, test connection) |
-| `src/stores/aiChat.test.ts` | AI chat store tests (conversations, messages, context notes, streaming) |
-| `src/stores/aiChatPanel.test.ts` | AI chat panel visibility toggle tests |
-| `src/stores/chatPanelWidth.test.ts` | Chat panel width persistence tests (5 tests) |
-| `src/components/AiSection.test.ts` | AI settings section tests |
-| `src/components/AiMessage.test.ts` | AI message component tests |
-| `src/stores/whiteboard.test.ts` | Whiteboard store tests (load, create, debounced save, dirty) |
-| `src/stores/diagram.test.ts` | Diagram store tests (load, create, debounced save, dirty) |
-| `src/components/AssetBrowser.test.ts` | Asset browser component logic tests (9 tests) |
-| `src/components/AssetPickerModal.test.ts` | Asset picker modal component logic tests (34 tests) |
-| `src/components/diagram/ImageNode.test.ts` | Image node data schema and serialization tests (12 tests) |
-| `src/components/diagram/diagram-color-serialization.test.ts` | Diagram color serialization round-trip and backward compat tests (16 tests) |
-- **Run all tests**: `npm test` (=`vitest run`)
-- **Run single file**: `npx vitest run src/stores/fileTree.test.ts`
-- **Watch mode**: `npm run test:watch` (=`vitest`)
+- **File listing**: roughly 122 test files. The previous hand-maintained per-file table rotted faster than it was refreshed and was dropped in favor of `find frontend/src -name '*.test.ts'`. Each test file sits next to the source it covers — `foo.svelte.ts` ↔ `foo.test.ts`, `Bar.svelte` ↔ `Bar.test.ts`. Probe tests use `.probe.test.ts`.
+- **Run all tests**: `npm test` (=`vitest run`).
+- **Run single file**: `npx vitest run src/stores/fileTree.test.ts`.
+- **Watch mode**: `npm run test:watch` (=`vitest`).
 
 ## Store & Module Import Map
 
@@ -202,40 +138,62 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 
 ### Stores (`@stores/*`)
 
+Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). All 52 stores listed alphabetically. Key exports are abbreviated — read the source for the full surface.
+
 | Module | Key Exports |
-|--------|------------|
-| `@stores/selectedNote.svelte` | `getSelectedPath`, `setSelectedPath`, `isSelected`, `clearSelection` |
-| `@stores/fileTree.svelte` | `getTree`, `loadTree`, `refreshTree`, `createNewNote`, `createNewFolder`, `deleteNode`, `moveNode`, `findNodeByPath`, `pathExists`, `isExpanded`, `toggleExpanded` |
-| `@stores/noteEditor.svelte` | `getEditorContent`, `getBodyContent`, `getEditingPath`, `getModified`, `isEditing`, `getSaveStatus`, `hasUnsavedChanges`, `switchNote`, `startEditing`, `stopEditing`, `setEditorContent`, `flushAutoSave`, `saveNote`, `forceOverwrite`, `reloadNote`, `getCurrentBanner` |
-| `@stores/noteViewer.svelte` | `getCurrentPath`, `getContent`, `getModified`, `getBanner`, `getDatabaseId`, `isLoading`, `getError` |
-| `@stores/theme.svelte.ts` | `getCurrentMode`, `getCurrentThemeId`, `getCustomThemes`, `isLoadingThemes`, `loadThemes`, `selectTheme`, `saveCustomTheme`, `updateCustomTheme`, `deleteCustomTheme`, `initTheme`, `toggleMode`, `setMode` |
-| `@stores/toast.svelte.ts` | `showToast`, `dismissToast`, `handleUndo` |
-| `@stores/router.svelte` | `navigateToPath`, `navigateToRoot`, `navigateToTrash`, `navigateToDatabase`, `navigateToWhiteboard`, `navigateToDiagram`, `getCurrentPath`, `getCurrentView`, `getCurrentDatabasePath`, `getCurrentWhiteboardPath`, `getCurrentDiagramPath`, `saveScrollPosition`, `getScrollPosition`, `saveCursorPosition`, `getCursorPosition`, `onPopstate`, `initRouter`, `destroyRouter`, `pathToUrl`, `urlToPath` |
-| `@stores/tags.svelte.ts` | `getTagsList`, `getSelectedTag`, `getTagNotesList`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
-| `@stores/trash.svelte.ts` | `getItems`, `fetchTrash`, `restoreItem`, `emptyAllTrash` |
-| `@stores/backlinks.svelte.ts` | `getBacklinks`, `scanBacklinks`, `clearBacklinks` |
-| `@stores/slashMenu.svelte.ts` | `openMenu`, `updateItems`, `updateCommand`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `getIsOpen` |
-| `@stores/wikilinkMenu.svelte.ts` | `openMenu`, `updateItems`, `updateCommand`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `getIsOpen` |
-| `@stores/multiSelect.svelte.ts` | `getLastClickedPath`, `isMultiSelected`, `addToSelection`, `removeFromSelection`, `toggleInSelection`, `clearMultiSelection`, `getMultiSelectedPaths`, `getMultiSelectionCount`, `flattenTree`, `selectRange` |
-| `@stores/settings.svelte.ts` | `getRegistry`, `getActiveSection`, `requestOpenSettings`, `registerSection`, `setActiveSection` |
-| `@stores/workspaceStore.svelte.ts` | `getWorkspaces`, `getActiveWorkspaceId`, `getActiveWorkspace`, `initWorkspaces`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
-| `@stores/createItemModal.svelte.ts` | `getIsOpen`, `getType`, `getParentPath`, `openCreateItemModal` (accepts optional callback), `closeCreateItemModal`, `confirmCreateItem`, `setSelectedTemplate`, `resetStore` |
-| `@stores/createWhiteboardModal.svelte.ts` | `getIsOpen`, `getParentPath`, `openCreateWhiteboardModal` (accepts optional callback), `closeCreateWhiteboardModal`, `confirmCreateWhiteboard`, `resetStore` |
-| `@stores/createDiagramModal.svelte.ts` | `getIsOpen`, `getParentPath`, `openCreateDiagramModal` (accepts optional callback), `closeCreateDiagramModal`, `confirmCreateDiagram`, `resetStore` |
-| `@stores/wikilinkCreate.svelte.ts` | `getIsOpen`, `getTargetName`, `openWikilinkCreate`, `resolveWikilinkClick`, `handleConfirmCreate`, `handleCancelCreate` |
-| `@stores/floatingMenu.svelte.ts` | `createFloatingMenuStore<T>()` factory, `FloatingMenuApi<T>` interface (includes `updateCommand`) |
-| `@stores/import.svelte.ts` | `startImport`, `dismissResults`, `resetStore`, `getIsImporting`, `getImportProgress`, `getImported`, `getFailed`, `getImportError`, `getShowResults` |
-| `@stores/database.svelte.ts` | `getCurrentSchema`, `getCurrentData`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadDatabase`, `createDatabase`, `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `resetStore`, `getDbRevision`, `bumpDbRevision` |
-| `@stores/icons.svelte.ts` | `setIconForPath`, `removeIconForPath`, `resetIconsStore` — actions only; `FileNode.icon` from tree API is canonical source |
-| `@stores/aiConfig.svelte.ts` | `getConfig`, `getAvailableModels`, `getIsLoading`, `getError`, `getIsConfigured`, `loadConfig`, `saveConfig`, `fetchModels`, `saveAndFetchModels`, `testConnection`, `clearError`, `resetStore` |
-| `@stores/aiChat.svelte.ts` | `getConversations`, `getActiveConversationId`, `getMessages`, `getIsStreaming`, `getStreamingContent`, `getContextNotes`, `getError`, `loadConversations`, `createNewConversation`, `selectConversation`, `deleteConversationById`, `sendMessage`, `cancelStreaming`, `addContextNote`, `removeContextNote`, `clearContextNotes`, `clearError`, `resetStore` |
-| `@stores/aiChatPanel.svelte.ts` | `getIsOpen`, `toggleChatPanel`, `openChatPanel`, `closeChatPanel`, `resetStore` |
-| `@stores/chatPanelWidth.svelte.ts` | `getChatPanelWidth`, `setChatPanelWidth`, `getChatPanelMinWidth`, `getChatPanelMaxWidth` |
-| `@stores/whiteboard.svelte.ts` | `loadWhiteboard`, `createWhiteboard`, `scheduleSave`, `flushSave`, `clearWhiteboard`, `getCurrentData`, `getCurrentPath`, `isLoading`, `isSaving`, `isDirty`, `getError`, `getWorkspaceRoot`, `setWorkspaceRoot`, `resetStore` (debounced 1s auto-save) |
-| `@stores/diagram.svelte.ts` | Same surface as `whiteboard.svelte.ts` (`loadDiagram`, `createDiagram`, `scheduleSave`, `flushSave`, `clearDiagram`, …) — Svelte Flow `{nodes,edges,viewport}` |
-| `@stores/diagramEdit.svelte.ts` | `startEditing(nodeId)`, `stopEditing()`, `getEditingNodeId()` — tracks which diagram node is in inline-edit mode for Enter key and double-click editing |
-| `@stores/tabs.svelte.ts` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `tabKind`, `persistTabs`, `restoreTabs`, `MAX_TABS`, `TAB_TRASH`, `resetStore` |
-| `@stores/sidebar.svelte.ts` | `isSidebarCollapsed`, `toggleSidebar`, `collapseSidebar`, `expandSidebar`, `restoreSidebarState`, `resetStore` |
+|--------|-------------|
+| `@stores/aiChat.svelte` | `getConversations`, `getMessages`, `getIsStreaming`, `getStreamingContent`, `getStreamingThinking`, `loadConversations`, `createNewConversation`, `sendMessage`, `cancelStreaming`, `addContextNote`, `clearError`, `resetStore` |
+| `@stores/aiChatPanel.svelte` | `getIsOpen`, `toggleChatPanel`, `openChatPanel`, `closeChatPanel`, `resetStore` |
+| `@stores/aiConfig.svelte` | `getConfig`, `getAvailableModels`, `getIsConfigured`, `loadConfig`, `saveConfig`, `fetchModels`, `saveAndFetchModels`, `testConnection`, `clearError`, `resetStore` |
+| `@stores/aiPromptModal.svelte` | `getIsOpen`, `getTitle`, `getMessage`, `getPlaceholder`, `getSubmitLabel`, `openPromptModal`, `submitPromptModal`, `cancelPromptModal`, `resetStore` |
+| `@stores/aiSlashLoading.svelte` | `getAiSlashLoading`, `setAiSlashLoading`, `resetStore` |
+| `@stores/apiKeys.svelte` | `getApiKeys`, `isApiKeysLoaded`, `loadApiKeys`, `createNewApiKey`, `revokeApiKey`, `resetApiKeysStore` |
+| `@stores/attributesModal.svelte` | `getIsOpen`, `openAttributesModal`, `closeAttributesModal`, `resetStore` |
+| `@stores/auth.svelte` | `getPincodeSet`, `getAuthenticated`, `isLoading`, `getRateLimitedUntil`, `isRateLimited`, `checkAuthStatus`, `setupPincode`, `login`, `logout`, `changePincode`, `setRateLimitedUntil` |
+| `@stores/backlinks.svelte` | `getBacklinks`, `isScanning`, `getError`, `getScannedPath`, `scanBacklinks`, `clearBacklinks`, `resetStore` |
+| `@stores/canvasModalStore.svelte` | `createCanvasModalStore` — factory used by the create-whiteboard/diagram/written-note modals |
+| `@stores/canvasStore.svelte` | `createCanvasStore` — factory; produces the load/save/dirty/error surface shared by `whiteboard`, `diagram`, `writtenNote` |
+| `@stores/chatPanelWidth.svelte` | `getChatPanelWidth`, `setChatPanelWidth`, `getChatPanelMinWidth`, `getChatPanelMaxWidth` |
+| `@stores/createDatabaseModal.svelte` | `getIsOpen`, `openCreateDatabaseModal`, `closeCreateDatabaseModal`, `getSelectedTemplate`, `setSelectedTemplate`, `confirmCreateDatabase`, `resetStore` |
+| `@stores/createDiagramModal.svelte` | `getIsOpen`, `getParentPath`, `openCreateDiagramModal`, `closeCreateDiagramModal`, `confirmCreateDiagram`, `resetStore` |
+| `@stores/createItemModal.svelte` | `getIsOpen`, `getType`, `getNoteSubtype`, `setNoteSubtype`, `getParentPath`, `getSelectedTemplate`, `openCreateItemModal`, `closeCreateItemModal`, `setSelectedTemplate`, `confirmCreateItem`, `resetStore` |
+| `@stores/createWhiteboardModal.svelte` | `getIsOpen`, `getParentPath`, `openCreateWhiteboardModal`, `closeCreateWhiteboardModal`, `confirmCreateWhiteboard`, `resetStore` |
+| `@stores/dailyNote.svelte` | `getDailyNoteConfig`, `saveDailyNoteSetting`, `openOrCreateDailyNote`, `getError`, `resetDailyNoteStore` — per-workspace daily-note config (folder / format / template) lives in `Workspace.settings` |
+| `@stores/database.svelte` | `getCurrentDatabase`, `getCurrentSchema`, `getCurrentData`, `getCurrentDatabasePath`, `getCurrentView`, `isLoading`, `getError`, `getIsDirty`, `getWorkspaceRoot`, `loadDatabase`, `addRow`, `deleteRowById`, `reorderRowsByIds`, `addColumn`, `updateColumn`, `deleteColumn`, `updateCell`, `updateDatabaseName`, `setCurrentView`, `clearDatabase`, `getDbRevision`, `bumpDbRevision` |
+| `@stores/diagram.svelte` | Re-exports the `canvasStore` surface with diagram-specific names: `loadDiagram`, `createDiagram`, `scheduleSave`, `flushSave`, `clearDiagram`, `getCurrentData`, `getCurrentPath`, `isLoading`, `isSaving`, `isDirty`, `getError`, `getWorkspaceRoot`, `resetStore`. Same shape as `whiteboard` and `writtenNote`. |
+| `@stores/diagramEdit.svelte` | `startEditing(nodeId)`, `stopEditing()`, `getEditingNodeId()` — tracks which diagram node is in inline-edit mode |
+| `@stores/fileTree.svelte` | `getCurrentRootPath`, `setCurrentRootPath`, `getDragSourcePath`, `setDragSourcePath`, `getTree`, `isLoading`, `getError`, `isExpanded`, `toggleExpanded`, `expandPath`, `refreshTree`, `loadTree`, `findNodeByPath`, `pathExists`, `createNewNote`, `createNewFolder`, `deleteNode`, `moveNode` |
+| `@stores/floatingMenu.svelte` | `createFloatingMenuStore<T>()` factory + `FloatingMenuApi<T>` interface (`updateCommand` included). Used by `slashMenu`, `wikilinkMenu`, `modalStore`. |
+| `@stores/focusMode.svelte` | `isFocusMode`, `toggleFocusMode`, `exitFocusMode`, `resetStore` — drives the chrome-hiding focus mode wired into editor/whiteboard/diagram toolbars + AppShell |
+| `@stores/icons.svelte` | `setIconForPath`, `removeIconForPath`, `resetIconsStore` — actions only; `FileNode.icon` from the tree API is the canonical source |
+| `@stores/imagePicker.svelte` | `getIsOpen`, `openImagePicker`, `closeImagePicker`, `insertImage`, `resetStore` |
+| `@stores/imageUpload.svelte` | `isUploading`, `getError`, `clearError`, `uploadAndInsertImage`, `resetStore` |
+| `@stores/import.svelte` | `getIsImporting`, `getImportProgress`, `getImported`, `getFailed`, `getImportError`, `getShowResults`, `startImport`, `dismissResults`, `resetStore` |
+| `@stores/mindmap.svelte` | `isOpen`, `openMindmap`, `getBacklinkEdges`, `isBacklinksLoading`, `getHoveredId`, `setHoveredId`, `isCollapsed`, `getCollapsed`, `toggleCollapse`, `getWorkspaceName` |
+| `@stores/modalStore.svelte` | `createModalStore` — generic open/close factory used by alert/confirm/prompt and other modal stores |
+| `@stores/multiSelect.svelte` | `getLastClickedPath`, `setLastClickedPath`, `isMultiSelected`, `addToSelection`, `removeFromSelection`, `toggleInSelection`, `clearMultiSelection`, `getMultiSelectedPaths`, `getMultiSelectionCount`, `flattenTree`, `selectRange` |
+| `@stores/noteEditor.svelte` | `getEditorContent`, `getBodyContent`, `getEditingPath`, `getModified`, `isSaving`, `getSaveError`, `getSaveStatus`, `hasUnsavedChanges`, `isEditing`, `getCurrentBanner`, `startEditing`, `stopEditing`, `setEditorContent`, `flushAutoSave`, `saveNote`, `forceOverwrite`, `reloadNote`. `SaveStatus` type = `'idle' | 'unsaved' | 'saving' | 'saved' | 'conflict'`. |
+| `@stores/noteViewer.svelte` | `getCurrentPath`, `getContent`, `getModified`, `getBanner`, `isLoading`, `getError`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadNote`, `clearViewer` |
+| `@stores/persistedState.svelte` | `persistedNumber` — small `$state` factory that round-trips through `localStorage` via `safeGetItem`/`safeSetItem`. Used by `chatPanelWidth`, `sidebarWidth`. |
+| `@stores/plugins.svelte` | `getPlugins`, `isPluginsLoaded`, `loadPlugins`, `installPlugin`, `togglePlugin`, `removePlugin`, `loadPluginSettings`, `savePluginSettings`, `resetPluginsStore` |
+| `@stores/router.svelte` | `getCurrentPath`, `getCurrentView`, `getCurrentDatabasePath`, `getCurrentWhiteboardPath`, `getCurrentDiagramPath`, `getCurrentWrittenNotePath`, `isRouterInitialized`, `navigateToPath`, `navigateToRoot`, `navigateToTrash`, `navigateToDatabase`, `navigateToWhiteboard`, `navigateToDiagram`, `navigateToWrittenNote`, `initRouter`, `destroyRouter` |
+| `@stores/search.svelte` | `getQuery`, `getResults`, `isLoading`, `getError`, `getIsOpen`, `getSelectedIndex`, `openSearch`, `closeSearch`, `selectResult`, `setQuery`, `selectUp`, `selectDown` |
+| `@stores/selectedNote.svelte` | `getSelectedPath`, `setSelectedPath`, `isSelected`, `clearSelection`, `resetStore` |
+| `@stores/settings.svelte` | `getRegistry`, `getActiveSection`, `getOpenSettingsRequest`, `consumeOpenSettingsRequest`, `isWorkspaceCreateRequested`, `consumeWorkspaceCreateRequest`, `requestOpenSettings`, `registerSection`, `setActiveSection`, `loadActiveSection` |
+| `@stores/sidebar.svelte` | `isSidebarCollapsed`, `toggleSidebar`, `collapseSidebar`, `expandSidebar`, `restoreSidebarState`, `flushSidebarState`, `resetStore` |
+| `@stores/sidebarWidth.svelte` | `getSidebarWidth`, `setSidebarWidth`, `getMinWidth`, `getMaxWidth` — persisted via `persistedState` |
+| `@stores/slashMenu.svelte` | Re-exports `floatingMenu`'s `createFloatingMenuStore` surface: `getIsOpen`, `getItems`, `getSelectedIndex`, `getDecorationNode`, `openMenu`, `updateItems`, `updateCommand`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `executeByIndex` |
+| `@stores/tabs.svelte` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `tabKind`, `persistTabs`, `restoreTabs`, `MAX_TABS`, `TAB_TRASH`, `resetStore` |
+| `@stores/tags.svelte` | `setWorkspaceRoot`, `getWorkspaceRoot`, `getTagsList`, `getSelectedTag`, `getTagNotesList`, `isTagsLoading`, `getTagsError`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
+| `@stores/templates.svelte` | `getTemplates`, `getNoteTemplates`, `getDatabaseTemplates`, `getFolderTemplates`, `getWorkspaceRoot`, `setWorkspaceRoot`, `isLoading`, `getError`, `fetchTemplates`, `createTemplateFromItem`, `instantiateTemplate` |
+| `@stores/theme.svelte` | `getCurrentMode`, `getScope`, `setScope`, `getCurrentThemeId`, `getCustomThemes`, `isLoadingThemes`, `loadThemes`, `restoreWorkspaceTheme`, `selectTheme`, `saveCustomTheme`, `updateCustomTheme`, `deleteCustomTheme`, `initTheme`, `toggleMode`, `setMode` |
+| `@stores/toast.svelte` | `getToast`, `showToast`, `dismissToast`, `handleUndo`, `resetStore` |
+| `@stores/trash.svelte` | `getItems`, `isLoading`, `getError`, `isRestoring`, `isEmptying`, `setWorkspaceRoot`, `getWorkspaceRoot`, `fetchTrash`, `restoreItem`, `emptyAllTrash` |
+| `@stores/whiteboard.svelte` | Re-exports the `canvasStore` surface with whiteboard-specific names: `loadWhiteboard`, `createWhiteboard`, `scheduleSave`, `flushSave`, `clearWhiteboard`, `getCurrentData`, `getCurrentPath`, `isLoading`, `isSaving`, `isDirty`, `getError`, `getWorkspaceRoot`, `resetStore`. 1s debounced auto-save. |
+| `@stores/wikilinkCreate.svelte` | `getIsOpen`, `getTargetName`, `openWikilinkCreate`, `resolveWikilinkClick`, `handleConfirmCreate`, `handleCancelCreate` |
+| `@stores/wikilinkMenu.svelte` | Re-exports `floatingMenu`'s `createFloatingMenuStore` surface (same shape as `slashMenu`). |
+| `@stores/workspaceStore.svelte` | `getWorkspaces`, `getActiveWorkspaceId`, `getActiveWorkspace`, `isLoading`, `isInitialized`, `initWorkspaces`, `syncActiveWorkspaceSettings`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace`. Per-workspace settings written out-of-band must call `syncActiveWorkspaceSettings` to update the in-memory cache. |
+| `@stores/writtenNote.svelte` | Re-exports the `canvasStore` surface with written-note-specific names: `loadWrittenNote`, `createWrittenNote`, `scheduleSave`, `flushSave`, …. Same shape as `whiteboard` and `diagram`. |
 
 ### Slash/Wikilink Extension Priority
 
@@ -243,31 +201,74 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 
 ### API Client (`@api/*`)
 
+`@api/client` is a thin barrel — it re-exports every public function from the per-resource modules below, so most callers can just `import { foo } from '@api/client'`. The per-resource modules are also importable directly if you want a tighter dependency surface.
+
 | Module | Key Exports |
-|--------|------------|
-| `@api/client.ts` | Barrel re-exporter for 18 resource modules — `request<T>`, `healthCheck`, `listDirectory`, `createDirectory`, `getFileTree`, `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `getTags`, `getTagNotes`, `batchTrash`, `batchMove`, `uploadAsset`, `listAssets`, `importNotes`, `exportWorkspace`, `exportNote`, `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `queryDatabase`, `createWhiteboard`, `getWhiteboard`, `updateWhiteboard`, `createDiagram`, `getDiagram`, `updateDiagram`, `getIcons`, `setIcon`, `removeIcon`, `ApiRequestError`, etc. (Phase 2 will replace this flat list with the actual resource-module breakdown.) |
-| `@api/themes.ts` | `fetchThemes`, `fetchActiveTheme`, `setActiveTheme`, `createTheme`, `updateTheme`, `deleteTheme` |
-| `@api/ai.ts` | `getAiConfig`, `updateAiConfig`, `listModels`, `listConversations`, `createConversation`, `getConversation`, `deleteConversation`, `streamChat` (SSE async generator), `complete` |
+|--------|-------------|
+| `@api/client` | Barrel re-exporter for the 18 resource modules below. |
+| `@api/http` | `request<T>`, `requestText`, `requestStream`, `fetchWithTimeout`, `handleErrorResponse`, `isAuthEndpoint`, `RequestOptions`, `ApiRequestError` — typed fetch wrapper with timeout + auth-redirect handling. |
+| `@api/url` | `rootQuery`, `encodePathSegments` — `?root=` builder + path-segment encoders. |
+| `@api/system` | `healthCheck`, `getBackendVersion`, `listDirectory`, `createDirectory`, `getFileTree` |
+| `@api/notes` | `getNote`, `createNote`, `updateNote`, `deleteNote`, `moveNote`, `listTrash`, `restoreFromTrash`, `emptyTrash`, `batchTrash`, `batchMove` |
+| `@api/assets` | `uploadAsset`, `listAssets` |
+| `@api/search` | `searchNotes` |
+| `@api/importExport` | `importNotes`, `exportWorkspace`, `exportNote` |
+| `@api/databases` | `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `queryDatabase` |
+| `@api/whiteboards` | `createWhiteboard`, `getWhiteboard`, `updateWhiteboard` |
+| `@api/diagrams` | `createDiagram`, `getDiagram`, `updateDiagram` |
+| `@api/writtenNotes` | `createWrittenNote`, `getWrittenNote`, `updateWrittenNote` |
+| `@api/templates` | `listTemplates`, `createTemplate`, `deleteTemplate`, `instantiateTemplate` |
+| `@api/icons` | `getIcons`, `setIcon`, `removeIcon` |
+| `@api/apiKeys` | `listApiKeys`, `createApiKey`, `deleteApiKey` |
+| `@api/authClient` | `getAuthStatus`, `setupPincode`, `login`, `logout`, `changePincode` |
+| `@api/plugins` | `listPlugins`, `getPluginDetail`, `uploadPlugin`, `enablePlugin`, `disablePlugin`, `deletePlugin`, `getPluginSettings`, `updatePluginSettings` |
+| `@api/themes` | `listThemes`, `getTheme`, `createTheme`, `updateTheme`, `deleteTheme`, `getActiveTheme`, `setActiveTheme`, `setActiveThemeScope` |
+| `@api/workspace` | `getWorkspaces`, `getActiveWorkspace`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
+| `@api/ai` | `getAiConfig`, `updateAiConfig`, `listModels`, `listConversations`, `createConversation`, `getConversation`, `deleteConversation`, `updateConversation`, `streamChat` (SSE async generator), `complete` |
 
 ### Utilities (`@utils/*`)
 
 | Module | Key Exports |
-|--------|------------|
-| `@utils/frontmatter.ts` | `findFrontmatterBounds`, `parseFrontmatter`, `extractBannerPath`, `setBannerPath`, `stripFrontmatter`, `prependFrontmatter`, `setFrontmatterKey`, `removeFrontmatterKey`, `setTagsInFrontmatter`, `extractTags` |
-| `@utils/markdown.ts` | `renderMarkdown`, `getMarkedInstance`, `parseDbqueryFence` |
-| `@utils/format.ts` | `formatFileSize`, `formatRelativeTime`, `formatRelativeTimeISO` |
-| `@utils/assetUrls.ts` | `getAssetUrl` |
-| `@utils/storage.ts` | `safeSetItem`, `safeGetItem` |
-| `@utils/filePicker.ts` | `openFilePicker`, `isExternalFileDrag`, `readFilesFromDataTransfer`, `filterMarkdownFiles`, `triggerBlobDownload`, `FileWithPath` |
-| `@utils/imageFiles.ts` | `extractImageFiles`, `SUPPORTED_IMAGE_MIME` |
-| `@utils/zipExtractor.ts` | `extractMarkdownFiles`, `extractAllFiles`, `listZipEntries` |
-| `@utils/wikilinkResolver.ts` | `resolveWikilink`, `getAllNoteNames`, `filterNoteNames`, `extractWikilinks`, `noteNameFromPath`, `getNoteNameFromPath`, `fileNodeKind` |
-| `@utils/wikilinkExtension.ts` | `Wikilink` extension, `WikilinkItem` type, `WikilinkItemKind` type |
-| `@utils/wikilinkMark.ts` | wikilink mark spec |
-| `@utils/slashCommandExtension.ts` | `SlashCommand` extension |
-| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (27 entries; includes `database`, `new-note`, `new-folder`, `dbquery`, `whiteboard`, `diagram`, and the 5 AI commands), `filterSlashCommands` |
-| `@utils/editorConfig.ts` | `createHnotesEditor`, `setMarkdownContent`, `getMarkdownFromEditor`, `getHnotesExtensions` |
-| `@utils/dbqueryNodeExtension.ts` | `DbqueryAwareCodeBlock` — extends `CodeBlockLowlight` with a Svelte node view (`DbQueryNodeView.svelte`) for `dbquery` fenced code blocks. Same node type as code blocks, so markdown round-trips unchanged via `tiptap-markdown`. |
+|--------|-------------|
+| `@utils/aiSlashCommands.ts` | `SYSTEM_PROMPTS`, `aiAskAction`, `aiWriteAction`, `aiSummarizeAction`, `aiImproveAction`, `aiTranslateAction` — the 5 AI slash-command actions + their system prompts. |
+| `@utils/apiErrors.ts` | `parseLoadError`, `LoadErrorOptions` — translate API failures into user-facing messages. |
+| `@utils/assetUrls.ts` | `getAssetUrl` — build the workspace-scoped `/api/v1/assets/...?root=...` URL for a relative asset path. |
+| `@utils/authErrors.ts` | `parseLoginError`, `rateLimitSecondsRemaining`, `ParsedAuthError` — parses the backend's 401/429 responses including `retry_after_seconds` for the auth lockout countdown. |
+| `@utils/cssSafety.ts` | `isValidCssColor`, `sanitizeCssColor`. |
+| `@utils/datavizConfig.ts` | `parseDatavizFence`, `generateDatavizSQL`, `getValidChartTypes`. |
+| `@utils/dbqueryNodeExtension.ts` | `DbqueryAwareCodeBlock`, `CodeBlockWithEmbeds` — extends `CodeBlockLowlight` with a Svelte node view for `dbquery` + `dataviz` fenced code blocks. Same node type as plain code blocks, so markdown round-trips unchanged via `tiptap-markdown`. |
+| `@utils/diagramOrientation.ts` | `NodeOrientation`, `DEFAULT_ORIENTATION`, `nodeOrientation`, `handlePositions` — handle positions for diagram nodes based on orientation. |
+| `@utils/directoryTree.ts` | `resolveDirectoryContext`, `buildDirectoryContent`, `DirectoryContext`, `DirectoryBuild` — helpers for the directory overview that the FileTree renders for folder nodes. |
+| `@utils/editorConfig.ts` | `createHnotesEditor`, `getHnotesExtensions`, `getMarkdownFromEditor`, `setMarkdownContent`, `ContentChangeCallback` — builds the TipTap editor with the full extension set (StarterKit, DbqueryAwareCodeBlock, Strike, Underline, Link, Placeholder, Markdown, TaskList/Item, Highlight, Table*, WikilinkMark, ImageNode/Paste/Drop, SlashCommandExtension, WikilinkExtension). |
+| `@utils/filePicker.ts` | `openFilePicker`, `isExternalFileDrag`, `readFilesFromDataTransfer`, `filterMarkdownFiles`, `FileWithPath`, `FilePickerOptions`. |
+| `@utils/format.ts` | `formatFileSize`, `formatRelativeTime`, `formatRelativeTimeISO`, `formatDailyNoteName` — `formatDailyNoteName(format, d?)` renders a `Date` into a daily-note name using token-based formats (`YYYY/MM/DD/HH/mm`). |
+| `@utils/frontmatter.ts` | `findFrontmatterBounds`, `parseFrontmatter`, `extractBannerPath`, `getBannerFromFrontmatter`, `setBannerPath`, `stripFrontmatter`, `prependFrontmatter`, `setFrontmatterKey`, `removeFrontmatterKey`, `setTagsInFrontmatter`, `extractTags`, `Frontmatter`, `FrontmatterBounds`. |
+| `@utils/imageDrop.ts` | `ImageDrop`, `IMAGE_DROP_PLUGIN_KEY` — TipTap plugin for image drag-and-drop into the editor. |
+| `@utils/imageFiles.ts` | `extractImageFiles`, `SUPPORTED_IMAGE_MIME`. |
+| `@utils/imageNode.ts` | `ImageNode`, `ImageNodeAttributes`, `ImageAlignment` — TipTap node for in-note images. |
+| `@utils/imagePaste.ts` | `ImagePaste`, `IMAGE_PASTE_PLUGIN_KEY` — TipTap plugin for image paste. |
+| `@utils/markdown.ts` | `renderMarkdown`, `getMarkedInstance`, `parseDbqueryFence`, `DbqueryFence` — `marked` + `highlight.js` + DOMPurify pipeline used by `NoteViewer`. |
+| `@utils/mimeTypes.ts` | `guessMimeType`. |
+| `@utils/mindmapLayout.ts` | `MINDMAP_ROOT_ID`, `MINDMAP_RING_GAP`, `mindmapLabel`, `MindmapGraphNode`, `MindmapGraphEdge`, `MindmapPosition` — radial-layout primitives for the workspace mindmap. |
+| `@utils/nodeEditing.ts` | `shouldEnterEditing`, `commitNodeEdit`, `handleNodeKeydown` — shared inline-edit helpers for diagram node types. |
+| `@utils/pincodeInput.ts` | `isPinComplete`. |
+| `@utils/pluginLoader.ts` | `loadPluginClient`, `unloadPluginClient`, `syncPluginClients`, `getLoadedPlugins`, `getPluginHooks`, `PluginHooks` — dynamic-import + hook registry for plugin client JS. |
+| `@utils/roughRender.ts` | `roughOptionsFor`, `shouldUseRough`, `migrateLegacyHatchObject`, `SKETCHY_FILL_STYLES`, `SketchyFillStyle`, `_resetDrawableCache` — rough.js helpers + pen styles + legacy hatch migration. |
+| `@utils/roughRenderPatch.ts` | `installRoughPatch` — monkey-patches Fabric prototypes to render sketchy strokes. |
+| `@utils/searchSnippet.ts` | `sanitizeSnippet`. |
+| `@utils/siyuanAssets.ts` | `rewriteAssetPath`, `isImageAsset`, `getAssetTargetPath`, `extractTitleImagePath`, `sanitizeForFilename`, `sanitizeTitleForFilename`. |
+| `@utils/siyuanConverter.ts` | `detectSiyuanExport`, `convertSiyuanZip`, `isSiyuanId`, `joinPath`, `debugConversionResult`, `SiyuanConversionResult` — orchestrates SiYuan ZIP → hnotes conversion. |
+| `@utils/siyuanDb.ts` | `initSqlJsOnce`, `formatSelectOptionsForBackend`, `extractSiyuanDate`, `extractSiyuanNumber`, `getSqlJs`, `__initSqlJsForTesting` — converts SiYuan Attribute View JSON to `.hnotesdb` SQLite (uses `sql.js`). Uses `randomHexId(24)` via `crypto.getRandomValues` because `crypto.randomUUID` is gated to secure contexts and fails on plain-HTTP LAN deploys. |
+| `@utils/siyuanTree.ts` | `convertSiyuanNote`, `SiyuanNode`, `SiyuanListData`, `BlockRefMap`, `AvRefMap`, `ConvertedNote` — renders `.sy` JSON content trees to Markdown. |
+| `@utils/slashCommandExtension.ts` | `SlashCommandExtension`, `SLASH_COMMAND_PLUGIN_KEY`, `SlashCommandRenderer`, `setSlashCommandRenderer`, `getSlashCommandRenderer`, `resetSlashCommandRenderer`. |
+| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (28 entries — verified by `slashCommandItems.test.ts`), `filterSlashCommands`, `SlashCommandItem`, `registerPluginSlashCommands`, `unregisterPluginSlashCommands`, `getPluginSlashCommands`. |
+| `@utils/storage.ts` | `safeSetItem`, `safeGetItem`, `safeRemoveItem`. |
+| `@utils/themeProperties.ts` | `THEME_PROPERTIES`, `getThemePropertyNames`, `getThemePropertyDefaults`, `getThemeCategories`, `getThemePropertiesByCategory`, `ThemePropertyDef`. |
+| `@utils/urlSafety.ts` | `isSafeLinkUrl`, `isSafeHrefUrl`. |
+| `@utils/wikilinkExtension.ts` | `WIKILINK_PLUGIN_KEY`, `WikilinkItemKind`, `WikilinkItem`, `WikilinkRenderer`, `setWikilinkRenderer`, `getWikilinkRenderer`. |
+| `@utils/wikilinkMark.ts` | `WikilinkMark`, `encodeWikilinkPath`. |
+| `@utils/wikilinkResolver.ts` | `resolveWikilink`, `getAllNoteNames`, `filterNoteNames`, `noteNameFromPath`, `fileNodeKind`, `WikilinkResolution`. |
+| `@utils/zipExtractor.ts` | `extractMarkdownFiles`, `extractAllFiles`, `listZipEntries`, `isUnsafeImportPath`. |
 
 ### Tab System & Sidebar
 
