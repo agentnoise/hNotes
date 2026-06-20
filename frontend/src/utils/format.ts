@@ -70,3 +70,30 @@ export function formatRelativeTimeISO(iso: string | null | undefined): string {
     return iso;
   }
 }
+
+/**
+ * Render a Date into a daily-note name using a token-based format string.
+ *
+ * Tokens (case-sensitive):
+ *  - `YYYY` — 4-digit year
+ *  - `MM`   — 2-digit month (01-12)
+ *  - `DD`   — 2-digit day of month (01-31)
+ *  - `HH`   — 2-digit hour (00-23)
+ *  - `mm`   — 2-digit minute (00-59)
+ *
+ * All other characters pass through verbatim, including `/` which produces
+ * folder separators (e.g. `YYYY/MM/DD` → `2026/06/18`). Unknown letter
+ * sequences also pass through unchanged.
+ *
+ * No date-library dependency — uses the same `padStart(2, '0')` precedent
+ * as `siyuanDb.ts`. Deterministic and locale-independent.
+ */
+export function formatDailyNoteName(format: string, d: Date = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return format
+    .replace(/YYYY/g, String(d.getFullYear()))
+    .replace(/MM/g, pad(d.getMonth() + 1))
+    .replace(/DD/g, pad(d.getDate()))
+    .replace(/HH/g, pad(d.getHours()))
+    .replace(/mm/g, pad(d.getMinutes()));
+}

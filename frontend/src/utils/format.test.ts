@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { formatFileSize, formatRelativeTime, formatRelativeTimeISO } from './format';
+import {
+  formatDailyNoteName,
+  formatFileSize,
+  formatRelativeTime,
+  formatRelativeTimeISO,
+} from './format';
 
 // ============================================================
 // formatFileSize
@@ -174,5 +179,68 @@ describe('formatRelativeTimeISO', () => {
 
   it('returns original string for unparseable input', () => {
     expect(formatRelativeTimeISO('not-a-date')).toBe('not-a-date');
+  });
+});
+
+// ============================================================
+// formatDailyNoteName
+// ============================================================
+
+describe('formatDailyNoteName', () => {
+  // Use a fixed date so assertions are deterministic.
+  const date = new Date('2026-06-18T14:05:09');
+
+  it('renders the default YYYY-MM-DD format', () => {
+    expect(formatDailyNoteName('YYYY-MM-DD', date)).toBe('2026-06-18');
+  });
+
+  it('renders YYYY/MM/DD with slashes producing folder separators', () => {
+    expect(formatDailyNoteName('YYYY/MM/DD', date)).toBe('2026/06/18');
+  });
+
+  it('renders YYYY_MM_DD with underscores', () => {
+    expect(formatDailyNoteName('YYYY_MM_DD', date)).toBe('2026_06_18');
+  });
+
+  it('renders all 5 tokens including HH and mm', () => {
+    expect(formatDailyNoteName('YYYY-MM-DD HH:mm', date)).toBe('2026-06-18 14:05');
+  });
+
+  it('pads single-digit months and days with leading zeros', () => {
+    const single = new Date('2026-01-07T09:03:00');
+    expect(formatDailyNoteName('YYYY-MM-DD HH:mm', single)).toBe('2026-01-07 09:03');
+  });
+
+  it('passes through unknown characters verbatim', () => {
+    expect(formatDailyNoteName('Year YYYY Day DD', date)).toBe('Year 2026 Day 18');
+  });
+
+  it('passes through literal dots and colons', () => {
+    expect(formatDailyNoteName('YYYY.MM.DD-HH.mm', date)).toBe('2026.06.18-14.05');
+  });
+
+  it('handles a format with only literal text (no tokens)', () => {
+    expect(formatDailyNoteName('daily-note', date)).toBe('daily-note');
+  });
+
+  it('handles empty format string', () => {
+    expect(formatDailyNoteName('', date)).toBe('');
+  });
+
+  it('uses the current Date when none is provided', () => {
+    // Just verify it doesn't throw and returns a non-empty string with the default format.
+    const result = formatDailyNoteName('YYYY-MM-DD');
+    expect(result).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('does not treat lowercase yyyy/dd as tokens (case-sensitive for year/day)', () => {
+    // `mm` IS a token (minutes, lowercase by design). But `yyyy` and `dd`
+    // are NOT tokens — only the uppercase YYYY / DD are. So `yyyy-dd`
+    // passes through verbatim while `mm` resolves to minutes.
+    expect(formatDailyNoteName('yyyy-dd', date)).toBe('yyyy-dd');
+  });
+
+  it('handles YYYYMMDD compact format', () => {
+    expect(formatDailyNoteName('YYYYMMDD', date)).toBe('20260618');
   });
 });
