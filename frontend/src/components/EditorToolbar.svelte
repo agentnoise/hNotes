@@ -10,6 +10,7 @@
    */
   import type { Editor } from '@tiptap/core';
   import { isFocusMode, toggleFocusMode } from '@stores/focusMode.svelte';
+  import { getIsOpen as isChatOpen, toggleChatPanel } from '@stores/aiChatPanel.svelte';
   import EditorLinkDialog from './EditorLinkDialog.svelte';
   import ToolButton from './ToolButton.svelte';
   import ToolbarDivider from './ToolbarDivider.svelte';
@@ -23,6 +24,8 @@
   import List from 'lucide-svelte/icons/list';
   import SquareCheckBig from 'lucide-svelte/icons/square-check-big';
   import Focus from 'lucide-svelte/icons/focus';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
+  import PanelTop from 'lucide-svelte/icons/panel-top';
 
   interface Props {
     editor: Editor;
@@ -63,6 +66,7 @@
   const SW = 1.75;
 
   const focused = $derived(isFocusMode());
+  const chatOpen = $derived(isChatOpen());
 </script>
 
 {#if !focused}
@@ -144,7 +148,8 @@
 
     <span class="spacer"></span>
 
-    <!-- Lone accent action: Focus (distraction-free writing) -->
+    <!-- Right-aligned utility cluster: Focus + Chat (both accent),
+         optional Banner, then the ⋯ overflow. -->
     <ToolButton
       accent
       title="Focus mode — hide chrome (Esc to exit)"
@@ -153,9 +158,28 @@
     >
       <Focus size={ICON} strokeWidth={SW} /> Focus
     </ToolButton>
+    <ToolButton
+      accent
+      active={chatOpen}
+      ariaPressed={chatOpen}
+      title="Toggle AI chat panel"
+      ariaLabel="Toggle AI chat panel"
+      onclick={toggleChatPanel}
+    >
+      <Sparkles size={ICON} strokeWidth={SW} /> Chat
+    </ToolButton>
+    {#if onSetBanner && !banner}
+      <ToolButton
+        title="Add banner image"
+        ariaLabel="Add banner image"
+        onclick={onSetBanner}
+      >
+        <PanelTop size={ICON} strokeWidth={SW} /> Banner
+      </ToolButton>
+    {/if}
 
     <!-- Overflow: demoted actions -->
-    <OverflowMenu {editor} {banner} {onSetBanner} />
+    <OverflowMenu {editor} />
   </div>
 {/if}
 

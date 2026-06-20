@@ -17,7 +17,7 @@
   import ImagePicker from '@components/ImagePicker.svelte';
   import { getIsOpen as getImagePickerOpen } from '@stores/imagePicker.svelte';
   import ImageUploadIndicator from '@components/ImageUploadIndicator.svelte';
-  import { setBannerPath } from '@utils/frontmatter';
+  import { setBannerPath, extractTags, setTagsInFrontmatter } from '@utils/frontmatter';
   import {
     getEditingPath,
     getEditorContent,
@@ -154,6 +154,25 @@
     if (!path) return '';
     const leaf = path.includes('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
     return leaf.replace(/\.(md|hnotesdb|whiteboard|diagram|wnote)$/, '');
+  }
+
+  /** Add a tag to the current note's frontmatter. Duplicates are ignored
+   *  (the masthead also filters, this is belt-and-suspenders). */
+  function handleAddTag(tag: string): void {
+    const current = extractTags(getEditorContent());
+    if (current.includes(tag)) return;
+    const next = setTagsInFrontmatter(getEditorContent(), [...current, tag]);
+    setEditorContent(next);
+  }
+
+  /** Remove a tag from the current note's frontmatter. */
+  function handleRemoveTag(tag: string): void {
+    const current = extractTags(getEditorContent());
+    const next = setTagsInFrontmatter(
+      getEditorContent(),
+      current.filter((t) => t !== tag),
+    );
+    setEditorContent(next);
   }
 
   /** Handle content changes from the editor — update the store (triggers auto-save)
@@ -455,6 +474,8 @@
             title={mastheadTitle}
             updated={modified}
             content={mastheadContent}
+            onAddTag={handleAddTag}
+            onRemoveTag={handleRemoveTag}
           />
         {/if}
         <div class="note-editor__body">
