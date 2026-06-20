@@ -295,7 +295,7 @@
   }
   .wb-prop-btn:hover { background: var(--color-surface-hover); }
   .wb-prop-label { font-size: 10px; text-transform: uppercase; }
-  .wb-active { background: var(--color-primary); color: var(--color-text-inverse); }
+  .wb-active { background: var(--color-interactive); color: var(--color-text-inverse); }
   .wb-swatch {
     width: 14px; height: 14px;
     border-radius: 3px;
@@ -340,7 +340,7 @@
     cursor: pointer;
   }
   .wb-popup-swatch:hover { transform: scale(1.15); }
-  .wb-slider { width: 50px; accent-color: var(--color-primary); }
+  .wb-slider { width: 50px; accent-color: var(--color-interactive); }
   .wb-slider-sm { width: 36px; }
   .wb-prop-val {
     font-size: 10px;

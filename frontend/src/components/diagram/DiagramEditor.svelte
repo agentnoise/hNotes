@@ -279,7 +279,7 @@
   }
   .dg-tool-active {
     background: var(--color-surface-active);
-    border-color: var(--color-primary);
+    border-color: var(--color-interactive);
   }
   .dg-sep {
     width: 1px;
