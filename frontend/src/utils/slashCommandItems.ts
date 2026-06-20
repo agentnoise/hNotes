@@ -7,7 +7,6 @@
  */
 
 import type { Editor, Range } from '@tiptap/core';
-import { openTagsEditor } from '@stores/tagsEditor.svelte';
 import { openAttributesModal } from '@stores/attributesModal.svelte';
 import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 import { openCreateItemModal } from '@stores/createItemModal.svelte';
@@ -172,17 +171,6 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     id: 'date',
     action: ({ editor, range }) => {
       insertDate(editor, range);
-    },
-  },
-  {
-    label: 'Edit Tags',
-    description: 'Edit note tags',
-    icon: '🏷️',
-    id: 'tags',
-    action: ({ editor, range }) => {
-      // Delete the /tags trigger text and open the tags editor
-      editor.chain().focus().deleteRange(range).run();
-      openTagsEditor();
     },
   },
   {
