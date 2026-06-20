@@ -67,22 +67,22 @@ Storage operations accept `_at()` variants that take an explicit root path param
 
 ### Module Structure
 
-| File            | Responsibility                                                                                      |
-| --------------- | --------------------------------------------------------------------------------------------------- |
-| `mod.rs`        | Router construction, API prefix `/api/v1/`, legacy `/api/...` redirects (307), shared constants     |
-| `helpers.rs`    | `resolve_effective_root()`, `validate_root_path()`, `join_root()`, `tag_index_path()`, `blocking()` |
-| `state.rs`      | `AppState`: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `ThemeManager`, `WorkspaceManager` |
-| `notes.rs`      | Note CRUD handlers (create, read, update, delete, move) — all support `?root=` query parameter      |
-| `files.rs`      | File tree endpoint handler — `GET /api/v1/files?root={path}`                                        |
-| `assets.rs`     | Asset upload (`POST /upload`), serving (`GET /assets/*`), listing (`GET /list`)                     |
-| `batch.rs`      | Batch trash and batch move handlers — support `?root=` + per-path validation                        |
-| `system.rs`     | `POST /api/v1/system/pick-directory` — OS native folder picker via `rfd`                            |
-| `trash.rs`      | Trash operations (list, restore, empty)                                                             |
-| `tags.rs`       | Tag listing (`GET /api/v1/tags`) and per-tag note listing (`GET /api/v1/tags/:tag`)                 |
-| `themes.rs`     | Re-exports from `themes::handler` (theme CRUD + active theme)                                       |
-| `workspaces.rs` | Re-exports from `workspaces::handler` (workspace CRUD + active workspace)                           |
-| `error.rs`      | `AppError` type — maps `io::ErrorKind` → HTTP status, sanitizes 5xx messages                        |
-| `tests.rs`      | Integration tests for all API endpoints (245 total backend tests)                                   |
+| File            | Responsibility                                                                                                                                                                           |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mod.rs`        | Router construction, API prefix `/api/v1/`, legacy `/api/...` redirects (307), shared constants                                                                                          |
+| `helpers.rs`    | `resolve_effective_root()`, `validate_root_path()`, `join_root()`, `tag_index_path()`, `blocking()`                                                                                      |
+| `state.rs`      | `AppState`: holds `Arc<StorageEngine>`, `Arc<RwLock<TagIndex>>`, `ThemeManager`, `WorkspaceManager`                                                                                      |
+| `notes.rs`      | Note CRUD handlers (create, read, update, delete, move) — all support `?root=` query parameter                                                                                           |
+| `files.rs`      | File tree endpoint handler — `GET /api/v1/files?root={path}`                                                                                                                             |
+| `assets.rs`     | Asset upload (`POST /upload`), serving (`GET /assets/*`), listing (`GET /list`)                                                                                                          |
+| `batch.rs`      | Batch trash and batch move handlers — support `?root=` + per-path validation                                                                                                             |
+| `system.rs`     | `GET /api/v1/system/list-directory` (in-app directory browser) + `POST /api/v1/system/create-directory` + `GET /api/v1/version` — replaced the old `rfd`-based `pick-directory` endpoint |
+| `trash.rs`      | Trash operations (list, restore, empty)                                                                                                                                                  |
+| `tags.rs`       | Tag listing (`GET /api/v1/tags`) and per-tag note listing (`GET /api/v1/tags/:tag`)                                                                                                      |
+| `themes.rs`     | Re-exports from `themes::handler` (theme CRUD + active theme)                                                                                                                            |
+| `workspaces.rs` | Re-exports from `workspaces::handler` (workspace CRUD + active workspace)                                                                                                                |
+| `error.rs`      | `AppError` type — maps `io::ErrorKind` → HTTP status, sanitizes 5xx messages                                                                                                             |
+| `tests.rs`      | Integration tests for all API endpoints (957 total backend tests)                                                                                                                        |
 
 ### Key Handlers
 

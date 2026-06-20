@@ -404,33 +404,77 @@ Directories are moved as-is without extension modification.
 
 ### System
 
-| Method | Path                            | Description                         |
-| ------ | ------------------------------- | ----------------------------------- |
-| POST   | `/api/v1/system/pick-directory` | Open native OS folder picker dialog |
+| Method | Path                              | Description                                       |
+| ------ | --------------------------------- | ------------------------------------------------- |
+| GET    | `/api/v1/system/list-directory`   | List a directory on the backend's filesystem      |
+| POST   | `/api/v1/system/create-directory` | Create a subdirectory on the backend's filesystem |
+| GET    | `/api/v1/version`                 | Get the backend's compiled version                |
 
-Opens the platform-native folder selection dialog (via `rfd` crate). Returns the user-selected directory path or `null` if cancelled.
+These endpoints replaced the legacy `POST /api/v1/system/pick-directory` (the native OS folder picker via `rfd`), which was removed because it only worked when the backend and browser ran on the same machine. The frontend now ships an in-app `DirectoryBrowserModal.svelte` that walks the backend's filesystem over these two HTTP endpoints — see `documentation/` (or `frontend/context.md` → Workspace Architecture) for the UI side.
+
+#### `GET /api/v1/system/list-directory`
+
+**Query**: `?path=<absolute_path>` (optional; defaults to the backend process's `$HOME`, or `/` if unset)
+
+Returns the entries of a directory on the backend's filesystem so the browser can render a navigation UI. Entries are sorted directories-first, then case-insensitive alphabetical.
 
 **Response**: `200 OK`
 
 ```json
 {
-  "path": "/home/user/MyNotes"
+  "path": "/home/user/MyNotes",
+  "parent": "/home/user",
+  "entries": [
+    { "name": "subfolder", "is_dir": true },
+    { "name": "readme.md", "is_dir": false }
+  ]
 }
 ```
 
-or
-
-```json
-{
-  "path": null
-}
-```
-
-- `path` (string | null): Absolute path to the selected directory, or `null` if the user cancelled.
+- `path` (string): Canonical absolute path of the directory that was listed.
+- `parent` (string | null): Parent directory, or `null` when the listed path is the filesystem root.
+- `entries` (array): `{ name: string, is_dir: boolean }`.
 
 **Errors**:
 
-- `500 Internal Server Error` — Dialog failed to open (e.g., no display available)
+- `400 Bad Request` — path is not a directory (`InvalidInput`).
+- `404 Not Found` — path does not exist.
+- `500 Internal Server Error` — filesystem error.
+
+#### `POST /api/v1/system/create-directory`
+
+Creates `<parent>/<name>` on the backend's filesystem. `name` must be a single path segment — slashes, `..`, and empty/whitespace are rejected so the request can't traverse outside the parent the caller chose.
+
+**Request body**:
+
+```json
+{ "parent": "/home/user/MyNotes", "name": "new-folder" }
+```
+
+**Response**: `200 OK`
+
+```json
+{ "path": "/home/user/MyNotes/new-folder" }
+```
+
+- `path` (string): Canonical absolute path of the newly created directory.
+
+**Errors**:
+
+- `400 Bad Request` — `name` contains a path separator, `..`, or is empty/whitespace.
+- `404 Not Found` — `parent` does not exist.
+- `409 Conflict` — target already exists.
+- `500 Internal Server Error` — filesystem error.
+
+#### `GET /api/v1/version`
+
+**Response**: `200 OK`
+
+```json
+{ "version": "0.28.1" }
+```
+
+- `version` (string): The backend's compiled version (from `Cargo.toml`).
 
 ---
 
