@@ -6,7 +6,6 @@
   import 'highlight.js/styles/atom-one-dark.css';
   import EditorToolbar from '@components/EditorToolbar.svelte';
   import NoteMasthead from '@components/NoteMasthead.svelte';
-  import TagsEditor from '@components/TagsEditor.svelte';
   import SlashMenu from '@components/SlashMenu.svelte';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -420,7 +419,6 @@
   {:else if editor}
     <div class="note-editor__toolbar">
       <EditorToolbar {editor} banner={currentBanner} onSetBanner={handleSetBanner} />
-      <TagsEditor />
       <div class="note-editor__actions">
         {#if saveStatus === 'conflict'}
           <span class="note-editor__status note-editor__status--conflict" role="alert" aria-live="assertive" title={saveError}>
