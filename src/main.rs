@@ -211,13 +211,6 @@ async fn main() {
         theme_count
     );
 
-    // Ensure default emoji set exists
-    if let Err(e) = crate::icons::storage::ensure_default_emoji_set(
-        std::path::Path::new(&settings.data_dir),
-    ) {
-        warn!("Failed to provision default emoji set: {}", e);
-    }
-
     // Initialize AI manager
     info!("Initializing AI manager...");
     let ai_manager = crate::ai::AiManager::new(settings.data_dir.clone()).await;

@@ -95,16 +95,7 @@ export {
   instantiateTemplate,
 } from './templates';
 
-export {
-  getIcons,
-  setIcon,
-  removeIcon,
-  listEmojiSets,
-  getEmojiSet,
-  createEmojiSet,
-  updateEmojiSet,
-  deleteEmojiSet,
-} from './icons';
+export { getIcons, setIcon, removeIcon } from './icons';
 
 export {
   listApiKeys,

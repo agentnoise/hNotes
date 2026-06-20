@@ -91,12 +91,6 @@
       component: () => import('@components/SecuritySection.svelte'),
     });
     registerSection({
-      id: 'icon-packs',
-      label: 'Icon Packs',
-      icon: Package,
-      component: () => import('@components/IconPacksSection.svelte'),
-    });
-    registerSection({
       id: 'api-keys',
       label: 'API Keys',
       icon: Key,
