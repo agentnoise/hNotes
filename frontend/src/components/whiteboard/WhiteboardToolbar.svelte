@@ -14,6 +14,7 @@
    */
   import ToolButton from '../ToolButton.svelte';
   import ToolbarDivider from '../ToolbarDivider.svelte';
+  import { isFocusMode, toggleFocusMode } from '@stores/focusMode.svelte';
 
   import MousePointer2 from 'lucide-svelte/icons/mouse-pointer-2';
   import Lasso from 'lucide-svelte/icons/lasso';
@@ -35,6 +36,7 @@
   import Redo2 from 'lucide-svelte/icons/redo-2';
   import ZoomIn from 'lucide-svelte/icons/zoom-in';
   import ZoomOut from 'lucide-svelte/icons/zoom-out';
+  import FocusIcon from 'lucide-svelte/icons/focus';
 
   type Tool =
     | 'select'
@@ -95,8 +97,11 @@
 
   const ICON = 16;
   const SW = 1.75;
+
+  const focused = $derived(isFocusMode());
 </script>
 
+{#if !focused}
 <div class="wb-toolbar" role="toolbar" aria-label="Whiteboard tools">
   <!-- Select / Lasso -->
   <div class="group">
@@ -264,12 +269,23 @@
 
   <span class="spacer"></span>
 
+  <!-- Lone accent action: Focus (distraction-free canvas). -->
+  <ToolButton
+    accent
+    title="Focus mode — hide chrome (Esc to exit)"
+    ariaLabel="Enter focus mode"
+    onclick={toggleFocusMode}
+  >
+    <FocusIcon size={ICON} strokeWidth={SW} /> Focus
+  </ToolButton>
+
   <span class="status" aria-live="polite">
     {#if saving}Saving…
     {:else if dirty}<span class="status-dirty">Unsaved changes</span>
     {:else}Saved{/if}
   </span>
 </div>
+{/if}
 
 <style>
   .wb-toolbar {
