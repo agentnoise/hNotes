@@ -34,6 +34,8 @@
   import type { DiagramNodeData } from '@app-types/index';
   import StickyNote from 'lucide-svelte/icons/sticky-note';
   import ImageIcon from 'lucide-svelte/icons/image';
+  import FocusIcon from 'lucide-svelte/icons/focus';
+  import { isFocusMode, toggleFocusMode } from '@stores/focusMode.svelte';
 
   const nodeTypes = {
     rect: RectNode,
@@ -59,6 +61,7 @@
   const saving = $derived(isSaving());
   const dirty = $derived(isDirty());
   const error = $derived(getError());
+  const focused = $derived(isFocusMode());
 
   const darkModes = ['dark', 'midnight-mint', 'ancient-bronze'];
   const colorMode = $derived(
@@ -182,24 +185,29 @@
     <div class="dg-message dg-error">{error}</div>
   {:else}
     <div class="dg-body">
-      <div class="dg-toolbar" role="toolbar" aria-label="Diagram tools">
-        <button class="dg-tool" onclick={() => addNode('rect')} title="Add rectangle node">▭ Rect</button>
-        <button class="dg-tool" onclick={() => addNode('circle')} title="Add circle node">◯ Circle</button>
-        <button class="dg-tool" onclick={() => addNode('triangle')} title="Add triangle node">△ Triangle</button>
-        <button class="dg-tool" onclick={() => addNode('sticky')} title="Add sticky note"><StickyNote size={13} strokeWidth={1.75} /> Sticky</button>
-        <button class="dg-tool" onclick={() => imagePickerOpen = true} title="Add image node"><ImageIcon size={13} strokeWidth={1.75} /> Image</button>
-        <span class="dg-sep"></span>
-        <span class="dg-hint">Drag between handles to connect · Double-click to edit label · Delete key removes selection</span>
-        <span class="dg-status-sep">
-          {#if saving}
-            <span class="dg-status">Saving…</span>
-          {:else if dirty}
-            <span class="dg-status dg-status-dirty">Unsaved changes</span>
-          {:else}
-            <span class="dg-status">Saved</span>
-          {/if}
-        </span>
-      </div>
+      {#if !focused}
+        <div class="dg-toolbar" role="toolbar" aria-label="Diagram tools">
+          <button class="dg-tool" onclick={() => addNode('rect')} title="Add rectangle node">▭ Rect</button>
+          <button class="dg-tool" onclick={() => addNode('circle')} title="Add circle node">◯ Circle</button>
+          <button class="dg-tool" onclick={() => addNode('triangle')} title="Add triangle node">△ Triangle</button>
+          <button class="dg-tool" onclick={() => addNode('sticky')} title="Add sticky note"><StickyNote size={13} strokeWidth={1.75} /> Sticky</button>
+          <button class="dg-tool" onclick={() => imagePickerOpen = true} title="Add image node"><ImageIcon size={13} strokeWidth={1.75} /> Image</button>
+          <span class="dg-sep"></span>
+          <span class="dg-hint">Drag between handles to connect · Double-click to edit label · Delete key removes selection</span>
+          <button class="dg-tool dg-tool-accent" onclick={toggleFocusMode} title="Focus mode — hide chrome (Esc to exit)" aria-label="Enter focus mode">
+            <FocusIcon size={13} strokeWidth={1.75} /> Focus
+          </button>
+          <span class="dg-status-sep">
+            {#if saving}
+              <span class="dg-status">Saving…</span>
+            {:else if dirty}
+              <span class="dg-status dg-status-dirty">Unsaved changes</span>
+            {:else}
+              <span class="dg-status">Saved</span>
+            {/if}
+          </span>
+        </div>
+      {/if}
       <div class="dg-canvas-wrap">
         <!--
           Loose lets any handle connect to any. The default (Strict) only
@@ -280,6 +288,19 @@
   .dg-tool-active {
     background: var(--color-surface-active);
     border-color: var(--color-interactive);
+  }
+  /* Accent variant — matches the Focus button styling across canvases
+     (brand color text on the otherwise quiet toolbar button). */
+  .dg-tool-accent {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-primary-medium);
+    border-color: transparent;
+    background: transparent;
+  }
+  .dg-tool-accent:hover {
+    background: var(--color-primary-ghost);
   }
   .dg-sep {
     width: 1px;
