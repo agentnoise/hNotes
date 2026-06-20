@@ -3,12 +3,13 @@
    * OverflowMenu — the editor toolbar's ⋯ menu (editorial redesign §4).
    *
    * Holds actions demoted off the visible bar — strikethrough, underline,
-   * code block, horizontal rule, ordered list, image, tags, chat, banner.
-   * Everything here is also reachable via the slash menu; this just gives
-   * mouse-driven users a single entry point without crowding the bar.
+   * code block, numbered list, divider, image. Everything here is also
+   * reachable via the slash menu; this just gives mouse-driven users a
+   * single entry point without crowding the bar.
    *
-   * The menu is rendered alongside the toolbar; the trigger button stays
-   * a ToolButton in the parent so spacing/grouping stays consistent.
+   * Tags moved to NoteMasthead (the masthead owns tag editing now).
+   * Chat and Banner moved back onto the visible toolbar at the user's
+   * request — they were too high-frequency to live behind a menu.
    */
   import type { Editor } from '@tiptap/core';
 
@@ -18,31 +19,17 @@
   import Minus from 'lucide-svelte/icons/minus';
   import ListOrdered from 'lucide-svelte/icons/list-ordered';
   import ImageIcon from 'lucide-svelte/icons/image';
-  import Tag from 'lucide-svelte/icons/tag';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import PanelTop from 'lucide-svelte/icons/panel-top';
   import MoreHorizontal from 'lucide-svelte/icons/more-horizontal';
 
-  import { openTagsEditor, getIsOpen as getTagsEditorOpen } from '@stores/tagsEditor.svelte';
   import { openImagePicker } from '@stores/imagePicker.svelte';
-  import { getIsOpen as isChatOpen, toggleChatPanel } from '@stores/aiChatPanel.svelte';
 
   interface Props {
     editor: Editor;
-    /** Whether the parent note has a banner set — controls whether
-     *  "Add banner" appears in the menu. */
-    banner?: string | null;
-    /** Callback to open the banner picker. If undefined, the banner
-     *  item is omitted entirely (e.g. for editors that don't support
-     *  banners). */
-    onSetBanner?: () => void;
   }
 
-  let { editor, banner = null, onSetBanner }: Props = $props();
+  let { editor }: Props = $props();
 
   let open = $state(false);
-  const tagsEditorOpen = $derived(getTagsEditorOpen());
-  const chatOpen = $derived(isChatOpen());
 
   const ICON = 14;
   const SW = 1.75;
@@ -141,40 +128,6 @@
       >
         <ImageIcon size={ICON} strokeWidth={SW} />
         <span>Image</span>
-      </button>
-      <button
-        type="button"
-        class="item"
-        class:active={tagsEditorOpen}
-        role="menuitem"
-        onclick={() => handle(openTagsEditor)}
-      >
-        <Tag size={ICON} strokeWidth={SW} />
-        <span>Tags</span>
-      </button>
-      {#if onSetBanner && !banner}
-        <button
-          type="button"
-          class="item"
-          role="menuitem"
-          onclick={() => handle(onSetBanner)}
-        >
-          <PanelTop size={ICON} strokeWidth={SW} />
-          <span>Banner</span>
-        </button>
-      {/if}
-
-      <div class="separator"></div>
-
-      <button
-        type="button"
-        class="item"
-        class:active={chatOpen}
-        role="menuitem"
-        onclick={() => handle(toggleChatPanel)}
-      >
-        <Sparkles size={ICON} strokeWidth={SW} />
-        <span>Chat</span>
       </button>
     </div>
   {/if}
