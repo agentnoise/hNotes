@@ -231,17 +231,19 @@
     white-space: nowrap;
   }
 
-  /* Scrollable content area — §11 capped reading measure: 720px column,
-     centered, 64px top padding. Mirrors the writing column in NoteEditor
-     so a read/write toggle doesn't reflow the line breaks. */
+  /* Editorial reading measure (spec §5): 700px column, centered. Mirrors
+     the writing column in NoteEditor so a read/write toggle doesn't
+     reflow the line breaks. Serif body type carries the reading. */
   .note-viewer__content {
     flex: 1;
     overflow-y: auto;
-    max-width: 720px;
+    max-width: 700px;
     margin: 0 auto;
-    padding: 64px 24px;
-    font-size: 16.5px;
-    line-height: 1.7;
+    padding: 72px 40px 120px;
+    font-family: var(--font-read);
+    font-size: 17px;
+    line-height: 1.72;
+    color: var(--color-text-primary);
     width: 100%;
   }
 
@@ -329,6 +331,9 @@
    * Prose / Markdown typography styles
    * ============================================ */
 
+  /* Headings — serif, no underline rule on h2 (the mockup keeps h2 quiet
+     and lets the type itself do the separation). h3+ stay sans for the
+     compact sub-section feel. */
   .prose :global(h1),
   .prose :global(h2),
   .prose :global(h3),
@@ -342,23 +347,30 @@
     color: var(--color-text-heading);
   }
 
-  /* §11 — doc title: serif Source Serif 4, 40px / 1.15 / weight 500,
-     letter-spacing -0.01em, color-text-heading, no bottom border. */
+  /* Doc title: serif 46/1.1, weight 500. */
   .prose :global(h1) {
     font-family: var(--font-read);
-    font-size: 40px;
-    line-height: 1.15;
+    font-size: 46px;
+    line-height: 1.1;
     font-weight: 500;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.018em;
     color: var(--color-text-heading);
     border-bottom: none;
     padding-bottom: 0;
+    margin: 0 0 0.5em;
   }
 
+  /* Section heading: serif 25/1.28, weight 600. */
   .prose :global(h2) {
-    font-size: 1.5rem;
-    padding-bottom: 0.25rem;
-    border-bottom: 1px solid var(--color-border-primary);
+    font-family: var(--font-read);
+    font-size: 25px;
+    line-height: 1.28;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--color-text-heading);
+    padding-bottom: 0;
+    border-bottom: none;
+    margin: 34px 0 14px;
   }
 
   .prose :global(h3) {
@@ -370,19 +382,21 @@
   }
 
   .prose :global(p) {
-    margin-top: 0;
-    margin-bottom: 1em;
-    line-height: 1.7;
+    margin: 0 0 20px;
+    text-wrap: pretty;
     color: var(--color-text-primary);
   }
 
+  /* Links: brand text + 40%-opacity tinted underline (spec §5). */
   .prose :global(a) {
     color: var(--color-text-link);
     text-decoration: none;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-text-link) 40%, transparent);
+    transition: border-color 0.15s ease;
   }
 
   .prose :global(a:hover) {
-    text-decoration: underline;
+    border-bottom-color: var(--color-text-link);
   }
 
   .prose :global(strong) {
@@ -406,16 +420,64 @@
     line-height: 1.6;
   }
 
+  /* Editorial blockquote: 2px brand-accent bar + italic serif. */
   .prose :global(blockquote) {
-    margin: 0 0 1em;
-    padding: 0.5em 1em;
-    border-left: 4px solid var(--color-border-secondary);
-    background: var(--color-surface-secondary);
-    color: var(--color-text-primary);
+    margin: 0 0 22px;
+    padding: 4px 0 4px 20px;
+    border-left: 2px solid var(--color-interactive);
+    background: none;
+    color: var(--color-text-secondary);
+    font-style: italic;
+    font-size: 16.5px;
+    line-height: 1.66;
   }
 
   .prose :global(blockquote p) {
     margin-bottom: 0;
+    color: inherit;
+  }
+
+  /* Task list (checklist): match the editor's filled box on done. */
+  .prose :global(ul.contains-task-list),
+  .prose :global(ul[data-type='taskList']) {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 22px;
+  }
+  .prose :global(li.task-list-item),
+  .prose :global(li[data-type='taskItem']) {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .prose :global(input.task-list-item-checkbox),
+  .prose :global(li[data-type='taskItem'] input[type='checkbox']) {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1.5px solid var(--color-border-secondary);
+    background: transparent;
+    margin: 4px 0 0;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .prose :global(input.task-list-item-checkbox:checked),
+  .prose :global(li[data-type='taskItem'] input[type='checkbox']:checked) {
+    background: var(--color-interactive);
+    border-color: var(--color-interactive);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 12px 12px;
+  }
+  .prose :global(li.task-list-item input:checked ~ *),
+  .prose :global(li[data-type='taskItem'][data-checked='true'] > div) {
+    color: var(--color-text-tertiary);
+    text-decoration: line-through;
   }
 
   .prose :global(hr) {
@@ -456,11 +518,11 @@
     line-height: 1.5;
   }
 
-  /* Images */
+  /* Images render at full measure with the editorial 8px radius. */
   .prose :global(img) {
     max-width: 100%;
     height: auto;
-    border-radius: var(--border-radius-sm);
+    border-radius: 8px;
   }
 
   /* Inline images rendered as <figure class="image-wrapper"> with an

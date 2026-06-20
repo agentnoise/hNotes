@@ -437,12 +437,9 @@
       <div class="note-editor__measure">
         <EditorContent {editor} />
         {#if isEditorEmpty}
-          <div class="note-editor__blank-state">
-            <div class="hint">
-              <span>Start writing, or press</span>
-              <kbd>/</kbd>
-              <span>for commands</span>
-            </div>
+          <div class="note-editor__blank-state" aria-hidden="true">
+            <span class="hint">Begin writing</span>
+            <span class="caret" aria-hidden="true"></span>
           </div>
         {/if}
       </div>
@@ -607,15 +604,19 @@
     overflow-y: auto;
   }
 
-  /* §11 capped reading measure: 720px column, centered, 64px top padding.
-     Body type lifts to 16.5px / 1.7 line-height for comfortable reading. */
+  /* Editorial reading measure (spec §5): 700px column, centered, generous
+     top + bottom padding so the title sits in a calm field and the bottom
+     of the doc never butts against the canvas edge. Body type is serif
+     17/1.72 — comfortable for prose, not for code. */
   .note-editor__measure {
-    max-width: 720px;
+    max-width: 700px;
     margin: 0 auto;
-    padding: 64px 24px;
+    padding: 72px 40px 120px;
     position: relative;
-    font-size: 16.5px;
-    line-height: 1.7;
+    font-family: var(--font-read);
+    font-size: 17px;
+    line-height: 1.72;
+    color: var(--color-text-primary);
   }
 
   /* ProseMirror styles */
@@ -624,23 +625,122 @@
     min-height: 100%;
   }
 
-  /* §11 — doc title: serif Source Serif 4, 40px / 1.15 / weight 500. */
+  /* Doc title: serif 46/1.1, weight 500, tight tracking. */
   .note-editor__measure :global(.ProseMirror h1) {
     font-family: var(--font-read);
-    font-size: 40px;
-    line-height: 1.15;
+    font-size: 46px;
+    line-height: 1.1;
     font-weight: 500;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.018em;
     color: var(--color-text-heading);
+    margin: 0 0 0.5em;
   }
 
-  /* Links in the editor — show a pointer so it's obvious they're clickable.
-     contenteditable's default is the text I-beam, which makes both wikilinks
-     and [link](url) anchors look like plain text. Covers data-wikilink anchors
-     too since their hover styling lives in the viewer; here we just need the
-     cursor signal. */
+  /* Section heading: serif 25/1.28, weight 600 — no underline rule. */
+  .note-editor__measure :global(.ProseMirror h2) {
+    font-family: var(--font-read);
+    font-size: 25px;
+    line-height: 1.28;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--color-text-heading);
+    margin: 34px 0 14px;
+  }
+
+  /* Body paragraphs read better with text-wrap:pretty (rebalances the last
+     line). Bold gets the heading color to mirror the editorial mockup. */
+  .note-editor__measure :global(.ProseMirror p) {
+    margin: 0 0 20px;
+    text-wrap: pretty;
+  }
+  .note-editor__measure :global(.ProseMirror strong) {
+    color: var(--color-text-heading);
+    font-weight: 600;
+  }
+
+  /* Links: brand-color text with a quiet 40%-opacity underline. The
+     color-mix gives us a per-theme tinted underline that pairs with the
+     link color without needing a separate token. */
   .note-editor__measure :global(.ProseMirror a) {
     cursor: pointer;
+    color: var(--color-text-link);
+    text-decoration: none;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-text-link) 40%, transparent);
+    transition: border-color 0.15s ease;
+  }
+  .note-editor__measure :global(.ProseMirror a:hover) {
+    border-bottom-color: var(--color-text-link);
+  }
+
+  /* Editorial blockquote: 2px brand-accent bar + italic serif. */
+  .note-editor__measure :global(.ProseMirror blockquote) {
+    margin: 0 0 22px;
+    padding: 4px 0 4px 20px;
+    border-left: 2px solid var(--color-interactive);
+    color: var(--color-text-secondary);
+    font-style: italic;
+    font-size: 16.5px;
+    line-height: 1.66;
+    background: none;
+  }
+  .note-editor__measure :global(.ProseMirror blockquote p) {
+    margin-bottom: 0;
+  }
+
+  /* Task list (checklist): TipTap renders ul[data-type=taskList] /
+     li[data-type=taskItem][data-checked=true|false]. Style the box itself
+     (an <input type=checkbox>) and recolor the label when done. */
+  .note-editor__measure :global(.ProseMirror ul[data-type='taskList']) {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 22px;
+  }
+  .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] li) {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] li > label) {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-top: 4px;
+  }
+  .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] input[type='checkbox']) {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1.5px solid var(--color-border-secondary);
+    background: transparent;
+    margin: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] input[type='checkbox']:checked) {
+    background: var(--color-interactive);
+    border-color: var(--color-interactive);
+    /* Lucide-equivalent check glyph baked into the SVG so we don't have to
+       mount a component into a contenteditable node. */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 12px 12px;
+  }
+  .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] li[data-checked='true'] > div p) {
+    color: var(--color-text-tertiary);
+    text-decoration: line-through;
+  }
+
+  /* Images render at the full measure with the editorial 8px radius. */
+  .note-editor__measure :global(.ProseMirror img) {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
   }
 
   .note-editor__measure :global(.ProseMirror p.is-editor-empty:first-child::before) {
@@ -794,35 +894,43 @@
     margin-bottom: 0;
   }
 
-  /* §11 blank-note empty state — serif hint with a real <kbd> plus three
-     starter chips. Sits inside the measure column right below the empty
-     paragraph so it follows the writing column's width. */
+  /* Editorial blank-note hint (spec §5): one serif line, "Begin writing"
+     in tertiary text, with a blinking brand-accent caret next to it.
+     pointer-events:none so the user can click "through" the hint into the
+     empty paragraph below. */
   .note-editor__blank-state {
-    margin-top: 24px;
-    pointer-events: auto;
-  }
-
-  .note-editor__blank-state .hint {
+    position: absolute;
+    top: 72px;
+    left: 40px;
+    right: 40px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     font-family: var(--font-read);
-    font-size: 20px;
+    font-size: 17px;
+    line-height: 1.72;
     color: var(--color-text-tertiary);
-    line-height: 1.6;
-    flex-wrap: wrap;
+    pointer-events: none;
   }
 
-  .note-editor__blank-state kbd {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--color-text-secondary);
-    background: var(--color-surface-secondary);
-    border: 1px solid var(--color-border-secondary);
-    border-bottom-width: 2px;
-    border-radius: var(--border-radius-md);
-    padding: 2px 7px;
-    line-height: 1;
+  .note-editor__blank-state .caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.1em;
+    background: var(--color-interactive);
+    animation: editor-caret-blink 1.1s steps(1) infinite;
+    vertical-align: text-bottom;
+  }
+
+  @keyframes editor-caret-blink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note-editor__blank-state .caret {
+      animation: none;
+    }
   }
 
 </style>
