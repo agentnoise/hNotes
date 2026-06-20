@@ -5,6 +5,7 @@
   // (including ```dbquery`) are legible against the dark code-block background.
   import 'highlight.js/styles/atom-one-dark.css';
   import EditorToolbar from '@components/EditorToolbar.svelte';
+  import NoteMasthead from '@components/NoteMasthead.svelte';
   import TagsEditor from '@components/TagsEditor.svelte';
   import SlashMenu from '@components/SlashMenu.svelte';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
@@ -140,6 +141,20 @@
 
   /** Formatted last-modified string */
   const modifiedText = $derived(formatRelativeTime(modified));
+
+  /** Display title for the masthead — leaf path with the extension
+   *  stripped. Falls back to the empty string when no note is loaded so
+   *  the masthead can guard rendering on it. */
+  const mastheadTitle = $derived(deriveMastheadTitle(editingPath));
+
+  /** Live note content (frontmatter + body) for word/tag derivation. */
+  const mastheadContent = $derived(getEditorContent());
+
+  function deriveMastheadTitle(path: string | null): string {
+    if (!path) return '';
+    const leaf = path.includes('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
+    return leaf.replace(/\.(md|hnotesdb|whiteboard|diagram|wnote)$/, '');
+  }
 
   /** Handle content changes from the editor — update the store (triggers auto-save)
    *  and save cursor position for non-scrolling edits.
@@ -435,13 +450,22 @@
            centered). When the doc is empty the inviting blank-note state
            sits inside the same column. -->
       <div class="note-editor__measure">
-        <EditorContent {editor} />
-        {#if isEditorEmpty}
-          <div class="note-editor__blank-state" aria-hidden="true">
-            <span class="hint">Begin writing</span>
-            <span class="caret" aria-hidden="true"></span>
-          </div>
+        {#if mastheadTitle}
+          <NoteMasthead
+            title={mastheadTitle}
+            updated={modified}
+            content={mastheadContent}
+          />
         {/if}
+        <div class="note-editor__body">
+          <EditorContent {editor} />
+          {#if isEditorEmpty}
+            <div class="note-editor__blank-state" aria-hidden="true">
+              <span class="hint">Begin writing</span>
+              <span class="caret" aria-hidden="true"></span>
+            </div>
+          {/if}
+        </div>
       </div>
     </div>
   {:else if selectedPath}
@@ -894,15 +918,22 @@
     margin-bottom: 0;
   }
 
+  /* Body wrap — owns the position context for the blank-state hint so
+     the hint sits at the start of the writing column (right after the
+     masthead's hairline rule), not at the top of the whole measure. */
+  .note-editor__body {
+    position: relative;
+  }
+
   /* Editorial blank-note hint (spec §5): one serif line, "Begin writing"
      in tertiary text, with a blinking brand-accent caret next to it.
      pointer-events:none so the user can click "through" the hint into the
      empty paragraph below. */
   .note-editor__blank-state {
     position: absolute;
-    top: 72px;
-    left: 40px;
-    right: 40px;
+    top: 0;
+    left: 0;
+    right: 0;
     display: flex;
     align-items: center;
     gap: 6px;
