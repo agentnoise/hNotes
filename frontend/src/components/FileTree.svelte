@@ -584,7 +584,7 @@
   }
 
   .icon-btn:hover {
-    background: var(--color-surface-hover-strong);
+    background: var(--color-surface-hover);
     color: var(--color-text-primary);
   }
 

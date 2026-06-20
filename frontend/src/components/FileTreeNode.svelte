@@ -1184,6 +1184,13 @@
     font-weight: 500;
   }
 
+  /* Active row's default monochrome glyph recolors to brand accent
+     (spec §3). Customized tiles keep their own color — `.tile` is
+     intentionally excluded so user-assigned colors persist when selected. */
+  .selected :global(.leaf) {
+    color: var(--color-interactive);
+  }
+
   .rename-input {
     flex: 1;
     border: 1px solid var(--color-border-focus);

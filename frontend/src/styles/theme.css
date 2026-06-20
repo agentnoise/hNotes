@@ -1557,17 +1557,6 @@
  *   properties above with reusable structural styles.
  *   ========================================================================== */
 
-/* --- Sidebar group labels (editorial redesign) --- */
-.tree-group-label {
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--color-text-tertiary);
-  padding: 16px 20px 6px;
-}
-
 /* --- Modal internals (AlertModal, ConfirmModal, CreateItemModal, PromptModal) --- */
 
 .modal-title {
