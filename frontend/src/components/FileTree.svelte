@@ -630,16 +630,24 @@
      dropdown trigger plus the four workspace-level action icons
      (theme / refresh / daily note / new menu). Same horizontal inset
      as a tree-node row (10px) so the workspace name aligns with the
-     folder names below it. */
+     folder names below it. Explicit flex-direction + width because
+     ThemeToggle's button defaults to display:flex (block-level)
+     which would otherwise force a vertical stack if the parent ever
+     fell back to display:block. */
   .workspace-row {
     display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 4px;
+    width: auto;
     margin: 0 10px 6px;
   }
 
   .workspace-actions {
     display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 2px;
     flex-shrink: 0;
