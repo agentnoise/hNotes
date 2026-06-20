@@ -1,6 +1,6 @@
 # hNotes — Editorial Direction · Implementation Handoff
 
-**Status (2026-06-20):** Shipped as the sprint12 editorial-redesign series (phases 1–5). One known follow-up: the post-title masthead row (`docmeta` + tag pills + hairline rule from §5) is intentionally deferred — it requires extracting the `h1` out of the contenteditable TipTap doc, which is structural editor work worth its own commit.
+**Status (2026-06-20):** Shipped as the sprint12 editorial-redesign series (phases 1–5 + masthead follow-up). The post-title masthead from §5 (`docmeta` + tag pills + hairline rule) is now in via `NoteMasthead.svelte` — the title comes from the file path (leaf, extension stripped) rather than lifting `h1` out of the contenteditable TipTap doc.
 
 Reference mockup: **`hNotes Editorial - Canonical.html`** (open it; toggle Charcoal ↔ Concrete & Mahogany top-right). It is the source of truth for spacing, type, and chrome.
 Supersedes the visual language in `REDESIGN_SPEC.md §4–6` (toolbar, measure, sidebar). The icon **data model** and picker from that doc still stand — see §6 below.
@@ -148,5 +148,5 @@ Keep this opt-in and quiet — the whole point of the direction is that an un-cu
 
 ### Known follow-ups
 
-- **Masthead row (§5)** — `Updated {rel} · {n} words · {n} min read` under the title plus tag pills and a hairline rule before the body. Requires lifting the title out of the contenteditable TipTap doc into a separate field; deferred.
+- **Duplicate-title cosmetic** — notes that already begin with `# Title` in the body now show the masthead title at 46px **and** the in-body `h1` at 46px. Users can delete the leading line; auto-stripping was rejected because it'd be surprising on content the user wants kept as a heading.
 - **Mindmap edge colors** — `--mm-tree-edge` / `--mm-backlink-edge` in `MindmapOverlay.svelte` are hardcoded hex (intentionally — they're SVG inline-style values, not theme tokens). Worth tokenising if the mindmap gets a visual pass.
