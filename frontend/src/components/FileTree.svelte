@@ -445,66 +445,69 @@
     <span class="search-bar__kbd" aria-hidden="true">{searchShortcut}</span>
   </div>
 
-  <div class="tree-header">
-    <div class="tree-actions">
-      <ThemeToggle />
-      <button class="icon-btn" onclick={handleRefresh} title="Refresh" aria-label="Refresh tree">
-        <RefreshCw size={15} strokeWidth={1.75} />
-      </button>
-      <button
-        class="icon-btn"
-        onclick={handleDailyNote}
-        disabled={getWorkspaces().length === 0}
-        title="Daily note"
-        aria-label="Open today's note"
-      >
-        <CalendarPlus size={15} strokeWidth={1.75} />
-      </button>
-      <div class="new-menu-container">
-        <button class="icon-btn" onclick={toggleNewMenu} title="New" aria-label="Create new item">
-          <Plus size={15} strokeWidth={2} />
+  <div class="tree-content" onclick={handleTreeContentClick}>
+    <!-- Topmost item: workspace label + workspace-level actions inline.
+         Theme toggle, refresh, daily note, and the New menu all live in
+         this row so the workspace truly is the root with actions on it. -->
+    <div class="workspace-row">
+      <WorkspaceSwitcher variant="tree-root" />
+      <div class="workspace-actions">
+        <ThemeToggle />
+        <button class="icon-btn" onclick={handleRefresh} title="Refresh" aria-label="Refresh tree">
+          <RefreshCw size={15} strokeWidth={1.75} />
         </button>
-        {#if showNewMenu}
-          <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-          <div class="click-overlay" onclick={closeNewMenu}></div>
-          <div class="new-menu">
-            <button class="menu-item" onclick={handleNewNote}>
-              <FilePlus size={14} strokeWidth={1.75} /> New Note
-            </button>
-            <button class="menu-item" onclick={handleNewFolder}>
-              <FolderPlus size={14} strokeWidth={1.75} /> New Folder
-            </button>
-            <button class="menu-item" onclick={handleNewDatabase}>
-              <DatabaseIcon size={14} strokeWidth={1.75} /> New Database
-            </button>
-            <button class="menu-item" onclick={handleNewWhiteboard}>
-              <ImageIcon size={14} strokeWidth={1.75} /> New Whiteboard
-            </button>
-            <button class="menu-item" onclick={handleNewDiagram}>
-              <GitForkIcon size={14} strokeWidth={1.75} /> New Diagram
-            </button>
-            <div class="menu-separator"></div>
-            <button class="menu-item" onclick={handleImportFiles}>
-              <Upload size={14} strokeWidth={1.75} /> Import Files
-            </button>
-            <button class="menu-item" onclick={handleImportFolder}>
-              <FolderInput size={14} strokeWidth={1.75} /> Import Folder
-            </button>
-            <button class="menu-item" onclick={handleImportZip}>
-              <Package size={14} strokeWidth={1.75} /> Import from ZIP
-            </button>
-            <div class="menu-separator"></div>
-            <button class="menu-item" onclick={() => handleExportZip()}>
-              <Download size={14} strokeWidth={1.75} /> Export as ZIP
-            </button>
-          </div>
-        {/if}
+        <button
+          class="icon-btn"
+          onclick={handleDailyNote}
+          disabled={getWorkspaces().length === 0}
+          title="Daily note"
+          aria-label="Open today's note"
+        >
+          <CalendarPlus size={15} strokeWidth={1.75} />
+        </button>
+        <div class="new-menu-container">
+          <button class="icon-btn" onclick={toggleNewMenu} title="New" aria-label="Create new item">
+            <Plus size={15} strokeWidth={2} />
+          </button>
+          {#if showNewMenu}
+            <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
+            <div class="click-overlay" onclick={closeNewMenu}></div>
+            <div class="new-menu">
+              <button class="menu-item" onclick={handleNewNote}>
+                <FilePlus size={14} strokeWidth={1.75} /> New Note
+              </button>
+              <button class="menu-item" onclick={handleNewFolder}>
+                <FolderPlus size={14} strokeWidth={1.75} /> New Folder
+              </button>
+              <button class="menu-item" onclick={handleNewDatabase}>
+                <DatabaseIcon size={14} strokeWidth={1.75} /> New Database
+              </button>
+              <button class="menu-item" onclick={handleNewWhiteboard}>
+                <ImageIcon size={14} strokeWidth={1.75} /> New Whiteboard
+              </button>
+              <button class="menu-item" onclick={handleNewDiagram}>
+                <GitForkIcon size={14} strokeWidth={1.75} /> New Diagram
+              </button>
+              <div class="menu-separator"></div>
+              <button class="menu-item" onclick={handleImportFiles}>
+                <Upload size={14} strokeWidth={1.75} /> Import Files
+              </button>
+              <button class="menu-item" onclick={handleImportFolder}>
+                <FolderInput size={14} strokeWidth={1.75} /> Import Folder
+              </button>
+              <button class="menu-item" onclick={handleImportZip}>
+                <Package size={14} strokeWidth={1.75} /> Import from ZIP
+              </button>
+              <div class="menu-separator"></div>
+              <button class="menu-item" onclick={() => handleExportZip()}>
+                <Download size={14} strokeWidth={1.75} /> Export as ZIP
+              </button>
+            </div>
+          {/if}
+        </div>
       </div>
     </div>
-  </div>
 
-  <div class="tree-content" onclick={handleTreeContentClick}>
-    <WorkspaceSwitcher variant="tree-root" />
     {#if showDropOverlay && !getIsImporting()}
       <div class="drop-overlay">
         <div class="drop-overlay-content">
@@ -623,18 +626,23 @@
     padding: 1px 5px;
   }
 
-  .tree-header {
+  /* Workspace row — topmost item of the tree. Holds the workspace
+     dropdown trigger plus the four workspace-level action icons
+     (theme / refresh / daily note / new menu). Same horizontal inset
+     as a tree-node row (10px) so the workspace name aligns with the
+     folder names below it. */
+  .workspace-row {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    padding: 0 14px 10px;
-    border-bottom: 1px solid var(--color-border-primary);
-    flex-shrink: 0;
+    gap: 4px;
+    margin: 0 10px 6px;
   }
 
-  .tree-actions {
+  .workspace-actions {
     display: flex;
-    gap: 4px;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
   }
 
   .icon-btn {

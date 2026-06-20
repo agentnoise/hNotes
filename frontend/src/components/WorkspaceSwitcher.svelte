@@ -307,10 +307,12 @@
 
   /* === tree-root variant: workspace renders as the topmost file-tree
         item. Same proportions as a FileTreeNode row (34px / gap 10px /
-        padding 0 10px) so it visually belongs with the tree below. */
+        padding 0 10px) so it visually belongs with the tree below.
+        Outer margin is owned by the wrapping row in FileTree, so the
+        switcher can share that row with sibling action icons. */
   .workspace-switcher--tree-root {
-    display: block;
-    margin: 0 10px 6px;
+    flex: 1;
+    min-width: 0;
   }
 
   .workspace-switcher-btn--tree-root {
