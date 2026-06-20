@@ -350,7 +350,10 @@
       const maxDim = 300;
       const longest = Math.max(img.width ?? maxDim, img.height ?? maxDim);
       const scale = longest > maxDim ? maxDim / longest : 1;
-      img.set({ left: 80, top: 80, scaleX: scale, scaleY: scale });
+      const c = getViewCenter();
+      const scaledW = (img.width ?? maxDim) * scale;
+      const scaledH = (img.height ?? maxDim) * scale;
+      img.set({ left: c.x - scaledW / 2, top: c.y - scaledH / 2, scaleX: scale, scaleY: scale });
       // Keep the in-canvas asset path so future re-resolution (e.g.
       // moving workspaces) can rebuild the URL without re-uploading.
       (img as unknown as { assetPath?: string }).assetPath = path;
@@ -430,6 +433,24 @@
   // spaceHeld` tracks the spacebar regardless of mouse state, so the
   // cursor can show grab even before mousedown.
   let panDrag = $state({ active: false, spaceHeld: false });
+
+  /**
+   * Return the world-space center of the current viewport. New shapes
+   * are placed here so they appear in the middle of the user's view
+   * regardless of pan/zoom state (instead of at a hardcoded world
+   * coordinate that may be off-screen after panning).
+   *
+   * Converts screen-center `(width/2, height/2)` to world coords by
+   * applying the inverse of `canvas.viewportTransform` (`[a,0,0,d,e,f]`
+   * where a/d = zoom, e/f = pan). Fabric uses uniform zoom so a === d.
+   */
+  function getViewCenter(): { x: number; y: number } {
+    const vt = canvas!.viewportTransform ?? [1, 0, 0, 1, 0, 0];
+    const zoom = vt[0] || 1;
+    const x = (canvas!.getWidth() / 2 - vt[4]) / zoom;
+    const y = (canvas!.getHeight() / 2 - vt[5]) / zoom;
+    return { x, y };
+  }
 
   // Debounce-persist via the existing scheduleSave so rapid wheel
   // events don't fire one save per tick. scheduleSave already debounces
@@ -760,19 +781,24 @@
       return;
     }
     if (next === 'rect') {
-      const r = new Rect({ left: 80, top: 80, width: 160, height: 100, fill: 'rgba(99,102,241,0.25)', stroke: '#6366f1', strokeWidth: 2, ...sketchyOptions() });
+      const c = getViewCenter();
+      const r = new Rect({ left: c.x - 80, top: c.y - 50, width: 160, height: 100, fill: 'rgba(99,102,241,0.25)', stroke: '#6366f1', strokeWidth: 2, ...sketchyOptions() });
       (r as any).frameId = null; canvas.add(r); canvas.setActiveObject(r); canvas.fire('selection:created', { selected: [r] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'ellipse') {
-      const e = new Ellipse({ left: 80, top: 80, rx: 80, ry: 55, fill: 'rgba(16,185,129,0.25)', stroke: '#10b981', strokeWidth: 2, ...sketchyOptions() });
+      const c = getViewCenter();
+      const e = new Ellipse({ left: c.x - 80, top: c.y - 55, rx: 80, ry: 55, fill: 'rgba(16,185,129,0.25)', stroke: '#10b981', strokeWidth: 2, ...sketchyOptions() });
       (e as any).frameId = null; canvas.add(e); canvas.setActiveObject(e); canvas.fire('selection:created', { selected: [e] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'diamond') {
-      const d = new Polygon([{ x: 0, y: -50 }, { x: 50, y: 0 }, { x: 0, y: 50 }, { x: -50, y: 0 }], { left: 80, top: 80, fill: 'rgba(139,92,246,0.25)', stroke: '#8b5cf6', strokeWidth: 2, ...sketchyOptions() });
+      const c = getViewCenter();
+      const d = new Polygon([{ x: 0, y: -50 }, { x: 50, y: 0 }, { x: 0, y: 50 }, { x: -50, y: 0 }], { left: c.x, top: c.y, fill: 'rgba(139,92,246,0.25)', stroke: '#8b5cf6', strokeWidth: 2, ...sketchyOptions() });
       (d as any).frameId = null; canvas.add(d); canvas.setActiveObject(d); canvas.fire('selection:created', { selected: [d] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'line') {
-      const l = new Line([80, 110, 240, 110], { stroke: '#6366f1', strokeWidth: 3, ...sketchyOptions() });
+      const c = getViewCenter();
+      const l = new Line([c.x - 80, c.y, c.x + 80, c.y], { stroke: '#6366f1', strokeWidth: 3, ...sketchyOptions() });
       (l as any).frameId = null; canvas.add(l); canvas.setActiveObject(l); canvas.fire('selection:created', { selected: [l] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'arrow') {
-      const pts: [number, number, number, number] = [80, 100, 220, 100];
+      const c = getViewCenter();
+      const pts: [number, number, number, number] = [c.x - 70, c.y, c.x + 70, c.y];
       // Arrow is a Group of [shaft, head]. To render sketchy, each
       // child needs its own sketchy + seed flags (the prototype
       // patches act on the children, not the Group), and the Group
@@ -782,10 +808,11 @@
       const shaft = new Line(pts, { stroke: '#f59e0b', strokeWidth: 3, ...sketchyOptions() });
       const angle = Math.atan2(pts[3]-pts[1], pts[2]-pts[0]) + Math.PI/2;
       const head = new Triangle({ left: pts[2], top: pts[3], width: 12, height: 12, fill: '#f59e0b', angle: (angle*180)/Math.PI, originX: 'center', originY: 'bottom', ...sketchyOptions() });
-      const g = new Group([shaft, head], { left: 80, top: 100, ...(globalSketchy ? { objectCaching: false } : {}) });
+      const g = new Group([shaft, head], { left: c.x - 70, top: c.y, ...(globalSketchy ? { objectCaching: false } : {}) });
       canvas.add(g); canvas.setActiveObject(g); canvas.fire('selection:created', { selected: [g] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'text') {
-      const t = new IText('Text', { left: 90, top: 90, fontSize: 22, fill: themeInk() });
+      const c = getViewCenter();
+      const t = new IText('Text', { left: c.x, top: c.y, fontSize: 22, fill: themeInk() });
       (t as any).frameId = null; canvas.add(t); canvas.setActiveObject(t); canvas.fire('selection:created', { selected: [t] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'frame') {
       setupFrameDraw();
