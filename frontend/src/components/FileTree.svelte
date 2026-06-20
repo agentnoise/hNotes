@@ -35,7 +35,19 @@
     consumeOpenSettingsRequest,
   } from '@stores/settings.svelte';
   import { startImport } from '@stores/import.svelte';
-  import { openSearch } from '@stores/search.svelte';
+  import {
+    setQuery as setSearchQuery,
+    getQuery as getSearchQuery,
+    getResults as getSearchResults,
+    isLoading as isSearchLoading,
+    getError as getSearchError,
+    getSelectedIndex as getSearchSelectedIndex,
+    selectUp as searchSelectUp,
+    selectDown as searchSelectDown,
+    selectResult as pickSearchResult,
+  } from '@stores/search.svelte';
+  import SearchResult from '@components/SearchResult.svelte';
+  import type { SearchResult as SearchResultType } from '@app-types/index';
   import { getActiveWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { openOrCreateDailyNote } from '@stores/dailyNote.svelte';
   import { showToast } from '@stores/toast.svelte';
@@ -79,12 +91,82 @@
     /(Mac|iPhone|iPad|iPod)/i.test(navigator.platform);
   const searchShortcut = isMac ? '⌘K' : 'Ctrl+K';
 
-  function handleSearchKeydown(e: KeyboardEvent): void {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      openSearch();
+  // Sidebar inline search — drives @stores/search.svelte directly, with
+  // a small dropdown of results anchored under the input. The full
+  // SearchPanel modal is reserved for the Ctrl/Cmd+K shortcut.
+  let searchInputEl: HTMLInputElement | null = $state(null);
+  let searchDropdownOpen = $state(false);
+
+  const searchQuery = $derived(getSearchQuery());
+  const searchResults = $derived(getSearchResults());
+  const searchLoading = $derived(isSearchLoading());
+  const searchError = $derived(getSearchError());
+  const searchSelectedIndex = $derived(getSearchSelectedIndex());
+
+  function handleSidebarSearchFocus(): void {
+    if (searchQuery.trim()) {
+      searchDropdownOpen = true;
     }
   }
+
+  function handleSidebarSearchInput(e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    setSearchQuery(value);
+    searchDropdownOpen = value.trim().length > 0;
+  }
+
+  function handleSidebarSearchKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setSearchQuery('');
+      searchDropdownOpen = false;
+      searchInputEl?.blur();
+    } else if (e.key === 'ArrowDown') {
+      if (searchDropdownOpen && searchResults.length > 0) {
+        e.preventDefault();
+        searchSelectDown();
+      }
+    } else if (e.key === 'ArrowUp') {
+      if (searchDropdownOpen && searchResults.length > 0) {
+        e.preventDefault();
+        searchSelectUp();
+      }
+    } else if (e.key === 'Enter') {
+      if (searchDropdownOpen && searchResults.length > 0) {
+        const idx = searchSelectedIndex >= 0 ? searchSelectedIndex : 0;
+        e.preventDefault();
+        handlePickSearchResult(searchResults[idx]);
+      }
+    }
+  }
+
+  function handlePickSearchResult(result: SearchResultType): void {
+    // pickSearchResult opens the result as a tab AND calls closeSearch()
+    // internally, which clears the store's query/results.
+    pickSearchResult(result);
+    searchDropdownOpen = false;
+    searchInputEl?.blur();
+  }
+
+  // Click-outside to close the dropdown. Deferred registration so the
+  // focus/click that opens it doesn't immediately close it.
+  $effect(() => {
+    if (!searchDropdownOpen) return;
+    function onPointerDown(e: MouseEvent): void {
+      const target = e.target as HTMLElement;
+      if (!target.closest('.search-wrapper')) {
+        searchDropdownOpen = false;
+      }
+    }
+    const timer = setTimeout(
+      () => document.addEventListener('mousedown', onPointerDown),
+      0,
+    );
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  });
 
   let showNewMenu = $state(false);
   let settingsModalOpen = $state(false);
@@ -429,20 +511,54 @@
   ondragleave={handleTreeDragLeave}
   ondrop={handleTreeDrop}
 >
-  <!-- Editorial sidebar search (mockup §sidebar). Plain div so no
-       native <button> chrome leaks; cursor:text gives the input-field
-       feel. Click or Ctrl/Cmd+K opens the global search panel. -->
-  <div
-    class="search-bar"
-    role="button"
-    tabindex="0"
-    onclick={openSearch}
-    onkeydown={handleSearchKeydown}
-    aria-label="Search notes (press {searchShortcut})"
-  >
-    <Search size={15} strokeWidth={1.75} />
-    <span class="search-bar__text">Search notes</span>
-    <span class="search-bar__kbd" aria-hidden="true">{searchShortcut}</span>
+  <!-- Editorial sidebar search. The input drives the live search
+       directly; results appear in a small dropdown below. The full
+       modal panel is still available via Ctrl/Cmd+K for users who
+       want the larger surface. -->
+  <div class="search-wrapper">
+    <div class="search-bar">
+      <Search size={15} strokeWidth={1.75} />
+      <input
+        bind:this={searchInputEl}
+        class="search-bar__input"
+        type="text"
+        placeholder="Search notes"
+        value={searchQuery}
+        oninput={handleSidebarSearchInput}
+        onfocus={handleSidebarSearchFocus}
+        onkeydown={handleSidebarSearchKeydown}
+        aria-label="Search notes"
+        aria-autocomplete="list"
+        aria-expanded={searchDropdownOpen}
+        aria-controls="sidebar-search-results"
+      />
+      <span class="search-bar__kbd" aria-hidden="true">{searchShortcut}</span>
+    </div>
+
+    {#if searchDropdownOpen}
+      <div
+        class="search-dropdown"
+        id="sidebar-search-results"
+        role="listbox"
+        aria-label="Search results"
+      >
+        {#if searchLoading}
+          <div class="search-dropdown__status">Searching…</div>
+        {:else if searchError}
+          <div class="search-dropdown__error">{searchError}</div>
+        {:else if searchResults.length > 0}
+          {#each searchResults as result, i (result.path)}
+            <SearchResult
+              {result}
+              selected={i === searchSelectedIndex}
+              onclick={() => handlePickSearchResult(result)}
+            />
+          {/each}
+        {:else if searchQuery.trim()}
+          <div class="search-dropdown__empty">No results</div>
+        {/if}
+      </div>
+    {/if}
   </div>
 
   <div class="tree-content" onclick={handleTreeContentClick}>
@@ -577,28 +693,33 @@
     overflow: hidden;
   }
 
-  /* Editorial sidebar search — literal port of the mockup's .search.
-     Plain bordered rectangle in the canvas color (slightly off from the
-     sidebar bg, so it reads as inset). No hover state — quiet. */
+  /* Editorial sidebar search — port of the mockup's .search, now wired
+     as a live input that drives the search store directly. Results
+     drop down below the bar; the full SearchPanel modal is reserved
+     for the Ctrl/Cmd+K shortcut. */
+  .search-wrapper {
+    position: relative;
+    margin: 4px 14px 10px;
+    flex-shrink: 0;
+  }
+
   .search-bar {
     display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
     align-items: center;
     gap: 8px;
-    margin: 4px 14px 10px;
     height: 34px;
     padding: 0 10px;
     border: 1px solid var(--color-border-primary);
     border-radius: 8px;
     background: var(--color-surface-primary);
     cursor: text;
-    flex-shrink: 0;
+    transition: border-color 0.12s ease;
   }
 
-  .search-bar:focus-visible {
-    outline: 2px solid var(--color-border-focus);
-    outline-offset: 1px;
+  .search-bar:focus-within {
+    border-color: var(--color-border-focus);
   }
 
   .search-bar :global(svg) {
@@ -608,11 +729,20 @@
     color: var(--color-text-tertiary);
   }
 
-  .search-bar__text {
+  .search-bar__input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
     font-family: var(--font-ui);
     font-size: 13px;
+    color: var(--color-text-primary);
+    padding: 0;
+  }
+
+  .search-bar__input::placeholder {
     color: var(--color-text-secondary);
-    white-space: nowrap;
   }
 
   .search-bar__kbd {
@@ -624,6 +754,40 @@
     border: 1px solid var(--color-border-primary);
     border-radius: 4px;
     padding: 1px 5px;
+    flex-shrink: 0;
+  }
+
+  /* Inline results dropdown — floats below the search bar so the tree
+     underneath isn't pushed down. */
+  .search-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-height: 320px;
+    overflow-y: auto;
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-md);
+    box-shadow: var(--shadow-dropdown);
+    z-index: var(--z-index-dropdown, 50);
+    padding: 4px;
+  }
+
+  .search-dropdown__status,
+  .search-dropdown__empty {
+    padding: 12px;
+    text-align: center;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: var(--color-text-tertiary);
+  }
+
+  .search-dropdown__error {
+    padding: 12px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    color: var(--color-danger);
   }
 
   /* Workspace row — topmost item of the tree. Holds the workspace
