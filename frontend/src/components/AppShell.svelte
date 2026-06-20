@@ -57,12 +57,15 @@
     openSearch,
     closeSearch,
   } from '@stores/search.svelte';
+  import { isFocusMode, exitFocusMode } from '@stores/focusMode.svelte';
+  import FocusIcon from 'lucide-svelte/icons/focus';
 
   let sidebarWidth = $derived(getSidebarWidth());
   let sidebarCollapsed = $derived(isSidebarCollapsed());
   let chatPanelWidth = $derived(getChatPanelWidth());
   let activeTab = $derived(getActiveTab());
   let activeTabKind = $derived(activeTab ? tabKind(activeTab) : null);
+  let focused = $derived(isFocusMode());
 
   const sidebarResize = useResize({
     direction: 1,
@@ -112,15 +115,32 @@
       toggleSidebar,
     }),
   );
+
+  // Focus mode: Escape exits when no modal/editor element is consuming
+  // Escape first. We don't preventDefault so the editor's own Escape
+  // handling (blur a popover, close a menu, etc.) still gets a turn.
+  onMount(() => {
+    function handleEscape(e: KeyboardEvent): void {
+      if (e.key !== 'Escape') return;
+      if (!isFocusMode()) return;
+      const isModalOpen = document.querySelector(
+        '.modal-overlay, .context-menu-overlay, [role="dialog"]',
+      );
+      if (isModalOpen) return;
+      exitFocusMode();
+    }
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  });
 </script>
 
-<div class="app-layout">
+<div class="app-layout" class:focus-mode={focused}>
   <aside
     class="app-sidebar"
-    class:collapsed={sidebarCollapsed}
-    style="width: {sidebarCollapsed
+    class:collapsed={sidebarCollapsed || focused}
+    style="width: {sidebarCollapsed || focused
       ? 0
-      : sidebarWidth}px; min-width: {sidebarCollapsed ? 0 : getSidebarMinWidth()}px; max-width: {sidebarCollapsed ? 0 : getSidebarMaxWidth()}px;"
+      : sidebarWidth}px; min-width: {sidebarCollapsed || focused ? 0 : getSidebarMinWidth()}px; max-width: {sidebarCollapsed || focused ? 0 : getSidebarMaxWidth()}px;"
   >
     <div class="app-sidebar-inner">
       <div class="app-sidebar-header">
@@ -164,7 +184,7 @@
       </div>
     </div>
   </aside>
-  {#if !sidebarCollapsed}
+  {#if !sidebarCollapsed && !focused}
     <div
       class="app-resize-handle"
       class:active={sidebarIsResizing}
@@ -172,7 +192,7 @@
       aria-orientation="vertical"
       onmousedown={sidebarResize.startResize}
     ></div>
-  {:else}
+  {:else if !focused}
     <div class="app-sidebar-collapsed-strip">
       <button
         class="app-sidebar-expand-btn"
@@ -183,7 +203,9 @@
     </div>
   {/if}
   <div class="app-main-area">
-    <TabBar />
+    {#if !focused}
+      <TabBar />
+    {/if}
     <main class="app-content">
       <AppRouter />
     </main>
@@ -204,3 +226,40 @@
     </aside>
   {/if}
 </div>
+
+{#if focused}
+  <button
+    type="button"
+    class="focus-exit"
+    onclick={exitFocusMode}
+    title="Exit focus mode (Esc)"
+    aria-label="Exit focus mode"
+  >
+    <FocusIcon size={14} strokeWidth={1.75} />
+  </button>
+{/if}
+
+<style>
+  .focus-exit {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-surface-secondary);
+    color: var(--color-text-tertiary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-md);
+    cursor: pointer;
+    z-index: var(--z-index-toast);
+    opacity: 0.5;
+    transition: opacity 0.15s ease, color 0.15s ease;
+  }
+  .focus-exit:hover {
+    opacity: 1;
+    color: var(--color-text-primary);
+  }
+</style>

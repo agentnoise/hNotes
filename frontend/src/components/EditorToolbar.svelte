@@ -1,32 +1,34 @@
 <script lang="ts">
+  /**
+   * EditorToolbar — restrained editorial-redesign toolbar (§4).
+   *
+   * Layout: [ Paragraph ▾ ] │ B  I  Link  Highlight │ Bullet  Checklist │
+   *         <spacer> │ Focus(accent) ⋯
+   *
+   * Anything not on this short strip lives in either the slash menu
+   * (typed `/` in the editor) or the ⋯ OverflowMenu — keep the bar quiet.
+   */
   import type { Editor } from '@tiptap/core';
-  import { openTagsEditor, getIsOpen as getTagsEditorOpen } from '@stores/tagsEditor.svelte';
-  import { openImagePicker } from '@stores/imagePicker.svelte';
-  import { getIsOpen as isChatOpen, toggleChatPanel } from '@stores/aiChatPanel.svelte';
+  import { isFocusMode, toggleFocusMode } from '@stores/focusMode.svelte';
   import EditorLinkDialog from './EditorLinkDialog.svelte';
   import ToolButton from './ToolButton.svelte';
   import ToolbarDivider from './ToolbarDivider.svelte';
+  import ParagraphMenu from './ParagraphMenu.svelte';
+  import OverflowMenu from './OverflowMenu.svelte';
 
   import Bold from 'lucide-svelte/icons/bold';
   import Italic from 'lucide-svelte/icons/italic';
-  import Strikethrough from 'lucide-svelte/icons/strikethrough';
-  import Underline from 'lucide-svelte/icons/underline';
-  import List from 'lucide-svelte/icons/list';
-  import ListOrdered from 'lucide-svelte/icons/list-ordered';
-  import Code from 'lucide-svelte/icons/code';
-  import Quote from 'lucide-svelte/icons/quote';
-  import Minus from 'lucide-svelte/icons/minus';
   import Link from 'lucide-svelte/icons/link';
-  import Image from 'lucide-svelte/icons/image';
-  import Tag from 'lucide-svelte/icons/tag';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import PanelTop from 'lucide-svelte/icons/panel-top';
+  import Highlighter from 'lucide-svelte/icons/highlighter';
+  import List from 'lucide-svelte/icons/list';
+  import SquareCheckBig from 'lucide-svelte/icons/square-check-big';
+  import Focus from 'lucide-svelte/icons/focus';
 
   interface Props {
     editor: Editor;
-    /** Current banner path (null if no banner set) */
+    /** Current banner path (null if no banner set). */
     banner?: string | null;
-    /** Callback to open the banner picker modal */
+    /** Callback to open the banner picker modal. */
     onSetBanner?: () => void;
   }
 
@@ -34,7 +36,6 @@
 
   let showLinkDialog = $state(false);
   let linkInitialUrl = $state('https://');
-  let tagsEditorOpen = $derived(getTagsEditorOpen());
 
   function openLinkDialog(): void {
     const previousUrl = editor.getAttributes('link').href as string | undefined;
@@ -57,203 +58,106 @@
     editor.chain().focus().run();
   }
 
-  // Iconsize standard for toolbar: 16px / stroke 1.75 per §11 spec.
+  // Toolbar icon defaults — 16px / stroke 1.75 (editorial).
   const ICON = 16;
   const SW = 1.75;
+
+  const focused = $derived(isFocusMode());
 </script>
 
-<div class="editor-toolbar" role="toolbar" aria-label="Formatting">
-  <!-- Headings (text, weight 600) -->
-  <div class="group" role="group" aria-label="Headings">
+{#if !focused}
+  <div class="editor-toolbar" role="toolbar" aria-label="Formatting">
+    <!-- Block style -->
+    <ParagraphMenu {editor} />
+
+    <ToolbarDivider />
+
+    <!-- Inline marks: B I Link Highlight -->
+    <div class="group" role="group" aria-label="Text formatting">
+      <ToolButton
+        variant="icon-only"
+        active={editor.isActive('bold')}
+        ariaPressed={editor.isActive('bold')}
+        title="Bold (Ctrl+B)"
+        ariaLabel="Bold"
+        onclick={() => editor.chain().focus().toggleBold().run()}
+      >
+        <Bold size={ICON} strokeWidth={SW} />
+      </ToolButton>
+      <ToolButton
+        variant="icon-only"
+        active={editor.isActive('italic')}
+        ariaPressed={editor.isActive('italic')}
+        title="Italic (Ctrl+I)"
+        ariaLabel="Italic"
+        onclick={() => editor.chain().focus().toggleItalic().run()}
+      >
+        <Italic size={ICON} strokeWidth={SW} />
+      </ToolButton>
+      <ToolButton
+        variant="icon-only"
+        active={editor.isActive('link')}
+        ariaPressed={editor.isActive('link')}
+        title="Link (Ctrl+K)"
+        ariaLabel="Insert or edit link"
+        onclick={openLinkDialog}
+      >
+        <Link size={ICON} strokeWidth={SW} />
+      </ToolButton>
+      <ToolButton
+        variant="icon-only"
+        active={editor.isActive('highlight')}
+        ariaPressed={editor.isActive('highlight')}
+        title="Highlight"
+        ariaLabel="Highlight"
+        onclick={() => editor.chain().focus().toggleHighlight().run()}
+      >
+        <Highlighter size={ICON} strokeWidth={SW} />
+      </ToolButton>
+    </div>
+
+    <ToolbarDivider />
+
+    <!-- Lists: bullet + checklist -->
+    <div class="group" role="group" aria-label="Lists">
+      <ToolButton
+        variant="icon-only"
+        active={editor.isActive('bulletList')}
+        ariaPressed={editor.isActive('bulletList')}
+        title="Bullet list"
+        ariaLabel="Bullet list"
+        onclick={() => editor.chain().focus().toggleBulletList().run()}
+      >
+        <List size={ICON} strokeWidth={SW} />
+      </ToolButton>
+      <ToolButton
+        variant="icon-only"
+        active={editor.isActive('taskList')}
+        ariaPressed={editor.isActive('taskList')}
+        title="Checklist"
+        ariaLabel="Checklist"
+        onclick={() => editor.chain().focus().toggleTaskList().run()}
+      >
+        <SquareCheckBig size={ICON} strokeWidth={SW} />
+      </ToolButton>
+    </div>
+
+    <span class="spacer"></span>
+
+    <!-- Lone accent action: Focus (distraction-free writing) -->
     <ToolButton
-      variant="text"
-      heading
-      active={editor.isActive('heading', { level: 1 })}
-      ariaPressed={editor.isActive('heading', { level: 1 })}
-      title="Heading 1 (Ctrl+Alt+1)"
-      ariaLabel="Heading 1"
-      onclick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+      accent
+      title="Focus mode — hide chrome (Esc to exit)"
+      ariaLabel="Enter focus mode"
+      onclick={toggleFocusMode}
     >
-      H1
+      <Focus size={ICON} strokeWidth={SW} /> Focus
     </ToolButton>
-    <ToolButton
-      variant="text"
-      heading
-      active={editor.isActive('heading', { level: 2 })}
-      ariaPressed={editor.isActive('heading', { level: 2 })}
-      title="Heading 2 (Ctrl+Alt+2)"
-      ariaLabel="Heading 2"
-      onclick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-    >
-      H2
-    </ToolButton>
-    <ToolButton
-      variant="text"
-      heading
-      active={editor.isActive('heading', { level: 3 })}
-      ariaPressed={editor.isActive('heading', { level: 3 })}
-      title="Heading 3 (Ctrl+Alt+3)"
-      ariaLabel="Heading 3"
-      onclick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-    >
-      H3
-    </ToolButton>
+
+    <!-- Overflow: demoted actions -->
+    <OverflowMenu {editor} {banner} {onSetBanner} />
   </div>
-
-  <ToolbarDivider />
-
-  <!-- B / I / S / U -->
-  <div class="group" role="group" aria-label="Text formatting">
-    <ToolButton
-      variant="icon-only"
-      active={editor.isActive('bold')}
-      ariaPressed={editor.isActive('bold')}
-      title="Bold (Ctrl+B)"
-      ariaLabel="Bold"
-      onclick={() => editor.chain().focus().toggleBold().run()}
-    >
-      <Bold size={ICON} strokeWidth={SW} />
-    </ToolButton>
-    <ToolButton
-      variant="icon-only"
-      active={editor.isActive('italic')}
-      ariaPressed={editor.isActive('italic')}
-      title="Italic (Ctrl+I)"
-      ariaLabel="Italic"
-      onclick={() => editor.chain().focus().toggleItalic().run()}
-    >
-      <Italic size={ICON} strokeWidth={SW} />
-    </ToolButton>
-    <ToolButton
-      variant="icon-only"
-      active={editor.isActive('strike')}
-      ariaPressed={editor.isActive('strike')}
-      title="Strikethrough"
-      ariaLabel="Strikethrough"
-      onclick={() => editor.chain().focus().toggleStrike().run()}
-    >
-      <Strikethrough size={ICON} strokeWidth={SW} />
-    </ToolButton>
-    <ToolButton
-      variant="icon-only"
-      active={editor.isActive('underline')}
-      ariaPressed={editor.isActive('underline')}
-      title="Underline (Ctrl+U)"
-      ariaLabel="Underline"
-      onclick={() => editor.chain().focus().toggleUnderline().run()}
-    >
-      <Underline size={ICON} strokeWidth={SW} />
-    </ToolButton>
-  </div>
-
-  <ToolbarDivider />
-
-  <!-- Lists / blocks / hr -->
-  <div class="group" role="group" aria-label="Lists and blocks">
-    <ToolButton
-      variant="icon-only"
-      active={editor.isActive('bulletList')}
-      ariaPressed={editor.isActive('bulletList')}
-      title="Bullet List"
-      ariaLabel="Bullet List"
-      onclick={() => editor.chain().focus().toggleBulletList().run()}
-    >
-      <List size={ICON} strokeWidth={SW} />
-    </ToolButton>
-    <ToolButton
-      variant="icon-only"
-      active={editor.isActive('orderedList')}
-      ariaPressed={editor.isActive('orderedList')}
-      title="Ordered List"
-      ariaLabel="Ordered List"
-      onclick={() => editor.chain().focus().toggleOrderedList().run()}
-    >
-      <ListOrdered size={ICON} strokeWidth={SW} />
-    </ToolButton>
-    <ToolButton
-      variant="icon-only"
-      active={editor.isActive('codeBlock')}
-      ariaPressed={editor.isActive('codeBlock')}
-      title="Code Block"
-      ariaLabel="Code Block"
-      onclick={() => editor.chain().focus().toggleCodeBlock().run()}
-    >
-      <Code size={ICON} strokeWidth={SW} />
-    </ToolButton>
-    <ToolButton
-      variant="icon-only"
-      active={editor.isActive('blockquote')}
-      ariaPressed={editor.isActive('blockquote')}
-      title="Blockquote"
-      ariaLabel="Blockquote"
-      onclick={() => editor.chain().focus().toggleBlockquote().run()}
-    >
-      <Quote size={ICON} strokeWidth={SW} />
-    </ToolButton>
-    <ToolButton
-      variant="icon-only"
-      title="Horizontal Rule"
-      ariaLabel="Horizontal Rule"
-      onclick={() => editor.chain().focus().setHorizontalRule().run()}
-    >
-      <Minus size={ICON} strokeWidth={SW} />
-    </ToolButton>
-  </div>
-
-  <ToolbarDivider />
-
-  <!-- Link / Image / Tags -->
-  <div class="group" role="group" aria-label="Insertions">
-    <ToolButton
-      active={editor.isActive('link')}
-      ariaPressed={editor.isActive('link')}
-      title="Link (Ctrl+K)"
-      ariaLabel="Insert or edit link"
-      onclick={openLinkDialog}
-    >
-      <Link size={ICON} strokeWidth={SW} /> Link
-    </ToolButton>
-    <ToolButton
-      title="Insert image"
-      ariaLabel="Insert image"
-      onclick={openImagePicker}
-    >
-      <Image size={ICON} strokeWidth={SW} /> Image
-    </ToolButton>
-    <ToolButton
-      active={tagsEditorOpen}
-      ariaPressed={tagsEditorOpen}
-      title="Edit tags"
-      ariaLabel="Edit note tags"
-      onclick={openTagsEditor}
-    >
-      <Tag size={ICON} strokeWidth={SW} /> Tags
-    </ToolButton>
-  </div>
-
-  <span class="spacer"></span>
-
-  <!-- Right-aligned: Chat (accent) + Banner -->
-  <ToolButton
-    accent
-    active={isChatOpen()}
-    ariaPressed={isChatOpen()}
-    title="Toggle AI chat panel"
-    ariaLabel="Toggle AI chat panel"
-    onclick={toggleChatPanel}
-  >
-    <Sparkles size={ICON} strokeWidth={SW} /> Chat
-  </ToolButton>
-  {#if onSetBanner && !banner}
-    <ToolButton
-      title="Add banner image"
-      ariaLabel="Add banner image"
-      onclick={onSetBanner}
-    >
-      <PanelTop size={ICON} strokeWidth={SW} /> Banner
-    </ToolButton>
-  {/if}
-</div>
+{/if}
 
 <EditorLinkDialog
   open={showLinkDialog}
