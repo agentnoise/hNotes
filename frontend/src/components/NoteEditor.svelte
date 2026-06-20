@@ -65,8 +65,6 @@
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
   import { createBannerModalHandlers } from '@hooks/useNoteBannerModals';
-  import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
-  import Check from 'lucide-svelte/icons/check';
   /** Scroll event listener reference for cleanup */
   let scrollListener: (() => void) | null = null;
 
@@ -417,32 +415,16 @@
       {/if}
     </div>
   {:else if editor}
-    <div class="note-editor__toolbar">
-      <EditorToolbar {editor} banner={currentBanner} onSetBanner={handleSetBanner} />
-      <div class="note-editor__actions">
-        {#if saveStatus === 'conflict'}
-          <span class="note-editor__status note-editor__status--conflict" role="alert" aria-live="assertive" title={saveError}>
-            <AlertTriangle size={12} strokeWidth={1.75} /> Conflict
-          </span>
-          <button class="note-editor__btn note-editor__btn--overwrite" onclick={handleOverwrite} title="Force overwrite (ignore server changes)">
-            Overwrite
-          </button>
-          <button class="note-editor__btn note-editor__btn--reload" onclick={handleReload} title="Reload from server (discard local changes)">
-            Reload
-          </button>
-        {:else if saveStatus === 'saving'}
-          <span class="note-editor__status note-editor__status--saving" aria-live="polite">Saving…</span>
-        {:else if saveStatus === 'unsaved'}
-          <span class="note-editor__status note-editor__status--unsaved" aria-live="polite">● Unsaved</span>
-        {:else if saveStatus === 'saved'}
-          <span class="note-editor__status note-editor__status--saved" aria-live="polite">
-            <Check size={12} strokeWidth={2} /> Saved
-          </span>
-        {:else if modifiedText}
-          <span class="note-editor__modified">Modified {modifiedText}</span>
-        {/if}
-      </div>
-    </div>
+    <EditorToolbar
+      {editor}
+      banner={currentBanner}
+      onSetBanner={handleSetBanner}
+      {saveStatus}
+      {saveError}
+      {modifiedText}
+      onOverwrite={handleOverwrite}
+      onReload={handleReload}
+    />
     <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
     <div class="note-editor__content">
       <!-- §11 capped reading measure (max-width 720px, generous top padding,
@@ -522,96 +504,6 @@
     flex-direction: column;
     height: 100%;
     overflow: hidden;
-  }
-
-  .note-editor__actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-shrink: 0;
-    margin-left: auto;
-    padding-left: 0.5rem;
-  }
-
-  .note-editor__modified {
-    font-size: 0.75rem;
-    color: var(--color-text-tertiary);
-    white-space: nowrap;
-  }
-
-  /* Save status indicators */
-  .note-editor__status {
-    font-size: 0.75rem;
-    white-space: nowrap;
-    padding: 0.15rem 0.5rem;
-    border-radius: var(--border-radius-sm);
-  }
-
-  .note-editor__status--loading {
-    color: var(--color-text-secondary);
-    background: var(--color-surface-tertiary);
-  }
-
-  .note-editor__status--saving {
-    color: var(--color-interactive-hover);
-    background: var(--color-interactive-subtle);
-  }
-
-  .note-editor__status--saved {
-    color: var(--color-success-text);
-    background: var(--color-success-light);
-  }
-
-  .note-editor__status--unsaved {
-    color: var(--color-warning);
-    background: var(--color-warning-light);
-  }
-
-  .note-editor__status--conflict {
-    color: var(--color-danger);
-    background: var(--color-danger-light);
-  }
-
-  /* Conflict resolution buttons */
-  .note-editor__btn {
-    padding: 0.2rem 0.5rem;
-    border: 1px solid var(--color-border-secondary);
-    border-radius: var(--border-radius-sm);
-    background: var(--color-surface-primary);
-    color: var(--color-text-primary);
-    font-size: 0.7rem;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .note-editor__btn:hover {
-    background: var(--color-surface-tertiary);
-    border-color: var(--color-border-disabled);
-  }
-
-  .note-editor__btn--overwrite {
-    color: var(--color-danger);
-    border-color: var(--color-border-danger);
-  }
-
-  .note-editor__btn--overwrite:hover {
-    background: var(--color-danger-light);
-  }
-
-  .note-editor__btn--reload {
-    color: var(--color-interactive-hover);
-    border-color: var(--color-border-interactive);
-  }
-
-  .note-editor__btn--reload:hover {
-    background: var(--color-interactive-subtle);
-  }
-
-  /* Toolbar area */
-  .note-editor__toolbar {
-    border-bottom: 1px solid var(--color-border-primary);
-    background: var(--color-surface-secondary);
-    flex-shrink: 0;
   }
 
   /* Scrollable editor content — the canvas owns the scroll; the measure

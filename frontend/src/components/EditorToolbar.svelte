@@ -26,6 +26,8 @@
   import Focus from 'lucide-svelte/icons/focus';
   import Sparkles from 'lucide-svelte/icons/sparkles';
   import PanelTop from 'lucide-svelte/icons/panel-top';
+  import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
+  import type { SaveStatus } from '@stores/noteEditor.svelte';
 
   interface Props {
     editor: Editor;
@@ -33,9 +35,28 @@
     banner?: string | null;
     /** Callback to open the banner picker modal. */
     onSetBanner?: () => void;
+    /** Save lifecycle state, shown as a quiet status after the Focus button. */
+    saveStatus?: SaveStatus;
+    /** Hover-title text for the conflict pill. */
+    saveError?: string | null;
+    /** "Modified 5m ago" fallback string when there is no live save state. */
+    modifiedText?: string;
+    /** Conflict resolution — force-save local content over server's. */
+    onOverwrite?: () => void;
+    /** Conflict resolution — discard local edits, reload from server. */
+    onReload?: () => void;
   }
 
-  let { editor, banner = null, onSetBanner }: Props = $props();
+  let {
+    editor,
+    banner = null,
+    onSetBanner,
+    saveStatus = 'idle',
+    saveError = null,
+    modifiedText = '',
+    onOverwrite,
+    onReload,
+  }: Props = $props();
 
   let showLinkDialog = $state(false);
   let linkInitialUrl = $state('https://');
@@ -178,6 +199,33 @@
       </ToolButton>
     {/if}
 
+    <!-- Save status — plain text alongside Focus/Chat. Mirrors the
+         WhiteboardToolbar/DiagramEditor pattern. The 'conflict' state
+         keeps its pill + recovery buttons because it's actionable. -->
+    {#if saveStatus === 'conflict'}
+      <span class="status-pill status-pill--conflict" role="alert" aria-live="assertive" title={saveError ?? ''}>
+        <AlertTriangle size={12} strokeWidth={1.75} /> Conflict
+      </span>
+      {#if onOverwrite}
+        <button type="button" class="status-btn status-btn--overwrite" onclick={onOverwrite} title="Force overwrite (ignore server changes)">
+          Overwrite
+        </button>
+      {/if}
+      {#if onReload}
+        <button type="button" class="status-btn status-btn--reload" onclick={onReload} title="Reload from server (discard local changes)">
+          Reload
+        </button>
+      {/if}
+    {:else if saveStatus === 'saving'}
+      <span class="status" aria-live="polite">Saving…</span>
+    {:else if saveStatus === 'unsaved'}
+      <span class="status status--unsaved" aria-live="polite">● Unsaved</span>
+    {:else if saveStatus === 'saved'}
+      <span class="status status--saved" aria-live="polite">Saved</span>
+    {:else if modifiedText}
+      <span class="status status--muted">Modified {modifiedText}</span>
+    {/if}
+
     <!-- Overflow: demoted actions -->
     <OverflowMenu {editor} />
   </div>
@@ -212,5 +260,65 @@
 
   .spacer {
     flex: 1;
+  }
+
+  /* Save status — plain text in the toolbar (matches Whiteboard/Diagram). */
+  .status {
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+    padding: 0 4px;
+  }
+  .status--saved {
+    color: var(--color-success-text);
+  }
+  .status--unsaved {
+    color: var(--color-warning);
+  }
+  .status--muted {
+    color: var(--color-text-tertiary);
+  }
+
+  /* Conflict carries actionable buttons, so keep a pill + button affordance. */
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    white-space: nowrap;
+    padding: 2px 8px;
+    border-radius: var(--border-radius-sm);
+  }
+  .status-pill--conflict {
+    color: var(--color-danger);
+    background: var(--color-danger-light);
+  }
+  .status-btn {
+    padding: 3px 8px;
+    border: 1px solid var(--color-border-secondary);
+    border-radius: var(--border-radius-sm);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    font-size: 11px;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .status-btn:hover {
+    background: var(--color-surface-tertiary);
+    border-color: var(--color-border-disabled);
+  }
+  .status-btn--overwrite {
+    color: var(--color-danger);
+    border-color: var(--color-border-danger);
+  }
+  .status-btn--overwrite:hover {
+    background: var(--color-danger-light);
+  }
+  .status-btn--reload {
+    color: var(--color-interactive-hover);
+    border-color: var(--color-border-interactive);
+  }
+  .status-btn--reload:hover {
+    background: var(--color-interactive-subtle);
   }
 </style>
