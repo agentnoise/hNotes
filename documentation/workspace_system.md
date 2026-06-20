@@ -604,7 +604,7 @@ The `editingWorkspaceRoot` mechanism in `noteEditor` captures the workspace root
 
 10. **Workspace switcher keyboard accessibility**: The dropdown follows the WAI-ARIA listbox pattern with ArrowUp/Down/Home/End navigation, auto-focus on the active item, and proper ARIA attributes (`role="listbox"`, `role="option"`, `aria-selected`, `aria-haspopup`).
 
-11. **Workspace settings directory picker**: The "Choose Folder..." button calls `pickDirectory()` → `POST /api/v1/system/pick-directory` to open the OS native folder dialog. Replaces the old `nameToRootPath()` auto-derivation which was removed in v0.10.18.
+11. **Workspace settings directory picker**: The "Choose Folder..." button opens `DirectoryBrowserModal` (in-app browser) → `GET /api/v1/system/list-directory` + `POST /api/v1/system/create-directory` to walk/create folders on the backend host. Replaces the old `nameToRootPath()` auto-derivation (removed in v0.10.18) and the later `pickDirectory()` OS-dialog flow (removed along with the `rfd` dependency — only worked when backend and browser ran on the same machine).
 
 12. **AppError safe messages (P1-001)**: `AppError` preserves safe user-facing messages for 4xx responses via `AppError::user()`. 5xx errors always use generic messages.
 

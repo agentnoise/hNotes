@@ -189,6 +189,29 @@ Replace the current no-auth-by-default API with pincode-based user authenticatio
   - `client.ts` — `credentials: 'same-origin'` on all fetch calls, global 401 handler triggers lock screen
   - Settings — "Security" section with "Change Pincode" inline form (no disable option)
 
+### 50. Daily Notes
+
+A one-click "Daily Note" button in the file tree header that creates (or opens) today's note, named by a configurable date format, in a configurable folder, optionally seeded from a template. Configured per-workspace via a new "Daily Notes" section in Settings.
+
+- **File tree button**: A `CalendarPlus` icon button in the `.tree-actions` row of the file tree header, between the Refresh button and the "+ New" dropdown. One click creates today's note (or opens it if it already exists). Disabled when no workspace is active (`disabled={getWorkspaces().length === 0}`), matching the Mindmap nav button pattern.
+- **Click behavior**:
+  1. Compute today's date string from the configured date format (default `YYYY-MM-DD`).
+  2. Resolve the configured folder path (relative to workspace root, default `Daily`).
+  3. If the full note path already exists in the tree → open it in a tab (no duplicate).
+  4. If it doesn't exist → auto-create any missing folder segments via `createNote({ is_folder: true })`, then either:
+     - If a template is configured → `instantiateTemplate(templatePath, name, folderPath)` then open the new note in a tab.
+     - If no template → `createNote({ path, content: '' })` then open the new note in a tab.
+- **Date format**: Configurable token-based format string. Tokens: `YYYY`, `MM`, `DD`, `HH`, `mm`. Everything else (`-`, `/`, `_`, `:`, `.`) passes through verbatim. `/` creates nested folders (e.g. `YYYY/MM/DD` → `2026/06/18.md` nested under the configured folder). Default `YYYY-MM-DD`. No new date-library dependency — uses a ~10-line `formatDailyNoteName` helper in `@utils/format.ts` following the existing `padStart` precedent.
+- **Template**: Optional. Dropdown of existing note-type templates plus a "None" option. When set, the daily note's body is the template's content (copied verbatim by the backend's `instantiateTemplate`). No fresh `created:` frontmatter stamp is injected — the template's frontmatter (if any) lands as-is.
+- **Settings section — DailyNotesSection.svelte**:
+  - Registered in Settings sidebar with the `CalendarPlus` icon, label "Daily Notes".
+  - **Folder** text input (relative to workspace root, default `Daily`). Leading/trailing slashes stripped on blur.
+  - **Date format** text input (default `YYYY-MM-DD`) with a live preview line showing today's date rendered with the current format (e.g. `→ 2026/06/18.md`), updating as the user types. Validation rejects characters outside `[A-Za-z0-9/_\-\.: ]` with an inline error and disables the save button.
+  - **Template** dropdown of `getNoteTemplates()` (note-type only) refreshed on mount, plus a "None" option (default).
+- **Persistence (per-workspace)**: Three new keys in the existing `Workspace.settings` flat `Record<string, string>` bag: `daily_note_folder`, `daily_note_format`, `daily_note_template` (template path string, or `none`). Written via `syncActiveWorkspaceSettings(updated)` + fire-and-forget `apiUpdateWorkspace(ws.id, { settings: updated })` — the lighter pattern used by theme/sidebar, not the heavier `workspaceStore.updateWorkspace` wrapper. Read via `getActiveWorkspace()?.settings.<key>` (undefined = use default).
+- **No backend changes**: The daily-note config lives entirely in `Workspace.settings` (already persisted); `createNote` / `instantiateTemplate` already do what's needed. The backend never learns what a "daily note" is.
+- **Not in scope**: Automatic creation at midnight (no cron), yesterday/tomorrow navigation, fresh `created:` frontmatter stamping on templated notes, keyboard shortcut, global (localStorage) config.
+
 ---
 
 ## Status Summary
