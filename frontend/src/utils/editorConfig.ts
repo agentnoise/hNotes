@@ -15,6 +15,7 @@ import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import { TaskList } from '@tiptap/extension-task-list';
 import { TaskItem } from '@tiptap/extension-task-item';
+import Highlight from '@tiptap/extension-highlight';
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table';
 import { Markdown } from 'tiptap-markdown';
 import { common, createLowlight } from 'lowlight';
@@ -67,7 +68,7 @@ export function getHnotesExtensions() {
       },
     }),
     Placeholder.configure({
-      placeholder: 'Start writing...',
+      placeholder: 'Begin writing',
     }),
     Markdown.configure({
       html: true,
@@ -78,6 +79,7 @@ export function getHnotesExtensions() {
     TaskItem.configure({
       nested: true,
     }),
+    Highlight,
     Table.configure({
       resizable: false,
       cellMinWidth: 80,
