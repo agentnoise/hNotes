@@ -39,8 +39,6 @@
     saveStatus?: SaveStatus;
     /** Hover-title text for the conflict pill. */
     saveError?: string | null;
-    /** "Modified 5m ago" fallback string when there is no live save state. */
-    modifiedText?: string;
     /** Conflict resolution — force-save local content over server's. */
     onOverwrite?: () => void;
     /** Conflict resolution — discard local edits, reload from server. */
@@ -53,7 +51,6 @@
     onSetBanner,
     saveStatus = 'idle',
     saveError = null,
-    modifiedText = '',
     onOverwrite,
     onReload,
   }: Props = $props();
@@ -222,8 +219,6 @@
       <span class="status status--unsaved" aria-live="polite">● Unsaved</span>
     {:else if saveStatus === 'saved'}
       <span class="status status--saved" aria-live="polite">Saved</span>
-    {:else if modifiedText}
-      <span class="status status--muted">Modified {modifiedText}</span>
     {/if}
 
     <!-- Overflow: demoted actions -->
@@ -274,9 +269,6 @@
   }
   .status--unsaved {
     color: var(--color-warning);
-  }
-  .status--muted {
-    color: var(--color-text-tertiary);
   }
 
   /* Conflict carries actionable buttons, so keep a pill + button affordance. */

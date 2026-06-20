@@ -36,7 +36,6 @@
   import { getSelectedPath, setSelectedPath } from '@stores/selectedNote.svelte';
   import { createHnotesEditor, setMarkdownContent } from '@utils/editorConfig';
   import type { Editor } from 'svelte-tiptap';
-  import { formatRelativeTime } from '@utils/format';
   import { getModified } from '@stores/noteEditor.svelte';
   import { setSlashCommandRenderer, resetSlashCommandRenderer } from '@utils/slashCommandExtension';
   import { setWikilinkRenderer, resetWikilinkRenderer, setWikilinkItemsCallback, resetWikilinkItemsCallback } from '@utils/wikilinkExtension';
@@ -128,9 +127,6 @@
   const modified = $derived(getModified());
   const currentBanner = $derived(getCurrentBanner());
   const workspaceRootForBanner = $derived(getEditorWorkspaceRoot());
-
-  /** Formatted last-modified string */
-  const modifiedText = $derived(formatRelativeTime(modified));
 
   /** Display title for the masthead — leaf path with the extension
    *  stripped. Falls back to the empty string when no note is loaded so
@@ -421,7 +417,6 @@
       onSetBanner={handleSetBanner}
       {saveStatus}
       {saveError}
-      {modifiedText}
       onOverwrite={handleOverwrite}
       onReload={handleReload}
     />
