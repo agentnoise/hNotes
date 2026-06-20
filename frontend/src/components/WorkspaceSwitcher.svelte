@@ -9,6 +9,18 @@
   import Check from 'lucide-svelte/icons/check';
   import Plus from 'lucide-svelte/icons/plus';
   import Settings from 'lucide-svelte/icons/settings';
+  import Boxes from 'lucide-svelte/icons/boxes';
+  import ChevronDown from 'lucide-svelte/icons/chevron-down';
+
+  interface Props {
+    /** Where the switcher is rendered. Affects layout/typography:
+     *  - 'header' (default) — compact inline pill for a header row
+     *  - 'tree-root' — full-width row styled as the topmost file-tree
+     *    item, with a workspace glyph + name + dropdown arrow */
+    variant?: 'header' | 'tree-root';
+  }
+
+  let { variant = 'header' }: Props = $props();
 
   let dropdownOpen = $state(false);
 
@@ -148,17 +160,29 @@
   </button>
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="workspace-switcher" onkeydown={handleListKeydown}>
+  <div class="workspace-switcher" class:workspace-switcher--tree-root={variant === 'tree-root'} onkeydown={handleListKeydown}>
     <button
       class="workspace-switcher-btn"
+      class:workspace-switcher-btn--tree-root={variant === 'tree-root'}
       onclick={toggleDropdown}
       title="Switch workspace"
       aria-label="Switch workspace"
       aria-expanded={dropdownOpen}
       aria-haspopup="listbox"
     >
+      {#if variant === 'tree-root'}
+        <span class="workspace-glyph" aria-hidden="true">
+          <Boxes size={16} strokeWidth={1.75} />
+        </span>
+      {/if}
       <span class="workspace-name">{activeName}</span>
-      <span class="workspace-arrow" aria-hidden="true">▾</span>
+      {#if variant === 'tree-root'}
+        <span class="workspace-arrow workspace-arrow--tree-root" aria-hidden="true">
+          <ChevronDown size={14} strokeWidth={2} />
+        </span>
+      {:else}
+        <span class="workspace-arrow" aria-hidden="true">▾</span>
+      {/if}
     </button>
     {#if dropdownOpen}
       <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
@@ -279,6 +303,58 @@
   .workspace-arrow {
     font-size: 10px;
     opacity: 0.6;
+  }
+
+  /* === tree-root variant: workspace renders as the topmost file-tree
+        item. Same proportions as a FileTreeNode row (34px / gap 10px /
+        padding 0 10px) so it visually belongs with the tree below. */
+  .workspace-switcher--tree-root {
+    display: block;
+    margin: 0 10px 6px;
+  }
+
+  .workspace-switcher-btn--tree-root {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: var(--border-radius-md);
+    font-family: var(--font-ui);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--color-text-heading);
+  }
+
+  .workspace-switcher-btn--tree-root:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .workspace-switcher-btn--tree-root .workspace-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    color: var(--color-text-tertiary);
+    flex-shrink: 0;
+  }
+
+  .workspace-switcher-btn--tree-root .workspace-name {
+    flex: 1;
+    max-width: none;
+    text-align: left;
+  }
+
+  .workspace-arrow--tree-root {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-tertiary);
+    opacity: 1;
   }
 
   .workspace-dropdown {

@@ -58,7 +58,6 @@
   import Folder from 'lucide-svelte/icons/folder';
   import Bot from 'lucide-svelte/icons/bot';
   import Info from 'lucide-svelte/icons/info';
-  import Settings from 'lucide-svelte/icons/settings';
   import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import Plus from 'lucide-svelte/icons/plus';
   import FilePlus from 'lucide-svelte/icons/file-plus';
@@ -245,10 +244,6 @@
 
   function handleCancelDeleteKeyMulti(): void {
     confirmDeleteKeyMultiOpen = false;
-  }
-
-  function openSettings(): void {
-    settingsModalOpen = true;
   }
 
   function closeSettings(): void {
@@ -451,12 +446,8 @@
   </div>
 
   <div class="tree-header">
-    <WorkspaceSwitcher />
     <div class="tree-actions">
       <ThemeToggle />
-      <button class="icon-btn" onclick={openSettings} title="Settings" aria-label="Open settings">
-        <Settings size={15} strokeWidth={1.75} />
-      </button>
       <button class="icon-btn" onclick={handleRefresh} title="Refresh" aria-label="Refresh tree">
         <RefreshCw size={15} strokeWidth={1.75} />
       </button>
@@ -513,6 +504,7 @@
   </div>
 
   <div class="tree-content" onclick={handleTreeContentClick}>
+    <WorkspaceSwitcher variant="tree-root" />
     {#if showDropOverlay && !getIsImporting()}
       <div class="drop-overlay">
         <div class="drop-overlay-content">
@@ -634,7 +626,7 @@
   .tree-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     padding: 0 14px 10px;
     border-bottom: 1px solid var(--color-border-primary);
     flex-shrink: 0;
