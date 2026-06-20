@@ -732,17 +732,39 @@
   .search-bar__input {
     flex: 1;
     min-width: 0;
-    border: none;
+    margin: 0;
+    border: 0;
     outline: none;
+    /* Belt + suspenders: both `background` and `background-color`
+       transparent, plus appearance:none to strip native input chrome.
+       Without these, Chrome/Safari paint the input's UA default
+       (light/white) background over the search-bar's surface. */
     background: transparent;
+    background-color: transparent;
+    -webkit-appearance: none;
+    appearance: none;
     font-family: var(--font-ui);
     font-size: 13px;
+    line-height: 1;
     color: var(--color-text-primary);
     padding: 0;
+    box-shadow: none;
   }
 
   .search-bar__input::placeholder {
     color: var(--color-text-secondary);
+  }
+
+  /* Squash Chrome's autofill yellow — it paints via a -webkit
+     inset shadow that ignores normal `background`. Match the bar's
+     surface and text color so the autofilled value blends in. */
+  .search-bar__input:-webkit-autofill,
+  .search-bar__input:-webkit-autofill:hover,
+  .search-bar__input:-webkit-autofill:focus,
+  .search-bar__input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 1000px var(--color-surface-primary) inset;
+    -webkit-text-fill-color: var(--color-text-primary);
+    transition: background-color 9999s ease-in-out 0s;
   }
 
   .search-bar__kbd {
