@@ -109,6 +109,41 @@ import Package from 'lucide-svelte/icons/package';
 import Layers from 'lucide-svelte/icons/layers';
 import Pen from 'lucide-svelte/icons/pen';
 import Highlighter from 'lucide-svelte/icons/highlighter';
+import Table from 'lucide-svelte/icons/table';
+import Share2 from 'lucide-svelte/icons/share-2';
+import PenTool from 'lucide-svelte/icons/pen-tool';
+import PenLine from 'lucide-svelte/icons/pen-line';
+import Plus from 'lucide-svelte/icons/plus';
+import Calendar from 'lucide-svelte/icons/calendar';
+import ChevronsUpDown from 'lucide-svelte/icons/chevrons-up-down';
+import ChevronRight from 'lucide-svelte/icons/chevron-right';
+import ChevronDown from 'lucide-svelte/icons/chevron-down';
+import Bold from 'lucide-svelte/icons/bold';
+import Italic from 'lucide-svelte/icons/italic';
+import SquareCheckBig from 'lucide-svelte/icons/square-check-big';
+import Quote from 'lucide-svelte/icons/quote';
+import Feather from 'lucide-svelte/icons/feather';
+import Scan from 'lucide-svelte/icons/scan';
+import Check from 'lucide-svelte/icons/check';
+import X from 'lucide-svelte/icons/x';
+import Columns3 from 'lucide-svelte/icons/columns-3';
+import MousePointer2 from 'lucide-svelte/icons/mouse-pointer-2';
+import Lasso from 'lucide-svelte/icons/lasso';
+import Pencil from 'lucide-svelte/icons/pencil';
+import Eraser from 'lucide-svelte/icons/eraser';
+import Diamond from 'lucide-svelte/icons/diamond';
+import Minus from 'lucide-svelte/icons/minus';
+import MoveUpRight from 'lucide-svelte/icons/move-up-right';
+import Type from 'lucide-svelte/icons/type';
+import Frame from 'lucide-svelte/icons/frame';
+import Group from 'lucide-svelte/icons/group';
+import Undo2 from 'lucide-svelte/icons/undo-2';
+import Redo2 from 'lucide-svelte/icons/redo-2';
+import ZoomIn from 'lucide-svelte/icons/zoom-in';
+import ZoomOut from 'lucide-svelte/icons/zoom-out';
+import ArrowUpRight from 'lucide-svelte/icons/arrow-up-right';
+import Settings2 from 'lucide-svelte/icons/settings-2';
+import Ruler from 'lucide-svelte/icons/ruler';
 
 import type { IconGlyph } from './iconGlyphs';
 
@@ -213,4 +248,39 @@ export const iconGlyphComponents: Record<IconGlyph, Component> = {
   layers: Layers as unknown as Component,
   pen: Pen as unknown as Component,
   highlighter: Highlighter as unknown as Component,
+  table: Table as unknown as Component,
+  'share-2': Share2 as unknown as Component,
+  'pen-tool': PenTool as unknown as Component,
+  'pen-line': PenLine as unknown as Component,
+  plus: Plus as unknown as Component,
+  calendar: Calendar as unknown as Component,
+  'chevrons-up-down': ChevronsUpDown as unknown as Component,
+  'chevron-right': ChevronRight as unknown as Component,
+  'chevron-down': ChevronDown as unknown as Component,
+  bold: Bold as unknown as Component,
+  italic: Italic as unknown as Component,
+  'square-check-big': SquareCheckBig as unknown as Component,
+  quote: Quote as unknown as Component,
+  feather: Feather as unknown as Component,
+  scan: Scan as unknown as Component,
+  check: Check as unknown as Component,
+  x: X as unknown as Component,
+  'columns-3': Columns3 as unknown as Component,
+  'mouse-pointer-2': MousePointer2 as unknown as Component,
+  lasso: Lasso as unknown as Component,
+  pencil: Pencil as unknown as Component,
+  eraser: Eraser as unknown as Component,
+  diamond: Diamond as unknown as Component,
+  minus: Minus as unknown as Component,
+  'move-up-right': MoveUpRight as unknown as Component,
+  type: Type as unknown as Component,
+  frame: Frame as unknown as Component,
+  group: Group as unknown as Component,
+  'undo-2': Undo2 as unknown as Component,
+  'redo-2': Redo2 as unknown as Component,
+  'zoom-in': ZoomIn as unknown as Component,
+  'zoom-out': ZoomOut as unknown as Component,
+  'arrow-up-right': ArrowUpRight as unknown as Component,
+  'settings-2': Settings2 as unknown as Component,
+  ruler: Ruler as unknown as Component,
 };

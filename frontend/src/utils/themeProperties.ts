@@ -20,6 +20,8 @@ export const THEME_PROPERTIES: ThemePropertyDef[] = [
   { name: '--color-border-menu', label: 'Border Menu', category: 'Borders', light: '#dddddd', dark: '#374151' },
   { name: '--color-border-primary', label: 'Border Primary', category: 'Borders', light: '#e5e7eb', dark: '#374151' },
   { name: '--color-border-secondary', label: 'Border Secondary', category: 'Borders', light: '#d1d5db', dark: '#4b5563' },
+  { name: '--color-border-strong', label: 'Border Strong', category: 'Borders', light: '#1C1916', dark: '#776B52' },
+  { name: '--color-border-faint', label: 'Border Faint', category: 'Borders', light: '#DED5C2', dark: '#2C2718' },
   { name: '--color-code-background', label: 'Code Background', category: 'Miscellaneous', light: '#282c34', dark: '#1a1b26' },
   { name: '--color-danger', label: 'Danger', category: 'Danger / Error', light: '#dc2626', dark: '#f87171' },
   { name: '--color-danger-bright', label: 'Danger Bright', category: 'Danger / Error', light: '#ef4444', dark: '#fca5a5' },
@@ -104,6 +106,8 @@ export const THEME_PROPERTIES: ThemePropertyDef[] = [
   { name: '--shadow-modal', label: 'Modal Shadow', category: 'Shadows', light: '0 8px 32px rgba(0, 0, 0, 0.2)', dark: '0 8px 32px rgba(0, 0, 0, 0.6)' },
   { name: '--shadow-sm', label: 'Sm Shadow', category: 'Shadows', light: '0 1px 2px rgba(0, 0, 0, 0.05)', dark: '0 1px 2px rgba(0, 0, 0, 0.3)' },
   { name: '--shadow-toast', label: 'Toast Shadow', category: 'Shadows', light: '0 4px 16px rgba(0, 0, 0, 0.25)', dark: '0 4px 16px rgba(0, 0, 0, 0.5)' },
+  { name: '--font-disp', label: 'Font Display', category: 'Typography', light: "'Newsreader', Georgia, serif", dark: "'Newsreader', Georgia, serif" },
+  { name: '--font-hand', label: 'Font Hand', category: 'Typography', light: "'Caveat', cursive", dark: "'Caveat', cursive" },
 ];
 
 /** Get all CSS custom property names */
