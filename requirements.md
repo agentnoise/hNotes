@@ -212,6 +212,65 @@ A one-click "Daily Note" button in the file tree header that creates (or opens) 
 - **No backend changes**: The daily-note config lives entirely in `Workspace.settings` (already persisted); `createNote` / `instantiateTemplate` already do what's needed. The backend never learns what a "daily note" is.
 - **Not in scope**: Automatic creation at midnight (no cron), yesterday/tomorrow navigation, fresh `created:` frontmatter stamping on templated notes, keyboard shortcut, global (localStorage) config.
 
+### 51. Semantic Search (Opt-in)
+
+Add a meaning-based search alongside the current Tantivy lexical search. Query → embedding vector → cosine similarity ranking against per-note chunk vectors, so "PostgreSQL tuning" can match a note titled "Speeding up our DB queries" even though they share no tokens. This is **strictly opt-in and off by default** — hnotes must remain fully functional with the current lexical search and zero AI dependencies.
+
+**Guiding principle: AI is optional, never required.**
+
+Every dependency on AI in this feature is gated by a workspace setting. When semantic search is disabled (the default), no embedding requests are made, no vector storage exists, no AI client is constructed for it, and the search UI behaves exactly as it does today. Users who never enable AI should never see this feature mentioned in their everyday flow except as a single toggle in Settings.
+
+- **Activation surface**: under Settings → AI section, add a new "Semantic Search" subsection (collapsed/disabled-looking when the parent AI config has no provider yet). Single primary toggle: `Enable semantic search` (default `false`). When toggled on, exposes the embedding-specific config below.
+- **Config (per-workspace, stored in `Workspace.settings`)**:
+  - `semantic_search_enabled` — `"true" | "false"` (default `"false"`)
+  - `embedding_provider` — `"ollama"` (only supported provider in v1; Anthropic has no native embedding API, dropdown but with one option)
+  - `embedding_endpoint` — inherits from the existing AI config's endpoint if set, can be overridden
+  - `embedding_model` — text input (default `"nomic-embed-text"`; show a "Pull from /api/tags" helper button if endpoint matches Ollama)
+  - All four fields hidden when `semantic_search_enabled === "false"`.
+- **What "off" actually means**:
+  - No `.hnotes_embeddings.db` file is created.
+  - No embedding requests are made on note save.
+  - The `/api/v1/search` endpoint silently ignores `&mode=semantic`/`&mode=hybrid` and behaves as if `mode=lexical` was passed.
+  - The `SearchPanel` mode chip is not rendered (no "Hybrid / Semantic / Lexical" toggle visible).
+  - The "Related notes" sidebar and any RAG-augmented chat features (Phase 3) are also hidden.
+- **Backend (`src/embeddings/` new module)**:
+  - `chunker.rs` — heading-aware split (`H2`/`H3` boundaries) with fallback to ~512-token chunks and ~64-token overlap. Frontmatter + tags are embedded as part of chunk 0.
+  - `storage.rs` — per-workspace SQLite file at `<workspace_root>/.hnotes_embeddings.db`. Schema:
+    ```sql
+    CREATE TABLE chunks (
+      id INTEGER PRIMARY KEY,
+      path TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      chunk_text TEXT NOT NULL,
+      embedding BLOB NOT NULL,        -- packed f32s
+      note_modified INTEGER NOT NULL,
+      UNIQUE(path, chunk_index)
+    );
+    CREATE INDEX idx_chunks_path ON chunks(path);
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    -- meta keys: embedding_model, embedding_dim, schema_version
+    ```
+  - `search.rs` — flat cosine scan returning top-K. SIMD f32 dot product; ~5ms for 10k chunks. No HNSW until a workspace passes ~100k chunks.
+  - `indexer.rs` — orchestrates first-time walk (background `tokio::spawn`) and incremental updates from note CRUD hooks (300ms debounce to coalesce rapid saves).
+- **Provider trait extension**: add `async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, ProviderError>` to the existing `Provider` trait. `OllamaProvider` hits `/api/embed`; `AnthropicProvider` returns `ProviderError::Unsupported` with a clear message (UI handles this by hiding the Anthropic option in the embedding provider dropdown).
+- **API**:
+  - `GET /api/v1/search?q=...&root=...&mode=lexical|semantic|hybrid&limit=20` — extended with `mode` query param (default `hybrid` if semantic is enabled for the workspace, `lexical` otherwise). Response gains `match_type: "lexical" | "semantic" | "hybrid"` per result and an optional `chunk_snippet` for semantic matches.
+  - `GET /api/v1/embeddings/status?root=...` — returns `{ enabled, indexed, total, model, last_reindex }`. Returns `enabled: false` and zero counts when off; never errors.
+  - `POST /api/v1/embeddings/reindex?root=...` — 202 Accepted, kicks off background full reindex. Returns 409 if semantic search is disabled for the workspace (defensive — the UI shouldn't expose the button when off).
+  - Progress streamed via SSE on `/api/v1/embeddings/progress?root=...`.
+- **Hybrid scoring**: Reciprocal Rank Fusion (RRF) over the BM25 and cosine result lists. No tunable weight in v1 — keep it simple, RRF is robust without parameter tuning.
+- **Frontend (when enabled)**:
+  - `SearchPanel.svelte` gets a small mode chip below the input: `[Hybrid] [Semantic] [Lexical]`, default `Hybrid`. Hidden when `semantic_search_enabled === "false"`.
+  - Per-result `match_type` badge when not `hybrid` (small text label), so users see *why* a result is showing.
+  - New `EmbeddingsSection.svelte` (or fold into existing `AiSection.svelte` as a subsection) with the four config fields + reindex button + progress display.
+  - Empty-state hint when semantic mode is selected but no embedding model is configured: "Set an embedding model in Settings → AI → Semantic Search."
+- **Privacy posture**: If a pincode is set, encrypt `.hnotes_embeddings.db` at rest using the pincode-derived key (existing `security/secret.rs` infrastructure). Decrypt on workspace activation. Embedding requests to Ollama go to a local endpoint by default; no cloud-provider data leakage unless the user explicitly configures a remote Ollama. (Anthropic for embeddings is out of scope for v1.)
+- **Phasing**:
+  - **Phase 1** — Backend `src/embeddings/` module, Ollama embed integration, full-walk indexer, flat cosine search, `mode=semantic` query param. No frontend changes; endpoint is curl-able. Toggle config exists but UI doesn't render it yet.
+  - **Phase 2** — Incremental indexing hooks in note CRUD, hybrid mode (RRF), `SearchPanel` mode chip + match-type badges, settings UI with toggle + reindex + progress. End-to-end usable.
+  - **Phase 3** — "Related notes" sidebar in the editor (top-K most similar to current note); RAG mode for AI chat that pulls top-K chunks into chat context. Both gated by the same `semantic_search_enabled` flag.
+- **Not in scope (v1)**: Cross-workspace search, approximate-NN indices (HNSW), cloud embedding providers (OpenAI / Voyage / Anthropic), automatic model upgrade migrations (changing models requires full reindex, surfaced as a confirmation in settings), embedding cache across reindexes.
+
 ---
 
 ## Status Summary
