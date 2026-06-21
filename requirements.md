@@ -950,6 +950,221 @@ If Open Question 3 lands as (B) (SQLite sidecar for duplicate detection), that s
 - Web archive snapshots (saving the full HTML + assets as a self-contained archive — out of scope; this is a Markdown-converting clipper).
 - AI summarization of the clip on save (would require AI; could be a future plugin layered on top of this one).
 
+### 57. Spaced-Repetition Flashcards (Plugin)
+
+Ship a spaced-repetition (SRS) review system as a hnotes plugin. Users mark passages inside notes as flashcards using inline cloze syntax (`{{c::deletion}}`) or explicit ```flashcard``` fenced blocks. The plugin extracts cards on note save, schedules them via the SM-2 algorithm, and exposes a review panel via a `/review` slash command. Per-card review state is stored in JSON sidecars per source note. The notes themselves stay authoritative — cards regenerate automatically when the source markdown changes.
+
+#### Guiding principle: notes-first SRS, not a separate flashcard database
+
+Unlike Anki where the flashcard *is* the unit of content, hnotes SRS treats flashcards as a derived projection of notes. Three consequences:
+
+- The card source lives inside the writing flow — you don't switch apps to author cards, you mark them as you take notes.
+- A card's content (front/back text) is *always* sourced from the note. Edit the note, the card re-extracts.
+- Per-card SRS state (interval, ease, due date, repetition count) is sidecar — these change on every review, the source note stays untouched.
+
+This is the second plugin from the project itself (after §56 web clipper), and validates that the plugin system can host a feature with its own non-trivial UI — not just an HTTP endpoint with an external client.
+
+#### Architecture
+
+Three artifacts, all in-tree under `plugins/flashcards/`:
+
+```
+┌──────────────────────────┐          ┌─────────────────────────┐
+│ Plugin client JS         │──HTTP───▶│ Plugin WASM             │
+│ (loaded by hnotes via    │          │ /due, /review, /cards   │
+│  the existing            │          │                         │
+│  pluginLoader)           │          │ extracts cards from MD, │
+│ renders review modal     │          │ runs SM-2, persists     │
+│ via the /review slash    │          │ JSON sidecars           │
+│ command                  │          │                         │
+└──────────────────────────┘          └─────────────────────────┘
+```
+
+- **Plugin client JS** — loaded by hnotes's existing `pluginLoader` (`@utils/pluginLoader.ts`). Registers the `/review` slash command. When invoked, it opens a review modal that fetches due cards from the plugin's WASM endpoint, walks the user through them, and POSTs ratings back.
+- **Plugin WASM (Rust)** — declares `ReadNotes` + `WriteNotes` permissions. Three endpoints: `GET /due` (today's due cards), `POST /review/:card_id` (submit a rating, update SM-2 state), `GET /cards` (list all cards, for the stats / overview view). Hooks `hnotes_read_note` to pull source markdown for card extraction (lazy — only when a note is opened, not on every endpoint call); `hnotes_list_files` to walk the workspace at startup.
+
+No browser extension, no companion artifact — entirely in-app. The plugin client JS is the UI surface.
+
+#### Card source — two authoring formats
+
+Both supported in v1, both round-trip through `tiptap-markdown` without modification:
+
+##### Inline cloze (Anki-style)
+
+```
+The capital of {{c::France}} is {{c::Paris}}.
+```
+
+Each `{{c::text}}` becomes one card. The deletion text is the answer; the rest of the surrounding sentence (or paragraph, see *context window* below) is the front.
+
+For grouped clozes (multiple deletions revealed together as one card), use numbered tags:
+
+```
+{{c1::Paris}} is the capital of {{c1::France}}.   (one card with two reveals)
+{{c1::Paris}} is the capital of {{c2::France}}.   (two separate cards)
+```
+
+##### Explicit Q/A fenced block
+
+```
+​```flashcard
+Q: What is the capital of France?
+A: Paris
+
+Q: Population of France in 2024?
+A: ~68 million
+​```
+```
+
+Multiple Q/A pairs in one fence become multiple cards. Useful when the question doesn't naturally fit inside flowing prose.
+
+##### Context window (cloze only)
+
+For inline clozes, the "front" of the card is the surrounding sentence by default. Settings let users widen this to "paragraph" or narrow to "just the cloze with `...` placeholders." Recommended default: sentence — usually enough context to make the cloze meaningful without showing the whole paragraph.
+
+#### SM-2 algorithm
+
+Classic SM-2 (Anki's foundation pre-FSRS). Each card carries:
+
+- `repetitions` — how many times it's been recalled successfully in a row (resets to 0 on failure).
+- `ease_factor` — adjusts how quickly intervals grow. Starts at 2.5, clamped to [1.3, 2.8].
+- `interval_days` — number of days between this review and the next.
+- `due_date` — when the card is next eligible for review.
+
+Rating buttons in the review UI (Anki convention):
+
+| Button | Rating | SM-2 effect |
+|---|---|---|
+| Again | 1 | Reset `repetitions` to 0, `interval_days` to 1, decrease `ease_factor` by 0.20. |
+| Hard | 3 | Increment `repetitions`, `interval_days = previous * 1.2`, decrease `ease_factor` by 0.15. |
+| Good | 4 | Increment `repetitions`, `interval_days = previous * ease_factor` (standard SM-2 step). |
+| Easy | 5 | Increment `repetitions`, `interval_days = previous * ease_factor * 1.3`, increase `ease_factor` by 0.15. |
+
+SM-2 is well-documented (and 30+ years old) — the implementation is ~50 lines of Rust. Not specifying every numerical detail here; the plugin source is the authoritative reference.
+
+#### Per-card storage — JSON sidecar per source note
+
+Card SRS state lives at `<root>/.hnotes/flashcards/<note-path-flattened>.json` — same pattern as §55 PDF annotations.
+
+```json
+{
+  "schema_version": 1,
+  "source_path": "geography/france.md",
+  "cards": [
+    {
+      "id": "f3a8b2c1",
+      "source_line": 15,
+      "kind": "cloze",
+      "cloze_group": "c1",
+      "front_hash": "ab12cd34...",
+      "interval_days": 7,
+      "ease_factor": 2.3,
+      "repetitions": 3,
+      "due_date": "2026-06-28",
+      "created_at": 1719000000,
+      "last_reviewed_at": 1719864000
+    }
+  ]
+}
+```
+
+Notes:
+- `front_hash` is a hash of the rendered front content — used to detect when the source note edits invalidated the card. If the hash changes on re-extraction, the card is treated as edited (interval preserved, but a small `edited_at` is recorded).
+- The card's `front` / `back` text is NOT stored in the sidecar — it's always re-rendered from the source note. The sidecar only holds SRS state.
+- **Why JSON sidecar, not SQLite**: same reasoning as §55. SRS state is original user data (the only record of "you've reviewed this card 3 times"), not derived. SQLite would inherit §54 Decision 1's encryption issue; JSON files encrypt at rest via §54's standard layer with zero special-casing.
+
+#### Plugin extraction lifecycle
+
+The plugin's WASM module re-extracts cards from a note in two situations:
+
+1. **On note save** — hooked via the existing note-CRUD pipeline (same hook point that the tag index, search index, and §53 tasks would use). On save, the plugin re-parses the note for cloze + flashcard fences, diffs against the existing sidecar, upserts new cards (with fresh SM-2 state), removes cards whose source disappeared, and preserves SM-2 state for unchanged cards (matched by `source_line` + `front_hash`).
+2. **On `GET /due`** — when the review panel fetches due cards, the plugin walks all sidecar files, filters to `due_date <= today`, joins with source-note re-rendering for the live `front` / `back` text.
+
+For a workspace of ~1000 notes with sidecars, walking all JSONs is single-digit milliseconds — no perf concern at any realistic scale.
+
+#### Review UI — plugin client JS
+
+The plugin ships a client JS module loaded via the existing pluginLoader. It:
+
+- **Registers the `/review` slash command** with the editor (via the plugin slash command system).
+- **Opens a modal** (using hnotes's existing modal infrastructure — the plugin client JS API exposes modal mounting hooks; the modal is a plain DOM render, not a Svelte component, to keep the plugin's bundle small).
+- **Review flow**: shows the front, click "Show answer", then the four rating buttons. Submits to `POST /review/:card_id`, advances to the next due card. Closes when the queue is empty.
+- **Keyboard shortcuts**: Space = show answer, 1/2/3/4 = rate, Esc = close.
+- **Stats view** (Phase 2): a small sidebar in the modal showing today's review count, current streak, total cards, percent due.
+
+The modal is intentionally minimal — no theming choices, no card-styling DSL. The card front and back are rendered markdown (via the same `marked` pipeline `NoteViewer` uses, exposed to plugin client JS as a utility).
+
+#### Settings
+
+Per-workspace settings exposed via the existing plugin settings system:
+
+- `context_window` — `"sentence"` (default) / `"paragraph"` / `"cloze_only"` — controls how much surrounding text accompanies a cloze.
+- `daily_review_limit` — int (default 50) — max cards per review session; rest carry over to next day.
+- `new_cards_per_day` — int (default 10) — pace at which freshly added cards enter the review queue (rest stay pending).
+- `review_order` — `"due_first"` (default) / `"random"` / `"shortest_interval_first"`.
+
+#### Wikilink integration (Phase 2)
+
+After a review session, a wikilink to the source note's section makes "go back to where this card came from" natural:
+
+```
+[[geography/france#L15]]    (line-anchored wikilink to a note)
+```
+
+Generic — works for any wikilink with a line anchor, not just flashcards. The review modal shows a "Go to source" button on each card that uses this format.
+
+#### Phasing
+
+- **Phase 1 — End-to-end review.**
+  - WASM plugin: card extraction (both cloze and fence syntax), SM-2 algorithm, JSON sidecar persistence, `/due` + `/review/:id` endpoints, note-CRUD hook for incremental updates.
+  - Plugin client JS: `/review` slash command, modal with show-answer + 4-button rating + keyboard shortcuts.
+  - Settings: four core settings above.
+- **Phase 2 — Polish + stats.**
+  - Stats view in the modal (today's reviews, streak, due count).
+  - "Go to source" button using line-anchored wikilinks.
+  - Filtering: review only cards from a specific folder or tag (settings + UI dropdown in the review modal).
+  - Suspend / bury cards (manual `suspended_until` field; settings to hide from review queue).
+- **Phase 3 — Card editor + dataviz.**
+  - In-editor preview: hover a cloze in the editor, see "Card preview" tooltip showing the front+back as it would render in review.
+  - Dataviz examples: review-history line chart, retention-rate by tag, due-cards-per-day bar chart (using the existing dataviz infrastructure over a derived in-memory view of the sidecars).
+  - Optional: SM-2 → FSRS upgrade. FSRS is the modern algorithm Anki shipped. Pure-Rust implementations exist. Spec defers because SM-2 is simpler and adequate for v1.
+
+#### Open questions (need sign-off before Phase 1)
+
+1. **Cloze syntax choice.**
+   - **(A) `{{c::text}}` + `{{c1::text}}` Anki-style** (recommend). Matches Anki, which most SRS users have seen. Numbered groups for multi-cloze-per-card.
+   - **(B) `==text==` highlight-as-cloze**. Conflicts with markdown's normal highlight semantics (and the existing TipTap Highlight extension); rejected.
+   - **(C) `[[?text]]`**. Reuses wikilink shape, but conflates two concepts. Rejected.
+2. **Where the review UI surface lives.**
+   - **(A) Slash command opens a modal** (recommend). Lightweight, ad-hoc — start a review session from any note. Doesn't need a persistent UI affordance.
+   - **(B) Sidebar panel / dedicated tab**. More persistent but cluttered for users who only review occasionally.
+   - **(C) Both — slash command for review, sidebar for due-count badge**. Phase 3 nice-to-have.
+3. **Card front/back rendering inside the review modal.**
+   - **(A) Plain markdown via the existing `marked` pipeline** (recommend). Reuses `NoteViewer`'s renderer. Supports wikilinks, math (if §52 ships), inline images, etc.
+   - **(B) Custom minimal renderer**. Smaller plugin bundle but reinvents the wheel.
+
+#### Interaction with §54 (encryption)
+
+JSON sidecars at `.hnotes/flashcards/*.json` are ordinary files — encrypt at rest via §54's standard layer with zero plugin-side change. The plugin runs in the WASM sandbox and receives the decrypted JSON bytes via the host functions. Source notes are also encrypted via the standard layer; `hnotes_read_note` returns decrypted bytes. The encryption boundary stays in core; the plugin never sees keys or ciphertext.
+
+#### Interaction with §53 (task aggregation)
+
+Conceptually parallel — both feature a derived view over markdown content. They don't interact technically, but the design *patterns* match (sidecar storage, hook into note-CRUD for incremental updates, walk-the-files for query). Worth noting only because the two combined establish the shape future plugins should follow: derived data lives in `.hnotes/`, source-of-truth is the markdown, no rebuilds from scratch on session start (per-note JSON or per-workspace SQLite — the latter only when the data is truly derived, not authoritative).
+
+#### Not in scope (v1)
+
+- FSRS algorithm (SM-2 only; FSRS as a Phase 3+ swap).
+- Shared / cross-workspace deck syncing.
+- Audio / image-based card faces beyond what markdown's `![]()` syntax already supports.
+- Multi-line cloze (cloze across paragraph boundaries — keep clozes within one sentence).
+- Card editing inside the review modal (the source note IS the editor; click "Go to source" in Phase 2 to edit).
+- Export to Anki `.apkg` format (would require Anki's serialization spec; treat as a future plugin).
+- Import from Anki `.apkg` (same — Anki migration as a separate utility).
+- Card history charts in v1 (Phase 3 via dataviz).
+- LLM-generated cards from notes (future plugin layered on top — requires AI per §51's "AI is optional" principle).
+- Tag-based deck construction in v1 (Phase 2 adds filtering).
+- "Hard" rating customization (the four ratings + their SM-2 mapping are fixed in v1).
+
 ---
 
 ## Status Summary
