@@ -133,6 +133,10 @@
    *  the masthead can guard rendering on it. */
   const mastheadTitle = $derived(deriveMastheadTitle(editingPath));
 
+  /** Red kicker above the title — the parent folder path for context
+   *  (spec §6). Empty string when the note is at the workspace root. */
+  const mastheadKicker = $derived(deriveMastheadKicker(editingPath));
+
   /** Live note content (frontmatter + body) for word/tag derivation. */
   const mastheadContent = $derived(getEditorContent());
 
@@ -140,6 +144,14 @@
     if (!path) return '';
     const leaf = path.includes('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
     return leaf.replace(/\.(md|hnotesdb|whiteboard|diagram|wnote)$/, '');
+  }
+
+  /** Derive the kicker (parent folder path) for the masthead. */
+  function deriveMastheadKicker(path: string | null): string {
+    if (!path) return '';
+    if (!path.includes('/')) return '';
+    const parent = path.substring(0, path.lastIndexOf('/'));
+    return parent || '';
   }
 
   /** Add a tag to the current note's frontmatter. Duplicates are ignored
@@ -429,6 +441,7 @@
         {#if mastheadTitle}
           <NoteMasthead
             title={mastheadTitle}
+            kicker={mastheadKicker}
             updated={modified}
             content={mastheadContent}
             onAddTag={handleAddTag}
@@ -508,18 +521,16 @@
     overflow-y: auto;
   }
 
-  /* Editorial reading measure (spec §5): 700px column, centered, generous
-     top + bottom padding so the title sits in a calm field and the bottom
-     of the doc never butts against the canvas edge. Body type is serif
-     17/1.72 — comfortable for prose, not for code. */
+  /* Almanac reading measure (spec §6): 720px column, centered,
+     padding 54px 40px 80px. Body type is serif 17/1.66. */
   .note-editor__measure {
-    max-width: 700px;
+    max-width: 720px;
     margin: 0 auto;
-    padding: 72px 40px 120px;
+    padding: 54px 40px 80px;
     position: relative;
     font-family: var(--font-read);
     font-size: 17px;
-    line-height: 1.72;
+    line-height: 1.66;
     color: var(--color-text-primary);
   }
 
@@ -527,96 +538,129 @@
   .note-editor__measure :global(.ProseMirror) {
     outline: none;
     min-height: 100%;
+    caret-color: var(--color-interactive);
   }
 
-  /* Doc title: serif 46/1.1, weight 500, tight tracking. */
+  /* Doc title rendered by NoteMasthead; ProseMirror h1 is a fallback. */
   .note-editor__measure :global(.ProseMirror h1) {
-    font-family: var(--font-read);
-    font-size: 46px;
-    line-height: 1.1;
-    font-weight: 500;
+    font-family: var(--font-disp);
+    font-size: 48px;
+    line-height: 1.03;
+    font-weight: 600;
     letter-spacing: -0.018em;
     color: var(--color-text-heading);
-    margin: 0 0 0.5em;
+    margin: 0 0 16px;
+    max-width: 18ch;
   }
 
-  /* Section heading: serif 25/1.28, weight 600 — no underline rule. */
+  /* Section heading: ui small-caps 13/.2em with a bottom 1px hair rule
+     (spec §6 `.prose h2`). */
   .note-editor__measure :global(.ProseMirror h2) {
-    font-family: var(--font-read);
-    font-size: 25px;
-    line-height: 1.28;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--color-text-heading);
-    margin: 34px 0 14px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    line-height: 1.3;
+    color: var(--color-text-primary);
+    margin: 30px 0 12px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--color-border-primary);
   }
 
-  /* Body paragraphs read better with text-wrap:pretty (rebalances the last
-     line). Bold gets the heading color to mirror the editorial mockup. */
+  .note-editor__measure :global(.ProseMirror h3) {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--color-text-heading);
+    margin: 24px 0 8px;
+  }
+
+  /* Body paragraphs — 17/1.66, text-wrap:pretty. Drop cap on the first
+     paragraph's first letter (spec §6 `.prose p.lead:first-letter`).
+     The `.lead` class is applied by the markdown renderer or manually. */
   .note-editor__measure :global(.ProseMirror p) {
-    margin: 0 0 20px;
+    margin: 0 0 18px;
     text-wrap: pretty;
+  }
+  .note-editor__measure :global(.ProseMirror p.lead:first-child:first-letter),
+  .note-editor__measure :global(.ProseMirror p:first-child:first-letter) {
+    font-family: var(--font-disp);
+    font-weight: 600;
+    float: left;
+    font-size: 62px;
+    line-height: 0.74;
+    padding: 6px 9px 0 0;
+    color: var(--color-interactive);
   }
   .note-editor__measure :global(.ProseMirror strong) {
     color: var(--color-text-heading);
-    font-weight: 600;
+    font-weight: 700;
   }
 
-  /* Links: brand-color text with a quiet 40%-opacity underline. The
-     color-mix gives us a per-theme tinted underline that pairs with the
-     link color without needing a separate token. */
+  /* Links: accent red text + 45%-opacity red border-bottom (spec §6). */
   .note-editor__measure :global(.ProseMirror a) {
     cursor: pointer;
-    color: var(--color-text-link);
+    color: var(--color-interactive);
     text-decoration: none;
-    border-bottom: 1px solid color-mix(in oklab, var(--color-text-link) 40%, transparent);
+    border-bottom: 1px solid color-mix(in oklab, var(--color-interactive) 45%, transparent);
     transition: border-color 0.15s ease;
   }
   .note-editor__measure :global(.ProseMirror a:hover) {
-    border-bottom-color: var(--color-text-link);
+    border-bottom-color: var(--color-interactive);
   }
 
-  /* Editorial blockquote: 2px brand-accent bar + italic serif. */
+  /* Blockquote: top 2px red rule + bottom 1px strong rule, Newsreader
+     italic 20 (spec §6). */
   .note-editor__measure :global(.ProseMirror blockquote) {
-    margin: 0 0 22px;
-    padding: 4px 0 4px 20px;
-    border-left: 2px solid var(--color-interactive);
-    color: var(--color-text-secondary);
+    margin: 0 0 18px;
+    padding: 14px 0;
+    border-top: 2px solid var(--color-interactive);
+    border-bottom: 1px solid var(--color-border-strong);
+    border-left: none;
+    color: var(--color-text-primary);
+    font-family: var(--font-disp);
     font-style: italic;
-    font-size: 16.5px;
-    line-height: 1.66;
+    font-size: 20px;
+    line-height: 1.34;
     background: none;
   }
   .note-editor__measure :global(.ProseMirror blockquote p) {
-    margin-bottom: 0;
+    margin: 0;
   }
 
-  /* Task list (checklist): TipTap renders ul[data-type=taskList] /
-     li[data-type=taskItem][data-checked=true|false]. Style the box itself
-     (an <input type=checkbox>) and recolor the label when done. */
+  /* Task list (checklist): 18px square box, 1.5px secondary-ink border,
+     no radius. Done → filled red + check glyph in paper color (spec §6). */
   .note-editor__measure :global(.ProseMirror ul[data-type='taskList']) {
     list-style: none;
     padding: 0;
-    margin: 0 0 22px;
+    margin: 0 0 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] li) {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 12px;
-    margin-bottom: 10px;
+    margin-bottom: 0;
+    font-size: 16.5px;
   }
   .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] li > label) {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    margin-top: 4px;
+    margin-top: 0;
   }
   .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] input[type='checkbox']) {
     appearance: none;
     width: 18px;
     height: 18px;
-    border-radius: 5px;
-    border: 1.5px solid var(--color-border-secondary);
+    border-radius: 0;
+    border: 1.5px solid var(--color-text-secondary);
     background: transparent;
     margin: 0;
     cursor: pointer;
@@ -628,8 +672,6 @@
   .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] input[type='checkbox']:checked) {
     background: var(--color-interactive);
     border-color: var(--color-interactive);
-    /* Lucide-equivalent check glyph baked into the SVG so we don't have to
-       mount a component into a contenteditable node. */
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: center;
@@ -640,34 +682,28 @@
     text-decoration: line-through;
   }
 
-  /* Images render at the full measure with the editorial 8px radius. */
+  /* Images render full-measure, no radius (spec §6). */
   .note-editor__measure :global(.ProseMirror img) {
     max-width: 100%;
     height: auto;
-    border-radius: 8px;
+    border-radius: 0;
   }
 
-  /* TipTap Placeholder extension — renders the "Begin writing" hint
-     via data-placeholder on the first empty paragraph. Tertiary text
-     so it recedes; brand-tinted caret so the cursor matches the
-     editorial accent system. */
-  .note-editor__measure :global(.ProseMirror) {
-    caret-color: var(--color-interactive);
-  }
+  /* Empty note: serif hint + red caret, no chips (spec §6). */
   .note-editor__measure :global(.ProseMirror p.is-editor-empty:first-child::before) {
     color: var(--color-text-tertiary);
+    font-style: italic;
     content: attr(data-placeholder);
     float: left;
     pointer-events: none;
     height: 0;
   }
 
-  /* Code blocks inside the editor — match the viewer's dark code-block look so
-     fenced code (including ```dbquery) is visually distinct while editing. */
+  /* Code blocks — zero radius, dark surface. */
   .note-editor__measure :global(.ProseMirror pre) {
     margin: 0 0 1em;
     padding: 0.85em 1em;
-    border-radius: var(--border-radius-md);
+    border-radius: 0;
     overflow-x: auto;
     background: var(--color-code-background);
     color: var(--color-code-text);
@@ -684,13 +720,13 @@
     font-family: inherit;
   }
 
-  /* Inline code spans — light surface, monospace, accent color. */
+  /* Inline code spans — mono, surface, zero radius. */
   .note-editor__measure :global(.ProseMirror code) {
     font-family: var(--font-mono);
     font-size: 0.875em;
     padding: 0.2em 0.4em;
     background: var(--color-surface-tertiary);
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     color: var(--color-danger);
   }
 
@@ -778,19 +814,20 @@
     font-style: italic;
   }
 
-  /* Wikilink styling in the editor */
+  /* Wikilink styling in the editor — Almanac: accent red, dashed bottom. */
   .note-editor__measure :global(a.wikilink) {
-    color: var(--color-primary);
-    text-decoration: underline;
+    color: var(--color-interactive);
+    text-decoration: none;
+    border-bottom: 1px dashed var(--color-interactive);
     cursor: pointer;
-    background: var(--color-primary-ghost);
-    border-radius: var(--border-radius-sm);
-    padding: 0 2px;
+    background: transparent;
+    border-radius: 0;
+    padding: 0 1px;
   }
 
   .note-editor__measure :global(a.wikilink:hover) {
-    color: var(--color-primary-medium);
-    background: var(--color-primary-ghost-hover);
+    border-bottom-style: solid;
+    background: var(--color-surface-active);
   }
 
   /* Table styling — ProseMirror tables rendered by TipTap.

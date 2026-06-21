@@ -26,6 +26,9 @@
   interface Props {
     /** Display name for the note (file name minus extension). */
     title: string;
+    /** Red ui small-caps kicker above the title — typically the parent
+     *  folder path for context. Omit to render no kicker. */
+    kicker?: string;
     /** Epoch millis of the most recent save, or null when not known. */
     updated?: number | null;
     /** Raw note content including any frontmatter — used to derive word
@@ -38,7 +41,7 @@
     onRemoveTag?: (tag: string) => void;
   }
 
-  let { title, updated = null, content, onAddTag, onRemoveTag }: Props = $props();
+  let { title, kicker = '', updated = null, content, onAddTag, onRemoveTag }: Props = $props();
 
   // Words-per-minute floor for "min read". 200 wpm is the commonly cited
   // average for prose reading; we round and clamp to ≥ 1 so very short
@@ -107,6 +110,9 @@
 </script>
 
 <header class="masthead">
+  {#if kicker}
+    <div class="kicker">{kicker}</div>
+  {/if}
   <h1 class="title">{title}</h1>
 
   <div class="meta">
@@ -177,24 +183,41 @@
     margin: 0 0 22px;
   }
 
+  /* Kicker — red ui small-caps above the title (spec §6). */
+  .kicker {
+    font-family: var(--font-ui);
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.26em;
+    text-transform: uppercase;
+    color: var(--color-interactive);
+    margin: 0 0 13px;
+    line-height: 1;
+  }
+
   .title {
-    font-family: var(--font-read);
-    font-size: 46px;
-    line-height: 1.1;
-    font-weight: 500;
+    font-family: var(--font-disp);
+    font-weight: 600;
+    font-size: 48px;
+    line-height: 1.03;
     letter-spacing: -0.018em;
     color: var(--color-text-heading);
     margin: 0 0 16px;
+    max-width: 18ch;
   }
 
+  /* Byline — mono 11/.04em, bottom strong rule (spec §6 `.byl`). */
   .meta {
     display: flex;
     align-items: center;
-    gap: 10px;
-    font-family: var(--font-ui);
-    font-size: 12.5px;
-    color: var(--color-text-tertiary);
+    gap: 9px;
     flex-wrap: wrap;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--color-text-secondary);
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--color-border-strong);
   }
 
   .meta .dot {
@@ -206,22 +229,26 @@
   }
 
   .tags {
-    margin-top: 18px;
+    margin-top: 16px;
     display: flex;
-    gap: 8px;
+    gap: 7px;
     flex-wrap: wrap;
     align-items: center;
   }
 
+  /* Tag pills — ui small-caps, 1px hair border, no fill, no color (spec §6). */
   .pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-family: var(--font-ui);
-    font-size: 12px;
-    padding: 3px 11px;
-    border-radius: 999px;
-    background: var(--color-surface-hover);
+    font-weight: 700;
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 3px 9px;
+    border-radius: 0;
+    background: transparent;
     border: 1px solid var(--color-border-primary);
     color: var(--color-text-secondary);
     line-height: 1.4;
@@ -245,10 +272,10 @@
     border: none;
     background: transparent;
     color: var(--color-text-tertiary);
-    border-radius: 50%;
+    border-radius: 0;
     cursor: pointer;
     opacity: 0;
-    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+    transition: opacity 0.12s ease, color 0.12s ease;
   }
 
   .pill:hover .pill-remove,
@@ -257,7 +284,6 @@
   }
 
   .pill-remove:hover {
-    background: var(--color-danger-ghost);
     color: var(--color-danger);
   }
 
@@ -271,24 +297,24 @@
     border: 1px dashed var(--color-border-secondary);
     background: transparent;
     color: var(--color-text-tertiary);
-    border-radius: 999px;
+    border-radius: 0;
     cursor: pointer;
-    transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    transition: color 0.12s ease, border-color 0.12s ease;
   }
 
   .add-tag:hover {
-    color: var(--color-text-primary);
-    border-color: var(--color-text-secondary);
-    background: var(--color-surface-hover);
+    color: var(--color-interactive);
+    border-color: var(--color-interactive);
   }
 
   .tag-input {
     font-family: var(--font-ui);
-    font-size: 12px;
-    line-height: 1.4;
-    padding: 3px 11px;
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 3px 9px;
     width: 110px;
-    border-radius: 999px;
+    border-radius: 0;
     border: 1px solid var(--color-border-focus);
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
@@ -299,10 +325,9 @@
     box-shadow: var(--shadow-focus-ring);
   }
 
+  /* Rule below masthead removed — the byline's strong bottom rule
+     replaces it. Keep .rule hidden for backward compat. */
   .rule {
-    height: 1px;
-    background: var(--color-border-primary);
-    border: none;
-    margin: 34px 0 0;
+    display: none;
   }
 </style>
