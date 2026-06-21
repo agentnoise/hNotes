@@ -653,8 +653,8 @@ This trades portability of annotations (they don't travel with the PDF) for clea
 
 #### Viewing — PDF.js
 
-- **Library**: `pdfjs-dist` from Mozilla. ~2MB gzipped. Lazy-loaded — only fetched when a PDF is first opened. Subsequent PDFs reuse the loaded library.
-- **Component**: new `PdfViewer.svelte` mounted by `AppShell.svelte` when `activeTab` is a `.pdf` path. Same lazy-load pattern as `WhiteboardEditor` and `DiagramEditor` (`{#await import('./PdfViewer.svelte')}`).
+- **Library**: `pdfjs-dist` from Mozilla. ~2MB gzipped, bundled into the main JS build per Decision 1. PDF open is instant from first click.
+- **Component**: new `PdfViewer.svelte` mounted by `AppShell.svelte` when `activeTab` is a `.pdf` path. Unlike `WhiteboardEditor` / `DiagramEditor` (which dynamic-import their canvas libraries because PDF.js is bundled), `PdfViewer` itself can still be code-split as a Svelte component (`{#await import('./PdfViewer.svelte')}`) since most of its weight is the library it imports.
 - **Controls**: page navigation (prev / next / jump-to-page), zoom (fit-width, fit-page, percentage), thumbnail strip (toggleable), keyboard shortcuts (arrow keys = page nav, `+`/`-` = zoom).
 - **Page rendering**: PDF.js renders to canvas. Annotation layer is a sibling `<svg>` element absolutely positioned over the canvas — highlights render as semi-transparent colored rects covering text quads, sticky notes as anchored markers.
 - **Theme awareness**: PDF.js supports invert / dark-mode filters. Apply via CSS filter on the canvas when `getCurrentMode()` resolves to a dark theme. Annotations stay rendered with their stored colors.
@@ -770,12 +770,11 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
 
 PDFs are file content; the annotation JSON sidecars are file content. Both encrypt at rest via §54's standard file-encryption layer — no special handling needed (this is exactly why the JSON-sidecar choice over SQLite was made). PDF.js loads the decrypted PDF bytes the same way the rest of the app loads any other file. Encrypted workspaces support PDFs in v1 without restriction.
 
-#### Open questions (need sign-off before Phase 1)
+#### Decisions (signed off 2026-06-20)
 
-1. **PDF.js bundle inclusion.** ~2MB gzipped is the largest new dep we've added. Two options:
-   - **(A) Lazy-load on first PDF open** (recommend). First PDF open has a noticeable load (~500ms-1s on a fast connection); subsequent opens are instant. Keeps the default bundle lean for users who don't use PDFs.
-   - **(B) Bundle into main JS**. PDF open is instant always. Initial app load grows by 2MB.
-2. **Sticky note styling.** Marker icon (small floating badge anchored to position) vs callout balloon (visible text bubble in-place). Recommend the marker — keeps the page chrome-free unless the user clicks; matches how Apple Preview / Adobe Acrobat have settled.
+1. **PDF.js bundle inclusion — Decision: (B) bundle into main JS.** PDF open is instant from the first click, no lazy-load delay. Initial app load grows by ~2MB gzipped. Rationale: PDFs are a first-class file kind, not a rarely-used feature; treating them as bundle-tax-worthy aligns with how they're being positioned. Also avoids the per-PDF-open latency that would otherwise show up on lower-bandwidth connections.
+
+2. **Sticky note styling — Decision: marker icon.** Small floating badge anchored to position; click opens a popover with the comment. Keeps the page chrome-free unless the user engages with the marker. Matches the convention in Apple Preview, Adobe Acrobat, and most other PDF viewers, so muscle memory transfers.
 
 #### Not in scope (v1)
 
