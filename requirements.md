@@ -1128,19 +1128,13 @@ Generic — works for any wikilink with a line anchor, not just flashcards. The 
   - Dataviz examples: review-history line chart, retention-rate by tag, due-cards-per-day bar chart (using the existing dataviz infrastructure over a derived in-memory view of the sidecars).
   - Optional: SM-2 → FSRS upgrade. FSRS is the modern algorithm Anki shipped. Pure-Rust implementations exist. Spec defers because SM-2 is simpler and adequate for v1.
 
-#### Open questions (need sign-off before Phase 1)
+#### Decisions (signed off 2026-06-21)
 
-1. **Cloze syntax choice.**
-   - **(A) `{{c::text}}` + `{{c1::text}}` Anki-style** (recommend). Matches Anki, which most SRS users have seen. Numbered groups for multi-cloze-per-card.
-   - **(B) `==text==` highlight-as-cloze**. Conflicts with markdown's normal highlight semantics (and the existing TipTap Highlight extension); rejected.
-   - **(C) `[[?text]]`**. Reuses wikilink shape, but conflates two concepts. Rejected.
-2. **Where the review UI surface lives.**
-   - **(A) Slash command opens a modal** (recommend). Lightweight, ad-hoc — start a review session from any note. Doesn't need a persistent UI affordance.
-   - **(B) Sidebar panel / dedicated tab**. More persistent but cluttered for users who only review occasionally.
-   - **(C) Both — slash command for review, sidebar for due-count badge**. Phase 3 nice-to-have.
-3. **Card front/back rendering inside the review modal.**
-   - **(A) Plain markdown via the existing `marked` pipeline** (recommend). Reuses `NoteViewer`'s renderer. Supports wikilinks, math (if §52 ships), inline images, etc.
-   - **(B) Custom minimal renderer**. Smaller plugin bundle but reinvents the wheel.
+1. **Cloze syntax — Decision: (A) `{{c::text}}` + `{{c1::text}}` Anki-style.** Matches Anki's convention, which most SRS users have already learned; muscle memory transfers. Numbered groups (`{{c1::}}` / `{{c2::}}` / …) handle the multi-cloze-per-card case naturally. Rejected (B) `==text==` because it conflicts with markdown's normal highlight semantics and the existing TipTap Highlight extension; rejected (C) `[[?text]]` because it conflates two unrelated concepts (wikilinks ≠ flashcards).
+
+2. **Review UI surface — Decision: (A) slash command opens a modal.** Lightweight, ad-hoc — start a review session from any note via `/review`. Doesn't require a persistent UI affordance in the sidebar or tab bar. (C) — adding a sidebar due-count badge alongside — stays available as a Phase 3 nice-to-have, but the modal is the v1 surface.
+
+3. **Card rendering — Decision: (A) reuse the existing `marked` pipeline.** Same renderer `NoteViewer` already uses. Wikilinks, math (when §52 ships), inline images, code highlighting — all just work because they already work in `NoteViewer`. Smaller plugin bundle (no new renderer) and free improvements when the core pipeline is upgraded.
 
 #### Interaction with §54 (encryption)
 
