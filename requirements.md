@@ -348,6 +348,115 @@ The structured-diagram feature (Svelte Flow editor over `.diagram` JSON files) i
 - Math autocomplete (`\alp...` → `\alpha`).
 - Mermaid → PNG/SVG export from the embed UI (browser save-as still works).
 
+### 53. Task Aggregation (dbquery over markdown tasks)
+
+Index task-list items (`- [ ]` and `- [x]`) from every `.md` file in a workspace into a per-workspace sidecar SQLite database, and expose it as a queryable target for the existing `dbquery` fenced-code-block surface. Lets a user write one note that pulls every open task across the workspace, filtered by source-note tags / folder / due date — without leaving the markdown source as the canonical truth.
+
+**Guiding principle: tasks live in the notes that contain them; the index is a derived projection, never authoritative.**
+
+Markdown stays the source of truth. A user "completes a task" by toggling the checkbox in the source note (whether by clicking it in the TipTap viewer/editor or by editing the raw `.md`). The indexer reflects the change on the next save. The aggregated table is read-only from `dbquery`'s perspective — no `UPDATE`/`INSERT`/`DELETE` allowed via the existing read-only authorizer. There is no separate "task model" or "tasks app" to learn — the workspace's tasks are just whatever the workspace's markdown says they are.
+
+#### Storage
+
+Per-workspace SQLite file at `<workspace_root>/.hnotes/tasks.hnotesdb`. The `.hnotes/` hidden directory is the conventional home for derived sidecar databases (semantic-search embeddings §51 will use the same dir). Schema:
+
+```sql
+CREATE TABLE tasks (
+  id INTEGER PRIMARY KEY,
+  path TEXT NOT NULL,            -- source note path (relative to workspace root)
+  line_number INTEGER NOT NULL,  -- 1-based, for "go to source" navigation
+  text TEXT NOT NULL,            -- task text after the "- [ ] " or "- [x] "
+  done INTEGER NOT NULL,         -- 0 = open, 1 = completed
+  tags TEXT NOT NULL,            -- JSON array of source-note frontmatter tags
+  note_modified INTEGER NOT NULL,
+  UNIQUE(path, line_number)
+);
+CREATE INDEX idx_tasks_done ON tasks(done);
+CREATE INDEX idx_tasks_path ON tasks(path);
+
+CREATE TABLE _hnotesdb_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- meta keys: schema_version, last_full_walk
+```
+
+Notes on the schema:
+- Uses the same `_hnotesdb_meta` table name as user-created `.hnotesdb` databases for consistency with existing infrastructure, but doesn't include `_hnotesdb_columns` (this is a fixed-schema system table, not a user-shaped database).
+- `tags` as a JSON-string column rather than a separate `task_tags` table keeps the query surface simple — `dbquery` users can write `json_extract(tags, '$') LIKE '%project-X%'` or `tags LIKE '%"project-X"%'` (SQLite has `json_extract` built in).
+- `line_number` is the column that makes "click → jump to source" possible in the dbquery result.
+
+#### Backend (`src/tasks/` new module)
+
+- `extractor.rs` — `extract_tasks(path: &str, content: &str, note_tags: &[String]) -> Vec<TaskRow>`. Pattern: `^\s*-\s*\[([ xX])\]\s+(.+)$` on each line. Captures the source line number, the box state, the trailing text. Tags are passed in (already extracted by the existing tag indexer); no re-parse.
+- `storage.rs` — `TaskIndex` wrapper around the sidecar SQLite file. `upsert_for_note(path, content, tags)` deletes existing rows for the note then inserts the freshly extracted ones (single transaction). `remove_for_note(path)` for deletes. `remove_prefix(dir)` for folder moves/deletes. `query_readonly(sql)` opens RO with the existing `databases::sqlite::install_readonly_authorizer()` and returns rows. `build_from_workspace_root(root)` for the full walk on first encounter.
+- `mod.rs` — re-exports.
+
+Plug into the existing note-CRUD hook points the same way the tag index and search index already do:
+
+| Hook | Action |
+|---|---|
+| `notes::create_note` | Extract from new content, insert rows. |
+| `notes::update_note` | Re-extract, upsert (delete-then-insert). |
+| `notes::delete_note` | Remove rows for that path. |
+| `notes::move_note` | Update `path` in-place (or remove-and-reinsert for simplicity). |
+| `batch::batch_*` | Iterate the per-path hooks. |
+| Startup | Full walk per workspace root if `.hnotes/tasks.hnotesdb` is missing or `last_full_walk` is older than some threshold (e.g. 7 days). |
+
+#### `dbquery` integration
+
+`dbquery` already routes via a `-- @from <path>` SQL-comment directive (`parseDbqueryFence` in `@utils/markdown.ts`). Two additions:
+
+1. **Standard path**: `-- @from .hnotes/tasks` — the user references the sidecar like any other `.hnotesdb` file. Backend resolves the relative path, opens RO, runs the query.
+2. **System alias**: `-- @from $tasks` (the `$` prefix marks system tables). Backend rewrites this to the actual sidecar path before opening. Same result, less ceremony.
+
+Backend `databases/query.rs`'s `analyze_select` doesn't need to change — the query is still a single `SELECT` against the `tasks` table, the editable-detection logic correctly marks it as **not editable** (because the FROM table is `tasks`, not the bare `data` table the editor pattern expects). The frontend `DbQueryEmbed` already handles non-editable results — they render as a plain table without inline cell editors.
+
+#### Frontend surface
+
+No new editor UI. Existing TipTap `TaskList`/`TaskItem` extensions already render checkboxes and persist `- [ ]` / `- [x]` to markdown — that's the only authoring surface.
+
+What does change:
+
+- **New slash command `/tasks`** — inserts a `dbquery` fence with a starter query:
+  ```
+  ```dbquery
+  -- @from $tasks
+  SELECT text, path, line_number
+  FROM tasks
+  WHERE done = 0
+  ORDER BY note_modified DESC
+  LIMIT 50
+  ```
+  ```
+- **"Go to source" affordance**: when a `dbquery` result includes both `path` and `line_number` columns, `DbQueryEmbed.svelte` renders each row with a clickable indicator that opens the source note via `openTab(path)` and (Phase 2) scrolls to the line. Generic — works for any `dbquery` that surfaces those two columns, not just tasks.
+- **Slash-command starter templates** (Phase 2): a few common patterns under a `/tasks-*` family — `/tasks-open` (all open), `/tasks-done-this-week` (completed since 7d ago), `/tasks-by-tag` (grouped by source-note tags), `/tasks-mine` (filter by `@<user>` mention in task text).
+
+#### Inline metadata (Phase 2 — out of scope for v1)
+
+Common task formats include inline metadata: `- [ ] write spec 📅 2026-06-25 #project-X !high @max`. The extractor can be extended to parse these:
+
+- `📅 YYYY-MM-DD` or `due:YYYY-MM-DD` → `due_date` column
+- `#tag` inline → adds to the row's `tags` (alongside source-note frontmatter tags)
+- `!low|!medium|!high` → `priority` column
+- `@username` → `assignee` column
+
+Decision deferred to Phase 2. v1 stores only the four columns above (text/done/path/line_number/tags-from-frontmatter) — simplest possible thing that delivers cross-note task queries.
+
+#### Phasing
+
+- **Phase 1** — `src/tasks/` backend module, sidecar SQLite, extractor, CRUD hooks, `$tasks`/`.hnotes/tasks` `dbquery` routing. Full walk on first encounter per workspace. No frontend changes — `/tasks` slash command not added yet; users can manually write `-- @from $tasks` queries.
+- **Phase 2** — `/tasks` slash command + a small family of starter queries; generic "go to source" affordance in `DbQueryEmbed` (path + line_number → click-to-open); dataviz-friendly examples in the slash-command templates (e.g. completion-rate bar chart by week).
+- **Phase 3** — inline metadata (due dates, inline tags, priority, assignee) per the section above; calendar view of upcoming due dates via `dataviz`; optional notification surface for overdue tasks.
+
+#### Not in scope (v1)
+
+- Inline metadata parsing (deferred to Phase 3 above).
+- Subtask hierarchy (nested `- [ ]` lines are flattened into separate rows; the `text` column doesn't preserve outline structure).
+- Recurring tasks (no `- [ ] backup database (weekly)` semantics).
+- Project / area groupings beyond the source-note's tags + folder path.
+- Editing tasks via `dbquery` — tasks are derived data, source-of-truth is the markdown. To complete a task, the user goes to the source note.
+- Cross-workspace task aggregation — same scoping rule as search and tags.
+- Task reminders / notifications.
+- A dedicated `TasksPanel` UI — the design intent is "tasks are notes" and the `dbquery` surface is the dashboard. If a dedicated panel ever ships, it'd just be `dbquery` under the hood.
+
 ---
 
 ## Status Summary
