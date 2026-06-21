@@ -22,7 +22,7 @@
   import TabBar from '@components/TabBar.svelte';
   import AiChatPanel from '@components/AiChatPanel.svelte';
   import AppRouter from '@components/AppRouter.svelte';
-  import Brain from 'lucide-svelte/icons/brain';
+  import GitFork from 'lucide-svelte/icons/git-fork';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import FileText from 'lucide-svelte/icons/file-text';
   import Settings from 'lucide-svelte/icons/settings';
@@ -146,7 +146,10 @@
   >
     <div class="app-sidebar-inner">
       <div class="app-sidebar-header">
-        <span class="app-sidebar-title">h<b>Notes</b></span>
+        <div class="app-sidebar-masthead">
+          <span class="app-sidebar-title">h<b>Notes</b></span>
+          <span class="app-sidebar-tag">A Field Notebook</span>
+        </div>
         <button
           class="app-sidebar-collapse-btn"
           onclick={toggleSidebar}
@@ -168,7 +171,7 @@
           title="Open workspace mindmap"
           aria-label="Open workspace mindmap"
         >
-          <Brain size={15} strokeWidth={1.75} /> Mindmap
+          <GitFork size={15} strokeWidth={1.75} /> Mindmap
         </button>
         <button
           class="app-nav-btn"

@@ -833,6 +833,7 @@
 
   <div
     class="tree-node"
+    class:folder={isFolder}
     class:selected
     class:multi-selected={multiSelected}
     class:drag-over-external={dropTargetPath === node.path && isExternalDragOver}
@@ -854,7 +855,6 @@
 >
   <div
     class="node-row"
-    style="padding-left: 8px"
     onmouseenter={() => (showActions = true)}
     onmouseleave={() => (showActions = false)}
   >
@@ -1042,39 +1042,41 @@
   .node-row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 10px;
-    border-radius: var(--border-radius-md);
+    gap: 9px;
+    padding: 0 6px;
+    border-radius: 0;
     cursor: pointer;
-    height: 34px;
+    height: 30px;
+    position: relative;
   }
 
   .node-row:hover {
     background-color: var(--color-surface-hover);
   }
 
-  /* Editorial active state — subtle tint + 2px accent bar + brand label.
-     Customized items keep their own tile color even when active. */
+  /* Almanac active state §3 `.row.on`: red wash + 3px red left seam
+     flush to the sidebar's left edge (left:-14px from the row's own
+     padding origin) + name/glyph recolored to accent red. Customized
+     tiles keep their own color — `.tile` is intentionally excluded so
+     user-assigned colors persist when selected. */
   .selected .node-row {
     background-color: var(--color-surface-active);
-    position: relative;
   }
   .selected .node-row::before {
     content: '';
     position: absolute;
-    left: -10px;
-    top: 6px;
-    bottom: 6px;
-    width: 2px;
-    border-radius: 2px;
+    left: -14px;
+    top: 0;
+    bottom: 0;
+    width: 3px;
     background: var(--color-interactive);
   }
 
   .multi-selected .node-row {
     background-color: var(--color-surface-multi-selected);
-    border-left: 3px solid var(--color-primary);
+    border-left: 3px solid var(--color-interactive);
     margin-left: -3px;
-    padding-right: 8px;
+    padding-right: 4px;
   }
 
 
@@ -1132,17 +1134,21 @@
     cursor: pointer;
     padding: 0;
     line-height: 1;
-    width: 16px;
+    width: 12px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
     color: var(--color-text-tertiary);
   }
+  .arrow-btn :global(svg) {
+    width: 12px;
+    height: 12px;
+  }
   .arrow-btn:hover { color: var(--color-text-primary); }
 
   .arrow-spacer {
-    width: 16px;
+    width: 12px;
     flex-shrink: 0;
   }
 
@@ -1156,7 +1162,7 @@
     padding: 0;
     cursor: pointer;
     flex-shrink: 0;
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     transition: background-color 0.15s;
   }
   .icon-btn:hover {
@@ -1170,8 +1176,9 @@
     cursor: pointer;
     text-align: left;
     padding: 0;
-    font-family: var(--font-ui);
-    font-size: 13.5px;
+    font-family: var(--font-read);
+    font-size: 14px;
+    font-weight: 400;
     color: var(--color-text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1179,9 +1186,14 @@
     min-width: 0;
   }
 
+  /* Folders read bolder than files (spec §3: folders 600, files 400). */
+  .folder .name-btn {
+    font-weight: 600;
+  }
+
   .selected .name-btn {
-    color: var(--color-primary);
-    font-weight: 500;
+    color: var(--color-interactive);
+    font-weight: 600;
   }
 
   /* Active row's default monochrome glyph recolors to brand accent
@@ -1194,9 +1206,12 @@
   .rename-input {
     flex: 1;
     border: 1px solid var(--color-border-focus);
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     padding: 1px 4px;
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 14px;
+    color: var(--color-text-primary);
+    background: var(--color-surface-primary);
     outline: none;
     min-width: 0;
   }
@@ -1204,7 +1219,8 @@
   .metadata {
     display: flex;
     gap: 8px;
-    font-size: 11px;
+    font-family: var(--font-mono);
+    font-size: 10px;
     color: var(--color-text-tertiary);
     flex-shrink: 0;
     margin-left: auto;
@@ -1230,7 +1246,7 @@
     border: none;
     cursor: pointer;
     padding: 4px;
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     color: var(--color-text-tertiary);
   }
   .action-btn:hover { color: var(--color-text-primary); }
@@ -1243,19 +1259,21 @@
     background-color: var(--color-danger-ghost);
   }
 
-  /* Editorial indent guides — thin vertical line marks nested levels. */
+  /* Almanac indent §3: kid 18px, kid2 32px, kid3 46px. The spec uses
+     padding-left on the row, not a border-left guide line. We achieve
+     the nested effect by giving each level's children container a
+     padding-left that compounds to the spec values. Depth 0 → kid 18,
+     depth 1 → kid2 32 (delta 14), depth 2+ → kid3 46 (delta 14). */
   .children {
-    margin-left: 17px;
-    padding-left: 6px;
-    border-left: 1px solid var(--color-border-primary);
+    padding-left: 14px;
   }
 
   /* Context menu */
   .context-menu {
     position: fixed;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-menu);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 150px;
@@ -1300,8 +1318,8 @@
     right: 0;
     top: 100%;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-menu);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 150px;

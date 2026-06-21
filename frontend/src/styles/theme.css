@@ -2781,6 +2781,7 @@ body {
   height: 100vh;
   overflow: hidden;
   background: var(--color-surface-sidebar);
+  border-right: 1px solid var(--color-border-strong);
   transition: width 200ms ease-out, min-width 200ms ease-out;
 }
 
@@ -2800,22 +2801,41 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 22px 20px 14px;
+  padding: 20px 20px 12px;
   flex-shrink: 0;
+  border-bottom: 3px solid var(--color-border-strong);
+}
+
+.app-sidebar-masthead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .app-sidebar-title {
-  font-family: var(--font-read);
+  font-family: var(--font-disp);
   font-style: italic;
-  font-size: 21px;
-  font-weight: 500;
+  font-size: 27px;
+  font-weight: 600;
   color: var(--color-text-heading);
   letter-spacing: -0.01em;
+  line-height: 1;
 }
 
 .app-sidebar-title b {
   font-weight: 600;
   font-style: normal;
+}
+
+.app-sidebar-tag {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 9.5px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  line-height: 1;
 }
 
 .app-sidebar-collapse-btn {
@@ -2901,24 +2921,33 @@ body {
 
 .app-sidebar-bottom {
   flex-shrink: 0;
-  padding: 8px 12px;
-  border-top: 1px solid var(--color-border-primary);
+  padding: 8px 14px 12px;
+  border-top: 1px solid var(--color-border-strong);
   background: var(--color-surface-sidebar);
 }
 
 .app-nav-btn {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
   width: 100%;
-  padding: 6px 10px;
+  padding: 6px 6px;
   background: none;
-  border: 1px solid transparent;
-  border-radius: var(--border-radius-md);
+  border: none;
   cursor: pointer;
-  font-size: 13px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--color-text-secondary);
   transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.app-nav-btn :global(svg) {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 
 .app-nav-btn:hover {
@@ -2927,9 +2956,7 @@ body {
 }
 
 .app-nav-btn.active {
-  background: var(--color-interactive-subtle);
   color: var(--color-interactive);
-  border-color: var(--color-border-active);
 }
 
 .app-main-area {
