@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.28.1
+**Current Version**: v0.28.2
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -273,7 +273,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 ### Tab System & Sidebar
 
 - **Tab model**: `openTab(path)` adds a new tab at the right end if not already open; switches to it if already open. No MRU reordering — tabs stay in the order they were opened.
-- **`TabBar.svelte`**: Horizontal scrollable tab bar between sidebar and content. Type icons from `fileNodeKind()`. Close via × button or middle-click. Active tab styled with `--color-surface-active`.
+- **`TabBar.svelte`**: Horizontal scrollable tab bar between sidebar and content. Almanac §4 styling (Phase 3): 42px transparent strip with `0 22px` padding + 1px strong bottom rule; ui 12/`.13em`/uppercase labels with 1px hair `border-right` separators; active = accent red text + 2px red bottom underline (flush to strip bottom, no bg fill, zero radius); first tab has no left padding. Close via × glyph (12px) or middle-click. Active tab no longer uses `--color-surface-active` bg fill — purely typographic + the underline.
 - **Content switching**: `App.svelte` renders content based on `activeTab`/`tabKind()` from tabs store, not router state. `$effect` watches `activeTab`, flushes auto-save on leave, loads content, updates router URL.
 - **Persistence**: `open_tabs`/`active_tab` saved to workspace via `PUT /workspaces/:id` with 500ms debounce. `restoreTabs()` filters stale paths. `TAB_TRASH = '__trash__'` sentinel for trash tab.
 - **Collapsible sidebar**: `sidebar.svelte.ts` store manages collapsed state. `Cmd/Ctrl+B` toggles. Persisted as `sidebar_collapsed` workspace setting. Transition: 200ms ease-out on width.

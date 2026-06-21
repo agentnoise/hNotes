@@ -76,7 +76,7 @@
             }
           }}
         >
-          <X size={13} strokeWidth={2} />
+          <X size={12} strokeWidth={2} />
         </span>
       </button>
     {/each}
@@ -86,19 +86,22 @@
 {/if}
 
 <style>
-  /* Editorial tab strip — literal port of the mockup .tabs/.tab rules.
-     Strip sits on the dark sidebar surface; the active tab "punches
-     through" to the page (canvas) color with a top accent bar. */
+  /* Almanac §4 tab strip — 42px, transparent surface, 0 22px padding,
+     1px strong bottom rule. Tabs are ui 12/.13em uppercase labels
+     separated by 1px hair border-right rules. Active = accent red text
+     + 2px red bottom underline flush to the strip's bottom (no bg
+     fill, no rounded corners). First tab has no left padding so its
+     label aligns flush with the strip's left edge. */
   .tab-bar {
     display: flex;
     flex-direction: row;
-    align-items: stretch;
+    align-items: center;
     min-height: 42px;
     max-height: 42px;
-    padding-left: 10px;
-    gap: 2px;
-    background: var(--color-surface-sidebar);
-    border-bottom: 1px solid var(--color-border-primary);
+    padding: 0 22px;
+    gap: 0;
+    background: transparent;
+    border-bottom: 1px solid var(--color-border-strong);
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: thin;
@@ -108,6 +111,7 @@
   .tab-bar-empty {
     min-height: 0;
     max-height: 0;
+    padding: 0;
     border-bottom: none;
     overflow: hidden;
   }
@@ -115,44 +119,54 @@
   .tab {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
     padding: 0 16px;
-    align-self: flex-end;
-    height: 33px;
+    height: 100%;
     border: none;
     background: transparent;
-    /* Inactive labels: use the mid (secondary) tier rather than tertiary.
-       Tertiary sat too close to the sidebar surface in dark themes; the
-       active tab still reads as different via primary text + surface
-       punch-through + the top accent bar. */
-    color: var(--color-text-secondary);
+    color: var(--color-text-tertiary);
     font-family: var(--font-ui);
-    font-size: 13px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
     cursor: pointer;
     white-space: nowrap;
     position: relative;
-    border-radius: 7px 7px 0 0;
+    border-right: 1px solid var(--color-border-primary);
     transition: color 0.12s ease;
   }
 
+  .tab:first-child {
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .tab:last-child {
+    border-right: none;
+  }
+
   .tab:hover {
-    color: var(--color-text-primary);
+    color: var(--color-text-secondary);
   }
 
   .tab.active {
-    background: var(--color-surface-primary);
-    color: var(--color-text-primary);
+    color: var(--color-interactive);
   }
 
   .tab.active::after {
     content: '';
     position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
+    left: 16px;
+    right: 16px;
+    bottom: -1px;
     height: 2px;
     background: var(--color-interactive);
-    border-radius: 2px 2px 0 0;
+  }
+
+  /* First tab's underline starts flush at the strip's left edge. */
+  .tab:first-child.active::after {
+    left: 0;
   }
 
   .tab-name {
@@ -167,14 +181,14 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    opacity: 0.4;
+    opacity: 0.5;
     color: inherit;
     transition: opacity 0.12s ease;
   }
 
   .tab-close :global(svg) {
-    width: 13px;
-    height: 13px;
+    width: 12px;
+    height: 12px;
   }
 
   .tab-close:hover {
