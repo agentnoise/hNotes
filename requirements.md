@@ -332,11 +332,7 @@ The structured-diagram feature (Svelte Flow editor over `.diagram` JSON files) i
 - `MindmapOverlay` (radial backlink view) — unchanged.
 - `canvas_files.rs` (backend) — still serves whiteboards and written-notes.
 
-**Migration story for existing `.diagram` files**: open question, recommend **(B)** below as the default but flag it for sign-off before implementation.
-
-  - **(A) Hard removal, no migration.** Existing `.diagram` files become unviewable. Simplest. Acceptable only if no `.diagram` files exist in any workspace anyone cares about.
-  - **(B) One-release read-only viewer.** Keep `DiagramEditor.svelte` mounted in read-only mode (no edit toolbar, no drag, no save) for one release so users can copy content elsewhere. Drop the create flow and all the editing infrastructure now; keep just the file-tree icon + a viewer. Removed entirely the release after.
-  - **(C) Best-effort auto-conversion to Mermaid.** A migration script walks `.diagram` files and emits a sibling `.md` file with a `mermaid` fence approximating the structure (flowchart layout, ignoring colors/positions). Effort-heavy and lossy.
+**Migration story for existing `.diagram` files**: hard removal, no migration. Decided 2026-06-20 — no `.diagram` files exist in any workspace that needs preservation. The file kind, the route, and all UI affordances are removed in one cut as part of Phase 3. Any stray `.diagram` files left on disk simply stop appearing in the file tree (the indexer no longer recognizes the extension) and stop being routable. They aren't deleted from disk — users can manually open them as raw JSON if they ever care to recover the content.
 
 #### Phasing
 
