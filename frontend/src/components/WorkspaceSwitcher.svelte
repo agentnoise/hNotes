@@ -9,8 +9,8 @@
   import Check from 'lucide-svelte/icons/check';
   import Plus from 'lucide-svelte/icons/plus';
   import Settings from 'lucide-svelte/icons/settings';
-  import Boxes from 'lucide-svelte/icons/boxes';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
+  import Hexagon from 'lucide-svelte/icons/hexagon';
+  import ChevronsUpDown from 'lucide-svelte/icons/chevrons-up-down';
 
   interface Props {
     /** Where the switcher is rendered. Affects layout/typography:
@@ -171,14 +171,14 @@
       aria-haspopup="listbox"
     >
       {#if variant === 'tree-root'}
-        <span class="workspace-glyph" aria-hidden="true">
-          <Boxes size={16} strokeWidth={1.75} />
+        <span class="workspace-seal" aria-hidden="true">
+          <Hexagon size={12} strokeWidth={1.5} />
         </span>
       {/if}
       <span class="workspace-name">{activeName}</span>
       {#if variant === 'tree-root'}
         <span class="workspace-arrow workspace-arrow--tree-root" aria-hidden="true">
-          <ChevronDown size={14} strokeWidth={2} />
+          <ChevronsUpDown size={14} strokeWidth={1.75} />
         </span>
       {:else}
         <span class="workspace-arrow" aria-hidden="true">▾</span>
@@ -258,7 +258,7 @@
     border: none;
     cursor: pointer;
     padding: 2px 6px;
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     font-size: 14px;
     font-weight: 600;
     color: var(--color-text-primary);
@@ -305,11 +305,9 @@
     opacity: 0.6;
   }
 
-  /* === tree-root variant: workspace renders as the topmost file-tree
-        item. Same proportions as a FileTreeNode row (34px / gap 10px /
-        padding 0 10px) so it visually belongs with the tree below.
-        Outer margin is owned by the wrapping row in FileTree, so the
-        switcher can share that row with sibling action icons. */
+  /* === tree-root variant: Almanac §3 `.wsname`. Hexagon seal in a 22px
+        square outline + workspace name in Newsreader 19 + chevrons-up-down
+        affordance. The whole .wsname is the picker trigger. */
   .workspace-switcher--tree-root {
     flex: 1;
     min-width: 0;
@@ -319,15 +317,17 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: var(--border-radius-md);
-    font-family: var(--font-ui);
-    font-size: 13.5px;
-    font-weight: 600;
+    gap: 9px;
+    height: auto;
+    padding: 5px 7px;
+    margin: -5px 0;
+    border-radius: 0;
+    font-family: var(--font-disp);
+    font-size: 19px;
+    font-weight: 500;
     text-transform: none;
     letter-spacing: 0;
+    line-height: 1.1;
     color: var(--color-text-heading);
   }
 
@@ -335,13 +335,13 @@
     background: var(--color-surface-hover);
   }
 
-  .workspace-switcher-btn--tree-root .workspace-glyph {
+  .workspace-seal {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
-    height: 18px;
-    color: var(--color-text-tertiary);
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--color-text-primary);
     flex-shrink: 0;
   }
 
@@ -349,6 +349,9 @@
     flex: 1;
     max-width: none;
     text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .workspace-arrow--tree-root {
@@ -357,6 +360,7 @@
     justify-content: center;
     color: var(--color-text-tertiary);
     opacity: 1;
+    flex-shrink: 0;
   }
 
   .workspace-dropdown {
@@ -365,8 +369,8 @@
     top: 100%;
     margin-top: 4px;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-menu);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 160px;
@@ -436,8 +440,10 @@
     border: none;
     cursor: pointer;
     text-align: left;
+    font-family: var(--font-ui);
     font-size: 12px;
-    color: var(--color-text-secondary);
+    letter-spacing: 0.02em;
+    color: var(--color-interactive);
     transition: background-color 0.1s ease;
   }
 

@@ -70,7 +70,6 @@
   import Folder from 'lucide-svelte/icons/folder';
   import Bot from 'lucide-svelte/icons/bot';
   import Info from 'lucide-svelte/icons/info';
-  import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import Plus from 'lucide-svelte/icons/plus';
   import FilePlus from 'lucide-svelte/icons/file-plus';
   import FolderPlus from 'lucide-svelte/icons/folder-plus';
@@ -82,6 +81,7 @@
   import Download from 'lucide-svelte/icons/download';
   import AlertCircle from 'lucide-svelte/icons/alert-circle';
   import CalendarPlus from 'lucide-svelte/icons/calendar-plus';
+  import Calendar from 'lucide-svelte/icons/calendar';
   import Search from 'lucide-svelte/icons/search';
 
   /** Whether to show the ⌘ glyph (macOS) vs "Ctrl" (everywhere else)
@@ -381,10 +381,6 @@
     clearMultiSelection();
   }
 
-  function handleRefresh(): void {
-    refreshTree();
-  }
-
   async function handleDailyNote(): Promise<void> {
     await openOrCreateDailyNote();
   }
@@ -562,28 +558,16 @@
   </div>
 
   <div class="tree-content" onclick={handleTreeContentClick}>
-    <!-- Topmost item: workspace label + workspace-level actions inline.
-         Theme toggle, refresh, daily note, and the New menu all live in
-         this row so the workspace truly is the root with actions on it. -->
+    <!-- Workspace row: switcher (hexagon seal + name + chevrons) on the
+         left, flex spacer, then the action rail — plus (new menu),
+         calendar (daily note), theme-toggle. Same horizontal inset as a
+         tree-node row so the workspace name aligns with folder names. -->
     <div class="workspace-row">
       <WorkspaceSwitcher variant="tree-root" />
       <div class="workspace-actions">
-        <ThemeToggle />
-        <button class="icon-btn" onclick={handleRefresh} title="Refresh" aria-label="Refresh tree">
-          <RefreshCw size={15} strokeWidth={1.75} />
-        </button>
-        <button
-          class="icon-btn"
-          onclick={handleDailyNote}
-          disabled={getWorkspaces().length === 0}
-          title="Daily note"
-          aria-label="Open today's note"
-        >
-          <CalendarPlus size={15} strokeWidth={1.75} />
-        </button>
         <div class="new-menu-container">
           <button class="icon-btn" onclick={toggleNewMenu} title="New" aria-label="Create new item">
-            <Plus size={15} strokeWidth={2} />
+            <Plus size={17} strokeWidth={1.9} />
           </button>
           {#if showNewMenu}
             <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
@@ -621,6 +605,16 @@
             </div>
           {/if}
         </div>
+        <button
+          class="icon-btn"
+          onclick={handleDailyNote}
+          disabled={getWorkspaces().length === 0}
+          title="Daily note"
+          aria-label="Open today's note"
+        >
+          <Calendar size={17} strokeWidth={1.9} />
+        </button>
+        <ThemeToggle />
       </div>
     </div>
 
@@ -699,7 +693,7 @@
      for the Ctrl/Cmd+K shortcut. */
   .search-wrapper {
     position: relative;
-    margin: 4px 14px 10px;
+    margin: 12px 16px 4px;
     flex-shrink: 0;
   }
 
@@ -708,12 +702,12 @@
     flex-direction: row;
     flex-wrap: nowrap;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     height: 34px;
-    padding: 0 10px;
+    padding: 0 11px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 8px;
-    background: var(--color-surface-primary);
+    border-radius: 0;
+    background: var(--color-surface-secondary);
     cursor: text;
     transition: border-color 0.12s ease;
   }
@@ -723,8 +717,8 @@
   }
 
   .search-bar :global(svg) {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
     flex-shrink: 0;
     color: var(--color-text-tertiary);
   }
@@ -745,6 +739,7 @@
     appearance: none;
     font-family: var(--font-ui);
     font-size: 13px;
+    letter-spacing: 0.02em;
     line-height: 1;
     color: var(--color-text-primary);
     padding: 0;
@@ -752,7 +747,7 @@
   }
 
   .search-bar__input::placeholder {
-    color: var(--color-text-secondary);
+    color: var(--color-text-tertiary);
   }
 
   /* Squash Chrome's autofill yellow — it paints via a -webkit
@@ -770,11 +765,11 @@
   .search-bar__kbd {
     margin-left: auto;
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 10px;
     letter-spacing: 0.04em;
     color: var(--color-text-tertiary);
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     padding: 1px 5px;
     flex-shrink: 0;
   }
@@ -789,8 +784,8 @@
     max-height: 320px;
     overflow-y: auto;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     z-index: var(--z-index-dropdown, 50);
     padding: 4px;
@@ -812,22 +807,20 @@
     color: var(--color-danger);
   }
 
-  /* Workspace row — topmost item of the tree. Holds the workspace
-     dropdown trigger plus the four workspace-level action icons
-     (theme / refresh / daily note / new menu). Same horizontal inset
-     as a tree-node row (10px) so the workspace name aligns with the
-     folder names below it. Explicit flex-direction + width because
-     ThemeToggle's button defaults to display:flex (block-level)
-     which would otherwise force a vertical stack if the parent ever
-     fell back to display:block. */
+  /* Workspace row — Almanac §3 `.wspick`: switcher (hexagon seal + name
+     + chevrons) on the left, flex spacer in the middle (owned by the
+     switcher's flex:1), action rail on the right with 28px square icon
+     buttons (plus / calendar / theme-toggle). Same horizontal inset as
+     the spec's 16px left / 12px right padding. */
   .workspace-row {
     display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     width: auto;
-    margin: 0 10px 6px;
+    margin: 0;
+    padding: 8px 12px 8px 16px;
   }
 
   .workspace-actions {
@@ -835,26 +828,35 @@
     flex-direction: row;
     flex-wrap: nowrap;
     align-items: center;
-    gap: 2px;
+    gap: 1px;
     flex-shrink: 0;
   }
 
+  /* Almanac `.tbtn` — 28px square icon button, hover = red. */
   .icon-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    width: 28px;
+    height: 28px;
     background: none;
     border: none;
     cursor: pointer;
-    padding: 4px;
-    border-radius: var(--border-radius-sm);
-    color: var(--color-text-secondary);
+    padding: 0;
+    border-radius: 0;
+    color: var(--color-text-primary);
     line-height: 1;
+  }
+
+  .icon-btn :global(svg) {
+    width: 17px;
+    height: 17px;
+    stroke-width: 1.9;
   }
 
   .icon-btn:hover {
     background: var(--color-surface-hover);
-    color: var(--color-text-primary);
+    color: var(--color-interactive);
   }
 
   .icon-btn:disabled {
@@ -863,7 +865,7 @@
   }
   .icon-btn:hover:disabled {
     background: none;
-    color: var(--color-text-secondary);
+    color: var(--color-text-primary);
   }
 
   .new-menu-container {
@@ -875,8 +877,8 @@
     right: 0;
     top: 100%;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-menu);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 150px;
@@ -893,7 +895,9 @@
     border: none;
     cursor: pointer;
     text-align: left;
-    font-size: 13px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    letter-spacing: 0.02em;
     color: var(--color-text-primary);
   }
 
@@ -911,7 +915,7 @@
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 4px 0;
+    padding: 0 14px;
     position: relative;
   }
 
@@ -939,7 +943,7 @@
     z-index: var(--z-index-sticky);
     background: var(--color-drop-overlay-bg);
     border: 2px dashed var(--color-drop-overlay-border);
-    border-radius: var(--border-radius-md);
+    border-radius: 0;
     display: flex;
     align-items: center;
     justify-content: center;
