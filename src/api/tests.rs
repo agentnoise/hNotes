@@ -9492,3 +9492,182 @@ async fn test_upload_plugin_returns_full_plugin_summary() {
     assert_eq!(json["has_server"], false);
     assert_eq!(json["has_client"], true);
 }
+
+/// §56 web-clipper-plugin end-to-end: upload, enable, POST /clip, verify
+/// the note lands at the expected path with the expected frontmatter and
+/// body. Skipped if the plugin zip isn't built (build it with
+/// `python3 web-clipper-plugin/build.py`).
+#[tokio::test]
+async fn test_web_clipper_plugin_dispatch() {
+    let zip_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("web-clipper-plugin")
+        .join("web-clipper.zip");
+    if !zip_path.exists() {
+        eprintln!(
+            "skipping: build web-clipper.zip first with `python3 web-clipper-plugin/build.py`"
+        );
+        return;
+    }
+    let zip_bytes = std::fs::read(&zip_path).expect("read web-clipper zip");
+    let (app, tmp) = test_app();
+    let workspace_root = tmp.path();
+
+    // Upload the plugin.
+    assert_eq!(upload_plugin(&app, zip_bytes).await, StatusCode::CREATED);
+
+    // Enable it so the runtime loads the WASM module.
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/plugins/web-clipper/enable")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+
+    // Build the request body per the plugin's expected shape. The
+    // `workspace` body field is the folder prefix (set by the
+    // extension's subfolder field). Plugin settings no longer have a
+    // target_folder -- the body field is the single source of truth.
+    let body = serde_json::json!({
+        "settings": {
+            "filename_template": "{date}-{slug}.md",
+            "default_tags": "research",
+            "add_url_to_frontmatter": true,
+            "add_clipped_at_to_frontmatter": true,
+            "add_selection_as_quote": true
+        },
+        "title": "Hello World",
+        "url": "https://example.com/article",
+        "markdown": "Body text.",
+        "selection": "the chosen phrase",
+        "clipped_at": "2026-06-20T15:30:00Z",
+        "tags": ["ai", "research"],
+        "workspace": "Clippings"
+    });
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins/web-clipper/clip")
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body_bytes = body_bytes(resp.into_body()).await;
+    let response: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+    let path = response["path"].as_str().expect("path in response");
+    assert_eq!(path, "Clippings/2026-06-20-hello-world.md");
+
+    // Verify the file landed on disk with the expected content.
+    let note_path = workspace_root.join(path);
+    let content = std::fs::read_to_string(&note_path).expect("read note");
+    // Frontmatter: url, clipped_at, tags (merged + deduped, defaults-first).
+    assert!(content.starts_with("---\n"), "got: {content}");
+    assert!(content.contains("url: https://example.com/article"));
+    assert!(content.contains("clipped_at: 2026-06-20T15:30:00Z"));
+    assert!(content.contains("tags: [\"research\", \"ai\"]"));
+    // Selection blockquote (toggle is on, selection is set).
+    assert!(content.contains("> the chosen phrase\n\n"));
+    // Body.
+    assert!(content.ends_with("Body text.\n"));
+}
+
+/// §56 web-clipper-plugin dispatch via `?workspace=<uuid>`. Creates a
+/// workspace, then clips with the workspace id (no absolute path). Verifies
+/// the note lands inside the workspace's root_path, NOT the global data
+/// dir. This guards against the silent-failure mode where the plugin
+/// reported success but wrote to the wrong location. Skipped if the zip
+/// isn't built.
+#[tokio::test]
+async fn test_web_clipper_plugin_dispatch_via_workspace_id() {
+    let zip_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("web-clipper-plugin")
+        .join("web-clipper.zip");
+    if !zip_path.exists() {
+        eprintln!(
+            "skipping: build web-clipper.zip first with `python3 web-clipper-plugin/build.py`"
+        );
+        return;
+    }
+    let zip_bytes = std::fs::read(&zip_path).expect("read web-clipper zip");
+    let (app, tmp) = test_app();
+
+    // Create a separate workspace directory.
+    let workspace_dir = workspace_root(&tmp, "MyWorkspace");
+    let create_body = serde_json::json!({
+        "name": "MyWorkspace",
+        "root_path": workspace_dir,
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_vec(&create_body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = body_json(resp.into_body()).await;
+    let workspace_id = created["id"].as_str().expect("id").to_string();
+
+    // Upload + enable the plugin.
+    assert_eq!(upload_plugin(&app, zip_bytes).await, StatusCode::CREATED);
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/plugins/web-clipper/enable")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+
+    // Clip with `?workspace=<uuid>` (this is what the extension sends).
+    // The body `workspace` field is the folder prefix -- set here to
+    // "Clippings" to match what a real extension would send.
+    let body = serde_json::json!({
+        "settings": {
+            "filename_template": "{date}-{slug}.md",
+            "default_tags": "",
+            "add_url_to_frontmatter": false,
+            "add_clipped_at_to_frontmatter": false,
+            "add_selection_as_quote": false
+        },
+        "title": "Workspace Routed",
+        "url": "https://example.com/w",
+        "markdown": "routed body.",
+        "selection": null,
+        "clipped_at": "2026-06-20T15:30:00Z",
+        "tags": [],
+        "workspace": "Clippings"
+    });
+    let uri = format!(
+        "/api/v1/plugins/web-clipper/clip?workspace={}",
+        workspace_id
+    );
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(&uri)
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body_bytes = body_bytes(resp.into_body()).await;
+    let response: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+    let path = response["path"].as_str().expect("path in response");
+    assert_eq!(path, "Clippings/2026-06-20-workspace-routed.md");
+
+    // Verify the file is INSIDE the workspace dir, NOT the data dir.
+    let workspace_path = std::path::Path::new(&workspace_dir).join(path);
+    assert!(
+        workspace_path.exists(),
+        "expected file at workspace path {}",
+        workspace_path.display()
+    );
+
+    // An unknown workspace id should be rejected with 404.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins/web-clipper/clip?workspace=00000000-0000-0000-0000-000000000000")
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}

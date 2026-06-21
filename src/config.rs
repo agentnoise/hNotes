@@ -24,6 +24,17 @@ pub struct Settings {
     /// Env: comma-separated `HNOTES_TRUSTED_PROXIES=10.0.0.0/8,127.0.0.1/32`.
     #[serde(default)]
     pub trusted_proxies: Vec<String>,
+
+    /// Browser-extension IDs allowed to call the hnotes API via CORS. The
+    /// backend auto-builds `chrome-extension://<id>` and `moz-extension://<id>`
+    /// origins from every entry and appends them to the CORS allow list.
+    /// Sideloaded Chrome extensions have random per-install IDs; copy yours
+    /// from `chrome://extensions`. Firefox extensions have random per-install
+    /// UUIDs. Empty by default.
+    ///
+    /// Env: comma-separated `HNOTES_CORS_EXTENSION_IDS=abc,def`.
+    #[serde(default)]
+    pub cors_extension_ids: Vec<String>,
 }
 
 fn default_session_max_age_hours() -> u64 {
@@ -50,18 +61,47 @@ impl Settings {
             .set_default("rate_limit_max_attempts", 5_i64)?
             .set_default("rate_limit_lockout_seconds", 30_i64)?
             .set_default("trusted_proxies", Vec::<String>::new())?
+            .set_default("cors_extension_ids", Vec::<String>::new())?
             .add_source(config::File::with_name("config").required(false))
             .add_source(
                 Environment::with_prefix("HNOTES")
                     .try_parsing(true)
                     .separator("__")
                     .list_separator(",")
-                    .with_list_parse_key("trusted_proxies"),
+                    .with_list_parse_key("trusted_proxies")
+                    .with_list_parse_key("cors_extension_ids"),
             )
             .build()?
             .try_deserialize()?;
 
         Ok(s)
+    }
+
+    /// Build the CORS origin allow list from explicit origins and
+    /// browser-extension IDs. Combines:
+    ///  - entries from `cors_origins` (verbatim, parsed as-is)
+    ///  - one `chrome-extension://<id>` and one `moz-extension://<id>` per
+    ///    entry in `cors_extension_ids` (one config entry covers both
+    ///    browsers).
+    ///
+    /// Returns parsed `HeaderValue`s ready for the CORS layer. Failed
+    /// parses (from malformed explicit origins) are silently dropped.
+    pub fn build_cors_origins(
+        cors_origins: &[String],
+        cors_extension_ids: &[String],
+    ) -> Vec<axum::http::HeaderValue> {
+        let mut out: Vec<axum::http::HeaderValue> = cors_origins
+            .iter()
+            .filter_map(|o| o.parse::<axum::http::HeaderValue>().ok())
+            .collect();
+        for id in cors_extension_ids {
+            for scheme in &["chrome-extension", "moz-extension"] {
+                if let Ok(v) = format!("{}://{}", scheme, id).parse::<axum::http::HeaderValue>() {
+                    out.push(v);
+                }
+            }
+        }
+        out
     }
 }
 
@@ -81,8 +121,10 @@ mod tests {
             rate_limit_max_attempts: 5,
             rate_limit_lockout_seconds: 30,
             trusted_proxies: vec![],
+            cors_extension_ids: vec![],
         };
         assert!(s.trusted_proxies.is_empty());
+        assert!(s.cors_extension_ids.is_empty());
     }
 
     #[test]
@@ -99,5 +141,119 @@ mod tests {
         let s: Settings = serde_json::from_str(json).expect("deserialize");
         assert_eq!(s.trusted_proxies.len(), 3);
         assert_eq!(s.trusted_proxies[0], "127.0.0.1/32");
+    }
+
+    #[test]
+    fn test_cors_extension_ids_default_is_empty() {
+        let s = Settings {
+            port: 9080,
+            data_dir: PathBuf::from("./data"),
+            cors_origins: vec![],
+            log_level: "info".to_string(),
+            log_format: "pretty".to_string(),
+            session_max_age_hours: 720,
+            rate_limit_max_attempts: 5,
+            rate_limit_lockout_seconds: 30,
+            trusted_proxies: vec![],
+            cors_extension_ids: vec![],
+        };
+        assert!(s.cors_extension_ids.is_empty());
+    }
+
+    #[test]
+    fn test_cors_extension_ids_accepts_list() {
+        let json = r#"{
+            "port": 9080,
+            "data_dir": "./data",
+            "cors_origins": [],
+            "log_level": "info",
+            "log_format": "pretty",
+            "cors_extension_ids": ["abcdefghijklmnop", "uuid-firefox-1234"]
+        }"#;
+        let s: Settings = serde_json::from_str(json).expect("deserialize");
+        assert_eq!(s.cors_extension_ids.len(), 2);
+        assert_eq!(s.cors_extension_ids[0], "abcdefghijklmnop");
+        assert_eq!(s.cors_extension_ids[1], "uuid-firefox-1234");
+    }
+
+    #[test]
+    fn test_build_cors_origins_empty() {
+        let origins = Settings::build_cors_origins(&[], &[]);
+        assert!(origins.is_empty());
+    }
+
+    #[test]
+    fn test_build_cors_origins_preserves_explicit_origins() {
+        let origins = Settings::build_cors_origins(&["https://app.example.com".to_string()], &[]);
+        let as_strs: Vec<String> = origins
+            .iter()
+            .map(|o| o.to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(as_strs, vec!["https://app.example.com".to_string()]);
+    }
+
+    #[test]
+    fn test_build_cors_origins_synthesizes_both_browser_schemes() {
+        let origins = Settings::build_cors_origins(&[], &["abcdefghijklmnop".to_string()]);
+        let as_strs: Vec<String> = origins
+            .iter()
+            .map(|o| o.to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            as_strs,
+            vec![
+                "chrome-extension://abcdefghijklmnop".to_string(),
+                "moz-extension://abcdefghijklmnop".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_build_cors_origins_combines_explicit_and_extension() {
+        let origins = Settings::build_cors_origins(
+            &["https://app.example.com".to_string()],
+            &["ext-1".to_string(), "ext-2".to_string()],
+        );
+        let as_strs: Vec<String> = origins
+            .iter()
+            .map(|o| o.to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            as_strs,
+            vec![
+                "https://app.example.com".to_string(),
+                "chrome-extension://ext-1".to_string(),
+                "moz-extension://ext-1".to_string(),
+                "chrome-extension://ext-2".to_string(),
+                "moz-extension://ext-2".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_build_cors_origins_drops_unparseable_explicit_origins() {
+        // The CORS layer rejects (drops) entries that won't parse as a
+        // HeaderValue. HeaderValue rejects bytes outside the visible-ASCII
+        // range, including embedded NULs. Extension IDs are always wrapped
+        // in a known scheme so they always parse.
+        let origins = Settings::build_cors_origins(
+            &[
+                "https://app.example.com".to_string(),
+                "bad\0origin".to_string(),
+            ],
+            &["ext-1".to_string()],
+        );
+        let as_strs: Vec<String> = origins
+            .iter()
+            .map(|o| o.to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            as_strs,
+            vec![
+                "https://app.example.com".to_string(),
+                "chrome-extension://ext-1".to_string(),
+                "moz-extension://ext-1".to_string(),
+            ]
+        );
     }
 }

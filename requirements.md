@@ -790,9 +790,11 @@ PDFs are file content; the annotation JSON sidecars are file content. Both encry
 - Annotation graph view (visualizing annotation-to-note links).
 - PDF.js full-text search (its own internal search) — defer to Phase 3's Tantivy integration.
 
-### 56. Web Clipper (Plugin)
+### 56. Web Clipper (Plugin) — ✅ Phase 1 Shipped (v0.28.3)
 
 Ship a web clipper as a hnotes plugin plus a companion browser extension. User clicks the extension icon (or right-clicks a page selection); the extension converts the page to clean Markdown, POSTs it to the hnotes backend with the user's API key; a plugin endpoint receives the payload and writes a note in a configured folder. No new file kind, no new core feature — just a small consumer of the existing plugin runtime and API-key auth.
+
+**Phase 1 status**: shipped as of v0.28.3. See `documentation/web_clipper.md` for the user guide and `goals/archived/56-web-clipper.md` for the implementation summary. Phase 2 (duplicate detection, image handling) and Phase 3 (store distribution, clip-with-preview) remain in the "Out of Scope" list below.
 
 #### Guiding principle: this is a plugin, not a core feature
 
@@ -849,7 +851,7 @@ Standard hnotes plugin layout (per the existing `src/plugins/manifest.rs` schema
   - `permissions`: `["WriteNotes"]` (only permission needed)
   - `server`: `{ wasm: "web-clipper.wasm", endpoints: ["POST /clip"] }`
   - `settings`: see below
-- **Endpoint**: `POST /clip` (resolved at runtime to `/api/v1/plugins/web-clipper/clip`). Request body shape:
+- **Endpoint**: `POST /clip` (resolved at runtime to `/api/v1/plugins/web-clipper/clip`). The dispatch handler accepts `?root=<absolute-path>` (headless) OR `?workspace=<uuid>` (the extension's flow; the backend resolves the UUID via `WorkspaceManager`). Request body shape:
   ```json
   {
     "title": "Article title",
@@ -857,16 +859,18 @@ Standard hnotes plugin layout (per the existing `src/plugins/manifest.rs` schema
     "markdown": "...converted markdown body...",
     "selection": null,
     "clipped_at": "2026-06-20T15:30:00Z",
-    "tags": ["research", "ai"]
+    "tags": ["research", "ai"],
+    "workspace": "Clippings"
   }
   ```
-- **Settings** (per the existing `PluginSettingDef` schema):
-  - `target_folder` (string, default `"Clippings"`) — relative path within the workspace.
+  `workspace` is the folder prefix (set by the extension's "Subfolder" Options field). When empty, the note lands at the workspace root with just the filename. The hnotes workspace itself is resolved by the dispatcher before the WASM module is invoked -- the plugin never sees absolute paths.
+- **Settings** (per the existing `PluginSettingDef` schema) — 5 settings shipped in Phase 1:
   - `filename_template` (string, default `"{date}-{slug}.md"`) — tokens: `{date}` = YYYY-MM-DD, `{datetime}` = ISO, `{slug}` from title, `{domain}` from URL.
   - `default_tags` (string, comma-separated, default empty) — merged with the request's `tags` list.
   - `add_url_to_frontmatter` (boolean, default `true`).
   - `add_clipped_at_to_frontmatter` (boolean, default `true`).
   - `add_selection_as_quote` (boolean, default `true`) — when `selection` is set, prepend the quoted selection above the body.
+  - **Note**: the original `target_folder` setting was dropped during Phase 1 dev. The folder prefix now comes from the request body's `workspace` field, configured in the extension's "Subfolder" Options input. This keeps folder config in one place (the extension), avoiding dual-config drift.
 - **Plugin code**: written in Rust, compiled to WASM via the existing plugin SDK pattern (see `moonraker-sync-plugin/server/` for the reference shape). Pseudocode:
   ```
   on POST /clip:
@@ -885,8 +889,7 @@ Standard hnotes plugin layout (per the existing `src/plugins/manifest.rs` schema
 
 The plugin runtime + endpoint dispatch + API-key auth already cover most of what's needed. The one core change:
 
-- **CORS for browser extensions.** The existing `cors_origins` config (in `config.yaml`) defaults to `["*"]` which works in dev. For production self-hosters, the documentation needs to explicitly call out: add the extension's origin (`chrome-extension://<extension-id>` for Chrome, `moz-extension://<extension-uuid>` for Firefox) to `cors_origins` if not running with `["*"]`. The Chrome extension ID is stable across installs once published to the store; Firefox's UUID is randomized per install (annoying for self-hosters who want a specific allowlist) — document the wildcard approach as the practical default for now.
-  - **Open question**: should we add a dedicated `cors_extension_ids: []` config field that auto-builds the right origins, to make this less footgunny? Recommend yes — flagged below.
+- **CORS for browser extensions.** Phase 1 ships with **option A from Open Question 2**: a dedicated `cors_extension_ids: Vec<String>` config field that auto-builds `chrome-extension://<id>` and `moz-extension://<uuid>` origins and appends them to the CORS allowlist. Self-hosters list their extension IDs in `config.yaml`; the backend does the string construction. Default empty list. Env var `HNOTES_CORS_EXTENSION_IDS` (comma-separated) overrides the config file. Wildcard mode (`cors_origins: ["*"]`) still works and bypasses the per-id logic. The browser extension's Options page can also drive this from a "copy extension ID" button, but the field itself is server-side.
 
 That's it. No new plugin permission, no new host function, no new auth flow. The plugin's `WriteNotes` permission covers it; the API key gates access.
 
@@ -906,31 +909,27 @@ If the key is revoked from hnotes, the next clip attempt 401s and the extension 
 
 #### Phasing
 
-- **Phase 1 — End-to-end clip-to-note.**
-  - Plugin: manifest, WASM module, the six settings, `POST /clip` endpoint, basic filename templating, frontmatter injection.
-  - Extension: popup with all three modes (article / selection / full page), context menu for selection, settings page, build pipeline. Sideloaded distribution only.
-  - Docs: a getting-started page covering the API-key + extension-install dance.
+- **Phase 1 — End-to-end clip-to-note.** ✅ **Shipped as of v0.28.3**
+  - Plugin: manifest, WASM module, 5 settings (no `target_folder` — folder is the body `workspace` field), `POST /clip` endpoint, basic filename templating, frontmatter injection, workspace routing via `?workspace=<uuid>`.
+  - Extension: popup with all three modes (article / selection / full page), context menu for selection, settings page with workspace dropdown + subfolder field, build pipeline. Sideloaded distribution only.
+  - Core: `cors_extension_ids` config field + auto CORS origin construction.
+  - Categorized `ClipError` for the popup (network / config / server / unknown) with persistent multi-line messages and "Open Options" link.
+  - Docs: `documentation/web_clipper.md` getting-started page covering API-key + extension-install dance + CORS + workspace routing.
 - **Phase 2 — Polish + duplicate detection.**
   - Plugin: duplicate detection (URL match against existing notes' frontmatter), 409 response shape, settings for default conflict behavior.
   - Extension: shows toast on success/failure, retries on transient errors, surfaces the duplicate-detected dialog with the user's chosen options.
   - Image handling: extension downloads referenced images and includes them as multipart parts; plugin saves them to `.assets/clippings/` and rewrites image URLs in the markdown. (Settings toggle: `download_images` default `true`.)
+  - Real Readability + Turndown in the extension via a content-script migration (replace the current `body.innerText` fallback).
 - **Phase 3 — Store distribution + nice-to-haves.**
   - Publish to Chrome Web Store + Firefox Add-ons.
   - Add a "Clip with preview" mode — extension opens a popup with the converted markdown shown editable before sending.
   - Optional: PDF clipping for PDF URLs (saves the PDF + creates a stub note linking to it; pairs with §55).
 
-#### Open questions (need sign-off before Phase 1)
+#### Open questions (resolved before Phase 1)
 
-1. **Extension distribution.**
-   - **(A) Sideload-only in Phase 1, store in Phase 3** (recommend). Lower friction to ship — store reviews can take days. Self-hosters already comfortable installing unpacked extensions. Phase 3 publishes for casual users.
-   - **(B) Store-first.** Slower v1 ship, but the casual-user install story is much better from day one.
-2. **CORS DX.**
-   - **(A) Add `cors_extension_ids: []` config field** (recommend). Self-hoster lists Chrome extension IDs and Firefox UUIDs; backend auto-builds the right `chrome-extension://...` / `moz-extension://...` origins and adds them to the allow list. Less footgun-prone than asking users to construct the right origin strings.
-   - **(B) Stick with raw `cors_origins`.** Users have to know the exact origin string format. Documentation-heavy.
-3. **Plugin storage of "already clipped URLs" for duplicate detection.**
-   - **(A) Walk the frontmatter** via the existing tag/search index (`url:` key match). No new plugin state. Slow on huge workspaces.
-   - **(B) Plugin maintains its own SQLite sidecar** of `(url, note_path)` pairs at `<workspace>/.hnotes/web-clipper-history.db`. Fast lookups. Adds another sidecar to encrypt under §54.
-   - Recommend (A) for v1 (no new sidecar, leverages existing index), (B) only if perf actually bites.
+1. **Extension distribution.** ✅ **Resolved (Option A)**: Sideload-only in Phase 1, store in Phase 3. Lower friction to ship — store reviews can take days. Self-hosters already comfortable installing unpacked extensions. Phase 3 publishes for casual users.
+2. **CORS DX.** ✅ **Resolved (Option A)**: `cors_extension_ids: []` config field added (see Core changes above). Self-hoster lists Chrome extension IDs and Firefox UUIDs; backend auto-builds the right `chrome-extension://...` / `moz-extension://...` origins. Less footgun-prone than asking users to construct the right origin strings.
+3. **Plugin storage of "already clipped URLs" for duplicate detection.** ⏏ **Deferred to Phase 2**. Phase 1 ships without duplicate detection. Phase 2 will implement the frontmatter-walk approach (option A) — `(A) Walk the frontmatter` via the existing tag/search index (`url:` key match). No new plugin state. Slow on huge workspaces.
 
 #### Interaction with §54 (encryption)
 

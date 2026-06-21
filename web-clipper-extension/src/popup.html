@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hnotes Web Clipper</title>
+    <style>
+      :root {
+        --bg: #fff;
+        --fg: #1f1f1f;
+        --muted: #666;
+        --accent: #8b2e22;
+        --accent-hover: #6b2418;
+        --border: #e0ddd8;
+        --error-bg: #fdf2f2;
+        --error-border: #f3c0c0;
+        --ok-bg: #f0f8f3;
+        --ok-border: #c2e0cc;
+        --radius: 6px;
+      }
+      body {
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+        font-size: 13px;
+        color: var(--fg);
+        background: var(--bg);
+        margin: 0;
+        padding: 12px;
+        min-width: 320px;
+        max-width: 380px;
+      }
+      h1 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0 0 8px;
+        color: var(--fg);
+      }
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      button {
+        font: inherit;
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 8px 12px;
+        cursor: pointer;
+        text-align: left;
+      }
+      button:hover:not(:disabled) {
+        background: #f5f3f0;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      button.primary {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      button.primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+      .status {
+        margin-top: 8px;
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--muted);
+        min-height: 1em;
+        white-space: pre-wrap;
+        word-break: break-word;
+        padding: 8px 10px;
+        border-radius: var(--radius);
+        border: 1px solid transparent;
+        background: transparent;
+      }
+      .status.error {
+        color: #8a1a1a;
+        background: var(--error-bg);
+        border-color: var(--error-border);
+      }
+      .status.ok {
+        color: #1f5a2c;
+        background: var(--ok-bg);
+        border-color: var(--ok-border);
+      }
+      .status-actions {
+        margin-top: 6px;
+        display: none;
+      }
+      .status[data-error-kind="config"] ~ .status-actions,
+      .status[data-error-kind="server"] ~ .status-actions {
+        display: block;
+      }
+      .status-actions a {
+        font-size: 11px;
+        color: var(--accent);
+        text-decoration: none;
+        border-bottom: 1px dotted var(--accent);
+      }
+      .status-actions a:hover {
+        color: var(--accent-hover);
+      }
+      .hint {
+        margin-top: 8px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Clip to hnotes</h1>
+    <div class="actions">
+      <button id="clip-article" class="primary">Clip article</button>
+      <button id="clip-selection">Clip selection</button>
+      <button id="clip-page">Clip full page</button>
+    </div>
+    <div id="status" class="status"></div>
+    <div class="status-actions">
+      <a id="open-options" href="#">Open Options</a>
+    </div>
+    <div class="hint">Set endpoint, API key, and workspace in Options.</div>
+    <script type="module" src="./popup.ts"></script>
+    <script type="module">
+      document.getElementById("open-options").addEventListener("click", (e) => {
+        e.preventDefault();
+        if (browser.runtime.openOptionsPage) {
+          browser.runtime.openOptionsPage();
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hnotes Web Clipper — Options</title>
+    <style>
+      :root {
+        --bg: #fff;
+        --fg: #1f1f1f;
+        --muted: #666;
+        --accent: #8b2e22;
+        --border: #e0ddd8;
+        --radius: 6px;
+      }
+      body {
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+        font-size: 14px;
+        color: var(--fg);
+        background: var(--bg);
+        margin: 0;
+        padding: 24px;
+        max-width: 480px;
+        margin-inline: auto;
+      }
+      h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0 0 16px;
+      }
+      p.help {
+        color: var(--muted);
+        font-size: 12px;
+        margin: 0 0 24px;
+      }
+      label {
+        display: block;
+        font-weight: 500;
+        margin-bottom: 4px;
+      }
+      input,
+      select {
+        display: block;
+        width: 100%;
+        font: inherit;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg);
+        color: var(--fg);
+        box-sizing: border-box;
+        margin-bottom: 16px;
+      }
+      input:focus,
+      select:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      button {
+        font: inherit;
+        background: var(--accent);
+        color: #fff;
+        border: 0;
+        border-radius: var(--radius);
+        padding: 8px 16px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #6b2418;
+      }
+      button.secondary {
+        background: var(--bg);
+        color: var(--accent);
+        border: 1px solid var(--accent);
+        margin-left: 8px;
+      }
+      button.secondary:hover {
+        background: #f5f3f0;
+      }
+      .actions-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 16px;
+      }
+      .actions-row .grow {
+        flex: 1;
+      }
+      .status {
+        margin-top: 12px;
+        font-size: 12px;
+        min-height: 1em;
+      }
+      .status.ok {
+        color: #2d7a3a;
+      }
+      .status.error {
+        color: #b00020;
+      }
+      details {
+        margin-top: 16px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      summary {
+        cursor: pointer;
+        color: var(--fg);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>hnotes Web Clipper</h1>
+    <p class="help">
+      Configure your hnotes endpoint and an API key with
+      <strong>Write</strong> permission. Create one at Settings → API Keys in
+      hnotes.
+    </p>
+    <form id="settings-form">
+      <label for="endpoint">hnotes endpoint URL</label>
+      <input
+        type="url"
+        id="endpoint"
+        name="endpoint"
+        placeholder="https://hnotes.example.com"
+        autocomplete="url"
+        required
+      />
+      <label for="api-key">API key (Bearer token, Write permission)</label>
+      <input
+        type="password"
+        id="api-key"
+        name="api-key"
+        placeholder="hn_..."
+        autocomplete="off"
+      />
+      <label for="workspace">Workspace</label>
+      <div class="actions-row">
+        <select id="workspace" name="workspace" class="grow">
+          <option value="" disabled selected>
+            Set endpoint + API key first
+          </option>
+        </select>
+        <button type="button" id="refresh-workspaces" class="secondary">
+          Refresh
+        </button>
+      </div>
+      <label for="workspace-subfolder">
+        Subfolder within the workspace (optional)
+      </label>
+      <input
+        type="text"
+        id="workspace-subfolder"
+        name="workspace-subfolder"
+        placeholder="e.g. Research (no slashes)"
+      />
+      <button type="submit">Save</button>
+      <div id="status" class="status"></div>
+    </form>
+    <details>
+      <summary>Where do default tags live?</summary>
+      <p>
+        Default tags are configured in hnotes under
+        <strong>Settings → Plugins → web-clipper</strong>, not here. The
+        extension only sends per-clip tags (Phase 3 will add a tag picker to the
+        popup). Keeping tags in one place avoids configuration drift between the
+        plugin and the browser.
+      </p>
+    </details>
+    <details>
+      <summary>How does workspace routing work?</summary>
+      <p>
+        The dropdown is populated from your hnotes workspaces (fetched via
+        <code>GET /api/v1/workspaces</code>). The extension stores each
+        workspace's UUID and sends it as <code>?workspace=&lt;uuid&gt;</code>
+        on every clip — the server resolves the UUID to the workspace's absolute
+        path. The browser never sees filesystem paths.
+      </p>
+    </details>
+    <script type="module" src="./options.ts"></script>
+  </body>
+</html>

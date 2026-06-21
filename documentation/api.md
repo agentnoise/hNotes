@@ -656,6 +656,50 @@ See `documentation/theme_system.md` for full details.
 
 See `documentation/workspace_system.md` for full details.
 
+### Plugin Endpoints
+
+The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare their endpoints in their manifest's `server.endpoints` array; the dispatcher returns 404 for any undeclared path. Reserved paths (`enable`, `disable`, `settings`, `client`) win in axum's matcher and never reach the plugin dispatch handler.
+
+| Method | Path                                   | Description                                                           |
+| ------ | -------------------------------------- | --------------------------------------------------------------------- |
+| POST   | `/api/v1/plugins`                      | Upload a plugin `.zip` (manifest + WASM + client)                     |
+| GET    | `/api/v1/plugins`                      | List installed plugins                                                |
+| GET    | `/api/v1/plugins/:id`                  | Get plugin detail                                                     |
+| PUT    | `/api/v1/plugins/:id/enable`           | Enable a plugin (loads the WASM into the runtime)                     |
+| PUT    | `/api/v1/plugins/:id/disable`          | Disable a plugin (unloads it)                                         |
+| DELETE | `/api/v1/plugins/:id`                  | Delete a plugin                                                       |
+| GET    | `/api/v1/plugins/:id/settings`         | Read the plugin's settings (JSON object)                              |
+| PUT    | `/api/v1/plugins/:id/settings`         | Update the plugin's settings                                          |
+| GET    | `/api/v1/plugins/:id/client/*filename` | Serve the plugin's client bundle (if `client` block present)          |
+| ANY    | `/api/v1/plugins/:id/*endpoint_path`   | Dispatch an HTTP request to the plugin's `handle_request` WASM export |
+
+The plugin dispatch route is the only one that does not have a fixed shape — `endpoint_path` is anything the plugin declared in its manifest. The plugin's response body is returned verbatim as `application/json`.
+
+**Workspace resolution** for the dispatched call: the handler accepts EITHER `?root=<absolute-workspace-path>` (headless callers — CLI, scripts) OR `?workspace=<uuid>` (the browser-extension flow; the backend resolves the UUID to its `root_path` via `WorkspaceManager`). `root` wins if both are present. Falling back to no query param writes into the global data dir (almost never what callers want — the web clipper extension always sends `?workspace=`).
+
+**Example — Web Clipper §56**:
+
+```http
+POST /api/v1/plugins/web-clipper/clip?workspace=<uuid>
+Authorization: Bearer hn_...
+Content-Type: application/json
+
+{
+  "settings": { ...plugin settings... },
+  "title": "Article title",
+  "url": "https://example.com/article",
+  "markdown": "...",
+  "selection": null,
+  "clipped_at": "2026-06-20T15:30:00Z",
+  "tags": [],
+  "workspace": "Clippings"
+}
+```
+
+Returns `200` with body `{"path": "Clippings/2026-06-20-article-title.md"}`. Errors come back as `4xx`/`5xx` with `{"error": "..."}` and optionally a `path` field if the plugin attempted the write.
+
+See `documentation/web_clipper.md` for the full user guide and `backend/context.md#built-in-plugins` for the plugin dispatch contract.
+
 ### Databases
 
 | Method | Path                      | Description                                 |
@@ -1536,3 +1580,5 @@ All storage engine operations are synchronous (blocking I/O). API handlers use `
 ## See Also
 
 - [rate_limiting.md](rate_limiting.md) — per-IP rate limiting and the auth endpoint reference (`/auth/status`, `/auth/setup`, `/auth/login`, `/auth/logout`, `/auth/change-pincode`), including the 429 / `Retry-After` response shape and `trusted_proxies` config.
+- [web_clipper.md](web_clipper.md) — the Web Clipper plugin + browser extension. Covers the §56 plugin's `POST /clip` endpoint, workspace routing via `?workspace=<uuid>`, the `cors_extension_ids` config field, sideload instructions for Chrome + Firefox, and the extension's options panel.
+- [workspace_system.md](workspace_system.md) — workspace CRUD and the `?root=` query parameter used by headless plugin dispatch.

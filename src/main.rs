@@ -29,7 +29,6 @@ use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
 use tracing::{error, info, warn};
 use workspaces::WorkspaceManager;
 
-use axum::http::HeaderValue;
 
 /// Handles the `--health-check` CLI flag for container HEALTHCHECK.
 /// Connects to the configured port using a raw TCP socket and sends
@@ -231,6 +230,11 @@ async fn main() {
     let reloaded = plugin_runtime.reload_enabled_plugins(&reload_root).await;
     info!("Reloaded {} enabled plugin(s) from disk.", reloaded);
 
+    // Pull the CORS-relevant fields out of settings before AppState::new
+    // moves the rest, so we can still build the CORS origin list below.
+    let cors_origins = settings.cors_origins.clone();
+    let cors_extension_ids = settings.cors_extension_ids.clone();
+
     // Create AppState with storage engine, tag index, theme manager, workspace manager, AI manager, and plugin runtime
     let state = api::AppState::new(
         storage,
@@ -248,8 +252,9 @@ async fn main() {
 
     // CORS layer: config-driven origins.
     // If cors_origins is empty or contains "*", allow all origins (development mode).
-    // Otherwise, restrict to the specified origins.
-    let cors = if settings.cors_origins.is_empty() || settings.cors_origins.iter().any(|o| o == "*")
+    // Otherwise, restrict to the specified origins (plus auto-synthesized
+    // browser-extension origins from `cors_extension_ids`).
+    let cors = if cors_origins.is_empty() || cors_origins.iter().any(|o| o == "*")
     {
         // Development mode: allow all origins, methods, and headers.
         // Note: allow_credentials(true) is incompatible with allow_origin(Any)
@@ -259,11 +264,7 @@ async fn main() {
             .allow_methods(Any)
             .allow_headers(Any)
     } else {
-        let origins: Vec<HeaderValue> = settings
-            .cors_origins
-            .iter()
-            .filter_map(|o| o.parse::<HeaderValue>().ok())
-            .collect();
+        let origins = crate::config::Settings::build_cors_origins(&cors_origins, &cors_extension_ids);
         CorsLayer::new()
             .allow_origin(origins)
             .allow_methods([

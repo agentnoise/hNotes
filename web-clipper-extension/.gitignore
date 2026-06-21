@@ -1,0 +1,8 @@
+# Web Clipper extension — TypeScript + Vite build outputs.
+node_modules/
+dist/
+
+# Build artifacts from running the extension locally.
+*.crx
+*.xpi
+*.zip

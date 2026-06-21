@@ -396,6 +396,47 @@ pub async fn serve_plugin_client(
         .into_response())
 }
 
+/// Resolve the workspace root for a plugin dispatch. See
+/// [`PluginDispatchQuery`] for the priority order.
+async fn resolve_plugin_root(
+    state: &AppState,
+    query: &PluginDispatchQuery,
+) -> Result<std::path::PathBuf, AppError> {
+    if let Some(root) = query.root.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return super::helpers::resolve_effective_root(
+            &state.storage.root_dir,
+            &Some(root.to_string()),
+        );
+    }
+    if let Some(workspace_id) = query
+        .workspace
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let config = state.workspace_manager.config().await;
+        let workspace = config.workspaces.iter().find(|w| w.id == workspace_id);
+        match workspace {
+            Some(w) => {
+                return super::helpers::resolve_effective_root(
+                    &state.storage.root_dir,
+                    &Some(w.root_path.clone()),
+                );
+            }
+            None => {
+                return Err(AppError::user(
+                    io::Error::new(
+                        io::ErrorKind::NotFound,
+                        format!("Workspace '{}' not found", workspace_id),
+                    ),
+                    format!("Workspace '{}' not found", workspace_id),
+                ));
+            }
+        }
+    }
+    Ok(state.storage.root_dir.clone())
+}
+
 /// ANY /api/v1/plugins/:id/*endpoint_path
 ///
 /// Dispatch an HTTP request to the plugin's WASM `handle_request` export.
@@ -406,21 +447,35 @@ pub async fn serve_plugin_client(
 ///
 /// Reserved paths (`enable`, `disable`, `settings`, `client`) never reach
 /// this handler because their literal routes win in axum's matcher.
+/// Query params for `dispatch_plugin_endpoint`. Accepts EITHER
+/// `?root=<absolute-workspace-path>` OR `?workspace=<uuid>` (the
+/// user-facing workspace id from `GET /api/v1/workspaces`). The
+/// `workspace` form is what the web-clipper extension sends; it
+/// does not know absolute paths. The `root` form is for headless
+/// callers (CLI, scripts). `root` wins if both are set.
+#[derive(Debug, serde::Deserialize, Default)]
+pub struct PluginDispatchQuery {
+    root: Option<String>,
+    workspace: Option<String>,
+}
+
 pub async fn dispatch_plugin_endpoint(
     State(state): State<AppState>,
     axum::extract::Path((plugin_id, endpoint_path)): axum::extract::Path<(String, String)>,
-    axum::extract::Query(query): axum::extract::Query<super::helpers::WorkspaceQuery>,
+    axum::extract::Query(query): axum::extract::Query<PluginDispatchQuery>,
     method: Method,
     body: Bytes,
 ) -> Result<Response, AppError> {
     plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
-    // Resolve the workspace root from `?root=` so the plugin's note/file/db
-    // host functions operate on the active workspace (where the user's notes
-    // live), not the global data dir. Falls back to data dir when no root is
-    // given.
-    let workspace_root =
-        super::helpers::resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    // Resolve the workspace root so the plugin's note/file/db host
+    // functions operate on the active workspace (where the user's
+    // notes live), not the global data dir. Priority:
+    //   1. `?root=<absolute-path>` (headless callers)
+    //   2. `?workspace=<uuid>` (extension; resolves to root_path
+    //      via WorkspaceManager)
+    //   3. Falls back to the global data dir.
+    let workspace_root = resolve_plugin_root(&state, &query).await?;
 
     let pid = plugin_id.clone();
     let storage = state.storage.clone();
