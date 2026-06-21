@@ -150,6 +150,374 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
+/* @font-face — Newsreader (self-hosted, SIL OFL).
+ * Display face: titles, wordmark, pull-quotes, picker headers.
+ * Often italic. Used as --font-disp (Almanac themes). */
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-regular.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-600-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-ext-regular.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-ext-500.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-ext-600.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-ext-700.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-ext-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/newsreader/newsreader-latin-ext-600-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* @font-face — Archivo Narrow (self-hosted, SIL OFL).
+ * UI/chrome face for Almanac themes: labels, tabs, buttons, toolbar — small-caps.
+ * Used as --font-ui when an Almanac theme is active. */
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-regular.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-600-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-ext-regular.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-ext-500.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-ext-600.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-ext-700.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-ext-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/archivo-narrow/archivo-narrow-latin-ext-600-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* @font-face — JetBrains Mono (self-hosted, Apache 2.0).
+ * Mono face for Almanac: bylines, sizes, dates, page numbers, status bar.
+ * Used as --font-mono (Almanac themes). */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-regular.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-500-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-ext-regular.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-ext-500.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-ext-600.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-ext-700.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-ext-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono/jetbrains-mono-latin-ext-500-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* @font-face — Caveat (self-hosted, SIL OFL).
+ * Handwriting face for Almanac canvases: handwritten-note ink + whiteboard stickies.
+ * Used as --font-hand (Almanac themes). No italic style — Caveat is a single-axis family. */
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/caveat/caveat-latin-regular.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/caveat/caveat-latin-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/caveat/caveat-latin-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/caveat/caveat-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/caveat/caveat-latin-ext-regular.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/caveat/caveat-latin-ext-500.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/caveat/caveat-latin-ext-600.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/caveat/caveat-latin-ext-700.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* === Fallback :root (no data-theme attribute) === */
 :root {
   /* Surfaces */
@@ -375,6 +743,17 @@
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Newsreader', Georgia, serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #1C1916;
+  --color-border-faint: #DED5C2;
+  /* Almanac display + handwriting faces (used only by Almanac themes).
+     Declared here so the tokens resolve in non-Almanac themes too;
+     Almanac blocks override --font-ui to Archivo Narrow and --font-mono
+     to JetBrains Mono. */
+  /* Almanac border tokens — assertive 3px rules vs hairlines.
+     Default to existing primary/secondary-adjacent values so non-Almanac
+     themes render unchanged when components consume these. */
 }
 
 /* Border-radius scale:
@@ -604,6 +983,10 @@
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Newsreader', Georgia, serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #1C1916;
+  --color-border-faint: #DED5C2;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -837,6 +1220,10 @@
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Newsreader', Georgia, serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #1C1916;
+  --color-border-faint: #DED5C2;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -1070,6 +1457,10 @@
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Newsreader', Georgia, serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #1C1916;
+  --color-border-faint: #DED5C2;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -1304,6 +1695,10 @@
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Newsreader', Georgia, serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #1C1916;
+  --color-border-faint: #DED5C2;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -1554,6 +1949,385 @@
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Newsreader', Georgia, serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #1C1916;
+  --color-border-faint: #DED5C2;
+}
+
+/* === Almanac Day theme (Almanac redesign §1) ===
+ *   Cream newsprint stock, two flat inks (primary + brick red accent),
+ *   hairline rules do all structural work, zero radius everywhere.
+ *   --paper #F2ECE0 / --paper2 #EBE3D3 / --paper3 #E3DAC7
+ *   --ink #1C1916 / --ink2 #5B544A / --ink3 #938A7B
+ *   --red #B23A2B / --rule #1C1916 / --hair #CFC5B2 / --hair2 #DED5C2 */
+[data-theme="almanac-day"] {
+  --color-surface-primary: #F2ECE0;
+  --color-surface-secondary: #EBE3D3;
+  --color-surface-tertiary: #E3DAC7;
+  --color-surface-sidebar: #EBE3D3;
+  --color-surface-hover: rgba(28,25,22,0.045);
+  --color-surface-hover-strong: rgba(28,25,22,0.08);
+  --color-surface-active: rgba(178,58,43,0.10);
+  --color-surface-overview: rgba(178,58,43,0.04);
+  --color-surface-multi-selected: rgba(178,58,43,0.12);
+  --color-surface-inverse: #1C1916;
+  --color-surface-code: #1C1916;
+  --color-surface-toast: #1C1916;
+  --color-sticky-bg: #E9D9A8;
+  --color-text-primary: #1C1916;
+  --color-text-heading: #1C1916;
+  --color-text-secondary: #5B544A;
+  --color-text-tertiary: #938A7B;
+  --color-text-inverse: #F2ECE0;
+  --color-text-menu: #1C1916;
+  --color-text-placeholder: #938A7B;
+  --color-text-link: #B23A2B;
+  --color-text-wikilink: #B23A2B;
+  --color-text-backlink: #B23A2B;
+  --color-text-danger-soft: #B23A2B;
+  --color-border-primary: #CFC5B2;
+  --color-border-secondary: #C0B69E;
+  --color-border-menu: #CFC5B2;
+  --color-border-focus: #B23A2B;
+  --color-border-active: rgba(178,58,43,0.35);
+  --color-border-disabled: #938A7B;
+  --color-border-danger: #B23A2B;
+  --color-border-interactive: rgba(178,58,43,0.45);
+  --color-primary: #B23A2B;
+  --color-primary-dark: #992F22;
+  --color-primary-medium: #A8372A;
+  --color-primary-light: rgba(178,58,43,0.12);
+  --color-primary-ghost: rgba(178,58,43,0.08);
+  --color-primary-ghost-hover: rgba(178,58,43,0.15);
+  --color-primary-accent: #B23A2B;
+  --color-primary-accent-dark: #992F22;
+  --color-primary-subtle: rgba(178,58,43,0.06);
+  --color-primary-subtle-hover: rgba(178,58,43,0.10);
+  --color-interactive: #B23A2B;
+  --color-interactive-hover: #992F22;
+  --color-interactive-active: #7E261B;
+  --color-interactive-light: rgba(178,58,43,0.12);
+  --color-interactive-subtle: rgba(178,58,43,0.06);
+  --color-interactive-muted: #E3DAC7;
+  --color-interactive-muted-hover: #D6CBB4;
+  --color-interactive-muted-fg: #1C1916;
+  --color-danger: #B23A2B;
+  --color-danger-bright: #C24536;
+  --color-danger-dark: #7E261B;
+  --color-danger-light: rgba(178,58,43,0.08);
+  --color-danger-ghost: rgba(178,58,43,0.15);
+  --color-danger-ghost-subtle: rgba(178,58,43,0.10);
+  --color-success: #2F5233;
+  --color-success-text: #2F5233;
+  --color-success-light: rgba(47,82,51,0.08);
+  --color-success-light-alt: rgba(47,82,51,0.05);
+  --color-warning: #C8853E;
+  --color-warning-light: rgba(200,133,62,0.10);
+  --color-info: #2A4D8F;
+  --color-info-light: rgba(42,77,143,0.08);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-dropdown: 6px 6px 0 0 #1C1916;
+  --shadow-modal: 8px 8px 0 0 #1C1916;
+  --shadow-toast: 6px 6px 0 0 #1C1916;
+  --shadow-focus-ring: 0 0 0 2px rgba(178,58,43,0.25);
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+  --border-radius-sm: 0px;
+  --border-radius-md: 0px;
+  --border-radius-lg: 0px;
+  --modal-radius: 0px;
+  --color-overlay: rgba(0,0,0,0.5);
+  --color-drag-over: rgba(178,58,43,0.15);
+  --color-drag-active: rgba(178,58,43,0.25);
+  --color-drag-external: rgba(47,82,51,0.20);
+  --color-drag-external-border: #2F5233;
+  --color-drag-indicator: #B23A2B;
+  --color-drag-invalid-bg: rgba(178,58,43,0.15);
+  --color-drag-invalid-border: #B23A2B;
+  --color-drop-overlay-bg: rgba(47,82,51,0.08);
+  --color-drop-overlay-border: #2F5233;
+  --color-drop-overlay-text: #2F5233;
+  --color-spinner-border: #CFC5B2;
+  --color-spinner-active: #B23A2B;
+  --color-code-background: #1C1916;
+  --color-code-text: #ECE4D2;
+  --color-chat-user-bg: #EBE3D3;
+  --color-chat-assistant-bg: #F2ECE0;
+  --color-chat-tool-call-bg: rgba(200,133,62,0.10);
+  --color-chat-tool-call-border: #C8853E;
+  --color-chat-context-badge-bg: rgba(178,58,43,0.10);
+  --color-chat-input-bg: #F2ECE0;
+  --color-surface-success: rgba(47,82,51,0.10);
+  --color-surface-danger: rgba(178,58,43,0.10);
+  --color-border-warning: #C8853E;
+  --color-border-success: #2F5233;
+  --color-border-focus-light: rgba(178,58,43,0.15);
+  --color-text-toast: #ECE4D2;
+  --color-swatch-light-1: #F2ECE0;
+  --color-swatch-light-2: #EBE3D3;
+  --color-swatch-dark-1: #17140E;
+  --color-swatch-dark-2: #2B2518;
+  --color-swatch-peaches-1: #F2ECE0;
+  --color-swatch-peaches-2: #B23A2B;
+  --color-swatch-midnightmint-1: #17140E;
+  --color-swatch-midnightmint-2: #DB5C45;
+  --color-swatch-ancientbronze-1: #F2ECE0;
+  --color-swatch-ancientbronze-2: #1C1916;
+  --color-table-border: #CFC5B2;
+  --color-table-header-bg: #EBE3D3;
+  --color-table-row-alt: #EBE3D3;
+  --color-table-row-bg: transparent;
+  --color-banner-overlay: rgba(28,25,22,0.35);
+  --color-banner-cta-bg: rgba(28,25,22,0.40);
+  --color-banner-cta-text: #F2ECE0;
+  --color-db-header-bg: #EBE3D3;
+  --color-db-header-text: #1C1916;
+  --color-db-border: #CFC5B2;
+  --color-db-cell-hover: rgba(28,25,22,0.045);
+  --color-db-cell-active: rgba(178,58,43,0.10);
+  --color-db-select-bg: rgba(178,58,43,0.08);
+  --color-db-select-text: #B23A2B;
+  --color-db-select-border: rgba(178,58,43,0.35);
+  --color-db-multiselect-bg: rgba(42,77,143,0.10);
+  --color-db-multiselect-text: #2A4D8F;
+  --color-db-checkbox-bg: #B23A2B;
+  --color-db-checkbox-border: #B23A2B;
+  --color-db-add-btn-bg: rgba(178,58,43,0.08);
+  --color-db-add-btn-text: #B23A2B;
+  --color-db-add-btn-hover: rgba(178,58,43,0.15);
+  --color-db-empty-text: #938A7B;
+  --color-db-kanban-column-bg: transparent;
+  --color-db-kanban-column-border: #CFC5B2;
+  --color-db-kanban-card-bg: #F2ECE0;
+  --color-db-kanban-card-shadow: none;
+  --color-db-kanban-card-border: #1C1916;
+  --color-db-kanban-drop-target: rgba(178,58,43,0.15);
+  --color-db-kanban-drag-lift: 0.5;
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #B23A2B;
+  --color-search-panel-bg: #F2ECE0;
+  --color-search-overlay: rgba(0,0,0,0.40);
+  --color-search-panel-border: #1C1916;
+  --color-search-result-hover: rgba(28,25,22,0.045);
+  --color-search-result-active: rgba(178,58,43,0.10);
+  --color-search-snippet-highlight: rgba(200,133,62,0.25);
+  --color-icon-violet: #5B4B8F;
+  --color-icon-violet-bg: rgba(91,75,143,0.18);
+  --color-icon-blue: #2A4D8F;
+  --color-icon-blue-bg: rgba(42,77,143,0.20);
+  --color-icon-green: #2F5233;
+  --color-icon-green-bg: rgba(47,82,51,0.18);
+  --color-icon-amber: #C8853E;
+  --color-icon-amber-bg: rgba(200,133,62,0.18);
+  --color-icon-pink: #B23A2B;
+  --color-icon-pink-bg: rgba(178,58,43,0.18);
+  --color-icon-neutral: #938A7B;
+  --color-icon-neutral-bg: rgba(147,138,123,0.14);
+  --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-read: 'Source Serif 4', Georgia, serif;
+  --font-ui: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Newsreader', Georgia, serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #1C1916;
+  --color-border-faint: #DED5C2;
+}
+
+/* === Almanac Night theme (Almanac redesign §1) ===
+ *   Pure token override of Almanac Day — layout is identical.
+ *   Warm near-black paper #17140E, brightened terracotta accent #DB5C45
+ *   (NEVER gold — the old placeholder swatch was removed).
+ *   Hard offset shadows go to true black rgba(0,0,0,.5); kraft sticky dims to #D8C690. */
+[data-theme="almanac-night"] {
+  --color-surface-primary: #17140E;
+  --color-surface-secondary: #211C13;
+  --color-surface-tertiary: #2B2518;
+  --color-surface-sidebar: #211C13;
+  --color-surface-hover: rgba(236,228,210,0.055);
+  --color-surface-hover-strong: rgba(236,228,210,0.09);
+  --color-surface-active: rgba(219,92,69,0.16);
+  --color-surface-overview: rgba(219,92,69,0.06);
+  --color-surface-multi-selected: rgba(219,92,69,0.16);
+  --color-surface-inverse: #ECE4D2;
+  --color-surface-code: #0E0C08;
+  --color-surface-toast: #211C13;
+  --color-sticky-bg: #D8C690;
+  --color-text-primary: #ECE4D2;
+  --color-text-heading: #ECE4D2;
+  --color-text-secondary: #A89D86;
+  --color-text-tertiary: #766C57;
+  --color-text-inverse: #17140E;
+  --color-text-menu: #ECE4D2;
+  --color-text-placeholder: #766C57;
+  --color-text-link: #DB5C45;
+  --color-text-wikilink: #DB5C45;
+  --color-text-backlink: #DB5C45;
+  --color-text-danger-soft: #DB5C45;
+  --color-border-primary: #352F22;
+  --color-border-secondary: #3F3826;
+  --color-border-menu: #352F22;
+  --color-border-focus: #DB5C45;
+  --color-border-active: rgba(219,92,69,0.40);
+  --color-border-disabled: #766C57;
+  --color-border-danger: #DB5C45;
+  --color-border-interactive: rgba(219,92,69,0.50);
+  --color-primary: #DB5C45;
+  --color-primary-dark: #C24536;
+  --color-primary-medium: #C24536;
+  --color-primary-light: rgba(219,92,69,0.16);
+  --color-primary-ghost: rgba(219,92,69,0.10);
+  --color-primary-ghost-hover: rgba(219,92,69,0.18);
+  --color-primary-accent: #DB5C45;
+  --color-primary-accent-dark: #C24536;
+  --color-primary-subtle: rgba(219,92,69,0.08);
+  --color-primary-subtle-hover: rgba(219,92,69,0.12);
+  --color-interactive: #DB5C45;
+  --color-interactive-hover: #E96A52;
+  --color-interactive-active: #C24536;
+  --color-interactive-light: rgba(219,92,69,0.16);
+  --color-interactive-subtle: rgba(219,92,69,0.08);
+  --color-interactive-muted: #2B2518;
+  --color-interactive-muted-hover: #352F22;
+  --color-interactive-muted-fg: #ECE4D2;
+  --color-danger: #DB5C45;
+  --color-danger-bright: #E96A52;
+  --color-danger-dark: #C24536;
+  --color-danger-light: rgba(219,92,69,0.10);
+  --color-danger-ghost: rgba(219,92,69,0.18);
+  --color-danger-ghost-subtle: rgba(219,92,69,0.12);
+  --color-success: #5A7A5E;
+  --color-success-text: #7AA77E;
+  --color-success-light: rgba(90,122,98,0.10);
+  --color-success-light-alt: rgba(90,122,98,0.06);
+  --color-warning: #C8853E;
+  --color-warning-light: rgba(200,133,62,0.12);
+  --color-info: #6B8AAB;
+  --color-info-light: rgba(107,138,171,0.10);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-dropdown: 6px 6px 0 0 rgba(0,0,0,0.5);
+  --shadow-modal: 8px 8px 0 0 rgba(0,0,0,0.5);
+  --shadow-toast: 6px 6px 0 0 rgba(0,0,0,0.5);
+  --shadow-focus-ring: 0 0 0 2px rgba(219,92,69,0.30);
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+  --border-radius-sm: 0px;
+  --border-radius-md: 0px;
+  --border-radius-lg: 0px;
+  --modal-radius: 0px;
+  --color-overlay: rgba(0,0,0,0.5);
+  --color-drag-over: rgba(219,92,69,0.18);
+  --color-drag-active: rgba(219,92,69,0.28);
+  --color-drag-external: rgba(90,122,98,0.22);
+  --color-drag-external-border: #5A7A5E;
+  --color-drag-indicator: #DB5C45;
+  --color-drag-invalid-bg: rgba(219,92,69,0.18);
+  --color-drag-invalid-border: #DB5C45;
+  --color-drop-overlay-bg: rgba(90,122,98,0.10);
+  --color-drop-overlay-border: #5A7A5E;
+  --color-drop-overlay-text: #7AA77E;
+  --color-spinner-border: #352F22;
+  --color-spinner-active: #DB5C45;
+  --color-code-background: #0E0C08;
+  --color-code-text: #ECE4D2;
+  --color-chat-user-bg: #211C13;
+  --color-chat-assistant-bg: #17140E;
+  --color-chat-tool-call-bg: rgba(200,133,62,0.12);
+  --color-chat-tool-call-border: #C8853E;
+  --color-chat-context-badge-bg: rgba(219,92,69,0.12);
+  --color-chat-input-bg: #17140E;
+  --color-surface-success: rgba(90,122,98,0.12);
+  --color-surface-danger: rgba(219,92,69,0.12);
+  --color-border-warning: #C8853E;
+  --color-border-success: #5A7A5E;
+  --color-border-focus-light: rgba(219,92,69,0.20);
+  --color-text-toast: #ECE4D2;
+  --color-swatch-light-1: #F2ECE0;
+  --color-swatch-light-2: #EBE3D3;
+  --color-swatch-dark-1: #17140E;
+  --color-swatch-dark-2: #2B2518;
+  --color-swatch-peaches-1: #17140E;
+  --color-swatch-peaches-2: #DB5C45;
+  --color-swatch-midnightmint-1: #17140E;
+  --color-swatch-midnightmint-2: #DB5C45;
+  --color-swatch-ancientbronze-1: #17140E;
+  --color-swatch-ancientbronze-2: #776B52;
+  --color-table-border: #352F22;
+  --color-table-header-bg: #2B2518;
+  --color-table-row-alt: #211C13;
+  --color-table-row-bg: transparent;
+  --color-banner-overlay: rgba(0,0,0,0.45);
+  --color-banner-cta-bg: rgba(0,0,0,0.50);
+  --color-banner-cta-text: #ECE4D2;
+  --color-db-header-bg: #2B2518;
+  --color-db-header-text: #ECE4D2;
+  --color-db-border: #352F22;
+  --color-db-cell-hover: rgba(236,228,210,0.055);
+  --color-db-cell-active: rgba(219,92,69,0.16);
+  --color-db-select-bg: rgba(219,92,69,0.10);
+  --color-db-select-text: #DB5C45;
+  --color-db-select-border: rgba(219,92,69,0.40);
+  --color-db-multiselect-bg: rgba(107,138,171,0.12);
+  --color-db-multiselect-text: #6B8AAB;
+  --color-db-checkbox-bg: #DB5C45;
+  --color-db-checkbox-border: #DB5C45;
+  --color-db-add-btn-bg: rgba(219,92,69,0.10);
+  --color-db-add-btn-text: #DB5C45;
+  --color-db-add-btn-hover: rgba(219,92,69,0.18);
+  --color-db-empty-text: #766C57;
+  --color-db-kanban-column-bg: transparent;
+  --color-db-kanban-column-border: #352F22;
+  --color-db-kanban-card-bg: #17140E;
+  --color-db-kanban-card-shadow: none;
+  --color-db-kanban-card-border: #776B52;
+  --color-db-kanban-drop-target: rgba(219,92,69,0.18);
+  --color-db-kanban-drag-lift: 0.5;
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #DB5C45;
+  --color-search-panel-bg: #17140E;
+  --color-search-overlay: rgba(0,0,0,0.55);
+  --color-search-panel-border: #776B52;
+  --color-search-result-hover: rgba(236,228,210,0.055);
+  --color-search-result-active: rgba(219,92,69,0.16);
+  --color-search-snippet-highlight: rgba(200,133,62,0.30);
+  --color-icon-violet: #9A88C7;
+  --color-icon-violet-bg: rgba(154,136,199,0.20);
+  --color-icon-blue: #6B8AAB;
+  --color-icon-blue-bg: rgba(107,138,171,0.20);
+  --color-icon-green: #7AA77E;
+  --color-icon-green-bg: rgba(122,167,126,0.18);
+  --color-icon-amber: #D9A062;
+  --color-icon-amber-bg: rgba(217,160,98,0.18);
+  --color-icon-pink: #DB5C45;
+  --color-icon-pink-bg: rgba(219,92,69,0.20);
+  --color-icon-neutral: #A89D86;
+  --color-icon-neutral-bg: rgba(168,157,134,0.14);
+  --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-read: 'Source Serif 4', Georgia, serif;
+  --font-ui: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Newsreader', Georgia, serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #776B52;
+  --color-border-faint: #2C2718;
 }
 
 /* ==========================================================================

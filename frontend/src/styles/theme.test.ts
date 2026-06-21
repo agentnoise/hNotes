@@ -235,6 +235,8 @@ describe('Theme CSS Custom Properties', () => {
     expect(content).toContain('[data-theme="midnight-mint"] {');
     expect(content).toContain('[data-theme="ancient-bronze"] {');
     expect(content).toContain('[data-theme="concrete-mahogany"] {');
+    expect(content).toContain('[data-theme="almanac-day"] {');
+    expect(content).toContain('[data-theme="almanac-night"] {');
   });
 
   it('dark theme overrides all properties from light theme', () => {
@@ -458,6 +460,96 @@ describe('Theme CSS Custom Properties', () => {
     if (missingOverrides.length > 0) {
       expect.fail(
         'Concrete & Mahogany theme is missing overrides for these light theme properties:\n  ' +
+        missingOverrides.join(', ')
+      );
+    }
+  });
+
+  it('almanac-day theme overrides all properties from light theme', () => {
+    const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+
+    const lightMatch = content.match(/:root\s*\{([^}]+)\}/s);
+    expect(lightMatch).not.toBeNull();
+    const lightBlock = lightMatch![1];
+    const lightProperties = new Set<string>();
+    for (const line of lightBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          lightProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const adMatch = content.match(/\[data-theme="almanac-day"\]\s*\{([^}]+)\}/s);
+    expect(adMatch).not.toBeNull();
+    const adBlock = adMatch![1];
+    const adProperties = new Set<string>();
+    for (const line of adBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          adProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const missingOverrides: string[] = [];
+    for (const prop of lightProperties) {
+      if (!adProperties.has(prop)) {
+        missingOverrides.push(prop);
+      }
+    }
+    if (missingOverrides.length > 0) {
+      expect.fail(
+        'Almanac Day theme is missing overrides for these light theme properties:\n  ' +
+        missingOverrides.join(', ')
+      );
+    }
+  });
+
+  it('almanac-night theme overrides all properties from light theme', () => {
+    const content = fs.readFileSync(THEME_CSS_PATH, 'utf-8');
+
+    const lightMatch = content.match(/:root\s*\{([^}]+)\}/s);
+    expect(lightMatch).not.toBeNull();
+    const lightBlock = lightMatch![1];
+    const lightProperties = new Set<string>();
+    for (const line of lightBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          lightProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const anMatch = content.match(/\[data-theme="almanac-night"\]\s*\{([^}]+)\}/s);
+    expect(anMatch).not.toBeNull();
+    const anBlock = anMatch![1];
+    const anProperties = new Set<string>();
+    for (const line of anBlock.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('--')) {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx > 0) {
+          anProperties.add(trimmed.substring(0, colonIdx).trim());
+        }
+      }
+    }
+
+    const missingOverrides: string[] = [];
+    for (const prop of lightProperties) {
+      if (!anProperties.has(prop)) {
+        missingOverrides.push(prop);
+      }
+    }
+    if (missingOverrides.length > 0) {
+      expect.fail(
+        'Almanac Night theme is missing overrides for these light theme properties:\n  ' +
         missingOverrides.join(', ')
       );
     }
@@ -713,6 +805,8 @@ const BUILT_IN_THEMES: { selector: string; name: string; kind: ThemeKind }[] = [
   { selector: '[data-theme="midnight-mint"]', name: 'midnight-mint', kind: 'dark' },
   { selector: '[data-theme="ancient-bronze"]', name: 'ancient-bronze', kind: 'dark' },
   { selector: '[data-theme="concrete-mahogany"]', name: 'concrete-mahogany', kind: 'light' },
+  { selector: '[data-theme="almanac-day"]', name: 'almanac-day', kind: 'light' },
+  { selector: '[data-theme="almanac-night"]', name: 'almanac-night', kind: 'dark' },
 ];
 
 const WCAG_AA_NORMAL = 4.5;

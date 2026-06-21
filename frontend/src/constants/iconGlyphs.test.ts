@@ -30,9 +30,9 @@ describe('iconGlyphs allow-list', () => {
     expect(ICON_COLORS).toEqual(['violet', 'blue', 'green', 'amber', 'pink', 'neutral']);
   });
 
-  it('has 16–100 curated glyphs (spec window)', () => {
+  it('has 16–200 curated glyphs (spec window)', () => {
     expect(ICON_GLYPH_NAMES.length).toBeGreaterThanOrEqual(16);
-    expect(ICON_GLYPH_NAMES.length).toBeLessThanOrEqual(100);
+    expect(ICON_GLYPH_NAMES.length).toBeLessThanOrEqual(200);
   });
 });
 

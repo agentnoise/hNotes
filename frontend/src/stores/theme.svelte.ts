@@ -26,7 +26,15 @@ import { safeSetItem, safeGetItem } from '@utils/storage';
 const STORAGE_KEY = 'hnotes-theme-mode';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
-export type ThemeMode = 'light' | 'dark' | 'peaches' | 'midnight-mint' | 'ancient-bronze' | 'concrete-mahogany';
+export type ThemeMode =
+  | 'light'
+  | 'dark'
+  | 'peaches'
+  | 'midnight-mint'
+  | 'ancient-bronze'
+  | 'concrete-mahogany'
+  | 'almanac-day'
+  | 'almanac-night';
 
 /**
  * Whether theme preferences are shared across all workspaces ('global')
@@ -42,6 +50,8 @@ function isValidScope(value: string): value is ThemeScope {
 }
 
 export const BUILT_IN_THEMES: { value: ThemeMode; label: string }[] = [
+  { value: 'almanac-day', label: 'Almanac Day' },
+  { value: 'almanac-night', label: 'Almanac Night' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
   { value: 'peaches', label: 'Peaches' },
@@ -50,7 +60,16 @@ export const BUILT_IN_THEMES: { value: ThemeMode; label: string }[] = [
   { value: 'concrete-mahogany', label: 'Concrete & Mahogany' },
 ];
 
-const VALID_MODES: ThemeMode[] = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze', 'concrete-mahogany'];
+const VALID_MODES: ThemeMode[] = [
+  'light',
+  'dark',
+  'peaches',
+  'midnight-mint',
+  'ancient-bronze',
+  'concrete-mahogany',
+  'almanac-day',
+  'almanac-night',
+];
 
 /** Check if a string is a valid ThemeMode */
 function isValidMode(value: string): value is ThemeMode {
@@ -422,13 +441,25 @@ function setupSystemPreferenceListener(): void {
 }
 
 /**
- * Cycle through built-in themes: light → dark → peaches → midnight-mint → ancient-bronze → concrete-mahogany → light.
- * Delegates to setMode which handles custom theme re-application.
+ * Cycle through built-in themes:
+ *   almanac-day → almanac-night → light → dark → peaches → midnight-mint → ancient-bronze → concrete-mahogany → almanac-day.
+ * Almanac Day/Night are first so the sidebar theme-switch button (which calls
+ * this) toggles between the two Almanac editions before cycling into the
+ * legacy themes. Delegates to setMode which handles custom theme re-application.
  */
 export function toggleMode(): void {
-  const order: ThemeMode[] = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze', 'concrete-mahogany'];
+  const order: ThemeMode[] = [
+    'almanac-day',
+    'almanac-night',
+    'light',
+    'dark',
+    'peaches',
+    'midnight-mint',
+    'ancient-bronze',
+    'concrete-mahogany',
+  ];
   const idx = order.indexOf(currentMode);
-  const next = idx >= 0 ? order[(idx + 1) % order.length] : 'light';
+  const next = idx >= 0 ? order[(idx + 1) % order.length] : 'almanac-day';
   setMode(next);
 }
 

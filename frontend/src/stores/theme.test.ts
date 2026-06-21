@@ -220,8 +220,22 @@ describe('theme store', () => {
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'concrete-mahogany');
     });
 
-    it('cycles from concrete-mahogany back to light', () => {
+    it('cycles from concrete-mahogany back to almanac-day', () => {
       setMode('concrete-mahogany');
+      toggleMode();
+      expect(getCurrentMode()).toBe('almanac-day');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-day');
+    });
+
+    it('cycles from almanac-day to almanac-night', () => {
+      setMode('almanac-day');
+      toggleMode();
+      expect(getCurrentMode()).toBe('almanac-night');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-night');
+    });
+
+    it('cycles from almanac-night to light', () => {
+      setMode('almanac-night');
       toggleMode();
       expect(getCurrentMode()).toBe('light');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');
