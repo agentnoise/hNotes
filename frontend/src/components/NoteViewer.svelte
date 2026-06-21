@@ -38,10 +38,20 @@
   /** Display title for the masthead — leaf path with the extension stripped. */
   const mastheadTitle = $derived(deriveMastheadTitle(currentPath));
 
+  /** Red kicker above the title — the parent folder path for context (spec §6). */
+  const mastheadKicker = $derived(deriveMastheadKicker(currentPath));
+
   function deriveMastheadTitle(path: string | null): string {
     if (!path) return '';
     const leaf = path.includes('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
     return leaf.replace(/\.(md|hnotesdb|whiteboard|diagram|wnote)$/, '');
+  }
+
+  /** Derive the kicker (parent folder path) for the masthead. */
+  function deriveMastheadKicker(path: string | null): string {
+    if (!path) return '';
+    if (!path.includes('/')) return '';
+    return path.substring(0, path.lastIndexOf('/'));
   }
 
   // Container for the rendered markdown body. Used to find dbquery placeholders
@@ -204,6 +214,7 @@
           {#if mastheadTitle}
             <NoteMasthead
               title={mastheadTitle}
+              kicker={mastheadKicker}
               updated={modified}
               content={content}
             />
@@ -216,6 +227,7 @@
           {#if mastheadTitle}
             <NoteMasthead
               title={mastheadTitle}
+              kicker={mastheadKicker}
               updated={modified}
               content=""
             />
@@ -255,18 +267,18 @@
     white-space: nowrap;
   }
 
-  /* Editorial reading measure (spec §5): 700px column, centered. Mirrors
-     the writing column in NoteEditor so a read/write toggle doesn't
-     reflow the line breaks. Serif body type carries the reading. */
+  /* Almanac reading measure (spec §6): 720px column, centered, padding
+     54px 40px 80px. Mirrors the writing column in NoteEditor so a
+     read/write toggle doesn't reflow the line breaks. */
   .note-viewer__content {
     flex: 1;
     overflow-y: auto;
-    max-width: 700px;
+    max-width: 720px;
     margin: 0 auto;
-    padding: 72px 40px 120px;
+    padding: 54px 40px 80px;
     font-family: var(--font-read);
     font-size: 17px;
-    line-height: 1.72;
+    line-height: 1.66;
     color: var(--color-text-primary);
     width: 100%;
   }
@@ -338,9 +350,9 @@
      masthead + the "click Edit to add content" hint stay aligned. */
   .note-viewer__empty-note {
     flex: 1;
-    max-width: 700px;
+    max-width: 720px;
     margin: 0 auto;
-    padding: 72px 40px 120px;
+    padding: 54px 40px 80px;
     width: 100%;
     color: var(--color-text-tertiary);
   }
@@ -363,9 +375,12 @@
    * Prose / Markdown typography styles
    * ============================================ */
 
-  /* Headings — serif, no underline rule on h2 (the mockup keeps h2 quiet
-     and lets the type itself do the separation). h3+ stay sans for the
-     compact sub-section feel. */
+  /* Almanac prose typography (spec §6). Newsreader for titles/display,
+     Source Serif 4 for body, Archivo Narrow small-caps for section
+     heads, JetBrains Mono for bylines/meta. */
+
+  /* Doc title: Newsreader 48/1.03/600 (rendered by NoteMasthead;
+     .prose h1 is a fallback for inline H1s in the body). */
   .prose :global(h1),
   .prose :global(h2),
   .prose :global(h3),
@@ -374,65 +389,83 @@
   .prose :global(h6) {
     margin-top: 1.5em;
     margin-bottom: 0.5em;
-    font-weight: 600;
+    font-weight: 700;
     line-height: 1.3;
     color: var(--color-text-heading);
   }
 
-  /* Doc title: serif 46/1.1, weight 500. */
   .prose :global(h1) {
-    font-family: var(--font-read);
-    font-size: 46px;
-    line-height: 1.1;
-    font-weight: 500;
+    font-family: var(--font-disp);
+    font-size: 48px;
+    line-height: 1.03;
+    font-weight: 600;
     letter-spacing: -0.018em;
     color: var(--color-text-heading);
     border-bottom: none;
     padding-bottom: 0;
-    margin: 0 0 0.5em;
+    margin: 0 0 16px;
+    max-width: 18ch;
   }
 
-  /* Section heading: serif 25/1.28, weight 600. */
+  /* Section heading: ui small-caps 13/.2em with a bottom 1px hair rule. */
   .prose :global(h2) {
-    font-family: var(--font-read);
-    font-size: 25px;
-    line-height: 1.28;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--color-text-heading);
-    padding-bottom: 0;
-    border-bottom: none;
-    margin: 34px 0 14px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    line-height: 1.3;
+    color: var(--color-text-primary);
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--color-border-primary);
+    margin: 30px 0 12px;
   }
 
   .prose :global(h3) {
-    font-size: 1.25rem;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--color-text-heading);
   }
 
   .prose :global(h4) {
     font-size: 1.1rem;
   }
 
+  /* Body paragraphs — 17/1.66, text-wrap:pretty. Drop cap on the first
+     paragraph's first letter (spec §6). */
   .prose :global(p) {
-    margin: 0 0 20px;
+    margin: 0 0 18px;
     text-wrap: pretty;
     color: var(--color-text-primary);
   }
+  .prose :global(p.lead:first-child:first-letter),
+  .prose :global(p:first-child:first-letter) {
+    font-family: var(--font-disp);
+    font-weight: 600;
+    float: left;
+    font-size: 62px;
+    line-height: 0.74;
+    padding: 6px 9px 0 0;
+    color: var(--color-interactive);
+  }
 
-  /* Links: brand text + 40%-opacity tinted underline (spec §5). */
+  /* Links: accent red + 45%-opacity red border-bottom (spec §6). */
   .prose :global(a) {
-    color: var(--color-text-link);
+    color: var(--color-interactive);
     text-decoration: none;
-    border-bottom: 1px solid color-mix(in oklab, var(--color-text-link) 40%, transparent);
+    border-bottom: 1px solid color-mix(in oklab, var(--color-interactive) 45%, transparent);
     transition: border-color 0.15s ease;
   }
 
   .prose :global(a:hover) {
-    border-bottom-color: var(--color-text-link);
+    border-bottom-color: var(--color-interactive);
   }
 
   .prose :global(strong) {
-    font-weight: 600;
+    font-weight: 700;
     color: var(--color-text-heading);
   }
 
@@ -452,46 +485,54 @@
     line-height: 1.6;
   }
 
-  /* Editorial blockquote: 2px brand-accent bar + italic serif. */
+  /* Blockquote: top 2px red rule + bottom 1px strong rule, Newsreader
+     italic 20 (spec §6). */
   .prose :global(blockquote) {
-    margin: 0 0 22px;
-    padding: 4px 0 4px 20px;
-    border-left: 2px solid var(--color-interactive);
+    margin: 0 0 18px;
+    padding: 14px 0;
+    border-top: 2px solid var(--color-interactive);
+    border-bottom: 1px solid var(--color-border-strong);
+    border-left: none;
     background: none;
-    color: var(--color-text-secondary);
+    color: var(--color-text-primary);
+    font-family: var(--font-disp);
     font-style: italic;
-    font-size: 16.5px;
-    line-height: 1.66;
+    font-size: 20px;
+    line-height: 1.34;
   }
 
   .prose :global(blockquote p) {
-    margin-bottom: 0;
+    margin: 0;
     color: inherit;
   }
 
-  /* Task list (checklist): match the editor's filled box on done. */
+  /* Task list (checklist): 18px square box, zero radius, done = red. */
   .prose :global(ul.contains-task-list),
   .prose :global(ul[data-type='taskList']) {
     list-style: none;
     padding: 0;
-    margin: 0 0 22px;
+    margin: 0 0 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .prose :global(li.task-list-item),
   .prose :global(li[data-type='taskItem']) {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 12px;
-    margin-bottom: 10px;
+    margin-bottom: 0;
+    font-size: 16.5px;
   }
   .prose :global(input.task-list-item-checkbox),
   .prose :global(li[data-type='taskItem'] input[type='checkbox']) {
     appearance: none;
     width: 18px;
     height: 18px;
-    border-radius: 5px;
-    border: 1.5px solid var(--color-border-secondary);
+    border-radius: 0;
+    border: 1.5px solid var(--color-text-secondary);
     background: transparent;
-    margin: 4px 0 0;
+    margin: 0;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
@@ -523,21 +564,21 @@
     margin-bottom: 1em;
   }
 
-  /* Inline code */
+  /* Inline code — mono, zero radius. */
   .prose :global(code) {
     font-family: var(--font-mono);
     font-size: 0.875em;
     padding: 0.2em 0.4em;
     background: var(--color-surface-tertiary);
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     color: var(--color-danger);
   }
 
-  /* Code blocks (override inline code styles) */
+  /* Code blocks (override inline code styles) — zero radius. */
   .prose :global(pre) {
     margin: 0 0 1em;
     padding: 1em;
-    border-radius: var(--border-radius-md);
+    border-radius: 0;
     overflow-x: auto;
     background: var(--color-code-background);
   }
@@ -550,17 +591,17 @@
     line-height: 1.5;
   }
 
-  /* Images render at full measure with the editorial 8px radius. */
+  /* Images render full-measure, no radius (spec §6). */
   .prose :global(img) {
     max-width: 100%;
     height: auto;
-    border-radius: 8px;
+    border-radius: 0;
   }
 
   /* Inline images rendered as <figure class="image-wrapper"> with an
-     optional <figcaption class="image-caption"> (alt text). Mirrors the
-     editor node view. Alignment is editor-only and not in markdown, so
-     read-only images render at the default (left) flow position. */
+      optional <figcaption class="image-caption"> (alt text). Mirrors the
+      editor node view. Alignment is editor-only and not in markdown, so
+      read-only images render at the default (left) flow position. */
   .prose :global(figure.image-wrapper) {
     margin: 0.75em 0;
     max-width: 100%;
@@ -570,24 +611,22 @@
   }
   .prose :global(figcaption.image-caption) {
     margin-top: 4px;
-    font-size: 0.85em;
-    font-style: italic;
-    color: var(--color-text-secondary);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--color-text-tertiary);
   }
 
-  /* Wikilinks — styled differently from regular links */
+  /* Wikilinks — accent red, dashed bottom (Almanac). */
   .prose :global(a.wikilink) {
-    color: var(--color-text-wikilink);
+    color: var(--color-interactive);
     text-decoration: none;
-    border-bottom: 1px dashed var(--color-text-wikilink);
+    border-bottom: 1px dashed var(--color-interactive);
     cursor: pointer;
     transition: color 0.15s ease, border-color 0.15s ease;
   }
 
   .prose :global(a.wikilink:hover) {
-    color: var(--color-primary-accent-dark);
     border-bottom-style: solid;
-    background: var(--color-primary-subtle-hover);
-    border-radius: var(--border-radius-sm);
+    background: var(--color-surface-active);
   }
 </style>
