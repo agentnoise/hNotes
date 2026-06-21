@@ -271,6 +271,87 @@ Every dependency on AI in this feature is gated by a workspace setting. When sem
   - **Phase 3** — "Related notes" sidebar in the editor (top-K most similar to current note); RAG mode for AI chat that pulls top-K chunks into chat context. Both gated by the same `semantic_search_enabled` flag.
 - **Not in scope (v1)**: Cross-workspace search, approximate-NN indices (HNSW), cloud embedding providers (OpenAI / Voyage / Anthropic), automatic model upgrade migrations (changing models requires full reindex, surfaced as a confirmation in settings), embedding cache across reindexes.
 
+### 52. KaTeX + Mermaid (replaces the diagram editor)
+
+Add KaTeX math rendering and Mermaid diagram rendering as fenced/inline markdown extensions, and **remove the existing Svelte Flow diagram editor**. Both pieces ship together because Mermaid is the justification for dropping the diagram editor: Mermaid covers flowcharts, sequence diagrams, class/ER/state diagrams, Gantt charts, mindmaps, and more — substantially more diagram types than the editor's five node types (rect/circle/triangle/sticky/image), and authored as plain text inside a `.md` file so it round-trips through the existing markdown pipeline without a separate file kind.
+
+**Whiteboard (Fabric.js freeform canvas) and the mindmap overlay are unaffected** — they serve different needs (freeform sketching, backlink navigation respectively). This removal is specifically for the structured node-edge diagram surface.
+
+**Guiding principle: text-first authoring, no separate file kinds for content that markdown can carry.**
+
+#### Part A — KaTeX (math)
+
+- **Syntax**: `$inline math$` for inline, `$$block math$$` for block. Standard markdown math conventions.
+- **Editor (TipTap)**: add an inline-math mark and a block-math node. Either via `@aarkue/tiptap-math-extension` or a small custom extension over `katex` directly. Math edits round-trip through `tiptap-markdown` so the `.md` file stays human-editable.
+- **Viewer (`NoteViewer.svelte` → `@utils/markdown.ts`)**: extend the `marked` pipeline with a math tokenizer + a `katex.renderToString()` renderer pass. Sanitize after rendering (DOMPurify, which already runs). KaTeX adds ~75KB gzipped — lazy-load the css + font files only when a note actually contains math.
+- **Slash command**: `/math` inserts a block-math node with the cursor inside.
+- **No new file kind, no API changes.** Math is just markdown.
+
+#### Part B — Mermaid (text-based diagrams)
+
+- **Syntax**: fenced code block with `mermaid` info string:
+  ```
+  ```mermaid
+  graph TD
+    A[Start] --> B{Decision}
+    B -->|Yes| C[Continue]
+    B -->|No| D[Stop]
+  ```
+  ```
+- **Reuses the existing fenced-code-block node-view infrastructure.** `@utils/dbqueryNodeExtension.ts` already has `CodeBlockWithEmbeds` (a `CodeBlockLowlight` extension that dispatches to a Svelte node view by info-string). Extend the dispatch to recognize `mermaid` alongside `dbquery` and `dataviz` — render via a new `MermaidEmbed.svelte` similar in shape to `DatavizEmbed.svelte`.
+- **Editor**: same source-editable `<pre><code>` plus the rendered diagram directly below (mirrors the `dbquery`/`dataviz` UX). Editing the source live-updates the rendered diagram with a small debounce.
+- **Viewer**: `@utils/markdown.ts` already calls `hydrateEmbeds()` for `dbquery` and `dataviz` placeholders in rendered HTML. Extend it to do the same for `mermaid` blocks.
+- **Mermaid library**: `mermaid` npm package. ~700KB gzipped — heavier than KaTeX, so **lazy-load only when a `mermaid` fence is encountered** (dynamic `import('mermaid')` in the node view).
+- **Theming**: pass `theme: 'default' | 'dark' | 'neutral'` to `mermaid.initialize()` based on `getCurrentMode()` from `@stores/theme.svelte`. Re-render diagrams on theme change.
+- **Slash command**: `/mermaid` inserts a `mermaid` fence with a small starter template (a 3-node flowchart) so users see something rendered immediately.
+- **No new file kind, no API changes.** Mermaid is just a fenced code block.
+
+#### Part C — Remove the diagram editor
+
+The structured-diagram feature (Svelte Flow editor over `.diagram` JSON files) is removed wholesale. With Mermaid covering structured diagrams as plain text inside notes, the parallel surface is no longer justified — it adds ~200KB of `@xyflow/svelte` to the bundle, has its own file kind to maintain, and most users will land in Mermaid for what the diagram editor offered.
+
+**What gets removed:**
+
+| Layer | What |
+|---|---|
+| Frontend components | `src/components/diagram/` directory — `DiagramEditor.svelte`, `DiagramNodeToolbar.svelte`, `RectNode.svelte`, `CircleNode.svelte`, `TriangleNode.svelte`, `StickyNode.svelte`, `ImageNode.svelte`. Also `CreateDiagramModal.svelte`. |
+| Frontend stores | `src/stores/diagram.svelte.ts`, `src/stores/diagramEdit.svelte.ts`, `src/stores/createDiagramModal.svelte.ts`. |
+| Frontend utils | `src/utils/diagramOrientation.ts`, `src/utils/nodeEditing.ts` (sole caller is diagram). |
+| Frontend api | `src/api/diagrams.ts`. |
+| Backend | `src/api/diagrams.rs` handler module; the three `/api/v1/diagrams/*` routes (`POST`, `GET *path`, `PUT *path`) in `api/mod.rs`. |
+| Router | `AppView` value `'diagram'`; `/diagrams/<path>` URL pattern; `navigateToDiagram`, `getCurrentDiagramPath`. |
+| Wikilinks | `WikilinkItemKind` value `'diagram'`; resolver-side handling. |
+| Slash commands | `/Diagram` entry in `SLASH_COMMANDS`. |
+| File-tree node-kind | `FileNode.is_diagram` flag (backend `storage/types.rs`) and the `.diagram` extension indexing in `storage/tree.rs`. |
+| Dependency | `@xyflow/svelte` from `frontend/package.json`. |
+| Tests | `src/components/diagram/*.test.ts`, `src/stores/diagram.test.ts`, related test fixtures. |
+| Docs | All `frontend/context.md` and `backend/context.md` references to the diagram surface. |
+
+**What stays:**
+- `WhiteboardEditor` (Fabric.js freeform canvas) — unchanged.
+- `MindmapOverlay` (radial backlink view) — unchanged.
+- `canvas_files.rs` (backend) — still serves whiteboards and written-notes.
+
+**Migration story for existing `.diagram` files**: open question, recommend **(B)** below as the default but flag it for sign-off before implementation.
+
+  - **(A) Hard removal, no migration.** Existing `.diagram` files become unviewable. Simplest. Acceptable only if no `.diagram` files exist in any workspace anyone cares about.
+  - **(B) One-release read-only viewer.** Keep `DiagramEditor.svelte` mounted in read-only mode (no edit toolbar, no drag, no save) for one release so users can copy content elsewhere. Drop the create flow and all the editing infrastructure now; keep just the file-tree icon + a viewer. Removed entirely the release after.
+  - **(C) Best-effort auto-conversion to Mermaid.** A migration script walks `.diagram` files and emits a sibling `.md` file with a `mermaid` fence approximating the structure (flowchart layout, ignoring colors/positions). Effort-heavy and lossy.
+
+#### Phasing
+
+- **Phase 1 — KaTeX.** Editor extension, viewer pipeline, `/math` slash command, lazy-load CSS+fonts. Lowest risk, no removal.
+- **Phase 2 — Mermaid.** Code-block node view extension, viewer hydration, `/mermaid` slash command, theme-reactive rendering, lazy-load library.
+- **Phase 3 — Drop the diagram editor.** Apply the chosen migration option (A/B/C); delete the files in the "What gets removed" table; update both context.md files; bump frontend version (major or minor depending on how the migration option is framed for users).
+
+#### Not in scope (v1)
+
+- KaTeX equation labels, `\tag`, `\ref` cross-references (not commonly used in note-taking).
+- Mermaid Live Editor integration (no external service dependency).
+- Inline editing of rendered Mermaid (the source-editable code block is the editing UX).
+- Math autocomplete (`\alp...` → `\alpha`).
+- Mermaid → PNG/SVG export from the embed UI (browser save-as still works).
+
 ---
 
 ## Status Summary
