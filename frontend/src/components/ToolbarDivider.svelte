@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * ToolbarDivider — 1px × 20px vertical separator with 7px side margins.
-   * Express toolbar groups with this instead of the old ALL-CAPS labels.
+   * ToolbarDivider — 1px × 18px vertical separator with 9px side margins
+   * (Almanac §5 `.evr`). Expresses toolbar groups without labels.
    */
 </script>
 
@@ -11,9 +11,9 @@
   .divider {
     display: inline-block;
     width: 1px;
-    height: 20px;
+    height: 18px;
     background: var(--color-border-primary);
-    margin: 0 7px;
+    margin: 0 9px;
     flex-shrink: 0;
   }
 </style>

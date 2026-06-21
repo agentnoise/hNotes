@@ -185,25 +185,32 @@
     padding: 0 10px;
     border: none;
     background: transparent;
-    color: var(--color-text-secondary);
-    border-radius: var(--border-radius-md);
+    color: var(--color-text-primary);
+    border-radius: 0;
     cursor: pointer;
-    font-family: var(--font-ui);
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 14px;
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;
+    position: relative;
     transition: background 0.12s ease, color 0.12s ease;
   }
 
   .trigger:hover {
     background: var(--color-surface-hover);
-    color: var(--color-text-primary);
+    color: var(--color-interactive);
   }
 
   .trigger:focus-visible {
     outline: 2px solid var(--color-border-focus);
     outline-offset: 1px;
+  }
+
+  .trigger :global(svg) {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.9;
   }
 
   .click-overlay {
@@ -216,8 +223,8 @@
     position: fixed;
     min-width: 180px;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-menu);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     padding: 4px;
     z-index: calc(var(--z-index-dropdown) + 1);
@@ -232,11 +239,11 @@
     border: none;
     background: transparent;
     color: var(--color-text-primary);
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     cursor: pointer;
     text-align: left;
-    font-family: var(--font-ui);
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 14px;
     line-height: 1.2;
   }
 
@@ -245,8 +252,8 @@
   }
 
   .item.active {
-    color: var(--color-primary);
-    font-weight: 500;
+    color: var(--color-interactive);
+    font-weight: 600;
   }
 
   .item-check {
