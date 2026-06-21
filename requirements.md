@@ -261,7 +261,7 @@ Every dependency on AI in this feature is gated by a workspace setting. When sem
 - **Hybrid scoring**: Reciprocal Rank Fusion (RRF) over the BM25 and cosine result lists. No tunable weight in v1 — keep it simple, RRF is robust without parameter tuning.
 - **Frontend (when enabled)**:
   - `SearchPanel.svelte` gets a small mode chip below the input: `[Hybrid] [Semantic] [Lexical]`, default `Hybrid`. Hidden when `semantic_search_enabled === "false"`.
-  - Per-result `match_type` badge when not `hybrid` (small text label), so users see *why* a result is showing.
+  - Per-result `match_type` badge when not `hybrid` (small text label), so users see _why_ a result is showing.
   - New `EmbeddingsSection.svelte` (or fold into existing `AiSection.svelte` as a subsection) with the four config fields + reindex button + progress display.
   - Empty-state hint when semantic mode is selected but no embedding model is configured: "Set an embedding model in Settings → AI → Semantic Search."
 - **Privacy posture**: If a pincode is set, encrypt `.hnotes_embeddings.db` at rest using the pincode-derived key (existing `security/secret.rs` infrastructure). Decrypt on workspace activation. Embedding requests to Ollama go to a local endpoint by default; no cloud-provider data leakage unless the user explicitly configures a remote Ollama. (Anthropic for embeddings is out of scope for v1.)
@@ -290,14 +290,19 @@ Add KaTeX math rendering and Mermaid diagram rendering as fenced/inline markdown
 #### Part B — Mermaid (text-based diagrams)
 
 - **Syntax**: fenced code block with `mermaid` info string:
-  ```
+
+  ````
   ```mermaid
   graph TD
     A[Start] --> B{Decision}
     B -->|Yes| C[Continue]
     B -->|No| D[Stop]
+  ````
+
   ```
+
   ```
+
 - **Reuses the existing fenced-code-block node-view infrastructure.** `@utils/dbqueryNodeExtension.ts` already has `CodeBlockWithEmbeds` (a `CodeBlockLowlight` extension that dispatches to a Svelte node view by info-string). Extend the dispatch to recognize `mermaid` alongside `dbquery` and `dataviz` — render via a new `MermaidEmbed.svelte` similar in shape to `DatavizEmbed.svelte`.
 - **Editor**: same source-editable `<pre><code>` plus the rendered diagram directly below (mirrors the `dbquery`/`dataviz` UX). Editing the source live-updates the rendered diagram with a small debounce.
 - **Viewer**: `@utils/markdown.ts` already calls `hydrateEmbeds()` for `dbquery` and `dataviz` placeholders in rendered HTML. Extend it to do the same for `mermaid` blocks.
@@ -312,22 +317,23 @@ The structured-diagram feature (Svelte Flow editor over `.diagram` JSON files) i
 
 **What gets removed:**
 
-| Layer | What |
-|---|---|
+| Layer               | What                                                                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Frontend components | `src/components/diagram/` directory — `DiagramEditor.svelte`, `DiagramNodeToolbar.svelte`, `RectNode.svelte`, `CircleNode.svelte`, `TriangleNode.svelte`, `StickyNode.svelte`, `ImageNode.svelte`. Also `CreateDiagramModal.svelte`. |
-| Frontend stores | `src/stores/diagram.svelte.ts`, `src/stores/diagramEdit.svelte.ts`, `src/stores/createDiagramModal.svelte.ts`. |
-| Frontend utils | `src/utils/diagramOrientation.ts`, `src/utils/nodeEditing.ts` (sole caller is diagram). |
-| Frontend api | `src/api/diagrams.ts`. |
-| Backend | `src/api/diagrams.rs` handler module; the three `/api/v1/diagrams/*` routes (`POST`, `GET *path`, `PUT *path`) in `api/mod.rs`. |
-| Router | `AppView` value `'diagram'`; `/diagrams/<path>` URL pattern; `navigateToDiagram`, `getCurrentDiagramPath`. |
-| Wikilinks | `WikilinkItemKind` value `'diagram'`; resolver-side handling. |
-| Slash commands | `/Diagram` entry in `SLASH_COMMANDS`. |
-| File-tree node-kind | `FileNode.is_diagram` flag (backend `storage/types.rs`) and the `.diagram` extension indexing in `storage/tree.rs`. |
-| Dependency | `@xyflow/svelte` from `frontend/package.json`. |
-| Tests | `src/components/diagram/*.test.ts`, `src/stores/diagram.test.ts`, related test fixtures. |
-| Docs | All `frontend/context.md` and `backend/context.md` references to the diagram surface. |
+| Frontend stores     | `src/stores/diagram.svelte.ts`, `src/stores/diagramEdit.svelte.ts`, `src/stores/createDiagramModal.svelte.ts`.                                                                                                                       |
+| Frontend utils      | `src/utils/diagramOrientation.ts`, `src/utils/nodeEditing.ts` (sole caller is diagram).                                                                                                                                              |
+| Frontend api        | `src/api/diagrams.ts`.                                                                                                                                                                                                               |
+| Backend             | `src/api/diagrams.rs` handler module; the three `/api/v1/diagrams/*` routes (`POST`, `GET *path`, `PUT *path`) in `api/mod.rs`.                                                                                                      |
+| Router              | `AppView` value `'diagram'`; `/diagrams/<path>` URL pattern; `navigateToDiagram`, `getCurrentDiagramPath`.                                                                                                                           |
+| Wikilinks           | `WikilinkItemKind` value `'diagram'`; resolver-side handling.                                                                                                                                                                        |
+| Slash commands      | `/Diagram` entry in `SLASH_COMMANDS`.                                                                                                                                                                                                |
+| File-tree node-kind | `FileNode.is_diagram` flag (backend `storage/types.rs`) and the `.diagram` extension indexing in `storage/tree.rs`.                                                                                                                  |
+| Dependency          | `@xyflow/svelte` from `frontend/package.json`.                                                                                                                                                                                       |
+| Tests               | `src/components/diagram/*.test.ts`, `src/stores/diagram.test.ts`, related test fixtures.                                                                                                                                             |
+| Docs                | All `frontend/context.md` and `backend/context.md` references to the diagram surface.                                                                                                                                                |
 
 **What stays:**
+
 - `WhiteboardEditor` (Fabric.js freeform canvas) — unchanged.
 - `MindmapOverlay` (radial backlink view) — unchanged.
 - `canvas_files.rs` (backend) — still serves whiteboards and written-notes.
@@ -379,6 +385,7 @@ CREATE TABLE _hnotesdb_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ```
 
 Notes on the schema:
+
 - Uses the same `_hnotesdb_meta` table name as user-created `.hnotesdb` databases for consistency with existing infrastructure, but doesn't include `_hnotesdb_columns` (this is a fixed-schema system table, not a user-shaped database).
 - `tags` as a JSON-string column rather than a separate `task_tags` table keeps the query surface simple — `dbquery` users can write `json_extract(tags, '$') LIKE '%project-X%'` or `tags LIKE '%"project-X"%'` (SQLite has `json_extract` built in).
 - `line_number` is the column that makes "click → jump to source" possible in the dbquery result.
@@ -391,14 +398,14 @@ Notes on the schema:
 
 Plug into the existing note-CRUD hook points the same way the tag index and search index already do:
 
-| Hook | Action |
-|---|---|
-| `notes::create_note` | Extract from new content, insert rows. |
-| `notes::update_note` | Re-extract, upsert (delete-then-insert). |
-| `notes::delete_note` | Remove rows for that path. |
-| `notes::move_note` | Update `path` in-place (or remove-and-reinsert for simplicity). |
-| `batch::batch_*` | Iterate the per-path hooks. |
-| Startup | Full walk per workspace root if `.hnotes/tasks.hnotesdb` is missing or `last_full_walk` is older than some threshold (e.g. 7 days). |
+| Hook                 | Action                                                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `notes::create_note` | Extract from new content, insert rows.                                                                                              |
+| `notes::update_note` | Re-extract, upsert (delete-then-insert).                                                                                            |
+| `notes::delete_note` | Remove rows for that path.                                                                                                          |
+| `notes::move_note`   | Update `path` in-place (or remove-and-reinsert for simplicity).                                                                     |
+| `batch::batch_*`     | Iterate the per-path hooks.                                                                                                         |
+| Startup              | Full walk per workspace root if `.hnotes/tasks.hnotesdb` is missing or `last_full_walk` is older than some threshold (e.g. 7 days). |
 
 #### `dbquery` integration
 
@@ -416,7 +423,8 @@ No new editor UI. Existing TipTap `TaskList`/`TaskItem` extensions already rende
 What does change:
 
 - **New slash command `/tasks`** — inserts a `dbquery` fence with a starter query:
-  ```
+
+  ````
   ```dbquery
   -- @from $tasks
   SELECT text, path, line_number
@@ -424,8 +432,12 @@ What does change:
   WHERE done = 0
   ORDER BY note_modified DESC
   LIMIT 50
+  ````
+
   ```
+
   ```
+
 - **"Go to source" affordance**: when a `dbquery` result includes both `path` and `line_number` columns, `DbQueryEmbed.svelte` renders each row with a clickable indicator that opens the source note via `openTab(path)` and (Phase 2) scrolls to the line. Generic — works for any `dbquery` that surfaces those two columns, not just tasks.
 - **Slash-command starter templates** (Phase 2): a few common patterns under a `/tasks-*` family — `/tasks-open` (all open), `/tasks-done-this-week` (completed since 7d ago), `/tasks-by-tag` (grouped by source-note tags), `/tasks-mine` (filter by `@<user>` mention in task text).
 
@@ -464,12 +476,14 @@ Make a workspace's content unreadable from the filesystem without the user's pin
 #### Threat model — what this protects against, and what it doesn't
 
 **Protects against:**
+
 - Lost / stolen laptop with the data dir accessible.
 - Backup leak (rsync, cloud-sync, accidental git push of the workspace dir).
 - Other OS users reading the workspace files.
 - A malicious sysadmin reading the workspace files via filesystem access.
 
 **Does NOT protect against:**
+
 - A compromised backend process while a workspace is unlocked — the DEK is in memory and notes are decrypted on demand.
 - Network adversaries between frontend and backend — that's HTTPS / loopback's job, not this feature's.
 - An attacker who learns the pincode (pincode strength matters; we already enforce 4–32 digits, Argon2id-hashed).
@@ -477,7 +491,7 @@ Make a workspace's content unreadable from the filesystem without the user's pin
 
 #### Guiding principle: trust boundary is the backend process
 
-The backend holds the keys, does all encryption/decryption, and serves plaintext to the frontend. This is *server-side encryption at rest*, not E2E. The frontend never sees ciphertext. That choice keeps the existing editor/viewer/indexer code unchanged — they always see plaintext bytes — and lets us add this feature without rebuilding the frontend's data layer. (True E2E would require frontend-side crypto, key derivation in the browser, and the backend serving opaque blobs. That's a much bigger project; out of scope.)
+The backend holds the keys, does all encryption/decryption, and serves plaintext to the frontend. This is _server-side encryption at rest_, not E2E. The frontend never sees ciphertext. That choice keeps the existing editor/viewer/indexer code unchanged — they always see plaintext bytes — and lets us add this feature without rebuilding the frontend's data layer. (True E2E would require frontend-side crypto, key derivation in the browser, and the backend serving opaque blobs. That's a much bigger project; out of scope.)
 
 #### Key management — KEK / DEK pattern
 
@@ -488,6 +502,7 @@ Two-tier key hierarchy, standard for this kind of feature:
 - The DEK is stored encrypted-by-the-KEK in `<workspace_root>/.hnotes/dek.bin`. Format: `[salt 16B][nonce 12B][wrapped DEK 32B + tag 16B]`.
 
 Why the two tiers:
+
 - Changing the pincode re-wraps the DEK; it doesn't require re-encrypting every note.
 - A workspace can be unlocked independently of others — the DEK is unsealed lazily when the user switches to that workspace.
 - Lost pincode = lost data. There is no recovery; the spec is explicit about this.
@@ -509,29 +524,30 @@ Why the two tiers:
 
 Every byte stored on disk under the workspace root, including:
 
-| Path / file kind | Encrypted? | Notes |
-|---|---|---|
-| `*.md` notes | ✅ | The headline case. Frontmatter is part of the file body, so tags / banner paths are also encrypted at rest. |
-| `*.wnote` written notes | ✅ | Hand-written canvas JSON. |
-| `*.whiteboard` Fabric.js canvases | ✅ | |
-| Asset files (`.assets/images/*`) | ✅ | Images, attachments. Browsers can't render encrypted images natively, so the backend decrypts and serves through `assets::get_asset`. |
-| `.hnotesdb` databases | Not in v1 — per **Decision 1** below | Encrypted workspaces are markdown-only in v1; existing `.hnotesdb` files block the encryption toggle. Phase 3 revisits. |
-| `.hnotes/tasks.hnotesdb` (§53 tasks sidecar) | ✅ | Same SQLite question as above. |
-| `.hnotes/embeddings.db` (§51 embeddings sidecar) | ✅ | Same. §51's spec already calls for this when a pincode is set. |
-| Tantivy search index (per-workspace) | In-memory only — per **Decision 2** below | No disk persistence while the workspace is encrypted; rebuilt from decrypted notes at unlock (~500ms for 200 notes). |
-| `.icons.json` | ✅ | |
-| `.workspaces.json` (workspace registry itself) | ❌ | Lives outside any single workspace. Stays plaintext — needed to list workspaces and discover their root paths before any unlock. |
-| `.pincode.json`, `.sessions.json`, `.api_keys.json` | ❌ | Auth infrastructure, outside any single workspace's root. Different threat model — argon2-hashed values, not content. |
+| Path / file kind                                    | Encrypted?                                | Notes                                                                                                                                 |
+| --------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `*.md` notes                                        | ✅                                        | The headline case. Frontmatter is part of the file body, so tags / banner paths are also encrypted at rest.                           |
+| `*.wnote` written notes                             | ✅                                        | Hand-written canvas JSON.                                                                                                             |
+| `*.whiteboard` Fabric.js canvases                   | ✅                                        |                                                                                                                                       |
+| Asset files (`.assets/images/*`)                    | ✅                                        | Images, attachments. Browsers can't render encrypted images natively, so the backend decrypts and serves through `assets::get_asset`. |
+| `.hnotesdb` databases                               | Not in v1 — per **Decision 1** below      | Encrypted workspaces are markdown-only in v1; existing `.hnotesdb` files block the encryption toggle. Phase 3 revisits.               |
+| `.hnotes/tasks.hnotesdb` (§53 tasks sidecar)        | ✅                                        | Same SQLite question as above.                                                                                                        |
+| `.hnotes/embeddings.db` (§51 embeddings sidecar)    | ✅                                        | Same. §51's spec already calls for this when a pincode is set.                                                                        |
+| Tantivy search index (per-workspace)                | In-memory only — per **Decision 2** below | No disk persistence while the workspace is encrypted; rebuilt from decrypted notes at unlock (~500ms for 200 notes).                  |
+| `.icons.json`                                       | ✅                                        |                                                                                                                                       |
+| `.workspaces.json` (workspace registry itself)      | ❌                                        | Lives outside any single workspace. Stays plaintext — needed to list workspaces and discover their root paths before any unlock.      |
+| `.pincode.json`, `.sessions.json`, `.api_keys.json` | ❌                                        | Auth infrastructure, outside any single workspace's root. Different threat model — argon2-hashed values, not content.                 |
 
 #### What still leaks (intentional, documented)
 
 This is **at-rest encryption**, not metadata-hiding encryption. From the filesystem, an attacker can still observe:
+
 - File names and folder structure (e.g. `Finance/2026/Q1-budget.md` reveals the topic even if the bytes are random).
 - File sizes (encrypted file = plaintext size + 36 bytes; small notes vs long ones are visibly different).
 - Modification times.
 - Total file counts.
 
-Hiding all of that requires per-file padding, name encryption, mtime randomization, etc. — much more complex, and a separate feature if ever desired. v1 documents the leakage and is explicit that *content confidentiality* is what's being delivered.
+Hiding all of that requires per-file padding, name encryption, mtime randomization, etc. — much more complex, and a separate feature if ever desired. v1 documents the leakage and is explicit that _content confidentiality_ is what's being delivered.
 
 #### Lock / unlock lifecycle
 
@@ -605,19 +621,19 @@ When a workspace is encrypted and not unlocked, every other endpoint scoped to i
 #### Phasing
 
 - **Phase 1 — Backend crypto core + markdown-only encryption.**
-    - `src/encryption/` module with crypto + keystore + file IO + migration.
-    - `Workspace.settings.encrypted` field; KEK + DEK lifecycle hooked into login/logout.
-    - All `.md` / `.wnote` / `.whiteboard` / asset reads + writes routed through the encryption layer.
-    - PUT `/workspaces/:id` accepts `encrypted: true/false` and runs the migration.
-    - 423 Locked responses when DEK isn't cached.
-    - Per Decision 1: encrypted workspaces refuse `.hnotesdb` creation; existing `.hnotesdb` files block the encryption toggle.
-    - Per Decision 2: per-workspace Tantivy index is in-memory only, rebuilt from decrypted notes at unlock.
-    - Frontend: settings toggle, confirm modal, migration progress bar, lock icon in WorkspaceSwitcher, 423 handler routes to unlock UI.
+  - `src/encryption/` module with crypto + keystore + file IO + migration.
+  - `Workspace.settings.encrypted` field; KEK + DEK lifecycle hooked into login/logout.
+  - All `.md` / `.wnote` / `.whiteboard` / asset reads + writes routed through the encryption layer.
+  - PUT `/workspaces/:id` accepts `encrypted: true/false` and runs the migration.
+  - 423 Locked responses when DEK isn't cached.
+  - Per Decision 1: encrypted workspaces refuse `.hnotesdb` creation; existing `.hnotesdb` files block the encryption toggle.
+  - Per Decision 2: per-workspace Tantivy index is in-memory only, rebuilt from decrypted notes at unlock.
+  - Frontend: settings toggle, confirm modal, migration progress bar, lock icon in WorkspaceSwitcher, 423 handler routes to unlock UI.
 - **Phase 2 — Sidecar coverage.**
-    - Encrypt the `.hnotes/tasks.hnotesdb` and `.hnotes/embeddings.db` sidecars (assuming §51 and §53 have shipped by then). Both rebuild lazily on unlock to avoid the SQLCipher question; pre-build full index after unlock with a small progress indicator.
-    - The "encrypted workspaces are markdown-only" restriction from Phase 1 stays.
+  - Encrypt the `.hnotes/tasks.hnotesdb` and `.hnotes/embeddings.db` sidecars (assuming §51 and §53 have shipped by then). Both rebuild lazily on unlock to avoid the SQLCipher question; pre-build full index after unlock with a small progress indicator.
+  - The "encrypted workspaces are markdown-only" restriction from Phase 1 stays.
 - **Phase 3 — Full encrypted workspaces (revisit Decision 1).**
-    - Decision 1 (defer `.hnotesdb`) is re-opened here. At Phase 3 start, decide whether to lift the markdown-only restriction by adopting SQLCipher (option B from the original Q1 framing) or accept (A) permanently. The decision is deferred until then because the right answer depends on actual user demand for databases-in-encrypted-workspaces, which is unknown today.
+  - Decision 1 (defer `.hnotesdb`) is re-opened here. At Phase 3 start, decide whether to lift the markdown-only restriction by adopting SQLCipher (option B from the original Q1 framing) or accept (A) permanently. The decision is deferred until then because the right answer depends on actual user demand for databases-in-encrypted-workspaces, which is unknown today.
 
 #### Not in scope (v1)
 
@@ -700,25 +716,28 @@ File shape:
 {
   "schema_version": 1,
   "pdf_path": "research/quantum-computing.pdf",
-  "annotations": [ /* array of annotation objects */ ]
+  "annotations": [
+    /* array of annotation objects */
+  ]
 }
 ```
 
 Atomic write via the existing `atomic_write_json` helper.
 
-**Why JSON sidecar instead of a SQLite sidecar like §53 tasks / §51 embeddings:** annotations are *original user data*, not derived. A sidecar SQLite database would run into the same incompatibility with §54's encryption that pushed `.hnotesdb` to Decision 1's defer. A JSON file is just a file — it encrypts at rest using §54's standard file-encryption layer with zero special-casing, and a corrupted file affects one PDF's annotations rather than the workspace's entire annotation store. Phase 3 below revisits whether to ALSO expose annotations via a derived read-only `.hnotes/pdf-annotations.hnotesdb` sidecar for `dbquery` consumption — the JSON files would remain the source of truth.
+**Why JSON sidecar instead of a SQLite sidecar like §53 tasks / §51 embeddings:** annotations are _original user data_, not derived. A sidecar SQLite database would run into the same incompatibility with §54's encryption that pushed `.hnotesdb` to Decision 1's defer. A JSON file is just a file — it encrypts at rest using §54's standard file-encryption layer with zero special-casing, and a corrupted file affects one PDF's annotations rather than the workspace's entire annotation store. Phase 3 below revisits whether to ALSO expose annotations via a derived read-only `.hnotes/pdf-annotations.hnotesdb` sidecar for `dbquery` consumption — the JSON files would remain the source of truth.
 
 #### Wikilink integration
 
 Extend the existing wikilink format to support PDFs and annotation deep-links. Three new forms (all valid):
 
-| Form | Resolves to |
-|---|---|
-| `[[research/quantum-computing.pdf]]` | Opens the PDF in `PdfViewer` |
-| `[[research/quantum-computing.pdf#page=5]]` | Opens the PDF, scrolls to page 5 |
+| Form                                             | Resolves to                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------ |
+| `[[research/quantum-computing.pdf]]`             | Opens the PDF in `PdfViewer`                                 |
+| `[[research/quantum-computing.pdf#page=5]]`      | Opens the PDF, scrolls to page 5                             |
 | `[[research/quantum-computing.pdf#anno=abc123]]` | Opens the PDF, scrolls to and highlights annotation `abc123` |
 
 Implementation touches:
+
 - `WikilinkItemKind` adds `'pdf'`.
 - `wikilinkResolver.ts:resolveWikilink` parses the fragment (`#page=N` or `#anno=ID`) and returns it as part of the resolution.
 - `router.svelte.ts:navigateToPdf(path, fragment?)` opens the tab with deep-link state.
@@ -742,21 +761,21 @@ Annotations' `selected_text` and `comment` fields ARE indexed in Phase 2, so use
 
 #### What changes — code surface
 
-| Layer | What |
-|---|---|
-| **New file kind** | `FileNode.is_pdf` flag (`src/storage/types.rs`), tree builder recognizes `.pdf` (`src/storage/tree.rs`). |
-| **New AppView** | `'pdf'` added to the union (`src/stores/router.svelte.ts`). |
-| **New route** | `/pdfs/<path>` URL pattern; `navigateToPdf`, `getCurrentPdfPath`. |
-| **New component** | `PdfViewer.svelte` lazy-loaded in `AppShell.svelte` switch. |
-| **New store** | `pdfViewer.svelte.ts` — current page, zoom, annotation selection, annotations cache for the active PDF. |
-| **New util** | `pdfAnnotations.ts` — load/save JSON sidecar via the existing assets/file-IO; coordinate conversion helpers. |
-| **Wikilink kind** | `WikilinkItemKind` += `'pdf'`; fragment parsing in `wikilinkResolver.ts`. |
-| **Slash command** | `/pdf` entry in `SLASH_COMMANDS`. |
-| **Tab kind** | `tabs.svelte.ts:tabKind` recognizes `.pdf` and returns `'pdf'`. |
-| **TabBar icon** | New PDF type-icon in `fileNodeKind()`. |
-| **Dependency** | `pdfjs-dist` in `frontend/package.json`. |
-| **Backend** | Nothing new — existing `GET /api/v1/assets/*path` serves bytes for any file; existing read/write helpers handle the JSON sidecar files. |
-| **Tests** | `PdfViewer.test.ts`, `pdfAnnotations.test.ts` (logic only — the canvas rendering itself isn't unit-tested). |
+| Layer             | What                                                                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **New file kind** | `FileNode.is_pdf` flag (`src/storage/types.rs`), tree builder recognizes `.pdf` (`src/storage/tree.rs`).                                |
+| **New AppView**   | `'pdf'` added to the union (`src/stores/router.svelte.ts`).                                                                             |
+| **New route**     | `/pdfs/<path>` URL pattern; `navigateToPdf`, `getCurrentPdfPath`.                                                                       |
+| **New component** | `PdfViewer.svelte` lazy-loaded in `AppShell.svelte` switch.                                                                             |
+| **New store**     | `pdfViewer.svelte.ts` — current page, zoom, annotation selection, annotations cache for the active PDF.                                 |
+| **New util**      | `pdfAnnotations.ts` — load/save JSON sidecar via the existing assets/file-IO; coordinate conversion helpers.                            |
+| **Wikilink kind** | `WikilinkItemKind` += `'pdf'`; fragment parsing in `wikilinkResolver.ts`.                                                               |
+| **Slash command** | `/pdf` entry in `SLASH_COMMANDS`.                                                                                                       |
+| **Tab kind**      | `tabs.svelte.ts:tabKind` recognizes `.pdf` and returns `'pdf'`.                                                                         |
+| **TabBar icon**   | New PDF type-icon in `fileNodeKind()`.                                                                                                  |
+| **Dependency**    | `pdfjs-dist` in `frontend/package.json`.                                                                                                |
+| **Backend**       | Nothing new — existing `GET /api/v1/assets/*path` serves bytes for any file; existing read/write helpers handle the JSON sidecar files. |
+| **Tests**         | `PdfViewer.test.ts`, `pdfAnnotations.test.ts` (logic only — the canvas rendering itself isn't unit-tested).                             |
 
 Notably small backend footprint — the heavy lifting is frontend (PDF.js + annotation overlay).
 
@@ -790,9 +809,11 @@ PDFs are file content; the annotation JSON sidecars are file content. Both encry
 - Annotation graph view (visualizing annotation-to-note links).
 - PDF.js full-text search (its own internal search) — defer to Phase 3's Tantivy integration.
 
-### 56. Web Clipper (Plugin)
+### 56. Web Clipper (Plugin) — ✅ Phase 1 Shipped (v0.28.3)
 
 Ship a web clipper as a hnotes plugin plus a companion browser extension. User clicks the extension icon (or right-clicks a page selection); the extension converts the page to clean Markdown, POSTs it to the hnotes backend with the user's API key; a plugin endpoint receives the payload and writes a note in a configured folder. No new file kind, no new core feature — just a small consumer of the existing plugin runtime and API-key auth.
+
+**Phase 1 status**: shipped as of v0.28.3. See `documentation/web_clipper.md` for the user guide and `goals/archived/56-web-clipper.md` for the implementation summary. Phase 2 (duplicate detection, image handling) and Phase 3 (store distribution, clip-with-preview) remain in the "Out of Scope" list below.
 
 #### Guiding principle: this is a plugin, not a core feature
 
@@ -819,6 +840,7 @@ Three artifacts, each shipped independently:
 ```
 
 The HTML→Markdown conversion happens **in the browser extension**, not in the WASM plugin or in the backend. Three reasons:
+
 1. The browser already has the DOM rendered; reaching for it server-side means re-parsing.
 2. Mature in-browser libraries exist (`@mozilla/readability` for main-content extraction, `turndown` for HTML→MD).
 3. Keeps the plugin's WASM module tiny — it's essentially `read request body → write note`.
@@ -849,7 +871,7 @@ Standard hnotes plugin layout (per the existing `src/plugins/manifest.rs` schema
   - `permissions`: `["WriteNotes"]` (only permission needed)
   - `server`: `{ wasm: "web-clipper.wasm", endpoints: ["POST /clip"] }`
   - `settings`: see below
-- **Endpoint**: `POST /clip` (resolved at runtime to `/api/v1/plugins/web-clipper/clip`). Request body shape:
+- **Endpoint**: `POST /clip` (resolved at runtime to `/api/v1/plugins/web-clipper/clip`). The dispatch handler accepts `?root=<absolute-path>` (headless) OR `?workspace=<uuid>` (the extension's flow; the backend resolves the UUID via `WorkspaceManager`). Request body shape:
   ```json
   {
     "title": "Article title",
@@ -857,16 +879,18 @@ Standard hnotes plugin layout (per the existing `src/plugins/manifest.rs` schema
     "markdown": "...converted markdown body...",
     "selection": null,
     "clipped_at": "2026-06-20T15:30:00Z",
-    "tags": ["research", "ai"]
+    "tags": ["research", "ai"],
+    "workspace": "Clippings"
   }
   ```
-- **Settings** (per the existing `PluginSettingDef` schema):
-  - `target_folder` (string, default `"Clippings"`) — relative path within the workspace.
+  `workspace` is the folder prefix (set by the extension's "Subfolder" Options field). When empty, the note lands at the workspace root with just the filename. The hnotes workspace itself is resolved by the dispatcher before the WASM module is invoked — the plugin never sees absolute paths.
+- **Settings** (per the existing `PluginSettingDef` schema) — 5 settings shipped in Phase 1:
   - `filename_template` (string, default `"{date}-{slug}.md"`) — tokens: `{date}` = YYYY-MM-DD, `{datetime}` = ISO, `{slug}` from title, `{domain}` from URL.
   - `default_tags` (string, comma-separated, default empty) — merged with the request's `tags` list.
   - `add_url_to_frontmatter` (boolean, default `true`).
   - `add_clipped_at_to_frontmatter` (boolean, default `true`).
   - `add_selection_as_quote` (boolean, default `true`) — when `selection` is set, prepend the quoted selection above the body.
+  - **Note**: the original `target_folder` setting was dropped during Phase 1 dev. The folder prefix now comes from the request body's `workspace` field, configured in the extension's "Subfolder" Options input. This keeps folder config in one place (the extension), avoiding dual-config drift.
 - **Plugin code**: written in Rust, compiled to WASM via the existing plugin SDK pattern (see `moonraker-sync-plugin/server/` for the reference shape). Pseudocode:
   ```
   on POST /clip:
@@ -885,8 +909,7 @@ Standard hnotes plugin layout (per the existing `src/plugins/manifest.rs` schema
 
 The plugin runtime + endpoint dispatch + API-key auth already cover most of what's needed. The one core change:
 
-- **CORS for browser extensions.** The existing `cors_origins` config (in `config.yaml`) defaults to `["*"]` which works in dev. For production self-hosters, the documentation needs to explicitly call out: add the extension's origin (`chrome-extension://<extension-id>` for Chrome, `moz-extension://<extension-uuid>` for Firefox) to `cors_origins` if not running with `["*"]`. The Chrome extension ID is stable across installs once published to the store; Firefox's UUID is randomized per install (annoying for self-hosters who want a specific allowlist) — document the wildcard approach as the practical default for now.
-  - **Open question**: should we add a dedicated `cors_extension_ids: []` config field that auto-builds the right origins, to make this less footgunny? Recommend yes — flagged below.
+- **CORS for browser extensions.** Phase 1 ships with **option A from Open Question 2**: a dedicated `cors_extension_ids: Vec<String>` config field that auto-builds `chrome-extension://<id>` and `moz-extension://<uuid>` origins and appends them to the CORS allowlist. Self-hosters list their extension IDs in `config.yaml`; the backend does the string construction. Default empty list. Env var `HNOTES_CORS_EXTENSION_IDS` (comma-separated) overrides the config file. Wildcard mode (`cors_origins: ["*"]`) still works and bypasses the per-id logic. The browser extension's Options page can also drive this from a "copy extension ID" button, but the field itself is server-side.
 
 That's it. No new plugin permission, no new host function, no new auth flow. The plugin's `WriteNotes` permission covers it; the API key gates access.
 
@@ -906,31 +929,27 @@ If the key is revoked from hnotes, the next clip attempt 401s and the extension 
 
 #### Phasing
 
-- **Phase 1 — End-to-end clip-to-note.**
-  - Plugin: manifest, WASM module, the six settings, `POST /clip` endpoint, basic filename templating, frontmatter injection.
-  - Extension: popup with all three modes (article / selection / full page), context menu for selection, settings page, build pipeline. Sideloaded distribution only.
-  - Docs: a getting-started page covering the API-key + extension-install dance.
+- **Phase 1 — End-to-end clip-to-note.** ✅ **Shipped as of v0.28.3**
+  - Plugin: manifest, WASM module, 5 settings (no `target_folder` — folder is the body `workspace` field), `POST /clip` endpoint, basic filename templating, frontmatter injection, workspace routing via `?workspace=<uuid>`.
+  - Extension: popup with all three modes (article / selection / full page), context menu for selection, settings page with workspace dropdown + subfolder field, build pipeline. Sideloaded distribution only.
+  - Core: `cors_extension_ids` config field + auto CORS origin construction.
+  - Categorized `ClipError` for the popup (network / config / server / unknown) with persistent multi-line messages and "Open Options" link.
+  - Docs: `documentation/web_clipper.md` getting-started page covering API-key + extension-install dance + CORS + workspace routing.
 - **Phase 2 — Polish + duplicate detection.**
   - Plugin: duplicate detection (URL match against existing notes' frontmatter), 409 response shape, settings for default conflict behavior.
   - Extension: shows toast on success/failure, retries on transient errors, surfaces the duplicate-detected dialog with the user's chosen options.
   - Image handling: extension downloads referenced images and includes them as multipart parts; plugin saves them to `.assets/clippings/` and rewrites image URLs in the markdown. (Settings toggle: `download_images` default `true`.)
+  - Real Readability + Turndown in the extension via a content-script migration (replace the current `body.innerText` fallback).
 - **Phase 3 — Store distribution + nice-to-haves.**
   - Publish to Chrome Web Store + Firefox Add-ons.
   - Add a "Clip with preview" mode — extension opens a popup with the converted markdown shown editable before sending.
   - Optional: PDF clipping for PDF URLs (saves the PDF + creates a stub note linking to it; pairs with §55).
 
-#### Open questions (need sign-off before Phase 1)
+#### Open questions (resolved before Phase 1)
 
-1. **Extension distribution.**
-   - **(A) Sideload-only in Phase 1, store in Phase 3** (recommend). Lower friction to ship — store reviews can take days. Self-hosters already comfortable installing unpacked extensions. Phase 3 publishes for casual users.
-   - **(B) Store-first.** Slower v1 ship, but the casual-user install story is much better from day one.
-2. **CORS DX.**
-   - **(A) Add `cors_extension_ids: []` config field** (recommend). Self-hoster lists Chrome extension IDs and Firefox UUIDs; backend auto-builds the right `chrome-extension://...` / `moz-extension://...` origins and adds them to the allow list. Less footgun-prone than asking users to construct the right origin strings.
-   - **(B) Stick with raw `cors_origins`.** Users have to know the exact origin string format. Documentation-heavy.
-3. **Plugin storage of "already clipped URLs" for duplicate detection.**
-   - **(A) Walk the frontmatter** via the existing tag/search index (`url:` key match). No new plugin state. Slow on huge workspaces.
-   - **(B) Plugin maintains its own SQLite sidecar** of `(url, note_path)` pairs at `<workspace>/.hnotes/web-clipper-history.db`. Fast lookups. Adds another sidecar to encrypt under §54.
-   - Recommend (A) for v1 (no new sidecar, leverages existing index), (B) only if perf actually bites.
+1. **Extension distribution.** ✅ **Resolved (Option A)**: Sideload-only in Phase 1, store in Phase 3. Lower friction to ship — store reviews can take days. Self-hosters already comfortable installing unpacked extensions. Phase 3 publishes for casual users.
+2. **CORS DX.** ✅ **Resolved (Option A)**: `cors_extension_ids: []` config field added (see Core changes above). Self-hoster lists Chrome extension IDs and Firefox UUIDs; backend auto-builds the right `chrome-extension://...` / `moz-extension://...` origins. Less footgun-prone than asking users to construct the right origin strings.
+3. **Plugin storage of "already clipped URLs" for duplicate detection.** ⏸ **Deferred to Phase 2**. Phase 1 ships without duplicate detection. Phase 2 will implement the frontmatter-walk approach (option A) — `(A) Walk the frontmatter` via the existing tag/search index (`url:` key match). No new plugin state. Slow on huge workspaces.
 
 #### Interaction with §54 (encryption)
 
@@ -949,6 +968,222 @@ If Open Question 3 lands as (B) (SQLite sidecar for duplicate detection), that s
 - Sync of extension settings across browsers (relies on the user setting up each browser independently).
 - Web archive snapshots (saving the full HTML + assets as a self-contained archive — out of scope; this is a Markdown-converting clipper).
 - AI summarization of the clip on save (would require AI; could be a future plugin layered on top of this one).
+
+### 57. Spaced-Repetition Flashcards (Plugin)
+
+Ship a spaced-repetition (SRS) review system as a hnotes plugin. Users mark passages inside notes as flashcards using inline cloze syntax (`{{c::deletion}}`) or explicit `flashcard` fenced blocks. The plugin extracts cards on note save, schedules them via the SM-2 algorithm, and exposes a review panel via a `/review` slash command. Per-card review state is stored in JSON sidecars per source note. The notes themselves stay authoritative — cards regenerate automatically when the source markdown changes.
+
+#### Guiding principle: notes-first SRS, not a separate flashcard database
+
+Unlike Anki where the flashcard _is_ the unit of content, hnotes SRS treats flashcards as a derived projection of notes. Three consequences:
+
+- The card source lives inside the writing flow — you don't switch apps to author cards, you mark them as you take notes.
+- A card's content (front/back text) is _always_ sourced from the note. Edit the note, the card re-extracts.
+- Per-card SRS state (interval, ease, due date, repetition count) is sidecar — these change on every review, the source note stays untouched.
+
+This is the second plugin from the project itself (after §56 web clipper), and validates that the plugin system can host a feature with its own non-trivial UI — not just an HTTP endpoint with an external client.
+
+#### Architecture
+
+Three artifacts, all in-tree under `plugins/flashcards/`:
+
+```
+┌──────────────────────────┐          ┌─────────────────────────┐
+│ Plugin client JS         │──HTTP───▶│ Plugin WASM             │
+│ (loaded by hnotes via    │          │ /due, /review, /cards   │
+│  the existing            │          │                         │
+│  pluginLoader)           │          │ extracts cards from MD, │
+│ renders review modal     │          │ runs SM-2, persists     │
+│ via the /review slash    │          │ JSON sidecars           │
+│ command                  │          │                         │
+└──────────────────────────┘          └─────────────────────────┘
+```
+
+- **Plugin client JS** — loaded by hnotes's existing `pluginLoader` (`@utils/pluginLoader.ts`). Registers the `/review` slash command. When invoked, it opens a review modal that fetches due cards from the plugin's WASM endpoint, walks the user through them, and POSTs ratings back.
+- **Plugin WASM (Rust)** — declares `ReadNotes` + `WriteNotes` permissions. Three endpoints: `GET /due` (today's due cards), `POST /review/:card_id` (submit a rating, update SM-2 state), `GET /cards` (list all cards, for the stats / overview view). Hooks `hnotes_read_note` to pull source markdown for card extraction (lazy — only when a note is opened, not on every endpoint call); `hnotes_list_files` to walk the workspace at startup.
+
+No browser extension, no companion artifact — entirely in-app. The plugin client JS is the UI surface.
+
+#### Card source — two authoring formats
+
+Both supported in v1, both round-trip through `tiptap-markdown` without modification:
+
+##### Inline cloze (Anki-style)
+
+```
+The capital of {{c::France}} is {{c::Paris}}.
+```
+
+Each `{{c::text}}` becomes one card. The deletion text is the answer; the rest of the surrounding sentence (or paragraph, see _context window_ below) is the front.
+
+For grouped clozes (multiple deletions revealed together as one card), use numbered tags:
+
+```
+{{c1::Paris}} is the capital of {{c1::France}}.   (one card with two reveals)
+{{c1::Paris}} is the capital of {{c2::France}}.   (two separate cards)
+```
+
+##### Explicit Q/A fenced block
+
+````
+​```flashcard
+Q: What is the capital of France?
+A: Paris
+
+Q: Population of France in 2024?
+A: ~68 million
+​```
+````
+
+Multiple Q/A pairs in one fence become multiple cards. Useful when the question doesn't naturally fit inside flowing prose.
+
+##### Context window (cloze only)
+
+For inline clozes, the "front" of the card is the surrounding sentence by default. Settings let users widen this to "paragraph" or narrow to "just the cloze with `...` placeholders." Recommended default: sentence — usually enough context to make the cloze meaningful without showing the whole paragraph.
+
+#### SM-2 algorithm
+
+Classic SM-2 (Anki's foundation pre-FSRS). Each card carries:
+
+- `repetitions` — how many times it's been recalled successfully in a row (resets to 0 on failure).
+- `ease_factor` — adjusts how quickly intervals grow. Starts at 2.5, clamped to [1.3, 2.8].
+- `interval_days` — number of days between this review and the next.
+- `due_date` — when the card is next eligible for review.
+
+Rating buttons in the review UI (Anki convention):
+
+| Button | Rating | SM-2 effect                                                                                              |
+| ------ | ------ | -------------------------------------------------------------------------------------------------------- |
+| Again  | 1      | Reset `repetitions` to 0, `interval_days` to 1, decrease `ease_factor` by 0.20.                          |
+| Hard   | 3      | Increment `repetitions`, `interval_days = previous * 1.2`, decrease `ease_factor` by 0.15.               |
+| Good   | 4      | Increment `repetitions`, `interval_days = previous * ease_factor` (standard SM-2 step).                  |
+| Easy   | 5      | Increment `repetitions`, `interval_days = previous * ease_factor * 1.3`, increase `ease_factor` by 0.15. |
+
+SM-2 is well-documented (and 30+ years old) — the implementation is ~50 lines of Rust. Not specifying every numerical detail here; the plugin source is the authoritative reference.
+
+#### Per-card storage — JSON sidecar per source note
+
+Card SRS state lives at `<root>/.hnotes/flashcards/<note-path-flattened>.json` — same pattern as §55 PDF annotations.
+
+```json
+{
+  "schema_version": 1,
+  "source_path": "geography/france.md",
+  "cards": [
+    {
+      "id": "f3a8b2c1",
+      "source_line": 15,
+      "kind": "cloze",
+      "cloze_group": "c1",
+      "front_hash": "ab12cd34...",
+      "interval_days": 7,
+      "ease_factor": 2.3,
+      "repetitions": 3,
+      "due_date": "2026-06-28",
+      "created_at": 1719000000,
+      "last_reviewed_at": 1719864000
+    }
+  ]
+}
+```
+
+Notes:
+
+- `front_hash` is a hash of the rendered front content — used to detect when the source note edits invalidated the card. If the hash changes on re-extraction, the card is treated as edited (interval preserved, but a small `edited_at` is recorded).
+- The card's `front` / `back` text is NOT stored in the sidecar — it's always re-rendered from the source note. The sidecar only holds SRS state.
+- **Why JSON sidecar, not SQLite**: same reasoning as §55. SRS state is original user data (the only record of "you've reviewed this card 3 times"), not derived. SQLite would inherit §54 Decision 1's encryption issue; JSON files encrypt at rest via §54's standard layer with zero special-casing.
+
+#### Plugin extraction lifecycle
+
+The plugin's WASM module re-extracts cards from a note in two situations:
+
+1. **On note save** — hooked via the existing note-CRUD pipeline (same hook point that the tag index, search index, and §53 tasks would use). On save, the plugin re-parses the note for cloze + flashcard fences, diffs against the existing sidecar, upserts new cards (with fresh SM-2 state), removes cards whose source disappeared, and preserves SM-2 state for unchanged cards (matched by `source_line` + `front_hash`).
+2. **On `GET /due`** — when the review panel fetches due cards, the plugin walks all sidecar files, filters to `due_date <= today`, joins with source-note re-rendering for the live `front` / `back` text.
+
+For a workspace of ~1000 notes with sidecars, walking all JSONs is single-digit milliseconds — no perf concern at any realistic scale.
+
+#### Review UI — plugin client JS
+
+The plugin ships a client JS module loaded via the existing pluginLoader. It:
+
+- **Registers the `/review` slash command** with the editor (via the plugin slash command system).
+- **Opens a modal** (using hnotes's existing modal infrastructure — the plugin client JS API exposes modal mounting hooks; the modal is a plain DOM render, not a Svelte component, to keep the plugin's bundle small).
+- **Review flow**: shows the front, click "Show answer", then the four rating buttons. Submits to `POST /review/:card_id`, advances to the next due card. Closes when the queue is empty.
+- **Keyboard shortcuts**: Space = show answer, 1/2/3/4 = rate, Esc = close.
+- **Stats view** (Phase 2): a small sidebar in the modal showing today's review count, current streak, total cards, percent due.
+
+The modal is intentionally minimal — no theming choices, no card-styling DSL. The card front and back are rendered markdown (via the same `marked` pipeline `NoteViewer` uses, exposed to plugin client JS as a utility).
+
+#### Settings
+
+Per-workspace settings exposed via the existing plugin settings system:
+
+- `context_window` — `"sentence"` (default) / `"paragraph"` / `"cloze_only"` — controls how much surrounding text accompanies a cloze.
+- `daily_review_limit` — int (default 50) — max cards per review session; rest carry over to next day.
+- `new_cards_per_day` — int (default 10) — pace at which freshly added cards enter the review queue (rest stay pending).
+- `review_order` — `"due_first"` (default) / `"random"` / `"shortest_interval_first"`.
+
+#### Wikilink integration (Phase 2)
+
+After a review session, a wikilink to the source note's section makes "go back to where this card came from" natural:
+
+```
+[[geography/france#L15]]    (line-anchored wikilink to a note)
+```
+
+Generic — works for any wikilink with a line anchor, not just flashcards. The review modal shows a "Go to source" button on each card that uses this format.
+
+#### Phasing
+
+- **Phase 1 — End-to-end review.**
+  - WASM plugin: card extraction (both cloze and fence syntax), SM-2 algorithm, JSON sidecar persistence, `/due` + `/review/:id` endpoints, note-CRUD hook for incremental updates.
+  - Plugin client JS: `/review` slash command, modal with show-answer + 4-button rating + keyboard shortcuts.
+  - Settings: four core settings above.
+- **Phase 2 — Polish + stats.**
+  - Stats view in the modal (today's reviews, streak, due count).
+  - "Go to source" button using line-anchored wikilinks.
+  - Filtering: review only cards from a specific folder or tag (settings + UI dropdown in the review modal).
+  - Suspend / bury cards (manual `suspended_until` field; settings to hide from review queue).
+- **Phase 3 — Card editor + dataviz.**
+  - In-editor preview: hover a cloze in the editor, see "Card preview" tooltip showing the front+back as it would render in review.
+  - Dataviz examples: review-history line chart, retention-rate by tag, due-cards-per-day bar chart (using the existing dataviz infrastructure over a derived in-memory view of the sidecars).
+  - Optional: SM-2 → FSRS upgrade. FSRS is the modern algorithm Anki shipped. Pure-Rust implementations exist. Spec defers because SM-2 is simpler and adequate for v1.
+
+#### Open questions (need sign-off before Phase 1)
+
+1. **Cloze syntax choice.**
+   - **(A) `{{c::text}}` + `{{c1::text}}` Anki-style** (recommend). Matches Anki, which most SRS users have seen. Numbered groups for multi-cloze-per-card.
+   - **(B) `==text==` highlight-as-cloze**. Conflicts with markdown's normal highlight semantics (and the existing TipTap Highlight extension); rejected.
+   - **(C) `[[?text]]`**. Reuses wikilink shape, but conflates two concepts. Rejected.
+2. **Where the review UI surface lives.**
+   - **(A) Slash command opens a modal** (recommend). Lightweight, ad-hoc — start a review session from any note. Doesn't need a persistent UI affordance.
+   - **(B) Sidebar panel / dedicated tab**. More persistent but cluttered for users who only review occasionally.
+   - **(C) Both — slash command for review, sidebar for due-count badge**. Phase 3 nice-to-have.
+3. **Card front/back rendering inside the review modal.**
+   - **(A) Plain markdown via the existing `marked` pipeline** (recommend). Reuses `NoteViewer`'s renderer. Supports wikilinks, math (if §52 ships), inline images, etc.
+   - **(B) Custom minimal renderer**. Smaller plugin bundle but reinvents the wheel.
+
+#### Interaction with §54 (encryption)
+
+JSON sidecars at `.hnotes/flashcards/*.json` are ordinary files — encrypt at rest via §54's standard layer with zero plugin-side change. The plugin runs in the WASM sandbox and receives the decrypted JSON bytes via the host functions. Source notes are also encrypted via the standard layer; `hnotes_read_note` returns decrypted bytes. The encryption boundary stays in core; the plugin never sees keys or ciphertext.
+
+#### Interaction with §53 (task aggregation)
+
+Conceptually parallel — both feature a derived view over markdown content. They don't interact technically, but the design _patterns_ match (sidecar storage, hook into note-CRUD for incremental updates, walk-the-files for query). Worth noting only because the two combined establish the shape future plugins should follow: derived data lives in `.hnotes/`, source-of-truth is the markdown, no rebuilds from scratch on session start (per-note JSON or per-workspace SQLite — the latter only when the data is truly derived, not authoritative).
+
+#### Not in scope (v1)
+
+- FSRS algorithm (SM-2 only; FSRS as a Phase 3+ swap).
+- Shared / cross-workspace deck syncing.
+- Audio / image-based card faces beyond what markdown's `![]()` syntax already supports.
+- Multi-line cloze (cloze across paragraph boundaries — keep clozes within one sentence).
+- Card editing inside the review modal (the source note IS the editor; click "Go to source" in Phase 2 to edit).
+- Export to Anki `.apkg` format (would require Anki's serialization spec; treat as a future plugin).
+- Import from Anki `.apkg` (same — Anki migration as a separate utility).
+- Card history charts in v1 (Phase 3 via dataviz).
+- LLM-generated cards from notes (future plugin layered on top — requires AI per §51's "AI is optional" principle).
+- Tag-based deck construction in v1 (Phase 2 adds filtering).
+- "Hard" rating customization (the four ratings + their SM-2 mapping are fixed in v1).
 
 ---
 

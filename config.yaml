@@ -9,3 +9,16 @@ log_format: "pretty"
 # default — set this to the proxy's network if running behind one
 # (e.g. `["127.0.0.1/32", "::1/128"]` for the Vite dev proxy).
 trusted_proxies: []
+
+# CORS allowlist for browser extensions (Phase 1, §56 Web Clipper).
+# List the IDs of the browser extensions allowed to call the API. Each
+# entry auto-builds both `chrome-extension://<id>` and `moz-extension://<id>`
+# origins. Use the extension's stable ID from chrome://extensions (Chrome)
+# or the UUID from about:debugging (Firefox). Override via env var
+# HNOTES_CORS_EXTENSION_IDS (comma-separated). Empty list = no extensions
+# allowed (the default `cors_origins: ["*"]` still works in dev).
+# Example:
+#   cors_extension_ids:
+#     - "abcdefghijklmnopqrstuvwxyzabcdef"  # Chrome extension ID
+#     - "uuid-from-firefox-about-debugging"  # Firefox temporary add-on UUID
+cors_extension_ids: []
