@@ -631,6 +631,166 @@ When a workspace is encrypted and not unlocked, every other endpoint scoped to i
 - Encrypted Tantivy on-disk index (in-memory only per Decision 2; if rebuild-on-unlock starts to bite at ~10,000+ notes, that's a Phase 4 problem — add a persisted encrypted snapshot of the index then).
 - "Forget pincode but I want my data" — explicitly impossible by design.
 
+### 55. PDF View + Annotation
+
+Make `.pdf` files a first-class kind in the workspace. Click a PDF in the file tree to open it in an in-app viewer. Highlight text passages, drop sticky notes anchored to coordinates, and link annotations to markdown notes via wikilinks. The PDF file itself is never modified — annotations live in sidecar files.
+
+#### Guiding principle: PDFs are immutable; annotations are derived overlays
+
+A `.pdf` byte stream is the user's original document. hnotes never writes to it. All annotations are stored separately and overlaid at render time. Two consequences:
+
+- A user can move the PDF out of hnotes and the file is byte-identical to the original — annotations are left behind.
+- Annotations stored in hnotes can be regenerated, re-imported, or version-controlled independently of the PDF.
+
+This trades portability of annotations (they don't travel with the PDF) for cleanliness and reversibility.
+
+#### File kind + where PDFs live
+
+- PDFs can live **anywhere in the workspace tree**, not just under `.assets/`. They're first-class document content, parallel to `.md` notes — a `research/papers/quantum-computing.pdf` next to `research/papers/quantum-notes.md` is the natural shape.
+- File tree recognizes `.pdf` extension via a new `FileNode.is_pdf` flag (mirrors `is_database` / `is_whiteboard` / `is_diagram`).
+- New file-tree icon (use Lucide `file-text` or `book-open` from the curated allow-list).
+- The existing `GET /api/v1/assets/*path` handler already serves arbitrary file bytes from any workspace path — no new backend serving infrastructure needed for the raw PDF bytes.
+
+#### Viewing — PDF.js
+
+- **Library**: `pdfjs-dist` from Mozilla. ~2MB gzipped. Lazy-loaded — only fetched when a PDF is first opened. Subsequent PDFs reuse the loaded library.
+- **Component**: new `PdfViewer.svelte` mounted by `AppShell.svelte` when `activeTab` is a `.pdf` path. Same lazy-load pattern as `WhiteboardEditor` and `DiagramEditor` (`{#await import('./PdfViewer.svelte')}`).
+- **Controls**: page navigation (prev / next / jump-to-page), zoom (fit-width, fit-page, percentage), thumbnail strip (toggleable), keyboard shortcuts (arrow keys = page nav, `+`/`-` = zoom).
+- **Page rendering**: PDF.js renders to canvas. Annotation layer is a sibling `<svg>` element absolutely positioned over the canvas — highlights render as semi-transparent colored rects covering text quads, sticky notes as anchored markers.
+- **Theme awareness**: PDF.js supports invert / dark-mode filters. Apply via CSS filter on the canvas when `getCurrentMode()` resolves to a dark theme. Annotations stay rendered with their stored colors.
+
+#### Annotation model
+
+Two annotation types in v1:
+
+- **Highlight** — a text-selected span on a page, colored, with an optional comment.
+- **Sticky note** — a comment anchored to (page, x, y) coordinates, rendered as a marker icon. Click the marker to view/edit the comment.
+
+Schema (per annotation):
+
+```typescript
+{
+  id: string;                       // UUID
+  type: 'highlight' | 'note';
+  page: number;                     // 1-based
+  color: string;                    // hex; default per-type
+  comment: string;                  // optional, supports markdown + wikilinks
+  created_at: number;
+  updated_at: number;
+
+  // for highlights:
+  text_range?: {
+    quads: Array<[number, number, number, number, number, number, number, number]>;
+    // PDF text quad coords; one quad per line of the selected text
+  };
+  selected_text?: string;           // for reference + search
+
+  // for sticky notes:
+  position?: { x: number; y: number };  // page-relative, 0..1
+}
+```
+
+#### Annotation storage — JSON sidecar per PDF
+
+Annotations for `<root>/research/quantum-computing.pdf` live at `<root>/.hnotes/pdf-annotations/research--quantum-computing.pdf.json` — path separators converted to `--` to flatten into a single directory without nested dirs.
+
+File shape:
+
+```json
+{
+  "schema_version": 1,
+  "pdf_path": "research/quantum-computing.pdf",
+  "annotations": [ /* array of annotation objects */ ]
+}
+```
+
+Atomic write via the existing `atomic_write_json` helper.
+
+**Why JSON sidecar instead of a SQLite sidecar like §53 tasks / §51 embeddings:** annotations are *original user data*, not derived. A sidecar SQLite database would run into the same incompatibility with §54's encryption that pushed `.hnotesdb` to Decision 1's defer. A JSON file is just a file — it encrypts at rest using §54's standard file-encryption layer with zero special-casing, and a corrupted file affects one PDF's annotations rather than the workspace's entire annotation store. Phase 3 below revisits whether to ALSO expose annotations via a derived read-only `.hnotes/pdf-annotations.hnotesdb` sidecar for `dbquery` consumption — the JSON files would remain the source of truth.
+
+#### Wikilink integration
+
+Extend the existing wikilink format to support PDFs and annotation deep-links. Three new forms (all valid):
+
+| Form | Resolves to |
+|---|---|
+| `[[research/quantum-computing.pdf]]` | Opens the PDF in `PdfViewer` |
+| `[[research/quantum-computing.pdf#page=5]]` | Opens the PDF, scrolls to page 5 |
+| `[[research/quantum-computing.pdf#anno=abc123]]` | Opens the PDF, scrolls to and highlights annotation `abc123` |
+
+Implementation touches:
+- `WikilinkItemKind` adds `'pdf'`.
+- `wikilinkResolver.ts:resolveWikilink` parses the fragment (`#page=N` or `#anno=ID`) and returns it as part of the resolution.
+- `router.svelte.ts:navigateToPdf(path, fragment?)` opens the tab with deep-link state.
+- The annotation `comment` field is markdown, so annotations can link back to notes via wikilinks (`see [[my-notes-on-this-paper]]`).
+
+This makes PDF passages addressable from notes and notes addressable from annotations — the bidirectional linking that makes a PKM coherent.
+
+#### Slash command
+
+- `/pdf` — opens a file-tree picker scoped to `.pdf` files, inserts the wikilink at the cursor. Same pattern as the existing `/image` command and the `WikilinkMenu` autocomplete.
+
+#### Search integration (Phase 3 — deferred)
+
+PDF text content is not searched in Phase 1 — Tantivy stays markdown-only. Phase 3 considers text extraction via a Rust PDF parser (`pdf-extract` crate or `pdfium-render`) at indexing time, feeding extracted text into the existing search index. Constraints:
+
+- Scanned PDFs (image-only, no embedded text) need OCR — out of scope.
+- Encrypted PDFs (password-protected) — surface a clear error, don't try to extract.
+- Indexing time grows with PDF size; defer to Phase 3 when there's a concrete user pain point.
+
+Annotations' `selected_text` and `comment` fields ARE indexed in Phase 2, so users find their highlights via search even before full PDF text indexing lands.
+
+#### What changes — code surface
+
+| Layer | What |
+|---|---|
+| **New file kind** | `FileNode.is_pdf` flag (`src/storage/types.rs`), tree builder recognizes `.pdf` (`src/storage/tree.rs`). |
+| **New AppView** | `'pdf'` added to the union (`src/stores/router.svelte.ts`). |
+| **New route** | `/pdfs/<path>` URL pattern; `navigateToPdf`, `getCurrentPdfPath`. |
+| **New component** | `PdfViewer.svelte` lazy-loaded in `AppShell.svelte` switch. |
+| **New store** | `pdfViewer.svelte.ts` — current page, zoom, annotation selection, annotations cache for the active PDF. |
+| **New util** | `pdfAnnotations.ts` — load/save JSON sidecar via the existing assets/file-IO; coordinate conversion helpers. |
+| **Wikilink kind** | `WikilinkItemKind` += `'pdf'`; fragment parsing in `wikilinkResolver.ts`. |
+| **Slash command** | `/pdf` entry in `SLASH_COMMANDS`. |
+| **Tab kind** | `tabs.svelte.ts:tabKind` recognizes `.pdf` and returns `'pdf'`. |
+| **TabBar icon** | New PDF type-icon in `fileNodeKind()`. |
+| **Dependency** | `pdfjs-dist` in `frontend/package.json`. |
+| **Backend** | Nothing new — existing `GET /api/v1/assets/*path` serves bytes for any file; existing read/write helpers handle the JSON sidecar files. |
+| **Tests** | `PdfViewer.test.ts`, `pdfAnnotations.test.ts` (logic only — the canvas rendering itself isn't unit-tested). |
+
+Notably small backend footprint — the heavy lifting is frontend (PDF.js + annotation overlay).
+
+#### Phasing
+
+- **Phase 1 — View.** PDFs become a first-class file kind. PDF.js viewer with page nav + zoom. Wikilink `[[file.pdf]]` opens the viewer. No annotation surface yet. `pdfViewer.svelte.ts` store + `PdfViewer.svelte` component + AppView/route/tab integration + file-tree icon.
+- **Phase 2 — Annotate.** Highlight + sticky note tools, annotation sidebar (left rail listing all annotations on the open PDF), JSON sidecar persistence, `#page=` and `#anno=` wikilink deep-links, `/pdf` slash command, annotations' `comment` field rendered as markdown with wikilinks. Annotation text indexed by Tantivy.
+- **Phase 3 — PDF text search + dbquery surfacing.** PDF text extraction at indexing time so the full PDF body is searchable, not just the annotations. Optional derived `.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on workspace open so users can `dbquery` across their highlight library ("all my highlights tagged `#claim` from PDFs in `research/`").
+
+#### Interaction with §54 (encryption)
+
+PDFs are file content; the annotation JSON sidecars are file content. Both encrypt at rest via §54's standard file-encryption layer — no special handling needed (this is exactly why the JSON-sidecar choice over SQLite was made). PDF.js loads the decrypted PDF bytes the same way the rest of the app loads any other file. Encrypted workspaces support PDFs in v1 without restriction.
+
+#### Open questions (need sign-off before Phase 1)
+
+1. **PDF.js bundle inclusion.** ~2MB gzipped is the largest new dep we've added. Two options:
+   - **(A) Lazy-load on first PDF open** (recommend). First PDF open has a noticeable load (~500ms-1s on a fast connection); subsequent opens are instant. Keeps the default bundle lean for users who don't use PDFs.
+   - **(B) Bundle into main JS**. PDF open is instant always. Initial app load grows by 2MB.
+2. **Sticky note styling.** Marker icon (small floating badge anchored to position) vs callout balloon (visible text bubble in-place). Recommend the marker — keeps the page chrome-free unless the user clicks; matches how Apple Preview / Adobe Acrobat have settled.
+
+#### Not in scope (v1)
+
+- Modifying the PDF bytes (annotations are sidecar only).
+- Freehand drawing / pen annotations.
+- Underline, strikethrough, callout shapes — just highlight + sticky in v1.
+- EPUB / MOBI / DOCX / other document formats (PDF only).
+- OCR for scanned PDFs.
+- PDF form filling, signing, redaction.
+- Password-protected / encrypted PDFs — surface a clear error, don't try to decrypt.
+- Cross-workspace annotation queries.
+- Annotation export to a note (Phase 2 has the sidebar; manual copy-paste is the v1 path. Templated export to a markdown note is a nice Phase 3 follow-on).
+- Annotation graph view (visualizing annotation-to-note links).
+- PDF.js full-text search (its own internal search) — defer to Phase 3's Tantivy integration.
+
 ---
 
 ## Status Summary
