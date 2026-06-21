@@ -2,6 +2,39 @@
 
 Rules that OpenCode agents must follow when working on this project. These are always in context and apply to all skills.
 
+## Documentation Context Files
+
+The project keeps three hand-maintained context files that are meant to be the **first thing you read** when starting work in a given area, and the **last thing you update** when your changes invalidate something they claim:
+
+| File | Scope |
+|------|-------|
+| `context.md` | Project root — phases shipped, tech stack, version, repo layout. |
+| `frontend/context.md` | Frontend — directory purposes, full Store/API/Utility import map (52 stores / 20 api modules / 39 utils), state-management bullets, component conventions, test setup. |
+| `backend/context.md` | Backend — Rust deps, module layout, storage/tag-index/API-surface notes, error/logging conventions, architecture boundaries. |
+
+### Read Before Starting
+
+Before editing files under `frontend/src/`, `src/` (backend), or `documentation/`, **read the relevant context.md first.** Quote-or-paraphrase the section that applies in your first user-facing message so the user knows you grounded yourself. If the user's request contradicts something in the doc, surface the contradiction *before* coding — the doc might be stale, or the request might miss prior context.
+
+### Update On The Same Commit
+
+If your change invalidates a claim in a context.md (renamed/removed/added export, new directory, dropped feature, changed signature, new API endpoint, schema change), **update the doc in the same commit as the code change.** Triggers — non-exhaustive:
+
+- Add or remove a file in `src/stores/`, `src/api/`, `src/utils/`, `src/hooks/`, `src/constants/`, or `src/components/<subdir>/` (frontend) — update the corresponding inventory in `frontend/context.md`.
+- Add or remove a Rust dependency, a module in `src/`, or an HTTP endpoint — update `backend/context.md` (Key Crates / Module Layout / API Surface).
+- Change the published `SaveStatus` / `AppView` / `WikilinkItemKind` / similar central types — update the State Management bullet that names them.
+- Bump backend or frontend version (you do this on every change per the rule below) — also bump the `**Current Version**:` line in the relevant context.md.
+
+If a context.md claim is already wrong before your change, **don't silently work around it.** Either fix it as part of your PR, or flag it to the user — never read a doc claim and act on it without verifying.
+
+### Don't Trust Counts, Verify Files
+
+Numeric inventories (e.g. "52 stores", "957 backend tests") in context.md rot fast and are *unreliable* as authoritative numbers — they're recorded as orientation hints, not as guarantees. When the *exact count* matters, derive it from disk (`ls`, `find`, `grep -c`). Same for export lists: the import map is a useful starting point but should be verified against the source if you're about to write an import you're not 100% sure about.
+
+### Self-Check on Stale Doc Claims
+
+If you spot a context.md claim that contradicts current code (any of: file path that doesn't exist, function name not exported, count off by more than 5%, behavior described differently than the code does it), the doc is **buggy** and the bug is yours to fix or surface in the same PR. The earlier rule "never read a doc claim and act on it without verifying" is the prevention; this rule is the cleanup. See `feedback_verify_context_docs` in agent memory for the history.
+
 ## Verification Rules
 
 ### Incremental Verification (MANDATORY)
@@ -85,7 +118,7 @@ The project uses a consistent border-radius scale. Documented in `theme.css`:
 
 ### Effect Ordering
 
-Svelte 5 `$effect` blocks may fire before `App.svelte`'s `$effect` calls `loadNote()`. Always guard editor creation with `viewerPath === selectedPath` to prevent stale viewer data.
+Svelte 5 `$effect` blocks may fire before parent `$effect`s settle their state. Guard editor/viewer mounting against stale path or null content (e.g. don't read viewer state until its load promise resolves, don't bind a TipTap editor against the wrong path).
 
 ## Backend Architecture Rules
 
@@ -140,7 +173,7 @@ Svelte 5 `$effect` blocks may fire before `App.svelte`'s `$effect` calls `loadNo
 
 ### Security
 
-- Use `isSafeUrl()` from `@utils/urlSafety.ts` (or similar in EditorToolbar) to reject `javascript:`, `data:`, `vbscript:` URIs.
+- Use `isSafeLinkUrl()` or `isSafeHrefUrl()` from `@utils/urlSafety.ts` to reject `javascript:`, `data:`, `vbscript:` URIs.
 - Wikilink marks with empty targets render as `<span>` (not `<a>`), preventing empty-anchor navigation.
 
 ## Version Bumping
