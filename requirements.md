@@ -790,6 +790,166 @@ PDFs are file content; the annotation JSON sidecars are file content. Both encry
 - Annotation graph view (visualizing annotation-to-note links).
 - PDF.js full-text search (its own internal search) — defer to Phase 3's Tantivy integration.
 
+### 56. Web Clipper (Plugin)
+
+Ship a web clipper as a hnotes plugin plus a companion browser extension. User clicks the extension icon (or right-clicks a page selection); the extension converts the page to clean Markdown, POSTs it to the hnotes backend with the user's API key; a plugin endpoint receives the payload and writes a note in a configured folder. No new file kind, no new core feature — just a small consumer of the existing plugin runtime and API-key auth.
+
+#### Guiding principle: this is a plugin, not a core feature
+
+The web clipper is the first plugin shipped from the hnotes project itself rather than from a third party (the existing `moonraker-sync-plugin/` is project-scoped but vertical to a specific user need). The spec deliberately keeps it as a plugin to:
+
+- Validate the plugin system can host a non-trivial, first-party use case end-to-end.
+- Keep web-specific concerns (HTML parsing, browser-side JS, extension distribution) out of the core hnotes codebase.
+- Let users disable / uninstall / replace it without touching core (a user who prefers a different web clipper can ship their own plugin).
+
+Core hnotes gets a single piece of new surface area — see "Core changes required" below — and the rest is plugin code + a browser extension.
+
+#### Architecture
+
+Three artifacts, each shipped independently:
+
+```
+┌──────────────────┐       ┌────────────────────────┐       ┌───────────────────┐
+│ Browser ext      │       │ hnotes backend         │       │ Web Clipper       │
+│ (Chrome/Firefox) │──HTTP─▶│ /api/v1/plugins/web-  │──WASM─▶│ plugin (WASM)     │
+│ HTML → Markdown  │       │  clipper/clip          │       │ hnotes_write_note │
+└──────────────────┘       └────────────────────────┘       └───────────────────┘
+   captures + cleans         existing endpoint                 existing host fn
+                             dispatch + API key auth           (WriteNotes perm)
+```
+
+The HTML→Markdown conversion happens **in the browser extension**, not in the WASM plugin or in the backend. Three reasons:
+1. The browser already has the DOM rendered; reaching for it server-side means re-parsing.
+2. Mature in-browser libraries exist (`@mozilla/readability` for main-content extraction, `turndown` for HTML→MD).
+3. Keeps the plugin's WASM module tiny — it's essentially `read request body → write note`.
+
+#### Component 1 — The browser extension (`web-clipper-extension/`)
+
+New top-level directory at the project root (sibling to `moonraker-sync-plugin/`). Manifest V3 extension, works in Chrome + Firefox + Edge via the WebExtensions API.
+
+- **Popup UI** (action click) — three buttons:
+  - "Clip article" — runs Readability against the current tab's DOM, extracts the main article body, converts via Turndown, sends.
+  - "Clip selection" — disabled unless there's a text selection; sends just the selected text (still HTML→MD'd, so formatting is preserved).
+  - "Clip full page" — sends the entire `<body>` HTML, converted. Last resort; usually article mode is what users want.
+- **Context menu** — right-click a selection → "Clip selection to hnotes" (same as the popup button, one click less).
+- **Settings page** — three fields:
+  - `hnotes endpoint URL` (e.g. `https://hnotes.example.com` or `http://localhost:9080` for self-hosters)
+  - `API key` (Bearer token; user creates one in Settings → API Keys with Write permission and pastes here)
+  - `Default tags` (comma-separated; applied to every clip)
+- **Storage**: extension uses `browser.storage.local` for the settings.
+- **Build**: TypeScript + Vite, output to `web-clipper-extension/dist/` as the unpacked extension dir. CI step packages into `.zip` (Chrome) and `.xpi` (Firefox) for release.
+
+#### Component 2 — The plugin (`plugins/web-clipper/`)
+
+Standard hnotes plugin layout (per the existing `src/plugins/manifest.rs` schema). Lives at `plugins/web-clipper/` at the project root.
+
+- **Manifest** (`manifest.json`):
+  - `id`: `"web-clipper"`
+  - `name`, `version`, `author`
+  - `permissions`: `["WriteNotes"]` (only permission needed)
+  - `server`: `{ wasm: "web-clipper.wasm", endpoints: ["POST /clip"] }`
+  - `settings`: see below
+- **Endpoint**: `POST /clip` (resolved at runtime to `/api/v1/plugins/web-clipper/clip`). Request body shape:
+  ```json
+  {
+    "title": "Article title",
+    "url": "https://example.com/article",
+    "markdown": "...converted markdown body...",
+    "selection": null,
+    "clipped_at": "2026-06-20T15:30:00Z",
+    "tags": ["research", "ai"]
+  }
+  ```
+- **Settings** (per the existing `PluginSettingDef` schema):
+  - `target_folder` (string, default `"Clippings"`) — relative path within the workspace.
+  - `filename_template` (string, default `"{date}-{slug}.md"`) — tokens: `{date}` = YYYY-MM-DD, `{datetime}` = ISO, `{slug}` from title, `{domain}` from URL.
+  - `default_tags` (string, comma-separated, default empty) — merged with the request's `tags` list.
+  - `add_url_to_frontmatter` (boolean, default `true`).
+  - `add_clipped_at_to_frontmatter` (boolean, default `true`).
+  - `add_selection_as_quote` (boolean, default `true`) — when `selection` is set, prepend the quoted selection above the body.
+- **Plugin code**: written in Rust, compiled to WASM via the existing plugin SDK pattern (see `moonraker-sync-plugin/server/` for the reference shape). Pseudocode:
+  ```
+  on POST /clip:
+    body = hnotes_get_request_body()
+    parsed = serde_json::from_slice(body)
+    settings = load_settings()
+    note_path = render_filename(settings.filename_template, parsed)
+    frontmatter = build_frontmatter(parsed, settings)
+    content = frontmatter + (maybe quoted selection) + parsed.markdown
+    hnotes_write_note(note_path, content)
+    return 201 { "path": note_path }
+  ```
+- **Duplicate detection (Phase 2)**: if a previously clipped note exists for the same URL (look up via the existing tag/search index for an `url:` frontmatter key match), surface options: append, replace, skip, or create-new-with-suffix. Plugin returns a `409 Conflict` with the existing path so the extension can prompt.
+
+#### Component 3 — Core hnotes changes (minimal)
+
+The plugin runtime + endpoint dispatch + API-key auth already cover most of what's needed. The one core change:
+
+- **CORS for browser extensions.** The existing `cors_origins` config (in `config.yaml`) defaults to `["*"]` which works in dev. For production self-hosters, the documentation needs to explicitly call out: add the extension's origin (`chrome-extension://<extension-id>` for Chrome, `moz-extension://<extension-uuid>` for Firefox) to `cors_origins` if not running with `["*"]`. The Chrome extension ID is stable across installs once published to the store; Firefox's UUID is randomized per install (annoying for self-hosters who want a specific allowlist) — document the wildcard approach as the practical default for now.
+  - **Open question**: should we add a dedicated `cors_extension_ids: []` config field that auto-builds the right origins, to make this less footgunny? Recommend yes — flagged below.
+
+That's it. No new plugin permission, no new host function, no new auth flow. The plugin's `WriteNotes` permission covers it; the API key gates access.
+
+#### Authentication flow
+
+1. User opens hnotes → Settings → API Keys → creates a new key with Write permission, labeled "Web Clipper". Copies the raw key (shown once).
+2. User installs the browser extension, opens its settings, pastes the hnotes endpoint URL + the API key.
+3. Extension POSTs to `/api/v1/plugins/web-clipper/clip` with `Authorization: Bearer <key>`.
+4. The existing `auth_middleware` validates the key, checks permission (Write), invokes the plugin.
+
+If the key is revoked from hnotes, the next clip attempt 401s and the extension surfaces "API key rejected — re-authenticate in extension settings."
+
+#### Distribution
+
+- **Plugin**: shipped in-tree at `plugins/web-clipper/`. Built into a `.zip` by CI alongside the existing moonraker plugin. Users install via Settings → Plugins → upload, same as any other plugin. Eventually published to a plugin registry (future work, not v1).
+- **Extension**: built into `.zip` (Chrome) and `.xpi` (Firefox) by CI, attached to GitHub releases. Phase 1 ships only as a sideloaded extension (load unpacked / install from file). Phase 2 publishes to Chrome Web Store + Firefox Add-ons for one-click install — see Open Question 1 below.
+
+#### Phasing
+
+- **Phase 1 — End-to-end clip-to-note.**
+  - Plugin: manifest, WASM module, the six settings, `POST /clip` endpoint, basic filename templating, frontmatter injection.
+  - Extension: popup with all three modes (article / selection / full page), context menu for selection, settings page, build pipeline. Sideloaded distribution only.
+  - Docs: a getting-started page covering the API-key + extension-install dance.
+- **Phase 2 — Polish + duplicate detection.**
+  - Plugin: duplicate detection (URL match against existing notes' frontmatter), 409 response shape, settings for default conflict behavior.
+  - Extension: shows toast on success/failure, retries on transient errors, surfaces the duplicate-detected dialog with the user's chosen options.
+  - Image handling: extension downloads referenced images and includes them as multipart parts; plugin saves them to `.assets/clippings/` and rewrites image URLs in the markdown. (Settings toggle: `download_images` default `true`.)
+- **Phase 3 — Store distribution + nice-to-haves.**
+  - Publish to Chrome Web Store + Firefox Add-ons.
+  - Add a "Clip with preview" mode — extension opens a popup with the converted markdown shown editable before sending.
+  - Optional: PDF clipping for PDF URLs (saves the PDF + creates a stub note linking to it; pairs with §55).
+
+#### Open questions (need sign-off before Phase 1)
+
+1. **Extension distribution.**
+   - **(A) Sideload-only in Phase 1, store in Phase 3** (recommend). Lower friction to ship — store reviews can take days. Self-hosters already comfortable installing unpacked extensions. Phase 3 publishes for casual users.
+   - **(B) Store-first.** Slower v1 ship, but the casual-user install story is much better from day one.
+2. **CORS DX.**
+   - **(A) Add `cors_extension_ids: []` config field** (recommend). Self-hoster lists Chrome extension IDs and Firefox UUIDs; backend auto-builds the right `chrome-extension://...` / `moz-extension://...` origins and adds them to the allow list. Less footgun-prone than asking users to construct the right origin strings.
+   - **(B) Stick with raw `cors_origins`.** Users have to know the exact origin string format. Documentation-heavy.
+3. **Plugin storage of "already clipped URLs" for duplicate detection.**
+   - **(A) Walk the frontmatter** via the existing tag/search index (`url:` key match). No new plugin state. Slow on huge workspaces.
+   - **(B) Plugin maintains its own SQLite sidecar** of `(url, note_path)` pairs at `<workspace>/.hnotes/web-clipper-history.db`. Fast lookups. Adds another sidecar to encrypt under §54.
+   - Recommend (A) for v1 (no new sidecar, leverages existing index), (B) only if perf actually bites.
+
+#### Interaction with §54 (encryption)
+
+Notes the plugin writes are just `.md` files — they encrypt at rest via §54's standard layer with zero plugin-side change. The plugin endpoint runs inside the WASM sandbox, which receives the decrypted note bytes via `hnotes_write_note` host function. The encryption boundary stays in core hnotes; the plugin never sees keys or ciphertext.
+
+If Open Question 3 lands as (B) (SQLite sidecar for duplicate detection), that sidecar inherits the same `.hnotesdb` problem as §54 Decision 1 — would block the web-clipper plugin in encrypted workspaces. Another reason to prefer (A) for v1.
+
+#### Not in scope (v1)
+
+- Plugin marketplace / registry (Phase 3+).
+- Mobile browser extension (Safari iOS, Chrome Android).
+- Bookmarklet alternative for browsers without extension support.
+- Multi-account / multi-workspace clip targeting (extension talks to one hnotes endpoint, one API key, one workspace at a time).
+- Highlight-only clipping (clipping a selection AS a highlight on a stored web archive — that's a much bigger feature, basically a web-archive-with-annotations product).
+- Offline queue in the extension (if the backend is unreachable, the clip fails — no retry queue).
+- Sync of extension settings across browsers (relies on the user setting up each browser independently).
+- Web archive snapshots (saving the full HTML + assets as a self-contained archive — out of scope; this is a Markdown-converting clipper).
+- AI summarization of the clip on save (would require AI; could be a future plugin layered on top of this one).
+
 ---
 
 ## Status Summary
