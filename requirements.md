@@ -457,6 +457,192 @@ Decision deferred to Phase 2. v1 stores only the four columns above (text/done/p
 - Task reminders / notifications.
 - A dedicated `TasksPanel` UI — the design intent is "tasks are notes" and the `dbquery` surface is the dashboard. If a dedicated panel ever ships, it'd just be `dbquery` under the hood.
 
+### 54. Workspace-Scoped Encryption at Rest
+
+Make a workspace's content unreadable from the filesystem without the user's pincode. A new Settings → Workspaces toggle marks the active workspace as encrypted; on enable, every file under the workspace root is encrypted in place. On disk an attacker sees random bytes; in the app the user sees normal notes once they've authenticated.
+
+#### Threat model — what this protects against, and what it doesn't
+
+**Protects against:**
+- Lost / stolen laptop with the data dir accessible.
+- Backup leak (rsync, cloud-sync, accidental git push of the workspace dir).
+- Other OS users reading the workspace files.
+- A malicious sysadmin reading the workspace files via filesystem access.
+
+**Does NOT protect against:**
+- A compromised backend process while a workspace is unlocked — the DEK is in memory and notes are decrypted on demand.
+- Network adversaries between frontend and backend — that's HTTPS / loopback's job, not this feature's.
+- An attacker who learns the pincode (pincode strength matters; we already enforce 4–32 digits, Argon2id-hashed).
+- File metadata leakage — see "What still leaks" below.
+
+#### Guiding principle: trust boundary is the backend process
+
+The backend holds the keys, does all encryption/decryption, and serves plaintext to the frontend. This is *server-side encryption at rest*, not E2E. The frontend never sees ciphertext. That choice keeps the existing editor/viewer/indexer code unchanged — they always see plaintext bytes — and lets us add this feature without rebuilding the frontend's data layer. (True E2E would require frontend-side crypto, key derivation in the browser, and the backend serving opaque blobs. That's a much bigger project; out of scope.)
+
+#### Key management — KEK / DEK pattern
+
+Two-tier key hierarchy, standard for this kind of feature:
+
+- **KEK (key-encryption key)**: derived from the user's pincode via Argon2id (existing `auth/pincode.rs` already uses Argon2id). One KEK per pincode, held in memory after successful login.
+- **DEK (data-encryption key)**: 256-bit random key, one per encrypted workspace. Generated at the moment encryption is enabled for that workspace. Used to encrypt every file in the workspace.
+- The DEK is stored encrypted-by-the-KEK in `<workspace_root>/.hnotes/dek.bin`. Format: `[salt 16B][nonce 12B][wrapped DEK 32B + tag 16B]`.
+
+Why the two tiers:
+- Changing the pincode re-wraps the DEK; it doesn't require re-encrypting every note.
+- A workspace can be unlocked independently of others — the DEK is unsealed lazily when the user switches to that workspace.
+- Lost pincode = lost data. There is no recovery; the spec is explicit about this.
+
+**Pincode prerequisite**: the Settings toggle is disabled with helper text when no pincode is set ("Set a pincode in Security to enable encryption"). The toggle is also hidden if the workspace is mounted somewhere that the pincode shouldn't gate (e.g. a future read-only public workspace mode).
+
+#### Algorithm + per-file format
+
+- **AEAD**: AES-256-GCM via `ring::aead`. AES-NI is hardware-accelerated on every machine that matters; ~GB/s throughput, negligible per-note latency.
+- **Per-file random nonce**: 96 bits, generated via `ring::rand`. Stored in the file header.
+- **Per-file format**:
+  ```
+  [magic 6B: "HNENC1"][version 1B: 0x01][reserved 1B][nonce 12B][ciphertext...][gcm tag 16B]
+  ```
+  Total overhead: 36 bytes per file. The magic bytes let the backend detect encrypted vs plaintext files at read time (so mixed workspaces work during the encrypt/decrypt migration windows).
+- **Authenticated**: any modification to the ciphertext (or the header) fails the GCM tag check on decrypt; we surface a clear error rather than silently returning garbage.
+
+#### What gets encrypted
+
+Every byte stored on disk under the workspace root, including:
+
+| Path / file kind | Encrypted? | Notes |
+|---|---|---|
+| `*.md` notes | ✅ | The headline case. Frontmatter is part of the file body, so tags / banner paths are also encrypted at rest. |
+| `*.wnote` written notes | ✅ | Hand-written canvas JSON. |
+| `*.whiteboard` Fabric.js canvases | ✅ | |
+| Asset files (`.assets/images/*`) | ✅ | Images, attachments. Browsers can't render encrypted images natively, so the backend decrypts and serves through `assets::get_asset`. |
+| `.hnotesdb` databases | See **Open question 1** below | SQLite files. Special case — we either pre-decrypt to a temp file on open and re-encrypt on close, or restrict databases in encrypted workspaces, or pull in SQLCipher. |
+| `.hnotes/tasks.hnotesdb` (§53 tasks sidecar) | ✅ | Same SQLite question as above. |
+| `.hnotes/embeddings.db` (§51 embeddings sidecar) | ✅ | Same. §51's spec already calls for this when a pincode is set. |
+| Tantivy search index (per-workspace) | See **Open question 2** | Tantivy is a directory of many internal files with live mmap'd access patterns; can't easily encrypt in place. |
+| `.icons.json` | ✅ | |
+| `.workspaces.json` (workspace registry itself) | ❌ | Lives outside any single workspace. Stays plaintext — needed to list workspaces and discover their root paths before any unlock. |
+| `.pincode.json`, `.sessions.json`, `.api_keys.json` | ❌ | Auth infrastructure, outside any single workspace's root. Different threat model — argon2-hashed values, not content. |
+
+#### What still leaks (intentional, documented)
+
+This is **at-rest encryption**, not metadata-hiding encryption. From the filesystem, an attacker can still observe:
+- File names and folder structure (e.g. `Finance/2026/Q1-budget.md` reveals the topic even if the bytes are random).
+- File sizes (encrypted file = plaintext size + 36 bytes; small notes vs long ones are visibly different).
+- Modification times.
+- Total file counts.
+
+Hiding all of that requires per-file padding, name encryption, mtime randomization, etc. — much more complex, and a separate feature if ever desired. v1 documents the leakage and is explicit that *content confidentiality* is what's being delivered.
+
+#### Lock / unlock lifecycle
+
+- **App startup**: every workspace starts locked. The backend doesn't hold any DEKs in memory.
+- **User logs in with pincode**: KEK is derived (one-time Argon2id cost — ~100ms). Held in memory for the session.
+- **User switches to an encrypted workspace**: backend reads `.hnotes/dek.bin`, unwraps the DEK using KEK, caches the DEK keyed by workspace id. From this point, reads of files in that workspace transparently decrypt.
+- **User logs out (or session expires)**: KEK + all cached DEKs are zeroed and dropped. Frontend gets bounced to the LockScreen.
+- **Backend process restart**: same as fresh startup — everything locked.
+
+A workspace switch to an encrypted workspace BEFORE login (or after logout) returns a 401-like response → frontend shows the unlock UI.
+
+The KEK / DEKs never touch disk in their unwrapped form. They live in `std::sync::Mutex<HashMap<workspace_id, [u8; 32]>>` in `AppState`. On drop, the bytes are zeroed via `zeroize::Zeroize` (new dep — small, ubiquitous, no runtime cost).
+
+#### Settings UI
+
+A new toggle in Settings → Workspaces (per-workspace section, since this is workspace-scoped state):
+
+- **`Encrypt this workspace at rest`** — checkbox, default off.
+- When the user toggles ON for the first time:
+  - Confirm modal: "This will encrypt every file in this workspace. You won't be able to read this workspace without your pincode. **Lost pincode = lost data — there is no recovery.** Continue?"
+  - On confirm: kick off a background migration (see below) and show a progress bar in the settings page.
+  - On migration complete: workspace is now encrypted; show a small lock icon next to the workspace name in WorkspaceSwitcher.
+- When the user toggles OFF:
+  - Confirm modal: "This will decrypt every file in this workspace, restoring them to plaintext on disk. Continue?"
+  - On confirm: reverse migration. On complete: lock icon disappears.
+
+A small lock-icon indicator next to encrypted workspaces in `WorkspaceSwitcher.svelte` and in `EmptyWorkspaceCTA.svelte` (when the workspace is mounted but locked).
+
+#### Migration (enable / disable)
+
+Both directions are file-walk operations done by the backend:
+
+- **Enable encryption**: walk the workspace, for each file: `read plaintext → encrypt → write to <path>.tmp → fsync → rename to <path>`. Atomic per-file via the existing `rename_with_fallback` helper. Idempotent: files already starting with `HNENC1` magic bytes are skipped.
+- **Disable encryption**: same shape, reversed: `read → decrypt → write tmp → rename`. Files without the magic bytes are skipped.
+
+Both are kicked off as a background `tokio::spawn`, with progress streamed via SSE on `/api/v1/workspaces/:id/encryption-progress?total=<n>&done=<n>`. Settings page subscribes and renders a progress bar. The migration is interruptible — partial-state workspaces are valid because each file is independently encrypted/plaintext, and the migration is idempotent on retry.
+
+If the user closes the app mid-migration, the next backend startup detects partial state (some files have magic bytes, some don't, but `Workspace.settings.encrypted = "true"`) and resumes from where it left off.
+
+#### Backend module — `src/encryption/`
+
+New module with:
+
+- `crypto.rs` — `seal(plaintext, dek) -> Vec<u8>`, `open(ciphertext, dek) -> Result<Vec<u8>>` using `ring::aead`. Pure functions.
+- `keystore.rs` — in-memory KEK + per-workspace DEK cache; `unwrap_dek(workspace_root, kek)`; `wrap_dek(dek, kek)`; `Zeroize` on drop.
+- `file_io.rs` — `read_file(workspace_id, abs_path)` and `write_file(workspace_id, abs_path, bytes)` that route through encryption when the workspace has it enabled, transparent otherwise. The rest of the storage layer calls these wrappers instead of `std::fs::read`/`write` directly.
+- `migration.rs` — `encrypt_workspace`, `decrypt_workspace`, progress reporting.
+- `mod.rs` — re-exports.
+
+The storage layer's read/write paths are updated to go through `encryption::file_io` so encryption is transparent to every existing handler. This is the largest code-touch surface in the feature — every direct `std::fs::read` / `std::fs::write` in `src/storage/` and `src/api/` needs to route through the wrapper.
+
+#### API surface
+
+- `PUT /api/v1/workspaces/:id` body extended with optional `encrypted: bool`. Setting to `true` triggers the encrypt migration; `false` triggers decrypt.
+- `GET /api/v1/workspaces/:id/encryption-status` → `{ encrypted: bool, migrating: bool, progress: { done: number, total: number } | null }`.
+- `GET /api/v1/workspaces/:id/encryption-progress` SSE stream for live migration progress.
+- `POST /api/v1/auth/unlock-workspace` body `{ workspace_id }` — explicit unlock if not already in the session's cache (currently, switching to the workspace would auto-unlock; this endpoint exists for completeness).
+
+When a workspace is encrypted and not unlocked, every other endpoint scoped to it returns `423 Locked` (per RFC 4918) with `{ error: "workspace_locked", workspace_id }`. Frontend's auth-error handler catches `423` and routes to the unlock UI.
+
+#### Open questions (need sign-off before Phase 1)
+
+These are real design decisions that change scope substantially:
+
+1. **`.hnotesdb` files in encrypted workspaces.** SQLite files are mmap'd and updated in place — encrypting them like a regular `.md` file means decrypt-on-open, re-encrypt-on-close, and you lose the per-row update semantics that make databases useful. Three options:
+    - **(A) Defer**: encrypted workspaces don't support in-note databases in v1. UI hides the "Create Database" action; existing `.hnotesdb` files in the workspace prevent the encryption toggle.
+    - **(B) SQLCipher**: add `rusqlite_sqlcipher` or compile rusqlite with SQLCipher enabled. Encrypts at the SQLite page level. Works transparently with `dbquery`, the database UI, everything. ~5-10% perf overhead. Adds a build-time C dependency.
+    - **(C) Pre-decrypt to tmpfs**: at workspace unlock, decrypt all `.hnotesdb` files into a `tmpfs`-backed scratch dir; re-encrypt on save / lock. Heaviest engineering, slowest UX.
+    
+    **Recommend (B) SQLCipher** if databases are first-class. **Recommend (A) Defer** if you want to ship v1 without a new C dep and accept the tradeoff that encrypted workspaces are markdown-only.
+
+2. **Tantivy search index in encrypted workspaces.** Tantivy persists a directory of internal files; encrypting individual files would break its file-handle model. Three options:
+    - **(A) In-memory only**: for encrypted workspaces, the Tantivy index lives in RAM only, rebuilt on unlock from decrypted notes. Trades RAM (~10MB per 10k notes) for simplicity. Search is still fast, no disk persistence. Recommended.
+    - **(B) Encrypted directory**: snapshot the Tantivy index dir into a single ciphertext blob; on unlock, decrypt + extract to a temp dir. Adds extract/repack cycles.
+    - **(C) Disable search**: encrypted workspaces don't get full-text search. Loses too much value; not recommended.
+    
+    **Recommend (A) In-memory only** — cleanest, search still works, minor RAM cost.
+
+3. **Per-workspace key vs derive-from-path.** The spec uses a per-workspace random DEK. An alternative is to derive the DEK deterministically from `Argon2id(pincode, workspace_root_path)`. Pro: no `.hnotes/dek.bin` file to manage. Con: changing the workspace's root path (rare but possible) re-derives a different DEK; files become unreadable. Recommend sticking with random DEK + wrapped storage.
+
+4. **Sibling write to plaintext (lock screen edge case)**. If the user enables encryption while a note is open in the editor with unsaved changes, what happens? Recommend: the migration handler flushes auto-save first, then walks the workspace. Document the moment as "minor pause; your unsaved work was saved first."
+
+#### Phasing
+
+- **Phase 1 — Backend crypto core + markdown-only encryption.**
+    - `src/encryption/` module with crypto + keystore + file IO + migration.
+    - `Workspace.settings.encrypted` field; KEK + DEK lifecycle hooked into login/logout.
+    - All `.md` / `.wnote` / `.whiteboard` / asset reads + writes routed through the encryption layer.
+    - PUT `/workspaces/:id` accepts `encrypted: true/false` and runs the migration.
+    - 423 Locked responses when DEK isn't cached.
+    - **Open question 1 resolved as (A) Defer for v1** (recommend) — encrypted workspaces refuse `.hnotesdb` creation, and existing `.hnotesdb` files block the encryption toggle.
+    - **Open question 2 resolved as (A) In-memory Tantivy** — search rebuilds on unlock.
+    - Frontend: settings toggle, confirm modal, migration progress bar, lock icon in WorkspaceSwitcher, 423 handler routes to unlock UI.
+- **Phase 2 — Sidecar coverage.**
+    - Encrypt the `.hnotes/tasks.hnotesdb` and `.hnotes/embeddings.db` sidecars (assuming §51 and §53 have shipped by then). Both rebuild lazily on unlock to avoid the SQLCipher question; pre-build full index after unlock with a small progress indicator.
+    - The "encrypted workspaces are markdown-only" restriction from Phase 1 stays.
+- **Phase 3 — Full encrypted workspaces (lift the restriction).**
+    - Resolve Open question 1 properly — either bring in SQLCipher (B) so `.hnotesdb` works, or accept (A) permanently. Decision deferred to the moment Phase 3 starts based on whether databases-in-encrypted-workspaces is a real user need.
+
+#### Not in scope (v1)
+
+- True E2E encryption with frontend-side crypto (would require a much larger frontend rebuild).
+- Key escrow / recovery / multi-pincode (lost pincode = lost data; document loudly, no recovery).
+- Hiding file names, sizes, folder structure (call out as documented leakage; full metadata hiding is a separate feature).
+- Per-note encryption with different keys for different notes (workspace-scoped only).
+- Hardware key support (YubiKey, TPM-bound keys).
+- Mixed-encryption workspaces (a workspace is either fully encrypted or fully plaintext; no partial coverage).
+- Encrypted `.hnotesdb` files in v1 (deferred per Open question 1).
+- Encrypted Tantivy on-disk index (in-memory only per Open question 2; if the workspace is large and rebuild on unlock is slow, that's a Phase 4 problem).
+- "Forget pincode but I want my data" — explicitly impossible by design.
+
 ---
 
 ## Status Summary
