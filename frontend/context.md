@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.28.2
+**Current Version**: v0.28.3
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -106,7 +106,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 - **No SvelteKit** — plain Svelte SPA with Vite. Custom router in `@stores/router.svelte.ts`.
 - **Routing**: Custom History API-based router since `svelte-routing` v2.13.0 is incompatible with Svelte 5. URL pattern `/notes/:path*`.
 - **{@html}**: Used in `NoteViewer.svelte` for rendered markdown; sanitized via DOMPurify.
-- **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop.
+- **TipTap editor**: `NoteEditor.svelte` uses `svelte-tiptap` `EditorContent` component + `@stores/noteEditor.svelte` for auto-save. `EditorToolbar.svelte` receives editor instance as prop. **Almanac Phase 4**: `ToolButton` is the shared `.eb` (32px, ui 12/`.1em`/uppercase/700, `--color-text-primary` ink, hover = surface-hover + red, zero radius; icon-only 34px square with 18px/1.9 glyphs; `active` = red text + 2px underbar; `accent` = red text in all states — the lone red action; `serif` variant uses `--font-read` 14/no-uppercase for the Paragraph ▾ trigger). `ToolbarDivider` = 1px×18px with 9px margins. `EditorToolbar` layout = `[Paragraph ▾] │ B I link highlighter │ list checklist quote image │ spacer │ Chat(red) Focus • Saved` (mono `• Saved` red-dot status far right; conflict keeps pill + Overwrite/Reload buttons). `ParagraphMenu` trigger = serif variant; dropdown items in `--font-read` 14. `OverflowMenu` = 34px icon-only trigger + serif dropdown items.
 - **Modals**: `Modal.svelte` base with `AlertModal.svelte`, `ConfirmModal.svelte`, `PromptModal.svelte`, `CreateItemModal.svelte`. All use `interface Props { onConfirm, onCancel }` callbacks. `PromptModal` supports optional `onRemove` callback for destructive actions. `AttributesModal.svelte` does NOT wrap `Modal.svelte` — it renders its own overlay/dialog directly with `{#if isOpen}` to ensure store reactivity works correctly (avoids prop-indirection reactivity issues with Svelte 5 `$derived` values passed through component props).
 - **Banner**: `NoteBanner.svelte` conditionally renders a banner image above the editor (no render when banner is null — no default gradient). Clicking a displayed banner opens the `BannerImagePicker` modal to change or remove it. `EditorToolbar.svelte` shows an "Add banner" button (only visible when no banner is set) that opens the same picker. Uses `@utils/frontmatter.ts` `setBannerPath` for frontmatter manipulation.
 - **Asset Picker**: `ImagePicker.svelte` and `BannerImagePicker.svelte` are thin wrappers around `AssetPickerModal.svelte`, a shared modal with Upload/Browse tabs, path input, preview, caption, and paste/drop support. `AssetBrowser.svelte` is a reusable thumbnail grid for browsing existing workspace images. `AssetPickerModal` uses behavioral props (`showPathInput`, `showCaption`, `autoUploadSubmit`, `showPreviewStatus`, `previewObjectFit`) to control differences between banner and in-note pickers. Banner picker auto-submits on upload and shows "Image found/not found" status. In-note picker requires manual Insert click and has a caption field.

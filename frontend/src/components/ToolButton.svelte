@@ -1,22 +1,24 @@
 <script lang="ts">
   /**
-   * ToolButton — the shared toolbar button (editorial redesign).
+   * ToolButton — the shared Almanac editorial button (§5 `.eb`).
    *
    * One control used across every editor toolbar (markdown, whiteboard,
    * mindmap, handwritten). Three forms via `variant`:
-   *  - `icon-only` (32×32 square) — single Lucide glyph
-   *  - `icon-text` (icon + 13px/500 label, 7px gap)
+   *  - `icon-only` (34×34 square) — single Lucide glyph, 18px / stroke 1.9
+   *  - `icon-text` (icon + 12px/.1em/uppercase label, 7px gap)
    *  - `text` (label only — used for Paragraph ▾ and headings)
    *
-   * Visual tokens: 32px height, transparent bg, --color-text-secondary;
-   * hover swaps to --color-surface-hover + --color-text-primary.
-   * `accent` paints text in --color-primary-medium (the lone accent action).
+   * Visual tokens: 32px height, transparent bg, --color-text-primary ink
+   * (not secondary — must read clearly per spec §5). Hover swaps to
+   * --color-surface-hover + accent red. `accent` paints text in the
+   * brick-red accent (the lone red action — e.g. Chat). `active` =
+   * accent red text + 2px underbar. Zero radius.
    */
   import type { Snippet } from 'svelte';
 
   interface Props {
     variant?: 'icon-only' | 'icon-text' | 'text';
-    /** Violet accent (e.g. Chat action). */
+    /** Brick-red accent (the lone red action — e.g. Chat). */
     accent?: boolean;
     /** Pressed/toggled state for sticky tools (active heading, active pen, etc.). */
     active?: boolean;
@@ -24,6 +26,8 @@
     danger?: boolean;
     /** Heavier weight — used for H1/H2/H3 text buttons. */
     heading?: boolean;
+    /** Serif variant — Paragraph ▾ trigger uses --font-read, no uppercase (§5 `.eb.serif`). */
+    serif?: boolean;
     disabled?: boolean;
     title?: string;
     ariaLabel?: string;
@@ -38,6 +42,7 @@
     active = false,
     danger = false,
     heading = false,
+    serif = false,
     disabled = false,
     title,
     ariaLabel,
@@ -57,6 +62,7 @@
   class:active
   class:danger
   class:heading
+  class:serif
   {disabled}
   {title}
   aria-label={ariaLabel}
@@ -76,20 +82,23 @@
     padding: 0 10px;
     border: none;
     background: transparent;
-    color: var(--color-text-secondary);
-    border-radius: var(--border-radius-md);
+    color: var(--color-text-primary);
+    border-radius: 0;
     cursor: pointer;
     font-family: var(--font-ui);
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     line-height: 1;
     white-space: nowrap;
+    position: relative;
     transition: background 0.12s ease, color 0.12s ease;
   }
 
   .tbtn:hover:not(:disabled) {
     background: var(--color-surface-hover);
-    color: var(--color-text-primary);
+    color: var(--color-interactive);
   }
 
   .tbtn:focus-visible {
@@ -102,30 +111,55 @@
     cursor: not-allowed;
   }
 
+  /* Icon-only variant: 34px square, centered glyph. */
   .tbtn.icon-only {
-    width: 30px;
+    width: 34px;
     padding: 0;
   }
 
-  .tbtn.heading {
-    font-weight: 600;
+  /* Icons render at 18px / stroke 1.9 (§5 + §11 sizing guard). */
+  .tbtn :global(svg) {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.9;
+    flex-shrink: 0;
   }
 
+  .tbtn.heading {
+    font-weight: 700;
+  }
+
+  /* Active mark = accent red text + 2px underbar (§5 `.eb.on`). */
   .tbtn.active {
-    background: var(--color-primary-ghost);
-    color: var(--color-primary);
+    color: var(--color-interactive);
+  }
+  .tbtn.active::after {
+    content: '';
+    position: absolute;
+    left: 7px;
+    right: 7px;
+    bottom: 3px;
+    height: 2px;
+    background: var(--color-interactive);
   }
   .tbtn.active:hover:not(:disabled) {
-    background: var(--color-primary-ghost-hover);
-    color: var(--color-primary);
+    background: var(--color-surface-hover);
+    color: var(--color-interactive);
   }
 
+  /* Accent = the lone red action (Chat). Text is red in all states. */
   .tbtn.accent {
-    color: var(--color-primary-medium);
+    color: var(--color-interactive);
   }
   .tbtn.accent:hover:not(:disabled) {
-    background: var(--color-primary-ghost);
-    color: var(--color-primary-medium);
+    background: var(--color-surface-hover);
+    color: var(--color-interactive);
+  }
+  .tbtn.accent.active {
+    color: var(--color-interactive);
+  }
+  .tbtn.accent.active::after {
+    background: var(--color-interactive);
   }
 
   .tbtn.danger:hover:not(:disabled) {
@@ -133,8 +167,12 @@
     color: var(--color-danger);
   }
 
-  /* Lucide icons inside the button inherit currentColor. */
-  .tbtn :global(svg) {
-    flex-shrink: 0;
+  /* Serif variant — Paragraph ▾ trigger: --font-read, no uppercase (§5 `.eb.serif`). */
+  .tbtn.serif {
+    font-family: var(--font-read);
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 500;
+    font-size: 14px;
   }
 </style>

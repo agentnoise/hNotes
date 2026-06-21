@@ -143,12 +143,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
+    width: 34px;
     height: 32px;
     border: none;
     background: transparent;
-    color: var(--color-text-secondary);
-    border-radius: var(--border-radius-md);
+    color: var(--color-text-primary);
+    border-radius: 0;
     cursor: pointer;
     transition: background 0.12s ease, color 0.12s ease;
   }
@@ -156,7 +156,13 @@
   .trigger:hover,
   .trigger.open {
     background: var(--color-surface-hover);
-    color: var(--color-text-primary);
+    color: var(--color-interactive);
+  }
+
+  .trigger :global(svg) {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.9;
   }
 
   .trigger:focus-visible {
@@ -177,8 +183,8 @@
     margin-top: 4px;
     min-width: 180px;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-menu);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     padding: 4px;
     z-index: 2;
@@ -193,11 +199,11 @@
     border: none;
     background: transparent;
     color: var(--color-text-primary);
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     cursor: pointer;
     text-align: left;
-    font-family: var(--font-ui);
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 14px;
     line-height: 1.2;
   }
 
@@ -206,16 +212,18 @@
   }
 
   .item.active {
-    color: var(--color-primary);
+    color: var(--color-interactive);
   }
 
   .item :global(svg) {
+    width: 14px;
+    height: 14px;
     flex-shrink: 0;
     color: var(--color-text-tertiary);
   }
 
   .item.active :global(svg) {
-    color: var(--color-primary);
+    color: var(--color-interactive);
   }
 
   .separator {
