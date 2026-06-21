@@ -515,10 +515,10 @@ Every byte stored on disk under the workspace root, including:
 | `*.wnote` written notes | ✅ | Hand-written canvas JSON. |
 | `*.whiteboard` Fabric.js canvases | ✅ | |
 | Asset files (`.assets/images/*`) | ✅ | Images, attachments. Browsers can't render encrypted images natively, so the backend decrypts and serves through `assets::get_asset`. |
-| `.hnotesdb` databases | See **Open question 1** below | SQLite files. Special case — we either pre-decrypt to a temp file on open and re-encrypt on close, or restrict databases in encrypted workspaces, or pull in SQLCipher. |
+| `.hnotesdb` databases | Not in v1 — per **Decision 1** below | Encrypted workspaces are markdown-only in v1; existing `.hnotesdb` files block the encryption toggle. Phase 3 revisits. |
 | `.hnotes/tasks.hnotesdb` (§53 tasks sidecar) | ✅ | Same SQLite question as above. |
 | `.hnotes/embeddings.db` (§51 embeddings sidecar) | ✅ | Same. §51's spec already calls for this when a pincode is set. |
-| Tantivy search index (per-workspace) | See **Open question 2** | Tantivy is a directory of many internal files with live mmap'd access patterns; can't easily encrypt in place. |
+| Tantivy search index (per-workspace) | In-memory only — per **Decision 2** below | No disk persistence while the workspace is encrypted; rebuilt from decrypted notes at unlock (~500ms for 200 notes). |
 | `.icons.json` | ✅ | |
 | `.workspaces.json` (workspace registry itself) | ❌ | Lives outside any single workspace. Stays plaintext — needed to list workspaces and discover their root paths before any unlock. |
 | `.pincode.json`, `.sessions.json`, `.api_keys.json` | ❌ | Auth infrastructure, outside any single workspace's root. Different threat model — argon2-hashed values, not content. |
@@ -592,27 +592,15 @@ The storage layer's read/write paths are updated to go through `encryption::file
 
 When a workspace is encrypted and not unlocked, every other endpoint scoped to it returns `423 Locked` (per RFC 4918) with `{ error: "workspace_locked", workspace_id }`. Frontend's auth-error handler catches `423` and routes to the unlock UI.
 
-#### Open questions (need sign-off before Phase 1)
+#### Decisions (signed off 2026-06-20)
 
-These are real design decisions that change scope substantially:
+1. **`.hnotesdb` files in encrypted workspaces — Decision: (A) Defer.** Encrypted workspaces are markdown-only in v1. UI hides the "Create Database" action while the workspace is encrypted; existing `.hnotesdb` files in the workspace block the encryption toggle (the user must move or delete them before enabling). Rationale: ships v1 without taking a new C-build dependency (SQLCipher) and keeps the crypto layer pure-Rust. The restriction is revisited in Phase 3 — see phasing below.
 
-1. **`.hnotesdb` files in encrypted workspaces.** SQLite files are mmap'd and updated in place — encrypting them like a regular `.md` file means decrypt-on-open, re-encrypt-on-close, and you lose the per-row update semantics that make databases useful. Three options:
-    - **(A) Defer**: encrypted workspaces don't support in-note databases in v1. UI hides the "Create Database" action; existing `.hnotesdb` files in the workspace prevent the encryption toggle.
-    - **(B) SQLCipher**: add `rusqlite_sqlcipher` or compile rusqlite with SQLCipher enabled. Encrypts at the SQLite page level. Works transparently with `dbquery`, the database UI, everything. ~5-10% perf overhead. Adds a build-time C dependency.
-    - **(C) Pre-decrypt to tmpfs**: at workspace unlock, decrypt all `.hnotesdb` files into a `tmpfs`-backed scratch dir; re-encrypt on save / lock. Heaviest engineering, slowest UX.
-    
-    **Recommend (B) SQLCipher** if databases are first-class. **Recommend (A) Defer** if you want to ship v1 without a new C dep and accept the tradeoff that encrypted workspaces are markdown-only.
+2. **Tantivy search index in encrypted workspaces — Decision: (A) In-memory only.** For encrypted workspaces, the per-workspace Tantivy index lives in RAM only and is rebuilt from decrypted notes at unlock time. No disk persistence for that index while the workspace is encrypted. Rationale: back-of-envelope budget for 200 notes is ~500ms total (file I/O + AES-NI decryption + Tantivy single-threaded indexing + commit), imperceptible to the user. The approach scales cleanly to ~5,000 notes; beyond that a persisted-encrypted-index Phase-4 add-on becomes worthwhile, but the spec does not pre-commit to one.
 
-2. **Tantivy search index in encrypted workspaces.** Tantivy persists a directory of internal files; encrypting individual files would break its file-handle model. Three options:
-    - **(A) In-memory only**: for encrypted workspaces, the Tantivy index lives in RAM only, rebuilt on unlock from decrypted notes. Trades RAM (~10MB per 10k notes) for simplicity. Search is still fast, no disk persistence. Recommended.
-    - **(B) Encrypted directory**: snapshot the Tantivy index dir into a single ciphertext blob; on unlock, decrypt + extract to a temp dir. Adds extract/repack cycles.
-    - **(C) Disable search**: encrypted workspaces don't get full-text search. Loses too much value; not recommended.
-    
-    **Recommend (A) In-memory only** — cleanest, search still works, minor RAM cost.
+3. **Per-workspace random DEK wrapped by KEK — Decision: confirmed.** Each encrypted workspace gets a fresh 256-bit random DEK stored encrypted-by-KEK in `<workspace_root>/.hnotes/dek.bin`. Deterministic derivation from `Argon2id(pincode, workspace_root_path)` was considered and rejected — it would re-derive a different DEK on workspace-root path changes (rare but possible) and brick the workspace. The wrapped-DEK pattern also makes pincode rotation a re-wrap operation, not a re-encrypt-all-notes operation.
 
-3. **Per-workspace key vs derive-from-path.** The spec uses a per-workspace random DEK. An alternative is to derive the DEK deterministically from `Argon2id(pincode, workspace_root_path)`. Pro: no `.hnotes/dek.bin` file to manage. Con: changing the workspace's root path (rare but possible) re-derives a different DEK; files become unreadable. Recommend sticking with random DEK + wrapped storage.
-
-4. **Sibling write to plaintext (lock screen edge case)**. If the user enables encryption while a note is open in the editor with unsaved changes, what happens? Recommend: the migration handler flushes auto-save first, then walks the workspace. Document the moment as "minor pause; your unsaved work was saved first."
+4. **Sibling write to plaintext (migration mid-edit).** If the user enables encryption while a note is open with unsaved changes, the migration handler flushes the editor's auto-save first, then walks the workspace. Document the moment in the confirm modal as "your unsaved work will be saved first."
 
 #### Phasing
 
@@ -622,14 +610,14 @@ These are real design decisions that change scope substantially:
     - All `.md` / `.wnote` / `.whiteboard` / asset reads + writes routed through the encryption layer.
     - PUT `/workspaces/:id` accepts `encrypted: true/false` and runs the migration.
     - 423 Locked responses when DEK isn't cached.
-    - **Open question 1 resolved as (A) Defer for v1** (recommend) — encrypted workspaces refuse `.hnotesdb` creation, and existing `.hnotesdb` files block the encryption toggle.
-    - **Open question 2 resolved as (A) In-memory Tantivy** — search rebuilds on unlock.
+    - Per Decision 1: encrypted workspaces refuse `.hnotesdb` creation; existing `.hnotesdb` files block the encryption toggle.
+    - Per Decision 2: per-workspace Tantivy index is in-memory only, rebuilt from decrypted notes at unlock.
     - Frontend: settings toggle, confirm modal, migration progress bar, lock icon in WorkspaceSwitcher, 423 handler routes to unlock UI.
 - **Phase 2 — Sidecar coverage.**
     - Encrypt the `.hnotes/tasks.hnotesdb` and `.hnotes/embeddings.db` sidecars (assuming §51 and §53 have shipped by then). Both rebuild lazily on unlock to avoid the SQLCipher question; pre-build full index after unlock with a small progress indicator.
     - The "encrypted workspaces are markdown-only" restriction from Phase 1 stays.
-- **Phase 3 — Full encrypted workspaces (lift the restriction).**
-    - Resolve Open question 1 properly — either bring in SQLCipher (B) so `.hnotesdb` works, or accept (A) permanently. Decision deferred to the moment Phase 3 starts based on whether databases-in-encrypted-workspaces is a real user need.
+- **Phase 3 — Full encrypted workspaces (revisit Decision 1).**
+    - Decision 1 (defer `.hnotesdb`) is re-opened here. At Phase 3 start, decide whether to lift the markdown-only restriction by adopting SQLCipher (option B from the original Q1 framing) or accept (A) permanently. The decision is deferred until then because the right answer depends on actual user demand for databases-in-encrypted-workspaces, which is unknown today.
 
 #### Not in scope (v1)
 
@@ -639,8 +627,8 @@ These are real design decisions that change scope substantially:
 - Per-note encryption with different keys for different notes (workspace-scoped only).
 - Hardware key support (YubiKey, TPM-bound keys).
 - Mixed-encryption workspaces (a workspace is either fully encrypted or fully plaintext; no partial coverage).
-- Encrypted `.hnotesdb` files in v1 (deferred per Open question 1).
-- Encrypted Tantivy on-disk index (in-memory only per Open question 2; if the workspace is large and rebuild on unlock is slow, that's a Phase 4 problem).
+- Encrypted `.hnotesdb` files in v1 (per Decision 1; revisited in Phase 3).
+- Encrypted Tantivy on-disk index (in-memory only per Decision 2; if rebuild-on-unlock starts to bite at ~10,000+ notes, that's a Phase 4 problem — add a persisted encrypted snapshot of the index then).
 - "Forget pincode but I want my data" — explicitly impossible by design.
 
 ---
