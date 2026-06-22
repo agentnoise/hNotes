@@ -266,7 +266,7 @@
     padding: 4px 8px;
     background: var(--color-surface-primary);
     border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-md, 6px);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     flex-wrap: nowrap;
     align-items: center;
@@ -274,17 +274,19 @@
     pointer-events: auto;
   }
   .wb-section {
+    font-family: var(--font-ui);
+    font-weight: 700;
     font-size: 10px;
-    color: var(--color-text-secondary);
+    letter-spacing: 0.18em;
     text-transform: uppercase;
-    letter-spacing: 0.5px;
+    color: var(--color-text-tertiary);
     margin-right: 2px;
   }
   .wb-sep { color: var(--color-border-primary); user-select: none; }
   .wb-prop-btn {
     padding: 2px 8px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
     cursor: pointer;
@@ -295,11 +297,11 @@
   }
   .wb-prop-btn:hover { background: var(--color-surface-hover); }
   .wb-prop-label { font-size: 10px; text-transform: uppercase; }
-  .wb-active { background: var(--color-interactive); color: var(--color-text-inverse); }
+  .wb-active { background: var(--color-text-primary); color: var(--color-surface-primary); }
   .wb-swatch {
     width: 14px; height: 14px;
-    border-radius: 3px;
-    border: 1px solid var(--color-border-primary);
+    border-radius: 0;
+    border: 1px solid var(--color-border-strong);
     display: inline-block;
   }
   .wb-popup {
@@ -312,37 +314,42 @@
     flex-wrap: wrap;
     padding: 6px;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: 6px;
-    box-shadow: var(--shadow-lg);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
+    box-shadow: var(--shadow-dropdown);
     align-items: center;
   }
   .wb-popup-wide { gap: 6px; min-width: 200px; }
   .wb-popup-label {
     width: 100%;
+    font-family: var(--font-ui);
     font-size: 10px;
-    color: var(--color-text-secondary);
+    font-weight: 700;
+    letter-spacing: 0.18em;
     text-transform: uppercase;
+    color: var(--color-text-tertiary);
   }
   .wb-popup-none {
     padding: 2px 8px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-secondary);
     cursor: pointer;
+    font-family: var(--font-ui);
     font-size: 11px;
   }
   .wb-popup-swatch {
     width: 22px; height: 22px;
-    border-radius: 4px;
-    border: 1px solid var(--color-border-primary);
+    border-radius: 0;
+    border: 1px solid var(--color-border-strong);
     cursor: pointer;
   }
   .wb-popup-swatch:hover { transform: scale(1.15); }
   .wb-slider { width: 50px; accent-color: var(--color-interactive); }
   .wb-slider-sm { width: 36px; }
   .wb-prop-val {
+    font-family: var(--font-mono);
     font-size: 10px;
     color: var(--color-text-secondary);
     min-width: 28px;
@@ -351,14 +358,14 @@
     font-size: 11px;
     padding: 2px 4px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
   }
   .wb-color-input {
     width: 28px; height: 22px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     padding: 0;
     cursor: pointer;
   }
@@ -367,7 +374,7 @@
     font-size: 11px;
     padding: 3px 6px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
     min-width: 140px;

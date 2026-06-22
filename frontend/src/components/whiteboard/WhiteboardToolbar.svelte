@@ -95,8 +95,8 @@
     redo,
   }: Props = $props();
 
-  const ICON = 16;
-  const SW = 1.75;
+  const ICON = 18;
+  const SW = 1.9;
 
   const focused = $derived(isFocusMode());
 </script>
@@ -288,13 +288,14 @@
 {/if}
 
 <style>
+  /* Almanac §8 `.ctools` — 46px, strong bottom rule. */
   .wb-toolbar {
     display: flex;
     align-items: center;
-    gap: 4px;
-    height: 48px;
-    padding: 0 12px;
-    border-bottom: 1px solid var(--color-border-primary);
+    gap: 2px;
+    height: 46px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--color-border-strong);
     background: var(--color-surface-primary);
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -316,10 +317,14 @@
     line-height: 1;
   }
 
+  /* Save status — mono red-dot affordance (matches EditorToolbar). */
   .status {
-    font-size: 12px;
-    color: var(--color-text-secondary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--color-text-tertiary);
     padding-right: 4px;
+    white-space: nowrap;
   }
   .status-dirty { color: var(--color-warning); }
 </style>

@@ -1569,42 +1569,36 @@
     overflow: hidden;
     position: relative;
     background-color: var(--color-surface-primary);
-    /* Matches the diagram's xyflow `<Background />` dots variant.
+    /* Almanac §8 `.wbcanvas` — drafting dot-grid at 22px spacing.
        The dot color uses a mid-tone text token so it reads in every
        theme; the slight color → transparent step gives the dot a soft
        antialiased edge. */
     background-image: radial-gradient(circle at center, var(--color-text-tertiary) 1.2px, transparent 1.6px);
     background-position: var(--wb-bg-x, 0) var(--wb-bg-y, 0);
-    background-size: var(--wb-bg-size, 20px) var(--wb-bg-size, 20px);
+    background-size: var(--wb-bg-size, 22px) var(--wb-bg-size, 22px);
     background-repeat: repeat;
   }
-  /* §58 — writtenNote mode: college-ruled paper.
+  /* §58/Almanac §8 — writtenNote mode: ruled paper.
      Two stacked layers:
-       1. vertical margin line at x=60px (no pan, fixed to the
-          viewport's left edge — like real college-ruled paper)
-       2. horizontal ruled lines via an SVG data URI. `<rect>` with
-          `shape-rendering="crispEdges"` is the only way to get
-          guaranteed uniform 1px lines — CSS linear-gradients antialias
-          horizontal stops differently depending on tile rendering,
-          which we saw as "every Nth line looks thicker". The SVG
-          ships `fill="currentColor"` so we can theme it via the
-          `color` property below without hardcoding a hex inline.
-     The horizontal layer uses `background-size: 100% Npx` + `repeat-y`
-     so each tile spans the full canvas width, eliminating
-     width-dependent tile boundaries entirely. */
+       1. vertical red margin line at x=62px (Almanac spec)
+       2. horizontal ruled lines via an SVG data URI at 38px spacing
+          (Almanac spec). `<rect>` with `shape-rendering="crispEdges"`
+          gives guaranteed uniform 1px lines. The SVG ships
+          `fill="currentColor"` so we theme it via the `color` property
+          without hardcoding a hex inline. */
   .wb-canvas-wrap--writtenNote {
     background-image:
       linear-gradient(
         to right,
         transparent 0,
-        transparent 60px,
-        var(--color-danger) 60px,
-        var(--color-danger) 61px,
-        transparent 61px
+        transparent 62px,
+        var(--color-interactive) 62px,
+        var(--color-interactive) 63px,
+        transparent 63px
       ),
       var(--wb-writtenNote-line-bg);
     background-position: 0 0, 0 var(--wb-bg-y, 0);
-    background-size: 100% 100%, 100% var(--wb-bg-size, 32px);
+    background-size: 100% 100%, 100% var(--wb-bg-size, 38px);
     background-repeat: no-repeat, repeat-y;
   }
 </style>
