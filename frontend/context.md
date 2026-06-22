@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.28.7
+**Current Version**: v0.28.8
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -96,7 +96,7 @@ Workspaces scope all note operations to an arbitrary filesystem directory via `?
 | Component | Purpose |
 |-----------|---------|
 | `EmptyWorkspaceCTA.svelte` | Full-page CTA shown when zero workspaces exist. "Choose Folder..." opens `DirectoryBrowserModal` → inline name input → `createWorkspace(name, path)`. Handles cancel, loading, and error states. |
-| `WorkspaceSwitcher.svelte` | Dropdown in FileTree header. Zero-workspace: shows "No workspace — create one" (click opens Settings → Workspaces). Normal: shows active workspace name with dropdown. |
+| `WorkspaceSwitcher.svelte` | Dropdown in FileTree header. Zero-workspace: shows "No workspace — create one" (click opens Settings → Workspaces). Normal: shows active workspace name with dropdown. **Almanac Phase 9**: dropdown now has a "Workspaces" ui small-caps header (§10 `.pop .ph`), each option has a 20px square Hexagon seal (§10 `.pop .pi .seal`), active option shows a red Check, options in `--font-read` 14, "+ New workspace" / "Manage workspaces" in ui small-caps accent red. |
 | `WorkspaceSection.svelte` | Settings modal section. Create/edit/delete workspaces with directory picker for root paths. |
 
 ## Component Conventions
@@ -143,7 +143,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | Module | Key Exports |
 |--------|-------------|
 | `@stores/aiChat.svelte` | `getConversations`, `getMessages`, `getIsStreaming`, `getStreamingContent`, `getStreamingThinking`, `loadConversations`, `createNewConversation`, `sendMessage`, `cancelStreaming`, `addContextNote`, `clearError`, `resetStore` |
-| `@stores/aiChatPanel.svelte` | `getIsOpen`, `toggleChatPanel`, `openChatPanel`, `closeChatPanel`, `resetStore` |
+| `@stores/aiChatPanel.svelte` | `getIsOpen`, `toggleChatPanel`, `openChatPanel`, `closeChatPanel`, `resetStore`. `AiChatPanel.svelte` is the docked right 360px panel (Almanac Phase 9 §13): red square "h" seal header + ui small-caps kicker + Newsreader title, 2px strong bottom rule; message thread at 18px padding/gap; input area with 2px strong top rule, serif field + red Send button; context badges as ui small-caps bordered chips; `.app-chat-panel` in theme.css uses `--color-surface-primary` bg + `--color-border-strong` left border. |
 | `@stores/aiConfig.svelte` | `getConfig`, `getAvailableModels`, `getIsConfigured`, `loadConfig`, `saveConfig`, `fetchModels`, `saveAndFetchModels`, `testConnection`, `clearError`, `resetStore` |
 | `@stores/aiPromptModal.svelte` | `getIsOpen`, `getTitle`, `getMessage`, `getPlaceholder`, `getSubmitLabel`, `openPromptModal`, `submitPromptModal`, `cancelPromptModal`, `resetStore` |
 | `@stores/aiSlashLoading.svelte` | `getAiSlashLoading`, `setAiSlashLoading`, `resetStore` |
@@ -164,7 +164,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | `@stores/diagramEdit.svelte` | `startEditing(nodeId)`, `stopEditing()`, `getEditingNodeId()` — tracks which diagram node is in inline-edit mode |
 | `@stores/fileTree.svelte` | `getCurrentRootPath`, `setCurrentRootPath`, `getDragSourcePath`, `setDragSourcePath`, `getTree`, `isLoading`, `getError`, `isExpanded`, `toggleExpanded`, `expandPath`, `refreshTree`, `loadTree`, `findNodeByPath`, `pathExists`, `createNewNote`, `createNewFolder`, `deleteNode`, `moveNode` |
 | `@stores/floatingMenu.svelte` | `createFloatingMenuStore<T>()` factory + `FloatingMenuApi<T>` interface (`updateCommand` included). Used by `slashMenu`, `wikilinkMenu`, `modalStore`. |
-| `@stores/focusMode.svelte` | `isFocusMode`, `toggleFocusMode`, `exitFocusMode`, `resetStore` — drives the chrome-hiding focus mode wired into editor/whiteboard/diagram toolbars + AppShell |
+| `@stores/focusMode.svelte` | `isFocusMode`, `toggleFocusMode`, `exitFocusMode`, `resetStore` — drives the chrome-hiding focus mode wired into editor/whiteboard/diagram toolbars + AppShell. **Almanac Phase 9**: AppShell renders `.focusbar` (top-right "Focus" red + "Exit") + `.focusfoot` (bottom-center mono "⌘⏎ to exit · Esc to exit"). Exit via Esc or ⌘⏎. Note editor/viewer measure shrinks to 680px (was 720) with `padding:96px 24px 80px` while focused. |
 | `@stores/icons.svelte` | `setIconForPath`, `removeIconForPath`, `resetIconsStore` — actions only; `FileNode.icon` from the tree API is the canonical source |
 | `@stores/imagePicker.svelte` | `getIsOpen`, `openImagePicker`, `closeImagePicker`, `insertImage`, `resetStore` |
 | `@stores/imageUpload.svelte` | `isUploading`, `getError`, `clearError`, `uploadAndInsertImage`, `resetStore` |

@@ -3043,8 +3043,17 @@ body {
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
-  background: var(--color-surface-sidebar);
-  border-left: 1px solid var(--color-border-primary);
+  background: var(--color-surface-primary);
+  border-left: 1px solid var(--color-border-strong);
+}
+
+/* Almanac §14 focus mode — 680px measure, generous top/bottom padding.
+   Overrides the 720px measure from NoteEditor/NoteViewer when the
+   .focus-mode class is on the parent .app-layout. */
+.focus-mode .note-editor__measure,
+.focus-mode .note-viewer__content {
+  max-width: 680px;
+  padding: 96px 24px 80px;
 }
 
 @media (prefers-reduced-motion: reduce) {

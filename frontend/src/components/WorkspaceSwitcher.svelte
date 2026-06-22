@@ -188,6 +188,7 @@
       <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
       <div class="click-overlay" onclick={closeDropdown}></div>
       <ul class="workspace-dropdown" role="listbox" aria-label="Workspace list">
+        <li class="workspace-dropdown-header" aria-hidden="true">Workspaces</li>
         {#each workspaces as ws, index (ws.id)}
           <li>
             <button
@@ -202,6 +203,9 @@
               onkeydown={(e) => handleItemKeydown(e, ws.id)}
               onfocus={() => (focusedIndex = index)}
             >
+              <span class="workspace-option-seal" aria-hidden="true">
+                <Hexagon size={11} strokeWidth={1.5} />
+              </span>
               <span class="workspace-option-name">{ws.name}</span>
               {#if ws.id === activeWorkspaceId}
                 <span class="workspace-option-check" aria-hidden="true"><Check size={14} strokeWidth={2} /></span>
@@ -381,18 +385,32 @@
     margin: 0;
   }
 
+  /* Almanac §10 `.pop .ph` — ui small-caps "Workspaces" header. */
+  .workspace-dropdown-header {
+    font-family: var(--font-ui);
+    font-weight: 700;
+    font-size: 9.5px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--color-text-tertiary);
+    padding: 11px 14px 7px;
+    border-bottom: 1px solid var(--color-border-primary);
+    list-style: none;
+  }
+
   .workspace-option {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
-    padding: 6px 12px;
+    padding: 9px 14px;
     background: none;
     border: none;
     cursor: pointer;
     text-align: left;
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 14px;
     color: var(--color-text-primary);
     transition: background-color 0.1s ease;
   }
@@ -414,15 +432,28 @@
   }
 
   .workspace-option-name {
+    flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  /* Almanac §10 `.pop .pi .seal` — 20px square seal glyph. */
+  .workspace-option-seal {
+    width: 20px;
+    height: 20px;
+    border: 1.5px solid var(--color-text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
   .workspace-option-check {
-    font-size: 12px;
+    font-size: 14px;
     color: var(--color-interactive);
     flex-shrink: 0;
+    display: flex;
   }
 
   .workspace-dropdown-divider {
