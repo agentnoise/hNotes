@@ -1160,6 +1160,108 @@ Conceptually parallel — both feature a derived view over markdown content. The
 
 ---
 
+### 58. Auto Attributes (Opt-in)
+
+An optional feature that, when enabled, automatically seeds every newly-created
+markdown note with a user-defined set of frontmatter attributes (key/value
+pairs). The defaults are authored in **Settings → Editor**, alongside the
+existing "Freeze masthead" and "Drop cap" toggles. Default **off** — when off,
+note creation is unchanged.
+
+This builds directly on the shipped frontmatter attributes work (the masthead
+inline attributes editor + `AttributesModal`, §Almanac) and the global
+`editorPrefs` store. It's a convenience layer: instead of opening the
+attributes editor and typing the same keys on every note (e.g. `status`,
+`author`, `created`), the user declares them once and they're written on
+create.
+
+#### Guiding principle: seed on create, never mutate later
+
+Auto attributes only ever run **once, at note-creation time**. They are not a
+live binding — changing the defaults later does not rewrite existing notes, and
+a note's attributes remain fully editable afterward (via the masthead editor /
+`/attributes` modal). This keeps the feature predictable and avoids any
+"spooky action at a distance" on the user's existing content.
+
+#### Scope
+
+- **Markdown notes only.** Whiteboards, diagrams, databases, and written-notes
+  are excluded (they don't carry markdown frontmatter).
+- **Global preference** (per the Editor section, which holds global prefs).
+  Per-workspace defaults are a possible future extension (see open questions),
+  not v1.
+- **Non-destructive merge.** Auto attributes only add keys that aren't already
+  present. If a note is created from a template (or daily-note template) whose
+  frontmatter already sets a key, the template wins — auto attributes fill the
+  gaps, they never overwrite.
+
+#### Settings UI (Editor section)
+
+- A new **On/Off** segmented toggle: "Auto attributes" (mirrors the Freeze /
+  Drop cap controls).
+- When on, an inline **key/value list editor** below the toggle (reuse the
+  row pattern from the masthead attributes editor / `AttributesModal`): each
+  row is `key` + `value` + remove; a `+ Add attribute` affordance appends a
+  row. Empty / keyless rows are ignored. Duplicate keys are de-duplicated
+  (last wins).
+- `banner` and `tags` are reserved keys and should be rejected / filtered
+  (they're owned by the banner picker and tag pills respectively).
+
+#### Value tokens (optional, phase 2)
+
+Static string values cover the basic case. A small, optional templating layer
+makes the feature meaningfully more useful for metadata that should vary per
+note. Proposed tokens, resolved at creation time:
+
+- `{{date}}` → `YYYY-MM-DD` (today)
+- `{{datetime}}` → ISO-8601 timestamp
+- `{{title}}` → the new note's name (file name minus extension)
+- `{{workspace}}` → active workspace name
+
+Reuse the existing date formatting utilities (`@utils/format`,
+`formatDailyNoteName`). v1 may ship static-only with tokens as a fast-follow.
+
+#### Data model + implementation sketch
+
+- **`editorPrefs` store**: add `autoAttributesEnabled: boolean` (default false,
+  key `hnotes-auto-attributes-enabled`) and `autoAttributes: {key,value}[]`
+  (key `hnotes-auto-attributes`, JSON-serialised). Getters/setters mirror the
+  existing prefs; reset in `resetStore`.
+- **Creation hook**: in the new-markdown-note path (`CreateItemModal` /
+  wherever the initial note content is built), if enabled and the list is
+  non-empty, fold the pairs into the new note's frontmatter via the existing
+  `setFrontmatterKey` helper (skipping keys already present), after resolving
+  any value tokens.
+- **Settings**: extend `EditorSection.svelte` with the toggle + list editor.
+
+#### Acceptance
+
+- Toggling on + defining `status: draft` and `created: {{date}}` → a new
+  markdown note opens with that frontmatter; the masthead Attributes button
+  shows them; the body is otherwise empty.
+- A template that already sets `status` → the template's value is kept; other
+  auto-attribute keys are still added.
+- Toggling off → new notes have no injected frontmatter; existing notes are
+  untouched.
+- Whiteboards / diagrams / databases created with the feature on → unaffected.
+
+#### Open questions / decisions
+
+1. **Global vs per-workspace defaults?** (Rec: global v1; per-workspace later.)
+2. **Static values v1, or ship the `{{token}}` layer in v1?** (Rec: include at
+   least `{{date}}` since "created" is the obvious use case.)
+3. **Should daily notes participate**, or are they fully template-driven?
+   (Rec: non-destructive merge means they can participate safely — template
+   frontmatter still wins.)
+
+#### Non-goals (v1)
+
+- Retroactively applying attributes to existing notes.
+- Per-note-type or per-folder attribute sets.
+- Conditional / computed values beyond the simple token list.
+
+---
+
 ## Status Summary
 
 | Phase            | Status         |
