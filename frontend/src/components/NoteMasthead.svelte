@@ -21,6 +21,7 @@
   import Plus from 'lucide-svelte/icons/plus';
   import X from 'lucide-svelte/icons/x';
   import Settings2 from 'lucide-svelte/icons/settings-2';
+  import Tag from 'lucide-svelte/icons/tag';
   import Pin from 'lucide-svelte/icons/pin';
   import { formatRelativeTime } from '@utils/format';
   import { extractTags, stripFrontmatter, parseFrontmatter } from '@utils/frontmatter';
@@ -70,6 +71,42 @@
   // pin button toggles it; the `frozen` class applies the sticky styling.
   const frozen = $derived(freezable && isMastheadFrozen());
 
+  // Condense-on-scroll (freeze phase 2). A 1px sentinel sits at the natural
+  // bottom of the masthead; once it scrolls above the top of the editor's
+  // scroll container the masthead collapses its kicker + shrinks the title to
+  // a compact bar (tags/attributes stay reachable). Only active while frozen.
+  let sentinelEl = $state<HTMLElement | null>(null);
+  let condensed = $state(false);
+
+  function findScrollParent(el: HTMLElement): HTMLElement | null {
+    let node: HTMLElement | null = el.parentElement;
+    while (node) {
+      const oy = getComputedStyle(node).overflowY;
+      if (oy === 'auto' || oy === 'scroll') return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  $effect(() => {
+    if (!frozen || !sentinelEl || typeof IntersectionObserver === 'undefined') {
+      condensed = false;
+      return;
+    }
+    const root = findScrollParent(sentinelEl);
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        // Condense only when the sentinel has left past the TOP of the root
+        // (scrolled up out of view), not when it's still below the fold.
+        const rootTop = entry.rootBounds?.top ?? 0;
+        condensed = !entry.isIntersecting && entry.boundingClientRect.top < rootTop;
+      },
+      { root, threshold: 0 },
+    );
+    io.observe(sentinelEl);
+    return () => io.disconnect();
+  });
+
   // Words-per-minute floor for "min read". 200 wpm is the commonly cited
   // average for prose reading; we round and clamp to ≥ 1 so very short
   // notes still get a credible value rather than "0 min read".
@@ -97,6 +134,16 @@
   let addingTag = $state(false);
   let newTagValue = $state('');
   let inputEl = $state<HTMLInputElement | null>(null);
+
+  // When condensed, tags collapse to a chip button (inline with Attributes);
+  // this tracks whether the user has expanded the tag pills.
+  let showTags = $state(false);
+
+  async function toggleTags(): Promise<void> {
+    showTags = !showTags;
+    // Opening with no tags yet jumps straight into the add-tag input.
+    if (showTags && tags.length === 0) await startAddTag();
+  }
 
   async function startAddTag(): Promise<void> {
     if (!canEditTags) return;
@@ -204,10 +251,11 @@
   }
 </script>
 
-<header class="masthead" class:frozen>
+<header class="masthead" class:frozen class:condensed>
   {#if kicker}
     <div class="kicker">{kicker}</div>
   {/if}
+  <div class="headline">
   <h1 class="title">{title}</h1>
 
   <div class="meta">
@@ -236,128 +284,172 @@
       </button>
     {/if}
   </div>
+  </div>
 
-  {#if tags.length > 0 || canEditTags}
-    <div class="tags">
-      {#each tags as tag (tag)}
-        <span class="pill" class:editable={canEditTags}>
-          <span class="pill-label">{tag}</span>
-          {#if canEditTags}
-            <button
-              type="button"
-              class="pill-remove"
-              onclick={() => removeTag(tag)}
-              title="Remove {tag}"
-              aria-label="Remove tag {tag}"
-            >
-              <X size={11} strokeWidth={2.25} />
-            </button>
-          {/if}
-        </span>
-      {/each}
-
-      {#if canEditTags}
-        {#if addingTag}
-          <input
-            bind:this={inputEl}
-            bind:value={newTagValue}
-            class="tag-input"
-            type="text"
-            placeholder="tag"
-            aria-label="New tag"
-            onkeydown={handleInputKeydown}
-            onblur={cancelAddTag}
-          />
-        {:else}
+  {#snippet tagsBody()}
+    {#each tags as tag (tag)}
+      <span class="pill" class:editable={canEditTags}>
+        <span class="pill-label">{tag}</span>
+        {#if canEditTags}
           <button
             type="button"
-            class="add-tag"
-            onclick={startAddTag}
-            title="Add tag"
-            aria-label="Add tag"
+            class="pill-remove"
+            onclick={() => removeTag(tag)}
+            title="Remove {tag}"
+            aria-label="Remove tag {tag}"
           >
-            <Plus size={12} strokeWidth={2.25} />
+            <X size={11} strokeWidth={2.25} />
           </button>
         {/if}
-      {/if}
-    </div>
-  {/if}
+      </span>
+    {/each}
 
-  {#if canEditAttributes}
-    <div class="attrs">
+    {#if canEditTags}
+      {#if addingTag}
+        <input
+          bind:this={inputEl}
+          bind:value={newTagValue}
+          class="tag-input"
+          type="text"
+          placeholder="tag"
+          aria-label="New tag"
+          onkeydown={handleInputKeydown}
+          onblur={cancelAddTag}
+        />
+      {:else}
+        <button
+          type="button"
+          class="add-tag"
+          onclick={startAddTag}
+          title="Add tag"
+          aria-label="Add tag"
+        >
+          <Plus size={12} strokeWidth={2.25} />
+        </button>
+      {/if}
+    {/if}
+  {/snippet}
+
+  {#snippet attrsBody()}
+    {#each attributes as attr (attr.key)}
+      <div class="attr-row">
+        <span class="attr-key" title={attr.key}>{attr.key}</span>
+        <input
+          class="attr-value"
+          type="text"
+          value={attr.value}
+          aria-label="{attr.key} value"
+          onkeydown={(e) => handleAttrValueKeydown(e, attr.key)}
+          onblur={(e) => commitAttrValue(attr.key, (e.target as HTMLInputElement).value)}
+        />
+        <button
+          type="button"
+          class="attr-remove"
+          onclick={() => onRemoveAttribute?.(attr.key)}
+          title="Remove {attr.key}"
+          aria-label="Remove attribute {attr.key}"
+        >
+          <X size={12} strokeWidth={2.25} />
+        </button>
+      </div>
+    {/each}
+
+    <div class="attr-row attr-row--new">
+      <input
+        bind:this={newAttrKeyEl}
+        bind:value={newAttrKey}
+        class="attr-key-input"
+        type="text"
+        placeholder="key"
+        aria-label="New attribute key"
+        onkeydown={handleNewAttrKeydown}
+      />
+      <input
+        bind:value={newAttrValue}
+        class="attr-value"
+        type="text"
+        placeholder="value"
+        aria-label="New attribute value"
+        onkeydown={handleNewAttrKeydown}
+      />
       <button
         type="button"
-        class="attrs-toggle"
-        class:open={showAttributes}
-        aria-expanded={showAttributes}
-        onclick={toggleAttributes}
-        title="Edit attributes"
+        class="attr-add"
+        onclick={commitNewAttr}
+        disabled={!newAttrKey.trim() || !newAttrValue.trim()}
+        title="Add attribute"
+        aria-label="Add attribute"
       >
-        <Settings2 size={12} strokeWidth={2} />
-        <span>Attributes{#if attributes.length > 0} · {attributes.length}{/if}</span>
+        <Plus size={12} strokeWidth={2.25} />
       </button>
-
-      {#if showAttributes}
-        <div class="attrs-panel">
-          {#each attributes as attr (attr.key)}
-            <div class="attr-row">
-              <span class="attr-key" title={attr.key}>{attr.key}</span>
-              <input
-                class="attr-value"
-                type="text"
-                value={attr.value}
-                aria-label="{attr.key} value"
-                onkeydown={(e) => handleAttrValueKeydown(e, attr.key)}
-                onblur={(e) => commitAttrValue(attr.key, (e.target as HTMLInputElement).value)}
-              />
-              <button
-                type="button"
-                class="attr-remove"
-                onclick={() => onRemoveAttribute?.(attr.key)}
-                title="Remove {attr.key}"
-                aria-label="Remove attribute {attr.key}"
-              >
-                <X size={12} strokeWidth={2.25} />
-              </button>
-            </div>
-          {/each}
-
-          <div class="attr-row attr-row--new">
-            <input
-              bind:this={newAttrKeyEl}
-              bind:value={newAttrKey}
-              class="attr-key-input"
-              type="text"
-              placeholder="key"
-              aria-label="New attribute key"
-              onkeydown={handleNewAttrKeydown}
-            />
-            <input
-              bind:value={newAttrValue}
-              class="attr-value"
-              type="text"
-              placeholder="value"
-              aria-label="New attribute value"
-              onkeydown={handleNewAttrKeydown}
-            />
-            <button
-              type="button"
-              class="attr-add"
-              onclick={commitNewAttr}
-              disabled={!newAttrKey.trim() || !newAttrValue.trim()}
-              title="Add attribute"
-              aria-label="Add attribute"
-            >
-              <Plus size={12} strokeWidth={2.25} />
-            </button>
-          </div>
-        </div>
-      {/if}
     </div>
+  {/snippet}
+
+  {#snippet attrsToggle()}
+    <button
+      type="button"
+      class="chip-toggle"
+      class:open={showAttributes}
+      aria-expanded={showAttributes}
+      onclick={toggleAttributes}
+      title="Edit attributes"
+    >
+      <Settings2 size={12} strokeWidth={2} />
+      <span>Attributes{#if attributes.length > 0} · {attributes.length}{/if}</span>
+    </button>
+  {/snippet}
+
+  {#if condensed}
+    <!-- Condensed: tags + attributes collapse to inline chip buttons that
+         expand their editor on click. -->
+    {#if tags.length > 0 || canEditTags || canEditAttributes}
+      <div class="compact-controls">
+        {#if tags.length > 0 || canEditTags}
+          <button
+            type="button"
+            class="chip-toggle"
+            class:open={showTags}
+            aria-expanded={showTags}
+            onclick={toggleTags}
+            title="Edit tags"
+          >
+            <Tag size={12} strokeWidth={2} />
+            <span>Tags{#if tags.length > 0} · {tags.length}{/if}</span>
+          </button>
+        {/if}
+        {#if canEditAttributes}
+          {@render attrsToggle()}
+        {/if}
+      </div>
+      {#if showTags && (tags.length > 0 || canEditTags)}
+        <div class="tags">{@render tagsBody()}</div>
+      {/if}
+      {#if showAttributes && canEditAttributes}
+        <div class="attrs-panel">{@render attrsBody()}</div>
+      {/if}
+    {/if}
+  {:else}
+    <!-- Full: tag pills always visible; attributes behind its toggle. -->
+    {#if tags.length > 0 || canEditTags}
+      <div class="tags">{@render tagsBody()}</div>
+    {/if}
+    {#if canEditAttributes}
+      <div class="attrs">
+        {@render attrsToggle()}
+        {#if showAttributes}
+          <div class="attrs-panel">{@render attrsBody()}</div>
+        {/if}
+      </div>
+    {/if}
   {/if}
 
   <hr class="rule" />
 </header>
+
+{#if freezable}
+  <!-- Sentinel at the masthead's natural bottom; drives condense-on-scroll. -->
+  <div class="mh-sentinel" bind:this={sentinelEl} aria-hidden="true"></div>
+{/if}
 
 <style>
   .masthead {
@@ -385,6 +477,7 @@
     color: var(--color-text-heading);
     margin: 0 0 16px;
     max-width: 18ch;
+    transition: font-size 0.18s ease, margin 0.18s ease;
   }
 
   /* Byline — mono 11/.04em, bottom strong rule (spec §6 `.byl`). */
@@ -446,6 +539,57 @@
     margin-bottom: 0;
     padding: 14px 0 16px;
     border-bottom: 1px solid var(--color-border-strong);
+  }
+
+  /* Headline wrapper — block in the full layout (title over byline, unchanged);
+     becomes a single compact row when condensed. */
+
+  /* 1px sentinel that drives condense-on-scroll; never visible. */
+  .mh-sentinel {
+    height: 1px;
+    margin: 0;
+    pointer-events: none;
+  }
+
+  /* Condensed (frozen + scrolled past): drop the kicker, shrink the title and
+     sit it inline with the byline. Tags/attributes stay below so they remain
+     editable while scrolled (the reason for freezing in the first place). */
+  .masthead.condensed {
+    padding-top: 10px;
+    padding-bottom: 12px;
+  }
+
+  .masthead.condensed .kicker {
+    display: none;
+  }
+
+  .masthead.condensed .headline {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 14px;
+  }
+
+  .masthead.condensed .title {
+    font-size: 19px;
+    line-height: 1.2;
+    margin: 0;
+    max-width: 32ch;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .masthead.condensed .meta {
+    flex: 1;
+    min-width: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .masthead.condensed .tags {
+    margin-top: 10px;
   }
 
   .tags {
@@ -550,7 +694,7 @@
     margin-top: 12px;
   }
 
-  .attrs-toggle {
+  .chip-toggle {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -568,19 +712,36 @@
     transition: color 0.12s ease, border-color 0.12s ease;
   }
 
-  .attrs-toggle:hover,
-  .attrs-toggle.open {
+  .chip-toggle:hover,
+  .chip-toggle.open {
     color: var(--color-interactive);
     border-color: var(--color-interactive);
   }
 
-  .attrs-toggle :global(svg) {
+  .chip-toggle :global(svg) {
     color: var(--color-text-tertiary);
   }
 
-  .attrs-toggle:hover :global(svg),
-  .attrs-toggle.open :global(svg) {
+  .chip-toggle:hover :global(svg),
+  .chip-toggle.open :global(svg) {
     color: var(--color-interactive);
+  }
+
+  /* Condensed: tags + attributes collapse to a compact inline row of chips,
+     each smaller than in the full masthead. */
+  .compact-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .compact-controls .chip-toggle {
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    gap: 5px;
+    padding: 2px 8px;
   }
 
   .attrs-panel {
