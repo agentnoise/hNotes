@@ -26,6 +26,7 @@
   import { formatRelativeTime } from '@utils/format';
   import { extractTags, stripFrontmatter, parseFrontmatter } from '@utils/frontmatter';
   import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
+  import { isFocusMode } from '@stores/focusMode.svelte';
 
   interface Props {
     /** Display name for the note (file name minus extension). */
@@ -69,7 +70,10 @@
 
   // Freeze (sticky masthead) — driven by the global editorPrefs store. The
   // pin button toggles it; the `frozen` class applies the sticky styling.
-  const frozen = $derived(freezable && isMastheadFrozen());
+  // Suppressed in focus mode (phase 3) so distraction-free writing keeps the
+  // masthead in normal flow; the saved preference is preserved for exit.
+  const focused = $derived(isFocusMode());
+  const frozen = $derived(freezable && isMastheadFrozen() && !focused);
 
   // Condense-on-scroll (freeze phase 2). A 1px sentinel sits at the natural
   // bottom of the masthead; once it scrolls above the top of the editor's
@@ -270,7 +274,7 @@
       <span class="dot" aria-hidden="true"></span>
       <span>{readingMin} min read</span>
     {/if}
-    {#if freezable}
+    {#if freezable && !focused}
       <button
         type="button"
         class="freeze"
@@ -446,7 +450,7 @@
   <hr class="rule" />
 </header>
 
-{#if freezable}
+{#if freezable && !focused}
   <!-- Sentinel at the masthead's natural bottom; drives condense-on-scroll. -->
   <div class="mh-sentinel" bind:this={sentinelEl} aria-hidden="true"></div>
 {/if}
