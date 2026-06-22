@@ -10,6 +10,8 @@ import {
   isMastheadFrozen,
   setMastheadFrozen,
   toggleMastheadFrozen,
+  isDropCapEnabled,
+  setDropCapEnabled,
   resetStore,
 } from './editorPrefs.svelte';
 
@@ -42,5 +44,30 @@ describe('editorPrefs store — mastheadFrozen', () => {
     expect(safeSetItem).toHaveBeenCalledWith('hnotes-masthead-frozen', '1');
     setMastheadFrozen(false);
     expect(safeSetItem).toHaveBeenCalledWith('hnotes-masthead-frozen', '0');
+  });
+});
+
+describe('editorPrefs store — dropCap', () => {
+  beforeEach(() => {
+    resetStore();
+    vi.clearAllMocks();
+  });
+
+  it('defaults to on', () => {
+    expect(isDropCapEnabled()).toBe(true);
+  });
+
+  it('sets and reads the preference', () => {
+    setDropCapEnabled(false);
+    expect(isDropCapEnabled()).toBe(false);
+    setDropCapEnabled(true);
+    expect(isDropCapEnabled()).toBe(true);
+  });
+
+  it('persists as "1" / "0" to storage', () => {
+    setDropCapEnabled(false);
+    expect(safeSetItem).toHaveBeenCalledWith('hnotes-drop-cap', '0');
+    setDropCapEnabled(true);
+    expect(safeSetItem).toHaveBeenCalledWith('hnotes-drop-cap', '1');
   });
 });

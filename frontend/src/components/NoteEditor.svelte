@@ -17,6 +17,7 @@
   import { getIsOpen as getImagePickerOpen } from '@stores/imagePicker.svelte';
   import ImageUploadIndicator from '@components/ImageUploadIndicator.svelte';
   import { setBannerPath, extractTags, setTagsInFrontmatter, setFrontmatterKey, removeFrontmatterKey } from '@utils/frontmatter';
+  import { isDropCapEnabled } from '@stores/editorPrefs.svelte';
   import {
     getEditingPath,
     getEditorContent,
@@ -449,7 +450,7 @@
       <!-- §11 capped reading measure (max-width 720px, generous top padding,
            centered). When the doc is empty the inviting blank-note state
            sits inside the same column. -->
-      <div class="note-editor__measure">
+      <div class="note-editor__measure" class:drop-cap={isDropCapEnabled()}>
         {#if mastheadTitle}
           <NoteMasthead
             title={mastheadTitle}
@@ -601,8 +602,8 @@
     margin: 0 0 18px;
     text-wrap: pretty;
   }
-  .note-editor__measure :global(.ProseMirror > p.lead:first-letter),
-  .note-editor__measure :global(.ProseMirror > p:first-of-type:first-letter) {
+  .note-editor__measure.drop-cap :global(.ProseMirror > p.lead:first-letter),
+  .note-editor__measure.drop-cap :global(.ProseMirror > p:first-of-type:first-letter) {
     font-family: var(--font-disp);
     font-weight: 600;
     float: left;

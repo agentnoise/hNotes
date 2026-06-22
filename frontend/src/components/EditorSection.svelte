@@ -2,21 +2,29 @@
   /**
    * EditorSection — Settings section for global editor preferences.
    *
-   * Phase 1 holds a single preference: "Freeze masthead", which pins the note
-   * masthead at the top of the editor while the body scrolls. The same toggle
-   * is mirrored by the pin button in the masthead's byline row; both write the
-   * global `editorPrefs` store.
+   * Holds global `editorPrefs` toggles:
+   *  - "Freeze masthead" — pins the masthead while the body scrolls (also
+   *    mirrored by the pin button in the masthead byline).
+   *  - "Drop cap" — large accent leader letter on a note's first paragraph.
    */
   import {
     isMastheadFrozen,
     setMastheadFrozen,
+    isDropCapEnabled,
+    setDropCapEnabled,
   } from '@stores/editorPrefs.svelte';
 
   const frozen = $derived(isMastheadFrozen());
+  const dropCap = $derived(isDropCapEnabled());
 
-  const OPTIONS: { value: boolean; label: string; hint: string }[] = [
+  const FREEZE_OPTIONS: { value: boolean; label: string; hint: string }[] = [
     { value: false, label: 'Off', hint: 'Masthead scrolls with the note' },
     { value: true, label: 'On', hint: 'Masthead stays pinned while scrolling' },
+  ];
+
+  const DROP_CAP_OPTIONS: { value: boolean; label: string; hint: string }[] = [
+    { value: false, label: 'Off', hint: 'Plain first paragraph' },
+    { value: true, label: 'On', hint: 'Accent leader letter on the first paragraph' },
   ];
 </script>
 
@@ -26,7 +34,7 @@
   <div class="pref-row">
     <span class="pref-label" id="masthead-freeze-label">Freeze masthead</span>
     <div class="seg" role="group" aria-labelledby="masthead-freeze-label">
-      {#each OPTIONS as opt (opt.value)}
+      {#each FREEZE_OPTIONS as opt (opt.value)}
         <button
           type="button"
           class="seg-option"
@@ -41,9 +49,27 @@
     </div>
   </div>
 
+  <div class="pref-row">
+    <span class="pref-label" id="drop-cap-label">Drop cap</span>
+    <div class="seg" role="group" aria-labelledby="drop-cap-label">
+      {#each DROP_CAP_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="seg-option"
+          class:active={dropCap === opt.value}
+          aria-pressed={dropCap === opt.value}
+          onclick={() => setDropCapEnabled(opt.value)}
+        >
+          <span class="seg-option-label">{opt.label}</span>
+          <span class="seg-option-hint">{opt.hint}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+
   <p class="pref-helper">
-    Applies to the note editor. You can also toggle this from the pin button in
-    a note's masthead.
+    Applies to the note editor. You can also toggle Freeze from the pin button
+    in a note's masthead.
   </p>
 </div>
 

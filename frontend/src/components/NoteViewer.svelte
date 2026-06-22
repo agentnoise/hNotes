@@ -14,6 +14,7 @@
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import BacklinksPanel from '@components/BacklinksPanel.svelte';
   import NoteMasthead from '@components/NoteMasthead.svelte';
+  import { isDropCapEnabled } from '@stores/editorPrefs.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import DbQueryEmbed from '@components/database/DbQueryEmbed.svelte';
   import DatavizEmbed from '@components/dataviz/DatavizEmbed.svelte';
@@ -208,6 +209,7 @@
       {#if content}
         <div
           class="note-viewer__content prose"
+          class:drop-cap={isDropCapEnabled()}
           bind:this={contentEl}
           onclick={handleContentClick}
         >
@@ -445,8 +447,8 @@
      paragraph (never a `<p>` nested in a list item, table cell or task), and
      `:first-of-type` targets the first such paragraph even when a masthead
      precedes it inside `.prose`. */
-  .prose > :global(p.lead:first-letter),
-  .prose > :global(p:first-of-type:first-letter) {
+  .prose.drop-cap > :global(p.lead:first-letter),
+  .prose.drop-cap > :global(p:first-of-type:first-letter) {
     font-family: var(--font-disp);
     font-weight: 600;
     float: left;
