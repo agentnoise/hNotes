@@ -151,12 +151,13 @@
   .modal-dialog {
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--modal-radius);
     padding: var(--modal-padding, 24px);
     max-width: var(--modal-max-width, 420px);
     width: 90%;
     box-shadow: var(--shadow-modal);
-    animation: modal-slide-in 0.15s ease-out;
+    animation: modal-fade-in 0.15s ease-out;
     outline: none;
   }
 
@@ -166,17 +167,6 @@
     }
     to {
       opacity: 1;
-    }
-  }
-
-  @keyframes modal-slide-in {
-    from {
-      opacity: 0;
-      transform: scale(0.95) translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1) translateY(0);
     }
   }
 </style>

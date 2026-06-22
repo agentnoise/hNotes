@@ -116,9 +116,11 @@
     min-height: 600px;
     max-height: 90vh;
     overflow: hidden;
-    border-radius: var(--modal-radius);
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
+    border: 1px solid var(--color-border-strong);
+    box-shadow: var(--shadow-modal);
   }
 
   .settings-sidebar {
@@ -139,13 +141,17 @@
     gap: 8px;
     padding: 8px 12px;
     border: none;
-    border-radius: var(--border-radius-md);
+    border-radius: 0;
     background: none;
     cursor: pointer;
-    font-size: 13px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     color: var(--color-text-secondary);
     text-align: left;
-    transition: background 0.1s ease;
+    transition: background 0.1s ease, color 0.1s ease;
   }
 
   .settings-sidebar-item:hover {
@@ -154,9 +160,8 @@
   }
 
   .settings-sidebar-item.active {
-    background: var(--color-surface-active);
-    color: var(--color-text-primary);
-    font-weight: 500;
+    color: var(--color-interactive);
+    font-weight: 700;
   }
 
   .section-icon {
@@ -176,7 +181,8 @@
   }
 
   .settings-empty {
-    font-size: 14px;
+    font-family: var(--font-read);
+    font-size: 15px;
     color: var(--color-text-tertiary);
     font-style: italic;
   }
@@ -186,6 +192,7 @@
     max-width: none;
     width: auto;
     background: transparent;
+    border: none;
     box-shadow: none;
   }
   .visually-hidden {
