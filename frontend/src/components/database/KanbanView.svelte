@@ -268,6 +268,7 @@
 {/if}
 
 <style>
+  /* Almanac §7 `.kb` — newspaper columns, no card-on-board look. */
   .kanban-container {
     display: flex;
     flex-direction: column;
@@ -278,19 +279,21 @@
   .kanban-header {
     display: flex;
     align-items: center;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--color-db-border);
+    padding: 8px 24px;
+    border-bottom: 1px solid var(--color-border-primary);
     flex-shrink: 0;
   }
 
   .kanban-grouping-picker {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
   }
 
+  /* Group-by control — mono (spec §7 `.groupby`). */
   .kanban-grouping-label {
-    font-size: 13px;
+    font-family: var(--font-mono);
+    font-size: 11px;
     color: var(--color-text-secondary);
   }
 
@@ -302,19 +305,20 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px 8px;
-    font-size: 13px;
-    font-weight: 500;
-    background: var(--color-surface-hover);
-    border: 1px solid var(--color-db-border);
-    border-radius: var(--border-radius-md);
+    padding: 3px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
+    background: transparent;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 0;
     cursor: pointer;
     color: var(--color-text-primary);
     transition: background 0.15s ease;
   }
 
   .kanban-picker-btn:hover {
-    background: var(--color-surface-hover-strong);
+    background: var(--color-surface-hover);
   }
 
   .kanban-picker-arrow {
@@ -327,8 +331,8 @@
     top: 100%;
     left: 0;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-menu);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     padding: 4px 0;
     min-width: 160px;
@@ -338,14 +342,13 @@
   .dropdown-item--active {
     font-weight: 600;
     color: var(--color-interactive);
-    background: var(--color-interactive-subtle);
   }
 
-  /* Kanban columns layout */
+  /* Columns — 268px, separated by 1px vertical hair rules (no gaps). */
   .kanban-columns {
     display: flex;
-    gap: 12px;
-    padding: 12px 16px;
+    gap: 0;
+    padding: 18px 0 18px 24px;
     overflow-x: auto;
     overflow-y: auto;
     flex: 1;
@@ -353,66 +356,80 @@
   }
 
   .kanban-column {
-    min-width: 260px;
-    max-width: 300px;
-    flex: 0 0 260px;
-    background: var(--color-db-kanban-column-bg);
-    border: 1px solid var(--color-db-kanban-column-border);
-    border-radius: var(--border-radius-lg);
-    padding: 8px;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    width: 268px;
+    flex-shrink: 0;
+    padding: 0 22px;
+    border-right: 1px solid var(--color-border-primary);
+    transition: background 0.15s ease;
+  }
+
+  .kanban-column:first-child {
+    padding-left: 0;
+  }
+
+  .kanban-column:last-child {
+    border-right: none;
   }
 
   .kanban-column--drag-over {
-    border-color: var(--color-interactive);
-    box-shadow: 0 0 0 2px var(--color-db-kanban-drop-target);
     background: var(--color-db-kanban-drop-target);
   }
 
+  /* Column head: status dot + ui small-caps title + mono count + 2px strong
+     bottom rule (spec §7 `.khead`). */
   .kanban-column-header {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 4px 8px;
-    border-bottom: 1px solid var(--color-db-kanban-column-border);
-    margin-bottom: 8px;
+    align-items: baseline;
+    gap: 8px;
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+    border-bottom: 2px solid var(--color-border-strong);
   }
 
   .kanban-column-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--color-text-heading);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--color-text-primary);
   }
 
   .kanban-column-count {
-    font-size: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
     color: var(--color-text-tertiary);
   }
 
   .kanban-column-cards {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 0;
   }
 
+  /* Add card — dashed border, ui small-caps (spec §7 `.kadd`). */
   .kanban-add-card {
     display: block;
     width: 100%;
-    padding: 6px 8px;
-    margin-top: 4px;
-    font-size: 12px;
+    padding: 9px;
+    margin-top: 12px;
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
     color: var(--color-text-tertiary);
     background: none;
-    border: 1px dashed var(--color-db-kanban-column-border);
-    border-radius: var(--border-radius-md);
+    border: 1px dashed var(--color-border-primary);
+    border-radius: 0;
     cursor: pointer;
+    text-align: center;
     transition: all 0.15s ease;
   }
 
   .kanban-add-card:hover {
     color: var(--color-interactive);
     border-color: var(--color-interactive);
-    background: var(--color-interactive-subtle);
   }
 
   /* Empty state */
@@ -422,8 +439,10 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: var(--color-db-empty-text);
+    color: var(--color-text-tertiary);
     text-align: center;
     padding: 24px;
+    font-family: var(--font-read);
+    font-size: 15px;
   }
 </style>

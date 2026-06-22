@@ -163,18 +163,19 @@
 </div>
 
 <style>
+  /* Almanac §7 `.kcard` — bordered, no fill, no radius. */
   .kanban-card {
-    background: var(--color-db-kanban-card-bg);
-    border: 1px solid var(--color-db-kanban-card-border);
-    border-radius: var(--border-radius-md);
-    box-shadow: var(--color-db-kanban-card-shadow);
-    margin-bottom: 8px;
+    background: var(--color-surface-primary);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
+    box-shadow: none;
+    margin-bottom: 12px;
     cursor: grab;
-    transition: box-shadow 0.15s ease, transform 0.15s ease;
+    transition: background 0.15s ease;
   }
 
   .kanban-card:hover {
-    box-shadow: var(--shadow-md);
+    background: var(--color-surface-secondary);
   }
 
   .kanban-card--expanded {
@@ -182,14 +183,17 @@
   }
 
   .kanban-card-compact {
-    padding: 8px 10px;
+    padding: 13px 14px;
   }
 
+  /* Title — serif 15.5/500 (spec §7 `.ctitle`). */
   .kanban-card-title {
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 15.5px;
     font-weight: 500;
+    line-height: 1.25;
     color: var(--color-text-primary);
-    margin-bottom: 4px;
+    margin-bottom: 9px;
     word-break: break-word;
   }
 
@@ -200,31 +204,39 @@
     margin-bottom: 4px;
   }
 
+  /* Badges — bordered stamps, zero radius (Almanac `.stamp` family). */
   .kanban-badge {
     display: inline-block;
-    padding: 1px 8px;
-    border-radius: var(--border-radius-lg);
-    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 0;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
     white-space: nowrap;
+    border: 1px solid var(--color-border-primary);
+    background: transparent;
+    color: var(--color-text-secondary);
   }
 
   .kanban-badge--select {
-    background: var(--color-db-select-bg);
-    color: var(--color-db-select-text);
+    color: var(--color-text-secondary);
   }
 
   .kanban-badge--multiselect {
-    background: var(--color-db-multiselect-bg);
-    color: var(--color-db-multiselect-text);
+    color: var(--color-text-tertiary);
   }
 
+  /* Meta — mono 10.5 (spec §7 `.cmeta`). */
   .kanban-card-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 7px;
     align-items: center;
-    font-size: 11px;
-    color: var(--color-text-secondary);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--color-text-tertiary);
   }
 
   .kanban-card-checkbox {
@@ -234,21 +246,21 @@
   }
 
   .kanban-card-checkbox--checked {
-    color: var(--color-success-text);
+    color: var(--color-interactive);
   }
 
   .kanban-card-checkbox-label {
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
   .kanban-card-date {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
   /* Expanded editor */
   .kanban-card-expanded {
-    padding: 12px;
+    padding: 12px 14px;
   }
 
   .kanban-card-expanded-header {
@@ -259,9 +271,12 @@
   }
 
   .kanban-card-expanded-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--color-text-heading);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-text-secondary);
   }
 
   .kanban-card-close {
@@ -270,14 +285,14 @@
     font-size: 16px;
     line-height: 1;
     cursor: pointer;
-    color: var(--color-text-secondary);
+    color: var(--color-text-tertiary);
     padding: 2px 4px;
-    border-radius: var(--border-radius-sm);
-    transition: background 0.15s ease;
+    border-radius: 0;
+    transition: color 0.15s ease;
   }
 
   .kanban-card-close:hover {
-    background: var(--color-surface-hover);
+    color: var(--color-interactive);
   }
 
   .kanban-card-fields {
@@ -293,10 +308,11 @@
   }
 
   .kanban-card-field-label {
-    font-size: 11px;
-    font-weight: 600;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.1em;
     color: var(--color-text-tertiary);
   }
 

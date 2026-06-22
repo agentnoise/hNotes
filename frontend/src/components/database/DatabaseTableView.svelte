@@ -160,8 +160,8 @@
 </div>
 
 <style>
-  /* Class names match the pre-extraction parent so theme tokens still
-     apply identically; the table-only rules moved here from the parent. */
+  /* Almanac §7 `.tbl` — ledger-style table. Class names match the
+     pre-extraction parent so theme tokens still apply identically. */
   .db-table-container {
     flex: 1;
     overflow: auto;
@@ -172,60 +172,65 @@
     border-collapse: collapse;
     table-layout: auto;
   }
+  /* Headers: ui small-caps 11/.18em + 2px strong bottom rule + mono (type). */
   .db-th {
-    padding: 6px 12px;
-    font-size: 12px;
-    font-weight: 600;
+    padding: 11px 18px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-db-header-text);
-    background: var(--color-db-header-bg);
-    border-bottom: 2px solid var(--color-db-border);
-    border-right: 1px solid var(--color-db-border);
+    color: var(--color-text-primary);
+    background: transparent;
+    border-bottom: 2px solid var(--color-border-strong);
+    border-right: none;
     text-align: left;
     white-space: nowrap;
     user-select: none;
     cursor: pointer;
   }
   .db-th--sorted {
-    background: var(--color-db-cell-active);
+    color: var(--color-interactive);
   }
   .db-th:last-child {
     border-right: none;
   }
   .db-th-type {
+    font-family: var(--font-mono);
     font-weight: 400;
-    font-size: 10px;
-    text-transform: none;
-    letter-spacing: 0;
+    font-size: 9px;
+    letter-spacing: 0.05em;
+    text-transform: lowercase;
     color: var(--color-text-tertiary);
-    margin-left: 4px;
+    margin-left: 7px;
   }
   .db-th--actions {
     width: 30px;
     min-width: 30px;
-    padding: 4px 6px;
+    padding: 6px 8px;
     text-align: center;
   }
   .db-th--row-actions {
     width: 60px;
     min-width: 60px;
   }
+  /* Body cells: serif 15, 1px hair row rules. */
   .db-td {
-    padding: 4px 8px;
-    font-size: 13px;
+    padding: 12px 18px;
+    font-family: var(--font-read);
+    font-size: 15px;
     color: var(--color-text-primary);
-    border-bottom: 1px solid var(--color-db-border);
-    border-right: 1px solid var(--color-db-border);
+    border-bottom: 1px solid var(--color-border-primary);
+    border-right: none;
     min-height: 28px;
-    vertical-align: top;
+    vertical-align: middle;
   }
   .db-td:last-child {
     border-right: none;
   }
   .db-td--empty {
     text-align: center;
-    color: var(--color-db-empty-text);
+    color: var(--color-text-tertiary);
     font-style: italic;
     padding: 24px 12px;
   }
@@ -237,21 +242,23 @@
     text-align: center;
   }
   .db-row:hover .db-td {
-    background: var(--color-db-cell-hover);
+    background: var(--color-surface-hover);
   }
-  /* Buttons (kept here because the table owns the add-column + and the
-     row delete icon). Class names match the parent's pre-extraction
-     family so a theme update to .db-btn applies everywhere. */
+  /* Buttons — zero radius. */
   .db-btn {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     padding: 4px 12px;
     border: 1px solid var(--color-db-border);
-    border-radius: var(--border-radius-md);
+    border-radius: 0;
     background: var(--color-db-add-btn-bg);
     color: var(--color-db-add-btn-text);
-    font-size: 13px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     cursor: pointer;
     transition: all 0.15s ease;
     white-space: nowrap;
@@ -261,10 +268,9 @@
   }
   .db-btn--small {
     padding: 2px 6px;
-    font-size: 12px;
   }
   .db-btn--danger {
-    color: var(--color-danger-bright);
+    color: var(--color-danger);
     border-color: var(--color-border-danger);
   }
   .db-btn--icon {
@@ -282,7 +288,8 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
-    color: var(--color-danger-bright);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    color: var(--color-danger);
   }
 </style>
