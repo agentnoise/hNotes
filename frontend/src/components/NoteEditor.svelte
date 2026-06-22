@@ -578,15 +578,16 @@
     margin: 24px 0 8px;
   }
 
-  /* Body paragraphs — 17/1.66, text-wrap:pretty. Drop cap on the first
-     paragraph's first letter (spec §6 `.prose p.lead:first-letter`).
-     The `.lead` class is applied by the markdown renderer or manually. */
+  /* Body paragraphs — 17/1.66, text-wrap:pretty. Drop cap on the lead
+     paragraph only (spec §6). The `>` keeps it to a top-level paragraph
+     (never a `<p>` nested in a list item, table cell or task); `:first-of-type`
+     targets the first such paragraph. */
   .note-editor__measure :global(.ProseMirror p) {
     margin: 0 0 18px;
     text-wrap: pretty;
   }
-  .note-editor__measure :global(.ProseMirror p.lead:first-child:first-letter),
-  .note-editor__measure :global(.ProseMirror p:first-child:first-letter) {
+  .note-editor__measure :global(.ProseMirror > p.lead:first-letter),
+  .note-editor__measure :global(.ProseMirror > p:first-of-type:first-letter) {
     font-family: var(--font-disp);
     font-weight: 600;
     float: left;

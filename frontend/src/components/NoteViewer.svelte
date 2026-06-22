@@ -441,8 +441,12 @@
     text-wrap: pretty;
     color: var(--color-text-primary);
   }
-  .prose :global(p.lead:first-child:first-letter),
-  .prose :global(p:first-child:first-letter) {
+  /* Drop cap on the lead paragraph only. The `>` keeps it to a top-level
+     paragraph (never a `<p>` nested in a list item, table cell or task), and
+     `:first-of-type` targets the first such paragraph even when a masthead
+     precedes it inside `.prose`. */
+  .prose > :global(p.lead:first-letter),
+  .prose > :global(p:first-of-type:first-letter) {
     font-family: var(--font-disp);
     font-weight: 600;
     float: left;
