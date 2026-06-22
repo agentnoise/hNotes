@@ -200,6 +200,11 @@
     </div>
   {:else}
     <div class="chat-header">
+      <span class="chat-seal" aria-hidden="true">h</span>
+      <div class="chat-header-text">
+        <span class="chat-header-kicker">In-note Chat</span>
+        <span class="chat-header-title">Assistant</span>
+      </div>
       {#if showConversationList}
         <button class="toggle-conversations-btn active" onclick={() => showConversationList = false} title="Hide conversations" aria-label="Hide conversations">
           <Menu size={15} strokeWidth={1.75} />
@@ -333,11 +338,13 @@
 </div>
 
 <style>
+  /* Almanac §13 `.chat` — docked right panel, 360px, 1px strong left border. */
   .ai-chat-panel {
     display: flex;
     flex-direction: column;
     height: 100%;
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 14.5px;
   }
 
   .chat-not-configured {
@@ -352,14 +359,18 @@
 
   .not-configured-text {
     color: var(--color-text-secondary);
-    font-size: 13px;
+    font-size: 14px;
   }
 
   .btn-secondary {
     padding: 6px 14px;
-    font-size: 13px;
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-md);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
     cursor: pointer;
@@ -370,23 +381,67 @@
     background: var(--color-surface-hover);
   }
 
+  /* Almanac §13 `.chead` — red h seal + kicker/title + close. */
   .chat-header {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--color-border-primary);
+    gap: 10px;
+    padding: 15px 18px;
+    border-bottom: 2px solid var(--color-border-strong);
     flex-shrink: 0;
+  }
+
+  .chat-seal {
+    width: 24px;
+    height: 24px;
+    background: var(--color-interactive);
+    color: var(--color-surface-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-disp);
+    font-style: italic;
+    font-weight: 600;
+    font-size: 15px;
+    flex-shrink: 0;
+  }
+
+  .chat-header-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .chat-header-kicker {
+    font-family: var(--font-ui);
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--color-text-tertiary);
+    line-height: 1;
+  }
+
+  .chat-header-title {
+    font-family: var(--font-disp);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .toggle-conversations-btn {
     background: none;
     border: 1px solid transparent;
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     cursor: pointer;
     padding: 2px 6px;
     font-size: 14px;
-    color: var(--color-text-secondary);
+    color: var(--color-text-tertiary);
     transition: all 0.15s ease;
   }
 
@@ -395,18 +450,19 @@
   }
 
   .toggle-conversations-btn.active {
-    color: var(--color-primary);
+    color: var(--color-interactive);
   }
 
   .model-selector {
-    flex: 1;
     padding: 4px 8px;
-    font-size: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
     border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
     min-width: 0;
+    max-width: 100px;
   }
 
   .new-chat-btn {
@@ -415,19 +471,19 @@
     justify-content: center;
     width: 24px;
     height: 24px;
-    border: none;
-    border-radius: var(--border-radius-sm);
-    background: var(--color-primary);
-    color: var(--color-text-inverse);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-text-tertiary);
     cursor: pointer;
     font-size: 14px;
     line-height: 1;
-    transition: opacity 0.15s ease;
     flex-shrink: 0;
   }
 
   .new-chat-btn:hover {
-    opacity: 0.9;
+    background: var(--color-surface-hover);
+    color: var(--color-interactive);
   }
 
   .close-chat-btn {
@@ -436,9 +492,9 @@
     justify-content: center;
     width: 24px;
     height: 24px;
-    border: none;
-    border-radius: var(--border-radius-sm);
-    background: none;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 0;
+    background: transparent;
     color: var(--color-text-tertiary);
     cursor: pointer;
     font-size: 14px;
@@ -481,7 +537,8 @@
     background: var(--color-surface-danger);
     border-bottom: 1px solid var(--color-border-danger);
     color: var(--color-text-primary);
-    font-size: 12px;
+    font-family: var(--font-ui);
+    font-size: 11px;
     flex-shrink: 0;
   }
 
@@ -498,13 +555,14 @@
     color: var(--color-text-primary);
   }
 
+  /* Almanac §13 `.thread` — 18px padding, 18px gap. */
   .message-list {
     flex: 1;
     overflow-y: auto;
-    padding: 8px;
+    padding: 18px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 18px;
   }
 
   .chat-empty-state {
@@ -519,7 +577,8 @@
   }
 
   .chat-empty-state p {
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 14px;
     margin: 0;
   }
 
@@ -552,9 +611,10 @@
     40% { opacity: 1; }
   }
 
+  /* Almanac §13 `.cinput` — 2px strong top rule, serif field. */
   .chat-input-area {
-    border-top: 1px solid var(--color-border-primary);
-    padding: 8px;
+    border-top: 2px solid var(--color-border-strong);
+    padding: 12px 18px;
     flex-shrink: 0;
     position: relative;
   }
@@ -570,12 +630,15 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 1px 6px;
-    border-radius: var(--border-radius-sm);
-    background: var(--color-chat-context-badge-bg);
-    color: var(--color-primary);
-    font-size: 11px;
-    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 0;
+    border: 1px solid var(--color-border-primary);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
   }
 
   .badge-remove {
@@ -589,26 +652,26 @@
   }
 
   .badge-remove:hover {
-    color: var(--color-danger-bright);
+    color: var(--color-danger);
   }
 
   .input-row {
     display: flex;
-    gap: 6px;
+    gap: 10px;
     align-items: flex-end;
   }
 
   .chat-input {
     flex: 1;
     padding: 6px 10px;
-    font-size: 13px;
+    font-family: var(--font-read);
+    font-size: 14px;
     border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-md);
+    border-radius: 0;
     background: var(--color-chat-input-bg);
     color: var(--color-text-primary);
     resize: none;
-    font-family: inherit;
-    line-height: 1.4;
+    line-height: 1.55;
     min-height: 32px;
     max-height: 120px;
   }
@@ -616,7 +679,6 @@
   .chat-input:focus {
     outline: none;
     border-color: var(--color-border-focus);
-    box-shadow: 0 0 0 2px var(--color-border-focus-light);
   }
 
   .chat-input:disabled {
@@ -624,6 +686,7 @@
     cursor: not-allowed;
   }
 
+  /* Almanac §13 `.send` — red bg, paper text, ui small-caps. */
   .send-btn {
     display: flex;
     align-items: center;
@@ -631,18 +694,17 @@
     width: 32px;
     height: 32px;
     border: none;
-    border-radius: var(--border-radius-md);
-    background: var(--color-primary);
-    color: var(--color-text-inverse);
+    border-radius: 0;
+    background: var(--color-interactive);
+    color: var(--color-surface-primary);
     cursor: pointer;
     font-size: 16px;
     line-height: 1;
-    transition: opacity 0.15s ease;
     flex-shrink: 0;
   }
 
   .send-btn:hover:not(:disabled) {
-    opacity: 0.9;
+    background: var(--color-interactive-hover);
   }
 
   .send-btn:disabled {
@@ -665,25 +727,29 @@
     border: none;
     color: var(--color-text-tertiary);
     cursor: pointer;
-    font-size: 11px;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     padding: 2px 4px;
     transition: color 0.15s ease;
   }
 
   .context-btn:hover {
-    color: var(--color-text-primary);
+    color: var(--color-interactive);
   }
 
   .at-mention-dropdown {
     position: absolute;
     bottom: 100%;
-    left: 8px;
-    right: 8px;
+    left: 18px;
+    right: 18px;
     max-height: 200px;
     overflow-y: auto;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     z-index: var(--z-index-sidebar);
   }
@@ -696,12 +762,31 @@
     border: none;
     cursor: pointer;
     text-align: left;
-    font-size: 12px;
+    font-family: var(--font-read);
+    font-size: 13px;
     color: var(--color-text-primary);
     transition: background 0.1s ease;
   }
 
   .at-mention-item:hover {
     background: var(--color-surface-hover);
+  }
+
+  .btn-primary {
+    padding: 8px 16px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border: none;
+    border-radius: 0;
+    background: var(--color-interactive);
+    color: var(--color-surface-primary);
+    cursor: pointer;
+  }
+
+  .btn-primary:hover {
+    background: var(--color-interactive-hover);
   }
 </style>

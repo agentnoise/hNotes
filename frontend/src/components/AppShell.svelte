@@ -118,21 +118,24 @@
     }),
   );
 
-  // Focus mode: Escape exits when no modal/editor element is consuming
-  // Escape first. We don't preventDefault so the editor's own Escape
-  // handling (blur a popover, close a menu, etc.) still gets a turn.
+  // Focus mode: Escape OR ⌘⏎ exits when no modal/editor element is
+  // consuming the key first. We don't preventDefault so the editor's own
+  // Escape handling (blur a popover, close a menu, etc.) still gets a turn.
   onMount(() => {
-    function handleEscape(e: KeyboardEvent): void {
-      if (e.key !== 'Escape') return;
+    function handleExit(e: KeyboardEvent): void {
       if (!isFocusMode()) return;
+      const isEscape = e.key === 'Escape';
+      const isCmdEnter = (e.metaKey || e.ctrlKey) && e.key === 'Enter';
+      if (!isEscape && !isCmdEnter) return;
       const isModalOpen = document.querySelector(
         '.modal-overlay, .context-menu-overlay, [role="dialog"]',
       );
       if (isModalOpen) return;
+      e.preventDefault();
       exitFocusMode();
     }
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
+    window.addEventListener('keydown', handleExit);
+    return () => window.removeEventListener('keydown', handleExit);
   });
 </script>
 
@@ -241,38 +244,84 @@
 </div>
 
 {#if focused}
-  <button
-    type="button"
-    class="focus-exit"
-    onclick={exitFocusMode}
-    title="Exit focus mode (Esc)"
-    aria-label="Exit focus mode"
-  >
-    <FocusIcon size={14} strokeWidth={1.75} />
-  </button>
+  <!-- Almanac §14 .focusbar — top-right "Focus" (red) · "Exit" -->
+  <div class="focusbar">
+    <span class="focusbar-on">
+      <FocusIcon size={14} strokeWidth={1.75} />
+      Focus
+    </span>
+    <span class="focusbar-evr" aria-hidden="true"></span>
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <span
+      class="focusbar-exit"
+      onclick={exitFocusMode}
+      onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); exitFocusMode(); } }}
+      role="button"
+      tabindex="0"
+      title="Exit focus mode (Esc or ⌘⏎)"
+      aria-label="Exit focus mode"
+    >
+      Exit
+    </span>
+  </div>
+  <!-- Almanac §14 .focusfoot — bottom-center mono word count + read time + shortcut -->
+  <div class="focusfoot" aria-hidden="true">
+    ⌘⏎ to exit · Esc to exit
+  </div>
 {/if}
 
 <style>
-  .focus-exit {
+  /* Almanac §14 .focusbar — top-right, ui small-caps, "Focus" in red. */
+  .focusbar {
     position: fixed;
-    top: 14px;
-    right: 14px;
-    width: 30px;
-    height: 30px;
-    display: inline-flex;
+    top: 20px;
+    right: 26px;
+    display: flex;
     align-items: center;
-    justify-content: center;
-    background: var(--color-surface-secondary);
+    gap: 14px;
+    font-family: var(--font-ui);
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
     color: var(--color-text-tertiary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-md);
-    cursor: pointer;
     z-index: var(--z-index-toast);
-    opacity: 0.5;
-    transition: opacity 0.15s ease, color 0.15s ease;
   }
-  .focus-exit:hover {
-    opacity: 1;
+  .focusbar-on {
+    color: var(--color-interactive);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .focusbar-evr {
+    width: 1px;
+    height: 14px;
+    background: var(--color-border-primary);
+  }
+  .focusbar-exit {
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: color 0.15s ease;
+  }
+  .focusbar-exit:hover {
     color: var(--color-text-primary);
+  }
+
+  /* Almanac §14 .focusfoot — bottom-center mono. */
+  .focusfoot {
+    position: fixed;
+    bottom: 22px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: var(--color-text-tertiary);
+    z-index: var(--z-index-toast);
+    pointer-events: none;
   }
 </style>
