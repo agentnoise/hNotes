@@ -21,11 +21,11 @@
         try {
           var mode = localStorage.getItem('hnotes-theme-mode');
           if (!mode || validThemes.indexOf(mode) === -1) {
-            mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'concrete-mahogany';
           }
           document.documentElement.setAttribute('data-theme', mode);
         } catch (e) {
-          document.documentElement.setAttribute('data-theme', 'light');
+          document.documentElement.setAttribute('data-theme', 'concrete-mahogany');
         }
       })();
     </script>

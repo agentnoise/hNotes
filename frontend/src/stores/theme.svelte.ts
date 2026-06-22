@@ -394,7 +394,7 @@ export async function deleteCustomTheme(id: string): Promise<void> {
 
 /**
  * Initialize theme on app startup.
- * Reads localStorage, falls back to prefers-color-scheme, then defaults to 'light'.
+ * Reads localStorage, falls back to prefers-color-scheme, then defaults to 'concrete-mahogany' (light) / 'dark'.
  * Also fetches active theme from backend and applies it.
  * Sets the data-theme attribute on <html>.
  */
@@ -402,7 +402,8 @@ export async function initTheme(): Promise<void> {
   if (initialized) return;
   initialized = true;
 
-  // Theme mode priority: localStorage > prefers-color-scheme > default 'light'.
+  // Theme mode priority: localStorage > prefers-color-scheme > default
+  // 'concrete-mahogany' (the default light theme; dark stays 'dark').
   // Mode stays in localStorage because we want per-device flexibility (a user
   // on a phone may prefer dark while their laptop is light).
   const stored = safeGetItem(STORAGE_KEY);
@@ -411,10 +412,10 @@ export async function initTheme(): Promise<void> {
     setupSystemPreferenceListener();
   } else if (typeof window !== 'undefined' && window.matchMedia) {
     const prefersDark = window.matchMedia(DARK_MEDIA_QUERY).matches;
-    setMode(prefersDark ? 'dark' : 'light');
+    setMode(prefersDark ? 'dark' : 'concrete-mahogany');
     setupSystemPreferenceListener();
   } else {
-    setMode('light');
+    setMode('concrete-mahogany');
   }
 
   // Fetch active theme + scope from backend and apply.
@@ -459,7 +460,7 @@ function setupSystemPreferenceListener(): void {
     const stored = safeGetItem(STORAGE_KEY);
     if (isValidMode(stored ?? '')) return;
 
-    const newMode = e.matches ? 'dark' : 'light';
+    const newMode = e.matches ? 'dark' : 'concrete-mahogany';
     setMode(newMode);
   };
 

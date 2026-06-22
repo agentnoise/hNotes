@@ -264,18 +264,18 @@ describe('theme store', () => {
       expect(getCurrentMode()).toBe('dark');
     });
 
-    it('falls back to prefers-color-scheme light when no localStorage entry', async () => {
+    it('falls back to concrete-mahogany (default light) on prefers-color-scheme light with no localStorage entry', async () => {
       localStorageMock.getItem.mockReturnValue(null);
       matchMediaMock.mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
       await initTheme();
-      expect(getCurrentMode()).toBe('light');
+      expect(getCurrentMode()).toBe('concrete-mahogany');
     });
 
-    it('defaults to light when no localStorage and no matchMedia', async () => {
+    it('defaults to concrete-mahogany when no localStorage and no matchMedia', async () => {
       localStorageMock.getItem.mockReturnValue(null);
       vi.stubGlobal('window', { matchMedia: undefined });
       await initTheme();
-      expect(getCurrentMode()).toBe('light');
+      expect(getCurrentMode()).toBe('concrete-mahogany');
     });
 
     it('does not re-initialize on second call', async () => {
@@ -316,7 +316,7 @@ describe('theme store', () => {
       localStorageMock.getItem.mockReturnValue(null);
 
       initTheme();
-      expect(getCurrentMode()).toBe('light');
+      expect(getCurrentMode()).toBe('concrete-mahogany');
 
       localStorageMock.getItem.mockReturnValue(null);
       const event = { matches: true } as MediaQueryListEvent;

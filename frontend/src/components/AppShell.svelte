@@ -151,7 +151,6 @@
       <div class="app-sidebar-header">
         <div class="app-sidebar-masthead">
           <span class="app-sidebar-title">h<b>Notes</b></span>
-          <span class="app-sidebar-tag">A Field Notebook</span>
         </div>
         <button
           class="app-sidebar-collapse-btn"

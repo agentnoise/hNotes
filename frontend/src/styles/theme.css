@@ -2828,16 +2828,6 @@ body {
   font-style: normal;
 }
 
-.app-sidebar-tag {
-  font-family: var(--font-ui);
-  font-weight: 700;
-  font-size: 9.5px;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: var(--color-text-tertiary);
-  line-height: 1;
-}
-
 .app-sidebar-collapse-btn {
   background: none;
   border: none;
