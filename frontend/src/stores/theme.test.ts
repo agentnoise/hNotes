@@ -17,6 +17,11 @@ import {
   setScope,
   restoreWorkspaceTheme,
   BUILT_IN_THEMES,
+  getPreferredLightMode,
+  getPreferredDarkMode,
+  setPreferredLightMode,
+  setPreferredDarkMode,
+  selectThemeMode,
 } from './theme.svelte';
 
 // Mock the themes API module
@@ -184,41 +189,85 @@ describe('theme store', () => {
     });
   });
 
-  describe('toggleMode (Almanac day/night)', () => {
-    it('toggles Almanac Day to Almanac Night', () => {
-      setMode('almanac-day');
+  describe('toggleMode (default light/dark)', () => {
+    it('toggles the default light theme to the default dark theme', () => {
+      setMode('concrete-mahogany');
       toggleMode();
       expect(getCurrentMode()).toBe('almanac-night');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-night');
     });
 
-    it('toggles Almanac Night to Almanac Day', () => {
+    it('toggles the default dark theme to the default light theme', () => {
       setMode('almanac-night');
       toggleMode();
-      expect(getCurrentMode()).toBe('almanac-day');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-day');
+      expect(getCurrentMode()).toBe('concrete-mahogany');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'concrete-mahogany');
     });
 
-    it('jumps from any light legacy theme to Almanac Night', () => {
-      for (const light of ['light', 'peaches', 'concrete-mahogany'] as const) {
+    it('jumps from any light theme to the default dark theme (Almanac Night)', () => {
+      for (const light of ['light', 'peaches', 'almanac-day'] as const) {
         setMode(light);
         toggleMode();
         expect(getCurrentMode()).toBe('almanac-night');
       }
     });
 
-    it('jumps from any dark legacy theme to Almanac Day', () => {
+    it('jumps from any dark theme to the default light theme (Concrete & Mahogany)', () => {
       for (const dark of ['dark', 'midnight-mint', 'ancient-bronze'] as const) {
         setMode(dark);
         toggleMode();
-        expect(getCurrentMode()).toBe('almanac-day');
+        expect(getCurrentMode()).toBe('concrete-mahogany');
       }
     });
 
     it('persists toggled mode to localStorage', () => {
-      setMode('almanac-day');
+      setMode('concrete-mahogany');
       toggleMode();
       expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-mode', 'almanac-night');
+    });
+  });
+
+  describe('preferred light/dark themes', () => {
+    it('defaults to Concrete & Mahogany (light) and Almanac Night (dark)', () => {
+      expect(getPreferredLightMode()).toBe('concrete-mahogany');
+      expect(getPreferredDarkMode()).toBe('almanac-night');
+    });
+
+    it('setPreferredLightMode / setPreferredDarkMode persist the picks', () => {
+      setPreferredLightMode('peaches');
+      setPreferredDarkMode('midnight-mint');
+      expect(getPreferredLightMode()).toBe('peaches');
+      expect(getPreferredDarkMode()).toBe('midnight-mint');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-preferred-light', 'peaches');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-preferred-dark', 'midnight-mint');
+    });
+
+    it('ignores a setter call with the wrong brightness', () => {
+      setPreferredLightMode('dark'); // dark theme — ignored
+      setPreferredDarkMode('light'); // light theme — ignored
+      expect(getPreferredLightMode()).toBe('concrete-mahogany');
+      expect(getPreferredDarkMode()).toBe('almanac-night');
+    });
+
+    it('selectThemeMode applies a theme and remembers it for its brightness', () => {
+      selectThemeMode('almanac-day');
+      expect(getCurrentMode()).toBe('almanac-day');
+      expect(getPreferredLightMode()).toBe('almanac-day');
+
+      selectThemeMode('ancient-bronze');
+      expect(getCurrentMode()).toBe('ancient-bronze');
+      expect(getPreferredDarkMode()).toBe('ancient-bronze');
+    });
+
+    it('toggleMode swaps between the chosen preferred light + dark themes', () => {
+      setPreferredLightMode('peaches');
+      setPreferredDarkMode('dark');
+
+      setMode('peaches');
+      toggleMode();
+      expect(getCurrentMode()).toBe('dark'); // preferred dark
+      toggleMode();
+      expect(getCurrentMode()).toBe('peaches'); // preferred light
     });
   });
 
@@ -257,11 +306,11 @@ describe('theme store', () => {
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'ancient-bronze');
     });
 
-    it('falls back to prefers-color-scheme dark when no localStorage entry', async () => {
+    it('falls back to almanac-night (default dark) on prefers-color-scheme dark with no localStorage entry', async () => {
       localStorageMock.getItem.mockReturnValue(null);
       matchMediaMock.mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() });
       await initTheme();
-      expect(getCurrentMode()).toBe('dark');
+      expect(getCurrentMode()).toBe('almanac-night');
     });
 
     it('falls back to concrete-mahogany (default light) on prefers-color-scheme light with no localStorage entry', async () => {
@@ -322,8 +371,8 @@ describe('theme store', () => {
       const event = { matches: true } as MediaQueryListEvent;
       listeners.forEach((handler) => handler(event));
 
-      expect(getCurrentMode()).toBe('dark');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'dark');
+      expect(getCurrentMode()).toBe('almanac-night');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-night');
     });
 
     it('does NOT switch mode when user has explicit localStorage preference (light)', () => {

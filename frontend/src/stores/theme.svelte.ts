@@ -24,6 +24,11 @@ import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspa
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes-theme-mode';
+// The user's preferred light + dark themes — the two endpoints of the day/night
+// toggle, chosen in Settings → Appearance. Persisted separately from the active
+// mode so the toggle remembers a pick per brightness.
+const PREFERRED_LIGHT_KEY = 'hnotes-preferred-light';
+const PREFERRED_DARK_KEY = 'hnotes-preferred-dark';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
 export type ThemeMode =
@@ -90,6 +95,12 @@ export function isDarkMode(mode: ThemeMode): boolean {
   return DARK_MODES.has(mode);
 }
 
+/** The default light + dark themes. These are the two endpoints of the
+ *  sidebar day/night toggle and the first-visit / prefers-color-scheme
+ *  fallback. Keep in sync with the FOUC script in `index.html`. */
+export const DEFAULT_LIGHT_MODE: ThemeMode = 'concrete-mahogany';
+export const DEFAULT_DARK_MODE: ThemeMode = 'almanac-night';
+
 /** Modes a custom-theme overlay can sit on: classic light/dark plus the two
  *  Almanac editions (the moon-button targets). A custom theme's light/dark
  *  variant is chosen by canvas brightness, so an active custom theme survives
@@ -107,6 +118,57 @@ function isBuiltinOnlyMode(mode: ThemeMode): boolean {
   return !OVERLAY_MODES.has(mode);
 }
 let currentMode = $state<ThemeMode>('light');
+
+/** Resolve a stored preferred-theme slot. Priority: the explicit stored
+ *  preference > the persisted active theme if it matches this brightness
+ *  (smooth upgrade for users who set a theme before this split existed) >
+ *  the built-in default. */
+function readPreferred(key: string, fallback: ThemeMode, wantDark: boolean): ThemeMode {
+  const stored = safeGetItem(key);
+  if (stored && isValidMode(stored) && isDarkMode(stored) === wantDark) return stored;
+  const active = safeGetItem(STORAGE_KEY);
+  if (active && isValidMode(active) && isDarkMode(active) === wantDark) return active;
+  return fallback;
+}
+
+/** The user's preferred light + dark themes (day/night toggle endpoints). */
+let preferredLightMode = $state<ThemeMode>(
+  readPreferred(PREFERRED_LIGHT_KEY, DEFAULT_LIGHT_MODE, false),
+);
+let preferredDarkMode = $state<ThemeMode>(
+  readPreferred(PREFERRED_DARK_KEY, DEFAULT_DARK_MODE, true),
+);
+
+export function getPreferredLightMode(): ThemeMode {
+  return preferredLightMode;
+}
+
+export function getPreferredDarkMode(): ThemeMode {
+  return preferredDarkMode;
+}
+
+/** Set the preferred light theme (ignored if a dark theme is passed). */
+export function setPreferredLightMode(mode: ThemeMode): void {
+  if (isDarkMode(mode)) return;
+  preferredLightMode = mode;
+  safeSetItem(PREFERRED_LIGHT_KEY, mode);
+}
+
+/** Set the preferred dark theme (ignored if a light theme is passed). */
+export function setPreferredDarkMode(mode: ThemeMode): void {
+  if (!isDarkMode(mode)) return;
+  preferredDarkMode = mode;
+  safeSetItem(PREFERRED_DARK_KEY, mode);
+}
+
+/** Pick a built-in theme from the Appearance grid: remember it as the preferred
+ *  theme for its brightness and apply it. The day/night toggle then swaps
+ *  between the preferred light + dark themes. */
+export function selectThemeMode(mode: ThemeMode): void {
+  if (isDarkMode(mode)) setPreferredDarkMode(mode);
+  else setPreferredLightMode(mode);
+  setMode(mode);
+}
 
 /** Whether theme changes are shared globally or scoped per-workspace */
 let themeScope = $state<ThemeScope>('global');
@@ -394,7 +456,7 @@ export async function deleteCustomTheme(id: string): Promise<void> {
 
 /**
  * Initialize theme on app startup.
- * Reads localStorage, falls back to prefers-color-scheme, then defaults to 'concrete-mahogany' (light) / 'dark'.
+ * Reads localStorage, falls back to prefers-color-scheme, then defaults to the default light/dark themes (Concrete & Mahogany / Almanac Night).
  * Also fetches active theme from backend and applies it.
  * Sets the data-theme attribute on <html>.
  */
@@ -402,8 +464,8 @@ export async function initTheme(): Promise<void> {
   if (initialized) return;
   initialized = true;
 
-  // Theme mode priority: localStorage > prefers-color-scheme > default
-  // 'concrete-mahogany' (the default light theme; dark stays 'dark').
+  // Theme mode priority: localStorage > prefers-color-scheme > default light
+  // theme (Concrete & Mahogany) / default dark theme (Almanac Night).
   // Mode stays in localStorage because we want per-device flexibility (a user
   // on a phone may prefer dark while their laptop is light).
   const stored = safeGetItem(STORAGE_KEY);
@@ -412,10 +474,10 @@ export async function initTheme(): Promise<void> {
     setupSystemPreferenceListener();
   } else if (typeof window !== 'undefined' && window.matchMedia) {
     const prefersDark = window.matchMedia(DARK_MEDIA_QUERY).matches;
-    setMode(prefersDark ? 'dark' : 'concrete-mahogany');
+    setMode(prefersDark ? preferredDarkMode : preferredLightMode);
     setupSystemPreferenceListener();
   } else {
-    setMode('concrete-mahogany');
+    setMode(preferredLightMode);
   }
 
   // Fetch active theme + scope from backend and apply.
@@ -460,7 +522,7 @@ function setupSystemPreferenceListener(): void {
     const stored = safeGetItem(STORAGE_KEY);
     if (isValidMode(stored ?? '')) return;
 
-    const newMode = e.matches ? 'dark' : 'concrete-mahogany';
+    const newMode = e.matches ? preferredDarkMode : preferredLightMode;
     setMode(newMode);
   };
 
@@ -470,15 +532,14 @@ function setupSystemPreferenceListener(): void {
 }
 
 /**
- * Toggle the two Almanac editions — wired to the sidebar moon/sun button.
- * From any dark theme (including Almanac Night) it lands on Almanac Day; from
- * any light theme (including Almanac Day) it lands on Almanac Night. The full
- * theme picker — including the legacy palettes — lives in Settings; the moon
- * button is only a quick day/night flip. Delegates to setMode which handles
- * custom theme re-application.
+ * Toggle between the user's preferred light + dark themes — wired to the
+ * sidebar moon/sun button. From any dark theme it lands on the preferred light
+ * theme; from any light theme it lands on the preferred dark theme. Both picks
+ * are chosen in Settings → Appearance (defaulting to Concrete & Mahogany /
+ * Almanac Night). Delegates to setMode which handles custom theme re-application.
  */
 export function toggleMode(): void {
-  setMode(isDarkMode(currentMode) ? 'almanac-day' : 'almanac-night');
+  setMode(isDarkMode(currentMode) ? preferredLightMode : preferredDarkMode);
 }
 
 /**
@@ -517,6 +578,8 @@ export function resetStore(): void {
   systemPrefHandler = null;
   systemPrefMediaQuery = null;
   currentMode = 'light';
+  preferredLightMode = DEFAULT_LIGHT_MODE;
+  preferredDarkMode = DEFAULT_DARK_MODE;
   themeScope = 'global';
   isRestoring = false;
   currentThemeId = null;

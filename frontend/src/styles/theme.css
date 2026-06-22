@@ -2828,6 +2828,16 @@ body {
   font-style: normal;
 }
 
+/* Almanac theme swatch previews for the Appearance picker. Fixed Almanac brand
+   colours (paper + accent), so they're declared globally here rather than as
+   per-theme swatch tokens. The other swatches live in AppearanceSection.svelte. */
+.theme-swatch[data-theme-preview="almanac-day"] {
+  background: linear-gradient(135deg, #f2ece0 50%, #b23a2b 50%);
+}
+.theme-swatch[data-theme-preview="almanac-night"] {
+  background: linear-gradient(135deg, #17140e 50%, #db5c45 50%);
+}
+
 .app-sidebar-collapse-btn {
   background: none;
   border: none;

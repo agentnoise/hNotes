@@ -22,6 +22,10 @@
     getScope,
     setScope,
     BUILT_IN_THEMES,
+    isDarkMode,
+    getPreferredLightMode,
+    getPreferredDarkMode,
+    selectThemeMode,
   } from '@stores/theme.svelte';
   import type { ThemeScope } from '@stores/theme.svelte';
   import type { CustomTheme } from '@app-types/index';
@@ -29,8 +33,14 @@
   import ConfirmModal from './ConfirmModal.svelte';
   import { onMount } from 'svelte';
 
+  // Built-in themes split by canvas brightness for the Appearance picker.
+  const lightThemes = BUILT_IN_THEMES.filter((t) => !isDarkMode(t.value));
+  const darkThemes = BUILT_IN_THEMES.filter((t) => isDarkMode(t.value));
+
   // Reactive derived values from store getters
   const currentMode = $derived(getCurrentMode());
+  const preferredLight = $derived(getPreferredLightMode());
+  const preferredDark = $derived(getPreferredDarkMode());
   const currentThemeId = $derived(getCurrentThemeId());
   const customThemes = $derived(getCustomThemes());
   const loadingThemes = $derived(isLoadingThemes());
@@ -285,22 +295,32 @@
 <div class="appearance-section">
   <h2 class="section-heading">Appearance</h2>
 
-  <!-- Built-in Theme Selector -->
-  <div class="theme-picker-row">
-    <label class="theme-label">Theme</label>
-    <div class="theme-picker">
-      {#each BUILT_IN_THEMES as themeOption (themeOption.value)}
-        <button
-          class="theme-option"
-          class:active={currentMode === themeOption.value}
-          onclick={() => setMode(themeOption.value)}
-          aria-label="Switch to {themeOption.label} theme"
-        >
-          <span class="theme-swatch" data-theme-preview={themeOption.value}></span>
-          <span class="theme-option-label">{themeOption.label}</span>
-        </button>
-      {/each}
-    </div>
+  <!-- Built-in themes, split by brightness. Pick a preferred light + dark
+       theme; the sidebar day/night toggle swaps between them. -->
+  <div class="theme-groups">
+    {#each [{ heading: 'Light', themes: lightThemes, preferred: preferredLight }, { heading: 'Dark', themes: darkThemes, preferred: preferredDark }] as group (group.heading)}
+      <div class="theme-group">
+        <span class="theme-group-head">{group.heading}</span>
+        <div class="theme-picker">
+          {#each group.themes as themeOption (themeOption.value)}
+            <button
+              class="theme-option"
+              class:selected={group.preferred === themeOption.value}
+              class:active={currentMode === themeOption.value}
+              aria-pressed={group.preferred === themeOption.value}
+              onclick={() => selectThemeMode(themeOption.value)}
+              aria-label="Use {themeOption.label} as the {group.heading.toLowerCase()} theme"
+            >
+              <span class="theme-swatch" data-theme-preview={themeOption.value}></span>
+              <span class="theme-option-label">{themeOption.label}</span>
+              {#if currentMode === themeOption.value}
+                <span class="theme-active-tag">Active</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/each}
   </div>
 
   <!-- Theme Scope (Goal 29B) -->
@@ -538,6 +558,28 @@
     margin-bottom: 20px;
   }
 
+  .theme-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin-bottom: 20px;
+  }
+
+  .theme-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .theme-group-head {
+    font-family: var(--font-ui);
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--color-text-tertiary);
+  }
+
   .theme-picker {
     display: flex;
     gap: 8px;
@@ -545,6 +587,7 @@
   }
 
   .theme-option {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -562,9 +605,24 @@
     border-color: var(--color-interactive);
   }
 
+  /* Preferred pick for this brightness (the toggle endpoint). */
+  .theme-option.selected {
+    border-color: var(--color-interactive);
+  }
+
+  /* Currently-applied theme — preferred pick plus a ring + Active tag. */
   .theme-option.active {
     border-color: var(--color-interactive);
     box-shadow: 0 0 0 1px var(--color-interactive);
+  }
+
+  .theme-active-tag {
+    font-family: var(--font-ui);
+    font-weight: 700;
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-interactive);
   }
 
   .theme-swatch {

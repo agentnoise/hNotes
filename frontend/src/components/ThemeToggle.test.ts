@@ -81,9 +81,9 @@ describe('ThemeToggle integration', () => {
       setMode('light');
       expect(getCurrentMode()).toBe('light'); // moon icon (light → night)
       toggleMode();
-      expect(getCurrentMode()).toBe('almanac-night'); // sun icon (night → day)
+      expect(getCurrentMode()).toBe('almanac-night'); // sun icon (night → light)
       toggleMode();
-      expect(getCurrentMode()).toBe('almanac-day'); // moon icon (day → night)
+      expect(getCurrentMode()).toBe('concrete-mahogany'); // moon icon (light → night)
     });
   });
 
@@ -131,11 +131,11 @@ describe('ThemeToggle integration', () => {
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-night');
     });
 
-    it('clicking toggle switches from a dark theme to Almanac Day', () => {
+    it('clicking toggle switches from a dark theme to Concrete & Mahogany', () => {
       setMode('dark');
       toggleMode(); // simulates click
-      expect(getCurrentMode()).toBe('almanac-day');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-day');
+      expect(getCurrentMode()).toBe('concrete-mahogany');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'concrete-mahogany');
     });
 
     it('clicking toggle persists the new mode to localStorage', () => {
@@ -161,7 +161,7 @@ describe('ThemeToggle integration', () => {
         removeEventListener: vi.fn(),
       });
       initTheme();
-      expect(getCurrentMode()).toBe('dark');
+      expect(getCurrentMode()).toBe('almanac-night');
     });
   });
 });
