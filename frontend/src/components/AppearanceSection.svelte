@@ -586,17 +586,19 @@
     flex: 1;
   }
 
+  /* The whole button is the swatch: the colour preview fills it, with the
+     label + Active tag overlaid. Preview gradients are global rules in
+     theme.css (fixed per-theme colours). */
   .theme-option {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
     flex: 1;
-    padding: 10px 8px 8px;
+    min-width: 0;
+    height: 60px;
+    padding: 0;
     border: 2px solid var(--color-border-primary);
     border-radius: var(--border-radius-lg);
-    background: var(--color-surface-primary);
+    background: var(--color-surface-secondary);
+    overflow: hidden;
     cursor: pointer;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
@@ -616,53 +618,43 @@
     box-shadow: 0 0 0 1px var(--color-interactive);
   }
 
+  .theme-swatch {
+    position: absolute;
+    inset: 0;
+  }
+
+  .theme-option-label {
+    position: absolute;
+    left: 5px;
+    bottom: 5px;
+    z-index: 1;
+    max-width: calc(100% - 10px);
+    padding: 2px 7px;
+    border-radius: var(--border-radius-sm);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .theme-active-tag {
+    position: absolute;
+    right: 5px;
+    top: 5px;
+    z-index: 1;
+    padding: 2px 6px;
+    border-radius: var(--border-radius-sm);
+    background: var(--color-interactive);
+    color: var(--color-text-inverse);
     font-family: var(--font-ui);
     font-weight: 700;
     font-size: 8.5px;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--color-interactive);
-  }
-
-  .theme-swatch {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    border: 2px solid var(--color-border-primary);
-  }
-
-  .theme-swatch[data-theme-preview="light"] {
-    background: linear-gradient(135deg, var(--color-swatch-light-1) 50%, var(--color-swatch-light-2) 50%);
-  }
-
-  .theme-swatch[data-theme-preview="dark"] {
-    background: linear-gradient(135deg, var(--color-swatch-dark-1) 50%, var(--color-swatch-dark-2) 50%);
-  }
-
-  .theme-swatch[data-theme-preview="peaches"] {
-    background: linear-gradient(135deg, var(--color-swatch-peaches-1) 50%, var(--color-swatch-peaches-2) 50%);
-  }
-
-  .theme-swatch[data-theme-preview="midnight-mint"] {
-    background: linear-gradient(135deg, var(--color-swatch-midnightmint-1) 50%, var(--color-swatch-midnightmint-2) 50%);
-  }
-
-  .theme-swatch[data-theme-preview="ancient-bronze"] {
-    background: linear-gradient(135deg, var(--color-swatch-ancientbronze-1) 50%, var(--color-swatch-ancientbronze-2) 50%);
-  }
-  .theme-swatch[data-theme-preview="concrete-mahogany"] {
-    background: linear-gradient(135deg, var(--color-swatch-concretemahogany-1) 50%, var(--color-swatch-concretemahogany-2) 50%);
-  }
-
-  .theme-option-label {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--color-text-secondary);
-  }
-
-  .theme-option.active .theme-option-label {
-    color: var(--color-interactive);
   }
 
   /* Theme scope toggle (Goal 29B) */

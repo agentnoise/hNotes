@@ -2828,9 +2828,28 @@ body {
   font-style: normal;
 }
 
-/* Almanac theme swatch previews for the Appearance picker. Fixed Almanac brand
-   colours (paper + accent), so they're declared globally here rather than as
-   per-theme swatch tokens. The other swatches live in AppearanceSection.svelte. */
+/* Theme swatch previews for the Settings → Appearance picker. Each is the
+   theme's fixed paper + accent colour (independent of the active theme, unlike
+   the old per-theme `--color-swatch-*` tokens), declared globally so the
+   `.svelte` no-hardcoded-hex rule stays satisfied. */
+.theme-swatch[data-theme-preview="light"] {
+  background: linear-gradient(135deg, #ffffff 50%, #3b82f6 50%);
+}
+.theme-swatch[data-theme-preview="dark"] {
+  background: linear-gradient(135deg, #16181b 50%, #c9a24b 50%);
+}
+.theme-swatch[data-theme-preview="peaches"] {
+  background: linear-gradient(135deg, #fffcf7 50%, #e96e3a 50%);
+}
+.theme-swatch[data-theme-preview="midnight-mint"] {
+  background: linear-gradient(135deg, #161f1c 50%, #34d399 50%);
+}
+.theme-swatch[data-theme-preview="ancient-bronze"] {
+  background: linear-gradient(135deg, #1a140d 50%, #4fa694 50%);
+}
+.theme-swatch[data-theme-preview="concrete-mahogany"] {
+  background: linear-gradient(135deg, #fbfaf7 50%, #8b2e22 50%);
+}
 .theme-swatch[data-theme-preview="almanac-day"] {
   background: linear-gradient(135deg, #f2ece0 50%, #b23a2b 50%);
 }

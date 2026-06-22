@@ -634,7 +634,7 @@
     margin: 0 0 18px;
     padding: 14px 0;
     border-top: 2px solid var(--color-interactive);
-    border-bottom: 1px solid var(--color-border-strong);
+    border-bottom: 1px solid var(--color-interactive);
     border-left: none;
     color: var(--color-text-primary);
     font-family: var(--font-disp);
