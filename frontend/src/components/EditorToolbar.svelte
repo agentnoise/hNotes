@@ -183,6 +183,8 @@
       >
         <ImageIcon size={ICON} strokeWidth={SW} />
       </ToolButton>
+      <!-- Overflow: demoted actions, sits next to the image icon -->
+      <OverflowMenu {editor} />
     </div>
 
     <span class="spacer"></span>
@@ -240,9 +242,6 @@
     {:else if saveStatus === 'saved'}
       <span class="status status--saved" aria-live="polite">• Saved</span>
     {/if}
-
-    <!-- Overflow: demoted actions -->
-    <OverflowMenu {editor} />
   </div>
 {/if}
 

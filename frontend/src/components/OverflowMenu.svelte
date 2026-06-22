@@ -30,9 +30,35 @@
   let { editor }: Props = $props();
 
   let open = $state(false);
+  let triggerEl: HTMLButtonElement | null = $state(null);
+  let menuX = $state(0);
+  let menuY = $state(0);
 
   const ICON = 14;
   const SW = 1.75;
+
+  // The toolbar uses `overflow-x: auto`, which clips absolutely-positioned
+  // children to the toolbar box and pushes them behind sibling chrome
+  // regardless of z-index — so pin the dropdown with `position: fixed` and
+  // recompute from the trigger's rect on open (mirrors ParagraphMenu).
+  function recomputePosition(): void {
+    if (!triggerEl) return;
+    const rect = triggerEl.getBoundingClientRect();
+    menuX = rect.left;
+    menuY = rect.bottom + 4;
+  }
+
+  $effect(() => {
+    if (!open) return;
+    recomputePosition();
+    const onReflow = (): void => recomputePosition();
+    window.addEventListener('resize', onReflow);
+    window.addEventListener('scroll', onReflow, true);
+    return () => {
+      window.removeEventListener('resize', onReflow);
+      window.removeEventListener('scroll', onReflow, true);
+    };
+  });
 
   function handle(action: () => void): void {
     action();
@@ -48,6 +74,7 @@
 
 <div class="overflow-menu">
   <button
+    bind:this={triggerEl}
     type="button"
     class="trigger"
     class:open
@@ -63,7 +90,13 @@
   {#if open}
     <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
     <div class="click-overlay" onclick={() => (open = false)}></div>
-    <div class="menu" role="menu" tabindex="-1" onkeydown={handleKeydown}>
+    <div
+      class="menu"
+      role="menu"
+      tabindex="-1"
+      onkeydown={handleKeydown}
+      style="left: {menuX}px; top: {menuY}px;"
+    >
       <button
         type="button"
         class="item"
@@ -173,21 +206,18 @@
   .click-overlay {
     position: fixed;
     inset: 0;
-    z-index: 1;
+    z-index: var(--z-index-dropdown);
   }
 
   .menu {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    margin-top: 4px;
+    position: fixed;
     min-width: 180px;
     background: var(--color-surface-primary);
     border: 1px solid var(--color-border-strong);
     border-radius: 0;
     box-shadow: var(--shadow-dropdown);
     padding: 4px;
-    z-index: 2;
+    z-index: calc(var(--z-index-dropdown) + 1);
   }
 
   .item {
