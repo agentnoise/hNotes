@@ -63,6 +63,7 @@
   import { restoreItem } from '@stores/trash.svelte';
   import { getIsImporting } from '@stores/import.svelte';
   import Palette from 'lucide-svelte/icons/palette';
+  import Pencil from 'lucide-svelte/icons/pencil';
   import Lock from 'lucide-svelte/icons/lock';
   import Package from 'lucide-svelte/icons/package';
   import Key from 'lucide-svelte/icons/key';
@@ -180,6 +181,12 @@
       label: 'Appearance',
       icon: Palette,
       component: () => import('@components/AppearanceSection.svelte'),
+    });
+    registerSection({
+      id: 'editor',
+      label: 'Editor',
+      icon: Pencil,
+      component: () => import('@components/EditorSection.svelte'),
     });
     registerSection({
       id: 'security',

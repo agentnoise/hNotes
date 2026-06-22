@@ -21,8 +21,10 @@
   import Plus from 'lucide-svelte/icons/plus';
   import X from 'lucide-svelte/icons/x';
   import Settings2 from 'lucide-svelte/icons/settings-2';
+  import Pin from 'lucide-svelte/icons/pin';
   import { formatRelativeTime } from '@utils/format';
   import { extractTags, stripFrontmatter, parseFrontmatter } from '@utils/frontmatter';
+  import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
 
   interface Props {
     /** Display name for the note (file name minus extension). */
@@ -46,6 +48,10 @@
     onSetAttribute?: (key: string, value: string) => void;
     /** Remove a frontmatter attribute by key. */
     onRemoveAttribute?: (key: string) => void;
+    /** When true, show the freeze (pin) control and honour the global
+     *  masthead-frozen preference by pinning the masthead. Editor-only;
+     *  the read-only viewer omits it. */
+    freezable?: boolean;
   }
 
   let {
@@ -57,7 +63,12 @@
     onRemoveTag,
     onSetAttribute,
     onRemoveAttribute,
+    freezable = false,
   }: Props = $props();
+
+  // Freeze (sticky masthead) — driven by the global editorPrefs store. The
+  // pin button toggles it; the `frozen` class applies the sticky styling.
+  const frozen = $derived(freezable && isMastheadFrozen());
 
   // Words-per-minute floor for "min read". 200 wpm is the commonly cited
   // average for prose reading; we round and clamp to ≥ 1 so very short
@@ -193,7 +204,7 @@
   }
 </script>
 
-<header class="masthead">
+<header class="masthead" class:frozen>
   {#if kicker}
     <div class="kicker">{kicker}</div>
   {/if}
@@ -210,6 +221,19 @@
       <span>{wordsLabel}</span>
       <span class="dot" aria-hidden="true"></span>
       <span>{readingMin} min read</span>
+    {/if}
+    {#if freezable}
+      <button
+        type="button"
+        class="freeze"
+        class:active={frozen}
+        aria-pressed={frozen}
+        onclick={toggleMastheadFrozen}
+        title={frozen ? 'Unfreeze masthead' : 'Freeze masthead'}
+        aria-label={frozen ? 'Unfreeze masthead' : 'Freeze masthead'}
+      >
+        <Pin size={13} strokeWidth={2} />
+      </button>
     {/if}
   </div>
 
@@ -383,6 +407,45 @@
     border-radius: 50%;
     background: var(--color-text-tertiary);
     flex-shrink: 0;
+  }
+
+  /* Freeze (pin) toggle — sits at the right end of the byline row. */
+  .freeze {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-text-tertiary);
+    cursor: pointer;
+    transition: color 0.12s ease, border-color 0.12s ease;
+  }
+
+  .freeze:hover {
+    color: var(--color-interactive);
+  }
+
+  .freeze.active {
+    color: var(--color-interactive);
+    border-color: var(--color-interactive);
+  }
+
+  /* Frozen: pin the whole masthead to the top of the editor scroll area.
+     Opaque background + bottom rule so the body scrolls cleanly underneath;
+     margin is zeroed so no transparent gap lets body text bleed through. */
+  .masthead.frozen {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--color-surface-primary);
+    margin-bottom: 0;
+    padding: 14px 0 16px;
+    border-bottom: 1px solid var(--color-border-strong);
   }
 
   .tags {

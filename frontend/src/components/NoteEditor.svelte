@@ -460,6 +460,7 @@
             onRemoveTag={handleRemoveTag}
             onSetAttribute={handleSetAttribute}
             onRemoveAttribute={handleRemoveAttribute}
+            freezable
           />
         {/if}
         <EditorContent {editor} />
