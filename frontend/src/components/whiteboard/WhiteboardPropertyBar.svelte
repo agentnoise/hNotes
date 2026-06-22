@@ -287,37 +287,51 @@
 {/if}
 
 <style>
+  /* Almanac §8 `.csub` — 42px, paper2 bg, hair bottom rule. */
   .wb-prop-bar {
     display: flex;
-    gap: 4px;
-    padding: 4px 12px;
+    gap: 10px;
+    padding: 0 18px;
     border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-surface-secondary);
     flex-wrap: wrap;
     align-items: center;
+    min-height: 42px;
   }
+
+  /* Section labels — ui 10/.18em/uppercase/700 (§8 `.lab`). */
   .wb-section {
+    font-family: var(--font-ui);
+    font-weight: 700;
     font-size: 10px;
-    color: var(--color-text-secondary);
+    letter-spacing: 0.18em;
     text-transform: uppercase;
-    letter-spacing: 0.5px;
+    color: var(--color-text-tertiary);
     margin-right: 2px;
   }
-  .wb-sep { color: var(--color-border-primary); user-select: none; }
+  .wb-sep {
+    color: var(--color-border-primary);
+    user-select: none;
+  }
 
-  /* Pen-type chooser button: label + a thin preview swatch underneath
-     showing the pen's medium width / opacity. */
+  /* Pen-type tab group — ui 11/.1em/uppercase, active = red underline (§8 `.pens .pn`). */
   .wb-pen-btn {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    padding: 4px 8px;
-    border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
-    background: var(--color-surface-primary);
-    color: var(--color-text-primary);
+    padding: 5px 11px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-text-secondary);
     cursor: pointer;
+    font-family: var(--font-ui);
     font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     min-width: 48px;
   }
   .wb-pen-btn:hover { background: var(--color-surface-hover); }
@@ -325,27 +339,31 @@
   .wb-pen-preview {
     display: block;
     width: 28px;
-    border-radius: 2px;
+    border-radius: 0;
   }
 
+  /* Size segmented control — bordered, active = ink fill (§8 `.sizes`). */
   .wb-size-chip {
-    padding: 2px 6px;
-    border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
-    background: var(--color-surface-primary);
-    color: var(--color-text-primary);
+    padding: 3px 9px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-text-secondary);
     cursor: pointer;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.5px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
     min-width: 28px;
+  }
+  .wb-size-chip + .wb-size-chip {
+    border-left: 1px solid var(--color-border-primary);
   }
   .wb-size-chip:hover { background: var(--color-surface-hover); }
 
   .wb-prop-btn {
     padding: 2px 8px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
     cursor: pointer;
@@ -356,25 +374,26 @@
   }
   .wb-prop-btn:hover { background: var(--color-surface-hover); }
 
-  .wb-active {
-    background: var(--color-interactive);
-    color: var(--color-text-inverse);
-    border-color: var(--color-interactive);
+  /* Active states — pen tab = red underline; size = ink fill. */
+  .wb-active.wb-pen-btn {
+    color: var(--color-interactive);
+    border-bottom-color: var(--color-interactive);
+    background: transparent;
   }
-  .wb-active.wb-pen-btn,
   .wb-active.wb-size-chip {
-    color: var(--color-text-inverse);
+    background: var(--color-text-primary);
+    color: var(--color-surface-primary);
   }
 
+  /* Ink swatches — 18px square, 1px border, active = red outline (§8 `.swatches .sw`). */
   .wb-swatch {
-    width: 14px; height: 14px;
-    border-radius: 3px;
-    border: 1px solid var(--color-border-primary);
+    width: 14px;
+    height: 14px;
+    border-radius: 0;
+    border: 1px solid var(--color-border-strong);
     display: inline-block;
   }
 
-  /* The pen-color popup is positioned absolutely against the prop bar's
-     containing block (the toolbar/strip container). */
   .wb-prop-bar { position: relative; }
   .wb-popup {
     position: absolute;
@@ -382,28 +401,30 @@
     left: 16px;
     z-index: 10;
     display: flex;
-    gap: 4px;
+    gap: 5px;
     flex-wrap: wrap;
     padding: 6px;
     background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: 6px;
-    box-shadow: var(--shadow-lg);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
+    box-shadow: var(--shadow-dropdown);
     align-items: center;
   }
   .wb-popup-none {
     padding: 2px 8px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-secondary);
     cursor: pointer;
+    font-family: var(--font-ui);
     font-size: 11px;
   }
   .wb-popup-swatch {
-    width: 22px; height: 22px;
-    border-radius: 4px;
-    border: 1px solid var(--color-border-primary);
+    width: 22px;
+    height: 22px;
+    border-radius: 0;
+    border: 1px solid var(--color-border-strong);
     cursor: pointer;
   }
   .wb-popup-swatch:hover { transform: scale(1.15); }
@@ -411,17 +432,15 @@
   .wb-popup-custom {
     padding: 2px 8px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-secondary);
     cursor: pointer;
+    font-family: var(--font-ui);
     font-size: 11px;
   }
   .wb-popup-custom:hover { background: var(--color-surface-hover); }
 
-  /* The native color input is invisible but kept in the DOM so .click()
-     can open the OS picker. Pointer events disabled so a stray click
-     anywhere on the strip doesn't trigger it. */
   .wb-color-input-hidden {
     position: absolute;
     width: 0;
@@ -432,9 +451,7 @@
     pointer-events: none;
   }
 
-  /* §55 — Advanced popup. Stacks the four override rows vertically
-     so the labels line up. Wider than the color popup because the
-     sliders are 120px each. */
+  /* Advanced popup */
   .wb-advanced-popup {
     flex-direction: column;
     align-items: stretch;
@@ -460,7 +477,7 @@
     grid-column: 2 / -1;
     padding: 2px 4px;
     border: 1px solid var(--color-border-primary);
-    border-radius: 4px;
+    border-radius: 0;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
     font-size: 11px;
@@ -476,6 +493,7 @@
 
   .wb-slider { width: 80px; }
   .wb-prop-val {
+    font-family: var(--font-mono);
     font-size: 10px;
     color: var(--color-text-secondary);
     min-width: 36px;
