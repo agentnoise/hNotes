@@ -184,67 +184,41 @@ describe('theme store', () => {
     });
   });
 
-  describe('toggleMode', () => {
-    it('cycles from light to dark', () => {
-      setMode('light');
-      toggleMode();
-      expect(getCurrentMode()).toBe('dark');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'dark');
-    });
-
-    it('cycles from dark to peaches', () => {
-      setMode('dark');
-      toggleMode();
-      expect(getCurrentMode()).toBe('peaches');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'peaches');
-    });
-
-    it('cycles from peaches to midnight-mint', () => {
-      setMode('peaches');
-      toggleMode();
-      expect(getCurrentMode()).toBe('midnight-mint');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'midnight-mint');
-    });
-
-    it('cycles from midnight-mint to ancient-bronze', () => {
-      setMode('midnight-mint');
-      toggleMode();
-      expect(getCurrentMode()).toBe('ancient-bronze');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'ancient-bronze');
-    });
-
-    it('cycles from ancient-bronze to concrete-mahogany', () => {
-      setMode('ancient-bronze');
-      toggleMode();
-      expect(getCurrentMode()).toBe('concrete-mahogany');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'concrete-mahogany');
-    });
-
-    it('cycles from concrete-mahogany back to almanac-day', () => {
-      setMode('concrete-mahogany');
-      toggleMode();
-      expect(getCurrentMode()).toBe('almanac-day');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-day');
-    });
-
-    it('cycles from almanac-day to almanac-night', () => {
+  describe('toggleMode (Almanac day/night)', () => {
+    it('toggles Almanac Day to Almanac Night', () => {
       setMode('almanac-day');
       toggleMode();
       expect(getCurrentMode()).toBe('almanac-night');
       expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-night');
     });
 
-    it('cycles from almanac-night to light', () => {
+    it('toggles Almanac Night to Almanac Day', () => {
       setMode('almanac-night');
       toggleMode();
-      expect(getCurrentMode()).toBe('light');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'light');
+      expect(getCurrentMode()).toBe('almanac-day');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-day');
+    });
+
+    it('jumps from any light legacy theme to Almanac Night', () => {
+      for (const light of ['light', 'peaches', 'concrete-mahogany'] as const) {
+        setMode(light);
+        toggleMode();
+        expect(getCurrentMode()).toBe('almanac-night');
+      }
+    });
+
+    it('jumps from any dark legacy theme to Almanac Day', () => {
+      for (const dark of ['dark', 'midnight-mint', 'ancient-bronze'] as const) {
+        setMode(dark);
+        toggleMode();
+        expect(getCurrentMode()).toBe('almanac-day');
+      }
     });
 
     it('persists toggled mode to localStorage', () => {
-      setMode('light');
+      setMode('almanac-day');
       toggleMode();
-      expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-mode', 'dark');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-mode', 'almanac-night');
     });
   });
 
@@ -534,7 +508,7 @@ describe('theme store', () => {
   });
 
   describe('toggleMode with custom theme active', () => {
-    it('applies custom theme dark properties when toggling to dark', async () => {
+    it('applies custom theme dark properties when toggling to a dark edition', async () => {
       const theme = {
         id: 't1',
         name: 'Ocean',
@@ -552,7 +526,7 @@ describe('theme store', () => {
       setPropertyMock.mockClear();
       toggleMode();
 
-      expect(getCurrentMode()).toBe('dark');
+      expect(getCurrentMode()).toBe('almanac-night');
       expect(setPropertyMock).toHaveBeenCalledWith('--color-bg', '#006064');
     });
   });

@@ -79,11 +79,11 @@ describe('ThemeToggle integration', () => {
 
     it('icon switches when mode changes', () => {
       setMode('light');
-      expect(getCurrentMode()).toBe('light'); // moon icon
+      expect(getCurrentMode()).toBe('light'); // moon icon (light → night)
       toggleMode();
-      expect(getCurrentMode()).toBe('dark'); // sun icon
+      expect(getCurrentMode()).toBe('almanac-night'); // sun icon (night → day)
       toggleMode();
-      expect(getCurrentMode()).toBe('peaches'); // peaches icon
+      expect(getCurrentMode()).toBe('almanac-day'); // moon icon (day → night)
     });
   });
 
@@ -124,24 +124,24 @@ describe('ThemeToggle integration', () => {
   });
 
   describe('click triggers toggleMode', () => {
-    it('clicking toggle switches from light to dark', () => {
+    it('clicking toggle switches from a light theme to Almanac Night', () => {
       setMode('light');
       toggleMode(); // simulates click
-      expect(getCurrentMode()).toBe('dark');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'dark');
+      expect(getCurrentMode()).toBe('almanac-night');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-night');
     });
 
-    it('clicking toggle cycles from dark to peaches', () => {
+    it('clicking toggle switches from a dark theme to Almanac Day', () => {
       setMode('dark');
       toggleMode(); // simulates click
-      expect(getCurrentMode()).toBe('peaches');
-      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'peaches');
+      expect(getCurrentMode()).toBe('almanac-day');
+      expect(setAttributeMock).toHaveBeenCalledWith('data-theme', 'almanac-day');
     });
 
     it('clicking toggle persists the new mode to localStorage', () => {
       setMode('light');
       toggleMode();
-      expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-mode', 'dark');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith('hnotes-theme-mode', 'almanac-night');
     });
   });
 

@@ -603,12 +603,12 @@
   --color-info-light: #eff6ff;
 
   /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
-  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
-  --shadow-dropdown: 0 4px 12px rgba(0, 0, 0, 0.15);
-  --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.2);
-  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-dropdown: 6px 6px 0 0 #374151;
+  --shadow-modal: 8px 8px 0 0 #374151;
+  --shadow-toast: 6px 6px 0 0 #374151;
   --shadow-focus-ring: 0 0 0 2px rgba(59, 130, 246, 0.1);
 
   /* Z-index scale (ascending): base → sticky → dropdown → sidebar → overlay → modal → modal-above → toast */
@@ -622,10 +622,10 @@
   --z-index-toast: 9999;
 
   /* Border-radius scale: 4px (small) → 6px (standard) → 8px (floating) → 12px (modals) */
-  --border-radius-sm: 4px;
-  --border-radius-md: 6px;
-  --border-radius-lg: 8px;
-  --modal-radius: 12px;
+  --border-radius-sm: 0px;
+  --border-radius-md: 0px;
+  --border-radius-lg: 0px;
+  --modal-radius: 0px;
 
   /* Overlays & Drag */
   --color-overlay: rgba(0, 0, 0, 0.5);
@@ -739,10 +739,10 @@
   --color-icon-neutral-bg: rgba(156, 163, 175, 0.14);
 
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-ui: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
   --font-disp: 'Newsreader', Georgia, serif;
   --font-hand: 'Caveat', cursive;
   --color-border-strong: #1C1916;
@@ -856,12 +856,12 @@
   --color-info-light: #152030;
 
   /* Shadows — deep for charcoal */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.55), 0 2px 4px -2px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.55);
-  --shadow-dropdown: 0 4px 14px rgba(0, 0, 0, 0.6);
-  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.7);
-  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.6);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-dropdown: 6px 6px 0 0 rgba(0,0,0,0.5);
+  --shadow-modal: 8px 8px 0 0 rgba(0,0,0,0.5);
+  --shadow-toast: 6px 6px 0 0 rgba(0,0,0,0.5);
   --shadow-focus-ring: 0 0 0 2px rgba(201, 162, 75, 0.30);
 
   /* Overlays & Drag */
@@ -979,14 +979,14 @@
   --color-swatch-concretemahogany-2: #8B2E22;
 
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-ui: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
   --font-disp: 'Newsreader', Georgia, serif;
   --font-hand: 'Caveat', cursive;
-  --color-border-strong: #1C1916;
-  --color-border-faint: #DED5C2;
+  --color-border-strong: #C9C7C1;
+  --color-border-faint: #26282C;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -997,10 +997,10 @@
   --z-index-modal-above: 1002;
   --z-index-toast: 9999;
 
-  --border-radius-sm: 4px;
-  --border-radius-md: 6px;
-  --border-radius-lg: 8px;
-  --modal-radius: 12px;
+  --border-radius-sm: 0px;
+  --border-radius-md: 0px;
+  --border-radius-lg: 0px;
+  --modal-radius: 0px;
 }
 
 /* === Peaches and Cream theme ===
@@ -1095,12 +1095,12 @@
   --color-info-light: #E5EFFA;
 
   /* Shadows — soft, warm-tinted for cream surfaces */
-  --shadow-sm: 0 1px 2px rgba(107, 46, 16, 0.08);
-  --shadow-md: 0 4px 6px -1px rgba(107, 46, 16, 0.10), 0 2px 4px -2px rgba(107, 46, 16, 0.08);
-  --shadow-lg: 0 10px 18px rgba(107, 46, 16, 0.10);
-  --shadow-dropdown: 0 4px 14px rgba(107, 46, 16, 0.14);
-  --shadow-modal: 0 12px 36px rgba(107, 46, 16, 0.18);
-  --shadow-toast: 0 4px 16px rgba(107, 46, 16, 0.18);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-dropdown: 6px 6px 0 0 #3A2A1F;
+  --shadow-modal: 8px 8px 0 0 #3A2A1F;
+  --shadow-toast: 6px 6px 0 0 #3A2A1F;
   --shadow-focus-ring: 0 0 0 3px rgba(233, 110, 58, 0.22);
 
   /* Overlays & Drag */
@@ -1216,10 +1216,10 @@
   --color-swatch-ancientbronze-2: #4FA694;
 
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-ui: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
   --font-disp: 'Newsreader', Georgia, serif;
   --font-hand: 'Caveat', cursive;
   --color-border-strong: #1C1916;
@@ -1234,10 +1234,10 @@
   --z-index-modal-above: 1002;
   --z-index-toast: 9999;
 
-  --border-radius-sm: 4px;
-  --border-radius-md: 6px;
-  --border-radius-lg: 8px;
-  --modal-radius: 12px;
+  --border-radius-sm: 0px;
+  --border-radius-md: 0px;
+  --border-radius-lg: 0px;
+  --modal-radius: 0px;
 }
 
 /* === Midnight Mint theme ===
@@ -1332,12 +1332,12 @@
   --color-info-light: #0F2A26;
 
   /* Shadows — deep for charcoal surfaces */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.55), 0 2px 4px -2px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.55);
-  --shadow-dropdown: 0 4px 14px rgba(0, 0, 0, 0.6);
-  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.7);
-  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.6);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-dropdown: 6px 6px 0 0 rgba(0,0,0,0.5);
+  --shadow-modal: 8px 8px 0 0 rgba(0,0,0,0.5);
+  --shadow-toast: 6px 6px 0 0 rgba(0,0,0,0.5);
   --shadow-focus-ring: 0 0 0 2px rgba(52, 211, 153, 0.35);
 
   /* Overlays & Drag */
@@ -1453,14 +1453,14 @@
   --color-swatch-ancientbronze-2: #4FA694;
 
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-ui: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
   --font-disp: 'Newsreader', Georgia, serif;
   --font-hand: 'Caveat', cursive;
-  --color-border-strong: #1C1916;
-  --color-border-faint: #DED5C2;
+  --color-border-strong: #D8E5E0;
+  --color-border-faint: #2A3833;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -1471,10 +1471,10 @@
   --z-index-modal-above: 1002;
   --z-index-toast: 9999;
 
-  --border-radius-sm: 4px;
-  --border-radius-md: 6px;
-  --border-radius-lg: 8px;
-  --modal-radius: 12px;
+  --border-radius-sm: 0px;
+  --border-radius-md: 0px;
+  --border-radius-lg: 0px;
+  --modal-radius: 0px;
 }
 
 /* === Ancient Bronze theme ===
@@ -1570,12 +1570,12 @@
   --color-info-light: #142823;
 
   /* Shadows — deep, warm-black */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.55);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.6), 0 2px 4px -2px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.6);
-  --shadow-dropdown: 0 4px 14px rgba(0, 0, 0, 0.65);
-  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.75);
-  --shadow-toast: 0 4px 16px rgba(0, 0, 0, 0.65);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-dropdown: 6px 6px 0 0 rgba(0,0,0,0.5);
+  --shadow-modal: 8px 8px 0 0 rgba(0,0,0,0.5);
+  --shadow-toast: 6px 6px 0 0 rgba(0,0,0,0.5);
   --shadow-focus-ring: 0 0 0 2px rgba(79, 166, 148, 0.35);
 
   /* Overlays & Drag */
@@ -1691,14 +1691,14 @@
   --color-swatch-ancientbronze-2: #4FA694;
 
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-ui: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
   --font-disp: 'Newsreader', Georgia, serif;
   --font-hand: 'Caveat', cursive;
-  --color-border-strong: #1C1916;
-  --color-border-faint: #DED5C2;
+  --color-border-strong: #DBCFB8;
+  --color-border-faint: #342919;
 
   --z-index-base: 1;
   --z-index-sticky: 10;
@@ -1709,10 +1709,10 @@
   --z-index-modal-above: 1002;
   --z-index-toast: 9999;
 
-  --border-radius-sm: 4px;
-  --border-radius-md: 6px;
-  --border-radius-lg: 8px;
-  --modal-radius: 12px;
+  --border-radius-sm: 0px;
+  --border-radius-md: 0px;
+  --border-radius-lg: 0px;
+  --modal-radius: 0px;
 }
 
 /* === Concrete & Mahogany theme ===
@@ -1820,12 +1820,12 @@
   --color-icon-neutral-bg: rgba(156, 163, 175, 0.14);
 
   /* Shadows — soft, mahogany-tinted for concrete surfaces */
-  --shadow-sm: 0 1px 2px rgba(42, 15, 10, 0.08);
-  --shadow-md: 0 4px 6px -1px rgba(42, 15, 10, 0.10), 0 2px 4px -2px rgba(42, 15, 10, 0.08);
-  --shadow-lg: 0 10px 18px rgba(42, 15, 10, 0.10);
-  --shadow-dropdown: 0 4px 14px rgba(42, 15, 10, 0.16);
-  --shadow-modal: 0 12px 36px rgba(42, 15, 10, 0.20);
-  --shadow-toast: 0 4px 16px rgba(42, 15, 10, 0.20);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-dropdown: 6px 6px 0 0 #34302B;
+  --shadow-modal: 8px 8px 0 0 #34302B;
+  --shadow-toast: 6px 6px 0 0 #34302B;
   --shadow-focus-ring: 0 0 0 3px rgba(139, 46, 34, 0.22);
 
   /* Overlays & Drag */
@@ -1939,16 +1939,16 @@
   --z-index-toast: 9999;
 
   /* Border radius scale */
-  --border-radius-sm: 4px;
-  --border-radius-md: 6px;
-  --border-radius-lg: 8px;
-  --modal-radius: 12px;
+  --border-radius-sm: 0px;
+  --border-radius-md: 0px;
+  --border-radius-lg: 0px;
+  --modal-radius: 0px;
 
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  --font-ui:   'Schibsted Grotesk', -apple-system, system-ui, sans-serif;
+  --font-ui: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
   --font-disp: 'Newsreader', Georgia, serif;
   --font-hand: 'Caveat', cursive;
   --color-border-strong: #1C1916;

@@ -76,9 +76,35 @@ function isValidMode(value: string): value is ThemeMode {
   return VALID_MODES.includes(value as ThemeMode);
 }
 
-/** Whether a theme mode is not light or dark (i.e., has no custom theme variant) */
+/** Themes that render on a dark canvas. Drives the sidebar sun/moon icon and
+ *  the day/night toggle target. */
+export const DARK_MODES: ReadonlySet<ThemeMode> = new Set<ThemeMode>([
+  'dark',
+  'midnight-mint',
+  'ancient-bronze',
+  'almanac-night',
+]);
+
+/** Whether a theme renders on a dark canvas. */
+export function isDarkMode(mode: ThemeMode): boolean {
+  return DARK_MODES.has(mode);
+}
+
+/** Modes a custom-theme overlay can sit on: classic light/dark plus the two
+ *  Almanac editions (the moon-button targets). A custom theme's light/dark
+ *  variant is chosen by canvas brightness, so an active custom theme survives
+ *  the day/night toggle instead of being stripped. Other built-in palettes
+ *  render without an overlay. */
+const OVERLAY_MODES: ReadonlySet<ThemeMode> = new Set<ThemeMode>([
+  'light',
+  'dark',
+  'almanac-day',
+  'almanac-night',
+]);
+
+/** Whether a mode renders a plain built-in palette with no custom-theme overlay. */
 function isBuiltinOnlyMode(mode: ThemeMode): boolean {
-  return mode !== 'light' && mode !== 'dark';
+  return !OVERLAY_MODES.has(mode);
 }
 let currentMode = $state<ThemeMode>('light');
 
@@ -292,8 +318,10 @@ export async function selectTheme(id: string | null): Promise<void> {
  * Apply a custom theme's CSS properties to the document root.
  */
 function applyCustomTheme(theme: CustomTheme): void {
-  const modeKey = currentMode === 'peaches' ? 'light' : currentMode;
-  const props = theme[modeKey as 'light' | 'dark'];
+  // Custom themes carry only light/dark variants; map every built-in edition
+  // onto one of them by canvas brightness so overlays follow any base theme.
+  const modeKey = isDarkMode(currentMode) ? 'dark' : 'light';
+  const props = theme[modeKey];
   if (!props) return;
   for (const [key, value] of Object.entries(props)) {
     document.documentElement.style.setProperty(key, value as string);
@@ -441,26 +469,15 @@ function setupSystemPreferenceListener(): void {
 }
 
 /**
- * Cycle through built-in themes:
- *   almanac-day → almanac-night → light → dark → peaches → midnight-mint → ancient-bronze → concrete-mahogany → almanac-day.
- * Almanac Day/Night are first so the sidebar theme-switch button (which calls
- * this) toggles between the two Almanac editions before cycling into the
- * legacy themes. Delegates to setMode which handles custom theme re-application.
+ * Toggle the two Almanac editions — wired to the sidebar moon/sun button.
+ * From any dark theme (including Almanac Night) it lands on Almanac Day; from
+ * any light theme (including Almanac Day) it lands on Almanac Night. The full
+ * theme picker — including the legacy palettes — lives in Settings; the moon
+ * button is only a quick day/night flip. Delegates to setMode which handles
+ * custom theme re-application.
  */
 export function toggleMode(): void {
-  const order: ThemeMode[] = [
-    'almanac-day',
-    'almanac-night',
-    'light',
-    'dark',
-    'peaches',
-    'midnight-mint',
-    'ancient-bronze',
-    'concrete-mahogany',
-  ];
-  const idx = order.indexOf(currentMode);
-  const next = idx >= 0 ? order[(idx + 1) % order.length] : 'almanac-day';
-  setMode(next);
+  setMode(isDarkMode(currentMode) ? 'almanac-day' : 'almanac-night');
 }
 
 /**
