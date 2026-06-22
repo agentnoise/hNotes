@@ -62,9 +62,9 @@
     />
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-    <span class="db-name" onclick={onStartEditName} title="Click to rename">
+    <h1 class="db-name" onclick={onStartEditName} title="Click to rename">
       {name}
-    </span>
+    </h1>
   {/if}
   <div class="db-toolbar-actions">
     <div class="db-view-switcher">
@@ -89,83 +89,98 @@
 </div>
 
 <style>
-  /* Styles below are scoped — class names match the pre-extraction
-     parent so theme tokens still apply identically. */
+  /* Almanac §7 `.dbtop` — header strip above the table/kanban view. */
   .db-toolbar {
     display: flex;
     align-items: center;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--color-db-border);
-    background: var(--color-surface-secondary);
+    gap: 14px;
+    padding: 16px 24px 14px;
+    border-bottom: 1px solid var(--color-border-strong);
+    background: var(--color-surface-primary);
     flex-shrink: 0;
-    gap: 12px;
     flex-wrap: wrap;
   }
   .db-toolbar-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     margin-left: auto;
   }
+  /* Title — Newsreader 30/600 (spec §7 `.dbtop h1`). */
   .db-name {
     margin: 0;
-    font-size: 1rem;
+    font-family: var(--font-disp);
+    font-size: 30px;
     font-weight: 600;
-    color: var(--color-db-header-text);
+    letter-spacing: -0.01em;
+    color: var(--color-text-heading);
     cursor: pointer;
     padding: 2px 6px;
-    border-radius: var(--border-radius-sm);
+    border-radius: 0;
     transition: background 0.15s ease;
   }
   .db-name:hover {
     background: var(--color-surface-hover);
   }
   .db-name-input {
-    font-size: 1.2rem;
+    font-family: var(--font-disp);
+    font-size: 30px;
     font-weight: 600;
+    letter-spacing: -0.01em;
     padding: 2px 6px;
     border: 1px solid var(--color-border-focus);
-    border-radius: var(--border-radius-sm);
-    color: var(--color-db-header-text);
+    border-radius: 0;
+    color: var(--color-text-heading);
     background: var(--color-db-name-input-bg);
     outline: none;
     min-width: 100px;
   }
+  /* Segmented toggle — bordered, active = ink fill (spec §7 `.seg`). */
   .db-view-switcher {
     display: flex;
-    border: 1px solid var(--color-db-border);
-    border-radius: var(--border-radius-md);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
     overflow: hidden;
   }
   .db-view-tab {
-    padding: 4px 12px;
-    font-size: 13px;
+    padding: 6px 14px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
     border: none;
-    background: var(--color-surface-primary);
+    background: transparent;
     color: var(--color-text-secondary);
     cursor: pointer;
     transition: all 0.15s ease;
   }
-  .db-view-tab--active {
-    background: var(--color-interactive);
-    color: var(--color-text-inverse);
-  }
-  .db-view-tab:hover:not(.db-view-tab--active):not(:disabled) {
-    background: var(--color-surface-hover);
-  }
   .db-view-tab + .db-view-tab {
-    border-left: 1px solid var(--color-db-border);
+    border-left: 1px solid var(--color-border-strong);
   }
+  .db-view-tab--active {
+    background: var(--color-text-primary);
+    color: var(--color-surface-primary);
+  }
+  .db-view-tab:hover:not(.db-view-tab--active) {
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
+  }
+  /* Buttons — zero radius. Add-row is accent red (spec §7). */
   .db-btn {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     padding: 4px 12px;
     border: 1px solid var(--color-db-border);
-    border-radius: var(--border-radius-md);
+    border-radius: 0;
     background: var(--color-db-add-btn-bg);
     color: var(--color-db-add-btn-text);
-    font-size: 13px;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     cursor: pointer;
     transition: all 0.15s ease;
     white-space: nowrap;
@@ -174,7 +189,15 @@
     background: var(--color-db-add-btn-hover);
   }
   .db-btn--small {
-    padding: 2px 6px;
-    font-size: 12px;
+    padding: 4px 10px;
+  }
+  .db-btn--add-row {
+    color: var(--color-interactive);
+    border-color: var(--color-border-strong);
+    background: transparent;
+  }
+  .db-btn--add-row:hover {
+    background: var(--color-surface-hover);
+    color: var(--color-interactive);
   }
 </style>
