@@ -20,8 +20,9 @@
   import { tick } from 'svelte';
   import Plus from 'lucide-svelte/icons/plus';
   import X from 'lucide-svelte/icons/x';
+  import Settings2 from 'lucide-svelte/icons/settings-2';
   import { formatRelativeTime } from '@utils/format';
-  import { extractTags, stripFrontmatter } from '@utils/frontmatter';
+  import { extractTags, stripFrontmatter, parseFrontmatter } from '@utils/frontmatter';
 
   interface Props {
     /** Display name for the note (file name minus extension). */
@@ -39,9 +40,24 @@
     onAddTag?: (tag: string) => void;
     /** Remove a tag by value. */
     onRemoveTag?: (tag: string) => void;
+    /** Set (create or update) a frontmatter attribute. When provided
+     *  alongside `onRemoveAttribute`, the masthead shows an Attributes
+     *  button that expands an inline key/value editor. */
+    onSetAttribute?: (key: string, value: string) => void;
+    /** Remove a frontmatter attribute by key. */
+    onRemoveAttribute?: (key: string) => void;
   }
 
-  let { title, kicker = '', updated = null, content, onAddTag, onRemoveTag }: Props = $props();
+  let {
+    title,
+    kicker = '',
+    updated = null,
+    content,
+    onAddTag,
+    onRemoveTag,
+    onSetAttribute,
+    onRemoveAttribute,
+  }: Props = $props();
 
   // Words-per-minute floor for "min read". 200 wpm is the commonly cited
   // average for prose reading; we round and clamp to ≥ 1 so very short
@@ -107,6 +123,74 @@
   function removeTag(tag: string): void {
     if (onRemoveTag) onRemoveTag(tag);
   }
+
+  // ── Attributes (frontmatter key/value pairs) ───────────────────────────
+  // Accessed via a button rather than shown constantly. `banner` and `tags`
+  // are owned elsewhere (banner picker / tag pills) so they're excluded.
+  const canEditAttributes = $derived(
+    typeof onSetAttribute === 'function' && typeof onRemoveAttribute === 'function',
+  );
+  const attributes = $derived.by(() => {
+    const fm = parseFrontmatter(content);
+    if (!fm) return [] as { key: string; value: string }[];
+    return Object.entries(fm)
+      .filter(([key]) => key !== 'banner' && key !== 'tags')
+      .map(([key, value]) => ({ key, value: value == null ? '' : String(value) }));
+  });
+
+  let showAttributes = $state(false);
+  let newAttrKey = $state('');
+  let newAttrValue = $state('');
+  let newAttrKeyEl = $state<HTMLInputElement | null>(null);
+
+  async function toggleAttributes(): Promise<void> {
+    showAttributes = !showAttributes;
+    if (showAttributes) {
+      await tick();
+      // Focus the new-key field only when there's nothing to edit yet.
+      if (attributes.length === 0) newAttrKeyEl?.focus();
+    }
+  }
+
+  /** Commit an edited value for an existing attribute. Clearing the value
+   *  removes the key (mirrors the modal's "empty value = delete" rule). */
+  function commitAttrValue(key: string, raw: string): void {
+    const value = raw.trim();
+    if (value) onSetAttribute?.(key, value);
+    else onRemoveAttribute?.(key);
+  }
+
+  /** Commit the pending new attribute. Needs both a key and a value. */
+  function commitNewAttr(): void {
+    const key = newAttrKey.trim();
+    const value = newAttrValue.trim();
+    if (!key || !value) return;
+    onSetAttribute?.(key, value);
+    newAttrKey = '';
+    newAttrValue = '';
+    newAttrKeyEl?.focus();
+  }
+
+  function handleAttrValueKeydown(e: KeyboardEvent, key: string): void {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitAttrValue(key, (e.target as HTMLInputElement).value);
+      (e.target as HTMLInputElement).blur();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      showAttributes = false;
+    }
+  }
+
+  function handleNewAttrKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitNewAttr();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      showAttributes = false;
+    }
+  }
 </script>
 
 <header class="masthead">
@@ -171,6 +255,79 @@
             <Plus size={12} strokeWidth={2.25} />
           </button>
         {/if}
+      {/if}
+    </div>
+  {/if}
+
+  {#if canEditAttributes}
+    <div class="attrs">
+      <button
+        type="button"
+        class="attrs-toggle"
+        class:open={showAttributes}
+        aria-expanded={showAttributes}
+        onclick={toggleAttributes}
+        title="Edit attributes"
+      >
+        <Settings2 size={12} strokeWidth={2} />
+        <span>Attributes{#if attributes.length > 0} · {attributes.length}{/if}</span>
+      </button>
+
+      {#if showAttributes}
+        <div class="attrs-panel">
+          {#each attributes as attr (attr.key)}
+            <div class="attr-row">
+              <span class="attr-key" title={attr.key}>{attr.key}</span>
+              <input
+                class="attr-value"
+                type="text"
+                value={attr.value}
+                aria-label="{attr.key} value"
+                onkeydown={(e) => handleAttrValueKeydown(e, attr.key)}
+                onblur={(e) => commitAttrValue(attr.key, (e.target as HTMLInputElement).value)}
+              />
+              <button
+                type="button"
+                class="attr-remove"
+                onclick={() => onRemoveAttribute?.(attr.key)}
+                title="Remove {attr.key}"
+                aria-label="Remove attribute {attr.key}"
+              >
+                <X size={12} strokeWidth={2.25} />
+              </button>
+            </div>
+          {/each}
+
+          <div class="attr-row attr-row--new">
+            <input
+              bind:this={newAttrKeyEl}
+              bind:value={newAttrKey}
+              class="attr-key-input"
+              type="text"
+              placeholder="key"
+              aria-label="New attribute key"
+              onkeydown={handleNewAttrKeydown}
+            />
+            <input
+              bind:value={newAttrValue}
+              class="attr-value"
+              type="text"
+              placeholder="value"
+              aria-label="New attribute value"
+              onkeydown={handleNewAttrKeydown}
+            />
+            <button
+              type="button"
+              class="attr-add"
+              onclick={commitNewAttr}
+              disabled={!newAttrKey.trim() || !newAttrValue.trim()}
+              title="Add attribute"
+              aria-label="Add attribute"
+            >
+              <Plus size={12} strokeWidth={2.25} />
+            </button>
+          </div>
+        </div>
       {/if}
     </div>
   {/if}
@@ -323,6 +480,141 @@
 
   .tag-input:focus {
     box-shadow: var(--shadow-focus-ring);
+  }
+
+  /* Attributes — button-triggered inline key/value editor. */
+  .attrs {
+    margin-top: 12px;
+  }
+
+  .attrs-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-ui);
+    font-weight: 700;
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 3px 9px;
+    border-radius: 0;
+    background: transparent;
+    border: 1px solid var(--color-border-primary);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    transition: color 0.12s ease, border-color 0.12s ease;
+  }
+
+  .attrs-toggle:hover,
+  .attrs-toggle.open {
+    color: var(--color-interactive);
+    border-color: var(--color-interactive);
+  }
+
+  .attrs-toggle :global(svg) {
+    color: var(--color-text-tertiary);
+  }
+
+  .attrs-toggle:hover :global(svg),
+  .attrs-toggle.open :global(svg) {
+    color: var(--color-interactive);
+  }
+
+  .attrs-panel {
+    margin-top: 10px;
+    max-width: 420px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-secondary);
+  }
+
+  .attr-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .attr-key {
+    width: 110px;
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .attr-key-input {
+    width: 110px;
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+  }
+
+  .attr-value {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .attr-key-input,
+  .attr-value {
+    font-size: 12px;
+    padding: 4px 7px;
+    border-radius: 0;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    outline: none;
+  }
+
+  .attr-key-input:focus,
+  .attr-value:focus {
+    border-color: var(--color-border-focus);
+    box-shadow: var(--shadow-focus-ring);
+  }
+
+  .attr-remove,
+  .attr-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    padding: 0;
+    border-radius: 0;
+    cursor: pointer;
+    transition: color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+  }
+
+  .attr-remove {
+    border: none;
+    background: transparent;
+    color: var(--color-text-tertiary);
+  }
+
+  .attr-remove:hover {
+    color: var(--color-danger);
+  }
+
+  .attr-add {
+    border: 1px dashed var(--color-border-secondary);
+    background: transparent;
+    color: var(--color-text-tertiary);
+  }
+
+  .attr-add:hover:not(:disabled) {
+    color: var(--color-interactive);
+    border-color: var(--color-interactive);
+  }
+
+  .attr-add:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   /* Rule below masthead removed — the byline's strong bottom rule

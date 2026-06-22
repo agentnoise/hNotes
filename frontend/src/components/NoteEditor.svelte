@@ -16,7 +16,7 @@
   import ImagePicker from '@components/ImagePicker.svelte';
   import { getIsOpen as getImagePickerOpen } from '@stores/imagePicker.svelte';
   import ImageUploadIndicator from '@components/ImageUploadIndicator.svelte';
-  import { setBannerPath, extractTags, setTagsInFrontmatter } from '@utils/frontmatter';
+  import { setBannerPath, extractTags, setTagsInFrontmatter, setFrontmatterKey, removeFrontmatterKey } from '@utils/frontmatter';
   import {
     getEditingPath,
     getEditorContent,
@@ -171,6 +171,18 @@
       current.filter((t) => t !== tag),
     );
     setEditorContent(next);
+  }
+
+  /** Set (create or update) a frontmatter attribute from the masthead's
+   *  inline editor. Mirrors the tag handlers — write through frontmatter and
+   *  push the result back into the editor store (triggers auto-save). */
+  function handleSetAttribute(key: string, value: string): void {
+    setEditorContent(setFrontmatterKey(getEditorContent(), key, value));
+  }
+
+  /** Remove a frontmatter attribute by key. */
+  function handleRemoveAttribute(key: string): void {
+    setEditorContent(removeFrontmatterKey(getEditorContent(), key));
   }
 
   /** Handle content changes from the editor — update the store (triggers auto-save)
@@ -446,6 +458,8 @@
             content={mastheadContent}
             onAddTag={handleAddTag}
             onRemoveTag={handleRemoveTag}
+            onSetAttribute={handleSetAttribute}
+            onRemoveAttribute={handleRemoveAttribute}
           />
         {/if}
         <EditorContent {editor} />
