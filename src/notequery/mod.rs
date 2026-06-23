@@ -16,16 +16,14 @@ use std::path::Path;
 
 use rusqlite::types::ValueRef;
 use rusqlite::Connection;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::frontmatter::{find_frontmatter_bounds, parse_frontmatter, parse_frontmatter_raw};
 
-/// Result of a notequery: ordered column names + the matching rows.
-#[derive(Debug, serde::Serialize)]
-pub struct NoteQueryResult {
-    pub columns: Vec<String>,
-    pub rows: Vec<Map<String, Value>>,
-}
+// Results are returned in the same JSON shape as `databases::query_database`
+// (`{ columns: [{name, col_id, type, options}], rows: [[...]], editable }`) so
+// the unified §67 `/query` endpoint + renderer treat notes and databases
+// identically. Notes are read-only and carry no per-column metadata.
 
 const CREATE_TABLE: &str = "CREATE TABLE notes (\
     path TEXT, name TEXT, folder TEXT, \
@@ -157,7 +155,7 @@ fn value_ref_to_json(v: ValueRef<'_>) -> Value {
 /// `sql` is expected to target the `notes` table (the frontend builds it from
 /// the fence's YAML config); frontmatter columns are accessed via
 /// `json_extract(fm, '$.<key>')`.
-pub fn run(root: &Path, sql: &str) -> Result<NoteQueryResult, String> {
+pub fn run(root: &Path, sql: &str) -> Result<Value, String> {
     // Validate before doing any work — single SELECT, no statement injection.
     let validated = crate::databases::query::analyze_select_no_inject(sql)?;
 
@@ -168,28 +166,37 @@ pub fn run(root: &Path, sql: &str) -> Result<NoteQueryResult, String> {
         .map_err(|e| format!("Failed to secure query: {e}"))?;
 
     let mut stmt = conn.prepare(&validated).map_err(|e| e.to_string())?;
-    let columns: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let col_count = columns.len();
+    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    let col_count = names.len();
+    // Notes carry no per-column DB metadata (no col_id / type / options).
+    let columns: Vec<Value> = names
+        .iter()
+        .map(|n| serde_json::json!({ "name": n, "col_id": Value::Null, "type": Value::Null, "options": [] }))
+        .collect();
 
     let mapped = stmt
         .query_map([], |row| {
-            let mut map = Map::new();
-            for (i, name) in columns.iter().enumerate().take(col_count) {
-                map.insert(name.clone(), value_ref_to_json(row.get_ref(i)?));
+            let mut arr = Vec::with_capacity(col_count);
+            for i in 0..col_count {
+                arr.push(value_ref_to_json(row.get_ref(i)?));
             }
-            Ok(map)
+            Ok(Value::Array(arr))
         })
         .map_err(|e| e.to_string())?;
 
-    let mut rows = Vec::new();
+    let mut rows: Vec<Value> = Vec::new();
     for r in mapped {
         rows.push(r.map_err(|e| e.to_string())?);
     }
 
-    Ok(NoteQueryResult {
-        columns: stmt.column_names().iter().map(|s| s.to_string()).collect(),
-        rows,
-    })
+    Ok(serde_json::json!({
+        "columns": columns,
+        "rows": rows,
+        "editable": false,
+        "injected_row_id": false,
+        "sources": [],
+        "skipped": [],
+    }))
 }
 
 #[cfg(test)]
@@ -215,6 +222,22 @@ mod tests {
         dir
     }
 
+    /// Index of a result column by name.
+    fn col_idx(res: &Value, name: &str) -> usize {
+        res["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|c| c["name"].as_str() == Some(name))
+            .unwrap()
+    }
+
+    /// All values of a named column across the result rows.
+    fn column<'a>(res: &'a Value, name: &str) -> Vec<&'a Value> {
+        let idx = col_idx(res, name);
+        res["rows"].as_array().unwrap().iter().map(|r| &r[idx]).collect()
+    }
+
     #[test]
     fn projects_and_filters_by_frontmatter() {
         let vault = temp_vault();
@@ -223,12 +246,9 @@ mod tests {
             "SELECT name FROM notes WHERE json_extract(fm, '$.status') = 'draft' ORDER BY name",
         )
         .unwrap();
-        let names: Vec<&str> = res
-            .rows
-            .iter()
-            .map(|r| r["name"].as_str().unwrap())
-            .collect();
+        let names: Vec<&str> = column(&res, "name").iter().map(|v| v.as_str().unwrap()).collect();
         assert_eq!(names, vec!["a", "c"]);
+        assert_eq!(res["editable"], serde_json::json!(false));
     }
 
     #[test]
@@ -239,11 +259,10 @@ mod tests {
             "SELECT path, name, folder, word_count FROM notes WHERE name = 'c'",
         )
         .unwrap();
-        assert_eq!(res.rows.len(), 1);
-        let row = &res.rows[0];
-        assert_eq!(row["path"].as_str().unwrap(), "sub/c.md");
-        assert_eq!(row["folder"].as_str().unwrap(), "sub");
-        assert_eq!(row["word_count"].as_i64().unwrap(), 4);
+        assert_eq!(res["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(column(&res, "path")[0].as_str().unwrap(), "sub/c.md");
+        assert_eq!(column(&res, "folder")[0].as_str().unwrap(), "sub");
+        assert_eq!(column(&res, "word_count")[0].as_i64().unwrap(), 4);
     }
 
     #[test]
@@ -254,7 +273,7 @@ mod tests {
             "SELECT name FROM notes WHERE json_extract(fm, '$.status') IS NOT NULL",
         )
         .unwrap();
-        assert!(!res.rows.iter().any(|r| r["name"].as_str() == Some("plain")));
+        assert!(!column(&res, "name").iter().any(|v| v.as_str() == Some("plain")));
     }
 
     #[test]
