@@ -457,179 +457,21 @@ Decision deferred to Phase 2. v1 stores only the four columns above (text/done/p
 - Task reminders / notifications.
 - A dedicated `TasksPanel` UI — the design intent is "tasks are notes" and the `dbquery` surface is the dashboard. If a dedicated panel ever ships, it'd just be `dbquery` under the hood.
 
-### 54. Workspace-Scoped Encryption at Rest
+### 54. Workspace-Scoped Encryption at Rest — DROPPED
 
-Make a workspace's content unreadable from the filesystem without the user's pincode. A new Settings → Workspaces toggle marks the active workspace as encrypted; on enable, every file under the workspace root is encrypted in place. On disk an attacker sees random bytes; in the app the user sees normal notes once they've authenticated.
+Removed (2026-06). Encryption-at-rest and §62 Git Integration are effectively
+mutually exclusive in their useful forms: server-side encryption produces
+ciphertext (with a fresh per-file nonce on every write) that git can't diff,
+merge, or safely push, while git's value wants plaintext. Having both encrypted
+*and* synced-with-history would require E2E-encrypted git objects — explicitly
+out of scope. Decision: prioritise **git versioning (§62)** and rely on OS
+full-disk encryption (FileVault / BitLocker / LUKS) for the laptop-theft /
+other-OS-user threats; backup-leak protection is the only gap FDE doesn't cover,
+judged not worth a bespoke crypto layer. The number is kept as a tombstone so
+later references don't dangle; the "Interaction with §54" notes in §55/§56/§57
+were removed.
 
-#### Threat model — what this protects against, and what it doesn't
-
-**Protects against:**
-- Lost / stolen laptop with the data dir accessible.
-- Backup leak (rsync, cloud-sync, accidental git push of the workspace dir).
-- Other OS users reading the workspace files.
-- A malicious sysadmin reading the workspace files via filesystem access.
-
-**Does NOT protect against:**
-- A compromised backend process while a workspace is unlocked — the DEK is in memory and notes are decrypted on demand.
-- Network adversaries between frontend and backend — that's HTTPS / loopback's job, not this feature's.
-- An attacker who learns the pincode (pincode strength matters; we already enforce 4–32 digits, Argon2id-hashed).
-- File metadata leakage — see "What still leaks" below.
-
-#### Guiding principle: trust boundary is the backend process
-
-The backend holds the keys, does all encryption/decryption, and serves plaintext to the frontend. This is *server-side encryption at rest*, not E2E. The frontend never sees ciphertext. That choice keeps the existing editor/viewer/indexer code unchanged — they always see plaintext bytes — and lets us add this feature without rebuilding the frontend's data layer. (True E2E would require frontend-side crypto, key derivation in the browser, and the backend serving opaque blobs. That's a much bigger project; out of scope.)
-
-#### Key management — KEK / DEK pattern
-
-Two-tier key hierarchy, standard for this kind of feature:
-
-- **KEK (key-encryption key)**: derived from the user's pincode via Argon2id (existing `auth/pincode.rs` already uses Argon2id). One KEK per pincode, held in memory after successful login.
-- **DEK (data-encryption key)**: 256-bit random key, one per encrypted workspace. Generated at the moment encryption is enabled for that workspace. Used to encrypt every file in the workspace.
-- The DEK is stored encrypted-by-the-KEK in `<workspace_root>/.hnotes/dek.bin`. Format: `[salt 16B][nonce 12B][wrapped DEK 32B + tag 16B]`.
-
-Why the two tiers:
-- Changing the pincode re-wraps the DEK; it doesn't require re-encrypting every note.
-- A workspace can be unlocked independently of others — the DEK is unsealed lazily when the user switches to that workspace.
-- Lost pincode = lost data. There is no recovery; the spec is explicit about this.
-
-**Pincode prerequisite**: the Settings toggle is disabled with helper text when no pincode is set ("Set a pincode in Security to enable encryption"). The toggle is also hidden if the workspace is mounted somewhere that the pincode shouldn't gate (e.g. a future read-only public workspace mode).
-
-#### Algorithm + per-file format
-
-- **AEAD**: AES-256-GCM via `ring::aead`. AES-NI is hardware-accelerated on every machine that matters; ~GB/s throughput, negligible per-note latency.
-- **Per-file random nonce**: 96 bits, generated via `ring::rand`. Stored in the file header.
-- **Per-file format**:
-  ```
-  [magic 6B: "HNENC1"][version 1B: 0x01][reserved 1B][nonce 12B][ciphertext...][gcm tag 16B]
-  ```
-  Total overhead: 36 bytes per file. The magic bytes let the backend detect encrypted vs plaintext files at read time (so mixed workspaces work during the encrypt/decrypt migration windows).
-- **Authenticated**: any modification to the ciphertext (or the header) fails the GCM tag check on decrypt; we surface a clear error rather than silently returning garbage.
-
-#### What gets encrypted
-
-Every byte stored on disk under the workspace root, including:
-
-| Path / file kind | Encrypted? | Notes |
-|---|---|---|
-| `*.md` notes | ✅ | The headline case. Frontmatter is part of the file body, so tags / banner paths are also encrypted at rest. |
-| `*.wnote` written notes | ✅ | Hand-written canvas JSON. |
-| `*.whiteboard` Fabric.js canvases | ✅ | |
-| Asset files (`.assets/images/*`) | ✅ | Images, attachments. Browsers can't render encrypted images natively, so the backend decrypts and serves through `assets::get_asset`. |
-| `.hnotesdb` databases | Not in v1 — per **Decision 1** below | Encrypted workspaces are markdown-only in v1; existing `.hnotesdb` files block the encryption toggle. Phase 3 revisits. |
-| `.hnotes/tasks.hnotesdb` (§53 tasks sidecar) | ✅ | Same SQLite question as above. |
-| `.hnotes/embeddings.db` (§51 embeddings sidecar) | ✅ | Same. §51's spec already calls for this when a pincode is set. |
-| Tantivy search index (per-workspace) | In-memory only — per **Decision 2** below | No disk persistence while the workspace is encrypted; rebuilt from decrypted notes at unlock (~500ms for 200 notes). |
-| `.icons.json` | ✅ | |
-| `.workspaces.json` (workspace registry itself) | ❌ | Lives outside any single workspace. Stays plaintext — needed to list workspaces and discover their root paths before any unlock. |
-| `.pincode.json`, `.sessions.json`, `.api_keys.json` | ❌ | Auth infrastructure, outside any single workspace's root. Different threat model — argon2-hashed values, not content. |
-
-#### What still leaks (intentional, documented)
-
-This is **at-rest encryption**, not metadata-hiding encryption. From the filesystem, an attacker can still observe:
-- File names and folder structure (e.g. `Finance/2026/Q1-budget.md` reveals the topic even if the bytes are random).
-- File sizes (encrypted file = plaintext size + 36 bytes; small notes vs long ones are visibly different).
-- Modification times.
-- Total file counts.
-
-Hiding all of that requires per-file padding, name encryption, mtime randomization, etc. — much more complex, and a separate feature if ever desired. v1 documents the leakage and is explicit that *content confidentiality* is what's being delivered.
-
-#### Lock / unlock lifecycle
-
-- **App startup**: every workspace starts locked. The backend doesn't hold any DEKs in memory.
-- **User logs in with pincode**: KEK is derived (one-time Argon2id cost — ~100ms). Held in memory for the session.
-- **User switches to an encrypted workspace**: backend reads `.hnotes/dek.bin`, unwraps the DEK using KEK, caches the DEK keyed by workspace id. From this point, reads of files in that workspace transparently decrypt.
-- **User logs out (or session expires)**: KEK + all cached DEKs are zeroed and dropped. Frontend gets bounced to the LockScreen.
-- **Backend process restart**: same as fresh startup — everything locked.
-
-A workspace switch to an encrypted workspace BEFORE login (or after logout) returns a 401-like response → frontend shows the unlock UI.
-
-The KEK / DEKs never touch disk in their unwrapped form. They live in `std::sync::Mutex<HashMap<workspace_id, [u8; 32]>>` in `AppState`. On drop, the bytes are zeroed via `zeroize::Zeroize` (new dep — small, ubiquitous, no runtime cost).
-
-#### Settings UI
-
-A new toggle in Settings → Workspaces (per-workspace section, since this is workspace-scoped state):
-
-- **`Encrypt this workspace at rest`** — checkbox, default off.
-- When the user toggles ON for the first time:
-  - Confirm modal: "This will encrypt every file in this workspace. You won't be able to read this workspace without your pincode. **Lost pincode = lost data — there is no recovery.** Continue?"
-  - On confirm: kick off a background migration (see below) and show a progress bar in the settings page.
-  - On migration complete: workspace is now encrypted; show a small lock icon next to the workspace name in WorkspaceSwitcher.
-- When the user toggles OFF:
-  - Confirm modal: "This will decrypt every file in this workspace, restoring them to plaintext on disk. Continue?"
-  - On confirm: reverse migration. On complete: lock icon disappears.
-
-A small lock-icon indicator next to encrypted workspaces in `WorkspaceSwitcher.svelte` and in `EmptyWorkspaceCTA.svelte` (when the workspace is mounted but locked).
-
-#### Migration (enable / disable)
-
-Both directions are file-walk operations done by the backend:
-
-- **Enable encryption**: walk the workspace, for each file: `read plaintext → encrypt → write to <path>.tmp → fsync → rename to <path>`. Atomic per-file via the existing `rename_with_fallback` helper. Idempotent: files already starting with `HNENC1` magic bytes are skipped.
-- **Disable encryption**: same shape, reversed: `read → decrypt → write tmp → rename`. Files without the magic bytes are skipped.
-
-Both are kicked off as a background `tokio::spawn`, with progress streamed via SSE on `/api/v1/workspaces/:id/encryption-progress?total=<n>&done=<n>`. Settings page subscribes and renders a progress bar. The migration is interruptible — partial-state workspaces are valid because each file is independently encrypted/plaintext, and the migration is idempotent on retry.
-
-If the user closes the app mid-migration, the next backend startup detects partial state (some files have magic bytes, some don't, but `Workspace.settings.encrypted = "true"`) and resumes from where it left off.
-
-#### Backend module — `src/encryption/`
-
-New module with:
-
-- `crypto.rs` — `seal(plaintext, dek) -> Vec<u8>`, `open(ciphertext, dek) -> Result<Vec<u8>>` using `ring::aead`. Pure functions.
-- `keystore.rs` — in-memory KEK + per-workspace DEK cache; `unwrap_dek(workspace_root, kek)`; `wrap_dek(dek, kek)`; `Zeroize` on drop.
-- `file_io.rs` — `read_file(workspace_id, abs_path)` and `write_file(workspace_id, abs_path, bytes)` that route through encryption when the workspace has it enabled, transparent otherwise. The rest of the storage layer calls these wrappers instead of `std::fs::read`/`write` directly.
-- `migration.rs` — `encrypt_workspace`, `decrypt_workspace`, progress reporting.
-- `mod.rs` — re-exports.
-
-The storage layer's read/write paths are updated to go through `encryption::file_io` so encryption is transparent to every existing handler. This is the largest code-touch surface in the feature — every direct `std::fs::read` / `std::fs::write` in `src/storage/` and `src/api/` needs to route through the wrapper.
-
-#### API surface
-
-- `PUT /api/v1/workspaces/:id` body extended with optional `encrypted: bool`. Setting to `true` triggers the encrypt migration; `false` triggers decrypt.
-- `GET /api/v1/workspaces/:id/encryption-status` → `{ encrypted: bool, migrating: bool, progress: { done: number, total: number } | null }`.
-- `GET /api/v1/workspaces/:id/encryption-progress` SSE stream for live migration progress.
-- `POST /api/v1/auth/unlock-workspace` body `{ workspace_id }` — explicit unlock if not already in the session's cache (currently, switching to the workspace would auto-unlock; this endpoint exists for completeness).
-
-When a workspace is encrypted and not unlocked, every other endpoint scoped to it returns `423 Locked` (per RFC 4918) with `{ error: "workspace_locked", workspace_id }`. Frontend's auth-error handler catches `423` and routes to the unlock UI.
-
-#### Decisions (signed off 2026-06-20)
-
-1. **`.hnotesdb` files in encrypted workspaces — Decision: (A) Defer.** Encrypted workspaces are markdown-only in v1. UI hides the "Create Database" action while the workspace is encrypted; existing `.hnotesdb` files in the workspace block the encryption toggle (the user must move or delete them before enabling). Rationale: ships v1 without taking a new C-build dependency (SQLCipher) and keeps the crypto layer pure-Rust. The restriction is revisited in Phase 3 — see phasing below.
-
-2. **Tantivy search index in encrypted workspaces — Decision: (A) In-memory only.** For encrypted workspaces, the per-workspace Tantivy index lives in RAM only and is rebuilt from decrypted notes at unlock time. No disk persistence for that index while the workspace is encrypted. Rationale: back-of-envelope budget for 200 notes is ~500ms total (file I/O + AES-NI decryption + Tantivy single-threaded indexing + commit), imperceptible to the user. The approach scales cleanly to ~5,000 notes; beyond that a persisted-encrypted-index Phase-4 add-on becomes worthwhile, but the spec does not pre-commit to one.
-
-3. **Per-workspace random DEK wrapped by KEK — Decision: confirmed.** Each encrypted workspace gets a fresh 256-bit random DEK stored encrypted-by-KEK in `<workspace_root>/.hnotes/dek.bin`. Deterministic derivation from `Argon2id(pincode, workspace_root_path)` was considered and rejected — it would re-derive a different DEK on workspace-root path changes (rare but possible) and brick the workspace. The wrapped-DEK pattern also makes pincode rotation a re-wrap operation, not a re-encrypt-all-notes operation.
-
-4. **Sibling write to plaintext (migration mid-edit).** If the user enables encryption while a note is open with unsaved changes, the migration handler flushes the editor's auto-save first, then walks the workspace. Document the moment in the confirm modal as "your unsaved work will be saved first."
-
-#### Phasing
-
-- **Phase 1 — Backend crypto core + markdown-only encryption.**
-    - `src/encryption/` module with crypto + keystore + file IO + migration.
-    - `Workspace.settings.encrypted` field; KEK + DEK lifecycle hooked into login/logout.
-    - All `.md` / `.wnote` / `.whiteboard` / asset reads + writes routed through the encryption layer.
-    - PUT `/workspaces/:id` accepts `encrypted: true/false` and runs the migration.
-    - 423 Locked responses when DEK isn't cached.
-    - Per Decision 1: encrypted workspaces refuse `.hnotesdb` creation; existing `.hnotesdb` files block the encryption toggle.
-    - Per Decision 2: per-workspace Tantivy index is in-memory only, rebuilt from decrypted notes at unlock.
-    - Frontend: settings toggle, confirm modal, migration progress bar, lock icon in WorkspaceSwitcher, 423 handler routes to unlock UI.
-- **Phase 2 — Sidecar coverage.**
-    - Encrypt the `.hnotes/tasks.hnotesdb` and `.hnotes/embeddings.db` sidecars (assuming §51 and §53 have shipped by then). Both rebuild lazily on unlock to avoid the SQLCipher question; pre-build full index after unlock with a small progress indicator.
-    - The "encrypted workspaces are markdown-only" restriction from Phase 1 stays.
-- **Phase 3 — Full encrypted workspaces (revisit Decision 1).**
-    - Decision 1 (defer `.hnotesdb`) is re-opened here. At Phase 3 start, decide whether to lift the markdown-only restriction by adopting SQLCipher (option B from the original Q1 framing) or accept (A) permanently. The decision is deferred until then because the right answer depends on actual user demand for databases-in-encrypted-workspaces, which is unknown today.
-
-#### Not in scope (v1)
-
-- True E2E encryption with frontend-side crypto (would require a much larger frontend rebuild).
-- Key escrow / recovery / multi-pincode (lost pincode = lost data; document loudly, no recovery).
-- Hiding file names, sizes, folder structure (call out as documented leakage; full metadata hiding is a separate feature).
-- Per-note encryption with different keys for different notes (workspace-scoped only).
-- Hardware key support (YubiKey, TPM-bound keys).
-- Mixed-encryption workspaces (a workspace is either fully encrypted or fully plaintext; no partial coverage).
-- Encrypted `.hnotesdb` files in v1 (per Decision 1; revisited in Phase 3).
-- Encrypted Tantivy on-disk index (in-memory only per Decision 2; if rebuild-on-unlock starts to bite at ~10,000+ notes, that's a Phase 4 problem — add a persisted encrypted snapshot of the index then).
-- "Forget pincode but I want my data" — explicitly impossible by design.
+---
 
 ### 55. PDF View + Annotation
 
@@ -706,7 +548,7 @@ File shape:
 
 Atomic write via the existing `atomic_write_json` helper.
 
-**Why JSON sidecar instead of a SQLite sidecar like §53 tasks / §51 embeddings:** annotations are *original user data*, not derived. A sidecar SQLite database would run into the same incompatibility with §54's encryption that pushed `.hnotesdb` to Decision 1's defer. A JSON file is just a file — it encrypts at rest using §54's standard file-encryption layer with zero special-casing, and a corrupted file affects one PDF's annotations rather than the workspace's entire annotation store. Phase 3 below revisits whether to ALSO expose annotations via a derived read-only `.hnotes/pdf-annotations.hnotesdb` sidecar for `dbquery` consumption — the JSON files would remain the source of truth.
+**Why JSON sidecar instead of a SQLite sidecar like §53 tasks / §51 embeddings:** annotations are *original user data*, not derived. A JSON file is just a file — human-readable, trivially versioned by §62 git (a SQLite sidecar would be opaque binary), and a corrupted file affects one PDF's annotations rather than the workspace's entire annotation store. Phase 3 below revisits whether to ALSO expose annotations via a derived read-only `.hnotes/pdf-annotations.hnotesdb` sidecar for `dbquery` consumption — the JSON files would remain the source of truth.
 
 #### Wikilink integration
 
@@ -765,10 +607,6 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
 - **Phase 1 — View.** PDFs become a first-class file kind. PDF.js viewer with page nav + zoom. Wikilink `[[file.pdf]]` opens the viewer. No annotation surface yet. `pdfViewer.svelte.ts` store + `PdfViewer.svelte` component + AppView/route/tab integration + file-tree icon.
 - **Phase 2 — Annotate.** Highlight + sticky note tools, annotation sidebar (left rail listing all annotations on the open PDF), JSON sidecar persistence, `#page=` and `#anno=` wikilink deep-links, `/pdf` slash command, annotations' `comment` field rendered as markdown with wikilinks. Annotation text indexed by Tantivy.
 - **Phase 3 — PDF text search + dbquery surfacing.** PDF text extraction at indexing time so the full PDF body is searchable, not just the annotations. Optional derived `.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on workspace open so users can `dbquery` across their highlight library ("all my highlights tagged `#claim` from PDFs in `research/`").
-
-#### Interaction with §54 (encryption)
-
-PDFs are file content; the annotation JSON sidecars are file content. Both encrypt at rest via §54's standard file-encryption layer — no special handling needed (this is exactly why the JSON-sidecar choice over SQLite was made). PDF.js loads the decrypted PDF bytes the same way the rest of the app loads any other file. Encrypted workspaces support PDFs in v1 without restriction.
 
 #### Decisions (signed off 2026-06-20)
 
@@ -931,12 +769,6 @@ If the key is revoked from hnotes, the next clip attempt 401s and the extension 
 2. **CORS DX.** ✅ **Resolved (Option A)**: `cors_extension_ids: []` config field added (see Core changes above). Self-hoster lists Chrome extension IDs and Firefox UUIDs; backend auto-builds the right `chrome-extension://...` / `moz-extension://...` origins. Less footgun-prone than asking users to construct the right origin strings.
 3. **Plugin storage of "already clipped URLs" for duplicate detection.** ⏏ **Deferred to Phase 2**. Phase 1 ships without duplicate detection. Phase 2 will implement the frontmatter-walk approach (option A) — `(A) Walk the frontmatter` via the existing tag/search index (`url:` key match). No new plugin state. Slow on huge workspaces.
 
-#### Interaction with §54 (encryption)
-
-Notes the plugin writes are just `.md` files — they encrypt at rest via §54's standard layer with zero plugin-side change. The plugin endpoint runs inside the WASM sandbox, which receives the decrypted note bytes via `hnotes_write_note` host function. The encryption boundary stays in core hnotes; the plugin never sees keys or ciphertext.
-
-If Open Question 3 lands as (B) (SQLite sidecar for duplicate detection), that sidecar inherits the same `.hnotesdb` problem as §54 Decision 1 — would block the web-clipper plugin in encrypted workspaces. Another reason to prefer (A) for v1.
-
 #### Not in scope (v1)
 
 - Plugin marketplace / registry (Phase 3+).
@@ -1070,7 +902,7 @@ Card SRS state lives at `<root>/.hnotes/flashcards/<note-path-flattened>.json` �
 Notes:
 - `front_hash` is a hash of the rendered front content — used to detect when the source note edits invalidated the card. If the hash changes on re-extraction, the card is treated as edited (interval preserved, but a small `edited_at` is recorded).
 - The card's `front` / `back` text is NOT stored in the sidecar — it's always re-rendered from the source note. The sidecar only holds SRS state.
-- **Why JSON sidecar, not SQLite**: same reasoning as §55. SRS state is original user data (the only record of "you've reviewed this card 3 times"), not derived. SQLite would inherit §54 Decision 1's encryption issue; JSON files encrypt at rest via §54's standard layer with zero special-casing.
+- **Why JSON sidecar, not SQLite**: same reasoning as §55. SRS state is original user data (the only record of "you've reviewed this card 3 times"), not derived. JSON files are human-readable and version cleanly under §62 git; an opaque SQLite sidecar would not.
 
 #### Plugin extraction lifecycle
 
@@ -1135,10 +967,6 @@ Generic — works for any wikilink with a line anchor, not just flashcards. The 
 2. **Review UI surface — Decision: (A) slash command opens a modal.** Lightweight, ad-hoc — start a review session from any note via `/review`. Doesn't require a persistent UI affordance in the sidebar or tab bar. (C) — adding a sidebar due-count badge alongside — stays available as a Phase 3 nice-to-have, but the modal is the v1 surface.
 
 3. **Card rendering — Decision: (A) reuse the existing `marked` pipeline.** Same renderer `NoteViewer` already uses. Wikilinks, math (when §52 ships), inline images, code highlighting — all just work because they already work in `NoteViewer`. Smaller plugin bundle (no new renderer) and free improvements when the core pipeline is upgraded.
-
-#### Interaction with §54 (encryption)
-
-JSON sidecars at `.hnotes/flashcards/*.json` are ordinary files — encrypt at rest via §54's standard layer with zero plugin-side change. The plugin runs in the WASM sandbox and receives the decrypted JSON bytes via the host functions. Source notes are also encrypted via the standard layer; `hnotes_read_note` returns decrypted bytes. The encryption boundary stays in core; the plugin never sees keys or ciphertext.
 
 #### Interaction with §53 (task aggregation)
 
@@ -1259,6 +1087,546 @@ Reuse the existing date formatting utilities (`@utils/format`,
 - Retroactively applying attributes to existing notes.
 - Per-note-type or per-folder attribute sets.
 - Conditional / computed values beyond the simple token list.
+
+---
+
+### 59. Whiteboard Note Node
+
+Add a **note node** to the whiteboard: a node that embeds a workspace markdown
+note, **renders the note's actual markdown** as a live preview inside the node,
+and **opens the full note when clicked**. This turns the whiteboard into a
+spatial index over notes — pin notes onto a board, see their content at a
+glance, jump into any of them.
+
+#### Guiding principle: a node is a *reference to* a note, not a copy
+
+The node stores only a **path** to an existing `.md` note. The preview is
+derived from that note's current content — edit the note (anywhere), the node's
+preview updates. The whiteboard never becomes a second source of truth for note
+content. (Mirrors how the SRS spec §57 treats cards as a projection of notes.)
+
+#### Behaviour
+
+- **Create**: drag an `.md` file from the file tree onto the canvas, **or** a
+  "Note" tool in the whiteboard toolbar that opens the note picker (pick an
+  existing note, or create a new one and drop the node in). Default node size
+  ~240×180, resizable.
+- **Preview**: the node body renders the note's markdown (title + a clamped
+  excerpt of the body — first N blocks / fade-out at the bottom). Read-only.
+- **Open**: **double-click** opens the note in a tab via the existing note-open
+  flow (same as clicking the file in the tree). A single click only **selects**
+  the node, so it stays draggable/resizable on the canvas.
+- **Live**: when the underlying note is saved, visible note-node previews
+  refresh. Moved/renamed note → the node follows (path update) where the rename
+  flow can signal it; deleted note → the node shows a "missing note" state with
+  the option to re-link or remove.
+
+#### The hard part: rendering HTML markdown over a Fabric.js canvas
+
+The whiteboard is **Fabric.js** (canvas-rendered, with a rough.js patch). You
+can't put real HTML inside a `<canvas>` object, so the note preview needs an
+**HTML overlay**: a DOM element (the rendered markdown) absolutely positioned
+over the canvas and kept in sync with the node's position under pan/zoom/move/
+resize via Fabric's viewport transform. This is the central technical decision
+and the bulk of the work. Three options:
+
+1. **HTML overlay (recommended).** A pooled set of absolutely-positioned DOM
+   nodes, one per *visible* note node, transformed to match the Fabric object's
+   screen rect on every `after:render` / viewport change. Real, live, selectable
+   markdown. Cost: overlay/canvas sync (z-order, pan/zoom math, hit-testing,
+   export-to-image won't capture the overlay).
+2. **Rasterise to a Fabric image.** Render markdown → HTML → snapshot (e.g.
+   html2canvas) → `FabricImage`. Stays inside the canvas model (export "just
+   works"), but it's heavy, non-live, and blurry on zoom.
+3. **Canvas-text approximation.** A Fabric `Textbox` with a plain-text excerpt —
+   no real markdown. Cheapest, but fails the "render the actual MD" requirement.
+
+**Decided: (1), the HTML overlay**, for the body preview — with the node's
+*frame/chrome* (border, title bar, selection handles, drag/resize) remaining a
+real Fabric object so it participates in selection, grouping, frames, and the
+existing tooling. I.e. a Fabric object owns geometry + interaction; an overlay
+owns the rendered body. **On export**, since the overlay isn't part of the
+canvas, each visible note node's body is rasterised (render the overlay HTML to
+an image) and composited into the exported PNG so previews appear — see
+decision 4.
+
+#### Reuses what we already have
+
+- **`renderMarkdown`** (`@utils/markdown.ts`) — the sanitised markdown→HTML
+  pipeline (kept after the NoteViewer removal precisely because it's the
+  general-purpose renderer). The overlay sets `{@html renderMarkdown(body)}`.
+  Clamp/excerpt before rendering for performance.
+- **Custom Fabric object kind** — add `kind: 'note'` with a `notePath` field,
+  whitelisted in `canvas.toObject` alongside the existing custom fields, so it
+  serialises into the `.wb` JSON like `rect`/`text`/`frame`.
+- **Note open flow** + file-tree drag + note picker — reuse existing stores.
+
+#### Data model
+
+- Fabric object: `{ kind: 'note', notePath: string, ...geometry }`.
+- No note content is persisted in the whiteboard JSON — only the path. Content
+  is fetched/rendered on load (lazily, for visible nodes).
+
+#### Acceptance
+
+- Drop a note onto a board → a node appears rendering that note's markdown
+  (headings, lists, etc., not raw text).
+- Editing the note elsewhere and saving → the node preview updates.
+- Single click selects the node (stays draggable/resizable); **double-click**
+  opens the note in a tab.
+- Pan / zoom / move / resize → the rendered body stays aligned to the node.
+- Deleting the underlying note → node shows a missing-note state, not a crash.
+- Reload the board → nodes restore from their stored paths.
+- Exporting the board to an image includes each note node's **rasterised**
+  rendered body, not just its chrome.
+
+#### Resolved decisions
+
+1. **Body rendering: HTML overlay** — a pooled DOM overlay per *visible* node,
+   transformed to match the Fabric object's screen rect (option 1 above). This
+   is the architecture for the whole feature.
+2. **Reference existing notes only** (v1) — the node stores a `notePath` to an
+   existing `.md`; no inline note content. "Create note from node" is a possible
+   thin follow-up, not v1.
+3. **Double-click to open**; single click selects (keeps nodes manipulable on
+   the canvas).
+4. **Rasterise on export** — on board image export, each visible note node's
+   overlay body is snapshotted to an image and composited into the PNG so the
+   rendered markdown appears, not just the node chrome.
+
+#### Non-goals (v1)
+
+- Editing note content inside the node (open the note to edit).
+- Embedding non-markdown items (databases/whiteboards/diagrams) as nodes.
+- Two-way links / backlink auto-creation from board placement.
+- Live collaborative cursors / multi-user board state.
+
+---
+
+### 60. Notes-as-Database Queries (Dataview)
+
+Query the **note vault itself** by frontmatter + metadata and render the results
+inline as a table / list / board. This is the payoff of §58 Auto Attributes:
+once notes carry structured `key: value` frontmatter, you can ask "all notes
+where `status = draft`, sorted by `created`" and get a live view. Distinct from
+the existing standalone SQLite **databases** — this queries *notes*, not a
+separate table.
+
+#### Guiding principle: notes are the rows, frontmatter are the columns
+
+Every markdown note is a row; its frontmatter keys are columns, plus implicit
+fields (`path`, `name`, `folder`, `tags`, `created`/`modified`, word count,
+backlink count). A query is a live projection — add a note, edit a value, the
+view updates. No separate datastore is authored; the vault *is* the table.
+
+#### Authoring + surfaces
+
+- A new fenced block ` ```notequery ` (parallels the existing `dbquery` /
+  `dataviz` fences and their `CodeBlockNodeView`). Body is a small query spec:
+  a `from` (folder/tag filter), `where` (frontmatter predicates), `sort`,
+  `limit`, and `fields` to display, plus a `view: table|list|board|cards`.
+- Renders via the **existing database view components** (`DatabaseTableView` /
+  `KanbanView` / a list) in read-only mode — reuse, don't rebuild.
+- A `/Notes Query` slash command inserts a starter block; a small builder UI
+  (dropdowns over known frontmatter keys) is a phase-2 nicety.
+
+#### Architecture
+
+- **Note index (backend).** Maintain a queryable index of every note's
+  frontmatter + metadata (built on save, like backlink scanning). Two options:
+  (a) project frontmatter into a SQLite table the existing query engine can hit
+  (reuses `queryDatabase`), or (b) a purpose-built in-memory index. Rec: (a) —
+  it reuses the whole SQL + view stack and makes `notequery` largely a
+  thin translation layer to SQL over a `notes` table.
+- **Frontmatter typing.** Values are strings in YAML; the index should coerce
+  obvious types (number, date, bool, list) for sane `where`/`sort`. Document the
+  coercion rules.
+- **Live refresh.** Re-run visible queries on note save / create / delete /
+  rename (debounced), same trigger surface as backlinks.
+
+#### Acceptance
+
+- A `notequery` for `status: draft` renders a table of matching notes with the
+  chosen frontmatter columns; clicking a row opens that note.
+- Editing a note's `status` and saving updates the query result.
+- `sort`/`limit`/`board` (group-by a frontmatter key) all work.
+- Notes with no frontmatter simply don't match attribute predicates (no crash).
+
+#### Open questions / decisions
+
+1. **Index via SQLite projection vs bespoke index?** (Rec: SQLite projection.)
+2. **Query syntax**: YAML-ish config (like dataviz) vs a SQL subset vs DQL-style
+   DSL? (Rec: YAML-ish config for v1, lower learning curve; SQL escape hatch
+   later.)
+3. **Editable results?** (Rec: read-only v1 — editing a cell would write the
+   source note's frontmatter, powerful but riskier; defer.)
+
+#### Non-goals (v1)
+
+- Editing notes through the query result.
+- Joins across notes; computed/rollup columns.
+- Querying note *body* content (that's semantic search §51 / full-text).
+
+---
+
+### 61. Transclusion / Block Embeds
+
+Inline another note (or a section of it) inside the current note with
+`![[note]]` or `![[note#heading]]`, rendered live. The in-document complement to
+the §59 whiteboard note node — same "reference, don't copy" principle, different
+surface.
+
+#### Syntax + behaviour
+
+- `![[note]]` — embed the whole note body (frontmatter stripped).
+- `![[note#heading]]` — embed just that heading's section (until the next
+  same-or-higher heading).
+- `![[note#^blockid]]` — embed a single block (phase 2; needs block IDs).
+- Rendered read-only with a subtle "embedded from <note>" affordance + a click
+  to open the source. Editing happens in the source note.
+
+#### Architecture
+
+- A **marked extension** + **TipTap node view** mirroring the existing wikilink
+  and `dbquery`/`dataviz` embed plumbing. The embed placeholder carries the
+  target path + optional anchor; the node view fetches the source and renders it
+  with `renderMarkdown` / `getMarkedInstance` (already retained for exactly this
+  kind of reuse).
+- **Recursion guard** — A embeds B embeds A must terminate; track an embed stack
+  / max depth and render a "cycle" stub.
+- **Section slicing** — resolve `#heading` to a body slice via the heading list
+  (reuse the outline/heading parse).
+- **Live refresh** — re-render embeds when the source note saves.
+
+#### Acceptance
+
+- `![[Other Note]]` renders Other Note's content inline; editing Other Note
+  updates the embed.
+- `![[Other Note#Section]]` renders only that section.
+- A → B → A cycle renders a guard stub, not an infinite loop / crash.
+- Export/print includes embedded content.
+
+#### Open questions / decisions
+
+1. **Block-level embeds (`^blockid`) in v1, or sections only?** (Rec: sections
+   v1; block IDs are their own mini-feature.)
+2. **Editable transclusions** (edit-in-place writing back to source)? (Rec:
+   read-only v1.)
+
+#### Non-goals (v1)
+
+- Editing the source through the embed.
+- Embedding non-markdown (use the existing dbquery/dataviz fences for those).
+
+---
+
+### 62. Git Integration (Versioning / Sync)
+
+Back the workspace with a git repository: commit note history, optionally push
+to a remote, and browse/restore past versions. Notes and canvases are
+text/JSON (git-friendly); the open question this spec must answer is **how
+SQLite databases coexist with git**, since they're binary.
+
+#### Guiding principle: text content gets real history; binaries get safe handling
+
+- **Notes (`.md`)** — clean line diffs, real history, mergeable.
+- **Canvases (`.diagram`, whiteboards, written notes — JSON)** — diffable but
+  noisy; history works, line-merges are unreliable (treat as last-write-wins on
+  conflict).
+- **Databases (SQLite, binary)** — the crux (below).
+
+#### Behaviour
+
+- **Enable in Settings** (a new "Sync / Git" area): init repo, set remote,
+  choose commit cadence — manual ("Commit now"), on-save (debounced), or
+  periodic. Optional auto-push.
+- **History view** — per-note timeline of commits with a diff + "restore this
+  version" (pairs naturally with a general §version-history surface).
+- **Status surface** — dirty/ahead/behind indicator; conflict prompt.
+
+#### The SQLite question (the part to get right)
+
+Binary SQLite files don't diff or merge in git. Options, in preference order:
+
+1. **Dual-write a text dump (recommended).** On save, also export each database
+   to a deterministic `.sql` dump (schema + `INSERT`s, stable row order) stored
+   beside (or instead of) the binary. Git tracks the **dump** → real diffs,
+   reviewable history, line-level merge in many cases. The binary `.db` is
+   rebuilt from the dump on load and **git-ignored** (or committed but treated as
+   a derived artifact). Cost: export/import on save/load; large DBs produce large
+   dumps.
+2. **Commit the binary, last-write-wins.** Simple, but no diff and conflicts mean
+   "pick a whole file." Fine for single-user/single-device.
+3. **Git LFS for `.db`.** Keeps the repo light but still no semantic diff/merge.
+
+Recommend **(1)** for databases the user wants versioned, with a per-database
+toggle and a sane default (dump on for small DBs, binary/LFS for large). The
+`.gitignore` should exclude transient files (sql.js temp, caches) regardless.
+
+#### Architecture
+
+- **Backend git wrapper** — init/add/commit/log/diff/checkout/push/pull over the
+  workspace dir (a real `git` binary or a lib). The frontend drives it via new
+  API endpoints; no git logic in the browser.
+- **Per-workspace** repo (each workspace root is its own repo).
+- **Conflict policy** — text: present a merge/diff UI; binary DB: choose-a-side
+  (or rely on the dump in option 1).
+
+#### Acceptance
+
+- Enable git → workspace becomes a repo; editing + saving a note creates a
+  commit (per the chosen cadence).
+- A note's history view shows past versions with diffs and restores one.
+- A database changes → its `.sql` dump diff is reviewable in history (option 1);
+  reload reconstructs the binary from the dump.
+- Push to a configured remote succeeds; pull surfaces conflicts safely.
+
+#### Open questions / decisions
+
+1. **SQLite strategy: dual-write dump (rec) vs binary vs LFS** — decide first;
+   it shapes the storage layer.
+2. **Commit cadence default** — manual vs debounced-on-save? (Rec: manual to
+   start, opt-in auto.)
+3. **Conflict UX** for JSON canvases — three-way merge attempt or last-write-wins
+   with a backup? (Rec: last-write-wins + keep the loser as a `.conflict` file.)
+4. **Embedded vs system git** — bundle a git lib or require a system `git`?
+
+#### Non-goals (v1)
+
+- In-app branching/merging workflows beyond conflict resolution.
+- Real-time multi-user collaboration (git is async versioning, not CRDT sync).
+- Per-row database merge (the dump enables line-merge, not semantic row-merge).
+
+---
+
+### 63. AI Note Actions (Auto-tag / Summarize / Link) — Extensible Stub
+
+A small, **extensible framework** of one-shot "AI actions" that read the current
+note and propose a change — built-in stubs for **auto-tag**, **auto-summarize**,
+and **auto-link** — each driven by an editable prompt, configurable in Settings.
+Ships as a *stub*: the framework + a few default actions, designed so more
+actions (built-in or plugin) drop in later.
+
+#### Guiding principle: suggestions, applied with consent; prompts are data
+
+- Actions never silently mutate a note. They produce a **proposal** (tags to
+  add, a summary block, links to insert) shown for review → apply / dismiss.
+- Each action is `{ id, label, prompt, output: tags|frontmatter|section|inline,
+  enabled, model? }`. The **prompt is user-editable config**, not hardcoded —
+  that's what makes it a stub/extensible.
+- Reuses the existing AI provider/config (`aiConfig`, the chat/tool
+  infrastructure) — no new provider wiring.
+
+#### Built-in stub actions
+
+- **Auto-tag** — suggest frontmatter `tags` from the note body; apply via the
+  existing tag/frontmatter helpers (`setTagsInFrontmatter`).
+- **Auto-summarize** — generate a summary; output to a `summary:` frontmatter
+  attribute (ties §58) or a "## Summary" section (configurable).
+- **Auto-link** — suggest `[[wikilinks]]` to existing notes whose titles/topics
+  appear; insert on accept (pairs with §66 graph / unlinked-mentions).
+
+#### Settings (Settings → AI, or a new "AI Actions" subsection)
+
+- Enable/disable per action; **edit each action's prompt** (with a reset-to-
+  default); pick the model (defaults to the configured chat model); choose the
+  output target where applicable.
+- "Add custom action" (phase 2) — id + label + prompt + output type → a new
+  action in the menu. The built-ins are just seeded entries in the same registry.
+
+#### Architecture
+
+- **Action registry store** (mirrors the settings-section registry pattern):
+  built-ins registered at startup with default prompts; user overrides persisted
+  (localStorage or workspace settings).
+- **Runner** — builds the request from `prompt` + note context, calls the AI
+  provider, parses the structured result (tags list / text / link targets),
+  hands it to a **proposal UI** (diff-style for body edits, chip list for tags).
+- **Invocation** — a toolbar menu / slash command ("AI: …") listing enabled
+  actions; runs on the current note.
+- **Plugin extensibility** (phase 2) — plugins can register actions via the
+  existing plugin system, so this is also a plugin showcase like §56/§57.
+
+#### Acceptance
+
+- Run "Auto-tag" → proposed tags appear for review; accepting writes them to
+  frontmatter.
+- Editing the Auto-summarize prompt in Settings changes the output; reset
+  restores the default.
+- Disabling an action removes it from the menu.
+- With no AI configured, actions are disabled with a "configure AI" hint.
+
+#### Open questions / decisions
+
+1. **Prompt storage**: global (localStorage) vs per-workspace? (Rec: global v1.)
+2. **Output application**: always review, or an opt-in "apply directly" per
+   action? (Rec: always review v1.)
+3. **Structured output**: rely on the model returning JSON vs a tool/function
+   call? (Rec: tool-call/structured output via the existing tool loop for
+   reliability.)
+
+#### Non-goals (v1)
+
+- Background/automatic runs on every save (explicit invocation only).
+- Multi-note batch actions (one note at a time v1).
+- Custom-action authoring UI (phase 2; built-ins + prompt editing first).
+
+---
+
+### 64. Whiteboard Connectors (between nodes)
+
+Draw labeled **connectors** (edges) between whiteboard objects — especially the
+§59 note nodes — so a board becomes a hand-arranged graph: nodes are notes,
+edges are relationships you draw. Builds directly on §59 and the Fabric.js
+object model.
+
+#### Behaviour
+
+- A **connector tool**: drag from one object's edge/anchor to another to link
+  them. Connectors **re-route** when either endpoint moves/resizes (anchored to
+  objects, not absolute points).
+- **Endpoints**: snap to object anchor points (sides/corners) or a free point.
+- **Style**: straight / orthogonal / curved; optional arrowhead(s); an optional
+  inline **label**.
+- Deleting a node deletes its connectors; deleting a connector leaves nodes.
+
+#### Architecture
+
+- A custom Fabric object `kind: 'connector'` storing `{ fromId, toId,
+  fromAnchor, toAnchor, style, label }`, whitelisted in `canvas.toObject` like
+  the other custom kinds. Geometry is **derived** from the referenced objects'
+  current rects on every render / object:moving (not stored as absolute coords),
+  consistent with §59's "object owns geometry" approach.
+- Re-route on `object:moving` / `object:scaling`; recompute the path from the
+  two anchor rects (rough.js styling stays available for sketchy edges).
+- Labels can be a small Fabric text bound to the path midpoint (or an overlay,
+  reusing §59's overlay sync if rich labels are wanted — likely overkill;
+  plain text v1).
+
+#### Acceptance
+
+- Draw a connector between two note nodes; move either node → the connector
+  follows.
+- Add an arrowhead + label; both persist and reload from the `.wb` JSON.
+- Delete a node → its connectors are removed.
+
+#### Open questions / decisions
+
+1. **Routing**: straight v1, orthogonal/curved later? (Rec: straight +
+   optional arrowhead v1; orthogonal phase 2.)
+2. **Anchors**: fixed side anchors vs nearest-point auto-anchor? (Rec: auto
+   nearest-edge v1, manual anchors later.)
+3. **Connect any object, or note-nodes only?** (Rec: any object — it's the same
+   mechanism; note nodes are just the headline use.)
+
+#### Non-goals (v1)
+
+- Auto-layout / graph algorithms (it's hand-arranged).
+- Turning connectors into real backlinks in the notes (board-only v1).
+
+---
+
+### 65. Command Palette + Quick Switcher
+
+Two keyboard surfaces: a **quick switcher** (⌘P) to fuzzy-jump to any note, and a
+**command palette** (⌘⇧P) to run any action by name. Standard power-user
+navigation, and a natural home for the growing set of features.
+
+#### Behaviour
+
+- **Quick switcher (⌘P)** — fuzzy search over note paths/titles (reuse the
+  existing search index); Enter opens in a tab, modifier opens in a split/new
+  tab; recent-notes first when empty.
+- **Command palette (⌘⇧P)** — fuzzy search over a **command registry**: every
+  registerable action (new note, toggle focus mode, switch theme, open settings
+  section, run an AI action §63, insert a notequery §60, etc.) with its name +
+  optional keybinding shown.
+- Keyboard-first: arrow keys, Enter, Esc; scrim + centered palette (reuse the
+  Almanac modal/popover styling).
+
+#### Architecture
+
+- A **command registry store** (mirrors the settings-section registry): `{ id,
+  title, group, run(), keybinding?, when?() }`. Features register their commands
+  at startup; the palette is just a fuzzy list over the registry. This also
+  gives a single place to later surface/edit **keybindings**.
+- **Quick switcher** reuses the note search/index already powering ⌘K search.
+- A lightweight global **keybinding dispatcher** maps chords → command ids
+  (foundation for user-customizable shortcuts later).
+
+#### Acceptance
+
+- ⌘P → type → Enter opens the matching note.
+- ⌘⇧P → "focus" runs Toggle Focus Mode; "theme" lists theme commands.
+- New features can register a command in one call and it appears in the palette.
+- Esc closes; nothing steals focus from the editor when closed.
+
+#### Open questions / decisions
+
+1. **Relationship to existing ⌘K search** — fold quick-switcher into it, or a
+   separate leaner ⌘P? (Rec: separate ⌘P switcher tuned for speed; ⌘K stays
+   full search.)
+2. **User-customizable keybindings in v1**, or just defaults + the registry
+   foundation? (Rec: defaults v1; customization later on the registry.)
+
+#### Non-goals (v1)
+
+- User-editable keybindings UI (foundation only).
+- Command arguments / multi-step palettes (single-shot commands v1).
+
+---
+
+### 66. Global Graph View
+
+A force-directed graph of the whole vault: nodes are notes, edges are
+`[[wikilinks]]` (from the backlink index). A single surface to see the shape of
+your knowledge and navigate by structure. Distinct from the existing **per-note
+radial mindmap** (§34) — this is the *global* web.
+
+#### Behaviour
+
+- A graph **tab/surface**: notes as nodes (size by backlink count / degree),
+  links as edges (directional). Click a node → open the note; hover → highlight
+  neighborhood.
+- **Controls**: filter by folder/tag, search-to-highlight, toggle orphans
+  (no links), depth-limit around a focused note ("local graph" mode), basic
+  force/spacing sliders.
+- **Live-ish**: rebuild from the backlink index on demand / on save (debounced);
+  large vaults may need a manual "rebuild".
+
+#### Architecture
+
+- **Data** from the existing **backlinks store** (`getBacklinks`, the wikilink
+  scan) — extend it (or a sibling) to expose the full edge list (all notes +
+  all `[[links]]`), not just one note's incoming links. The scan already walks
+  `.md` for `[[wikilink]]`s; this aggregates it vault-wide.
+- **Render** with a force-directed layout (a small lib or a custom
+  velocity-Verlet sim) onto canvas/SVG; reuse the Almanac canvas idioms. Keep it
+  off the Fabric whiteboard — this is a generated view, not an editable board.
+- **Performance** — cap rendered nodes, cluster/aggregate folders at scale,
+  web-worker the layout for big vaults (phase 2).
+
+#### Acceptance
+
+- Open the graph → notes and their wikilinks render; clicking a node opens it.
+- A new `[[link]]` (after save/rebuild) appears as an edge.
+- Filter by tag/folder narrows the graph; orphan toggle hides unlinked notes.
+- "Local graph" around a note shows only its N-hop neighborhood.
+
+#### Open questions / decisions
+
+1. **Edges**: wikilinks only, or also tags / frontmatter relations / §64
+   connectors? (Rec: wikilinks v1; tag-edges as a toggle later.)
+2. **Render target**: canvas vs SVG? (Rec: canvas for node counts; SVG only if
+   small.)
+3. **Live vs manual rebuild** at scale? (Rec: incremental on save for small
+   vaults, manual "rebuild" affordance always available.)
+
+#### Non-goals (v1)
+
+- Editing notes/links from the graph (navigation + view only).
+- 3D graph; physics tuning beyond a couple of sliders.
+- Replacing the per-note mindmap (§34) — they coexist.
 
 ---
 
