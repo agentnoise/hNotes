@@ -1,0 +1,215 @@
+<script lang="ts">
+  /**
+   * QueryEmbed (§67) — the unified query renderer. Runs a `query` fence against
+   * a source (`notes` or a database path) via `POST /query` and renders the rows
+   * as table / list / board. Database results keep editable cells; notes results
+   * are read-only and open the note on click (via the hidden `_path` column).
+   * Re-runs when the query or the relevant source revision changes.
+   */
+  import { runUnifiedQuery } from '@api/client';
+  import { getDbRevision, updateCell, getWorkspaceRoot } from '@stores/database.svelte';
+  import { getNotesRevision } from '@stores/notesRevision.svelte';
+  import { openTab } from '@stores/tabs.svelte';
+  import type { DbQueryColumn, UnifiedQueryResponse, ColumnDef, ColumnType } from '@app-types/index';
+  import type { QueryView } from '@utils/queryConfig';
+  import CellEditor from './database/CellEditor.svelte';
+
+  interface Props {
+    from: string;
+    sql: string;
+    view: QueryView;
+    board?: string;
+    parseError?: string | null;
+  }
+
+  let { from, sql, view, board, parseError = null }: Props = $props();
+
+  let result = $state<UnifiedQueryResponse | null>(null);
+  let error = $state<string | null>(null);
+  let loading = $state(true);
+
+  const isNotes = $derived(from === 'notes');
+
+  // Re-run on query change or the relevant source revision bump.
+  $effect(() => {
+    void sql;
+    void (from === 'notes' ? getNotesRevision() : getDbRevision(from));
+    if (parseError) {
+      loading = false;
+      return;
+    }
+    void run();
+  });
+
+  async function run(): Promise<void> {
+    loading = true;
+    error = null;
+    try {
+      result = await runUnifiedQuery(from, sql, getWorkspaceRoot() || undefined);
+    } catch (e) {
+      result = null;
+      error = e instanceof Error ? e.message : 'Query failed';
+    } finally {
+      loading = false;
+    }
+  }
+
+  // --- shared column helpers (mirror DbQueryEmbed) ---
+  function isEditableColumn(col: DbQueryColumn): boolean {
+    return col.col_id !== null && col.type !== null;
+  }
+  function toColumnDef(col: DbQueryColumn): ColumnDef {
+    return { id: col.col_id ?? col.name, name: col.name, type: (col.type ?? 'text') as ColumnType, options: col.options };
+  }
+  function columnHeader(name: string): string {
+    return name === '_db_path' ? 'Source' : name;
+  }
+  function colIndex(name: string): number {
+    return result ? result.columns.findIndex((c) => c.name === name) : -1;
+  }
+  const rowIdIndex = $derived(colIndex('_row_id'));
+  const pathIndex = $derived(colIndex('_path'));
+  const visibleColumnIndices = $derived.by((): number[] => {
+    if (!result) return [];
+    return result.columns
+      .map((c, i) => ({ c, i }))
+      .filter(({ c }) => c.name === '_db_path' || !c.name.startsWith('_'))
+      .map(({ i }) => i);
+  });
+  /** First visible column index — the label column for list/board. */
+  const labelIndex = $derived.by((): number => {
+    const nameIdx = colIndex('name');
+    if (nameIdx >= 0) return nameIdx;
+    return visibleColumnIndices[0] ?? 0;
+  });
+
+  function renderReadOnly(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'boolean') return value ? '✓' : '';
+    if (Array.isArray(value)) return value.join(', ');
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+  }
+
+  function handleSave(rowIdx: number, colIdx: number, value: unknown): void {
+    if (!result) return;
+    const col = result.columns[colIdx];
+    if (!isEditableColumn(col) || rowIdIndex === -1) return;
+    const rowId = result.rows[rowIdx][rowIdIndex];
+    if (typeof rowId !== 'string') return;
+    void updateCell(from, rowId, col.col_id as string, value);
+  }
+
+  function openRow(row: unknown[]): void {
+    if (pathIndex < 0) return;
+    const path = row[pathIndex];
+    if (typeof path === 'string' && path) openTab(path);
+  }
+
+  // Board grouping by the configured column.
+  const groups = $derived.by(() => {
+    if (view !== 'board' || !board || !result) return [];
+    const bi = colIndex(board);
+    if (bi < 0) return [];
+    const map = new Map<string, unknown[][]>();
+    for (const row of result.rows) {
+      const k = renderReadOnly(row[bi]) || '—';
+      if (!map.has(k)) map.set(k, []);
+      map.get(k)!.push(row);
+    }
+    return [...map.entries()].map(([title, rows]) => ({ title, rows }));
+  });
+</script>
+
+<div class="qe" contenteditable="false">
+  {#if parseError}
+    <div class="qe-error"><strong>query:</strong> {parseError}</div>
+  {:else if error}
+    <div class="qe-error"><strong>query:</strong> {error}</div>
+  {:else if loading && !result}
+    <div class="qe-muted">Running…</div>
+  {:else if result}
+    {@const r = result}
+    {#if r.rows.length === 0}
+      <div class="qe-muted">No matching {isNotes ? 'notes' : 'rows'}.</div>
+    {:else if view === 'list'}
+      <ul class="qe-list">
+        {#each r.rows as row, i (i)}
+          <li>
+            {#if pathIndex >= 0}
+              <button type="button" class="qe-link" onclick={() => openRow(row)}>{renderReadOnly(row[labelIndex])}</button>
+            {:else}
+              <span class="qe-line">{renderReadOnly(row[labelIndex])}</span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {:else if view === 'board'}
+      <div class="qe-board">
+        {#each groups as group (group.title)}
+          <div class="qe-col">
+            <div class="qe-col-head">{group.title} <span class="qe-count">{group.rows.length}</span></div>
+            {#each group.rows as row, i (i)}
+              {#if pathIndex >= 0}
+                <button type="button" class="qe-card" onclick={() => openRow(row)}>{renderReadOnly(row[labelIndex])}</button>
+              {:else}
+                <div class="qe-card qe-card--static">{renderReadOnly(row[labelIndex])}</div>
+              {/if}
+            {/each}
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <table class="qe-table">
+        <thead>
+          <tr>{#each visibleColumnIndices as ci (ci)}<th>{columnHeader(r.columns[ci].name)}</th>{/each}</tr>
+        </thead>
+        <tbody>
+          {#each r.rows as row, rowIdx (rowIdx)}
+            <tr class:clickable={pathIndex >= 0} onclick={pathIndex >= 0 ? () => openRow(row) : undefined}>
+              {#each visibleColumnIndices as ci (ci)}
+                {@const col = r.columns[ci]}
+                <td>
+                  {#if r.editable && isEditableColumn(col)}
+                    <CellEditor value={row[ci]} column={toColumnDef(col)} onSave={(v) => handleSave(rowIdx, ci, v)} />
+                  {:else}
+                    {renderReadOnly(row[ci])}
+                  {/if}
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+    <div class="qe-foot">
+      {#if !isNotes && r.editable}<span class="qe-badge">editable</span>{/if}
+      {r.rows.length} {isNotes ? 'note' : 'row'}{r.rows.length === 1 ? '' : 's'}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .qe { margin: 8px 0; font-family: var(--font-read); font-size: 14px; color: var(--color-text-primary); }
+  .qe-error { padding: 8px 10px; border: 1px solid var(--color-border-danger); background: var(--color-danger-light); color: var(--color-danger); font-size: 13px; }
+  .qe-muted { color: var(--color-text-tertiary); font-style: italic; font-size: 13px; }
+  .qe-table { width: 100%; border-collapse: collapse; border: 1px solid var(--color-border-strong); }
+  .qe-table th { text-align: left; font-family: var(--font-ui); font-weight: 700; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-text-secondary); padding: 6px 10px; border-bottom: 2px solid var(--color-border-strong); }
+  .qe-table td { padding: 6px 10px; border-bottom: 1px solid var(--color-border-primary); }
+  .qe-table tr.clickable { cursor: pointer; }
+  .qe-table tr.clickable:hover { background: var(--color-surface-hover); }
+  .qe-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-border-primary); }
+  .qe-list li { border-bottom: 1px solid var(--color-border-primary); }
+  .qe-list li:last-child { border-bottom: none; }
+  .qe-link, .qe-card { display: block; width: 100%; text-align: left; background: transparent; border: none; cursor: pointer; color: var(--color-text-link); font-family: var(--font-read); font-size: 14px; padding: 7px 10px; }
+  .qe-line { display: block; padding: 7px 10px; }
+  .qe-link:hover, .qe-card:hover { background: var(--color-surface-hover); }
+  .qe-board { display: flex; gap: 12px; overflow-x: auto; }
+  .qe-col { flex: 0 0 220px; border: 1px solid var(--color-border-primary); }
+  .qe-col-head { font-family: var(--font-ui); font-weight: 700; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-text-secondary); padding: 6px 10px; border-bottom: 2px solid var(--color-border-strong); }
+  .qe-count { font-family: var(--font-mono); color: var(--color-text-tertiary); }
+  .qe-card { border-bottom: 1px solid var(--color-border-primary); }
+  .qe-card--static { color: var(--color-text-primary); cursor: default; }
+  .qe-foot { margin-top: 4px; font-family: var(--font-mono); font-size: 10.5px; color: var(--color-text-tertiary); display: flex; gap: 8px; align-items: center; }
+  .qe-badge { padding: 1px 6px; border-radius: 0; background: var(--color-success-light); color: var(--color-success-text); text-transform: uppercase; letter-spacing: 0.06em; }
+</style>

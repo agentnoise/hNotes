@@ -1,0 +1,78 @@
+import { describe, it, expect } from 'vitest';
+import { parseQueryFence, buildQuerySQL } from './queryConfig';
+
+function build(body: string): string {
+  const { config, error } = parseQueryFence(body);
+  expect(error).toBeNull();
+  return buildQuerySQL(config!);
+}
+
+describe('parseQueryFence', () => {
+  it('requires a from: source', () => {
+    expect(parseQueryFence('where: status = draft').error).toMatch(/from:/);
+  });
+
+  it('parses source, filters, sort, limit, fields, view', () => {
+    const { config } = parseQueryFence(
+      `from: notes
+       folder: research
+       tag: project
+       where: status = draft
+       sort: created desc
+       limit: 10
+       fields: name, status
+       view: list`,
+    );
+    expect(config).toMatchObject({
+      from: 'notes', folder: 'research', tag: 'project', limit: 10,
+      sort: { key: 'created', dir: 'desc' }, fields: ['name', 'status'], view: 'list',
+    });
+  });
+
+  it('board view requires a board key', () => {
+    expect(parseQueryFence('from: notes\nview: board').error).toMatch(/board/);
+  });
+});
+
+describe('buildQuerySQL — notes source', () => {
+  it('selects path AS _path + json_extract for frontmatter', () => {
+    const sql = build('from: notes\nfields: name, status');
+    expect(sql).toContain('SELECT path AS _path, name, json_extract(fm, \'$.status\') AS "status" FROM notes');
+  });
+
+  it('folder + tag + predicate filters', () => {
+    const sql = build('from: notes\nfolder: research\ntag: idea\nwhere: status = draft');
+    expect(sql).toContain("(folder = 'research' OR folder LIKE 'research/%')");
+    expect(sql).toContain("(',' || ifnull(tags, '') || ',') LIKE '%,idea,%'");
+    expect(sql).toContain("json_extract(fm, '$.status') = 'draft'");
+  });
+
+  it('numeric implicit column compares unquoted; contains → LIKE', () => {
+    expect(build('from: notes\nwhere: word_count > 100')).toContain('word_count > 100');
+    expect(build('from: notes\nwhere: title contains plan')).toContain("json_extract(fm, '$.title') LIKE '%plan%'");
+  });
+});
+
+describe('buildQuerySQL — database source', () => {
+  it('uses bracket-quoted logical columns over the data table (no _path)', () => {
+    const sql = build('from: projects/tasks\nfields: title, status\nwhere: status = open');
+    expect(sql).toContain('FROM data');
+    expect(sql).toContain('SELECT [title], [status] FROM data');
+    expect(sql).toContain("WHERE [status] = 'open'");
+    expect(sql).not.toContain('_path');
+    expect(sql).not.toContain('json_extract');
+  });
+});
+
+describe('buildQuerySQL — escape hatch + sort/limit', () => {
+  it('uses raw sql verbatim when provided', () => {
+    const sql = build('from: notes\nsql: SELECT name FROM notes WHERE 1=1');
+    expect(sql).toBe('SELECT name FROM notes WHERE 1=1');
+  });
+
+  it('renders sort + limit', () => {
+    const sql = build('from: notes\nsort: created desc\nlimit: 5');
+    expect(sql).toContain('ORDER BY created DESC');
+    expect(sql).toContain('LIMIT 5');
+  });
+});

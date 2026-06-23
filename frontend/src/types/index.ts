@@ -574,6 +574,13 @@ export interface NoteQueryResponse {
   rows: Record<string, NoteQueryCell>[];
 }
 
+/** §67 unified /query result — the database response shape plus a `source`
+ *  discriminator (`notes` rows carry a hidden `_path` column for navigation;
+ *  `database` rows may carry `_row_id` for editing). */
+export interface UnifiedQueryResponse extends DbQueryResponse {
+  source: 'notes' | 'database';
+}
+
 /** Supported dataviz chart types */
 export type DatavizChartType = 'bar' | 'line' | 'pie' | 'scatter' | 'area' | 'table' | 'heatmap' | 'treemap';
 

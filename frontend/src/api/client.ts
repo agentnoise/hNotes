@@ -70,7 +70,7 @@ export {
   queryDatabase,
 } from './databases';
 
-export { runNoteQuery } from './notequery';
+export { runNoteQuery, runUnifiedQuery } from './notequery';
 
 export {
   createWhiteboard,

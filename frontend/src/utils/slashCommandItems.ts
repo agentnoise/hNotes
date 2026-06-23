@@ -334,19 +334,19 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    label: 'Notes Query',
-    description: 'Embed a live query over notes by frontmatter',
+    label: 'Query',
+    description: 'Embed a live query over notes or a database',
     icon: '🗂️',
-    id: 'notequery',
+    id: 'query',
     action: ({ editor, range }) => {
-      const template = 'where: status = draft\nsort: created desc\nfields: name, status, created\nview: table';
+      const template = 'from: notes\nwhere: status = draft\nsort: created desc\nfields: name, status, created\nview: table';
       editor
         .chain()
         .focus()
         .deleteRange(range)
         .insertContent({
           type: 'codeBlock',
-          attrs: { language: 'notequery' },
+          attrs: { language: 'query' },
           content: [{ type: 'text', text: template }],
         })
         .run();
