@@ -59,6 +59,7 @@
     closeSearch,
   } from '@stores/search.svelte';
   import { isFocusMode, exitFocusMode } from '@stores/focusMode.svelte';
+  import { toggleCommandPalette } from '@stores/commands.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
   import FocusIcon from 'lucide-svelte/icons/focus';
 
@@ -115,6 +116,7 @@
       openSearch,
       closeSearch,
       toggleSidebar,
+      toggleCommandPalette,
     }),
   );
 

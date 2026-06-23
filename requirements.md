@@ -1549,7 +1549,18 @@ object model.
 
 ---
 
-### 65. Command Palette + Quick Switcher
+### 65. Command Palette + Quick Switcher — ✅ Command palette shipped (v1)
+
+Decisions: command palette + registry first (⌘K already covers note search, so
+the separate ⌘P quick-switcher is **deferred**); defaults-only keybindings (no
+customization UI yet). Shipped: `@stores/commands.svelte.ts` (registry mirroring
+the settings-section pattern — `registerCommand({id,title,group,run,keybinding?,
+when?})`, `getCommands`, fuzzy `filterCommands`, palette open state) +
+`@stores/builtinCommands.ts` (seed set: focus/sidebar/search, day-night +
+per-theme, Open Settings + one per registered section, New Note/Folder) +
+`CommandPalette.svelte` (⌘⇧P scrim, ↑/↓/Enter/Esc, fuzzy list) wired via
+`useKeyboardShortcuts` + mounted in `App.svelte`. **Remaining:** the ⌘P
+quick-switcher and a keybinding-customization UI (both originally v1 non-goals).
 
 Two keyboard surfaces: a **quick switcher** (⌘P) to fuzzy-jump to any note, and a
 **command palette** (⌘⇧P) to run any action by name. Standard power-user

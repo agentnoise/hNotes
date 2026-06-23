@@ -18,6 +18,9 @@
   import AuthOverlay from '@components/AuthOverlay.svelte';
   import Toast from '@components/Toast.svelte';
   import SearchPanel from '@components/SearchPanel.svelte';
+  import CommandPalette from '@components/CommandPalette.svelte';
+  import { isPaletteOpen } from '@stores/commands.svelte';
+  import { registerBuiltinCommands } from '@stores/builtinCommands';
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
   import CreateDiagramModal from '@components/CreateDiagramModal.svelte';
@@ -199,6 +202,9 @@
   onMount(() => {
     initRouter();
     void checkAuthStatus();
+    // Seed the §65 command palette (after child onMounts have registered the
+    // settings sections, so per-section "Open Settings: …" commands exist).
+    registerBuiltinCommands();
 
     // Register popstate callback for browser back/forward navigation.
     // navigateToPath() will skip pushState because the URL already changed.
@@ -231,6 +237,7 @@
      opens them. Each uses its own store to determine visibility. -->
 <Toast />
 <SearchPanel />
+{#if isPaletteOpen()}<CommandPalette />{/if}
 <CreateDatabaseModal />
 <CreateWhiteboardModal />
 <CreateDiagramModal />

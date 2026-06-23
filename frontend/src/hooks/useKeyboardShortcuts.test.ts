@@ -21,6 +21,7 @@ describe('installKeyboardShortcuts', () => {
   let openSearch: ReturnType<typeof vi.fn>;
   let closeSearch: ReturnType<typeof vi.fn>;
   let toggleSidebar: ReturnType<typeof vi.fn>;
+  let toggleCommandPalette: ReturnType<typeof vi.fn>;
   let cleanup: () => void;
   let handler: (e: KeyboardEvent) => void;
 
@@ -31,11 +32,13 @@ describe('installKeyboardShortcuts', () => {
     openSearch = vi.fn();
     closeSearch = vi.fn();
     toggleSidebar = vi.fn();
+    toggleCommandPalette = vi.fn();
     cleanup = installKeyboardShortcuts({
       isSearchOpen,
       openSearch,
       closeSearch,
       toggleSidebar,
+      toggleCommandPalette,
     });
     handler = addSpy.mock.calls.find((c) => c[0] === 'keydown')?.[1] as (
       e: KeyboardEvent,
@@ -47,11 +50,15 @@ describe('installKeyboardShortcuts', () => {
     removeSpy.mockRestore();
   });
 
-  function fireKey(key: string, modifiers: { ctrl?: boolean; meta?: boolean } = {}): void {
+  function fireKey(
+    key: string,
+    modifiers: { ctrl?: boolean; meta?: boolean; shift?: boolean } = {},
+  ): void {
     handler({
       key,
       ctrlKey: modifiers.ctrl ?? false,
       metaKey: modifiers.meta ?? false,
+      shiftKey: modifiers.shift ?? false,
       preventDefault: vi.fn(),
     } as unknown as KeyboardEvent);
   }
@@ -79,6 +86,13 @@ describe('installKeyboardShortcuts', () => {
     isSearchOpen.mockReturnValue(false);
     fireKey('k', { meta: true });
     expect(openSearch).toHaveBeenCalled();
+  });
+
+  it('Ctrl+Shift+P toggles the command palette (and not search/sidebar)', () => {
+    fireKey('P', { ctrl: true, shift: true });
+    expect(toggleCommandPalette).toHaveBeenCalledTimes(1);
+    expect(openSearch).not.toHaveBeenCalled();
+    expect(toggleSidebar).not.toHaveBeenCalled();
   });
 
   it('Ctrl+B calls toggleSidebar', () => {

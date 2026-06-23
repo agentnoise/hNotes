@@ -4,6 +4,7 @@
  * Extracted from App.svelte's onMount cleanup pattern. The shortcuts:
  *   - Ctrl/Cmd+K — toggle the search panel (open if closed, close if open)
  *   - Ctrl/Cmd+B — toggle the file-tree sidebar
+ *   - Ctrl/Cmd+Shift+P — toggle the command palette (§65)
  *
  * The "is the panel open?" state lives in stores (search.svelte and
  * sidebar.svelte). This hook takes the open/close/toggle functions as
@@ -32,6 +33,8 @@ export interface KeyboardShortcutOptions {
   closeSearch: () => void;
   /** Toggle the file-tree sidebar. */
   toggleSidebar: () => void;
+  /** Toggle the command palette (§65). */
+  toggleCommandPalette: () => void;
 }
 
 /**
@@ -43,6 +46,13 @@ export function installKeyboardShortcuts(
   options: KeyboardShortcutOptions,
 ): () => void {
   function handleGlobalKeydown(event: KeyboardEvent): void {
+    // ⌘⇧P — command palette. Check before the bare-letter shortcuts; with
+    // Shift held, event.key is the uppercase 'P'.
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      options.toggleCommandPalette();
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
       event.preventDefault();
       if (options.isSearchOpen()) {
