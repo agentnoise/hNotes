@@ -296,44 +296,6 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    label: 'Database Query',
-    description: 'Embed a SQL query against a database',
-    icon: '🔎',
-    id: 'dbquery',
-    action: ({ editor, range }) => {
-      const template = '-- @from path/to/database\nSELECT * FROM data';
-      editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .insertContent({
-          type: 'codeBlock',
-          attrs: { language: 'dbquery' },
-          content: [{ type: 'text', text: template }],
-        })
-        .run();
-    },
-  },
-  {
-    label: 'Data Viz',
-    description: 'Embed a chart visualization from a database',
-    icon: '📊',
-    id: 'dataviz',
-    action: ({ editor, range }) => {
-      const template = '-- @from path/to/database\nchart: bar\nx: Column1\ny: Count';
-      editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .insertContent({
-          type: 'codeBlock',
-          attrs: { language: 'dataviz' },
-          content: [{ type: 'text', text: template }],
-        })
-        .run();
-    },
-  },
-  {
     label: 'Query',
     description: 'Embed a live query over notes or a database',
     icon: '🗂️',

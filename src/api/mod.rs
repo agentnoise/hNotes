@@ -76,7 +76,6 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/import", post(import::import_notes))
         .route("/notes/export", get(export::export_notes))
         .route("/search", get(search::search_notes))
-        .route("/notequery", post(notequery::post_notequery))
         .route("/query", post(notequery::post_query))
         .route("/notes/*path", get(notes::get_note))
         .route("/notes/*path", put(notes::update_note))

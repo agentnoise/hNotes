@@ -10,19 +10,21 @@
   import { getDbRevision, updateCell, getWorkspaceRoot } from '@stores/database.svelte';
   import { getNotesRevision } from '@stores/notesRevision.svelte';
   import { openTab } from '@stores/tabs.svelte';
-  import type { DbQueryColumn, UnifiedQueryResponse, ColumnDef, ColumnType } from '@app-types/index';
+  import type { DbQueryColumn, UnifiedQueryResponse, ColumnDef, ColumnType, DatavizChartType } from '@app-types/index';
   import type { QueryView } from '@utils/queryConfig';
   import CellEditor from './database/CellEditor.svelte';
+  import ChartRenderer from './dataviz/ChartRenderer.svelte';
 
   interface Props {
     from: string;
     sql: string;
     view: QueryView;
     board?: string;
+    chartType?: DatavizChartType;
     parseError?: string | null;
   }
 
-  let { from, sql, view, board, parseError = null }: Props = $props();
+  let { from, sql, view, board, chartType, parseError = null }: Props = $props();
 
   let result = $state<UnifiedQueryResponse | null>(null);
   let error = $state<string | null>(null);
@@ -130,7 +132,9 @@
     <div class="qe-muted">Running…</div>
   {:else if result}
     {@const r = result}
-    {#if r.rows.length === 0}
+    {#if view === 'chart' && chartType}
+      <ChartRenderer {chartType} data={r} />
+    {:else if r.rows.length === 0}
       <div class="qe-muted">No matching {isNotes ? 'notes' : 'rows'}.</div>
     {:else if view === 'list'}
       <ul class="qe-list">

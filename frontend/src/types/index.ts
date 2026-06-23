@@ -567,13 +567,6 @@ export interface DbQueryResponse {
   skipped: { path: string; reason: string }[];
 }
 
-/** §60 notequery result — note rows keyed by the SELECT's column names. */
-export type NoteQueryCell = string | number | boolean | null;
-export interface NoteQueryResponse {
-  columns: string[];
-  rows: Record<string, NoteQueryCell>[];
-}
-
 /** §67 unified /query result — the database response shape plus a `source`
  *  discriminator (`notes` rows carry a hidden `_path` column for navigation;
  *  `database` rows may carry `_row_id` for editing). */

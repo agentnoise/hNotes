@@ -1653,7 +1653,21 @@ radial mindmap** (§34) — this is the *global* web.
 
 ---
 
-### 67. Unified Query Engine
+### 67. Unified Query Engine — ✅ Shipped (v1)
+
+Decisions: one `/query` endpoint, conservative auto-detect coercion, `sql:`
+escape hatch in v1. Shipped: backend `POST /query` (`src/api/notequery.rs`)
+routes `from` (`notes` → `notequery::run` projection; db path → `query_database`)
+to one shape; frontend `@utils/queryConfig.ts` (one parser/SQL builder, source-
+aware + `sql:` hatch) + `QueryEmbed.svelte` (table/list/board + chart via the
+kept `ChartRenderer`; DB cells editable, notes read-only/click-to-open) +
+`/Query` slash command. The `dbquery`/`dataviz`/`notequery` fences, their
+embeds, `notequeryConfig`, the old slash commands, and `/notequery` were
+deleted. **v1 deviations:** charts use count-only aggregation (`avg/sum/min/max`
+emit `AGG(*)`, dataviz parity — only `count` is meaningful), a note `y` is cast
+to REAL for non-count axes; single source per query (multi-source dbquery
+`@from` globs dropped — a non-goal); `datavizConfig.ts` + `parseDbqueryFence`
+stay because the kept `markdown.ts`/`renderMarkdown` pipeline still imports them.
 
 Collapse the three separate query/embed surfaces — **`dbquery`** (SQL over a
 database), **`dataviz`** (chart over a database), and **`notequery`** (§60, notes

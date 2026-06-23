@@ -3,16 +3,7 @@
 
 import { rootQuery } from './url';
 import { request } from './http';
-import type { NoteQueryResponse, UnifiedQueryResponse } from '@app-types/index';
-
-/** POST /notequery — `sql` is a SELECT over the `notes` table (the frontend
- *  builds it from the notequery fence's YAML config). */
-export async function runNoteQuery(sql: string, root?: string): Promise<NoteQueryResponse> {
-  return request<NoteQueryResponse>(`/notequery${rootQuery(root)}`, {
-    method: 'POST',
-    body: JSON.stringify({ sql }),
-  });
-}
+import type { UnifiedQueryResponse } from '@app-types/index';
 
 /** §67 POST /query — unified query over a source (`from`: `notes` or a database
  *  path). Returns the database-shaped result with a `source` discriminator. */

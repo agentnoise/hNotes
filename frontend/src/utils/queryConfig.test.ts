@@ -64,6 +64,30 @@ describe('buildQuerySQL — database source', () => {
   });
 });
 
+describe('chart view', () => {
+  it('requires chart/x/y', () => {
+    expect(parseQueryFence('from: notes\nview: chart').error).toMatch(/chart:/);
+    expect(parseQueryFence('from: notes\nview: chart\nchart: bar').error).toMatch(/x:/);
+    expect(parseQueryFence('from: notes\nview: chart\nchart: bar\nx: status').error).toMatch(/y:/);
+  });
+
+  it('count aggregation → COUNT(*) GROUP BY (notes uses json_extract)', () => {
+    const sql = build('from: notes\nview: chart\nchart: bar\nx: status\ny: count');
+    expect(sql).toContain('SELECT json_extract(fm, \'$.status\') AS "status", COUNT(*) AS "count" FROM notes');
+    expect(sql).toContain("GROUP BY json_extract(fm, '$.status')");
+  });
+
+  it('database chart uses bracketed logical columns', () => {
+    const sql = build('from: tasks.hnotesdb\nview: chart\nchart: pie\nx: status\ny: count');
+    expect(sql).toContain('SELECT [status] AS "status", COUNT(*) AS "count" FROM data GROUP BY [status]');
+  });
+
+  it('non-aggregate y → x vs y points (notes y cast to REAL)', () => {
+    const sql = build('from: notes\nview: chart\nchart: scatter\nx: created\ny: score');
+    expect(sql).toContain('CAST(json_extract(fm, \'$.score\') AS REAL) AS "score"');
+  });
+});
+
 describe('buildQuerySQL — escape hatch + sort/limit', () => {
   it('uses raw sql verbatim when provided', () => {
     const sql = build('from: notes\nsql: SELECT name FROM notes WHERE 1=1');
