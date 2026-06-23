@@ -19,7 +19,7 @@
     getAutoAttributes,
     setAutoAttributes,
   } from '@stores/editorPrefs.svelte';
-  import { RESERVED_AUTO_ATTRIBUTE_KEYS } from '@utils/autoAttributes';
+  import { isReservedAutoAttributeKey } from '@utils/autoAttributes';
 
   const frozen = $derived(isMastheadFrozen());
   const dropCap = $derived(isDropCapEnabled());
@@ -50,7 +50,7 @@
     setAutoAttributes(
       rows
         .map((r) => ({ key: r.key.trim(), value: r.value }))
-        .filter((r) => r.key.length > 0 && !RESERVED_AUTO_ATTRIBUTE_KEYS.has(r.key)),
+        .filter((r) => r.key.length > 0 && !isReservedAutoAttributeKey(r.key)),
     );
   }
 
@@ -70,7 +70,7 @@
 
   /** A key that's reserved (managed elsewhere) and may not be auto-set. */
   function isReservedKey(key: string): boolean {
-    return RESERVED_AUTO_ATTRIBUTE_KEYS.has(key.trim());
+    return isReservedAutoAttributeKey(key);
   }
 </script>
 

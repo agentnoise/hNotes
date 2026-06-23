@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   resolveAutoAttributeValue,
   applyAutoAttributes,
+  isReservedAutoAttributeKey,
   type AutoAttribute,
   type AutoAttrContext,
 } from './autoAttributes';
@@ -46,12 +47,26 @@ describe('applyAutoAttributes', () => {
     expect(out).toContain('Body'); // body preserved
   });
 
-  it('skips reserved keys (banner, tags)', () => {
-    const out = applyAutoAttributes('', attrs(['banner', 'x.png'], ['tags', 'a,b'], ['ok', 'y']), ctx);
-    const fm = parseFrontmatter(out);
-    expect(fm?.banner).toBeUndefined();
-    expect(fm?.tags).toBeUndefined();
-    expect(fm?.ok).toBe('y');
+  it('skips reserved keys case-insensitively (banner/Banner/tags/Tags/  TAGS )', () => {
+    const out = applyAutoAttributes(
+      '',
+      attrs(['banner', 'x.png'], ['Banner', 'x.png'], ['tags', 'a'], ['Tags', 'a'], [' TAGS ', 'a'], ['ok', 'y']),
+      ctx,
+    );
+    const fm = parseFrontmatter(out) ?? {};
+    for (const k of ['banner', 'Banner', 'tags', 'Tags', 'TAGS']) {
+      expect(fm[k]).toBeUndefined();
+    }
+    expect(fm.ok).toBe('y');
+  });
+
+  it('isReservedAutoAttributeKey is case-insensitive and trims', () => {
+    for (const k of ['banner', 'Banner', 'BANNER', 'tags', 'Tags', '  Tags  ']) {
+      expect(isReservedAutoAttributeKey(k)).toBe(true);
+    }
+    for (const k of ['status', 'banners', 'tag', 'created']) {
+      expect(isReservedAutoAttributeKey(k)).toBe(false);
+    }
   });
 
   it('skips empty keys and pairs whose value resolves to empty', () => {

@@ -24,8 +24,14 @@ export interface AutoAttrContext {
   now?: Date;
 }
 
-/** Keys owned elsewhere — never auto-written. */
+/** Keys owned elsewhere — never auto-written. Matched case-insensitively. */
 export const RESERVED_AUTO_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set(['banner', 'tags']);
+
+/** Whether `key` is a reserved attribute (case-insensitive: `banner`, `Banner`,
+ *  `tags`, `Tags`, … are all rejected). */
+export function isReservedAutoAttributeKey(key: string): boolean {
+  return RESERVED_AUTO_ATTRIBUTE_KEYS.has(key.trim().toLowerCase());
+}
 
 /** Resolve the `{{date}}`, `{{datetime}}`, `{{title}}`, `{{workspace}}` tokens
  *  in an attribute value. Unknown tokens are left untouched. */
@@ -54,7 +60,7 @@ export function applyAutoAttributes(
   let out = content;
   for (const attr of attrs) {
     const key = attr.key.trim();
-    if (!key || RESERVED_AUTO_ATTRIBUTE_KEYS.has(key) || used.has(key)) continue;
+    if (!key || isReservedAutoAttributeKey(key) || used.has(key)) continue;
     used.add(key);
     if (key in existing) continue; // template / explicit frontmatter wins
     const value = resolveAutoAttributeValue(attr.value, ctx).trim();
