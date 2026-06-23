@@ -1,6 +1,6 @@
 /**
  * Unit tests for the noteEditor store (Goals 4+5: auto-edit + auto-save).
- * Tests: isEditing, hasUnsavedChanges, getEditorContent, getEditingPath,
+ * Tests: hasUnsavedChanges, getEditorContent, getEditingPath,
  * getModified, isSaving, getSaveError, getSaveStatus, startEditing, stopEditing,
  * switchNote, setEditorContent, saveNote, forceOverwrite, reloadNote, flushAutoSave, resetStore
  */
@@ -9,7 +9,6 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import type { UpdateNoteResponse } from '@app-types/index';
 import { ApiRequestError } from '@api/client';
 import {
-  isEditing,
   hasUnsavedChanges,
   getEditorContent,
   getBodyContent,
@@ -59,8 +58,8 @@ describe('noteEditor store', () => {
   });
 
   describe('initial state', () => {
-    it('is not editing by default', () => {
-      expect(isEditing()).toBe(false);
+    it('has no editing path by default', () => {
+      expect(getEditingPath()).toBeNull();
     });
 
     it('has no unsaved changes by default', () => {
@@ -99,7 +98,6 @@ describe('noteEditor store', () => {
   describe('startEditing', () => {
     it('sets editing path and content', () => {
       startEditing('test/note.md', 'Hello world', 1234567890);
-      expect(isEditing()).toBe(true);
       expect(getEditingPath()).toBe('test/note.md');
       expect(getEditorContent()).toBe('Hello world');
       expect(getModified()).toBe(1234567890);
@@ -151,7 +149,6 @@ describe('noteEditor store', () => {
       switchNote();
       // editingPath should be null IMMEDIATELY (no await needed)
       expect(getEditingPath()).toBeNull();
-      expect(isEditing()).toBe(false);
       expect(getEditorContent()).toBe('');
       expect(getModified()).toBeNull();
     });
@@ -212,7 +209,6 @@ describe('noteEditor store', () => {
     it('clears all editor state', async () => {
       startEditing('test/note.md', 'Hello', 1234567890);
       await stopEditing();
-      expect(isEditing()).toBe(false);
       expect(getEditingPath()).toBeNull();
       expect(getEditorContent()).toBe('');
       expect(getModified()).toBeNull();
@@ -234,7 +230,6 @@ describe('noteEditor store', () => {
       startEditing('lol/Love.md', 'Love content', 1234567890);
       expect(getEditingPath()).toBe('lol/Love.md');
       await stopEditing();
-      expect(isEditing()).toBe(false);
       expect(getEditingPath()).toBeNull();
       expect(getEditorContent()).toBe('');
       expect(getModified()).toBeNull();
@@ -243,7 +238,7 @@ describe('noteEditor store', () => {
     it('prevents deleted note content from leaking (Bug 9)', async () => {
       startEditing('old/note.md', 'Old content', 1234567890);
       await stopEditing();
-      expect(isEditing()).toBe(false);
+      expect(getEditingPath()).toBeNull();
       expect(getEditorContent()).toBe('');
     });
   });
@@ -622,7 +617,7 @@ describe('noteEditor store', () => {
       startEditing('test/note.md', '---\nbanner: images/h.jpg\n---\n# Note', 1000);
       setEditorContent('Modified');
       resetStore();
-      expect(isEditing()).toBe(false);
+      expect(getEditingPath()).toBeNull();
       expect(getEditorContent()).toBe('');
       expect(getEditingPath()).toBeNull();
       expect(getModified()).toBeNull();

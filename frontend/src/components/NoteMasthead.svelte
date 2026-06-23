@@ -14,8 +14,8 @@
    *
    * Tags: when `onAddTag` + `onRemoveTag` are provided, pills get a
    * hover-× to remove and a trailing [+] that expands to an inline input
-   * (Enter to add, Esc/blur to cancel). When the props are omitted (e.g.
-   * NoteViewer), pills render read-only.
+   * (Enter to add, Esc/blur to cancel). When the props are omitted, pills
+   * render read-only.
    */
   import { tick } from 'svelte';
   import Plus from 'lucide-svelte/icons/plus';

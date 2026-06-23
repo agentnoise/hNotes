@@ -1,12 +1,9 @@
 /**
  * WikilinkCreate store — shared state for the "create note from wikilink" modal.
  *
- * Both NoteEditor and NoteViewer handle wikilink clicks that may
- * reference a non-existent note. This store centralizes the confirm/cancel
- * modal state so the ConfirmModal only needs to be rendered once.
- *
- * Only one of NoteEditor or NoteViewer is mounted at a time (edit vs view mode),
- * so there is no conflict from shared state.
+ * NoteEditor handles wikilink clicks that may reference a non-existent note.
+ * This store centralizes the confirm/cancel modal state so the ConfirmModal
+ * only needs to be rendered once.
  */
 
 import { getTree, createNewNote } from '@stores/fileTree.svelte';

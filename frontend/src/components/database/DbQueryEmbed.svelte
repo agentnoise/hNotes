@@ -2,8 +2,8 @@
   /**
    * DbQueryEmbed — render a SQL query result inside a note.
    *
-   * Mounted by `NoteViewer` for each `[data-dbquery-embed]` placeholder
-   * produced by the markdown extension. Calls `queryDatabase` and renders
+   * Mounted by `CodeBlockNodeView` for `dbquery` code blocks in the editor.
+   * Calls `queryDatabase` and renders
    * the rows in a small table. When the backend marks the result `editable`
    * and a column resolves to a known `col_id`, the matching cell editor is
    * embedded inline; saves go through the database store's `updateCell`

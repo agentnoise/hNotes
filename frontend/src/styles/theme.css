@@ -2703,9 +2703,8 @@
   z-index: var(--z-index-overlay);
 }
 
-/* --- Prose tables (NoteEditor, NoteViewer) --- */
+/* --- Editor tables --- */
 
-.prose table,
 .note-editor__content table {
   width: auto;
   max-width: 100%;
@@ -2713,13 +2712,10 @@
   table-layout: auto;
 }
 
-.prose colgroup col,
 .note-editor__content colgroup col {
   min-width: 4em;
 }
 
-.prose th,
-.prose td,
 .note-editor__content th,
 .note-editor__content td {
   padding: 0.2em 0.5em;
@@ -2729,13 +2725,11 @@
   background: var(--color-table-row-bg, transparent);
 }
 
-.prose th,
 .note-editor__content th {
   background: var(--color-table-header-bg, #f3f4f6);
   font-weight: 600;
 }
 
-.prose tr:nth-child(even) td,
 .note-editor__content tr:nth-child(even) td {
   background: var(--color-table-row-alt, #f9fafb);
 }
@@ -3067,10 +3061,9 @@ body {
 }
 
 /* Almanac §14 focus mode — 680px measure, generous top/bottom padding.
-   Overrides the 720px measure from NoteEditor/NoteViewer when the
-   .focus-mode class is on the parent .app-layout. */
-.focus-mode .note-editor__measure,
-.focus-mode .note-viewer__content {
+   Overrides the 720px measure from NoteEditor when the .focus-mode class is
+   on the parent .app-layout. */
+.focus-mode .note-editor__measure {
   max-width: 680px;
   padding: 96px 24px 80px;
 }

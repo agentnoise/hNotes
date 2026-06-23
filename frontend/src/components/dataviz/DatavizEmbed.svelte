@@ -2,8 +2,7 @@
   /**
    * DatavizEmbed — render a chart visualization inside a note.
    *
-   * Mounted by NoteViewer for each `[data-dataviz-embed]` placeholder
-   * and by CodeBlockNodeView for `dataviz` code blocks in the editor.
+   * Mounted by CodeBlockNodeView for `dataviz` code blocks in the editor.
    * Calls `queryDatabase` with SQL generated from the chart config
    * and renders a ChartRenderer component.
    */

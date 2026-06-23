@@ -112,11 +112,6 @@ export function hasUnsavedChanges(): boolean {
   return unsavedChanges;
 }
 
-/** Whether the editor is active (a note is loaded) */
-export function isEditing(): boolean {
-  return editingPath !== null;
-}
-
 /** Get the current banner path (from frontmatter) */
 export function getCurrentBanner(): string | null {
   return currentBanner;
