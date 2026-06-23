@@ -1210,7 +1210,11 @@ decision 4.
 
 ---
 
-### 60. Notes-as-Database Queries (Dataview) — ✅ Shipped (v1)
+### 60. Notes-as-Database Queries (Dataview) — ✅ Shipped (v1); folded into §67
+
+**Superseded by §67 (Unified Query Engine)** — the `notequery` fence becomes
+`from: notes` in the unified `query` fence; this section documents the v1 that
+§67 refactors into the shared engine.
 
 Decisions: SQLite projection, YAML-ish syntax, read-only. Shipped: backend
 `src/notequery/` + `POST /notequery` (on-query in-memory projection of note
@@ -1646,6 +1650,130 @@ radial mindmap** (§34) — this is the *global* web.
 - Editing notes/links from the graph (navigation + view only).
 - 3D graph; physics tuning beyond a couple of sliders.
 - Replacing the per-note mindmap (§34) — they coexist.
+
+---
+
+### 67. Unified Query Engine
+
+Collapse the three separate query/embed surfaces — **`dbquery`** (SQL over a
+database), **`dataviz`** (chart over a database), and **`notequery`** (§60, notes
+by frontmatter) — into a **single `query` fence** backed by one config parser,
+one backend endpoint with a pluggable **source** resolver, and one renderer with
+a `view` selector. Since there are no real users or notes yet, the three legacy
+fences are **deleted outright** — no aliases, no migration. This *supersedes
+§60* (notequery becomes `from: notes`) and replaces the dbquery/dataviz fences.
+
+#### Guiding principle: one engine — many sources, many views
+
+A query = a **source** (`from`) + a **shape** (`where`/`sort`/`limit`/`fields`) +
+a **representation** (`view`). Sources are pluggable (notes today; databases;
+tasks §53 / whole-vault later) and views are just render layers over the same
+row set. Adding a new source or view never means a new fence type — that's the
+"seamless query engine for all workspace data" goal.
+
+#### The `query` fence
+
+```query
+from: notes                 # or a database path: from: projects/tasks
+where: status = draft       # repeatable; AND-combined
+sort: created desc
+limit: 50
+fields: name, status, created
+view: table | list | board | chart
+board: status               # required when view: board
+chart: bar                  # + x:/y: when view: chart
+x: created
+y: count
+```
+
+Plus a raw-SQL escape hatch (preserves dbquery's power for advanced users):
+
+```query
+from: notes
+sql: SELECT name, json_extract(fm,'$.status') AS status FROM notes WHERE …
+```
+
+When `sql:` is present the shape keys are ignored and the SQL runs directly
+against the resolved source's table.
+
+#### Architecture
+
+- **One config parser** (`@utils/queryConfig.ts`) — merges `notequeryConfig` +
+  `datavizConfig`: `from` / `where` / `sort` / `limit` / `fields` / `view` /
+  `board` / chart params / `sql`. Produces a common query AST and builds the SQL.
+- **One backend endpoint** `POST /query` with a **source resolver** on `from`:
+  - `notes` → project the workspace's notes into the in-memory `notes` table
+    (reuse §60's projection).
+  - `<database path>` → open that `.hnotesdb` (reuse the existing database query
+    path: `col_id` resolution, multi-source globs, `_row_id`/editability).
+  - Run the validated (`analyze_select`) read-only SELECT; return
+    `{ columns, rows, editable?, … }`.
+- **Column-model reconciliation (the core work).** The config layer speaks
+  **logical names**; the backend translates per source:
+  - DB source → `resolve_logical_columns` maps `[Status]`/`status` → `col_<id>`.
+  - notes source → implicit columns direct; frontmatter keys →
+    `json_extract(fm,'$.<key>')`.
+  - So `where: status = draft` is identical whether `status` is a DB column or a
+    note frontmatter key.
+- **One renderer** `QueryEmbed.svelte` — dispatch on `view`: table / list /
+  board (from `NoteQueryEmbed`) + **chart** (`ChartRenderer`, from dataviz).
+  Row interaction is source-aware (below).
+- **Type coercion** (now load-bearing, because you can chart notes): coerce
+  frontmatter string values to number / date / bool for `where`/`sort`/chart
+  axes. Conservative auto-detect; an explicit `as` hint can come later.
+- **Live refresh** — notes source watches `@stores/notesRevision`; DB source
+  watches the existing per-database revision. The embed subscribes to whichever
+  its `from` resolves to.
+
+#### Editability stays source-aware
+
+DB-source results keep dbquery's editable-cell behavior (writes route through
+the existing database row/cell CRUD endpoints — those are **not** removed; they
+back the standalone Database viewer too). Notes-source results are read-only
+(frontmatter write-back is a separate future step); clicking a note opens it.
+
+#### What gets deleted (no back-compat)
+
+- Fence languages `dbquery` / `dataviz` / `notequery` → one `query`.
+- `parseDbqueryFence` / `parseDatavizFence` / `parseNotequeryFence` → `queryConfig`.
+- `DbQueryEmbed` / `DatavizEmbed` / `NoteQueryEmbed` → `QueryEmbed`.
+- `/Database Query` / `/Data Viz` / `/Notes Query` slash commands → one `/Query`.
+- `POST /notequery` → `POST /query`. (The database **CRUD** endpoints remain —
+  they serve the Database viewer; only the embed *query* surface unifies.)
+
+#### Sequence
+
+1. **Backend source resolver + one config** (keystone — includes the column
+   reconciliation): `POST /query` with `from` resolution; `queryConfig` parser +
+   SQL builder + `sql:` escape hatch.
+2. **Unified renderer**: `QueryEmbed` with `view: table|list|board|chart`.
+3. **Delete** the three legacy fences/parsers/embeds/slash-commands/endpoint.
+
+#### Acceptance
+
+- One `query` fence with `from: notes` reproduces all §60 behaviour
+  (table/list/board, live refresh, click-to-open).
+- `from: <database path>` runs the same query shape against a database, with
+  editable cells preserved where the result is editable.
+- `view: chart` renders a chart from either source (notes need coercion to make
+  numeric/date axes work).
+- The three old fences no longer exist; `/Query` is the only insert command.
+
+#### Open questions / decisions
+
+1. **Full backend unification (one `/query`)** vs a lighter frontend-only
+   dispatch over the two existing endpoints? (Rec: one `/query` — the surface
+   reduction is the point; it still reuses both code paths behind the resolver.)
+2. **Type-coercion aggressiveness** for frontmatter (auto number/date/bool
+   detect; explicit `as` hints later)? (Rec: conservative auto-detect v1.)
+3. **`sql:` escape hatch in v1** or later? (Rec: v1 — cheap, preserves power.)
+
+#### Non-goals (v1)
+
+- Cross-source queries / joins (a single `from` per query).
+- Editable note-source results (frontmatter write-back is separate).
+- Replacing the standalone Database viewer/editor (only the fence/embed surface
+  unifies; DB CRUD endpoints stay).
 
 ---
 
