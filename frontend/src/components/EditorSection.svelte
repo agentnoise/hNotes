@@ -67,6 +67,11 @@
     rows = rows.map((r) => (r.id === id ? { ...r, [field]: value } : r));
     persistRows();
   }
+
+  /** A key that's reserved (managed elsewhere) and may not be auto-set. */
+  function isReservedKey(key: string): boolean {
+    return RESERVED_AUTO_ATTRIBUTE_KEYS.has(key.trim());
+  }
 </script>
 
 <div class="editor-section">
@@ -129,30 +134,42 @@
   {#if autoAttrsOn}
     <div class="attrs-editor">
       {#each rows as row (row.id)}
-        <div class="attr-row">
-          <input
-            class="attr-input attr-key"
-            type="text"
-            placeholder="key"
-            value={row.key}
-            aria-label="Attribute key"
-            oninput={(e) => updateRow(row.id, 'key', (e.target as HTMLInputElement).value)}
-          />
-          <input
-            class="attr-input attr-value"
-            type="text"
-            placeholder="value"
-            value={row.value}
-            aria-label="Attribute value"
-            oninput={(e) => updateRow(row.id, 'value', (e.target as HTMLInputElement).value)}
-          />
-          <button
-            type="button"
-            class="attr-remove"
-            onclick={() => removeRow(row.id)}
-            aria-label="Remove attribute"
-            title="Remove"
-          >×</button>
+        {@const reserved = isReservedKey(row.key)}
+        <div class="attr-entry">
+          <div class="attr-row">
+            <input
+              class="attr-input attr-key"
+              class:invalid={reserved}
+              type="text"
+              placeholder="key"
+              value={row.key}
+              aria-label="Attribute key"
+              aria-invalid={reserved}
+              oninput={(e) => updateRow(row.id, 'key', (e.target as HTMLInputElement).value)}
+            />
+            <input
+              class="attr-input attr-value"
+              type="text"
+              placeholder="value"
+              value={row.value}
+              aria-label="Attribute value"
+              disabled={reserved}
+              oninput={(e) => updateRow(row.id, 'value', (e.target as HTMLInputElement).value)}
+            />
+            <button
+              type="button"
+              class="attr-remove"
+              onclick={() => removeRow(row.id)}
+              aria-label="Remove attribute"
+              title="Remove"
+            >×</button>
+          </div>
+          {#if reserved}
+            <p class="attr-error" role="alert">
+              “{row.key.trim()}” is managed elsewhere (banner picker / tag pills)
+              and can't be auto-set — this row won't be saved.
+            </p>
+          {/if}
         </div>
       {/each}
       <button type="button" class="attr-add" onclick={addRow}>+ Add attribute</button>
@@ -260,10 +277,32 @@
     background: var(--color-surface-secondary);
   }
 
+  .attr-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
   .attr-row {
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+
+  .attr-input.invalid {
+    border-color: var(--color-danger);
+  }
+
+  .attr-input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .attr-error {
+    margin: 0 0 0 2px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--color-danger);
   }
 
   .attr-input {
