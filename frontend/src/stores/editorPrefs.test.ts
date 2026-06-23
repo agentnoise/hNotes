@@ -12,6 +12,10 @@ import {
   toggleMastheadFrozen,
   isDropCapEnabled,
   setDropCapEnabled,
+  isAutoAttributesEnabled,
+  setAutoAttributesEnabled,
+  getAutoAttributes,
+  setAutoAttributes,
   resetStore,
 } from './editorPrefs.svelte';
 
@@ -69,5 +73,38 @@ describe('editorPrefs store — dropCap', () => {
     expect(safeSetItem).toHaveBeenCalledWith('hnotes-drop-cap', '0');
     setDropCapEnabled(true);
     expect(safeSetItem).toHaveBeenCalledWith('hnotes-drop-cap', '1');
+  });
+});
+
+describe('editorPrefs store — autoAttributes', () => {
+  beforeEach(() => {
+    resetStore();
+    vi.clearAllMocks();
+  });
+
+  it('defaults to disabled with an empty list', () => {
+    expect(isAutoAttributesEnabled()).toBe(false);
+    expect(getAutoAttributes()).toEqual([]);
+  });
+
+  it('sets and persists the enabled flag', () => {
+    setAutoAttributesEnabled(true);
+    expect(isAutoAttributesEnabled()).toBe(true);
+    expect(safeSetItem).toHaveBeenCalledWith('hnotes-auto-attributes-enabled', '1');
+  });
+
+  it('sets and persists the attribute list as JSON', () => {
+    const attrs = [{ key: 'status', value: 'draft' }];
+    setAutoAttributes(attrs);
+    expect(getAutoAttributes()).toEqual(attrs);
+    expect(safeSetItem).toHaveBeenCalledWith('hnotes-auto-attributes', JSON.stringify(attrs));
+  });
+
+  it('resetStore clears both', () => {
+    setAutoAttributesEnabled(true);
+    setAutoAttributes([{ key: 'a', value: 'b' }]);
+    resetStore();
+    expect(isAutoAttributesEnabled()).toBe(false);
+    expect(getAutoAttributes()).toEqual([]);
   });
 });

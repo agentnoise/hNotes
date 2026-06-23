@@ -6,16 +6,24 @@
    *  - "Freeze masthead" — pins the masthead while the body scrolls (also
    *    mirrored by the pin button in the masthead byline).
    *  - "Drop cap" — large accent leader letter on a note's first paragraph.
+   *  - "Auto attributes" (§58) — seed new markdown notes with default
+   *    frontmatter key/value pairs (with `{{token}}` values).
    */
   import {
     isMastheadFrozen,
     setMastheadFrozen,
     isDropCapEnabled,
     setDropCapEnabled,
+    isAutoAttributesEnabled,
+    setAutoAttributesEnabled,
+    getAutoAttributes,
+    setAutoAttributes,
   } from '@stores/editorPrefs.svelte';
+  import { RESERVED_AUTO_ATTRIBUTE_KEYS } from '@utils/autoAttributes';
 
   const frozen = $derived(isMastheadFrozen());
   const dropCap = $derived(isDropCapEnabled());
+  const autoAttrsOn = $derived(isAutoAttributesEnabled());
 
   const FREEZE_OPTIONS: { value: boolean; label: string; hint: string }[] = [
     { value: false, label: 'Off', hint: 'Masthead scrolls with the note' },
@@ -26,6 +34,39 @@
     { value: false, label: 'Off', hint: 'Plain first paragraph' },
     { value: true, label: 'On', hint: 'Accent leader letter on the first paragraph' },
   ];
+
+  const AUTO_ATTRS_OPTIONS: { value: boolean; label: string; hint: string }[] = [
+    { value: false, label: 'Off', hint: 'New notes start blank' },
+    { value: true, label: 'On', hint: 'Seed new markdown notes with these attributes' },
+  ];
+
+  // Local editable row list, seeded from the store; persisted (cleaned) on edit.
+  let nextRowId = 0;
+  let rows = $state(
+    getAutoAttributes().map((a) => ({ id: nextRowId++, key: a.key, value: a.value })),
+  );
+
+  function persistRows(): void {
+    setAutoAttributes(
+      rows
+        .map((r) => ({ key: r.key.trim(), value: r.value }))
+        .filter((r) => r.key.length > 0 && !RESERVED_AUTO_ATTRIBUTE_KEYS.has(r.key)),
+    );
+  }
+
+  function addRow(): void {
+    rows = [...rows, { id: nextRowId++, key: '', value: '' }];
+  }
+
+  function removeRow(id: number): void {
+    rows = rows.filter((r) => r.id !== id);
+    persistRows();
+  }
+
+  function updateRow(id: number, field: 'key' | 'value', value: string): void {
+    rows = rows.map((r) => (r.id === id ? { ...r, [field]: value } : r));
+    persistRows();
+  }
 </script>
 
 <div class="editor-section">
@@ -66,6 +107,63 @@
       {/each}
     </div>
   </div>
+
+  <div class="pref-row">
+    <span class="pref-label" id="auto-attrs-label">Auto attributes</span>
+    <div class="seg" role="group" aria-labelledby="auto-attrs-label">
+      {#each AUTO_ATTRS_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="seg-option"
+          class:active={autoAttrsOn === opt.value}
+          aria-pressed={autoAttrsOn === opt.value}
+          onclick={() => setAutoAttributesEnabled(opt.value)}
+        >
+          <span class="seg-option-label">{opt.label}</span>
+          <span class="seg-option-hint">{opt.hint}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+
+  {#if autoAttrsOn}
+    <div class="attrs-editor">
+      {#each rows as row (row.id)}
+        <div class="attr-row">
+          <input
+            class="attr-input attr-key"
+            type="text"
+            placeholder="key"
+            value={row.key}
+            aria-label="Attribute key"
+            oninput={(e) => updateRow(row.id, 'key', (e.target as HTMLInputElement).value)}
+          />
+          <input
+            class="attr-input attr-value"
+            type="text"
+            placeholder="value"
+            value={row.value}
+            aria-label="Attribute value"
+            oninput={(e) => updateRow(row.id, 'value', (e.target as HTMLInputElement).value)}
+          />
+          <button
+            type="button"
+            class="attr-remove"
+            onclick={() => removeRow(row.id)}
+            aria-label="Remove attribute"
+            title="Remove"
+          >×</button>
+        </div>
+      {/each}
+      <button type="button" class="attr-add" onclick={addRow}>+ Add attribute</button>
+      <p class="attrs-help">
+        Added to new markdown notes (existing notes and template values are never
+        overwritten). Tokens: <code>{'{{date}}'}</code>, <code>{'{{datetime}}'}</code>,
+        <code>{'{{title}}'}</code>, <code>{'{{workspace}}'}</code>. <code>banner</code>
+        and <code>tags</code> are managed elsewhere and ignored here.
+      </p>
+    </div>
+  {/if}
 
   <p class="pref-helper">
     Applies to the note editor. You can also toggle Freeze from the pin button
@@ -148,5 +246,96 @@
     font-size: 12px;
     line-height: 1.4;
     color: var(--color-text-tertiary);
+  }
+
+  /* Auto-attributes key/value list editor. */
+  .attrs-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 8px;
+    padding: 12px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-md);
+    background: var(--color-surface-secondary);
+  }
+
+  .attr-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .attr-input {
+    padding: 5px 8px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-sm);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    font-size: 13px;
+    outline: none;
+  }
+
+  .attr-input:focus {
+    border-color: var(--color-border-focus);
+  }
+
+  .attr-key {
+    width: 130px;
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+  }
+
+  .attr-value {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .attr-remove {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--border-radius-sm);
+    background: transparent;
+    color: var(--color-text-tertiary);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .attr-remove:hover {
+    color: var(--color-danger);
+  }
+
+  .attr-add {
+    align-self: flex-start;
+    margin-top: 2px;
+    padding: 4px 10px;
+    border: 1px dashed var(--color-border-secondary);
+    border-radius: var(--border-radius-sm);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .attr-add:hover {
+    color: var(--color-interactive);
+    border-color: var(--color-interactive);
+  }
+
+  .attrs-help {
+    margin: 4px 0 0;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--color-text-tertiary);
+  }
+
+  .attrs-help code {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--color-text-secondary);
   }
 </style>

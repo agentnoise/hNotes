@@ -5,6 +5,7 @@
  */
 
 import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
+import { seedNewNoteContent } from './autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
 import { isSelected, clearSelection } from './selectedNote.svelte';
 import { isOpen as isTabOpen, closeTab, openTab } from './tabs.svelte';
@@ -186,7 +187,7 @@ export async function createNewNote(
   }
 
   try {
-    await createNote({ path: fullPath, content: '' }, currentRootPath || undefined);
+    await createNote({ path: fullPath, content: seedNewNoteContent('', noteName) }, currentRootPath || undefined);
     // Auto-expand parent folder
     if (parentPath) {
       expandPath(parentPath);
@@ -207,7 +208,7 @@ export async function createNewNote(
       noteName = `${baseName} - ${counter}`;
       fullPath = parentPath ? `${parentPath}/${noteName}.md` : `${noteName}.md`;
       try {
-        await createNote({ path: fullPath, content: '' }, currentRootPath || undefined);
+        await createNote({ path: fullPath, content: seedNewNoteContent('', noteName) }, currentRootPath || undefined);
         if (parentPath) expandPath(parentPath);
         await refreshTree();
         openTab(fullPath);

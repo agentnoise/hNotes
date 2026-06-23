@@ -19,6 +19,7 @@ import { createNewNote, createNewFolder } from './fileTree.svelte';
 import { refreshTree, findNodeByPath } from './fileTree.svelte';
 import { setSelectedPath } from './selectedNote.svelte';
 import { instantiateTemplate as storeInstantiateTemplate } from './templates.svelte';
+import { seedAutoAttributesIntoNote } from './autoAttributesSeed';
 import { createWrittenNote } from './writtenNote.svelte';
 import { navigateToWrittenNote } from './router.svelte';
 import { openTab } from './tabs.svelte';
@@ -104,6 +105,11 @@ export async function confirmCreateItem(name: string): Promise<void> {
       parentPath ?? undefined,
     );
     if (result) {
+      // §58 — seed auto-attributes into template-created notes (template
+      // frontmatter wins on key collisions).
+      if (type === 'note') {
+        await seedAutoAttributesIntoNote(result.path, templateName);
+      }
       if (cb && type === 'note') {
         cb(stripMd(name));
       }

@@ -988,7 +988,14 @@ Conceptually parallel — both feature a derived view over markdown content. The
 
 ---
 
-### 58. Auto Attributes (Opt-in)
+### 58. Auto Attributes (Opt-in) — ✅ Shipped
+
+Decisions: global pref, `{{token}}` layer in v1, daily notes participate.
+Implemented in `@utils/autoAttributes.ts` (pure merge + token resolution),
+`@stores/editorPrefs.svelte` (prefs), `@stores/autoAttributesSeed.ts` (creation
+glue), wired into `createNewNote` / `createItemModal` / `dailyNote`, with the
+Settings → Editor key/value editor. Reserved `banner`/`tags` skipped;
+folder-overview notes not seeded.
 
 An optional feature that, when enabled, automatically seeds every newly-created
 markdown note with a user-defined set of frontmatter attributes (key/value
