@@ -63,7 +63,7 @@ pub fn open_db_readonly(path: &Path) -> io::Result<Connection> {
     Ok(conn)
 }
 
-fn install_readonly_authorizer(conn: &Connection) -> io::Result<()> {
+pub fn install_readonly_authorizer(conn: &Connection) -> io::Result<()> {
     use rusqlite::hooks::{AuthAction, Authorization};
     const SAFE_FUNCTIONS: &[&str] = &[
         "count",

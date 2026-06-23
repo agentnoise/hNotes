@@ -16,6 +16,7 @@ pub mod files;
 pub mod helpers;
 pub mod icons;
 pub mod import;
+pub mod notequery;
 pub mod notes;
 pub mod search;
 pub mod state;
@@ -75,6 +76,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/import", post(import::import_notes))
         .route("/notes/export", get(export::export_notes))
         .route("/search", get(search::search_notes))
+        .route("/notequery", post(notequery::post_notequery))
         .route("/notes/*path", get(notes::get_note))
         .route("/notes/*path", put(notes::update_note))
         .route("/notes/*path", delete(notes::delete_note))

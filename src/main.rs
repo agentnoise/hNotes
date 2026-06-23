@@ -6,6 +6,7 @@ mod databases;
 mod frontmatter;
 mod icons;
 mod logging;
+mod notequery;
 mod plugins;
 mod search;
 mod security;
