@@ -59,6 +59,8 @@ const NOTE_IMPLICIT = new Set([
   'path', 'name', 'folder', 'created', 'modified', 'word_count', 'tags',
 ]);
 const NOTE_NUMERIC = new Set(['created', 'modified', 'word_count']);
+/** Note columns stored as epoch milliseconds — displayed as local datetimes. */
+const NOTE_DATE = new Set(['created', 'modified']);
 const KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
 
 function isValidKey(key: string): boolean {
@@ -196,6 +198,11 @@ function colExpr(config: QueryConfig, key: string): string {
 /** SELECT-list expression (aliased so the result column is named `key`). */
 function selectExpr(config: QueryConfig, key: string): string {
   if (!isNotes(config)) return `[${key}]`;
+  // created/modified are epoch ms — display as a local datetime (filters/sort
+  // still use the raw numeric column via colExpr).
+  if (NOTE_DATE.has(key)) {
+    return `strftime('%Y-%m-%d %H:%M', ${key} / 1000, 'unixepoch', 'localtime') AS "${key}"`;
+  }
   return NOTE_IMPLICIT.has(key) ? key : `json_extract(fm, '$.${key}') AS "${key}"`;
 }
 

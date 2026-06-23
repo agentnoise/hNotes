@@ -59,7 +59,7 @@ What you can put in `fields:`, `where:`, `sort:`, `board:`, `x:`, `y:`:
 | `name` | File name (no extension) |
 | `path` | Path within the workspace |
 | `folder` | Containing folder |
-| `created` / `modified` | Timestamps (epoch ms) |
+| `created` / `modified` | Timestamps — displayed as local datetimes (`YYYY-MM-DD HH:MM`); filter/sort use the raw epoch-ms value |
 | `word_count` | Body word count |
 | `tags` | Comma-joined tags |
 | *any other* | A frontmatter key (resolved via `json_extract`) |

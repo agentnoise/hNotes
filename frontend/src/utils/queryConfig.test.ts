@@ -51,6 +51,12 @@ describe('buildQuerySQL — notes source', () => {
     expect(build('from: notes\nwhere: word_count > 100')).toContain('word_count > 100');
     expect(build('from: notes\nwhere: title contains plan')).toContain("json_extract(fm, '$.title') LIKE '%plan%'");
   });
+
+  it('created/modified display as local datetimes but sort on the raw column', () => {
+    const sql = build('from: notes\nfields: name, created\nsort: created desc');
+    expect(sql).toContain('strftime(\'%Y-%m-%d %H:%M\', created / 1000, \'unixepoch\', \'localtime\') AS "created"');
+    expect(sql).toContain('ORDER BY created DESC'); // raw column, not the formatted alias
+  });
 });
 
 describe('buildQuerySQL — database source', () => {
