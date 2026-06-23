@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 28 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(28);
+    it('contains 29 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(29);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {

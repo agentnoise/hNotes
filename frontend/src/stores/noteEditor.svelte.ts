@@ -11,6 +11,7 @@ import { updateNote } from '@api/client';
 import type { UpdateNoteRequest } from '@app-types/index';
 import { extractBannerPath, stripFrontmatter, prependFrontmatter } from '@utils/frontmatter';
 import { refreshTags } from './tags.svelte';
+import { bumpNotesRevision } from './notesRevision.svelte';
 
 /** Auto-save debounce delay in milliseconds */
 const AUTO_SAVE_DELAY_MS = 1000;
@@ -333,6 +334,7 @@ export async function saveNote(): Promise<boolean> {
       unsavedChanges = false;
       saveStatus = 'saved';
       refreshTags(); // Update tag index after save
+      bumpNotesRevision(); // §60 — re-run live notequery embeds
     }
     return true;
   } catch (err) {
@@ -386,6 +388,7 @@ export async function forceOverwrite(): Promise<boolean> {
     }
 
     refreshTags(); // Update tag index after force overwrite
+    bumpNotesRevision(); // §60 — re-run live notequery embeds
     return true;
   } catch (err) {
     if (editingPath !== savedPath) return false;

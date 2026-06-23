@@ -334,6 +334,25 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    label: 'Notes Query',
+    description: 'Embed a live query over notes by frontmatter',
+    icon: '🗂️',
+    id: 'notequery',
+    action: ({ editor, range }) => {
+      const template = 'where: status = draft\nsort: created desc\nfields: name, status, created\nview: table';
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'notequery' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
+  {
     label: 'Ask AI',
     description: 'Ask a question about selected text',
     icon: '❓',

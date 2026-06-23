@@ -567,6 +567,13 @@ export interface DbQueryResponse {
   skipped: { path: string; reason: string }[];
 }
 
+/** §60 notequery result — note rows keyed by the SELECT's column names. */
+export type NoteQueryCell = string | number | boolean | null;
+export interface NoteQueryResponse {
+  columns: string[];
+  rows: Record<string, NoteQueryCell>[];
+}
+
 /** Supported dataviz chart types */
 export type DatavizChartType = 'bar' | 'line' | 'pie' | 'scatter' | 'area' | 'table' | 'heatmap' | 'treemap';
 

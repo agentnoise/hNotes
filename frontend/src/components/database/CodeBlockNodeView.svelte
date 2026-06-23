@@ -17,18 +17,22 @@
 
   import DbQueryEmbed from './DbQueryEmbed.svelte';
   import DatavizEmbed from '@components/dataviz/DatavizEmbed.svelte';
+  import NoteQueryEmbed from '@components/NoteQueryEmbed.svelte';
   import { parseDbqueryFence } from '@utils/markdown';
   import { parseDatavizFence } from '@utils/datavizConfig';
+  import { parseNotequeryFence, buildNotequerySQL } from '@utils/notequeryConfig';
 
   const { node }: NodeViewProps = $props();
 
   const language = $derived((node.attrs.language ?? '') as string);
   const isDbquery = $derived(language === 'dbquery');
   const isDataviz = $derived(language === 'dataviz');
+  const isNotequery = $derived(language === 'notequery');
   const textSource = $derived(node.textContent);
 
   const dbqueryParsed = $derived(isDbquery ? parseDbqueryFence(textSource) : null);
   const datavizParsed = $derived(isDataviz ? parseDatavizFence(textSource) : null);
+  const notequeryParsed = $derived(isNotequery ? parseNotequeryFence(textSource) : null);
 </script>
 
 <NodeViewWrapper as="div" class="code-block-node-view" data-language={language}>
@@ -51,6 +55,17 @@
   {:else if isDataviz && datavizParsed && datavizParsed.error}
     <div class="code-block-node-view__error" role="alert">
       <strong>dataviz error:</strong> {datavizParsed.error}
+    </div>
+  {:else if isNotequery && notequeryParsed && notequeryParsed.config}
+    <NoteQueryEmbed
+      sql={buildNotequerySQL(notequeryParsed.config)}
+      view={notequeryParsed.config.view}
+      fields={notequeryParsed.config.displayFields}
+      board={notequeryParsed.config.board}
+    />
+  {:else if isNotequery && notequeryParsed && notequeryParsed.error}
+    <div class="code-block-node-view__error" role="alert">
+      <strong>notequery error:</strong> {notequeryParsed.error}
     </div>
   {/if}
 </NodeViewWrapper>

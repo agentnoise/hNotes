@@ -1210,7 +1210,19 @@ decision 4.
 
 ---
 
-### 60. Notes-as-Database Queries (Dataview)
+### 60. Notes-as-Database Queries (Dataview) — ✅ Shipped (v1)
+
+Decisions: SQLite projection, YAML-ish syntax, read-only. Shipped: backend
+`src/notequery/` + `POST /notequery` (on-query in-memory projection of note
+frontmatter+metadata into a `notes` table; `json_extract` predicates; validated
+read-only SELECT); frontend `@utils/notequeryConfig.ts` (YAML→SQL),
+`NoteQueryEmbed.svelte` (table/list/board, click-to-open), `CodeBlockNodeView`
+`notequery` dispatch, `/Notes Query` slash command, live refresh via
+`notesRevision` on save. v1 simplifications vs the spec below: build-on-query
+rather than a persisted incremental index; a purpose-built read-only renderer
+rather than reusing `DatabaseTableView`/`KanbanView`; frontmatter compared as
+strings (numeric only for implicit `created`/`modified`/`word_count`); no
+backlink-count column yet. Phase-2: persisted index, type coercion, builder UI.
 
 Query the **note vault itself** by frontmatter + metadata and render the results
 inline as a table / list / board. This is the payoff of §58 Auto Attributes:
