@@ -1558,12 +1558,12 @@ the settings-section pattern — `registerCommand({id,title,group,run,keybinding
 when?})`, `getCommands`, fuzzy `filterCommands`, palette open state) +
 `@stores/builtinCommands.ts` (seed set: focus/sidebar/search, day-night +
 per-theme, Open Settings + one per registered section, New Note/Folder) +
-`CommandPalette.svelte` (⌘⇧P scrim, ↑/↓/Enter/Esc, fuzzy list) wired via
+`CommandPalette.svelte` (⌘/ scrim, ↑/↓/Enter/Esc, fuzzy list) wired via
 `useKeyboardShortcuts` + mounted in `App.svelte`. **Remaining:** the ⌘P
 quick-switcher and a keybinding-customization UI (both originally v1 non-goals).
 
 Two keyboard surfaces: a **quick switcher** (⌘P) to fuzzy-jump to any note, and a
-**command palette** (⌘⇧P) to run any action by name. Standard power-user
+**command palette** (⌘/) to run any action by name. Standard power-user
 navigation, and a natural home for the growing set of features.
 
 #### Behaviour
@@ -1571,7 +1571,7 @@ navigation, and a natural home for the growing set of features.
 - **Quick switcher (⌘P)** — fuzzy search over note paths/titles (reuse the
   existing search index); Enter opens in a tab, modifier opens in a split/new
   tab; recent-notes first when empty.
-- **Command palette (⌘⇧P)** — fuzzy search over a **command registry**: every
+- **Command palette (⌘/)** — fuzzy search over a **command registry**: every
   registerable action (new note, toggle focus mode, switch theme, open settings
   section, run an AI action §63, insert a notequery §60, etc.) with its name +
   optional keybinding shown.
@@ -1591,7 +1591,7 @@ navigation, and a natural home for the growing set of features.
 #### Acceptance
 
 - ⌘P → type → Enter opens the matching note.
-- ⌘⇧P → "focus" runs Toggle Focus Mode; "theme" lists theme commands.
+- ⌘/ → "focus" runs Toggle Focus Mode; "theme" lists theme commands.
 - New features can register a command in one call and it appears in the palette.
 - Esc closes; nothing steals focus from the editor when closed.
 

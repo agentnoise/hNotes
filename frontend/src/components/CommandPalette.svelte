@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * §65 Command Palette (⌘⇧P). A scrim + top-anchored box that fuzzy-filters
+   * §65 Command Palette (⌘/). A scrim + top-anchored box that fuzzy-filters
    * the command registry. Keyboard-first: ↑/↓ move, Enter runs, Esc closes.
    * Closes before running so a command that opens a modal/settings takes focus.
    */

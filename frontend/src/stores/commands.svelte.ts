@@ -2,7 +2,7 @@
  * §65 Command registry + palette state.
  *
  * Mirrors the settings-section registry: features call `registerCommand` once
- * at startup, and the ⌘⇧P command palette is just a fuzzy list over the
+ * at startup, and the ⌘/ command palette is just a fuzzy list over the
  * registry. `keybinding` is display-only for v1 (the chord is wired in
  * `useKeyboardShortcuts`); `when` hides a command when its predicate is false.
  */

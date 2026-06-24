@@ -88,8 +88,8 @@ describe('installKeyboardShortcuts', () => {
     expect(openSearch).toHaveBeenCalled();
   });
 
-  it('Ctrl+Shift+P toggles the command palette (and not search/sidebar)', () => {
-    fireKey('P', { ctrl: true, shift: true });
+  it('Ctrl+/ toggles the command palette (and not search/sidebar)', () => {
+    fireKey('/', { ctrl: true });
     expect(toggleCommandPalette).toHaveBeenCalledTimes(1);
     expect(openSearch).not.toHaveBeenCalled();
     expect(toggleSidebar).not.toHaveBeenCalled();
