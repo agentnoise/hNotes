@@ -61,7 +61,7 @@
     executeSelected as wikilinkExecuteSelected,
   } from '@stores/wikilinkMenu.svelte';
   import { getScrollPosition, saveScrollPosition, getCursorPosition, saveCursorPosition, navigateToRoot } from '@stores/router.svelte';
-  import { consumePendingScroll } from '@stores/pendingScroll.svelte';
+  import { consumePendingScroll, getPendingScroll } from '@stores/pendingScroll.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { getAllNoteNames, filterNoteNames } from '@utils/wikilinkResolver';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
@@ -105,7 +105,10 @@
   function frontmatterLineCount(content: string): number {
     const bounds = findFrontmatterBounds(content);
     if (!bounds) return 0;
-    return fmLineCount(content.slice(0, bounds.bodyStart));
+    // Slice through the closing `---` (afterClose), not past the trailing
+    // newline (bodyStart) — robust to a missing trailing newline, which the
+    // §53 task extractor counts as a line regardless.
+    return fmLineCount(content.slice(0, bounds.afterClose));
   }
 
   /** Map a 1-based source-file line number to a ProseMirror document position
@@ -342,18 +345,13 @@
             if (targetPos !== null && targetPos >= 0) {
               const docSize = newEditor.state.doc.content.size;
               const clamped = Math.min(targetPos, docSize - 1);
-              newEditor.commands.setTextSelection(clamped);
-              newEditor.commands.focus();
-              // Scroll the selection into view after the layout settles.
-              requestAnimationFrame(() => {
-                const scrollEl = getEditorScrollEl();
-                if (scrollEl) {
-                  const selEl = scrollEl.querySelector('.ProseMirror-selectednode, .ProseMirror-selection') as HTMLElement | null;
-                  if (selEl) {
-                    selEl.scrollIntoView({ block: 'center' });
-                  }
-                }
-              });
+              // Chain setTextSelection → scrollIntoView so ProseMirror scrolls
+              // to the NEW selection (the target line). setTextSelection alone
+              // doesn't scroll; focus() scrolls to the pre-jump position, and
+              // there's no DOM class on a text selection to query for. The
+              // scrollIntoView command dispatches a transaction flagged for
+              // the view to scroll the current selection into view.
+              newEditor.chain().setTextSelection(clamped).scrollIntoView().run();
             }
           } else {
             const savedCursor = getCursorPosition(path);
@@ -385,6 +383,30 @@
         });
       });
     }
+  });
+
+  // §53 Phase 2a-bis: same-tab re-click path. When a query row is clicked for
+  // the note that's ALREADY active, openTab() is a no-op, the editor-creation
+  // effect above doesn't re-fire, and the pending scroll would otherwise leak
+  // (firing unexpectedly the next time this note is loaded fresh). This effect
+  // watches the pending-scroll store + the active editingPath: when the
+  // pending target matches the note already mounted in the live editor, it
+  // consumes the entry and scrolls the existing editor to the target line.
+  $effect(() => {
+    const pending = getPendingScroll();
+    const path = editingPath;
+    const ed = editor;
+    if (!pending || !path || !ed) return;
+    if (pending.path !== path) return;
+    untrack(() => {
+      const line = consumePendingScroll(path);
+      if (line === undefined) return;
+      const targetPos = mapLineToEditorPos(ed, line, getContent());
+      if (targetPos === null || targetPos < 0) return;
+      const docSize = ed.state.doc.content.size;
+      const clamped = Math.min(targetPos, docSize - 1);
+      ed.chain().focus().setTextSelection(clamped).scrollIntoView().run();
+    });
   });
   onMount(() => {
     setSlashCommandRenderer({

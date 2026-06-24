@@ -212,7 +212,13 @@
         </thead>
         <tbody>
           {#each r.rows as row, rowIdx (rowIdx)}
-            <tr class:clickable={hasPath} onclick={hasPath ? () => openRow(row) : undefined}>
+            <tr
+              class:clickable={hasPath}
+              tabindex={hasPath ? 0 : undefined}
+              role={hasPath ? 'link' : undefined}
+              onclick={hasPath ? () => openRow(row) : undefined}
+              onkeydown={hasPath ? (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRow(row); } } : undefined}
+            >
               {#each visibleColumnIndices as ci (ci)}
                 {@const col = r.columns[ci]}
                 <td>
@@ -244,6 +250,7 @@
   .qe-table td { padding: 6px 10px; border-bottom: 1px solid var(--color-border-primary); }
   .qe-table tr.clickable { cursor: pointer; }
   .qe-table tr.clickable:hover { background: var(--color-surface-hover); }
+  .qe-table tr.clickable:focus-visible { outline: 2px solid var(--color-interactive); outline-offset: -2px; }
   .qe-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-border-primary); }
   .qe-list li { border-bottom: 1px solid var(--color-border-primary); }
   .qe-list li:last-child { border-bottom: none; }

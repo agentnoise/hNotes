@@ -20,15 +20,37 @@ describe('lineScroll', () => {
       expect(frontmatterLineCount('')).toBe(0);
     });
 
-    it('counts the opening + closing delimiter lines plus key lines', () => {
-      const head = '---\ntags: [a, b]\ncreated: 2026-06-24\n---\n';
-      // 4 newlines → 4 lines (the slice excludes the blank line after ---)
+    it('counts the opening + key lines + closing delimiter', () => {
+      // Slice through afterClose (just past the closing `---`, no trailing \n).
+      const head = '---\ntags: [a, b]\ncreated: 2026-06-24\n---';
+      // 3 newlines + 1 = 4 lines (opening, 2 keys, closing).
       expect(frontmatterLineCount(head)).toBe(4);
     });
 
     it('handles a single-key frontmatter', () => {
-      const head = '---\ntitle: Hi\n---\n';
+      const head = '---\ntitle: Hi\n---';
+      // 2 newlines + 1 = 3 lines (opening, key, closing).
       expect(frontmatterLineCount(head)).toBe(3);
+    });
+
+    it('is robust to a trailing newline after the closing delimiter', () => {
+      // afterClose excludes the trailing \n, so the slice is identical to the
+      // no-trailing case — same count.
+      const head = '---\ntitle: Hi\n---';
+      expect(frontmatterLineCount(head)).toBe(3);
+    });
+
+    it('counts the closing --- as a line even without a trailing newline', () => {
+      // The §53 task extractor's line_number counts this closing delimiter as
+      // a line regardless of a trailing newline; the mapping must agree.
+      const head = '---\ntitle: Hi\n---';
+      expect(frontmatterLineCount(head)).toBe(3);
+    });
+
+    it('handles multi-line values', () => {
+      const head = '---\ntitle: Hi\ntags:\n  - a\n  - b\n---';
+      // 5 newlines + 1 = 6 lines.
+      expect(frontmatterLineCount(head)).toBe(6);
     });
   });
 

@@ -419,11 +419,14 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: '📊',
     id: 'tasks-chart',
     action: ({ editor, range }) => {
-      // §67 chart builder emits bracket-quoted logical columns ([done]),
-      // which SQLite reads as the literal `done` column on the fixed-schema
-      // sidecar — the count aggregate is computed over the tasks table.
+      // The §67 chart builder targets `data` + bracket-quoted logical columns
+      // by default, but the tasks sidecar's user-facing table is `tasks` and
+      // its `_hnotesdb_columns` is empty (fixed-schema system table), so the
+      // default builder's `[done]` can't resolve. The `sql:` escape hatch
+      // (honored before the chart branch in buildQuerySQL) targets `tasks`
+      // with bare columns; `view: chart` + `x:`/`y:` still drive the renderer.
       const template =
-        'from: $tasks\nview: chart\nchart: pie\nx: done\ny: count';
+        'from: $tasks\nsql: SELECT done, COUNT(*) AS count FROM tasks GROUP BY done\nview: chart\nchart: pie\nx: done\ny: count';
       editor
         .chain()
         .focus()

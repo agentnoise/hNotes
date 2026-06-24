@@ -33,12 +33,12 @@ sql: SELECT text, path, line_number
 
 A family of slash commands insert ready-made queries over `$tasks`:
 
-| Command                 | Query                                                                                                                                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/Tasks`, `/tasks-open` | Open tasks, newest first (`ORDER BY note_modified DESC`)                                                                                                                                 |
-| `/tasks-done-this-week` | Tasks completed in the last 7 days. **Note:** `note_modified` is the _source note's_ mtime — a proxy for completion time, not a true completion timestamp (true timestamps are Phase 3). |
-| `/tasks-by-tag`         | Open tasks ordered by the source note's frontmatter tags. `tags` is a JSON-string column — filter with `tags LIKE '%"project-x"%'`.                                                      |
-| `/tasks-chart`          | A `view: chart` pie of open vs done counts (`x: done`, `y: count`). Proves the §67 chart path works over the fixed-schema sidecar.                                                       |
+| Command                 | Query                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/Tasks`, `/tasks-open` | Open tasks, newest first (`ORDER BY note_modified DESC`)                                                                                                                                                                                                                                                                                                                  |
+| `/tasks-done-this-week` | Tasks completed in the last 7 days. **Note:** `note_modified` is the _source note's_ mtime — a proxy for completion time, not a true completion timestamp (true timestamps are Phase 3).                                                                                                                                                                                  |
+| `/tasks-by-tag`         | Open tasks ordered by the source note's frontmatter tags. `tags` is a JSON-string column — filter with `tags LIKE '%"project-x"%'`.                                                                                                                                                                                                                                       |
+| `/tasks-chart`          | A `view: chart` pie of open vs done counts. Uses a `sql:` escape hatch (`SELECT done, COUNT(*) AS count FROM tasks GROUP BY done`) because the tasks sidecar is a fixed-schema system table whose `_hnotesdb_columns` is empty — the default chart builder's bracket-quoted `[done]` can't resolve against it. The `x: done` / `y: count` lines still drive the renderer. |
 
 Each inserts a `query` codeBlock with `from: $tasks` + the appropriate `sql:` /
 `view:` / `chart:` lines.
@@ -91,16 +91,20 @@ This is **generic** — it works for any `query` surfacing those columns, not
 just tasks. The `/tasks-*` slash-command family (Phase 2b) inserts ready-made
 queries that include `path` + `line_number`.
 
-| View    | Behaviour                                 |
-| ------- | ----------------------------------------- |
-| `table` | Whole row is clickable (hover highlight). |
-| `list`  | The label is a link.                      |
-| `board` | Each card is a link.                      |
+| View    | Behaviour                                                                         |
+| ------- | --------------------------------------------------------------------------------- |
+| `table` | Whole row is clickable (hover highlight); keyboard-focusable (Tab + Enter/Space). |
+| `list`  | The label is a link.                                                              |
+| `board` | Each card is a link.                                                              |
 
 The line scroll is a one-shot: `QueryEmbed` records `{path, line}` in the
 `pendingScroll` store on click, and `NoteEditor` consumes it after the doc
 loads. Non-matching entries are left intact so a stale pending scroll can't
-hijack a different note.
+hijack a different note. Re-clicking a row for the **already-active** note
+also scrolls (a sibling `$effect` in `NoteEditor` watches the pending store
+and drives the existing editor directly when the path matches). Cursor
+placement uses TipTap's `scrollIntoView()` command so the viewport follows
+the new selection.
 
 ## Implementation
 
@@ -112,4 +116,24 @@ hijack a different note.
   `rename_note_tasks`) on create/update/delete/move; startup walk in `main.rs`.
 - Query routing: `$tasks` → `.hnotes/tasks` in `src/api/notequery.rs`
   (`post_query`); the rest reuses the unified `/query` → `query_database` path.
-- Frontend: the `/Tasks` slash command (`@utils/slashCommandItems.ts`).
+- Frontend: the `/Tasks` + `/tasks-*` slash commands (`@utils/slashCommandItems.ts`);
+  go-to-source affordance in `@components/QueryEmbed.svelte`; line→ProseMirror
+  mapping in `@utils/lineScroll.ts`; one-shot pending-scroll store in
+  `@stores/pendingScroll.svelte`.
+
+## Changelog
+
+- **v0.42.1** — Phase 2a: generic go-to-source affordance in `QueryEmbed`
+  (visible `path` column → clickable rows across table/list/board; pending
+  scroll store).
+- **v0.42.2** — Phase 2a-bis: line scroll to source. `NoteEditor` consumes the
+  pending scroll target after the doc loads; pure line→position mapping in
+  `@utils/lineScroll.ts`.
+- **v0.42.3** — Phase 2b: `/tasks-*` starter-query family.
+- **v0.42.4** — Review round 4 fixes: `/tasks-chart` template corrected to
+  use a `sql:` escape hatch (the default chart builder's `[done]` can't
+  resolve against the fixed-schema sidecar); `NoteEditor` pending-scroll now
+  uses TipTap's `scrollIntoView()` command instead of a broken DOM query;
+  same-tab re-click now scrolls the live editor via a sibling `$effect`;
+  `frontmatterLineCount` robust to a missing trailing newline; table-view
+  rows are keyboard-focusable (Tab + Enter/Space).

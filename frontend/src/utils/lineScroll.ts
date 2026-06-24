@@ -29,11 +29,24 @@ export interface BlockText {
 /** Count the lines a YAML frontmatter block occupies in full note content.
  *  Returns 0 when there is no frontmatter. The count includes the opening
  *  `---` and closing `---` lines but not the blank line after the close.
- *  Mirrors `NoteEditor.frontmatterLineCount`. */
+ *  Robust to the absence of a trailing newline after the closing `---` (which
+ *  the §53 task extractor's `line_number` counts as a line regardless).
+ *
+ *  `frontmatterHead` should be `content.slice(0, bounds.afterClose)` — the
+ *  bytes up to *just past* the closing `---` (not including the newline that
+ *  follows it, when one exists). The line count is the number of newlines in
+ *  that slice plus 1 (for the opening `---` line). */
 export function frontmatterLineCount(frontmatterHead: string): number {
-  // `frontmatterHead` is content.slice(0, bodyStart). Count its newlines.
   if (!frontmatterHead) return 0;
-  return frontmatterHead.split('\n').length - 1;
+  // Count newlines in the slice through the closing `---`, then +1 for the
+  // opening `---` line. Newline-agnostic: a trailing newline after the close
+  // (excluded from the slice) isn't double-counted, and a missing trailing
+  // newline still counts the closing `---` as a line.
+  let newlines = 0;
+  for (let i = 0; i < frontmatterHead.length; i++) {
+    if (frontmatterHead.charCodeAt(i) === 10) newlines++;
+  }
+  return newlines + 1;
 }
 
 /** Map a 1-based source-file line number to a ProseMirror document position
