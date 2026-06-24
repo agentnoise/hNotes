@@ -10,7 +10,7 @@
  *
  * Mirrors `imageNode.ts`'s round-trip plumbing.
  */
-import { Node, mergeAttributes, nodeInputRule } from '@tiptap/core';
+import { Node, mergeAttributes, InputRule } from '@tiptap/core';
 import { SvelteNodeViewRenderer } from 'svelte-tiptap';
 import TransclusionNodeView from '@components/TransclusionNodeView.svelte';
 
@@ -58,14 +58,19 @@ export const TransclusionNode = Node.create({
   },
 
   addInputRules() {
+    const type = this.type;
     return [
-      nodeInputRule({
+      // A plain InputRule (not `nodeInputRule`, which only replaces the first
+      // capture group and would leave the `![[` / `#…]]` delimiters behind).
+      // Replaces the whole matched `![[…]]` with the block node.
+      new InputRule({
         find: new RegExp(`${TRANSCLUSION_RE.source}$`),
-        type: this.type,
-        getAttributes: (match) => ({
-          target: (match[1] ?? '').trim(),
-          anchor: match[2] ? match[2].trim() : null,
-        }),
+        handler: ({ state, range, match }) => {
+          const target = (match[1] ?? '').trim();
+          if (!target) return;
+          const anchor = match[2] ? match[2].trim() : null;
+          state.tr.replaceRangeWith(range.from, range.to, type.create({ target, anchor }));
+        },
       }),
     ];
   },

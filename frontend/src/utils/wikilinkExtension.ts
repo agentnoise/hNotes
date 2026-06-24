@@ -167,6 +167,28 @@ export function isPrecedingCharOpenBracket(
 }
 
 /**
+ * Check if the `[[` is part of a `![[` transclusion (§61) — i.e. the character
+ * before the FIRST bracket is `!`. When so, the wikilink suggestion suppresses
+ * itself and lets the transclusion node's input rule convert the whole
+ * `![[note#section]]` atomically (autocomplete can't carry the `#section`).
+ *
+ * Exported for unit testing.
+ */
+export function isTransclusionBang(
+  state: import('@tiptap/pm/state').EditorState,
+  range: { from: number; to: number },
+): boolean {
+  // range.from is the second `[`; the first `[` is at range.from - 1, so the
+  // `!` would be at range.from - 2.
+  if (range.from < 3) return false;
+  try {
+    return state.doc.textBetween(range.from - 2, range.from - 1) === '!';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Wikilink extension — adds `[[` trigger menu to the TipTap editor.
  *
  * When the user types `[[`, a floating menu appears with note names.
@@ -225,6 +247,11 @@ export const WikilinkExtension = Extension.create({
           // Only activate if preceded by another '['
           if (!isPrecedingCharOpenBracket(state, range)) return false;
 
+          // §61: suppress for `![[…]]` transclusions — the input rule handles
+          // the whole thing (including any `#section`), which the note-name
+          // autocomplete can't.
+          if (isTransclusionBang(state, range)) return false;
+
           // Reject if the matched text contains ]], indicating we're
           // inside an already-complete [[name]] wikilink
           try {
@@ -255,28 +282,6 @@ export const WikilinkExtension = Extension.create({
           // Extend range by -1 to delete both brackets
           // range.from points to the second '[', so range.from-1 is the first '['
           const extendedFrom = Math.max(0, range.from - 1);
-
-          // §61 transclusion: if a '!' immediately precedes the '[[', the user
-          // is writing `![[…]]` — replace the whole thing (including the '!')
-          // with a transclusion node embedding the selected note instead of a
-          // wikilink mark. Only when the schema actually has the node.
-          const bangFrom = extendedFrom - 1;
-          const precededByBang =
-            bangFrom >= 0 &&
-            editor.state.doc.textBetween(bangFrom, extendedFrom) === '!';
-          if (precededByBang && editor.schema.nodes.transclusion) {
-            editor
-              .chain()
-              .focus()
-              .deleteRange({ from: bangFrom, to: range.to })
-              .insertContent({
-                type: 'transclusion',
-                attrs: { target: props.name, anchor: null },
-              })
-              .run();
-            return;
-          }
-
           editor
             .chain()
             .focus()

@@ -10,6 +10,17 @@ import {
 } from '@utils/editorConfig';
 import { TransclusionNode } from '@utils/transclusionNode';
 
+/** Simulate live typing so input rules fire (they hook `handleTextInput`,
+ *  which `insertContent`/`setContent` bypass). */
+function typeText(editor: ReturnType<typeof createHnotesEditor>, text: string): void {
+  const view = editor.view;
+  for (const ch of text) {
+    const { from, to } = view.state.selection;
+    const handled = view.someProp('handleTextInput', (f: any) => f && f(view, from, to, ch));
+    if (!handled) view.dispatch(view.state.tr.insertText(ch, from, to));
+  }
+}
+
 function firstTransclusion(editor: ReturnType<typeof createHnotesEditor>) {
   let attrs: { target: string; anchor: string | null } | null = null;
   editor.state.doc.descendants((node) => {
@@ -49,5 +60,20 @@ describe('TransclusionNode', () => {
   it('leaves an ordinary image `![alt](src)` alone', () => {
     const editor = createHnotesEditor('![alt](pic.png)');
     expect(firstTransclusion(editor)).toBeNull();
+  });
+
+  it('typing `![[Note]]` live converts to a transclusion (input rule)', () => {
+    const editor = createHnotesEditor('');
+    typeText(editor, '![[Other Note]]');
+    expect(firstTransclusion(editor)).toEqual({ target: 'Other Note', anchor: null });
+  });
+
+  it('typing `![[Note#Section]]` live converts whole thing, anchor included', () => {
+    const editor = createHnotesEditor('');
+    typeText(editor, '![[Other Note#Section Two]]');
+    expect(firstTransclusion(editor)).toEqual({ target: 'Other Note', anchor: 'Section Two' });
+    // No stray `![[` / `#Section` text left around the node.
+    expect(editor.getText()).not.toContain('[[');
+    expect(editor.getText()).not.toContain('#Section');
   });
 });
