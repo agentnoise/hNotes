@@ -31,14 +31,14 @@ sql: SELECT text, path, line_number
 
 ## The `tasks` table
 
-| Column | Meaning |
-|---|---|
-| `text` | Task text after the `- [ ] ` / `- [x] ` marker |
-| `done` | `0` = open, `1` = completed |
-| `path` | Source note path (relative to the workspace root) |
-| `line_number` | 1-based line in the source note |
-| `tags` | JSON array of the **source note's** frontmatter tags |
-| `note_modified` | Source note's modified time (epoch seconds) |
+| Column          | Meaning                                              |
+| --------------- | ---------------------------------------------------- |
+| `text`          | Task text after the `- [ ] ` / `- [x] ` marker       |
+| `done`          | `0` = open, `1` = completed                          |
+| `path`          | Source note path (relative to the workspace root)    |
+| `line_number`   | 1-based line in the source note                      |
+| `tags`          | JSON array of the **source note's** frontmatter tags |
+| `note_modified` | Source note's modified time (epoch seconds)          |
 
 Example queries:
 
@@ -66,8 +66,27 @@ SELECT path, SUM(done) AS done, COUNT(*) AS total FROM tasks GROUP BY path
 - **Frontmatter tags only** — inline metadata (`📅 due`, `#inline-tag`, `!high`,
   `@assignee`) is Phase 3.
 - **No subtask hierarchy** — nested checkboxes are flattened into separate rows.
-- **No click-to-source yet** — the query shows `path` + `line_number`; a generic
-  "click a row to open the note" affordance is the next frontend step.
+
+## Go to source (Phase 2)
+
+Click a row in any `query` result that surfaces a `path` column to open the
+source note in a tab. When a `line_number` column is present alongside `path`,
+the editor also scrolls to that line and places the cursor there.
+
+This is **generic** — it works for any `query` surfacing those columns, not
+just tasks. The `/tasks-*` slash-command family (Phase 2b) inserts ready-made
+queries that include `path` + `line_number`.
+
+| View    | Behaviour                                 |
+| ------- | ----------------------------------------- |
+| `table` | Whole row is clickable (hover highlight). |
+| `list`  | The label is a link.                      |
+| `board` | Each card is a link.                      |
+
+The line scroll is a one-shot: `QueryEmbed` records `{path, line}` in the
+`pendingScroll` store on click, and `NoteEditor` consumes it after the doc
+loads. Non-matching entries are left intact so a stale pending scroll can't
+hijack a different note.
 
 ## Implementation
 

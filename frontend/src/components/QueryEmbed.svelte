@@ -10,6 +10,7 @@
   import { getDbRevision, updateCell, getWorkspaceRoot } from '@stores/database.svelte';
   import { getNotesRevision } from '@stores/notesRevision.svelte';
   import { openTab } from '@stores/tabs.svelte';
+  import { setPendingScroll } from '@stores/pendingScroll.svelte';
   import type { DbQueryColumn, UnifiedQueryResponse, ColumnDef, ColumnType, DatavizChartType } from '@app-types/index';
   import type { QueryView } from '@utils/queryConfig';
   import CellEditor from './database/CellEditor.svelte';
@@ -69,8 +70,22 @@
   function colIndex(name: string): number {
     return result ? result.columns.findIndex((c) => c.name === name) : -1;
   }
+  /** Case-insensitive column lookup — used for the generic "go to source"
+   *  affordance, which keys off the visible `path` / `line_number` columns a
+   *  database-source query (e.g. `from: $tasks`) may surface. The notes
+   *  source's hidden `_path` plumbing is matched exactly by `colIndex`. */
+  function colIndexCI(name: string): number {
+    if (!result) return -1;
+    const lower = name.toLowerCase();
+    return result.columns.findIndex((c) => c.name.toLowerCase() === lower);
+  }
   const rowIdIndex = $derived(colIndex('_row_id'));
   const pathIndex = $derived(colIndex('_path'));
+  /** Visible `path` column for the generic go-to-source affordance (database
+   *  source only — notes already uses the hidden `_path`). `-1` when absent. */
+  const visiblePathIndex = $derived(colIndexCI('path'));
+  /** Optional `line_number` column paired with `path` for scroll-to-line. */
+  const lineIndex = $derived(colIndexCI('line_number'));
   const visibleColumnIndices = $derived.by((): number[] => {
     if (!result) return [];
     return result.columns
@@ -102,10 +117,37 @@
     void updateCell(from, rowId, col.col_id as string, value);
   }
 
+  /** Whether rows should render as clickable "go to source" handles. True
+   *  when either the notes-source hidden `_path` plumbing or a database-source
+   *  visible `path` column is present. */
+  const hasPath = $derived(pathIndex >= 0 || visiblePathIndex >= 0);
+
+  /** Resolve the source-note path for a row from whichever handle is present.
+   *  Returns the empty string when no handle is available. */
+  function rowPath(row: unknown[]): string {
+    if (pathIndex >= 0) {
+      const v = row[pathIndex];
+      if (typeof v === 'string' && v) return v;
+    }
+    if (visiblePathIndex >= 0) {
+      const v = row[visiblePathIndex];
+      if (typeof v === 'string' && v) return v;
+    }
+    return '';
+  }
+
   function openRow(row: unknown[]): void {
-    if (pathIndex < 0) return;
-    const path = row[pathIndex];
-    if (typeof path === 'string' && path) openTab(path);
+    const path = rowPath(row);
+    if (!path) return;
+    if (lineIndex >= 0) {
+      const lineVal = row[lineIndex];
+      // `line_number` is stored as a 1-based integer; tolerate string coercion.
+      const line = typeof lineVal === 'number' ? lineVal : parseInt(String(lineVal), 10);
+      if (Number.isFinite(line) && line > 0) {
+        setPendingScroll(path, line);
+      }
+    }
+    openTab(path);
   }
 
   // Board grouping by the configured column.
@@ -140,7 +182,7 @@
       <ul class="qe-list">
         {#each r.rows as row, i (i)}
           <li>
-            {#if pathIndex >= 0}
+            {#if hasPath}
               <button type="button" class="qe-link" onclick={() => openRow(row)}>{renderReadOnly(row[labelIndex])}</button>
             {:else}
               <span class="qe-line">{renderReadOnly(row[labelIndex])}</span>
@@ -154,7 +196,7 @@
           <div class="qe-col">
             <div class="qe-col-head">{group.title} <span class="qe-count">{group.rows.length}</span></div>
             {#each group.rows as row, i (i)}
-              {#if pathIndex >= 0}
+              {#if hasPath}
                 <button type="button" class="qe-card" onclick={() => openRow(row)}>{renderReadOnly(row[labelIndex])}</button>
               {:else}
                 <div class="qe-card qe-card--static">{renderReadOnly(row[labelIndex])}</div>
@@ -170,7 +212,7 @@
         </thead>
         <tbody>
           {#each r.rows as row, rowIdx (rowIdx)}
-            <tr class:clickable={pathIndex >= 0} onclick={pathIndex >= 0 ? () => openRow(row) : undefined}>
+            <tr class:clickable={hasPath} onclick={hasPath ? () => openRow(row) : undefined}>
               {#each visibleColumnIndices as ci (ci)}
                 {@const col = r.columns[ci]}
                 <td>
