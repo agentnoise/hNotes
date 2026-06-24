@@ -271,7 +271,19 @@ Every dependency on AI in this feature is gated by a workspace setting. When sem
   - **Phase 3** — "Related notes" sidebar in the editor (top-K most similar to current note); RAG mode for AI chat that pulls top-K chunks into chat context. Both gated by the same `semantic_search_enabled` flag.
 - **Not in scope (v1)**: Cross-workspace search, approximate-NN indices (HNSW), cloud embedding providers (OpenAI / Voyage / Anthropic), automatic model upgrade migrations (changing models requires full reindex, surfaced as a confirmation in settings), embedding cache across reindexes.
 
-### 52. KaTeX + Mermaid (replaces the diagram editor)
+### 52. KaTeX + Mermaid (replaces the diagram editor) — 🔄 Phase 1 (KaTeX) shipped
+
+**Phase 1 (KaTeX) — ✅ shipped.** Decision: custom extension (not
+`@aarkue/...`). `@utils/mathNodes.ts` = `MathInline` (`$…$`, inline atom) +
+`MathBlock` (`$$…$$`, block atom), both round-tripping through tiptap-markdown
+(markdown-it inline/block rules + `addStorage().markdown.serialize`) with input
+rules (`$x$` inline, `$$` opens a block). `MathNodeView.svelte` renders via
+`@utils/katexLoader.ts` (lazy `import('katex')` + CSS — verified as a separate
+~78KB-gz chunk, not in the main bundle); selected → editable LaTeX field, else →
+rendered. `/Math Block` slash command. Registered in `editorConfig`. *Not yet:*
+math in the `renderMarkdown` pipeline (transclusion-embedded / exported notes) —
+`renderMarkdown` is synchronous so it needs a sync KaTeX path; deferred. **Phase
+2 (Mermaid)** and **Phase 3 (remove diagram editor)** remain.
 
 Add KaTeX math rendering and Mermaid diagram rendering as fenced/inline markdown extensions, and **remove the existing Svelte Flow diagram editor**. Both pieces ship together because Mermaid is the justification for dropping the diagram editor: Mermaid covers flowcharts, sequence diagrams, class/ER/state diagrams, Gantt charts, mindmaps, and more — substantially more diagram types than the editor's five node types (rect/circle/triangle/sticky/image), and authored as plain text inside a `.md` file so it round-trips through the existing markdown pipeline without a separate file kind.
 

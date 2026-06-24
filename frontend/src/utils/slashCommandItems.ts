@@ -296,6 +296,20 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    label: 'Math Block',
+    description: 'Insert a block math (KaTeX) formula',
+    icon: '∑',
+    id: 'math',
+    action: ({ editor, range }) => {
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({ type: 'mathBlock', attrs: { latex: '' } })
+        .run();
+    },
+  },
+  {
     label: 'Query',
     description: 'Embed a live query over notes or a database',
     icon: '🗂️',

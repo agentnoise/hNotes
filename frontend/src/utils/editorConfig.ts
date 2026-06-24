@@ -25,6 +25,7 @@ import { SlashCommandExtension } from '@utils/slashCommandExtension';
 import { DbqueryAwareCodeBlock } from '@utils/dbqueryNodeExtension';
 import { ImageNode } from '@utils/imageNode';
 import { TransclusionNode } from '@utils/transclusionNode';
+import { MathInline, MathBlock } from '@utils/mathNodes';
 import { ImagePaste } from '@utils/imagePaste';
 import { ImageDrop } from '@utils/imageDrop';
 
@@ -91,6 +92,8 @@ export function getHnotesExtensions() {
     WikilinkMark,
     ImageNode,
     TransclusionNode,
+    MathInline,
+    MathBlock,
     ImagePaste,
     ImageDrop,
     SlashCommandExtension,
