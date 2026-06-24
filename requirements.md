@@ -1292,7 +1292,22 @@ view updates. No separate datastore is authored; the vault *is* the table.
 
 ---
 
-### 61. Transclusion / Block Embeds
+### 61. Transclusion / Block Embeds — ✅ Shipped (v1)
+
+Decisions: sections-only (no `^blockid`), read-only. Shipped: `TransclusionNode`
+(`@utils/transclusionNode.ts`) — a block atom mirroring `imageNode.ts`'s
+round-trip (markdown-it block rule parses a `![[…]]` line → placeholder div;
+`addStorage().markdown.serialize` writes it back; an input rule converts typed
+`![[…]]` live). `TransclusionNodeView.svelte` resolves the target
+(`resolveWikilink`), fetches it, slices the section (`@utils/sectionSlice.ts`:
+`stripFrontmatter` + `extractSection`), and renders sanitized HTML via
+`renderMarkdown`; header opens the source; live refresh on `notesRevision`.
+**v1 deviations:** the recursion guard is *one-level rendering* — the embedded
+body is flat `renderMarkdown` HTML, so nested `![[…]]` render as plain links
+(naturally terminating) rather than a tracked embed-stack "cycle stub"; a direct
+self-embed is stubbed explicitly. Input is via typing `![[Name]]` / markdown
+round-trip (no slash-command or note-picker yet). Markdown export keeps the
+`![[…]]` reference; print/PDF of the rendered editor includes the expanded body.
 
 Inline another note (or a section of it) inside the current note with
 `![[note]]` or `![[note#heading]]`, rendered live. The in-document complement to
