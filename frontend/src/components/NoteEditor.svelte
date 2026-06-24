@@ -16,7 +16,8 @@
   import ImagePicker from '@components/ImagePicker.svelte';
   import { getIsOpen as getImagePickerOpen } from '@stores/imagePicker.svelte';
   import ImageUploadIndicator from '@components/ImageUploadIndicator.svelte';
-  import { setBannerPath, extractTags, setTagsInFrontmatter, setFrontmatterKey, removeFrontmatterKey } from '@utils/frontmatter';
+  import { setBannerPath, extractTags, setTagsInFrontmatter, setFrontmatterKey, removeFrontmatterKey, findFrontmatterBounds } from '@utils/frontmatter';
+  import { frontmatterLineCount as fmLineCount, lineToEditorPos } from '@utils/lineScroll';
   import { isDropCapEnabled } from '@stores/editorPrefs.svelte';
   import {
     getEditingPath,
@@ -60,6 +61,7 @@
     executeSelected as wikilinkExecuteSelected,
   } from '@stores/wikilinkMenu.svelte';
   import { getScrollPosition, saveScrollPosition, getCursorPosition, saveCursorPosition, navigateToRoot } from '@stores/router.svelte';
+  import { consumePendingScroll } from '@stores/pendingScroll.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { getAllNoteNames, filterNoteNames } from '@utils/wikilinkResolver';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
@@ -93,6 +95,34 @@
   function getEditorScrollEl(): HTMLElement | null {
     const el = document.querySelector('.note-editor__content');
     return el instanceof HTMLElement ? el : null;
+  }
+
+  /** Count the lines a YAML frontmatter block occupies in the full note
+   *  content (0 when there is no frontmatter). The closing `---` line is
+   *  included; the blank line after it is not. Used to convert a source-file
+   *  1-based line number (as stored by the §53 task extractor) into a body
+   *  line number the editor can map to a ProseMirror position. */
+  function frontmatterLineCount(content: string): number {
+    const bounds = findFrontmatterBounds(content);
+    if (!bounds) return 0;
+    return fmLineCount(content.slice(0, bounds.bodyStart));
+  }
+
+  /** Map a 1-based source-file line number to a ProseMirror document position
+   *  in the editor's body-only doc. Walks top-level block nodes, collecting
+   *  each block's rendered text and nodeSize, then delegates to the pure
+   *  `lineToEditorPos` in @utils/lineScroll. Returns null when the line
+   *  can't be placed. */
+  function mapLineToEditorPos(editor: Editor, sourceLine: number, fullContent: string): number | null {
+    const fmLines = frontmatterLineCount(fullContent);
+    const blocks: { text: string; nodeSize: number }[] = [];
+    editor.state.doc.forEach((child, _offset) => {
+      blocks.push({
+        text: child.textBetween(0, child.content.size, '\n'),
+        nodeSize: child.nodeSize,
+      });
+    });
+    return lineToEditorPos(sourceLine, fmLines, blocks, editor.state.doc.content.size);
   }
 
   /** Save scroll and cursor position for the current note to the router store.
@@ -301,17 +331,43 @@
         // scrollTop must be LAST to override any scroll from cursor positioning.
         requestAnimationFrame(() => {
           newEditor.commands.focus();
-          const savedCursor = getCursorPosition(path);
-          if (savedCursor !== undefined && savedCursor >= 0) {
-            const docSize = newEditor.state.doc.content.size;
-            const clampedPos = Math.min(savedCursor, docSize - 1);
-            newEditor.commands.setTextSelection(clampedPos);
-          }
-          const savedPosition = getScrollPosition(path);
-          if (savedPosition !== undefined && savedPosition >= 0) {
-            const scrollEl = getEditorScrollEl();
-            if (scrollEl) {
-              scrollEl.scrollTop = savedPosition;
+          // §53 Phase 2a-bis: a pending "go to source" click (from QueryEmbed)
+          // takes precedence over the saved cursor — place the cursor on the
+          // target line and scroll it into view. The pending target is
+          // one-shot and path-scoped, so a stale entry can't hijack a
+          // different note.
+          const pendingLine = consumePendingScroll(path);
+          if (pendingLine !== undefined) {
+            const targetPos = mapLineToEditorPos(newEditor, pendingLine, getContent());
+            if (targetPos !== null && targetPos >= 0) {
+              const docSize = newEditor.state.doc.content.size;
+              const clamped = Math.min(targetPos, docSize - 1);
+              newEditor.commands.setTextSelection(clamped);
+              newEditor.commands.focus();
+              // Scroll the selection into view after the layout settles.
+              requestAnimationFrame(() => {
+                const scrollEl = getEditorScrollEl();
+                if (scrollEl) {
+                  const selEl = scrollEl.querySelector('.ProseMirror-selectednode, .ProseMirror-selection') as HTMLElement | null;
+                  if (selEl) {
+                    selEl.scrollIntoView({ block: 'center' });
+                  }
+                }
+              });
+            }
+          } else {
+            const savedCursor = getCursorPosition(path);
+            if (savedCursor !== undefined && savedCursor >= 0) {
+              const docSize = newEditor.state.doc.content.size;
+              const clampedPos = Math.min(savedCursor, docSize - 1);
+              newEditor.commands.setTextSelection(clampedPos);
+            }
+            const savedPosition = getScrollPosition(path);
+            if (savedPosition !== undefined && savedPosition >= 0) {
+              const scrollEl = getEditorScrollEl();
+              if (scrollEl) {
+                scrollEl.scrollTop = savedPosition;
+              }
             }
           }
         });

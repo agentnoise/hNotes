@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.42.1
+**Current Version**: v0.42.2
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -250,6 +250,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@utils/imageFiles.ts` | `extractImageFiles`, `SUPPORTED_IMAGE_MIME`. |
 | `@utils/imageNode.ts` | `ImageNode`, `ImageNodeAttributes`, `ImageAlignment` — TipTap node for in-note images. |
 | `@utils/imagePaste.ts` | `ImagePaste`, `IMAGE_PASTE_PLUGIN_KEY` — TipTap plugin for image paste. |
+| `@utils/lineScroll.ts` | `frontmatterLineCount`, `lineToEditorPos`, `BlockText` — §53 Phase 2a-bis pure line→ProseMirror-position mapping consumed by `NoteEditor` to scroll to a query row's source line. |
 | `@utils/markdown.ts` | `renderMarkdown` (now unused — was `NoteViewer`'s render path), `getMarkedInstance`, `parseDbqueryFence`, `DbqueryFence` — `marked` + `highlight.js` + DOMPurify pipeline; `getMarkedInstance`/`parseDbqueryFence` used by `CodeBlockNodeView`. |
 | `@utils/mimeTypes.ts` | `guessMimeType`. |
 | `@utils/mindmapLayout.ts` | `MINDMAP_ROOT_ID`, `MINDMAP_RING_GAP`, `mindmapLabel`, `MindmapGraphNode`, `MindmapGraphEdge`, `MindmapPosition` — radial-layout primitives for the workspace mindmap. |
