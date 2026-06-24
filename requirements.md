@@ -271,7 +271,16 @@ Every dependency on AI in this feature is gated by a workspace setting. When sem
   - **Phase 3** — "Related notes" sidebar in the editor (top-K most similar to current note); RAG mode for AI chat that pulls top-K chunks into chat context. Both gated by the same `semantic_search_enabled` flag.
 - **Not in scope (v1)**: Cross-workspace search, approximate-NN indices (HNSW), cloud embedding providers (OpenAI / Voyage / Anthropic), automatic model upgrade migrations (changing models requires full reindex, surfaced as a confirmation in settings), embedding cache across reindexes.
 
-### 52. KaTeX + Mermaid (replaces the diagram editor) — 🔄 Phase 1 (KaTeX) shipped
+### 52. KaTeX + Mermaid (replaces the diagram editor) — 🔄 Phases 1–2 shipped
+
+**Phase 2 (Mermaid) — ✅ shipped.** A ```` ```mermaid ```` fence renders via
+`MermaidEmbed.svelte` (dispatched by `CodeBlockNodeView` alongside `query`) —
+`@utils/mermaidLoader.ts` lazy-`import('mermaid')`s (verified as its own
+~126KB-gz chunk), renders with `securityLevel: 'strict'` (mermaid sanitizes the
+SVG), debounced 250ms on edit, and re-renders on theme change (`getCurrentMode`/
+`isDarkMode` → `default`/`dark`). `/Mermaid Diagram` slash command seeds a
+flowchart. Source stays editable in the code block; the diagram renders below.
+
 
 **Phase 1 (KaTeX) — ✅ shipped.** Decision: custom extension (not
 `@aarkue/...`). `@utils/mathNodes.ts` = `MathInline` (`$…$`, inline atom) +

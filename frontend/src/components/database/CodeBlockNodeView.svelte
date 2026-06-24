@@ -13,12 +13,14 @@
   import type { NodeViewProps } from '@tiptap/core';
 
   import QueryEmbed from '@components/QueryEmbed.svelte';
+  import MermaidEmbed from '@components/MermaidEmbed.svelte';
   import { parseQueryFence, buildQuerySQL } from '@utils/queryConfig';
 
   const { node }: NodeViewProps = $props();
 
   const language = $derived((node.attrs.language ?? '') as string);
   const isQuery = $derived(language === 'query');
+  const isMermaid = $derived(language === 'mermaid');
   const textSource = $derived(node.textContent);
 
   const queryParsed = $derived(isQuery ? parseQueryFence(textSource) : null);
@@ -39,6 +41,8 @@
     <div class="code-block-node-view__error" role="alert">
       <strong>query error:</strong> {queryParsed.error}
     </div>
+  {:else if isMermaid}
+    <MermaidEmbed source={textSource} />
   {/if}
 </NodeViewWrapper>
 

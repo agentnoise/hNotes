@@ -310,6 +310,25 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    label: 'Mermaid Diagram',
+    description: 'Insert a text-based diagram (flowchart, sequence, …)',
+    icon: '🧜',
+    id: 'mermaid',
+    action: ({ editor, range }) => {
+      const template = 'graph TD\n  A[Start] --> B{Decision}\n  B -->|Yes| C[Continue]\n  B -->|No| D[Stop]';
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'mermaid' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
+  {
     label: 'Query',
     description: 'Embed a live query over notes or a database',
     icon: '🗂️',
