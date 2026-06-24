@@ -463,21 +463,23 @@ Backend `databases/query.rs`'s `analyze_select` doesn't need to change — the q
 
 No new editor UI. Existing TipTap `TaskList`/`TaskItem` extensions already render checkboxes and persist `- [ ]` / `- [x]` to markdown — that's the only authoring surface.
 
+> **NOTE (post-§67):** `dbquery` and `DbQueryEmbed` no longer exist — they were
+> replaced by the unified `query` fence + `QueryEmbed.svelte` in §67. The
+> descriptions below are reframed onto that surface; see the **Phasing** section
+> for the concrete, current Phase-2 spec.
+
 What does change:
 
-- **New slash command `/tasks`** — inserts a `dbquery` fence with a starter query:
+- **Slash command `/Tasks`** (✅ shipped in Phase 1) — inserts a `query` fence (a `codeBlock` with `attrs.language: 'query'`) whose body is `from: $tasks` + a `sql:` line, e.g.:
   ```
-  ```dbquery
-  -- @from $tasks
-  SELECT text, path, line_number
-  FROM tasks
-  WHERE done = 0
-  ORDER BY note_modified DESC
-  LIMIT 50
+  ```query
+  from: $tasks
+  sql: SELECT text, path, line_number FROM tasks WHERE done = 0 ORDER BY note_modified DESC LIMIT 50
+  view: table
   ```
   ```
-- **"Go to source" affordance**: when a `dbquery` result includes both `path` and `line_number` columns, `DbQueryEmbed.svelte` renders each row with a clickable indicator that opens the source note via `openTab(path)` and (Phase 2) scrolls to the line. Generic — works for any `dbquery` that surfaces those two columns, not just tasks.
-- **Slash-command starter templates** (Phase 2): a few common patterns under a `/tasks-*` family — `/tasks-open` (all open), `/tasks-done-this-week` (completed since 7d ago), `/tasks-by-tag` (grouped by source-note tags), `/tasks-mine` (filter by `@<user>` mention in task text).
+- **"Go to source" affordance** (Phase 2 — see Phasing 2a): when a `query` result includes a `path` (+ optional `line_number`) column, `QueryEmbed.svelte` makes each row clickable → opens the source note via `openTab(path)` and scrolls to the line. Generic — works for any `query` surfacing those columns, not just tasks.
+- **Slash-command starter templates** (Phase 2 — see Phasing 2b): a `/tasks-*` family — `/tasks-open`, `/tasks-done-this-week`, `/tasks-by-tag`, plus a `view: chart` completion example. Each is a `query` fence over `from: $tasks`.
 
 #### Inline metadata (Phase 2 — out of scope for v1)
 
@@ -492,9 +494,24 @@ Decision deferred to Phase 2. v1 stores only the four columns above (text/done/p
 
 #### Phasing
 
-- **Phase 1** — `src/tasks/` backend module, sidecar SQLite, extractor, CRUD hooks, `$tasks`/`.hnotes/tasks` `dbquery` routing. Full walk on first encounter per workspace. No frontend changes — `/tasks` slash command not added yet; users can manually write `-- @from $tasks` queries.
-- **Phase 2** — `/tasks` slash command + a small family of starter queries; generic "go to source" affordance in `DbQueryEmbed` (path + line_number → click-to-open); dataviz-friendly examples in the slash-command templates (e.g. completion-rate bar chart by week).
-- **Phase 3** — inline metadata (due dates, inline tags, priority, assignee) per the section above; calendar view of upcoming due dates via `dataviz`; optional notification surface for overdue tasks.
+- **Phase 1 — ✅ DONE** (see the status block at the top of this section). Backend `src/tasks/`, sidecar SQLite, extractor, CRUD hooks, startup walk, `$tasks` alias in `post_query`, and the `/Tasks` slash command. Tasks are queried via the unified §67 `query` fence (`from: $tasks` or `from: .hnotes/tasks`), not the deleted `dbquery` surface.
+
+- **Phase 2 — TODO (next agent: this is the actionable spec).** Two independent pieces; ship them as separate commits.
+
+  **2a — Generic "go to source" affordance in `QueryEmbed.svelte`.** Make any `query` result row clickable when it carries a source location, then open + scroll to it. Generic — benefits any query that surfaces these columns, not just tasks.
+  - File: `frontend/src/components/QueryEmbed.svelte`. It already opens notes for the **notes** source via a hidden `_path` column (`pathIndex`/`openRow`). Generalize: also treat a **visible `path` column** (case-insensitive) as a navigation handle for the **database** source. Add a `lineIndex` derived from a `line_number` column.
+  - Behaviour: when a `path` (or `_path`) column exists, render table rows / list items / board cards as clickable (reuse the existing `clickable`/`openRow` pattern). `openRow` → `openTab(pathValue)`. When a `line_number` is present, also place the cursor there.
+  - Line scroll: `openTab(path)` (from `@stores/tabs.svelte`) opens the note; the editor (`NoteEditor.svelte`) restores cursor via `router.svelte`'s `getCursorPosition`/`saveCursorPosition` (TipTap document offset, **not** a line number). So line-scroll needs a new path: add a one-shot "pending scroll target" (e.g. a small store `pendingScroll.svelte.ts` holding `{path, line}`), set it in `openRow`, and have `NoteEditor` consume it after the doc loads — map 1-based markdown line → TipTap position (count characters/newlines up to that line, or walk ProseMirror doc nodes). If line-mapping proves fiddly, **ship click-to-open-note first** (a clean, small commit) and do line-scroll as 2a-bis.
+  - Tests: extend `QueryEmbed` coverage (or a small unit) asserting a db-source result with `path`/`line_number` columns yields a clickable row that calls `openTab`. Keep the existing notes click-to-open behaviour intact.
+
+  **2b — `/tasks-*` starter-query family** in `frontend/src/utils/slashCommandItems.ts` (mirror the existing `/Tasks` item; bump the `SLASH_COMMANDS.length` assertion + `ids` checks in `slashCommandItems.test.ts` by the number added). Each inserts a `query` codeBlock (`attrs.language: 'query'`) with `from: $tasks` + a `sql:` line:
+    - `/tasks-open` — `SELECT text, path, line_number FROM tasks WHERE done = 0 ORDER BY note_modified DESC LIMIT 50` (same as `/Tasks`; optional).
+    - `/tasks-done-this-week` — `... WHERE done = 1 AND note_modified >= strftime('%s','now','-7 days')` (note: `note_modified` is the *source note's* mtime, a proxy for completion time — call this out; true completion timestamps need Phase 3).
+    - `/tasks-by-tag` — `SELECT text, path, tags FROM tasks WHERE done = 0 ORDER BY tags` (tags is a JSON-string column; filter example: `tags LIKE '%"project-x"%'`).
+    - **Chart example** — a `view: chart` query proving the §67 chart path works over the sidecar, e.g. open-vs-done counts: `from: $tasks` / `view: chart` / `chart: pie` / `x: done` / `y: count`. The §67 chart builder emits bracket-quoted logical columns (`[done]`), which SQLite reads as the literal `done` column on the fixed-schema sidecar — verify this renders.
+  - Optionally add a `documentation/tasks.md` "starter queries" section.
+
+- **Phase 3** — inline metadata (due dates, inline `#tags`, priority, assignee) per the *Inline metadata* section above: extend `src/tasks/extractor.rs` to parse `📅 YYYY-MM-DD`/`due:`, `#tag`, `!low|!medium|!high`, `@user` and add `due_date`/`priority`/`assignee` columns to the `tasks` schema in `src/tasks/storage.rs` (bump `SCHEMA_VERSION`; on a version mismatch, drop+rebuild the sidecar via `build_from_workspace_root`). Then a calendar view of upcoming due dates via a `view: chart`/timeline query, and an optional overdue-notification surface.
 
 #### Not in scope (v1)
 
