@@ -14,7 +14,9 @@ embed updates. The in-document complement to whiteboard note nodes (§59) — sa
 
 - The target is resolved the same way as a `[[wikilink]]` (by note name, case-
   insensitively, or by `folder/Name`).
-- `#Heading` matches the heading text case-insensitively.
+- `#Heading` matches the heading's **visible** text, case-insensitively and
+  ignoring inline markdown — e.g. `![[Note#Remove the tagline]]` matches a
+  heading written `# R~~emove the tagline~~`.
 
 ## How to insert one
 

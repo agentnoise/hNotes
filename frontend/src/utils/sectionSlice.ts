@@ -26,13 +26,28 @@ function headingText(line: string): string {
 }
 
 /**
+ * Normalize a heading (or an `#anchor`) for matching: strip inline emphasis
+ * markers (`*`, `~`, backtick), a trailing closing-`#` run, collapse
+ * whitespace, and lowercase. So `# R~~emove this~~` matches the visible
+ * "Remove this".
+ */
+function normalizeHeading(s: string): string {
+  return s
+    .replace(/[*~`]/g, '')
+    .replace(/\s+#+\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
  * Return the section under the first heading whose text matches `heading`
  * (case-insensitive), from that heading up to (but excluding) the next heading
  * of the same or higher level. Returns `null` if no such heading exists.
  * The heading line itself is included.
  */
 export function extractSection(markdown: string, heading: string): string | null {
-  const target = heading.trim().toLowerCase();
+  const target = normalizeHeading(heading);
   if (!target) return null;
   const lines = markdown.split('\n');
 
@@ -40,7 +55,7 @@ export function extractSection(markdown: string, heading: string): string | null
   let level = 0;
   for (let i = 0; i < lines.length; i++) {
     const lvl = headingLevel(lines[i]);
-    if (lvl > 0 && headingText(lines[i]).toLowerCase() === target) {
+    if (lvl > 0 && normalizeHeading(headingText(lines[i])) === target) {
       start = i;
       level = lvl;
       break;

@@ -42,6 +42,13 @@ describe('extractSection', () => {
   it('returns null for a missing heading', () => {
     expect(extractSection(DOC, 'Gamma')).toBeNull();
   });
+
+  it('matches the visible text of a heading with inline markdown', () => {
+    const doc = '# R~~emove the tagline~~\nBody.\n\n# Next\nx';
+    // Anchor written as the rendered text (no ~~) still resolves.
+    expect(extractSection(doc, 'Remove the tagline')).toBe('# R~~emove the tagline~~\nBody.');
+    expect(extractSection(doc, '**Next**')).toBe('# Next\nx');
+  });
 });
 
 describe('resolveTransclusionBody', () => {

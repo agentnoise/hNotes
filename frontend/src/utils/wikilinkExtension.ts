@@ -255,6 +255,28 @@ export const WikilinkExtension = Extension.create({
           // Extend range by -1 to delete both brackets
           // range.from points to the second '[', so range.from-1 is the first '['
           const extendedFrom = Math.max(0, range.from - 1);
+
+          // §61 transclusion: if a '!' immediately precedes the '[[', the user
+          // is writing `![[…]]` — replace the whole thing (including the '!')
+          // with a transclusion node embedding the selected note instead of a
+          // wikilink mark. Only when the schema actually has the node.
+          const bangFrom = extendedFrom - 1;
+          const precededByBang =
+            bangFrom >= 0 &&
+            editor.state.doc.textBetween(bangFrom, extendedFrom) === '!';
+          if (precededByBang && editor.schema.nodes.transclusion) {
+            editor
+              .chain()
+              .focus()
+              .deleteRange({ from: bangFrom, to: range.to })
+              .insertContent({
+                type: 'transclusion',
+                attrs: { target: props.name, anchor: null },
+              })
+              .run();
+            return;
+          }
+
           editor
             .chain()
             .focus()
