@@ -331,26 +331,6 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    label: 'Tasks',
-    description: 'Aggregate open tasks (- [ ]) across the workspace',
-    icon: '✅',
-    id: 'tasks',
-    action: ({ editor, range }) => {
-      const template =
-        'from: $tasks\nsql: SELECT text, path, line_number FROM tasks WHERE done = 0 ORDER BY note_modified DESC LIMIT 50\nview: table';
-      editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .insertContent({
-          type: 'codeBlock',
-          attrs: { language: 'query' },
-          content: [{ type: 'text', text: template }],
-        })
-        .run();
-    },
-  },
-  {
     label: 'Tasks Open',
     description: 'All open tasks, newest first',
     icon: '☐',

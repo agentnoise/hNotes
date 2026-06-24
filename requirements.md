@@ -394,7 +394,7 @@ is queryable as a normal (non-editable) database with a fixed `tasks` table on
 top. Wired into note create/update/delete/move (`reindex/remove/rename_note_tasks`
 in `notes.rs`, best-effort) + a startup full-walk (rebuild if missing or
 `last_full_walk` > 7 days). `$tasks` alias resolved in `post_query`. Frontend
-`/Tasks` slash command inserts a starter `query` fence. **Shipped (Phase 2):**
+`/tasks-open` slash command inserts a starter `query` fence. **Shipped (Phase 2):**
 generic "go to source" affordance in `QueryEmbed.svelte` — any `query` result
 row carrying a visible `path` column (case-insensitive) or the notes-source
 hidden `_path` renders clickable (table/list/board) and calls `openTab(path)`;
@@ -502,7 +502,7 @@ Decision deferred to Phase 2. v1 stores only the four columns above (text/done/p
 
 #### Phasing
 
-- **Phase 1 — ✅ DONE** (see the status block at the top of this section). Backend `src/tasks/`, sidecar SQLite, extractor, CRUD hooks, startup walk, `$tasks` alias in `post_query`, and the `/Tasks` slash command. Tasks are queried via the unified §67 `query` fence (`from: $tasks` or `from: .hnotes/tasks`), not the deleted `dbquery` surface.
+- **Phase 1 — ✅ DONE** (see the status block at the top of this section). Backend `src/tasks/`, sidecar SQLite, extractor, CRUD hooks, startup walk, `$tasks` alias in `post_query`, and the original `/Tasks` slash command (since removed in favor of the `/tasks-open` member of the `/tasks-*` family). Tasks are queried via the unified §67 `query` fence (`from: $tasks` or `from: .hnotes/tasks`), not the deleted `dbquery` surface.
 
 - **Phase 2 — ✅ DONE.** Two independent pieces; shipped as separate commits.
 

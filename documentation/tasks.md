@@ -10,7 +10,7 @@ the checkbox in the source note, not by editing the query result.
 
 ## How to query tasks
 
-Use the **`/Tasks`** slash command, which inserts a ready-made `query` fence, or
+Use the **`/tasks-open`** slash command, which inserts a ready-made `query` fence, or
 write one yourself:
 
 ````
@@ -35,7 +35,7 @@ A family of slash commands insert ready-made queries over `$tasks`:
 
 | Command                 | Query                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/Tasks`, `/tasks-open` | Open tasks, newest first (`ORDER BY note_modified DESC`)                                                                                                                                                                                                                                                                                                                  |
+| `/tasks-open`           | Open tasks, newest first (`ORDER BY note_modified DESC`)                                                                                                                                                                                                                                                                                                                  |
 | `/tasks-done-this-week` | Tasks completed in the last 7 days. **Note:** `note_modified` is the _source note's_ mtime — a proxy for completion time, not a true completion timestamp (true timestamps are Phase 3).                                                                                                                                                                                  |
 | `/tasks-by-tag`         | Open tasks ordered by the source note's frontmatter tags. `tags` is a JSON-string column — filter with `tags LIKE '%"project-x"%'`.                                                                                                                                                                                                                                       |
 | `/tasks-chart`          | A `view: chart` pie of open vs done counts. Uses a `sql:` escape hatch (`SELECT done, COUNT(*) AS count FROM tasks GROUP BY done`) because the tasks sidecar is a fixed-schema system table whose `_hnotesdb_columns` is empty — the default chart builder's bracket-quoted `[done]` can't resolve against it. The `x: done` / `y: count` lines still drive the renderer. |
@@ -116,7 +116,7 @@ the new selection.
   `rename_note_tasks`) on create/update/delete/move; startup walk in `main.rs`.
 - Query routing: `$tasks` → `.hnotes/tasks` in `src/api/notequery.rs`
   (`post_query`); the rest reuses the unified `/query` → `query_database` path.
-- Frontend: the `/Tasks` + `/tasks-*` slash commands (`@utils/slashCommandItems.ts`);
+- Frontend: the `/tasks-*` slash commands (`@utils/slashCommandItems.ts`);
   go-to-source affordance in `@components/QueryEmbed.svelte`; line→ProseMirror
   mapping in `@utils/lineScroll.ts`; one-shot pending-scroll store in
   `@stores/pendingScroll.svelte`.

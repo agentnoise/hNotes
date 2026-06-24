@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 33 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(33);
+    it('contains 32 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(32);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -44,7 +44,6 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('query');
       expect(ids).toContain('math');
       expect(ids).toContain('mermaid');
-      expect(ids).toContain('tasks');
       expect(ids).toContain('tasks-open');
       expect(ids).toContain('tasks-done-this-week');
       expect(ids).toContain('tasks-by-tag');
@@ -77,7 +76,6 @@ describe('slashCommandItems', () => {
 
     it('includes the /tasks-* starter-query family', () => {
       const ids = SLASH_COMMANDS.map((c) => c.id);
-      expect(ids).toContain('tasks');
       expect(ids).toContain('tasks-open');
       expect(ids).toContain('tasks-done-this-week');
       expect(ids).toContain('tasks-by-tag');
