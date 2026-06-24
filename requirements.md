@@ -382,7 +382,7 @@ The structured-diagram feature (Svelte Flow editor over `.diagram` JSON files) i
 - Math autocomplete (`\alp...` → `\alpha`).
 - Mermaid → PNG/SVG export from the embed UI (browser save-as still works).
 
-### 53. Task Aggregation (query over markdown tasks) — 🔄 Phase 1 + /Tasks command shipped
+### 53. Task Aggregation (query over markdown tasks) — 🔄 Phase 1 + Phase 2 shipped; Phase 3 (inline metadata) pending
 
 **Reframed onto §67:** this spec predates §67, which deleted `dbquery` — tasks
 are queried through the unified `query` fence (`from: $tasks` or
@@ -394,11 +394,19 @@ is queryable as a normal (non-editable) database with a fixed `tasks` table on
 top. Wired into note create/update/delete/move (`reindex/remove/rename_note_tasks`
 in `notes.rs`, best-effort) + a startup full-walk (rebuild if missing or
 `last_full_walk` > 7 days). `$tasks` alias resolved in `post_query`. Frontend
-`/Tasks` slash command inserts a starter `query` fence. **Deferred (Phase 2/3):**
-generic go-to-source affordance in `QueryEmbed` (path + line_number → click to
-open), the `/tasks-*` starter family, and inline metadata (due/priority/assignee).
-The `_hnotesdb_columns` table the spec said to omit is present-but-empty (it's
-what makes `query_database` read the sidecar transparently post-§67).
+`/Tasks` slash command inserts a starter `query` fence. **Shipped (Phase 2):**
+generic "go to source" affordance in `QueryEmbed.svelte` — any `query` result
+row carrying a visible `path` column (case-insensitive) or the notes-source
+hidden `_path` renders clickable (table/list/board) and calls `openTab(path)`;
+when a paired `line_number` is present, `setPendingScroll(path, line)` records a
+one-shot target that `NoteEditor` consumes after the doc loads to place the
+cursor (pure line→ProseMirror-position mapping in `@utils/lineScroll.ts`).
+Plus the `/tasks-*` starter-query family (`/tasks-open`,
+`/tasks-done-this-week`, `/tasks-by-tag`, `/tasks-chart`) in
+`@utils/slashCommandItems.ts`. **Deferred (Phase 3):** inline metadata
+(due/priority/assignee). The `_hnotesdb_columns` table the spec said to omit is
+present-but-empty (it's what makes `query_database` read the sidecar
+transparently post-§67).
 
 Index task-list items (`- [ ]` and `- [x]`) from every `.md` file in a workspace into a per-workspace sidecar SQLite database, and expose it as a queryable target for the existing `dbquery` fenced-code-block surface. Lets a user write one note that pulls every open task across the workspace, filtered by source-note tags / folder / due date — without leaving the markdown source as the canonical truth.
 
@@ -496,12 +504,12 @@ Decision deferred to Phase 2. v1 stores only the four columns above (text/done/p
 
 - **Phase 1 — ✅ DONE** (see the status block at the top of this section). Backend `src/tasks/`, sidecar SQLite, extractor, CRUD hooks, startup walk, `$tasks` alias in `post_query`, and the `/Tasks` slash command. Tasks are queried via the unified §67 `query` fence (`from: $tasks` or `from: .hnotes/tasks`), not the deleted `dbquery` surface.
 
-- **Phase 2 — TODO (next agent: this is the actionable spec).** Two independent pieces; ship them as separate commits.
+- **Phase 2 — ✅ DONE.** Two independent pieces; shipped as separate commits.
 
   **2a — Generic "go to source" affordance in `QueryEmbed.svelte`.** Make any `query` result row clickable when it carries a source location, then open + scroll to it. Generic — benefits any query that surfaces these columns, not just tasks.
   - File: `frontend/src/components/QueryEmbed.svelte`. It already opens notes for the **notes** source via a hidden `_path` column (`pathIndex`/`openRow`). Generalize: also treat a **visible `path` column** (case-insensitive) as a navigation handle for the **database** source. Add a `lineIndex` derived from a `line_number` column.
   - Behaviour: when a `path` (or `_path`) column exists, render table rows / list items / board cards as clickable (reuse the existing `clickable`/`openRow` pattern). `openRow` → `openTab(pathValue)`. When a `line_number` is present, also place the cursor there.
-  - Line scroll: `openTab(path)` (from `@stores/tabs.svelte`) opens the note; the editor (`NoteEditor.svelte`) restores cursor via `router.svelte`'s `getCursorPosition`/`saveCursorPosition` (TipTap document offset, **not** a line number). So line-scroll needs a new path: add a one-shot "pending scroll target" (e.g. a small store `pendingScroll.svelte.ts` holding `{path, line}`), set it in `openRow`, and have `NoteEditor` consume it after the doc loads — map 1-based markdown line → TipTap position (count characters/newlines up to that line, or walk ProseMirror doc nodes). If line-mapping proves fiddly, **ship click-to-open-note first** (a clean, small commit) and do line-scroll as 2a-bis.
+  - Line scroll: `openTab(path)` (from `@stores/tabs.svelte`) opens the note; the editor (`NoteEditor.svelte`) restores cursor via `router.svelte`'s `getCursorPosition`/`saveCursorPosition` (TipTap document offset, **not** a line number). So line-scroll needs a new path: add a one-shot "pending scroll target" (e.g. a small store `pendingScroll.svelte.ts` holding `{path, line}`), set it in `openRow`, and have `NoteEditor` consume it after the doc loads — map 1-based markdown line → TipTap position (count characters/newlines up to that line, or walk ProseMirror doc nodes). If line-mapping proves fiddly, **ship click-to-open-note first** (a clean, small commit) and do line-scroll as 2a-bis. **(Shipped: click-to-open as commit 2a, line-scroll as commit 2a-bis via `@utils/lineScroll.ts`.)**
   - Tests: extend `QueryEmbed` coverage (or a small unit) asserting a db-source result with `path`/`line_number` columns yields a clickable row that calls `openTab`. Keep the existing notes click-to-open behaviour intact.
 
   **2b — `/tasks-*` starter-query family** in `frontend/src/utils/slashCommandItems.ts` (mirror the existing `/Tasks` item; bump the `SLASH_COMMANDS.length` assertion + `ids` checks in `slashCommandItems.test.ts` by the number added). Each inserts a `query` codeBlock (`attrs.language: 'query'`) with `from: $tasks` + a `sql:` line:
