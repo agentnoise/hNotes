@@ -382,7 +382,23 @@ The structured-diagram feature (Svelte Flow editor over `.diagram` JSON files) i
 - Math autocomplete (`\alp...` → `\alpha`).
 - Mermaid → PNG/SVG export from the embed UI (browser save-as still works).
 
-### 53. Task Aggregation (dbquery over markdown tasks)
+### 53. Task Aggregation (query over markdown tasks) — 🔄 Phase 1 + /Tasks command shipped
+
+**Reframed onto §67:** this spec predates §67, which deleted `dbquery` — tasks
+are queried through the unified `query` fence (`from: $tasks` or
+`from: .hnotes/tasks`) → `/query` → `query_database`, not a `dbquery` `-- @from`
+directive. **Shipped:** `src/tasks/` (`extractor.rs` checkbox parser +
+`storage.rs` `TaskIndex` over `<root>/.hnotes/tasks.hnotesdb`) — built via
+`databases::sqlite::open_db` so it carries the standard `_hnotesdb_*` tables and
+is queryable as a normal (non-editable) database with a fixed `tasks` table on
+top. Wired into note create/update/delete/move (`reindex/remove/rename_note_tasks`
+in `notes.rs`, best-effort) + a startup full-walk (rebuild if missing or
+`last_full_walk` > 7 days). `$tasks` alias resolved in `post_query`. Frontend
+`/Tasks` slash command inserts a starter `query` fence. **Deferred (Phase 2/3):**
+generic go-to-source affordance in `QueryEmbed` (path + line_number → click to
+open), the `/tasks-*` starter family, and inline metadata (due/priority/assignee).
+The `_hnotesdb_columns` table the spec said to omit is present-but-empty (it's
+what makes `query_database` read the sidecar transparently post-§67).
 
 Index task-list items (`- [ ]` and `- [x]`) from every `.md` file in a workspace into a per-workspace sidecar SQLite database, and expose it as a queryable target for the existing `dbquery` fenced-code-block surface. Lets a user write one note that pulls every open task across the workspace, filtered by source-note tags / folder / due date — without leaving the markdown source as the canonical truth.
 

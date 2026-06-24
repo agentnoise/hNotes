@@ -9423,3 +9423,81 @@ async fn test_web_clipper_plugin_dispatch_via_workspace_id() {
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
+
+// ─── §53 Task Aggregation ──────────────────────────────────────────────
+
+async fn post_query_json(app: &axum::Router, from: &str, sql: &str) -> serde_json::Value {
+    let body = serde_json::json!({ "from": from, "sql": sql });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/query")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "query should succeed");
+    body_json(resp.into_body()).await
+}
+
+#[tokio::test]
+async fn test_task_aggregation_index_query_and_complete() {
+    let (app, _tmp) = test_app();
+
+    // Create a note with one open + one done task.
+    let create = serde_json::json!({
+        "path": "todo.md",
+        "content": "# To Do\n- [ ] write the spec\n- [x] read the spec\n"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&create).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Query the sidecar via the `$tasks` alias for open tasks.
+    let sql = "SELECT text, done, path, line_number FROM tasks WHERE done = 0 ORDER BY line_number";
+    let result = post_query_json(&app, "$tasks", sql).await;
+
+    // Derived projection → non-editable; only the open task is returned.
+    assert_eq!(result["editable"], serde_json::json!(false));
+    assert_eq!(result["source"], serde_json::json!("database"));
+    let rows = result["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][0], "write the spec");
+    assert_eq!(rows[0][2], "todo.md");
+
+    // The standard path resolves to the same sidecar.
+    let via_path = post_query_json(&app, ".hnotes/tasks", sql).await;
+    assert_eq!(via_path["rows"].as_array().unwrap().len(), 1);
+
+    // Completing the task in the source note drops it from the open query.
+    let update = serde_json::json!({
+        "content": "# To Do\n- [x] write the spec\n- [x] read the spec\n"
+    });
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/notes/todo.md")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&update).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let after = post_query_json(&app, "$tasks", sql).await;
+    assert_eq!(after["rows"].as_array().unwrap().len(), 0);
+
+    // Deleting the note clears its rows entirely.
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri("/api/v1/notes/todo.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let all = post_query_json(&app, "$tasks", "SELECT id FROM tasks").await;
+    assert_eq!(all["rows"].as_array().unwrap().len(), 0);
+}

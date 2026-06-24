@@ -38,7 +38,18 @@ pub async fn post_query(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
-    let mut result = if req.from == "notes" {
+    // §53 — `$tasks` is a system alias for the task-aggregation sidecar
+    // (`.hnotes/tasks`, the db path without the `.hnotesdb` extension).
+    let is_notes = req.from == "notes";
+    let db_path = if req.from == "$tasks" {
+        crate::tasks::storage::SIDECAR_REL_PATH
+            .trim_end_matches(".hnotesdb")
+            .to_string()
+    } else {
+        req.from.clone()
+    };
+
+    let mut result = if is_notes {
         blocking(move || crate::notequery::run(&root_dir, &req.sql))
             .await?
             .map_err(user_err)?
@@ -46,12 +57,11 @@ pub async fn post_query(
         // `from` is a database path. analyze_select resolves nothing here; the
         // logical-column → col_id rewrite happens inside query_database.
         let analysis = crate::databases::query::analyze_select(&req.sql).map_err(user_err)?;
-        let db_path = req.from.clone();
         blocking(move || crate::databases::storage::query_database(&root_dir, &db_path, &analysis))
             .await??
     };
 
-    let source = if req.from == "notes" { "notes" } else { "database" };
+    let source = if is_notes { "notes" } else { "database" };
     if let Some(obj) = result.as_object_mut() {
         obj.insert("source".into(), serde_json::Value::String(source.into()));
     }

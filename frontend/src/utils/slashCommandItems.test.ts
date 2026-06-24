@@ -15,7 +15,7 @@ describe('slashCommandItems', () => {
     });
 
     it('contains 29 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(28);
+      expect(SLASH_COMMANDS).toHaveLength(29);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -44,6 +44,7 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('query');
       expect(ids).toContain('math');
       expect(ids).toContain('mermaid');
+      expect(ids).toContain('tasks');
     });
 
     it('includes a Directory command with the 🗂️ icon', () => {

@@ -196,6 +196,49 @@ pub async fn get_note(
     Ok(response)
 }
 
+fn now_epoch_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// §53 — re-index a note's `- [ ]` tasks into the per-workspace sidecar.
+/// Best-effort: failures are logged, never propagated to the note operation.
+/// `rel_path` is relative to the workspace root.
+async fn reindex_note_tasks(root_dir: &std::path::Path, rel_path: &str, content: &str, modified: i64) {
+    let sidecar = crate::tasks::sidecar_path_for_root(root_dir);
+    let rel = rel_path.to_string();
+    let log = rel.clone();
+    let tags = frontmatter::parse_frontmatter(content).tags.unwrap_or_default();
+    let content = content.to_string();
+    if let Ok(Err(e)) =
+        blocking(move || crate::tasks::upsert_for_note(&sidecar, &rel, &content, &tags, modified)).await
+    {
+        tracing::warn!(path = %log, error = %e, "§53 task index upsert failed");
+    }
+}
+
+/// §53 — remove a note's (or a folder subtree's) tasks from the sidecar.
+async fn remove_note_tasks(root_dir: &std::path::Path, rel_prefix: &str) {
+    let sidecar = crate::tasks::sidecar_path_for_root(root_dir);
+    let prefix = rel_prefix.to_string();
+    let log = prefix.clone();
+    if let Ok(Err(e)) = blocking(move || crate::tasks::remove_prefix(&sidecar, &prefix)).await {
+        tracing::warn!(path = %log, error = %e, "§53 task index remove failed");
+    }
+}
+
+/// §53 — rewrite task paths after a note/folder move (content unchanged).
+async fn rename_note_tasks(root_dir: &std::path::Path, old: &str, new: &str) {
+    let sidecar = crate::tasks::sidecar_path_for_root(root_dir);
+    let (old, new) = (old.to_string(), new.to_string());
+    let log = old.clone();
+    if let Ok(Err(e)) = blocking(move || crate::tasks::rename_path(&sidecar, &old, &new)).await {
+        tracing::warn!(old = %log, error = %e, "§53 task index rename failed");
+    }
+}
+
 /// POST /api/v1/notes - Create a new note or folder.
 ///
 /// Supports workspace scoping via `?root=` query parameter.
@@ -251,6 +294,7 @@ pub async fn create_note(
         if !content_for_tag.is_empty() {
             state.search_index.update_note(&path_for_tag, &content_for_tag);
         }
+        reindex_note_tasks(&root_dir, &path_for_response, &content_for_tag, now_epoch_secs()).await;
     }
 
     Ok((
@@ -305,6 +349,8 @@ pub async fn update_note(
 
     state.search_index.update_note(&path_for_tags, &content_for_tags);
 
+    reindex_note_tasks(&root_dir, &path_for_response, &content_for_tags, modified as i64).await;
+
     Ok(Json(UpdateNoteResponse {
         path: path_for_response,
         modified,
@@ -349,6 +395,8 @@ pub async fn delete_note(
     } else {
         state.search_index.remove_path(&path_for_tags);
     }
+
+    remove_note_tasks(&root_dir, &path_for_icons).await;
 
     let root_for_icons = root_dir.clone();
     blocking(move || {
@@ -444,6 +492,8 @@ pub async fn move_note(
             state.search_index.update_note(&indexed_path, &content);
         }
     }
+
+    rename_note_tasks(&root_dir, &old_path_for_icons, &relative_path).await;
 
     let root_for_icons = root_dir.clone();
     blocking(move || {

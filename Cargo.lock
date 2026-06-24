@@ -1219,7 +1219,7 @@ dependencies = [
 
 [[package]]
 name = "hnotes-backend"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "argon2",
  "async-stream",

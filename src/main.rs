@@ -12,6 +12,7 @@ mod search;
 mod security;
 mod storage;
 mod tags;
+mod tasks;
 mod templates;
 mod themes;
 mod workspaces;
@@ -201,6 +202,18 @@ async fn main() {
         }
     }
     let search_index = Arc::new(search_index);
+
+    // §53 — build/refresh each workspace's task-aggregation sidecar
+    // (`.hnotes/tasks.hnotesdb`) if it's missing or its last full walk is stale.
+    for (_, root) in &roots_refs {
+        let sidecar = tasks::sidecar_path_for_root(root);
+        if tasks::needs_full_walk(&sidecar) {
+            info!("Building task index for {}...", root.display());
+            if let Err(e) = tasks::build_from_workspace_root(root) {
+                warn!("§53 task index build failed for {}: {}", root.display(), e);
+            }
+        }
+    }
 
     // Initialize theme manager
     info!("Initializing theme manager...");
