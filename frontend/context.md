@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.42.2
+**Current Version**: v0.42.3
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -264,7 +264,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@utils/siyuanDb.ts` | `initSqlJsOnce`, `formatSelectOptionsForBackend`, `extractSiyuanDate`, `extractSiyuanNumber`, `getSqlJs`, `__initSqlJsForTesting` — converts SiYuan Attribute View JSON to `.hnotesdb` SQLite (uses `sql.js`). Uses `randomHexId(24)` via `crypto.getRandomValues` because `crypto.randomUUID` is gated to secure contexts and fails on plain-HTTP LAN deploys. |
 | `@utils/siyuanTree.ts` | `convertSiyuanNote`, `SiyuanNode`, `SiyuanListData`, `BlockRefMap`, `AvRefMap`, `ConvertedNote` — renders `.sy` JSON content trees to Markdown. |
 | `@utils/slashCommandExtension.ts` | `SlashCommandExtension`, `SLASH_COMMAND_PLUGIN_KEY`, `SlashCommandRenderer`, `setSlashCommandRenderer`, `getSlashCommandRenderer`, `resetSlashCommandRenderer`. |
-| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (28 entries — verified by `slashCommandItems.test.ts`), `filterSlashCommands`, `SlashCommandItem`, `registerPluginSlashCommands`, `unregisterPluginSlashCommands`, `getPluginSlashCommands`. |
+| `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (33 entries — verified by `slashCommandItems.test.ts`), `filterSlashCommands`, `SlashCommandItem`, `registerPluginSlashCommands`, `unregisterPluginSlashCommands`, `getPluginSlashCommands`. |
 | `@utils/storage.ts` | `safeSetItem`, `safeGetItem`, `safeRemoveItem`. |
 | `@utils/themeProperties.ts` | `THEME_PROPERTIES`, `getThemePropertyNames`, `getThemePropertyDefaults`, `getThemeCategories`, `getThemePropertiesByCategory`, `ThemePropertyDef`. |
 | `@utils/urlSafety.ts` | `isSafeLinkUrl`, `isSafeHrefUrl`. |

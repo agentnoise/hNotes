@@ -29,6 +29,20 @@ sql: SELECT text, path, line_number
 - Results are **read-only** (the query is over the `tasks` table, not an editable
   database), so there are no inline cell editors.
 
+### Starter templates (`/tasks-*`)
+
+A family of slash commands insert ready-made queries over `$tasks`:
+
+| Command                 | Query                                                                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/Tasks`, `/tasks-open` | Open tasks, newest first (`ORDER BY note_modified DESC`)                                                                                                                                 |
+| `/tasks-done-this-week` | Tasks completed in the last 7 days. **Note:** `note_modified` is the _source note's_ mtime — a proxy for completion time, not a true completion timestamp (true timestamps are Phase 3). |
+| `/tasks-by-tag`         | Open tasks ordered by the source note's frontmatter tags. `tags` is a JSON-string column — filter with `tags LIKE '%"project-x"%'`.                                                      |
+| `/tasks-chart`          | A `view: chart` pie of open vs done counts (`x: done`, `y: count`). Proves the §67 chart path works over the fixed-schema sidecar.                                                       |
+
+Each inserts a `query` codeBlock with `from: $tasks` + the appropriate `sql:` /
+`view:` / `chart:` lines.
+
 ## The `tasks` table
 
 | Column          | Meaning                                              |

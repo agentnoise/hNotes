@@ -14,8 +14,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 29 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(29);
+    it('contains 33 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(33);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -45,6 +45,10 @@ describe('slashCommandItems', () => {
       expect(ids).toContain('math');
       expect(ids).toContain('mermaid');
       expect(ids).toContain('tasks');
+      expect(ids).toContain('tasks-open');
+      expect(ids).toContain('tasks-done-this-week');
+      expect(ids).toContain('tasks-by-tag');
+      expect(ids).toContain('tasks-chart');
     });
 
     it('includes a Directory command with the 🗂️ icon', () => {
@@ -69,6 +73,21 @@ describe('slashCommandItems', () => {
       expect(img?.label).toBe('Image');
       expect(img?.icon).toBe('🖼️');
       expect(typeof img?.action).toBe('function');
+    });
+
+    it('includes the /tasks-* starter-query family', () => {
+      const ids = SLASH_COMMANDS.map((c) => c.id);
+      expect(ids).toContain('tasks');
+      expect(ids).toContain('tasks-open');
+      expect(ids).toContain('tasks-done-this-week');
+      expect(ids).toContain('tasks-by-tag');
+      expect(ids).toContain('tasks-chart');
+      // Each is a function action that inserts a `query` codeBlock.
+      for (const id of ['tasks-open', 'tasks-done-this-week', 'tasks-by-tag', 'tasks-chart']) {
+        const cmd = SLASH_COMMANDS.find((c) => c.id === id);
+        expect(cmd).toBeDefined();
+        expect(typeof cmd?.action).toBe('function');
+      }
     });
 
     it('includes AI slash commands: Ask AI, Write with AI, Summarize, Improve writing, Translate', () => {

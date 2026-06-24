@@ -351,6 +351,92 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    label: 'Tasks Open',
+    description: 'All open tasks, newest first',
+    icon: '☐',
+    id: 'tasks-open',
+    action: ({ editor, range }) => {
+      const template =
+        'from: $tasks\nsql: SELECT text, path, line_number FROM tasks WHERE done = 0 ORDER BY note_modified DESC LIMIT 50\nview: table';
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'query' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
+  {
+    label: 'Tasks Done This Week',
+    description: 'Tasks completed in the last 7 days (by note mtime)',
+    icon: '☑',
+    id: 'tasks-done-this-week',
+    action: ({ editor, range }) => {
+      // NOTE: note_modified is the source note's mtime — a proxy for when the
+      // checkbox was toggled, not a true completion timestamp (Phase 3).
+      const template =
+        "from: $tasks\nsql: SELECT text, path FROM tasks WHERE done = 1 AND note_modified >= strftime('%s','now','-7 days') ORDER BY note_modified DESC\nview: table";
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'query' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
+  {
+    label: 'Tasks By Tag',
+    description: 'Open tasks grouped by source-note tags',
+    icon: '🏷️',
+    id: 'tasks-by-tag',
+    action: ({ editor, range }) => {
+      // tags is a JSON-string column — filter with tags LIKE '%"tag"%'.
+      const template =
+        'from: $tasks\nsql: SELECT text, path, tags FROM tasks WHERE done = 0 ORDER BY tags\nview: table';
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'query' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
+  {
+    label: 'Tasks Chart',
+    description: 'Open vs done task counts (pie chart)',
+    icon: '📊',
+    id: 'tasks-chart',
+    action: ({ editor, range }) => {
+      // §67 chart builder emits bracket-quoted logical columns ([done]),
+      // which SQLite reads as the literal `done` column on the fixed-schema
+      // sidecar — the count aggregate is computed over the tasks table.
+      const template =
+        'from: $tasks\nview: chart\nchart: pie\nx: done\ny: count';
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: 'codeBlock',
+          attrs: { language: 'query' },
+          content: [{ type: 'text', text: template }],
+        })
+        .run();
+    },
+  },
+  {
     label: 'Ask AI',
     description: 'Ask a question about selected text',
     icon: '❓',
