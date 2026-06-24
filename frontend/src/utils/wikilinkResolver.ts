@@ -17,7 +17,7 @@ import type { FileNode } from '@app-types/index';
  * e.g., "folder/note.md" → "note", "note.md" → "note"
  */
 export function noteNameFromPath(path: string): string {
-  const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|diagram)$/i, '');
+  const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|wnote)$/i, '');
   const segments = withoutExt.split('/');
   return segments[segments.length - 1] || '';
 }
@@ -129,10 +129,9 @@ function findNodeByFolderPath(
 /**
  * Determine the kind of a file node for wikilink icon differentiation.
  */
-export function fileNodeKind(node: FileNode): 'note' | 'database' | 'whiteboard' | 'diagram' {
+export function fileNodeKind(node: FileNode): 'note' | 'database' | 'whiteboard' {
   if (node.is_database) return 'database';
   if (node.is_whiteboard) return 'whiteboard';
-  if (node.is_diagram) return 'diagram';
   return 'note';
 }
 
@@ -141,8 +140,8 @@ export function fileNodeKind(node: FileNode): 'note' | 'database' | 'whiteboard'
  * Used for the wikilink autocomplete dropdown.
  * Includes file kind for icon differentiation in the menu.
  */
-export function getAllNoteNames(tree: FileNode[]): { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' | 'diagram' }[] {
-  const results: { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' | 'diagram' }[] = [];
+export function getAllNoteNames(tree: FileNode[]): { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' }[] {
+  const results: { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' }[] = [];
   function collect(nodes: FileNode[]): void {
     for (const node of nodes) {
       if (!node.is_dir) {
@@ -166,9 +165,9 @@ export function getAllNoteNames(tree: FileNode[]): { name: string; path: string;
  * Case-insensitive substring matching.
  */
 export function filterNoteNames(
-  notes: { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' | 'diagram' }[],
+  notes: { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' }[],
   query: string,
-): { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' | 'diagram' }[] {
+): { name: string; path: string; kind: 'note' | 'database' | 'whiteboard' }[] {
   if (!query) return notes;
   const lowerQuery = query.toLowerCase();
   return notes.filter(

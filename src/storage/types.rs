@@ -16,11 +16,6 @@ pub const NOTE_EXT: &str = "md";
 /// returns; for filename composition use `format!("{}.{}", stem, WHITEBOARD_EXT)`.
 pub const WHITEBOARD_EXT: &str = "whiteboard";
 
-/// File extension (bare, no dot) for Svelte Flow diagram files.
-/// The on-disk file is `<name>.diagram` containing JSON tagged
-/// `{"kind":"diagram"}`. Same shape semantics as [`WHITEBOARD_EXT`].
-pub const DIAGRAM_EXT: &str = "diagram";
-
 /// File extension (bare, no dot) for hand-written ("written") notes.
 /// Written notes share the Fabric.js whiteboard storage shape — the
 /// file contents validate as `{"kind":"whiteboard"}` — but carry a
@@ -68,11 +63,6 @@ pub struct FileNode {
     /// The frontend uses this to display the 🎨 icon and navigate to the whiteboard editor.
     #[serde(default)]
     pub is_whiteboard: bool,
-    /// Whether this file is a `.diagram` (Svelte Flow) node/edge diagram file.
-    /// True for `.diagram` files, false for notes, databases, whiteboards, and directories.
-    /// The frontend uses this to display the 🔀 icon and navigate to the diagram editor.
-    #[serde(default)]
-    pub is_diagram: bool,
     /// Whether this file is a `.wnote` (restricted whiteboard) file —
     /// a "written note". Reuses the whiteboard editor in a mode that
     /// swaps the dotted bg for ruled paper, locks zoom, and hides

@@ -223,8 +223,8 @@ describe('tabs store', () => {
       expect(tabName('projects/ideas.whiteboard')).toBe('ideas');
     });
 
-    it('extracts name from .diagram path', () => {
-      expect(tabName('projects/flow.diagram')).toBe('flow');
+    it('extracts name from .wnote path', () => {
+      expect(tabName('projects/meeting.wnote')).toBe('meeting');
     });
 
     it('extracts name from path without folder', () => {
@@ -251,9 +251,9 @@ describe('tabs store', () => {
       expect(tabName(`${longName}.whiteboard`)).toBe('y'.repeat(24) + '…');
     });
 
-    it('truncates long .diagram names', () => {
+    it('truncates long .wnote names', () => {
       const longName = 'z'.repeat(26);
-      expect(tabName(`${longName}.diagram`)).toBe('z'.repeat(24) + '…');
+      expect(tabName(`${longName}.wnote`)).toBe('z'.repeat(24) + '…');
     });
 
     it('handles path with no extension gracefully', () => {
@@ -310,8 +310,8 @@ describe('tabs store', () => {
       expect(tabKind('projects/ideas.whiteboard')).toBe('whiteboard');
     });
 
-    it('returns diagram for .diagram paths', () => {
-      expect(tabKind('projects/flow.diagram')).toBe('diagram');
+    it('returns writtenNote for .wnote paths', () => {
+      expect(tabKind('projects/meeting.wnote')).toBe('writtenNote');
     });
 
     it('returns trash for the trash sentinel', () => {

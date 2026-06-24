@@ -144,7 +144,7 @@
   function deriveMastheadTitle(path: string | null): string {
     if (!path) return '';
     const leaf = path.includes('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
-    return leaf.replace(/\.(md|hnotesdb|whiteboard|diagram|wnote)$/, '');
+    return leaf.replace(/\.(md|hnotesdb|whiteboard|wnote)$/, '');
   }
 
   /** Derive the kicker (parent folder path) for the masthead. */

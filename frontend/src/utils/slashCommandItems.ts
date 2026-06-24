@@ -11,7 +11,6 @@ import { openAttributesModal } from '@stores/attributesModal.svelte';
 import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 import { openCreateItemModal } from '@stores/createItemModal.svelte';
 import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
-import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
 import { navigateToDatabase } from '@stores/router.svelte';
 import { getSelectedPath } from '@stores/selectedNote.svelte';
 import { getTree } from '@stores/fileTree.svelte';
@@ -214,22 +213,6 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
         : undefined;
       openCreateWhiteboardModal(folderPath, (whiteboardName: string) => {
         editor.chain().focus().insertContent(`[[${whiteboardName}]]`).run();
-      });
-    },
-  },
-  {
-    label: 'New Diagram',
-    description: 'Create a node/edge diagram and insert a link',
-    icon: '🔀',
-    id: 'diagram',
-    action: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).run();
-      const notePath = getSelectedPath();
-      const folderPath = notePath?.includes('/')
-        ? notePath.substring(0, notePath.lastIndexOf('/'))
-        : undefined;
-      openCreateDiagramModal(folderPath, (diagramName: string) => {
-        editor.chain().focus().insertContent(`[[${diagramName}]]`).run();
       });
     },
   },

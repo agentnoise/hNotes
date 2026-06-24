@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn test_validate_canvas_json_valid() {
         assert!(validate_canvas_json(r#"{"kind":"whiteboard","version":1}"#, "whiteboard").is_ok());
-        assert!(validate_canvas_json(r#"{"kind":"diagram","nodes":[]}"#, "diagram").is_ok());
+        assert!(validate_canvas_json(r#"{"kind":"mindmap","nodes":[]}"#, "mindmap").is_ok());
     }
 
     #[test]
@@ -309,7 +309,7 @@ mod tests {
         // Not JSON
         assert!(validate_canvas_json("not json", "whiteboard").is_err());
         // Wrong kind
-        assert!(validate_canvas_json(r#"{"kind":"diagram"}"#, "whiteboard").is_err());
+        assert!(validate_canvas_json(r#"{"kind":"mindmap"}"#, "whiteboard").is_err());
         // Missing kind
         assert!(validate_canvas_json(r#"{"version":1}"#, "whiteboard").is_err());
         // Empty object

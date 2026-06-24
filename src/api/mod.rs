@@ -9,7 +9,6 @@ pub mod assets;
 pub mod batch;
 pub mod canvas_files;
 pub mod databases;
-pub mod diagrams;
 pub mod error;
 pub mod export;
 pub mod files;
@@ -114,9 +113,6 @@ pub fn router(state: AppState) -> Router {
         .route("/whiteboards", post(whiteboards::create_whiteboard))
         .route("/whiteboards/*path", get(whiteboards::get_whiteboard))
         .route("/whiteboards/*path", put(whiteboards::update_whiteboard))
-        .route("/diagrams", post(diagrams::create_diagram))
-        .route("/diagrams/*path", get(diagrams::get_diagram))
-        .route("/diagrams/*path", put(diagrams::update_diagram))
         .route("/written-notes", post(written_notes::create_written_note))
         .route("/written-notes/*path", get(written_notes::get_written_note))
         .route("/written-notes/*path", put(written_notes::update_written_note))

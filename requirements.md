@@ -271,7 +271,20 @@ Every dependency on AI in this feature is gated by a workspace setting. When sem
   - **Phase 3** — "Related notes" sidebar in the editor (top-K most similar to current note); RAG mode for AI chat that pulls top-K chunks into chat context. Both gated by the same `semantic_search_enabled` flag.
 - **Not in scope (v1)**: Cross-workspace search, approximate-NN indices (HNSW), cloud embedding providers (OpenAI / Voyage / Anthropic), automatic model upgrade migrations (changing models requires full reindex, surfaced as a confirmation in settings), embedding cache across reindexes.
 
-### 52. KaTeX + Mermaid (replaces the diagram editor) — 🔄 Phases 1–2 shipped
+### 52. KaTeX + Mermaid (replaces the diagram editor) — ✅ Shipped
+
+**Phase 3 (remove the diagram editor) — ✅ done.** The Svelte Flow `.diagram`
+surface was deleted wholesale: `src/components/diagram/`, `CreateDiagramModal`,
+the diagram/diagramEdit/createDiagramModal stores, `diagramOrientation`/
+`nodeEditing` utils, `api/diagrams.ts`, backend `api/diagrams.rs` + the three
+`/diagrams/*` routes, the `is_diagram` `FileNode` flag + `.diagram` tree
+indexing (`DIAGRAM_EXT`), the `diagram` `AppView`/router (`navigateToDiagram` et
+al.), the `diagram` wikilink kind, the `/Diagram` slash command, and all related
+tests/docs. **Correction to the spec's removal table:** `@xyflow/svelte` is
+**kept** — it's also used by the `MindmapOverlay` (a retained feature), so the
+diagram editor had no unique npm dependency to drop. Backend 952 tests + 2726
+frontend tests pass; both builds clean.
+
 
 **Phase 2 (Mermaid) — ✅ shipped.** A ```` ```mermaid ```` fence renders via
 `MermaidEmbed.svelte` (dispatched by `CodeBlockNodeView` alongside `query`) —

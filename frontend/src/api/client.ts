@@ -16,7 +16,6 @@
 //   importExport.ts  — importNotes, exportWorkspace, exportNote
 //   databases.ts     — databases + rows + queryDatabase
 //   whiteboards.ts   — .whiteboard file CRUD
-//   diagrams.ts      — .diagram file CRUD
 //   templates.ts     — list/create/delete/instantiate
 //   icons.ts         — icons + emoji sets
 //   apiKeys.ts       — admin API keys
@@ -77,12 +76,6 @@ export {
   getWhiteboard,
   updateWhiteboard,
 } from './whiteboards';
-
-export {
-  createDiagram,
-  getDiagram,
-  updateDiagram,
-} from './diagrams';
 
 export {
   createWrittenNote,

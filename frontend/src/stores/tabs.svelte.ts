@@ -24,12 +24,11 @@ export const TAB_TRASH = '__trash__';
 const PERSIST_DEBOUNCE_MS = 500;
 
 /** Determine the kind of a tab from its path */
-export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'diagram' | 'writtenNote' | 'trash' {
+export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'writtenNote' | 'trash' {
   if (path === TAB_TRASH) return 'trash';
   const lower = path.toLowerCase();
   if (lower.endsWith('.hnotesdb')) return 'database';
   if (lower.endsWith('.whiteboard')) return 'whiteboard';
-  if (lower.endsWith('.diagram')) return 'diagram';
   if (lower.endsWith('.wnote')) return 'writtenNote';
   return 'note';
 }
@@ -121,13 +120,13 @@ export function switchTab(path: string): void {
 }
 
 /** Extract a display name from a tab path.
- *  Strips the known file extensions (.md, .hnotesdb, .whiteboard, .diagram),
+ *  Strips the known file extensions (.md, .hnotesdb, .whiteboard, .wnote),
  *  takes the final path segment, and truncates to 24 characters with ellipsis
  *  if the name exceeds that limit. */
 export function tabName(path: string): string {
   if (path === TAB_TRASH) return 'Trash';
   // Strip known extensions
-  const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|diagram)$/i, '');
+  const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|wnote)$/i, '');
   // Take the final segment
   const segments = withoutExt.split('/');
   const name = segments[segments.length - 1] || '';

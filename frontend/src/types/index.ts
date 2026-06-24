@@ -19,9 +19,6 @@ export interface FileNode {
   /** True if this is a .whiteboard (Fabric.js) whiteboard file. False for notes,
    *  databases, and directories. */
   is_whiteboard?: boolean;
-  /** True if this is a .diagram (Svelte Flow) node/edge diagram file. False for
-   *  notes, databases, whiteboards, and directories. */
-  is_diagram?: boolean;
   /** True if this is a .wnote ("written note") file — a restricted
    *  whiteboard. Written notes reuse the whiteboard editor in a layout
    *  that swaps the dotted bg for ruled paper and hides shape / image
@@ -434,41 +431,6 @@ export interface CreateWrittenNoteResponse {
  *  compatibility with the editor's branching. Aliased so the API
  *  client stays free of `as` casts. */
 export type WrittenNoteData = WhiteboardData;
-
-/** Request body for POST /api/v1/diagrams — create a new .diagram file */
-export interface CreateDiagramRequest {
-  /** Human-readable name. Defaults to "Untitled Diagram" server-side. */
-  name?: string;
-  /** Folder path relative to workspace root. Defaults to root. */
-  parent_path?: string;
-}
-
-/** Response from POST /api/v1/diagrams — the created file's relative path */
-export interface CreateDiagramResponse {
-  /** Relative path including extension, e.g. "projects/my-diagram.diagram" */
-  path: string;
-}
-
-/** Diagram node data — stored in node.data on Svelte Flow nodes.
- *  `kind` discriminator: undefined/default = rect, other values = specific shapes.
- *  All fields besides `label` are optional for backward compatibility. */
-export interface DiagramNodeData extends Record<string, unknown> {
-  label: string;
-  kind?: 'rect' | 'circle' | 'triangle' | 'sticky' | 'image';
-  fill?: string;
-  borderColor?: string;
-  src?: string;
-  /** Handle layout for this node. `'vertical'` (default) puts the target on
-   *  top and the source on the bottom; `'horizontal'` puts target on the
-   *  left and source on the right. Sticky notes ignore this — they have no
-   *  handles. */
-  orientation?: 'vertical' | 'horizontal';
-}
-
-/** Diagram document JSON ({"kind":"diagram","nodes":[],"edges":[],"viewport":{}}).
- *  Kept loose — the frontend hands nodes/edges straight to Svelte Flow.
- *  The `kind` discriminator provides a basic sanity check on load. */
-export type DiagramData = { kind: 'diagram'; nodes: unknown[]; edges: unknown[]; viewport: unknown };
 
 /** Column definition in a create/update request */
 export interface ColumnDefRequest {

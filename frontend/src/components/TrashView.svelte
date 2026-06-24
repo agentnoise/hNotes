@@ -24,7 +24,6 @@
   import FileText from 'lucide-svelte/icons/file-text';
   import Database from 'lucide-svelte/icons/database';
   import ImageIcon from 'lucide-svelte/icons/image';
-  import GitForkIcon from 'lucide-svelte/icons/git-fork';
   let showEmptyConfirm = $state(false);
   let restoreTargetPath = $state<Record<string, string>>({});
   let showCustomPath = $state<Record<string, boolean>>({});
@@ -42,7 +41,6 @@
     if (item.is_dir) return Folder;
     if (item.original_path.endsWith('.hnotesdb')) return Database;
     if (item.original_path.endsWith('.whiteboard')) return ImageIcon;
-    if (item.original_path.endsWith('.diagram')) return GitForkIcon;
     return FileText;
   }
 
@@ -50,7 +48,6 @@
     if (item.is_dir) return 'Folder';
     if (item.original_path.endsWith('.hnotesdb')) return 'Database';
     if (item.original_path.endsWith('.whiteboard')) return 'Whiteboard';
-    if (item.original_path.endsWith('.diagram')) return 'Diagram';
     return 'File';
   }
 

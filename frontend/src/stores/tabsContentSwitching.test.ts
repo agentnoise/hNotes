@@ -35,10 +35,10 @@ describe('tab-aware content switching logic', () => {
       expect(tabKind(getActiveTab()!)).toBe('whiteboard');
     });
 
-    it('clicking a diagram opens it as a tab', () => {
-      openTab('projects/flow.diagram');
-      expect(getActiveTab()).toBe('projects/flow.diagram');
-      expect(tabKind(getActiveTab()!)).toBe('diagram');
+    it('clicking a written note opens it as a tab', () => {
+      openTab('projects/meeting.wnote');
+      expect(getActiveTab()).toBe('projects/meeting.wnote');
+      expect(tabKind(getActiveTab()!)).toBe('writtenNote');
     });
 
     it('clicking trash opens it as a tab', () => {
@@ -156,11 +156,11 @@ describe('tab-aware content switching logic', () => {
   });
 
   describe('mixed tab types', () => {
-    it('can have note, database, whiteboard, diagram, and trash tabs open simultaneously', () => {
+    it('can have note, database, whiteboard, written note, and trash tabs open simultaneously', () => {
       openTab('notes/hello.md');
       openTab('projects/db.hnotesdb');
       openTab('projects/ideas.whiteboard');
-      openTab('projects/flow.diagram');
+      openTab('projects/meeting.wnote');
       openTab(TAB_TRASH);
       expect(getOpenTabs().length).toBe(5);
       expect(getActiveTab()).toBe(TAB_TRASH);

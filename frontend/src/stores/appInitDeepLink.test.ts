@@ -53,7 +53,7 @@ import { loadNote, getWorkspaceRoot, resetStore as resetViewer } from '@stores/n
 import { pathExists, refreshTree, resetStore as resetTree } from '@stores/fileTree.svelte';
 import {
   initRouter, getCurrentPath, getCurrentView, getCurrentDatabasePath,
-  getCurrentWhiteboardPath, getCurrentDiagramPath, replacePath, resetStore as resetRouter,
+  getCurrentWhiteboardPath, replacePath, resetStore as resetRouter,
 } from '@stores/router.svelte';
 
 const MY_ROOT = '/home/max/Documents/MyNotes';
@@ -81,7 +81,6 @@ function deepLinkTab(): { tab: string; validate: boolean } | null {
   if (view === 'trash') return { tab: TAB_TRASH, validate: false };
   if (view === 'database') { const p = getCurrentDatabasePath(); return p ? { tab: p + '.hnotesdb', validate: true } : null; }
   if (view === 'whiteboard') { const p = getCurrentWhiteboardPath(); return p ? { tab: p, validate: true } : null; }
-  if (view === 'diagram') { const p = getCurrentDiagramPath(); return p ? { tab: p, validate: true } : null; }
   const p = getCurrentPath(); return p ? { tab: p, validate: true } : null;
 }
 async function handleInitialDeepLink(): Promise<void> {

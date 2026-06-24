@@ -11,14 +11,12 @@
   import FileText from 'lucide-svelte/icons/file-text';
   import DatabaseIcon from 'lucide-svelte/icons/database';
   import ImageIcon from 'lucide-svelte/icons/image';
-  import GitForkIcon from 'lucide-svelte/icons/git-fork';
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const KIND_GLYPHS: Record<string, any> = {
     note: FileText,
     database: DatabaseIcon,
     whiteboard: ImageIcon,
-    diagram: GitForkIcon,
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

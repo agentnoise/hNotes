@@ -20,7 +20,7 @@ pub use helpers::{
     atomic_write_bytes, atomic_write_json, is_write_conflict, slug_from_name, walk_workspace,
 };
 pub use path_util::PathUtil;
-pub use types::{FileNode, TrashEntry, DIAGRAM_EXT, NOTE_EXT, WHITEBOARD_EXT, WNOTE_EXT};
+pub use types::{FileNode, TrashEntry, NOTE_EXT, WHITEBOARD_EXT, WNOTE_EXT};
 // Storage tests reach these constants through `storage::*`; production
 // code uses them via `storage::types::*` directly.
 #[cfg(test)]

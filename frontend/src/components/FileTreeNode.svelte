@@ -54,8 +54,7 @@
   import { openAttributesModal } from '@stores/attributesModal.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
-  import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
-  import { getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentDiagramPath, getCurrentWrittenNotePath } from '@stores/router.svelte';
+  import { getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentWrittenNotePath } from '@stores/router.svelte';
   import { openTab as openTabStore, getActiveTab } from '@stores/tabs.svelte';
   import { createTemplateFromItem, getError } from '@stores/templates.svelte';
   import { setIconForPath } from '@stores/icons.svelte';
@@ -78,7 +77,6 @@
   import Package from 'lucide-svelte/icons/package';
   import DatabaseIcon from 'lucide-svelte/icons/database';
   import ImageIcon from 'lucide-svelte/icons/image';
-  import GitForkIcon from 'lucide-svelte/icons/git-fork';
   import Sparkles from 'lucide-svelte/icons/sparkles';
 
   interface Props {
@@ -108,7 +106,6 @@
   let isFolder = $derived(node.is_dir);
   let isDatabase = $derived(!!node.is_database);
   let isWhiteboard = $derived(!!node.is_whiteboard);
-  let isDiagram = $derived(!!node.is_diagram);
   let isWrittenNote = $derived(!!node.is_written_note);
   let expanded = $derived(isExpanded(node.path));
 
@@ -126,11 +123,9 @@
         ? 'database'
         : isWhiteboard
           ? 'image'
-          : isDiagram
-            ? 'git-fork'
-            : isWrittenNote
-              ? 'book'
-              : 'file-text',
+          : isWrittenNote
+            ? 'book'
+            : 'file-text',
   );
   // Editorial default: monochrome glyph (no chip) for ALL uncustomized items.
   // A colored tile only appears when the user explicitly assigns a color.
@@ -154,9 +149,6 @@
     if (isWhiteboard && view === 'whiteboard') {
       return getCurrentWhiteboardPath() === node.path;
     }
-    if (isDiagram && view === 'diagram') {
-      return getCurrentDiagramPath() === node.path;
-    }
     if (isWrittenNote && view === 'writtenNote') {
       return getCurrentWrittenNotePath() === node.path;
     }
@@ -170,11 +162,9 @@
         ? node.name.replace(/\.hnotesdb$/, '')
         : isWhiteboard
           ? node.name.replace(/\.whiteboard$/, '')
-          : isDiagram
-            ? node.name.replace(/\.diagram$/, '')
-            : isWrittenNote
-              ? node.name.replace(/\.wnote$/, '')
-              : node.name.replace(/\.md$/, ''),
+          : isWrittenNote
+            ? node.name.replace(/\.wnote$/, '')
+            : node.name.replace(/\.md$/, ''),
   );
   let hasOverview = $derived(isFolder && !!node.overview_path);
 
@@ -255,14 +245,12 @@
     const parentPath = node.path.includes('/')
       ? node.path.substring(0, node.path.lastIndexOf('/'))
       : '';
-    // Preserve the original file extension (.md, .hnotesdb, .whiteboard, .diagram)
+    // Preserve the original file extension (.md, .hnotesdb, .whiteboard)
     const fileExt = isDatabase
       ? '.hnotesdb'
       : isWhiteboard
         ? '.whiteboard'
-        : isDiagram
-          ? '.diagram'
-          : '.md';
+        : '.md';
     const baseName = isFolder
       ? trimmed
       : trimmed.endsWith(fileExt) ? trimmed.substring(0, trimmed.length - fileExt.length) : trimmed;
@@ -310,16 +298,8 @@
         success = await moveNode(node.path, newPath);
       }
       if (success) {
-        if (isDatabase) {
-          // Open the database at its new path as a tab
-          openTabStore(newPath);
-        } else if (isWhiteboard) {
-          openTabStore(newPath);
-        } else if (isDiagram) {
-          openTabStore(newPath);
-        } else {
-          openTabStore(newPath);
-        }
+        // Re-open the moved file at its new path.
+        openTabStore(newPath);
       }
     } else {
       let success = await moveNode(node.path, newPath);
@@ -772,11 +752,6 @@
     openCreateWhiteboardModal(node.path);
   }
 
-  function handleAddDiagram(): void {
-    showAddMenu = false;
-    openCreateDiagramModal(node.path);
-  }
-
   function handleCreateItem(name: string): void {
     confirmCreateItem(name);
   }
@@ -960,9 +935,6 @@
                 </button>
                 <button class="add-menu-item" onclick={handleAddWhiteboard}>
                   <ImageIcon size={14} strokeWidth={1.75} /> New Whiteboard
-                </button>
-                <button class="add-menu-item" onclick={handleAddDiagram}>
-                  <GitForkIcon size={14} strokeWidth={1.75} /> New Diagram
                 </button>
                 <div class="add-menu-separator"></div>
                 <button class="add-menu-item" onclick={handleImportFilesHere}>

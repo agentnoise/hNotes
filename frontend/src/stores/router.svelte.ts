@@ -13,7 +13,7 @@
  */
 
 /** Current view type */
-export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'diagram' | 'writtenNote';
+export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'writtenNote';
 
 import { clearSelection } from '@stores/selectedNote.svelte';
 import { encodePathSegments } from '@api/url';
@@ -33,11 +33,6 @@ let currentDatabasePath = $state<string | null>(null);
  *  e.g. "projects/ideas.whiteboard" — the backend API keys off the
  *  full path, unlike databases which strip .hnotesdb. */
 let currentWhiteboardPath = $state<string | null>(null);
-
-/** Current diagram path when viewing a diagram (null otherwise).
- *  Full file path INCLUDING the .diagram extension, e.g.
- *  "projects/flow.diagram" — same convention as whiteboards. */
-let currentDiagramPath = $state<string | null>(null);
 
 /** Current written-note path when viewing a written note (null otherwise).
  *  Full file path INCLUDING the .wnote extension, e.g.
@@ -90,8 +85,6 @@ function parseUrlPath(): string | null {
   if (pathname.startsWith('/databases/')) return null;
   // Match /whiteboards/* pattern — no note path (whiteboard path stored separately)
   if (pathname.startsWith('/whiteboards/')) return null;
-  // Match /diagrams/* pattern — no note path (diagram path stored separately)
-  if (pathname.startsWith('/diagrams/')) return null;
   // Match /notes/* pattern — captures everything after /notes/
   const match = pathname.match(/^\/notes\/(.+)$/);
   if (match) return urlToPath(match[1]);
@@ -105,19 +98,8 @@ function parseUrlView(): AppView {
   if (pathname === '/trash') return 'trash';
   if (pathname.startsWith('/databases/')) return 'database';
   if (pathname.startsWith('/whiteboards/')) return 'whiteboard';
-  if (pathname.startsWith('/diagrams/')) return 'diagram';
   if (pathname.startsWith('/written-notes/')) return 'writtenNote';
   return 'notes';
-}
-
-/** Extract diagram path from /diagrams/:path* URL.
- *  The path can be multi-segment and includes the .diagram extension.
- *  Returns the decoded path, or null if not on a diagram URL. */
-function parseDiagramPath(): string | null {
-  const pathname = window.location.pathname;
-  const match = pathname.match(/^\/diagrams\/(.+)$/);
-  if (!match) return null;
-  return match[1].split('/').map(decodeURIComponent).join('/');
 }
 
 /** Extract whiteboard path from /whiteboards/:path* URL.
@@ -177,12 +159,6 @@ export function getCurrentWrittenNotePath(): string | null {
   return currentWrittenNotePath;
 }
 
-/** Get the current diagram path (null when not viewing a diagram).
- *  The path includes the .diagram extension, e.g. "projects/flow.diagram". */
-export function getCurrentDiagramPath(): string | null {
-  return currentDiagramPath;
-}
-
 /** Check if the router has been initialized */
 export function isRouterInitialized(): boolean {
   return initialized;
@@ -203,9 +179,7 @@ export function navigateToPath(path: string | null): void {
   currentPath = path;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;
-  currentDiagramPath = null;
-  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;
 }
 
 /** Navigate to the trash view */
@@ -218,9 +192,7 @@ export function navigateToTrash(): void {
   currentPath = null;
   currentView = 'trash';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;
-  currentDiagramPath = null;
-  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;
   clearSelection();
 }
 
@@ -236,9 +208,7 @@ export function navigateToDatabase(dbPath: string): void {
   currentPath = null;
   currentView = 'database';
   currentDatabasePath = dbPath;
-  currentWhiteboardPath = null;
-  currentDiagramPath = null;
-  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;
   clearSelection();
 }
 
@@ -255,28 +225,7 @@ export function navigateToWhiteboard(wbPath: string): void {
   currentPath = null;
   currentView = 'whiteboard';
   currentDatabasePath = null;
-  currentWhiteboardPath = wbPath;
-  currentDiagramPath = null;
-  currentWrittenNotePath = null;
-  clearSelection();
-}
-
-/** Navigate to a diagram view.
- *  dgPath is the full file path INCLUDING the .diagram extension,
- *  e.g. "projects/flow.diagram".
- *  Clears the note selection so the tree doesn't show a stale highlight. */
-export function navigateToDiagram(dgPath: string): void {
-  if (currentView === 'diagram' && currentDiagramPath === dgPath) {
-    return;
-  }
-  const urlPath = pathToUrl(dgPath);
-  window.history.pushState({}, '', `/diagrams/${urlPath}`);
-  currentPath = null;
-  currentView = 'diagram';
-  currentDatabasePath = null;
-  currentWhiteboardPath = null;
-  currentDiagramPath = dgPath;
-  currentWrittenNotePath = null;
+  currentWhiteboardPath = wbPath;  currentWrittenNotePath = null;
   clearSelection();
 }
 
@@ -292,9 +241,7 @@ export function navigateToWrittenNote(nbPath: string): void {
   currentPath = null;
   currentView = 'writtenNote';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;
-  currentDiagramPath = null;
-  currentWrittenNotePath = nbPath;
+  currentWhiteboardPath = null;  currentWrittenNotePath = nbPath;
   clearSelection();
 }
 
@@ -305,9 +252,7 @@ export function replacePath(path: string | null): void {
   currentPath = path;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;
-  currentDiagramPath = null;
-  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;
 }
 
 /** Navigate to root (empty state) */
@@ -368,9 +313,7 @@ export function initRouter(): void {
   currentPath = parseUrlPath();
   currentView = parseUrlView();
   currentDatabasePath = parseDatabasePath();
-  currentWhiteboardPath = parseWhiteboardPath();
-  currentDiagramPath = parseDiagramPath();
-  currentWrittenNotePath = parseWrittenNotePath();
+  currentWhiteboardPath = parseWhiteboardPath();  currentWrittenNotePath = parseWrittenNotePath();
 
   popstateHandler = () => {
     const path = parseUrlPath();
@@ -380,7 +323,6 @@ export function initRouter(): void {
     currentView = view;
     currentDatabasePath = dbPath;
     currentWhiteboardPath = parseWhiteboardPath();
-    currentDiagramPath = parseDiagramPath();
     currentWrittenNotePath = parseWrittenNotePath();
     if (popstateCallback) {
       popstateCallback(path);
@@ -405,9 +347,7 @@ export function resetStore(): void {
   currentPath = null;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;
-  currentDiagramPath = null;
-  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;
   initialized = false;
   scrollPositions.clear();
   cursorPositions.clear();

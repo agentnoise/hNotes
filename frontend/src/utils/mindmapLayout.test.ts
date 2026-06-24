@@ -25,7 +25,7 @@ describe('mindmapLabel', () => {
     expect(mindmapLabel('Tasks.md')).toBe('Tasks');
     expect(mindmapLabel('Tracker.hnotesdb')).toBe('Tracker');
     expect(mindmapLabel('Board.whiteboard')).toBe('Board');
-    expect(mindmapLabel('Flow.diagram')).toBe('Flow');
+    expect(mindmapLabel('Meeting.wnote')).toBe('Meeting');
   });
   it('leaves folder names and unknown extensions intact', () => {
     expect(mindmapLabel('projects')).toBe('projects');
@@ -40,7 +40,6 @@ describe('nodeIconFor', () => {
     expect(nodeIconFor(file('a.md'))).toBe('📄');
     expect(nodeIconFor(file('a.hnotesdb', { is_database: true }))).toBe('🗃️');
     expect(nodeIconFor(file('a.whiteboard', { is_whiteboard: true }))).toBe('🎨');
-    expect(nodeIconFor(file('a.diagram', { is_diagram: true }))).toBe('🔀');
     expect(nodeIconFor(dir('d', []))).toBe('📁');
     expect(nodeIconFor(dir('d', [], { overview_path: 'd/.d.md' }))).toBe('📂');
   });

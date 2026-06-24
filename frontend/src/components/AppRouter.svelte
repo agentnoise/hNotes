@@ -7,15 +7,14 @@
    *   - 'note'        → <NoteEditor />
    *   - 'database'    → <DatabaseViewer databaseId={path} />
    *   - 'whiteboard'  → <WhiteboardEditor /> (lazy-loaded)
-   *   - 'diagram'     → <DiagramEditor /> (lazy-loaded)
    *   - 'trash'       → <TrashView />
    *
    * Plus the empty-state fallback when no tab is active.
    *
-   * The two lazy-loaded editors (Whiteboard, Diagram) get a proper
-   * error boundary with a Retry button — the previous {:catch} branch
-   * was a static "Failed to load" message with no recovery. The mindmap
-   * overlay is also lazy-loaded and gets the same boundary.
+   * The lazy-loaded WhiteboardEditor gets a proper error boundary with a
+   * Retry button — the previous {:catch} branch was a static "Failed to
+   * load" message with no recovery. The mindmap overlay is also lazy-loaded
+   * and gets the same boundary.
    */
   import NoteEditor from '@components/NoteEditor.svelte';
   import TrashView from '@components/TrashView.svelte';
@@ -25,7 +24,6 @@
   import {
     getCurrentDatabasePath,
     getCurrentWhiteboardPath,
-    getCurrentDiagramPath,
     getCurrentWrittenNotePath,
   } from '@stores/router.svelte';
 
@@ -35,20 +33,16 @@
   // not inside the main area).
   const loadWhiteboardEditor = () =>
     import('@components/whiteboard/WhiteboardEditor.svelte');
-  const loadDiagramEditor = () =>
-    import('@components/diagram/DiagramEditor.svelte');
 
   let activeTab = $derived(getActiveTab());
   let activeTabKind = $derived(activeTab ? tabKind(activeTab) : null);
   let currentDatabasePath = $derived(getCurrentDatabasePath());
   let currentWhiteboardPath = $derived(getCurrentWhiteboardPath());
-  let currentDiagramPath = $derived(getCurrentDiagramPath());
   let currentWrittenNotePath = $derived(getCurrentWrittenNotePath());
 
   // Force-reload counters for the error boundary's Retry button. Bumping
   // the number re-keys the {#await} block and re-runs the import.
   let whiteboardRetry = $state(0);
-  let diagramRetry = $state(0);
   let writtenNoteRetry = $state(0);
 </script>
 
@@ -69,21 +63,6 @@
       <div class="app-empty-state" role="alert">
         <p>Failed to load the whiteboard editor.</p>
         <button class="retry-btn" onclick={() => whiteboardRetry++}>
-          Retry
-        </button>
-      </div>
-    {/await}
-  {/key}
-{:else if activeTabKind === 'diagram' && currentDiagramPath}
-  {#key diagramRetry}
-    {#await loadDiagramEditor() then { default: DiagramEditor }}
-      {#key currentDiagramPath}
-        <DiagramEditor path={currentDiagramPath} />
-      {/key}
-    {:catch}
-      <div class="app-empty-state" role="alert">
-        <p>Failed to load the diagram editor.</p>
-        <button class="retry-btn" onclick={() => diagramRetry++}>
           Retry
         </button>
       </div>

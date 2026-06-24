@@ -43,10 +43,6 @@ describe('TabBar component logic', () => {
       expect(tabKind('projects/ideas.whiteboard')).toBe('whiteboard');
     });
 
-    it('identifies diagrams by .diagram extension', () => {
-      expect(tabKind('projects/flow.diagram')).toBe('diagram');
-    });
-
     it('identifies trash by sentinel path', () => {
       expect(tabKind(TAB_TRASH)).toBe('trash');
     });
@@ -58,7 +54,6 @@ describe('TabBar component logic', () => {
     it('is case-insensitive for extensions', () => {
       expect(tabKind('notes/hello.MD')).toBe('note');
       expect(tabKind('projects/tracker.HNotesDB')).toBe('database');
-      expect(tabKind('projects/flow.Diagram')).toBe('diagram');
       expect(tabKind('projects/ideas.Whiteboard')).toBe('whiteboard');
     });
   });
@@ -78,10 +73,6 @@ describe('TabBar component logic', () => {
 
     it('shows whiteboard name without .whiteboard extension', () => {
       expect(tabName('projects/ideas.whiteboard')).toBe('ideas');
-    });
-
-    it('shows diagram name without .diagram extension', () => {
-      expect(tabName('projects/flow.diagram')).toBe('flow');
     });
 
     it('shows trash name for trash sentinel', () => {

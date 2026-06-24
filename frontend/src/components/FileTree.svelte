@@ -53,7 +53,6 @@
   import { showToast } from '@stores/toast.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
-  import { openCreateDiagramModal } from '@stores/createDiagramModal.svelte';
   import ImportModal from '@components/ImportModal.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
@@ -76,7 +75,6 @@
   import FolderPlus from 'lucide-svelte/icons/folder-plus';
   import DatabaseIcon from 'lucide-svelte/icons/database';
   import ImageIcon from 'lucide-svelte/icons/image';
-  import GitForkIcon from 'lucide-svelte/icons/git-fork';
   import Upload from 'lucide-svelte/icons/upload';
   import FolderInput from 'lucide-svelte/icons/folder-input';
   import Download from 'lucide-svelte/icons/download';
@@ -371,12 +369,6 @@
     openCreateWhiteboardModal(undefined);
   }
 
-  /** Create a new diagram at the workspace root */
-  function handleNewDiagram(): void {
-    showNewMenu = false;
-    openCreateDiagramModal(undefined);
-  }
-
   /** Click on non-node areas of the tree content clears multi-selection.
    *  This handles clicks on empty space, status messages, and error text.
    *  Clicks on tree nodes are handled by FileTreeNode.handleClick and
@@ -591,9 +583,6 @@
               </button>
               <button class="menu-item" onclick={handleNewWhiteboard}>
                 <ImageIcon size={14} strokeWidth={1.75} /> New Whiteboard
-              </button>
-              <button class="menu-item" onclick={handleNewDiagram}>
-                <GitForkIcon size={14} strokeWidth={1.75} /> New Diagram
               </button>
               <div class="menu-separator"></div>
               <button class="menu-item" onclick={handleImportFiles}>

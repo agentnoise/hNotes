@@ -77,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn test_empty_whiteboard_rejected_as_diagram() {
-        assert!(validate_canvas_json(SPEC.empty_template, "diagram").is_err());
+    fn test_empty_whiteboard_rejected_as_other_kind() {
+        assert!(validate_canvas_json(SPEC.empty_template, "mindmap").is_err());
     }
 }

@@ -23,7 +23,6 @@
   import { registerBuiltinCommands } from '@stores/builtinCommands';
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
-  import CreateDiagramModal from '@components/CreateDiagramModal.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
   import {
@@ -44,7 +43,6 @@
     navigateToPath,
     navigateToDatabase,
     navigateToWhiteboard,
-    navigateToDiagram,
     navigateToWrittenNote,
     navigateToTrash,
     isRouterInitialized,
@@ -130,7 +128,7 @@
 
   // Active tab → load note. When the user opens a note tab, set the
   // selection and load its content. When the user switches to a non-note
-  // tab (database/whiteboard/diagram/trash), clear the viewer. When the
+  // tab (database/whiteboard/writtenNote/trash), clear the viewer. When the
   // user switches between note tabs, flush the previous note's auto-save
   // before loading the new one.
   $effect(() => {
@@ -175,11 +173,6 @@
       untrack(() => {
         clearSelection();
         navigateToWhiteboard(active);
-      });
-    } else if (kind === 'diagram') {
-      untrack(() => {
-        clearSelection();
-        navigateToDiagram(active);
       });
     } else if (kind === 'writtenNote') {
       untrack(() => {
@@ -239,9 +232,7 @@
 <SearchPanel />
 {#if isPaletteOpen()}<CommandPalette />{/if}
 <CreateDatabaseModal />
-<CreateWhiteboardModal />
-<CreateDiagramModal />
-{#if isMindmapOpen()}
+<CreateWhiteboardModal />{#if isMindmapOpen()}
   {#await import('@components/mindmap/MindmapOverlay.svelte') then { default: MindmapOverlay }}
     <MindmapOverlay />
   {/await}

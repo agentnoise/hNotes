@@ -51,7 +51,7 @@ export interface MindmapPosition {
   y: number;
 }
 
-const STRIPPABLE_EXTENSIONS = ['.md', '.hnotesdb', '.whiteboard', '.diagram'];
+const STRIPPABLE_EXTENSIONS = ['.md', '.hnotesdb', '.whiteboard', '.wnote'];
 
 /** Strip a known file extension for display (e.g. "Tasks.hnotesdb" → "Tasks"). */
 export function mindmapLabel(name: string): string {
@@ -72,7 +72,6 @@ export function nodeIconFor(node: FileNode): string {
   if (node.is_dir) return node.overview_path ? '📂' : '📁';
   if (node.is_database) return '🗃️';
   if (node.is_whiteboard) return '🎨';
-  if (node.is_diagram) return '🔀';
   return '📄';
 }
 

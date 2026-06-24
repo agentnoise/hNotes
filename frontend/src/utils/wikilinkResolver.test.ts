@@ -46,8 +46,8 @@ describe('wikilinkResolver', () => {
       expect(noteNameFromPath('Canvas.whiteboard')).toBe('Canvas');
     });
 
-    it('strips .diagram extension', () => {
-      expect(noteNameFromPath('Flow.diagram')).toBe('Flow');
+    it('strips .wnote extension', () => {
+      expect(noteNameFromPath('Meeting.wnote')).toBe('Meeting');
     });
 
     it('handles path without extension', () => {
@@ -70,16 +70,12 @@ describe('wikilinkResolver', () => {
       expect(fileNodeKind({ name: 'wb.whiteboard', path: 'wb.whiteboard', is_dir: false, children: null, is_whiteboard: true })).toBe('whiteboard');
     });
 
-    it('returns "diagram" for is_diagram node', () => {
-      expect(fileNodeKind({ name: 'flow.diagram', path: 'flow.diagram', is_dir: false, children: null, is_diagram: true })).toBe('diagram');
-    });
-
     it('returns "note" for regular file node', () => {
       expect(fileNodeKind({ name: 'note.md', path: 'note.md', is_dir: false, children: null })).toBe('note');
     });
 
     it('returns "note" when flags are false', () => {
-      expect(fileNodeKind({ name: 'note.md', path: 'note.md', is_dir: false, children: null, is_database: false, is_whiteboard: false, is_diagram: false })).toBe('note');
+      expect(fileNodeKind({ name: 'note.md', path: 'note.md', is_dir: false, children: null, is_database: false, is_whiteboard: false })).toBe('note');
     });
 
     it('prioritizes database over whiteboard (unlikely but tested)', () => {
@@ -199,19 +195,17 @@ describe('wikilinkResolver', () => {
       expect(getAllNoteNames([])).toEqual([]);
     });
 
-    it('includes databases, whiteboards, and diagrams with correct kind', () => {
+    it('includes databases and whiteboards with correct kind', () => {
       const tree: FileNode[] = [
         { name: 'Note.md', path: 'Note.md', is_dir: false, children: null },
         { name: 'MyDB.hnotesdb', path: 'MyDB.hnotesdb', is_dir: false, children: null, is_database: true },
         { name: 'Canvas.whiteboard', path: 'Canvas.whiteboard', is_dir: false, children: null, is_whiteboard: true },
-        { name: 'Flow.diagram', path: 'Flow.diagram', is_dir: false, children: null, is_diagram: true },
       ];
       const names = getAllNoteNames(tree);
       expect(names).toEqual([
         { name: 'Note', path: 'Note.md', kind: 'note' },
         { name: 'MyDB', path: 'MyDB.hnotesdb', kind: 'database' },
         { name: 'Canvas', path: 'Canvas.whiteboard', kind: 'whiteboard' },
-        { name: 'Flow', path: 'Flow.diagram', kind: 'diagram' },
       ]);
     });
   });

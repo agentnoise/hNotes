@@ -28,7 +28,6 @@ import { setWorkspaceRoot as setEditorWorkspaceRoot } from './noteEditor.svelte'
 import { setWorkspaceRoot as setTagsWorkspaceRoot, refreshTags } from './tags.svelte';
 import { setWorkspaceRoot as setDatabaseWorkspaceRoot } from './database.svelte';
 import { setWorkspaceRoot as setWhiteboardWorkspaceRoot } from './whiteboard.svelte';
-import { setWorkspaceRoot as setDiagramWorkspaceRoot } from './diagram.svelte';
 import { setWorkspaceRoot as setWrittenNoteWorkspaceRoot } from './writtenNote.svelte';
 import { setWorkspaceRoot as setTemplateWorkspaceRoot, fetchTemplates } from './templates.svelte';
 import { setWorkspaceRoot as setTrashWorkspaceRoot } from './trash.svelte';
@@ -92,7 +91,6 @@ function applyWorkspaceChange(workspace: Workspace | null, skipTabRestore = fals
   setTagsWorkspaceRoot(rootPath);
   setDatabaseWorkspaceRoot(rootPath);
   setWhiteboardWorkspaceRoot(rootPath);
-  setDiagramWorkspaceRoot(rootPath);
   setWrittenNoteWorkspaceRoot(rootPath);
   setTemplateWorkspaceRoot(rootPath);
   setTrashWorkspaceRoot(rootPath);
