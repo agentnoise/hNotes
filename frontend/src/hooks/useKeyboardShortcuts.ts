@@ -5,6 +5,7 @@
  *   - Ctrl/Cmd+K — toggle the search panel (open if closed, close if open)
  *   - Ctrl/Cmd+B — toggle the file-tree sidebar
  *   - Ctrl/Cmd+/ — toggle the command palette (§65)
+ *   - Ctrl/Cmd+O — toggle the quick switcher (§65)
  *
  * The "is the panel open?" state lives in stores (search.svelte and
  * sidebar.svelte). This hook takes the open/close/toggle functions as
@@ -35,6 +36,8 @@ export interface KeyboardShortcutOptions {
   toggleSidebar: () => void;
   /** Toggle the command palette (§65). */
   toggleCommandPalette: () => void;
+  /** Toggle the quick switcher (§65). */
+  toggleQuickSwitcher: () => void;
 }
 
 /**
@@ -51,6 +54,13 @@ export function installKeyboardShortcuts(
     if ((event.ctrlKey || event.metaKey) && event.key === '/') {
       event.preventDefault();
       options.toggleCommandPalette();
+      return;
+    }
+    // ⌘O — quick switcher (fuzzy-jump to a note). ⌘P collides with browser
+    // print, so the switcher uses the free "open" chord instead.
+    if ((event.ctrlKey || event.metaKey) && event.key === 'o') {
+      event.preventDefault();
+      options.toggleQuickSwitcher();
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key === 'k') {

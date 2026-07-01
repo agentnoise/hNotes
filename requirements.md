@@ -5,7 +5,7 @@
 
 ## Phase 6: Dataviz, Mindmap, External API, Plugin System, Pincode Auth
 
-### 33. Dataviz — Chart Embeds for Databases
+### 33. Dataviz — Chart Embeds for Databases  ✅ Shipped
 
 Inline chart visualization embedded in notes, querying `.hnotesdb` databases and rendering results as charts.
 
@@ -29,7 +29,7 @@ Inline chart visualization embedded in notes, querying `.hnotesdb` databases and
 
 **Technology**: Chart.js (MIT) for all 8 chart types. Heatmap via `chartjs-chart-matrix` plugin, treemap via `chartjs-chart-treemap` plugin. ~70KB gzipped with tree-shaking. Svelte integration via thin reactive wrapper component. No custom SVG/Canvas rendering.
 
-### 34. Workspace Mindmap
+### 34. Workspace Mindmap  ✅ Shipped
 
 A radial mindmap view of the workspace file tree enriched with backlink cross-links, always available via a toolbar button — not a file type.
 
@@ -41,7 +41,7 @@ A radial mindmap view of the workspace file tree enriched with backlink cross-li
 - **Auto-generated**: Derived from file tree + backlink index. No manual editing, no `.mindmap` file. Re-computed on open (or when tree changes while open). Ephemeral state — closed overlay discards it.
 - **Interactivity**: Pan and zoom (Svelte Flow defaults). Collapse/expand subtrees. Hover to highlight backlink connections. Double-click to open file.
 
-### 35. External API with Authentication
+### 35. External API with Authentication  ✅ Shipped
 
 Expose the existing hnotes API with optional API key authentication for third-party integrations.
 
@@ -68,7 +68,7 @@ Expose the existing hnotes API with optional API key authentication for third-pa
 - **Revoke key**: Each key row has a "Revoke" button → ConfirmModal → `DELETE /api/v1/api-keys/:id`.
 - **State**: `apiKeys.svelte.ts` store manages key list reactively (fetch on mount, create, revoke).
 
-### 36. Plugin System
+### 36. Plugin System  ✅ Shipped
 
 A hybrid plugin system with server-side WASM sandboxing and client-side JS module hooks.
 
@@ -157,8 +157,8 @@ A hybrid plugin system with server-side WASM sandboxing and client-side JS modul
 - **State**: `plugins.svelte.ts` store manages plugin list reactively (fetch, install, enable/disable, remove, settings CRUD).
 - **Error states**: Invalid ZIP → toast "Invalid plugin archive". Manifest validation fails → toast with specific error. WASM load failure → plugin shows `Error` badge with expandable error details. Missing client JS → plugin works server-side only, no UI hooks.
 
-### 37. Pincode Authentication
-
+### 37. Pincode Authentication  ✅ Shipped
+ 
 Replace the current no-auth-by-default API with pincode-based user authentication. All endpoints require either a valid session cookie (from pincode login) or a valid API key Bearer token, except requests from localhost which bypass auth.
 
 - **Pincode**: 4-digit numeric code, set during first-run setup. Hashed with Argon2id (random 16-byte salt). Stored in `<data_dir>/.pincode.json`. Cannot be disabled — auth is always active once set.
@@ -189,7 +189,7 @@ Replace the current no-auth-by-default API with pincode-based user authenticatio
   - `client.ts` — `credentials: 'same-origin'` on all fetch calls, global 401 handler triggers lock screen
   - Settings — "Security" section with "Change Pincode" inline form (no disable option)
 
-### 50. Daily Notes
+### 50. Daily Notes  ✅ Shipped
 
 A one-click "Daily Note" button in the file tree header that creates (or opens) today's note, named by a configurable date format, in a configurable folder, optionally seeded from a template. Configured per-workspace via a new "Daily Notes" section in Settings.
 
@@ -324,13 +324,11 @@ Add KaTeX math rendering and Mermaid diagram rendering as fenced/inline markdown
 #### Part B — Mermaid (text-based diagrams)
 
 - **Syntax**: fenced code block with `mermaid` info string:
-  ```
   ```mermaid
   graph TD
     A[Start] --> B{Decision}
     B -->|Yes| C[Continue]
     B -->|No| D[Stop]
-  ```
   ```
 - **Reuses the existing fenced-code-block node-view infrastructure.** `@utils/dbqueryNodeExtension.ts` already has `CodeBlockWithEmbeds` (a `CodeBlockLowlight` extension that dispatches to a Svelte node view by info-string). Extend the dispatch to recognize `mermaid` alongside `dbquery` and `dataviz` — render via a new `MermaidEmbed.svelte` similar in shape to `DatavizEmbed.svelte`.
 - **Editor**: same source-editable `<pre><code>` plus the rendered diagram directly below (mirrors the `dbquery`/`dataviz` UX). Editing the source live-updates the rendered diagram with a small debounce.
@@ -382,7 +380,7 @@ The structured-diagram feature (Svelte Flow editor over `.diagram` JSON files) i
 - Math autocomplete (`\alp...` → `\alpha`).
 - Mermaid → PNG/SVG export from the embed UI (browser save-as still works).
 
-### 53. Task Aggregation (query over markdown tasks) — 🔄 Phase 1 + Phase 2 shipped; Phase 3 (inline metadata) pending
+### 53. Task Aggregation (query over markdown tasks) —  ✅ Shipped
 
 **Reframed onto §67:** this spec predates §67, which deleted `dbquery` — tasks
 are queried through the unified `query` fence (`from: $tasks` or
@@ -479,12 +477,10 @@ No new editor UI. Existing TipTap `TaskList`/`TaskItem` extensions already rende
 What does change:
 
 - **Slash command `/Tasks`** (✅ shipped in Phase 1) — inserts a `query` fence (a `codeBlock` with `attrs.language: 'query'`) whose body is `from: $tasks` + a `sql:` line, e.g.:
-  ```
   ```query
   from: $tasks
   sql: SELECT text, path, line_number FROM tasks WHERE done = 0 ORDER BY note_modified DESC LIMIT 50
   view: table
-  ```
   ```
 - **"Go to source" affordance** (Phase 2 — see Phasing 2a): when a `query` result includes a `path` (+ optional `line_number`) column, `QueryEmbed.svelte` makes each row clickable → opens the source note via `openTab(path)` and scrolls to the line. Generic — works for any `query` surfacing those columns, not just tasks.
 - **Slash-command starter templates** (Phase 2 — see Phasing 2b): a `/tasks-*` family — `/tasks-open`, `/tasks-done-this-week`, `/tasks-by-tag`, plus a `view: chart` completion example. Each is a `query` fence over `from: $tasks`.
@@ -1639,18 +1635,26 @@ object model.
 
 ---
 
-### 65. Command Palette + Quick Switcher — ✅ Command palette shipped (v1)
+### 65. Command Palette + Quick Switcher — ✅ Command palette + quick switcher shipped (v1)
 
-Decisions: command palette + registry first (⌘K already covers note search, so
-the separate ⌘P quick-switcher is **deferred**); defaults-only keybindings (no
+Decisions: command palette + registry first; defaults-only keybindings (no
 customization UI yet). Shipped: `@stores/commands.svelte.ts` (registry mirroring
 the settings-section pattern — `registerCommand({id,title,group,run,keybinding?,
 when?})`, `getCommands`, fuzzy `filterCommands`, palette open state) +
 `@stores/builtinCommands.ts` (seed set: focus/sidebar/search, day-night +
 per-theme, Open Settings + one per registered section, New Note/Folder) +
 `CommandPalette.svelte` (⌘/ scrim, ↑/↓/Enter/Esc, fuzzy list) wired via
-`useKeyboardShortcuts` + mounted in `App.svelte`. **Remaining:** the ⌘P
-quick-switcher and a keybinding-customization UI (both originally v1 non-goals).
+`useKeyboardShortcuts` + mounted in `App.svelte`.
+
+**Quick switcher — ✅ shipped.** `@stores/quickSwitcher.svelte.ts` (open state +
+pure `flattenNotes`/`rankNotes` fuzzy helpers over the already-loaded file tree,
+no backend round-trip; empty query lists open tabs as the recent set) +
+`QuickSwitcher.svelte` (same scrim/keyboard model as the palette) opened via
+**Ctrl/⌘+O** (⌘P collides with browser print, so the free "open" chord is used
+instead — decided 2026-07-01). Enter → `openTab(path)`. Also registered as the
+`Go to Note…` command in the palette. **Remaining:** a keybinding-customization
+UI (originally a v1 non-goal) and modifier-to-open-in-split (the spec's "modifier
+opens in a split/new tab" — deferred; single-shot open for v1).
 
 Two keyboard surfaces: a **quick switcher** (⌘P) to fuzzy-jump to any note, and a
 **command palette** (⌘/) to run any action by name. Standard power-user

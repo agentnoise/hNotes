@@ -22,6 +22,7 @@ describe('installKeyboardShortcuts', () => {
   let closeSearch: ReturnType<typeof vi.fn>;
   let toggleSidebar: ReturnType<typeof vi.fn>;
   let toggleCommandPalette: ReturnType<typeof vi.fn>;
+  let toggleQuickSwitcher: ReturnType<typeof vi.fn>;
   let cleanup: () => void;
   let handler: (e: KeyboardEvent) => void;
 
@@ -33,12 +34,14 @@ describe('installKeyboardShortcuts', () => {
     closeSearch = vi.fn();
     toggleSidebar = vi.fn();
     toggleCommandPalette = vi.fn();
+    toggleQuickSwitcher = vi.fn();
     cleanup = installKeyboardShortcuts({
       isSearchOpen,
       openSearch,
       closeSearch,
       toggleSidebar,
       toggleCommandPalette,
+      toggleQuickSwitcher,
     });
     handler = addSpy.mock.calls.find((c) => c[0] === 'keydown')?.[1] as (
       e: KeyboardEvent,
@@ -93,6 +96,19 @@ describe('installKeyboardShortcuts', () => {
     expect(toggleCommandPalette).toHaveBeenCalledTimes(1);
     expect(openSearch).not.toHaveBeenCalled();
     expect(toggleSidebar).not.toHaveBeenCalled();
+  });
+
+  it('Ctrl+O toggles the quick switcher (and not search/sidebar/palette)', () => {
+    fireKey('o', { ctrl: true });
+    expect(toggleQuickSwitcher).toHaveBeenCalledTimes(1);
+    expect(openSearch).not.toHaveBeenCalled();
+    expect(toggleSidebar).not.toHaveBeenCalled();
+    expect(toggleCommandPalette).not.toHaveBeenCalled();
+  });
+
+  it('Cmd+O (metaKey) also toggles the quick switcher — Mac support', () => {
+    fireKey('o', { meta: true });
+    expect(toggleQuickSwitcher).toHaveBeenCalledTimes(1);
   });
 
   it('Ctrl+B calls toggleSidebar', () => {

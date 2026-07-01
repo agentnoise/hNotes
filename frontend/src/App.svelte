@@ -20,6 +20,8 @@
   import SearchPanel from '@components/SearchPanel.svelte';
   import CommandPalette from '@components/CommandPalette.svelte';
   import { isPaletteOpen } from '@stores/commands.svelte';
+  import QuickSwitcher from '@components/QuickSwitcher.svelte';
+  import { isSwitcherOpen } from '@stores/quickSwitcher.svelte';
   import { registerBuiltinCommands } from '@stores/builtinCommands';
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
@@ -231,6 +233,7 @@
 <Toast />
 <SearchPanel />
 {#if isPaletteOpen()}<CommandPalette />{/if}
+{#if isSwitcherOpen()}<QuickSwitcher />{/if}
 <CreateDatabaseModal />
 <CreateWhiteboardModal />{#if isMindmapOpen()}
   {#await import('@components/mindmap/MindmapOverlay.svelte') then { default: MindmapOverlay }}
