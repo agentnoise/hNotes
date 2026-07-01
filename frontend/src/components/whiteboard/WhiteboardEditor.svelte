@@ -367,14 +367,54 @@
   let noteOverlay: NoteNodeOverlay | null = null;
 
   // §64 — connector-tool drag state. `connectorFromId` is the hnId of the
-  // object grabbed on mouse:down; `connectorFromLock` restores its movement
-  // locks (we freeze the source so the drag doesn't move it).
+  // object grabbed on mouse:down.
   let connectorFromId: string | null = null;
-  let connectorFromLock: { x: boolean; y: boolean; obj: any } | null = null;
 
   /** Any object can be a connector endpoint except connectors + multi-selects. */
   function isConnectableTarget(obj: any): boolean {
     return !!obj && !isConnectorObject(obj) && obj.type !== 'activeselection';
+  }
+
+  /**
+   * Topmost connectable object under a pointer event. Uses a geometric
+   * hit-test (not fabric's event target) so it's unaffected by objects being
+   * non-selectable during connector mode or by a dragged source.
+   */
+  function connectableAtPointer(e: any): any {
+    if (!canvas) return null;
+    const p = e.scenePoint ?? canvas.getScenePoint(e.e);
+    const objs = canvas.getObjects();
+    for (let i = objs.length - 1; i >= 0; i--) {
+      const o = objs[i];
+      if (isConnectableTarget(o) && o.visible !== false && o.containsPoint(p)) return o;
+    }
+    return null;
+  }
+
+  /**
+   * While the connector tool is active, make existing objects non-selectable
+   * (but still evented, so they remain valid drag targets). Without this,
+   * fabric selects/drags the object you mouse-down on, so the mouse:up target
+   * is the source rather than the object under the pointer and no link forms.
+   * The original `selectable` is stashed and restored on tool exit.
+   */
+  function freezeSelectionForConnector(): void {
+    if (!canvas) return;
+    canvas.discardActiveObject();
+    for (const o of canvas.getObjects()) {
+      (o as any).__connSel = o.selectable;
+      o.selectable = false;
+    }
+    canvas.requestRenderAll();
+  }
+  function unfreezeSelectionForConnector(): void {
+    if (!canvas) return;
+    for (const o of canvas.getObjects()) {
+      if ((o as any).__connSel !== undefined) {
+        o.selectable = (o as any).__connSel;
+        delete (o as any).__connSel;
+      }
+    }
   }
 
   /** Re-route every connector attached to `obj` from its new rect. */
@@ -821,8 +861,10 @@
 
   function applyTool(next: Tool): void {
     if (tool === 'frame' && next !== 'frame') { teardownFrameDraw(); frameDraw = false; }
+    if (tool === 'connector' && next !== 'connector') unfreezeSelectionForConnector();
     tool = next;
     if (!canvas) return;
+    if (next === 'connector') freezeSelectionForConnector();
     canvas.isDrawingMode = next === 'pen';
     canvas.selection = next === 'select';
     // §49 — eraser uses Fabric's per-object hit-testing instead of free
@@ -1409,39 +1451,29 @@
 
       canvas.on('mouse:dblclick', onCanvasDblClick);
 
-      // §64 — connector tool: grab a source object on mouse:down (freezing its
-      // movement so the drag doesn't move it), and on mouse:up link it to the
-      // object under the pointer.
+      // §64 — connector tool: grab a source object on mouse:down and, on
+      // mouse:up over another object, link them. Objects are non-selectable in
+      // this mode (see freezeSelectionForConnector), so the mouse:up target is
+      // the object under the pointer, not a dragged source.
       canvas.on('mouse:down', (e: any) => {
         if (tool !== 'connector' || !canvas) return;
-        const t = e.target;
-        if (!isConnectableTarget(t)) return;
-        connectorFromId = ensureObjectId(t);
-        connectorFromLock = { x: !!t.lockMovementX, y: !!t.lockMovementY, obj: t };
-        t.lockMovementX = true;
-        t.lockMovementY = true;
+        const t = connectableAtPointer(e);
+        connectorFromId = t ? ensureObjectId(t) : null;
       });
       canvas.on('mouse:up', (e: any) => {
-        if (tool !== 'connector') return;
+        if (tool !== 'connector' || !canvas) return;
         const fromId = connectorFromId;
-        if (connectorFromLock) {
-          connectorFromLock.obj.lockMovementX = connectorFromLock.x;
-          connectorFromLock.obj.lockMovementY = connectorFromLock.y;
-          connectorFromLock = null;
-        }
         connectorFromId = null;
-        if (!canvas || !fromId) return;
-        const t = e.target;
-        if (isConnectableTarget(t) && ensureObjectId(t) !== fromId) {
-          const conn = new Connector({ fromId, toId: ensureObjectId(t) });
-          (conn as any).frameId = null;
-          canvas.add(conn);
-          canvas.sendObjectToBack(conn);
-          conn.updateGeometry(canvas);
-          canvas.requestRenderAll();
-          persist();
-        }
-        applyTool('select');
+        if (!fromId) return;
+        const t = connectableAtPointer(e);
+        if (!t || ensureObjectId(t) === fromId) return;
+        const conn = new Connector({ fromId, toId: ensureObjectId(t) });
+        (conn as any).frameId = null;
+        canvas.add(conn);
+        canvas.sendObjectToBack(conn);
+        conn.updateGeometry(canvas);
+        canvas.requestRenderAll();
+        persist();
       });
 
       // §64 — keep connectors glued to their endpoints as those move/resize.
