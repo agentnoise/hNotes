@@ -1176,8 +1176,17 @@ Reuse the existing date formatting utilities (`@utils/format`,
 JSON). Toolbar "Embed note" button → `NotePickerModal` (fuzzy note picker reusing
 the §65 `flattenNotes`/`rankNotes` helpers) drops a node at the viewport center;
 **double-click** opens the referenced note in a tab (single click selects).
-**Remaining:** Phase 2 — the HTML **overlay** live-markdown body preview +
-save-refresh + missing-note state; Phase 3 — export rasterization + drag-`.md`-
+
+**Phase 2 — ✅ shipped.** HTML **overlay** live-markdown body preview.
+`@hooks/useNoteNodeOverlay.ts` mounts a pooled DOM element per note node into
+fabric's `wrapperEl`, transform-synced to each node's screen rect on every
+`after:render` (pan/zoom/move/resize) via the pure `computeBodyLayout` math.
+Content is fetched per `notePath` (cached), rendered through the shared
+`renderMarkdown` into a `.prose` body with a bottom clamp-fade; a deleted note
+shows a "Note not found" state. Live-refresh is wired to the §60
+`getNotesRevision()` bump so a save elsewhere updates previews. Note nodes lock
+rotation (the overlay math is axis-aligned). **Remaining:** Phase 3 — export
+rasterization (composite each visible node's body into the PNG) + drag-`.md`-
 from-tree creation.
 
 Add a **note node** to the whiteboard: a node that embeds a workspace markdown

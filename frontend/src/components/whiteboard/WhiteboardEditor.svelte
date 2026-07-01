@@ -44,6 +44,8 @@
   } from './NoteNode';
   import NotePickerModal from '@components/NotePickerModal.svelte';
   import { openTab } from '@stores/tabs.svelte';
+  import { createNoteNodeOverlay, type NoteNodeOverlay } from '@hooks/useNoteNodeOverlay';
+  import { getNotesRevision } from '@stores/notesRevision.svelte';
   import { RoughCanvas } from 'roughjs/bin/canvas';
   import type { SketchyFillStyle } from '@utils/roughRender';
   // migrateLegacyHatchObject is now re-exported indirectly via
@@ -352,6 +354,8 @@
   // §59 — embed a note as a node. Pick a note, then drop a NoteNode at the
   // current viewport center referencing that note's path.
   let notePickerOpen = $state<boolean>(false);
+  // §59 P2 — the HTML overlay manager painting note-node markdown bodies.
+  let noteOverlay: NoteNodeOverlay | null = null;
   function addNote(): void {
     notePickerOpen = true;
   }
@@ -365,6 +369,7 @@
     canvas.setActiveObject(node);
     canvas.fire('selection:created', { selected: [node] });
     bumpActive();
+    noteOverlay?.sync();
     persist();
   }
   async function insertImageFromAsset(path: string): Promise<void> {
@@ -1238,6 +1243,19 @@
       history.initialize(serialize());
       refreshHistoryState();
 
+      // §59 P2 — mount the note-node HTML overlay into fabric's wrapper
+      // element so it shares the canvas coordinate origin. It self-syncs on
+      // every after:render (pan/zoom/move/resize).
+      const overlayContainer = document.createElement('div');
+      overlayContainer.className = 'wb-note-overlay';
+      ((canvas as any).wrapperEl ?? wrapEl)?.appendChild(overlayContainer);
+      noteOverlay = createNoteNodeOverlay({
+        canvas,
+        container: overlayContainer,
+        getRoot: () => getWorkspaceRoot() || undefined,
+      });
+      noteOverlay.sync();
+
       canvas.on('object:added', () => { persist(); snapshot(); });
       canvas.on('object:modified', (e: any) => {
         persist();
@@ -1474,9 +1492,18 @@
     wrapEl?.removeEventListener('pointerdown', onWrapPointerDown, true);
     teardownFrameDraw();
     void flushSave();
+    noteOverlay?.destroy();
+    noteOverlay = null;
     canvas?.dispose();
     canvas = null;
     clearFile();
+  });
+
+  // §59 P2 — when a note is saved anywhere (§60 revision bump), re-fetch the
+  // note-node previews so an edit elsewhere is reflected on the board.
+  $effect(() => {
+    void getNotesRevision();
+    noteOverlay?.refreshAll();
   });
 </script>
 
@@ -1643,5 +1670,47 @@
     background-position: 0 0, 0 var(--wb-bg-y, 0);
     background-size: 100% 100%, 100% var(--wb-bg-size, 38px);
     background-repeat: no-repeat, repeat-y;
+  }
+
+  /* §59 P2 — note-node HTML overlay. The container spans the fabric wrapper;
+     each body div is transform-synced to a node's screen rect in JS. Styles
+     are :global because the divs are created imperatively (not by Svelte). */
+  :global(.wb-note-overlay) {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 2;
+  }
+  :global(.wb-note-body) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: top left;
+    overflow: hidden;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    /* Clamp fade so a long note fades out at the bottom of the node. */
+    -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+  }
+  :global(.wb-note-body--missing) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-tertiary);
+    font-style: italic;
+    font-size: 13px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  :global(.wb-note-prose) {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  :global(.wb-note-prose > :first-child) {
+    margin-top: 0;
   }
 </style>

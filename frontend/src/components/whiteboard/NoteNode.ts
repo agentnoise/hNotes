@@ -36,6 +36,10 @@ export class NoteNode extends Rect {
       rx: 8,
       ry: 8,
       strokeWidth: 1.5,
+      // The HTML body overlay (§59 P2) is positioned with axis-aligned
+      // transform math, so rotation isn't supported — lock it and hide the
+      // rotate handle.
+      lockRotation: true,
       // The chrome (title bar separator + title text) is drawn in _render,
       // which is skipped when the object is cached to an offscreen canvas —
       // so cache off, like Frame's label.
@@ -46,6 +50,7 @@ export class NoteNode extends Rect {
     super(merged as any);
     this.notePath = notePath;
     this.kind = 'note';
+    this.setControlsVisibility?.({ mtr: false });
   }
 
   /** Basename of the note without its `.md` extension — the node title. */
@@ -123,6 +128,8 @@ export class NoteNode extends Rect {
         (obj as any).notePath = (options.notePath as string) ?? '';
         (obj as any).kind = 'note';
         (obj as any).objectCaching = false;
+        (obj as any).lockRotation = true;
+        obj.setControlsVisibility?.({ mtr: false });
         return obj;
       },
     );
