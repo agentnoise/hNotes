@@ -24,6 +24,7 @@
   import Circle from 'lucide-svelte/icons/circle';
   import Diamond from 'lucide-svelte/icons/diamond';
   import ImageIcon from 'lucide-svelte/icons/image';
+  import StickyNote from 'lucide-svelte/icons/sticky-note';
   import Slash from 'lucide-svelte/icons/slash';
   import ArrowRight from 'lucide-svelte/icons/arrow-right';
   import Type from 'lucide-svelte/icons/type';
@@ -65,6 +66,7 @@
     ungroupSelected: () => void;
     deleteSelected: () => void;
     addImage: () => void;
+    addNote: () => void;
     zoomBy: (factor: number) => void;
     resetViewport: () => void;
     canUndo: boolean;
@@ -87,6 +89,7 @@
     ungroupSelected,
     deleteSelected,
     addImage,
+    addNote,
     zoomBy,
     resetViewport,
     canUndo,
@@ -165,6 +168,9 @@
       </ToolButton>
       <ToolButton variant="icon-only" title="Insert image (I)" ariaLabel="Insert image" onclick={addImage}>
         <ImageIcon size={ICON} strokeWidth={SW} />
+      </ToolButton>
+      <ToolButton variant="icon-only" title="Embed note" ariaLabel="Embed note" onclick={addNote}>
+        <StickyNote size={ICON} strokeWidth={SW} />
       </ToolButton>
     </div>
 

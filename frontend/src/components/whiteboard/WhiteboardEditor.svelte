@@ -36,6 +36,14 @@
     registerFrameIdProperty,
     isFrameObject,
   } from './Frame';
+  import {
+    NoteNode,
+    registerNoteNode,
+    registerNoteNodeProperty,
+    isNoteNodeObject,
+  } from './NoteNode';
+  import NotePickerModal from '@components/NotePickerModal.svelte';
+  import { openTab } from '@stores/tabs.svelte';
   import { RoughCanvas } from 'roughjs/bin/canvas';
   import type { SketchyFillStyle } from '@utils/roughRender';
   // migrateLegacyHatchObject is now re-exported indirectly via
@@ -67,6 +75,8 @@
 
   registerFrame();
   registerFrameIdProperty();
+  registerNoteNode();
+  registerNoteNodeProperty();
   // Patch fabric shape prototypes once at module load — see
   // @utils/roughRenderPatch. Idempotent (sentinel-guarded), safe under HMR.
   installRoughPatch();
@@ -338,6 +348,25 @@
   function addImage(): void {
     imagePickerOpen = true;
   }
+
+  // §59 — embed a note as a node. Pick a note, then drop a NoteNode at the
+  // current viewport center referencing that note's path.
+  let notePickerOpen = $state<boolean>(false);
+  function addNote(): void {
+    notePickerOpen = true;
+  }
+  function insertNoteNode(path: string): void {
+    notePickerOpen = false;
+    if (!canvas || !path) return;
+    const c = getViewCenter();
+    const node = new NoteNode({ left: c.x - 120, top: c.y - 90, notePath: path });
+    (node as any).frameId = null;
+    canvas.add(node);
+    canvas.setActiveObject(node);
+    canvas.fire('selection:created', { selected: [node] });
+    bumpActive();
+    persist();
+  }
   async function insertImageFromAsset(path: string): Promise<void> {
     imagePickerOpen = false;
     if (!canvas || !path) return;
@@ -504,10 +533,16 @@
   function setupFrameDraw(): void { frameDrawHandle.setup(); }
   function teardownFrameDraw(): void { frameDrawHandle.teardown(); }
 
-  // ── Frame rename on double-click ──
+  // ── Frame rename / note-node open on double-click ──
   function onCanvasDblClick(opt: any): void {
     if (!canvas) return;
     const target: any = opt.target;
+    // §59 — double-click a note node opens the referenced note in a tab.
+    // Single click only selects (keeps the node draggable/resizable).
+    if (isNoteNodeObject(target) && (target as NoteNode).notePath) {
+      openTab((target as NoteNode).notePath);
+      return;
+    }
     if (!isFrameObject(target)) return;
     const frame = target as Frame;
     renameFrameId = frame.frameId;
@@ -1466,6 +1501,7 @@
       {ungroupSelected}
       {deleteSelected}
       {addImage}
+      {addNote}
       {zoomBy}
       {resetViewport}
       {canUndo}
@@ -1552,6 +1588,13 @@
   autoUploadSubmit={false}
   onSubmit={(path) => { void insertImageFromAsset(path); }}
 />
+
+{#if notePickerOpen}
+  <NotePickerModal
+    onPick={(path) => insertNoteNode(path)}
+    onCancel={() => { notePickerOpen = false; }}
+  />
+{/if}
 
 <style>
   /* The toolbar + property bar moved into their own subcomponents,

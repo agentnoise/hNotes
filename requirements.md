@@ -1170,6 +1170,16 @@ Reuse the existing date formatting utilities (`@utils/format`,
 
 ### 59. Whiteboard Note Node
 
+**Phase 1 — ✅ shipped.** `NoteNode` custom Fabric object (`kind: 'note'`,
+`notePath`; chrome = card + title-bar + title drawn in `_render`; registered via
+`registerNoteNode`/`registerNoteNodeProperty` so it round-trips through the `.wb`
+JSON). Toolbar "Embed note" button → `NotePickerModal` (fuzzy note picker reusing
+the §65 `flattenNotes`/`rankNotes` helpers) drops a node at the viewport center;
+**double-click** opens the referenced note in a tab (single click selects).
+**Remaining:** Phase 2 — the HTML **overlay** live-markdown body preview +
+save-refresh + missing-note state; Phase 3 — export rasterization + drag-`.md`-
+from-tree creation.
+
 Add a **note node** to the whiteboard: a node that embeds a workspace markdown
 note, **renders the note's actual markdown** as a live preview inside the node,
 and **opens the full note when clicked**. This turns the whiteboard into a
