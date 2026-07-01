@@ -351,6 +351,12 @@
   let renameDefault = $state<string>('');
   let renameFrameId = $state<string | null>(null);
 
+  // §64 connector-label modal state. `connectorLabelId` is the target
+  // connector's hnId (looked up at submit time to defend against deletion).
+  let connectorLabelOpen = $state<boolean>(false);
+  let connectorLabelDefault = $state<string>('');
+  let connectorLabelId = $state<string | null>(null);
+
   // §56 — image picker modal state. Click-to-insert: the Image
   // toolbar button (or `I` shortcut) opens the asset picker; on
   // submit we load the asset as a FabricImage and add it at the
@@ -621,6 +627,13 @@
       openTab((target as NoteNode).notePath);
       return;
     }
+    // §64 — double-click a connector edits its inline label.
+    if (isConnectorObject(target)) {
+      connectorLabelId = ensureObjectId(target);
+      connectorLabelDefault = (target as Connector).label ?? '';
+      connectorLabelOpen = true;
+      return;
+    }
     if (!isFrameObject(target)) return;
     const frame = target as Frame;
     renameFrameId = frame.frameId;
@@ -649,6 +662,27 @@
   function onRenameCancel(): void {
     renameOpen = false;
     renameFrameId = null;
+  }
+
+  function onConnectorLabelSubmit(value: string): void {
+    const id = connectorLabelId;
+    connectorLabelOpen = false;
+    connectorLabelId = null;
+    if (!id || !canvas) return;
+    // Look up by hnId at submit time — defends against deletion between
+    // dblclick and OK. An empty value clears the label.
+    const conn = canvas
+      .getObjects()
+      .find((o) => isConnectorObject(o) && (o as any).hnId === id) as Connector | undefined;
+    if (!conn) return;
+    conn.label = value.trim();
+    canvas.requestRenderAll();
+    persist();
+  }
+
+  function onConnectorLabelCancel(): void {
+    connectorLabelOpen = false;
+    connectorLabelId = null;
   }
 
   // ── Group-based grouping (legacy Group button) ──
@@ -1469,6 +1503,7 @@
         if (!t || ensureObjectId(t) === fromId) return;
         const conn = new Connector({ fromId, toId: ensureObjectId(t) });
         (conn as any).frameId = null;
+        ensureObjectId(conn); // its own id, so its label edit can find it
         canvas.add(conn);
         canvas.sendObjectToBack(conn);
         conn.updateGeometry(canvas);
@@ -1734,6 +1769,16 @@
   placeholder="Frame name"
   onSubmit={onRenameSubmit}
   onCancel={onRenameCancel}
+/>
+
+<PromptModal
+  isOpen={connectorLabelOpen}
+  title="Connector label"
+  message="Label for this connector (leave blank to clear):"
+  defaultValue={connectorLabelDefault}
+  placeholder="e.g. depends on"
+  onSubmit={onConnectorLabelSubmit}
+  onCancel={onConnectorLabelCancel}
 />
 
 <AssetPickerModal

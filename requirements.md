@@ -1621,9 +1621,14 @@ another to link them (the source is movement-frozen during the drag). Connectors
 re-route on `object:moving`/`object:scaling`; deleting an endpoint object removes
 its connectors (guarded against recursion); on load each connector's geometry is
 re-derived from the restored endpoints. Works between **any** objects (note
-nodes are the headline use). **Remaining:** Phase 2 — inline labels, optional
-both-end arrowheads, orthogonal/curved routing, and direct connector selection
-styling.
+nodes are the headline use).
+
+**Phase 2 (labels) — ✅ shipped.** Connectors carry an optional inline `label`
+(stored, serialized, and drawn at the shaft midpoint with a background halo for
+legibility). Double-click a connector → `PromptModal` to set/edit/clear the
+label; connectors get their own `hnId` so the edit resolves the right one.
+**Remaining:** optional both-end arrowheads + orthogonal/curved routing +
+connector styling via the property bar (all need property-bar UI; deferred).
 
 Draw labeled **connectors** (edges) between whiteboard objects — especially the
 §59 note nodes — so a board becomes a hand-arranged graph: nodes are notes,

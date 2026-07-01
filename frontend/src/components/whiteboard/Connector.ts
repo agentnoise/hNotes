@@ -42,6 +42,8 @@ export function registerConnectorIdProperty(): void {
 export class Connector extends FabricObject {
   fromId: string;
   toId: string;
+  /** Optional inline label drawn at the connector's midpoint. */
+  label: string;
   kind: 'connector';
 
   /** Render endpoints relative to the object's center (set by updateGeometry). */
@@ -72,6 +74,7 @@ export class Connector extends FabricObject {
     super(merged as any);
     this.fromId = (options.fromId as string) ?? '';
     this.toId = (options.toId as string) ?? '';
+    this.label = (options.label as string) ?? '';
     this.kind = 'connector';
   }
 
@@ -133,6 +136,27 @@ export class Connector extends FabricObject {
     ctx.lineTo(b2.x, b2.y);
     ctx.closePath();
     ctx.fill();
+
+    // Midpoint label with a background halo for legibility over the shaft.
+    if (this.label) {
+      const mx = (this._p1.x + this._p2.x) / 2;
+      const my = (this._p1.y + this._p2.y) / 2;
+      const el = ctx.canvas as HTMLCanvasElement;
+      const dpr = el?.width ? el.width / el.getBoundingClientRect().width : 1;
+      const cssVar = (name: string, fallback: string): string =>
+        typeof document === 'undefined'
+          ? fallback
+          : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+      ctx.font = `${12 * dpr}px ${cssVar('--font-sans', 'sans-serif')}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3 * dpr;
+      ctx.strokeStyle = cssVar('--color-surface-primary', '#ffffff');
+      ctx.strokeText(this.label, mx, my);
+      ctx.fillStyle = cssVar('--color-text-primary', '#1a1a1a');
+      ctx.fillText(this.label, mx, my);
+    }
     ctx.restore();
   }
 
@@ -140,6 +164,7 @@ export class Connector extends FabricObject {
     const obj = super.toObject() as Record<string, unknown>;
     obj.fromId = this.fromId;
     obj.toId = this.toId;
+    obj.label = this.label;
     obj.kind = this.kind;
     return obj;
   }
@@ -150,6 +175,7 @@ export class Connector extends FabricObject {
         Object.setPrototypeOf(obj, Connector.prototype);
         (obj as any).fromId = (options.fromId as string) ?? '';
         (obj as any).toId = (options.toId as string) ?? '';
+        (obj as any).label = (options.label as string) ?? '';
         (obj as any).kind = 'connector';
         (obj as any)._resolved = false;
         (obj as any).objectCaching = false;

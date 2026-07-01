@@ -48,6 +48,17 @@ describe('Connector', () => {
       expect(restored.kind).toBe('connector');
       expect(isConnectorObject(restored)).toBe(true);
     });
+
+    it('round-trips the inline label', async () => {
+      const c = new Connector({ fromId: 'a', toId: 'b', label: 'depends on' });
+      expect(c.toObject().label).toBe('depends on');
+      const restored = await Connector.fromObject(c.toObject());
+      expect(restored.label).toBe('depends on');
+    });
+
+    it('defaults the label to an empty string', () => {
+      expect(new Connector({ fromId: 'a', toId: 'b' }).label).toBe('');
+    });
   });
 
   describe('updateGeometry', () => {
