@@ -1609,6 +1609,22 @@ actions (built-in or plugin) drop in later.
 
 ### 64. Whiteboard Connectors (between nodes)
 
+**Phase 1 — ✅ shipped.** Straight connectors with an arrowhead, auto
+nearest-edge anchoring, live re-routing, and delete-cascade. `connectorMath.ts`
+(pure: `borderPoint`/`connectorEndpoints`/`arrowHead`, unit-tested) +
+`Connector.ts` (custom Fabric object `kind: 'connector'` storing only
+`{ fromId, toId }`; geometry *derived* from the endpoints' bounding rects via
+`updateGeometry`; drawn in `_render`; registered so it round-trips through the
+`.wb` JSON). Objects gain a stable `hnId` (whitelisted custom prop) assigned
+when they become an endpoint. Toolbar **Spline** tool → drag from one object to
+another to link them (the source is movement-frozen during the drag). Connectors
+re-route on `object:moving`/`object:scaling`; deleting an endpoint object removes
+its connectors (guarded against recursion); on load each connector's geometry is
+re-derived from the restored endpoints. Works between **any** objects (note
+nodes are the headline use). **Remaining:** Phase 2 — inline labels, optional
+both-end arrowheads, orthogonal/curved routing, and direct connector selection
+styling.
+
 Draw labeled **connectors** (edges) between whiteboard objects — especially the
 §59 note nodes — so a board becomes a hand-arranged graph: nodes are notes,
 edges are relationships you draw. Builds directly on §59 and the Fabric.js

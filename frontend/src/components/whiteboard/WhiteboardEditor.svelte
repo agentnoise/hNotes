@@ -42,6 +42,13 @@
     registerNoteNodeProperty,
     isNoteNodeObject,
   } from './NoteNode';
+  import {
+    Connector,
+    registerConnector,
+    registerConnectorIdProperty,
+    isConnectorObject,
+    ensureObjectId,
+  } from './Connector';
   import NotePickerModal from '@components/NotePickerModal.svelte';
   import { openTab } from '@stores/tabs.svelte';
   import { createNoteNodeOverlay, type NoteNodeOverlay } from '@hooks/useNoteNodeOverlay';
@@ -79,6 +86,8 @@
   registerFrameIdProperty();
   registerNoteNode();
   registerNoteNodeProperty();
+  registerConnector();
+  registerConnectorIdProperty();
   // Patch fabric shape prototypes once at module load — see
   // @utils/roughRenderPatch. Idempotent (sentinel-guarded), safe under HMR.
   installRoughPatch();
@@ -121,7 +130,7 @@
   let mode = $state<'standard' | 'handwritten'>(modeProp);
   const isWrittenNote = $derived(mode === 'handwritten');
 
-  type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame';
+  type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame' | 'connector';
 
   const PALETTE = [
     '#ffffff', '#e5e7eb', '#9ca3af', '#374151',
@@ -356,6 +365,30 @@
   let notePickerOpen = $state<boolean>(false);
   // §59 P2 — the HTML overlay manager painting note-node markdown bodies.
   let noteOverlay: NoteNodeOverlay | null = null;
+
+  // §64 — connector-tool drag state. `connectorFromId` is the hnId of the
+  // object grabbed on mouse:down; `connectorFromLock` restores its movement
+  // locks (we freeze the source so the drag doesn't move it).
+  let connectorFromId: string | null = null;
+  let connectorFromLock: { x: boolean; y: boolean; obj: any } | null = null;
+
+  /** Any object can be a connector endpoint except connectors + multi-selects. */
+  function isConnectableTarget(obj: any): boolean {
+    return !!obj && !isConnectorObject(obj) && obj.type !== 'activeselection';
+  }
+
+  /** Re-route every connector attached to `obj` from its new rect. */
+  function rerouteConnectorsFor(obj: any): void {
+    if (!canvas || !obj?.hnId) return;
+    let changed = false;
+    for (const o of canvas.getObjects()) {
+      if (isConnectorObject(o) && ((o as Connector).fromId === obj.hnId || (o as Connector).toId === obj.hnId)) {
+        (o as Connector).updateGeometry(canvas);
+        changed = true;
+      }
+    }
+    if (changed) canvas.requestRenderAll();
+  }
   function addNote(): void {
     notePickerOpen = true;
   }
@@ -806,6 +839,12 @@
       canvas.hoverCursor = 'crosshair';
       lassoing = false;
       lassoPoints = [];
+    } else if (next === 'connector') {
+      // §64 — drag from one object to another to link them. The gesture is
+      // handled in the mouse:down/up listeners; here we just arm the cursor.
+      canvas.defaultCursor = 'crosshair';
+      canvas.hoverCursor = 'crosshair';
+      connectorFromId = null;
     } else {
       canvas.defaultCursor = 'default';
       canvas.hoverCursor = 'move';
@@ -1215,6 +1254,11 @@
           // §45F — migrate legacy §42 hatch fields + ensure cache-disable
           // for any sketchy/non-solid shapes saved before that fix landed.
           migrateLegacyHatchFields(canvas);
+          // §64 — connectors persist only endpoint ids; derive their geometry
+          // from the loaded endpoints. Unresolved ones (missing endpoint) hide.
+          for (const o of canvas.getObjects()) {
+            if (isConnectorObject(o)) (o as Connector).updateGeometry(canvas);
+          }
           // §46D — restore viewport (pan + zoom). Boards saved before
           // §46 lack this field; fall through to identity.
           if (Array.isArray(data.viewport) && data.viewport.length === 6) {
@@ -1297,7 +1341,20 @@
         }
         bumpActive();
       });
-      canvas.on('object:removed', () => { rebuildMemberIndex(); persist(); snapshot(); });
+      canvas.on('object:removed', (e: any) => {
+        // §64 — delete-cascade: removing an object removes its connectors.
+        // Connectors themselves are skipped (guard prevents recursion).
+        const obj = e?.target;
+        if (canvas && obj?.hnId && !isConnectorObject(obj)) {
+          const orphans = canvas
+            .getObjects()
+            .filter((o) => isConnectorObject(o) && ((o as Connector).fromId === obj.hnId || (o as Connector).toId === obj.hnId));
+          if (orphans.length) canvas.remove(...orphans);
+        }
+        rebuildMemberIndex();
+        persist();
+        snapshot();
+      });
       canvas.on('path:created', persist);
 
       // Frame drag propagation. Arm the stash on mouse:down, translate
@@ -1351,6 +1408,45 @@
       canvas.on('selection:cleared', bumpActive);
 
       canvas.on('mouse:dblclick', onCanvasDblClick);
+
+      // §64 — connector tool: grab a source object on mouse:down (freezing its
+      // movement so the drag doesn't move it), and on mouse:up link it to the
+      // object under the pointer.
+      canvas.on('mouse:down', (e: any) => {
+        if (tool !== 'connector' || !canvas) return;
+        const t = e.target;
+        if (!isConnectableTarget(t)) return;
+        connectorFromId = ensureObjectId(t);
+        connectorFromLock = { x: !!t.lockMovementX, y: !!t.lockMovementY, obj: t };
+        t.lockMovementX = true;
+        t.lockMovementY = true;
+      });
+      canvas.on('mouse:up', (e: any) => {
+        if (tool !== 'connector') return;
+        const fromId = connectorFromId;
+        if (connectorFromLock) {
+          connectorFromLock.obj.lockMovementX = connectorFromLock.x;
+          connectorFromLock.obj.lockMovementY = connectorFromLock.y;
+          connectorFromLock = null;
+        }
+        connectorFromId = null;
+        if (!canvas || !fromId) return;
+        const t = e.target;
+        if (isConnectableTarget(t) && ensureObjectId(t) !== fromId) {
+          const conn = new Connector({ fromId, toId: ensureObjectId(t) });
+          (conn as any).frameId = null;
+          canvas.add(conn);
+          canvas.sendObjectToBack(conn);
+          conn.updateGeometry(canvas);
+          canvas.requestRenderAll();
+          persist();
+        }
+        applyTool('select');
+      });
+
+      // §64 — keep connectors glued to their endpoints as those move/resize.
+      canvas.on('object:moving', (e: any) => rerouteConnectorsFor(e.target));
+      canvas.on('object:scaling', (e: any) => rerouteConnectorsFor(e.target));
 
       // §46A — mouse wheel: zoom by default (anchored on the cursor),
       // pan horizontally with Shift, pan both axes for two-finger

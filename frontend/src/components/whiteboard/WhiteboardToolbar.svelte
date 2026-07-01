@@ -25,6 +25,7 @@
   import Diamond from 'lucide-svelte/icons/diamond';
   import ImageIcon from 'lucide-svelte/icons/image';
   import StickyNote from 'lucide-svelte/icons/sticky-note';
+  import Spline from 'lucide-svelte/icons/spline';
   import Slash from 'lucide-svelte/icons/slash';
   import ArrowRight from 'lucide-svelte/icons/arrow-right';
   import Type from 'lucide-svelte/icons/type';
@@ -50,7 +51,8 @@
     | 'line'
     | 'arrow'
     | 'text'
-    | 'frame';
+    | 'frame'
+    | 'connector';
 
   interface Props {
     tool: Tool;
@@ -171,6 +173,15 @@
       </ToolButton>
       <ToolButton variant="icon-only" title="Embed note" ariaLabel="Embed note" onclick={addNote}>
         <StickyNote size={ICON} strokeWidth={SW} />
+      </ToolButton>
+      <ToolButton
+        variant="icon-only"
+        active={tool === 'connector'}
+        title="Connector — drag between two objects to link them"
+        ariaLabel="Connector"
+        onclick={() => applyTool('connector')}
+      >
+        <Spline size={ICON} strokeWidth={SW} />
       </ToolButton>
     </div>
 
