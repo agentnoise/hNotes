@@ -1244,11 +1244,20 @@
       refreshHistoryState();
 
       // §59 P2 — mount the note-node HTML overlay into fabric's wrapper
-      // element so it shares the canvas coordinate origin. It self-syncs on
-      // every after:render (pan/zoom/move/resize).
+      // element so it shares the canvas coordinate origin. Insert it *before*
+      // the upper (interactive) canvas so selection handles/controls — drawn
+      // on the upper canvas — stay above the cards, while the cards sit above
+      // the lower canvas where objects render. It self-syncs on every
+      // after:render (pan/zoom/move/resize).
       const overlayContainer = document.createElement('div');
       overlayContainer.className = 'wb-note-overlay';
-      ((canvas as any).wrapperEl ?? wrapEl)?.appendChild(overlayContainer);
+      const wrapperEl = (canvas as any).wrapperEl as HTMLElement | undefined;
+      const upperEl = (canvas as any).upperCanvasEl as HTMLElement | undefined;
+      if (wrapperEl && upperEl) {
+        wrapperEl.insertBefore(overlayContainer, upperEl);
+      } else {
+        (wrapperEl ?? wrapEl)?.appendChild(overlayContainer);
+      }
       noteOverlay = createNoteNodeOverlay({
         canvas,
         container: overlayContainer,
@@ -1672,45 +1681,68 @@
     background-repeat: no-repeat, repeat-y;
   }
 
-  /* §59 P2 — note-node HTML overlay. The container spans the fabric wrapper;
-     each body div is transform-synced to a node's screen rect in JS. Styles
+  /* §59 P2 — note-node HTML overlay. The container is inserted between fabric's
+     lower and upper canvas so selection handles stay on top; each card div is
+     transform-synced to a node's screen rect in JS. The whole card (border,
+     header, body) lives in one DOM layer — the NoteNode object is transparent —
+     so there's no z-order split between canvas chrome and an HTML body. Styles
      are :global because the divs are created imperatively (not by Svelte). */
   :global(.wb-note-overlay) {
     position: absolute;
     inset: 0;
     overflow: hidden;
     pointer-events: none;
-    z-index: 2;
   }
-  :global(.wb-note-body) {
+  :global(.wb-note-card) {
     position: absolute;
     top: 0;
     left: 0;
     transform-origin: top left;
-    overflow: hidden;
     box-sizing: border-box;
-    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
-    /* Clamp fade so a long note fades out at the bottom of the node. */
+    border: 1px solid var(--color-border-strong);
+    border-radius: 8px;
+  }
+  :global(.wb-note-header) {
+    flex: 0 0 auto;
+    height: 28px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: var(--color-surface-secondary);
+    border-bottom: 1px solid var(--color-border-primary);
+  }
+  :global(.wb-note-content) {
+    flex: 1 1 auto;
+    overflow: hidden;
+    padding: 8px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    /* Clamp fade so a long note fades out at the bottom of the card. */
     -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
     mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
   }
-  :global(.wb-note-body--missing) {
+  :global(.wb-note-content > :first-child) {
+    margin-top: 0;
+  }
+  :global(.wb-note-card--missing .wb-note-content) {
     display: flex;
     align-items: center;
     justify-content: center;
     color: var(--color-text-tertiary);
     font-style: italic;
-    font-size: 13px;
     -webkit-mask-image: none;
     mask-image: none;
-  }
-  :global(.wb-note-prose) {
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  :global(.wb-note-prose > :first-child) {
-    margin-top: 0;
   }
 </style>

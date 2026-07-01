@@ -1,11 +1,12 @@
 /**
  * §59 Phase 2 — HTML overlay for whiteboard note nodes.
  *
- * A `<canvas>` can't host real HTML, so each visible NoteNode's markdown body
- * preview is a DOM element absolutely positioned over the fabric canvas and
- * transform-synced to the object's screen rect on every render / viewport
- * change. The NoteNode object itself still owns geometry + interaction (the
- * canvas draws its chrome); this overlay only paints the live body.
+ * A `<canvas>` can't host real HTML, so each visible NoteNode is painted as a
+ * DOM **card** (border, title bar, live markdown body) absolutely positioned
+ * over the fabric canvas and transform-synced to the object's screen rect on
+ * every render / viewport change. The NoteNode object owns geometry +
+ * interaction but is visually transparent; keeping the whole card in one DOM
+ * layer avoids z-order mismatches between canvas chrome and an HTML body.
  *
  * Content is fetched per note path (cached) and rendered with the shared
  * `renderMarkdown` pipeline. A deleted note shows a "missing note" state.
@@ -41,8 +42,8 @@ export function excerpt(markdown: string): string {
   return body.slice(0, EXCERPT_CHARS);
 }
 
-/** Geometry inputs for a note node's body overlay (axis-aligned, top-left origin). */
-export interface BodyLayoutInput {
+/** Geometry inputs for a note node's card overlay (axis-aligned, top-left origin). */
+export interface CardLayoutInput {
   left: number;
   top: number;
   width: number;
@@ -54,26 +55,25 @@ export interface BodyLayoutInput {
   /** Canvas CSS size for offscreen culling. */
   canvasWidth: number;
   canvasHeight: number;
-  /** Title-bar height in object-local units (body starts below it). */
-  barH: number;
 }
 
-export interface BodyLayout {
-  /** Whether the node's body intersects the viewport (else cull/hide). */
+export interface CardLayout {
+  /** Whether the node intersects the viewport (else cull/hide). */
   visible: boolean;
-  /** CSS width/height of the (unscaled) body box, in object-local units. */
+  /** CSS width/height of the (unscaled) card box, in object-local units. */
   width: number;
   height: number;
-  /** CSS transform mapping the local body box onto the screen rect. */
+  /** CSS transform mapping the local card box onto the screen rect. */
   transform: string;
 }
 
 /**
- * Map a note node's body region to a screen-space CSS transform. The body div
- * is sized in the object's local units and `scale()`d to screen so the
- * markdown scales exactly with the node under zoom. Pure — unit-tested.
+ * Map a note node's full rect to a screen-space CSS transform. The card div is
+ * sized in the object's local units and `scale()`d to screen so the whole card
+ * (border, title, body) scales exactly with the node under zoom. Pure —
+ * unit-tested.
  */
-export function computeBodyLayout(p: BodyLayoutInput): BodyLayout {
+export function computeCardLayout(p: CardLayoutInput): CardLayout {
   const zoom = p.vt[0] || 1;
   const screenLeft = zoom * p.left + p.vt[4];
   const screenTop = zoom * p.top + p.vt[5];
@@ -91,9 +91,9 @@ export function computeBodyLayout(p: BodyLayoutInput): BodyLayout {
   return {
     visible,
     width: p.width,
-    height: Math.max(0, p.height - p.barH),
+    height: p.height,
     transform:
-      `translate(${screenLeft}px, ${screenTop + p.barH * scaleYScreen}px) ` +
+      `translate(${screenLeft}px, ${screenTop}px) ` +
       `scale(${scaleXScreen}, ${scaleYScreen})`,
   };
 }
@@ -132,10 +132,12 @@ export function createNoteNodeOverlay(opts: {
     let div = pool.get(node);
     if (!div) {
       div = document.createElement('div');
-      div.className = 'wb-note-body';
-      const inner = document.createElement('div');
-      inner.className = 'prose wb-note-prose';
-      div.appendChild(inner);
+      div.className = 'wb-note-card';
+      const header = document.createElement('div');
+      header.className = 'wb-note-header';
+      const body = document.createElement('div');
+      body.className = 'wb-note-content prose';
+      div.append(header, body);
       container.appendChild(div);
       pool.set(node, div);
     }
@@ -148,20 +150,22 @@ export function createNoteNodeOverlay(opts: {
     const key = `${node.notePath}|${state}`;
     if (div.dataset.key === key) return;
     div.dataset.key = key;
-    div.classList.toggle('wb-note-body--missing', state === 'missing');
+    div.classList.toggle('wb-note-card--missing', state === 'missing');
 
-    const inner = div.firstElementChild as HTMLElement;
+    const header = div.children[0] as HTMLElement;
+    const body = div.children[1] as HTMLElement;
+    header.textContent = node.title;
     if (state === 'ready') {
       // Sanitized by renderMarkdown.
-      inner.innerHTML = entry!.html;
+      body.innerHTML = entry!.html;
     } else {
-      inner.innerHTML = '';
-      inner.textContent = state === 'missing' ? 'Note not found' : 'Loading…';
+      body.innerHTML = '';
+      body.textContent = state === 'missing' ? 'Note not found' : 'Loading…';
     }
   }
 
   function position(node: NoteNode, div: HTMLElement): void {
-    const layout = computeBodyLayout({
+    const layout = computeCardLayout({
       left: node.left ?? 0,
       top: node.top ?? 0,
       width: node.width ?? 0,
@@ -171,7 +175,6 @@ export function createNoteNodeOverlay(opts: {
       vt: canvas.viewportTransform ?? [1, 0, 0, 1, 0, 0],
       canvasWidth: canvas.getWidth(),
       canvasHeight: canvas.getHeight(),
-      barH: NoteNode.TITLE_BAR_HEIGHT,
     });
 
     const visible = node.visible !== false && layout.visible;

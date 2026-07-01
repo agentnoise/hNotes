@@ -1177,17 +1177,23 @@ JSON). Toolbar "Embed note" button → `NotePickerModal` (fuzzy note picker reus
 the §65 `flattenNotes`/`rankNotes` helpers) drops a node at the viewport center;
 **double-click** opens the referenced note in a tab (single click selects).
 
-**Phase 2 — ✅ shipped.** HTML **overlay** live-markdown body preview.
-`@hooks/useNoteNodeOverlay.ts` mounts a pooled DOM element per note node into
-fabric's `wrapperEl`, transform-synced to each node's screen rect on every
-`after:render` (pan/zoom/move/resize) via the pure `computeBodyLayout` math.
-Content is fetched per `notePath` (cached), rendered through the shared
-`renderMarkdown` into a `.prose` body with a bottom clamp-fade; a deleted note
-shows a "Note not found" state. Live-refresh is wired to the §60
-`getNotesRevision()` bump so a save elsewhere updates previews. Note nodes lock
-rotation (the overlay math is axis-aligned). **Remaining:** Phase 3 — export
-rasterization (composite each visible node's body into the PNG) + drag-`.md`-
-from-tree creation.
+**Phase 2 — ✅ shipped.** HTML **overlay** live-markdown preview.
+`@hooks/useNoteNodeOverlay.ts` mounts a pooled DOM **card** per note node —
+border, title bar, and markdown body all in one DOM layer — transform-synced to
+each node's screen rect on every `after:render` (pan/zoom/move/resize) via the
+pure `computeCardLayout` math. The `NoteNode` object is visually **transparent**
+(geometry/interaction only), so the whole card lives on a single layer rather
+than splitting canvas chrome from an HTML body — this avoids z-order mismatches
+(header-vs-body) and border bleed. The overlay is inserted **between fabric's
+lower and upper canvas** so selection handles stay above the cards. Content is
+fetched per `notePath` (cached), rendered through the shared `renderMarkdown`
+into a `.prose` body with a bottom clamp-fade; a deleted note shows a "Note not
+found" state. Live-refresh is wired to the §60 `getNotesRevision()` bump so a
+save elsewhere updates previews. Note nodes lock rotation (overlay math is
+axis-aligned). *Known limitation:* like any HTML-over-canvas overlay, a card
+sits above other canvas objects, so dragging a plain shape over a note node
+passes behind the card. **Remaining:** Phase 3 — export rasterization
+(composite each visible card into the PNG) + drag-`.md`-from-tree creation.
 
 Add a **note node** to the whiteboard: a node that embeds a workspace markdown
 note, **renders the note's actual markdown** as a live preview inside the node,
