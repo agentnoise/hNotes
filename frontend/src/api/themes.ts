@@ -65,3 +65,14 @@ export async function setActiveThemeScope(
     body: JSON.stringify({ scope }),
   });
 }
+
+/** Set the day/night toggle endpoints (preferred light + dark themes)
+ *  server-side ('global' scope). Only the provided field is updated. */
+export async function setActivePreferred(
+  preferred: { light?: string; dark?: string },
+): Promise<ActiveTheme> {
+  return request<ActiveTheme>('/themes/preferred', {
+    method: 'PUT',
+    body: JSON.stringify(preferred),
+  });
+}

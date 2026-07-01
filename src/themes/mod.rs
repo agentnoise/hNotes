@@ -10,7 +10,19 @@ use crate::storage::managed::{
     ConfigCollection, NamedItem,
 };
 
-pub const BUILTIN_MODES: &[&str] = &["light", "dark", "peaches", "midnight-mint", "ancient-bronze"];
+/// The built-in theme modes. Must stay in sync with the frontend `ThemeMode`
+/// union (theme.svelte.ts) — the two Almanac editions and Concrete & Mahogany
+/// were added after the original five and are now the default light/dark themes.
+pub const BUILTIN_MODES: &[&str] = &[
+    "light",
+    "dark",
+    "peaches",
+    "midnight-mint",
+    "ancient-bronze",
+    "concrete-mahogany",
+    "almanac-day",
+    "almanac-night",
+];
 
 /// A user-created custom theme with light and dark mode CSS custom properties.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -64,10 +76,23 @@ pub struct ActiveTheme {
     /// pre-date this field) loadable.
     #[serde(default = "default_scope")]
     pub scope: String,
+    /// Preferred light + dark themes — the two endpoints of the day/night
+    /// toggle. Stored here for the 'global' scope so the toggle targets
+    /// follow the user across browsers instead of living only in per-device
+    /// localStorage; under 'per-workspace' scope these live in each
+    /// workspace's settings map instead. `None` = fall back to the built-in
+    /// defaults. `serde(default)` keeps pre-existing files loadable.
+    #[serde(default)]
+    pub preferred_light: Option<String>,
+    #[serde(default)]
+    pub preferred_dark: Option<String>,
 }
 
 fn default_scope() -> String {
-    "global".to_string()
+    // Per-workspace is the default: each workspace remembers its own theme in
+    // its settings map (server-side), so the selection follows the workspace
+    // across browsers instead of living only in per-device localStorage.
+    "per-workspace".to_string()
 }
 
 impl Default for ActiveTheme {
@@ -76,6 +101,8 @@ impl Default for ActiveTheme {
             theme_id: None,
             mode: "light".to_string(),
             scope: default_scope(),
+            preferred_light: None,
+            preferred_dark: None,
         }
     }
 }

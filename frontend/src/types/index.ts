@@ -141,6 +141,11 @@ export interface ActiveTheme {
   /** Theme scope — controls whether themes apply globally or per-workspace.
    *  Persisted server-side so the toggle round-trips across machines. */
   scope: 'global' | 'per-workspace';
+  /** Day/night toggle endpoints (preferred light + dark themes), persisted
+   *  server-side for 'global' scope. Null = fall back to the built-in
+   *  defaults. Under 'per-workspace' scope these live in workspace settings. */
+  preferred_light?: string | null;
+  preferred_dark?: string | null;
 }
 
 /** Request body for creating a theme */

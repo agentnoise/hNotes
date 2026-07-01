@@ -50,6 +50,20 @@ pub struct ActiveThemeResponse {
     pub theme_id: Option<String>,
     pub mode: String,
     pub scope: String,
+    pub preferred_light: Option<String>,
+    pub preferred_dark: Option<String>,
+}
+
+impl From<crate::themes::ActiveTheme> for ActiveThemeResponse {
+    fn from(active: crate::themes::ActiveTheme) -> Self {
+        Self {
+            theme_id: active.theme_id,
+            mode: active.mode,
+            scope: active.scope,
+            preferred_light: active.preferred_light,
+            preferred_dark: active.preferred_dark,
+        }
+    }
 }
 
 /// Request body for setting the active theme.
@@ -63,6 +77,16 @@ pub struct SetActiveThemeRequest {
 #[derive(Debug, Deserialize)]
 pub struct SetActiveScopeRequest {
     pub scope: String,
+}
+
+/// Request body for setting the day/night toggle endpoints (preferred light +
+/// dark themes). Each field is optional so a caller can update just one.
+#[derive(Debug, Deserialize)]
+pub struct SetActivePreferredRequest {
+    #[serde(default)]
+    pub light: Option<String>,
+    #[serde(default)]
+    pub dark: Option<String>,
 }
 
 /// Validates theme name and CSS properties for create/update.
@@ -293,11 +317,7 @@ pub async fn get_active_theme(
     State(state): State<AppState>,
 ) -> Result<Json<ActiveThemeResponse>, AppError> {
     let active = state.theme_manager.active().await;
-    Ok(Json(ActiveThemeResponse {
-        theme_id: active.theme_id,
-        mode: active.mode,
-        scope: active.scope,
-    }))
+    Ok(Json(active.into()))
 }
 
 /// PUT /api/v1/themes/active — Set the currently active theme and mode.
@@ -314,9 +334,9 @@ pub async fn set_active_theme(
         return Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "Mode must be 'light', 'dark', 'peaches', 'midnight-mint', or 'ancient-bronze'",
+                "Mode must be a built-in theme mode",
             ),
-            "Mode must be 'light', 'dark', 'peaches', 'midnight-mint', or 'ancient-bronze'".to_string(),
+            "Mode must be a built-in theme mode".to_string(),
         ));
     }
 
@@ -331,20 +351,19 @@ pub async fn set_active_theme(
         }
     }
 
-    // Preserve the existing scope — this endpoint changes theme_id/mode only.
-    // Changing scope goes through PUT /themes/scope.
-    let current_scope = state.theme_manager.active().await.scope;
+    // Preserve the existing scope + preferred toggle endpoints — this endpoint
+    // changes theme_id/mode only. Scope goes through PUT /themes/scope and the
+    // preferred endpoints through PUT /themes/preferred.
+    let existing = state.theme_manager.active().await;
     let active = ActiveTheme {
         theme_id: body.theme_id,
         mode,
-        scope: current_scope,
+        scope: existing.scope,
+        preferred_light: existing.preferred_light,
+        preferred_dark: existing.preferred_dark,
     };
     state.theme_manager.save_active(active.clone()).await?;
-    Ok(Json(ActiveThemeResponse {
-        theme_id: active.theme_id,
-        mode: active.mode,
-        scope: active.scope,
-    }))
+    Ok(Json(active.into()))
 }
 
 /// PUT /api/v1/themes/scope — Set the theme scope ("global" or "per-workspace").
@@ -370,9 +389,41 @@ pub async fn set_active_theme_scope(
     let mut active = state.theme_manager.active().await;
     active.scope = scope;
     state.theme_manager.save_active(active.clone()).await?;
-    Ok(Json(ActiveThemeResponse {
-        theme_id: active.theme_id,
-        mode: active.mode,
-        scope: active.scope,
-    }))
+    Ok(Json(active.into()))
+}
+
+/// PUT /api/v1/themes/preferred — Set the day/night toggle endpoints.
+///
+/// Body: `{light?: string, dark?: string}`. Each field is optional; only the
+/// provided ones are updated. These are the preferred light + dark themes the
+/// sun/moon toggle swaps between, persisted server-side (global scope) so the
+/// toggle targets follow the user across browsers. Under 'per-workspace' scope
+/// the frontend stores these in the workspace settings instead.
+pub async fn set_active_theme_preferred(
+    State(state): State<AppState>,
+    Json(body): Json<SetActivePreferredRequest>,
+) -> Result<Json<ActiveThemeResponse>, AppError> {
+    let normalize = |value: &str| -> Result<String, AppError> {
+        let v = value.trim().to_lowercase();
+        if !crate::themes::BUILTIN_MODES.contains(&v.as_str()) {
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Preferred theme must be a built-in mode",
+                ),
+                "Preferred theme must be a built-in mode".to_string(),
+            ));
+        }
+        Ok(v)
+    };
+
+    let mut active = state.theme_manager.active().await;
+    if let Some(ref light) = body.light {
+        active.preferred_light = Some(normalize(light)?);
+    }
+    if let Some(ref dark) = body.dark {
+        active.preferred_dark = Some(normalize(dark)?);
+    }
+    state.theme_manager.save_active(active.clone()).await?;
+    Ok(Json(active.into()))
 }

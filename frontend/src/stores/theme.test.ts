@@ -34,6 +34,7 @@ vi.mock('@api/themes', () => ({
   getActiveTheme: vi.fn(),
   setActiveTheme: vi.fn(),
   setActiveThemeScope: vi.fn(),
+  setActivePreferred: vi.fn(),
 }));
 
 // Mock the workspace API + store (theme store writes per-workspace prefs here)
@@ -52,6 +53,7 @@ import {
   deleteTheme,
   setActiveTheme,
   setActiveThemeScope,
+  setActivePreferred,
 } from '@api/themes';
 import { updateWorkspace } from '@api/workspace';
 import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspaceStore.svelte';
@@ -62,6 +64,7 @@ const mockCreateTheme = vi.mocked(createTheme);
 const mockDeleteTheme = vi.mocked(deleteTheme);
 const mockSetActiveTheme = vi.mocked(setActiveTheme);
 const mockSetActiveThemeScope = vi.mocked(setActiveThemeScope);
+const mockSetActivePreferred = vi.mocked(setActivePreferred);
 const mockUpdateWorkspace = vi.mocked(updateWorkspace);
 const mockGetActiveWorkspace = vi.mocked(getActiveWorkspace);
 const mockSyncActiveWorkspaceSettings = vi.mocked(syncActiveWorkspaceSettings);
@@ -114,6 +117,16 @@ describe('theme store', () => {
     localStorageMock.clear();
     vi.clearAllMocks();
     styleProperties = {};
+
+    // setActivePreferred is called fire-and-forget with .catch(); give it a
+    // resolved value so the chained .catch() never throws synchronously.
+    mockSetActivePreferred.mockResolvedValue({
+      theme_id: null,
+      mode: 'light',
+      scope: 'global',
+      preferred_light: 'concrete-mahogany',
+      preferred_dark: 'almanac-night',
+    });
 
     // Mock document.documentElement
     vi.stubGlobal('document', {
@@ -594,13 +607,13 @@ describe('theme store', () => {
       });
     });
 
-    it('defaults to "global" and persists scope toggle to the backend', () => {
-      expect(getScope()).toBe('global');
-
-      setScope('per-workspace');
-
+    it('defaults to "per-workspace" and persists scope toggle to the backend', () => {
       expect(getScope()).toBe('per-workspace');
-      expect(mockSetActiveThemeScope).toHaveBeenCalledWith('per-workspace');
+
+      setScope('global');
+
+      expect(getScope()).toBe('global');
+      expect(mockSetActiveThemeScope).toHaveBeenCalledWith('global');
     });
 
     it('per-workspace setMode() saves theme_mode to workspace settings', () => {
@@ -610,7 +623,13 @@ describe('theme store', () => {
       setMode('dark');
 
       expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
-        settings: { sidebar_collapsed: 'true', theme_mode: 'dark', theme_id: '' },
+        settings: {
+          sidebar_collapsed: 'true',
+          theme_mode: 'dark',
+          theme_id: '',
+          preferred_light: 'concrete-mahogany',
+          preferred_dark: 'almanac-night',
+        },
       });
     });
 
@@ -627,6 +646,8 @@ describe('theme store', () => {
         sidebar_collapsed: 'true',
         theme_mode: 'dark',
         theme_id: '',
+        preferred_light: 'concrete-mahogany',
+        preferred_dark: 'almanac-night',
       });
     });
 
@@ -638,8 +659,55 @@ describe('theme store', () => {
       await selectTheme('t1');
 
       expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
-        settings: { theme_mode: 'light', theme_id: 't1' },
+        settings: {
+          theme_mode: 'light',
+          theme_id: 't1',
+          preferred_light: 'concrete-mahogany',
+          preferred_dark: 'almanac-night',
+        },
       });
+    });
+
+    it('restoreWorkspaceTheme() restores the day/night toggle endpoints from workspace settings', () => {
+      setScope('per-workspace');
+
+      restoreWorkspaceTheme(makeWorkspace({
+        theme_mode: 'dark',
+        preferred_light: 'peaches',
+        preferred_dark: 'midnight-mint',
+      }));
+
+      expect(getPreferredLightMode()).toBe('peaches');
+      expect(getPreferredDarkMode()).toBe('midnight-mint');
+      // Restoring must not re-persist (neither to the workspace nor the
+      // global preferred endpoint).
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+      expect(mockSetActivePreferred).not.toHaveBeenCalled();
+    });
+
+    it('per-workspace: picking a theme writes the toggle endpoints to workspace settings, not the global endpoint', () => {
+      setScope('per-workspace');
+      mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
+
+      selectThemeMode('peaches'); // a light-canvas theme → preferred light
+
+      expect(mockSetActivePreferred).not.toHaveBeenCalled();
+      expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
+        settings: expect.objectContaining({ preferred_light: 'peaches' }),
+      });
+    });
+
+    it('global: picking a theme persists the toggle endpoints to the server-side active theme', () => {
+      setScope('global');
+
+      selectThemeMode('peaches'); // preferred light endpoint
+
+      expect(mockSetActivePreferred).toHaveBeenCalledWith({
+        light: 'peaches',
+        dark: 'almanac-night',
+      });
+      // Global scope must not touch workspace settings.
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
     });
 
     it('restoreWorkspaceTheme() applies the workspace mode on switch without re-persisting', () => {
@@ -664,7 +732,7 @@ describe('theme store', () => {
     });
 
     it('global scope: setMode() does NOT write to workspace settings', () => {
-      // scope stays at the default 'global'
+      setScope('global');
       mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
 
       setMode('dark');
@@ -753,16 +821,16 @@ describe('theme store', () => {
       });
     });
 
-    it('scope round-trips global → per-workspace → global', () => {
-      expect(getScope()).toBe('global');
-
-      setScope('per-workspace');
+    it('scope round-trips per-workspace → global → per-workspace', () => {
       expect(getScope()).toBe('per-workspace');
-      expect(mockSetActiveThemeScope).toHaveBeenCalledWith('per-workspace');
 
       setScope('global');
       expect(getScope()).toBe('global');
       expect(mockSetActiveThemeScope).toHaveBeenCalledWith('global');
+
+      setScope('per-workspace');
+      expect(getScope()).toBe('per-workspace');
+      expect(mockSetActiveThemeScope).toHaveBeenCalledWith('per-workspace');
     });
 
     it('per-workspace → global: theme stays put and future changes are global-only', () => {
@@ -783,6 +851,7 @@ describe('theme store', () => {
 
     it('global → per-workspace: opting in snapshots the current theme to the workspace', () => {
       // Global scope: a normal theme change does not touch the workspace
+      setScope('global');
       setMode('dark');
       expect(mockUpdateWorkspace).not.toHaveBeenCalled();
 
@@ -792,7 +861,12 @@ describe('theme store', () => {
       setMode(getCurrentMode());
 
       expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
-        settings: { theme_mode: 'dark', theme_id: '' },
+        settings: {
+          theme_mode: 'dark',
+          theme_id: '',
+          preferred_light: 'concrete-mahogany',
+          preferred_dark: 'almanac-night',
+        },
       });
     });
 
@@ -809,7 +883,12 @@ describe('theme store', () => {
       await selectTheme('t1');
 
       expect(mockUpdateWorkspace).toHaveBeenCalledWith('ws-1', {
-        settings: { theme_mode: 'dark', theme_id: 't1' },
+        settings: {
+          theme_mode: 'dark',
+          theme_id: 't1',
+          preferred_light: 'concrete-mahogany',
+          preferred_dark: 'almanac-night',
+        },
       });
     });
 
@@ -829,6 +908,7 @@ describe('theme store', () => {
     });
 
     it('regression: all 5 built-in themes work in global mode without touching workspace settings', () => {
+      setScope('global');
       mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
 
       for (const { value } of BUILT_IN_THEMES) {
@@ -846,6 +926,7 @@ describe('theme store', () => {
       ]);
       mockGetTheme.mockResolvedValueOnce(ocean);
       await loadThemes();
+      setScope('global');
       mockGetActiveWorkspace.mockReturnValue(makeWorkspace());
 
       await selectTheme('t1');

@@ -1205,6 +1205,91 @@ async fn test_set_and_get_active_theme() {
 }
 
 #[tokio::test]
+async fn test_set_active_theme_preferred_endpoints() {
+    let (app, _tmp) = test_app();
+
+    // Set both day/night toggle endpoints.
+    let body = serde_json::json!({"light": "peaches", "dark": "midnight-mint"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/preferred")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let active: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(active["preferred_light"], "peaches");
+    assert_eq!(active["preferred_dark"], "midnight-mint");
+
+    // Partial update: only light — dark must be preserved.
+    let body = serde_json::json!({"light": "almanac-day"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/preferred")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // GET reflects the merged endpoints.
+    let req = Request::builder()
+        .uri("/api/v1/themes/active")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    let active: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(active["preferred_light"], "almanac-day");
+    assert_eq!(active["preferred_dark"], "midnight-mint");
+}
+
+#[tokio::test]
+async fn test_set_active_theme_preferred_invalid() {
+    let (app, _tmp) = test_app();
+    let body = serde_json::json!({"light": "not-a-theme"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/preferred")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_set_active_theme_preserves_preferred_endpoints() {
+    let (app, _tmp) = test_app();
+
+    // Record the toggle endpoints.
+    let body = serde_json::json!({"light": "peaches", "dark": "midnight-mint"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/preferred")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Changing the active mode must not clobber the preferred endpoints.
+    let body = serde_json::json!({"theme_id": null, "mode": "dark"});
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/themes/active")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let active: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(active["mode"], "dark");
+    assert_eq!(active["preferred_light"], "peaches");
+    assert_eq!(active["preferred_dark"], "midnight-mint");
+}
+
+#[tokio::test]
 async fn test_set_active_theme_invalid_mode() {
     let (app, _tmp) = test_app();
     let body = serde_json::json!({"theme_id": null, "mode": "blue"});

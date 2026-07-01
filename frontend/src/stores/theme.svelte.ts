@@ -18,6 +18,7 @@ import {
   getActiveTheme,
   setActiveTheme,
   setActiveThemeScope,
+  setActivePreferred,
 } from '@api/themes';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
 import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspaceStore.svelte';
@@ -147,11 +148,31 @@ export function getPreferredDarkMode(): ThemeMode {
   return preferredDarkMode;
 }
 
+/**
+ * Persist the day/night toggle endpoints server-side.
+ *
+ * Per-workspace scope stores them in the workspace settings bag via
+ * persistThemeToWorkspace(), which is called by the setMode() that always
+ * follows a preferred change (selectThemeMode → setPreferredX → setMode). So
+ * here we only handle 'global' scope, which has no per-workspace bag: push the
+ * endpoints to the server-side active theme. Fire-and-forget; suppressed while
+ * restoring so applying a saved preference does not re-persist it.
+ */
+function persistPreferred(): void {
+  if (themeScope !== 'global' || isRestoring) return;
+  setActivePreferred({ light: preferredLightMode, dark: preferredDarkMode }).catch(
+    (err: unknown) => {
+      console.warn('[theme] Failed to persist preferred themes:', err);
+    },
+  );
+}
+
 /** Set the preferred light theme (ignored if a dark theme is passed). */
 export function setPreferredLightMode(mode: ThemeMode): void {
   if (isDarkMode(mode)) return;
   preferredLightMode = mode;
   safeSetItem(PREFERRED_LIGHT_KEY, mode);
+  persistPreferred();
 }
 
 /** Set the preferred dark theme (ignored if a light theme is passed). */
@@ -159,6 +180,7 @@ export function setPreferredDarkMode(mode: ThemeMode): void {
   if (!isDarkMode(mode)) return;
   preferredDarkMode = mode;
   safeSetItem(PREFERRED_DARK_KEY, mode);
+  persistPreferred();
 }
 
 /** Pick a built-in theme from the Appearance grid: remember it as the preferred
@@ -170,8 +192,13 @@ export function selectThemeMode(mode: ThemeMode): void {
   setMode(mode);
 }
 
-/** Whether theme changes are shared globally or scoped per-workspace */
-let themeScope = $state<ThemeScope>('global');
+/** Whether theme changes are shared globally or scoped per-workspace.
+ *  Defaults to 'per-workspace' so a workspace's theme is stored server-side in
+ *  its settings and follows it across browsers, rather than living only in
+ *  per-device localStorage. The backend (getActiveTheme) is authoritative and
+ *  overrides this on init; this is just the pre-fetch / backend-unreachable
+ *  fallback. */
+let themeScope = $state<ThemeScope>('per-workspace');
 
 /**
  * Guard set while restoreWorkspaceTheme() is applying a workspace's saved
@@ -279,6 +306,10 @@ function persistThemeToWorkspace(): void {
     ...ws.settings,
     theme_mode: currentMode,
     theme_id: currentThemeId ?? '',
+    // The day/night toggle endpoints travel with the workspace too, so the
+    // toggle lands on the same themes in every browser.
+    preferred_light: preferredLightMode,
+    preferred_dark: preferredDarkMode,
   };
   // Keep the in-memory workspace list in sync first — a plain workspace
   // switch does not refetch, so without this the next restore would read
@@ -321,6 +352,18 @@ export function restoreWorkspaceTheme(workspace: Workspace | null): void {
 
   isRestoring = true;
   try {
+    // Restore the day/night toggle endpoints for this workspace (guarded by
+    // isRestoring so setPreferredX does not re-persist). Each setter ignores a
+    // value of the wrong brightness, so a corrupt entry is simply skipped.
+    const savedLight = workspace.settings.preferred_light;
+    if (savedLight !== undefined && isValidMode(savedLight)) {
+      setPreferredLightMode(savedLight);
+    }
+    const savedDark = workspace.settings.preferred_dark;
+    if (savedDark !== undefined && isValidMode(savedDark)) {
+      setPreferredDarkMode(savedDark);
+    }
+
     // setMode() is synchronous and sets the `data-theme` attribute (and
     // any custom-theme CSS vars) immediately, so the themed UI is in
     // place before the workspace's tree/tabs render — no flash. The
@@ -490,6 +533,21 @@ export async function initTheme(): Promise<void> {
     if (isValidScope(active.scope)) {
       themeScope = active.scope;
     }
+    // Apply the server-side day/night toggle endpoints (global scope). Under
+    // per-workspace scope restoreWorkspaceTheme() overrides these with the
+    // workspace's own endpoints once the active workspace loads. Guarded by
+    // isRestoring so applying what we just fetched does not push it back.
+    isRestoring = true;
+    try {
+      if (active.preferred_light && isValidMode(active.preferred_light)) {
+        setPreferredLightMode(active.preferred_light);
+      }
+      if (active.preferred_dark && isValidMode(active.preferred_dark)) {
+        setPreferredDarkMode(active.preferred_dark);
+      }
+    } finally {
+      isRestoring = false;
+    }
     if (active.theme_id) {
       currentThemeId = active.theme_id;
       await loadThemes();
@@ -580,7 +638,7 @@ export function resetStore(): void {
   currentMode = 'light';
   preferredLightMode = DEFAULT_LIGHT_MODE;
   preferredDarkMode = DEFAULT_DARK_MODE;
-  themeScope = 'global';
+  themeScope = 'per-workspace';
   isRestoring = false;
   currentThemeId = null;
   customThemes = [];
