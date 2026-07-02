@@ -1535,6 +1535,23 @@ toggle and a sane default (dump on for small DBs, binary/LFS for large). The
 
 ### 63. AI Note Actions (Auto-tag / Summarize / Link) — Extensible Stub
 
+**Phase 1 — ✅ shipped.** The framework + two built-in actions, review-first.
+`@stores/aiActions.svelte.ts` is the registry (built-in `AiActionDef`s resolved
+with per-action user overrides — enable/disable + editable prompt — persisted to
+localStorage); built-ins: **Auto-tag** (→ frontmatter `tags`) and
+**Auto-summarize** (→ frontmatter `summary`). `@utils/aiActionRunner.ts` runs an
+action against the note body via the existing non-streaming `complete()`
+endpoint and parses the reply (`parseTags`/`mergeTags`, unit-tested), then
+`applyProposal` writes it to frontmatter via `setTagsInFrontmatter`/
+`setFrontmatterKey` + `setEditorContent` (frontmatter-only, so no TipTap body
+surgery). `@stores/aiActionProposal.svelte.ts` + `AiActionProposalModal.svelte`
+are the consent step — prune tags / edit the summary → Apply or Dismiss.
+Invoked from the command palette ("AI: …", gated on `enabled`; reuses the "AI
+not configured" toast/redirect). Settings → **AI Actions** (`AiActionsSection`)
+toggles each action + edits its prompt with reset-to-default. **Remaining
+(Phase 2):** Auto-link (`[[wikilinks]]`), summary-as-section (body output),
+per-action model, custom/plugin-registered actions, and a toolbar menu.
+
 A small, **extensible framework** of one-shot "AI actions" that read the current
 note and propose a change — built-in stubs for **auto-tag**, **auto-summarize**,
 and **auto-link** — each driven by an editable prompt, configurable in Settings.

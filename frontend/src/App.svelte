@@ -24,6 +24,7 @@
   import { isSwitcherOpen } from '@stores/quickSwitcher.svelte';
   import { registerBuiltinCommands } from '@stores/builtinCommands';
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
+  import AiActionProposalModal from '@components/AiActionProposalModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
@@ -235,6 +236,7 @@
 {#if isPaletteOpen()}<CommandPalette />{/if}
 {#if isSwitcherOpen()}<QuickSwitcher />{/if}
 <CreateDatabaseModal />
+<AiActionProposalModal />
 <CreateWhiteboardModal />{#if isMindmapOpen()}
   {#await import('@components/mindmap/MindmapOverlay.svelte') then { default: MindmapOverlay }}
     <MindmapOverlay />

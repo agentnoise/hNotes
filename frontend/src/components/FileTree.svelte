@@ -69,6 +69,7 @@
   import Puzzle from 'lucide-svelte/icons/puzzle';
   import Folder from 'lucide-svelte/icons/folder';
   import Bot from 'lucide-svelte/icons/bot';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
   import Info from 'lucide-svelte/icons/info';
   import Plus from 'lucide-svelte/icons/plus';
   import FilePlus from 'lucide-svelte/icons/file-plus';
@@ -215,6 +216,12 @@
       label: 'AI',
       icon: Bot,
       component: () => import('@components/AiSection.svelte'),
+    });
+    registerSection({
+      id: 'ai-actions',
+      label: 'AI Actions',
+      icon: Sparkles,
+      component: () => import('@components/AiActionsSection.svelte'),
     });
     registerSection({
       id: 'daily-notes',

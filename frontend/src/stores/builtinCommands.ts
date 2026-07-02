@@ -11,6 +11,8 @@ import { requestOpenSettings, getRegistry } from './settings.svelte';
 import { openSearch } from './search.svelte';
 import { openSwitcher } from './quickSwitcher.svelte';
 import { openCreateItemModal } from './createItemModal.svelte';
+import { getActions as getAiActions, isActionEnabled as isAiActionEnabled } from './aiActions.svelte';
+import { invokeAiAction } from '@utils/aiActionRunner';
 
 let registered = false;
 
@@ -49,6 +51,17 @@ export function registerBuiltinCommands(): void {
   // File
   registerCommand({ id: 'file.newNote', title: 'New Note', group: 'File', run: () => openCreateItemModal('note', null) });
   registerCommand({ id: 'file.newFolder', title: 'New Folder', group: 'File', run: () => openCreateItemModal('folder', null) });
+
+  // §63 AI Actions — one command per built-in action, hidden when disabled.
+  for (const action of getAiActions()) {
+    registerCommand({
+      id: `ai-action.${action.id}`,
+      title: `AI: ${action.label}`,
+      group: 'AI',
+      when: () => isAiActionEnabled(action.id),
+      run: () => void invokeAiAction(action.id),
+    });
+  }
 }
 
 /** Test isolation. */
