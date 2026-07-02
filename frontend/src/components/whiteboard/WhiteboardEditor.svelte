@@ -1354,20 +1354,17 @@
       refreshHistoryState();
 
       // §59 P2 — mount the note-node HTML overlay into fabric's wrapper
-      // element so it shares the canvas coordinate origin. Insert it *before*
-      // the upper (interactive) canvas so selection handles/controls — drawn
-      // on the upper canvas — stay above the cards, while the cards sit above
-      // the lower canvas where objects render. It self-syncs on every
-      // after:render (pan/zoom/move/resize).
+      // element so it shares the canvas coordinate origin, ABOVE the upper
+      // (interactive) canvas. This is required for the card header to act as a
+      // real link: the upper canvas captures pointer events, so an overlay
+      // beneath it never receives header clicks. The container is
+      // pointer-events:none and the card body is too, so drag/select fall
+      // through to the canvas; only the header opts back in. It self-syncs on
+      // every after:render (pan/zoom/move/resize).
       const overlayContainer = document.createElement('div');
       overlayContainer.className = 'wb-note-overlay';
       const wrapperEl = (canvas as any).wrapperEl as HTMLElement | undefined;
-      const upperEl = (canvas as any).upperCanvasEl as HTMLElement | undefined;
-      if (wrapperEl && upperEl) {
-        wrapperEl.insertBefore(overlayContainer, upperEl);
-      } else {
-        (wrapperEl ?? wrapEl)?.appendChild(overlayContainer);
-      }
+      (wrapperEl ?? wrapEl)?.appendChild(overlayContainer);
       noteOverlay = createNoteNodeOverlay({
         canvas,
         container: overlayContainer,
@@ -1847,9 +1844,11 @@
     background-repeat: no-repeat, repeat-y;
   }
 
-  /* §59 P2 — note-node HTML overlay. The container is inserted between fabric's
-     lower and upper canvas so selection handles stay on top; each card div is
-     synced to a node's screen rect in JS. The whole card (border, header, body)
+  /* §59 P2 — note-node HTML overlay. The container is mounted above fabric's
+     interactive canvas so the header can act as a link (the upper canvas would
+     otherwise swallow the click); each card div is synced to a node's screen
+     rect in JS. The container + body are pointer-events:none so drag/select
+     fall through to the canvas — only the header opts back in. The whole card
      lives in one DOM layer — the NoteNode object is transparent — so there's no
      z-order split between canvas chrome and an HTML body.
 
