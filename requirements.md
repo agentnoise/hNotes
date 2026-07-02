@@ -1190,7 +1190,20 @@ fetched per `notePath` (cached), rendered through the shared `renderMarkdown`
 into a `.prose` body with a bottom clamp-fade; a deleted note shows a "Note not
 found" state. Live-refresh is wired to the §60 `getNotesRevision()` bump so a
 save elsewhere updates previews. Note nodes lock rotation (overlay math is
-axis-aligned). *Known limitation:* like any HTML-over-canvas overlay, a card
+axis-aligned).
+
+**Card redesign (crispness + links).** The card no longer CSS-`transform:
+scale()`s (which magnified a bitmap and blurred text when scaled/zoomed).
+Instead `computeCardLayout` sizes the card in **screen pixels** and returns a
+`fontScale`; the card's `font-size` is scaled and everything inside is `em`-
+based (self-contained `.wb-note-md` markdown styles, kept separate from the
+fixed-px `.prose` rules), so text re-renders sharply at any zoom. The header is
+a real **link** — the only interactive part of the card (`pointer-events:auto`,
+click → `openTab`, with an ↗ affordance); the body stays `pointer-events:none`
+so the node keeps its canvas drag/select behavior, and double-click still opens.
+`setInteractive(false)` suppresses the header link while the connector tool is
+active so it doesn't swallow connector-drag clicks. *Known limitation:* like any
+HTML-over-canvas overlay, a card
 sits above other canvas objects, so dragging a plain shape over a note node
 passes behind the card. **Remaining:** Phase 3 — export rasterization
 (composite each visible card into the PNG) + drag-`.md`-from-tree creation.

@@ -51,7 +51,10 @@ export class NoteNode extends Rect {
     super(merged as any);
     this.notePath = notePath;
     this.kind = 'note';
-    this.setControlsVisibility?.({ mtr: false });
+    // Hide the rotate handle (overlay math is axis-aligned) and the three top
+    // handles — they sit under the card's header link (the overlay is above the
+    // interactive canvas), so resize from the bottom/side handles instead.
+    this.setControlsVisibility?.({ mtr: false, tl: false, mt: false, tr: false });
   }
 
   /** Basename of the note without its `.md` extension — the node title. */
@@ -74,7 +77,7 @@ export class NoteNode extends Rect {
         (obj as any).notePath = (options.notePath as string) ?? '';
         (obj as any).kind = 'note';
         (obj as any).lockRotation = true;
-        obj.setControlsVisibility?.({ mtr: false });
+        obj.setControlsVisibility?.({ mtr: false, tl: false, mt: false, tr: false });
         return obj;
       },
     );

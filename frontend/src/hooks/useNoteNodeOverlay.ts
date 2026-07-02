@@ -2,16 +2,23 @@
  * §59 Phase 2 — HTML overlay for whiteboard note nodes.
  *
  * A `<canvas>` can't host real HTML, so each visible NoteNode is painted as a
- * DOM **card** (border, title bar, live markdown body) absolutely positioned
- * over the fabric canvas and transform-synced to the object's screen rect on
- * every render / viewport change. The NoteNode object owns geometry +
- * interaction but is visually transparent; keeping the whole card in one DOM
- * layer avoids z-order mismatches between canvas chrome and an HTML body.
+ * DOM **card** (border, clickable title, live markdown body) positioned over
+ * the fabric canvas and synced to the object's screen rect on every render /
+ * viewport change. The NoteNode object owns geometry + interaction but is
+ * visually transparent; keeping the whole card in one DOM layer avoids z-order
+ * mismatches between canvas chrome and an HTML body.
+ *
+ * Crispness: the card is sized in *screen pixels* and its `font-size` scales
+ * with the on-screen scale — everything inside is `em`-based, so text is
+ * re-rendered sharply at any zoom instead of being a magnified bitmap (which is
+ * what CSS `transform: scale()` produced). The title is a real link (the header
+ * is the only interactive part) that opens the note; double-click the card
+ * body still opens it too.
  *
  * Content is fetched per note path (cached) and rendered with the shared
- * `renderMarkdown` pipeline. A deleted note shows a "missing note" state.
- * `refreshAll()` re-fetches (wired to the §60 notes-revision bump so a save
- * elsewhere updates the previews).
+ * `renderMarkdown` pipeline into self-contained `.wb-note-md` styles. A deleted
+ * note shows a "missing note" state. `refreshAll()` re-fetches (wired to the
+ * §60 notes-revision bump so a save elsewhere updates the previews).
  */
 import type { Canvas } from 'fabric';
 import { NoteNode, isNoteNodeObject } from '@components/whiteboard/NoteNode';
@@ -20,6 +27,8 @@ import { renderMarkdown } from '@utils/markdown';
 
 /** How much of a note's body to render in the preview (chars). */
 const EXCERPT_CHARS = 2000;
+/** Card content font-size (px) at zoom 1 / scale 1; scaled by fontScale. */
+const BASE_FONT = 13;
 
 type ContentState = 'loading' | 'ready' | 'missing';
 interface Entry {
@@ -32,6 +41,8 @@ export interface NoteNodeOverlay {
   sync(): void;
   /** Invalidate all cached content and re-fetch (e.g. after a note save). */
   refreshAll(): void;
+  /** Toggle whether the card headers act as links (off during connector drag). */
+  setInteractive(on: boolean): void;
   /** Remove listeners and all overlay DOM. */
   destroy(): void;
 }
@@ -60,50 +71,40 @@ export interface CardLayoutInput {
 export interface CardLayout {
   /** Whether the node intersects the viewport (else cull/hide). */
   visible: boolean;
-  /** CSS width/height of the (unscaled) card box, in object-local units. */
+  /** Screen-space position + size (CSS px). */
+  left: number;
+  top: number;
   width: number;
   height: number;
-  /** CSS transform mapping the local card box onto the screen rect. */
-  transform: string;
+  /** Multiplier applied to the base font-size so text scales with the node. */
+  fontScale: number;
 }
 
 /**
- * Map a note node's full rect to a screen-space CSS transform. The card div is
- * sized in the object's local units and `scale()`d to screen so the whole card
- * (border, title, body) scales exactly with the node under zoom. Pure —
- * unit-tested.
+ * Map a note node's full rect to a screen-space box + font scale. The card is
+ * sized in screen pixels and its content scales via `font-size` (not a CSS
+ * transform), so text stays crisp at any zoom/scale. Pure — unit-tested.
  */
 export function computeCardLayout(p: CardLayoutInput): CardLayout {
   const zoom = p.vt[0] || 1;
-  const screenLeft = zoom * p.left + p.vt[4];
-  const screenTop = zoom * p.top + p.vt[5];
-  const scaleXScreen = p.scaleX * zoom;
-  const scaleYScreen = p.scaleY * zoom;
-  const screenW = p.width * scaleXScreen;
-  const screenH = p.height * scaleYScreen;
-
+  const left = zoom * p.left + p.vt[4];
+  const top = zoom * p.top + p.vt[5];
+  const effX = p.scaleX * zoom;
+  const effY = p.scaleY * zoom;
+  const width = p.width * effX;
+  const height = p.height * effY;
   const visible =
-    screenLeft < p.canvasWidth &&
-    screenTop < p.canvasHeight &&
-    screenLeft + screenW > 0 &&
-    screenTop + screenH > 0;
-
-  return {
-    visible,
-    width: p.width,
-    height: p.height,
-    transform:
-      `translate(${screenLeft}px, ${screenTop}px) ` +
-      `scale(${scaleXScreen}, ${scaleYScreen})`,
-  };
+    left < p.canvasWidth && top < p.canvasHeight && left + width > 0 && top + height > 0;
+  return { visible, left, top, width, height, fontScale: effY };
 }
 
 export function createNoteNodeOverlay(opts: {
   canvas: Canvas;
   container: HTMLElement;
   getRoot: () => string | undefined;
+  onOpen: (path: string) => void;
 }): NoteNodeOverlay {
-  const { canvas, container, getRoot } = opts;
+  const { canvas, container, getRoot, onOpen } = opts;
   const pool = new Map<NoteNode, HTMLElement>();
   const content = new Map<string, Entry>();
   const inflight = new Set<string>();
@@ -133,10 +134,27 @@ export function createNoteNodeOverlay(opts: {
     if (!div) {
       div = document.createElement('div');
       div.className = 'wb-note-card';
+
       const header = document.createElement('div');
       header.className = 'wb-note-header';
+      header.title = 'Open note';
+      const title = document.createElement('span');
+      title.className = 'wb-note-title';
+      const icon = document.createElement('span');
+      icon.className = 'wb-note-open';
+      icon.textContent = '↗'; // ↗
+      header.append(title, icon);
+      // The header is the only interactive part of the card — a link that
+      // opens the note. The body stays pointer-events:none so the node keeps
+      // its canvas drag/select/double-click behavior.
+      header.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (node.notePath) onOpen(node.notePath);
+      });
+
       const body = document.createElement('div');
-      body.className = 'wb-note-content prose';
+      body.className = 'wb-note-content wb-note-md';
+
       div.append(header, body);
       container.appendChild(div);
       pool.set(node, div);
@@ -154,7 +172,7 @@ export function createNoteNodeOverlay(opts: {
 
     const header = div.children[0] as HTMLElement;
     const body = div.children[1] as HTMLElement;
-    header.textContent = node.title;
+    (header.querySelector('.wb-note-title') as HTMLElement).textContent = node.title;
     if (state === 'ready') {
       // Sanitized by renderMarkdown.
       body.innerHTML = entry!.html;
@@ -181,9 +199,12 @@ export function createNoteNodeOverlay(opts: {
     div.style.display = visible ? '' : 'none';
     if (!visible) return;
 
+    // Position via translate (compositor-friendly, no blur) and scale content
+    // via font-size (crisp) rather than a CSS transform scale.
+    div.style.transform = `translate(${layout.left}px, ${layout.top}px)`;
     div.style.width = `${layout.width}px`;
     div.style.height = `${layout.height}px`;
-    div.style.transform = layout.transform;
+    div.style.fontSize = `${BASE_FONT * layout.fontScale}px`;
   }
 
   function sync(): void {
@@ -211,6 +232,10 @@ export function createNoteNodeOverlay(opts: {
     sync();
   }
 
+  function setInteractive(on: boolean): void {
+    container.classList.toggle('wb-note-overlay--noninteractive', !on);
+  }
+
   const onAfterRender = (): void => sync();
   canvas.on('after:render', onAfterRender);
 
@@ -222,5 +247,5 @@ export function createNoteNodeOverlay(opts: {
     inflight.clear();
   }
 
-  return { sync, refreshAll, destroy };
+  return { sync, refreshAll, setInteractive, destroy };
 }
