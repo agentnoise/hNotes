@@ -16,8 +16,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 31 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(31);
+    it('contains 32 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(32);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -90,15 +90,13 @@ describe('slashCommandItems', () => {
       }
     });
 
-    it('includes AI slash commands: Ask AI, Write with AI, Improve writing, Translate', () => {
+    it('includes AI slash commands: Ask AI, Write with AI, Summarize, Improve writing, Translate', () => {
       const ids = SLASH_COMMANDS.map((c) => c.id);
       expect(ids).toContain('ai-ask');
       expect(ids).toContain('ai-write');
+      expect(ids).toContain('ai-summarize');
       expect(ids).toContain('ai-improve');
       expect(ids).toContain('ai-translate');
-      // Inline "Summarize" was dropped in favor of the §63 "AI: Summarize note"
-      // action (frontmatter summary, with review).
-      expect(ids).not.toContain('ai-summarize');
     });
 
     it('each command has required properties', () => {

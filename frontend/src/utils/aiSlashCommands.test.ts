@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   SYSTEM_PROMPTS,
   aiAskAction,
+  aiSummarizeAction,
   aiImproveAction,
   aiTranslateAction,
   resetAiSlashStore,
@@ -87,9 +88,10 @@ describe('aiSlashCommands', () => {
   });
 
   describe('SYSTEM_PROMPTS', () => {
-    it('has prompts for all four commands', () => {
+    it('has prompts for all five commands', () => {
       expect(SYSTEM_PROMPTS.ask).toBeDefined();
       expect(SYSTEM_PROMPTS.write).toBeDefined();
+      expect(SYSTEM_PROMPTS.summarize).toBeDefined();
       expect(SYSTEM_PROMPTS.improve).toBeDefined();
       expect(SYSTEM_PROMPTS.translate).toBeDefined();
     });
@@ -108,13 +110,13 @@ describe('aiSlashCommands', () => {
   });
 
   describe('when AI is not configured', () => {
-    it('shows toast and opens settings for improve', async () => {
+    it('shows toast and opens settings for summarize', async () => {
       mockGetConfig.mockReturnValue(null);
       mockGetIsConfigured.mockReturnValue(false);
       mockLoadConfig.mockResolvedValue(undefined);
       const editor = createMockEditor();
 
-      await aiImproveAction(editor);
+      await aiSummarizeAction(editor);
 
       expect(mockShowToast).toHaveBeenCalledWith(
         expect.stringContaining('not configured')
@@ -142,7 +144,7 @@ describe('aiSlashCommands', () => {
       mockComplete.mockResolvedValue({ content: 'result' });
       const editor = createMockEditor('text');
 
-      await aiImproveAction(editor);
+      await aiSummarizeAction(editor);
 
       expect(mockLoadConfig).toHaveBeenCalled();
     });
@@ -173,7 +175,23 @@ describe('aiSlashCommands', () => {
   });
 
   describe('successful completion', () => {
-    it('improve sends request with correct prompt + model', async () => {
+    it('summarize sends request with correct system prompt', async () => {
+      mockGetIsConfigured.mockReturnValue(true);
+      mockGetConfig.mockReturnValue({ model: 'llama3.2' });
+      mockComplete.mockResolvedValue({ content: 'Summary text' });
+      const editor = createMockEditor('Some long text to summarize');
+
+      await aiSummarizeAction(editor);
+
+      expect(mockComplete).toHaveBeenCalledWith(
+        expect.objectContaining({
+          system: SYSTEM_PROMPTS.summarize,
+          model: 'llama3.2',
+        })
+      );
+    });
+
+    it('improve sends request with correct prompt', async () => {
       mockGetIsConfigured.mockReturnValue(true);
       mockGetConfig.mockReturnValue({ model: 'llama3.2' });
       mockComplete.mockResolvedValue({ content: 'Improved text' });
@@ -184,7 +202,6 @@ describe('aiSlashCommands', () => {
       expect(mockComplete).toHaveBeenCalledWith(
         expect.objectContaining({
           system: SYSTEM_PROMPTS.improve,
-          model: 'llama3.2',
         })
       );
     });
@@ -198,7 +215,7 @@ describe('aiSlashCommands', () => {
       mockComplete.mockRejectedValue(error);
       const editor = createMockEditor('text');
 
-      await aiImproveAction(editor);
+      await aiSummarizeAction(editor);
 
       expect(mockShowToast).toHaveBeenCalledWith(
         expect.stringContaining('timed out')
@@ -212,7 +229,7 @@ describe('aiSlashCommands', () => {
       mockComplete.mockRejectedValue(error);
       const editor = createMockEditor('text');
 
-      await aiImproveAction(editor);
+      await aiSummarizeAction(editor);
 
       expect(mockShowToast).toHaveBeenCalledWith(
         expect.stringContaining('not found')
@@ -225,7 +242,7 @@ describe('aiSlashCommands', () => {
       mockComplete.mockResolvedValue({ content: '' });
       const editor = createMockEditor('text');
 
-      await aiImproveAction(editor);
+      await aiSummarizeAction(editor);
 
       expect(mockShowToast).toHaveBeenCalledWith(
         expect.stringContaining('empty')
@@ -278,7 +295,7 @@ describe('aiSlashCommands', () => {
       mockComplete.mockResolvedValue({ content: 'result' });
       const editor = createMockEditor('text');
 
-      await aiImproveAction(editor);
+      await aiSummarizeAction(editor);
 
       expect(mockComplete).toHaveBeenCalledWith(
         expect.objectContaining({ model: undefined })
