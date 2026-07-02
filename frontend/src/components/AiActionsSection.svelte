@@ -27,7 +27,6 @@
 
   const OUTPUT_LABEL: Record<string, string> = {
     tags: 'frontmatter tags',
-    'summary-attr': 'summary attribute',
   };
 </script>
 

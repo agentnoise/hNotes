@@ -16,21 +16,18 @@
 
   const proposal = $derived(getProposal());
 
-  // Local editable copies, re-seeded whenever a new proposal opens.
+  // Local editable copy, re-seeded whenever a new proposal opens.
   let tags = $state<string[]>([]);
-  let summary = $state('');
   let seededFor = $state<AiProposal | null>(null);
 
   $effect(() => {
     if (proposal && proposal !== seededFor) {
       tags = [...(proposal.tags ?? [])];
-      summary = proposal.summary ?? '';
       seededFor = proposal;
     }
   });
 
-  const isTags = $derived(proposal?.action.output === 'tags');
-  const canApply = $derived(isTags ? tags.length > 0 : summary.trim().length > 0);
+  const canApply = $derived(tags.length > 0);
 
   function removeTag(t: string): void {
     tags = tags.filter((x) => x !== t);
@@ -38,12 +35,9 @@
 
   function apply(): void {
     if (!proposal || !canApply) return;
-    const edited: AiProposal = isTags
-      ? { action: proposal.action, tags }
-      : { action: proposal.action, summary: summary.trim() };
-    applyProposal(edited);
+    applyProposal({ action: proposal.action, tags });
     clearProposal();
-    showToast(isTags ? 'Tags added to the note.' : 'Summary added to the note.');
+    showToast('Tags added to the note.');
   }
 
   function onKeydown(e: KeyboardEvent): void {
@@ -67,23 +61,18 @@
         {proposal.action.label}
       </div>
 
-      {#if isTags}
-        <p class="ap-hint">Proposed tags — remove any you don’t want, then apply.</p>
-        {#if tags.length}
-          <div class="ap-chips">
-            {#each tags as t (t)}
-              <span class="ap-chip">
-                {t}
-                <button type="button" class="ap-chip-x" title="Remove" onclick={() => removeTag(t)}>×</button>
-              </span>
-            {/each}
-          </div>
-        {:else}
-          <p class="ap-empty">No tags left.</p>
-        {/if}
+      <p class="ap-hint">Proposed tags — remove any you don’t want, then apply.</p>
+      {#if tags.length}
+        <div class="ap-chips">
+          {#each tags as t (t)}
+            <span class="ap-chip">
+              {t}
+              <button type="button" class="ap-chip-x" title="Remove" onclick={() => removeTag(t)}>×</button>
+            </span>
+          {/each}
+        </div>
       {:else}
-        <p class="ap-hint">Proposed summary — edit if you like, then apply.</p>
-        <textarea class="ap-summary" rows="4" bind:value={summary}></textarea>
+        <p class="ap-empty">No tags left.</p>
       {/if}
 
       <div class="ap-actions">
@@ -150,19 +139,6 @@
     padding: 0 2px;
   }
   .ap-chip-x:hover { color: var(--color-danger); }
-  .ap-summary {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 8px 10px;
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-sm, 6px);
-    background: var(--color-surface-primary);
-    color: var(--color-text-primary);
-    font-family: var(--font-ui);
-    font-size: 14px;
-    line-height: 1.5;
-    resize: vertical;
-  }
   .ap-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
   .ap-btn {
     padding: 6px 14px;

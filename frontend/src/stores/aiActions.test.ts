@@ -64,10 +64,10 @@ describe('aiActions registry', () => {
   });
 
   it('enabled and prompt overrides are independent', () => {
-    setActionEnabled('auto-summarize', false);
-    setActionPrompt('auto-summarize', 'shorter please');
-    const a = getAction('auto-summarize')!;
+    setActionEnabled('auto-tag', false);
+    setActionPrompt('auto-tag', 'fewer tags please');
+    const a = getAction('auto-tag')!;
     expect(a.enabled).toBe(false);
-    expect(a.prompt).toBe('shorter please');
+    expect(a.prompt).toBe('fewer tags please');
   });
 });

@@ -11,10 +11,8 @@ import type { AiAction } from './aiActions.svelte';
 /** A reviewable result from running an action against the current note. */
 export interface AiProposal {
   action: AiAction;
-  /** Present for `output: 'tags'`. */
+  /** Proposed tags (output: 'tags'). */
   tags?: string[];
-  /** Present for `output: 'summary-attr'`. */
-  summary?: string;
 }
 
 let proposal = $state<AiProposal | null>(null);

@@ -15,7 +15,7 @@
 import { safeGetItem, safeSetItem } from '@utils/storage';
 
 /** Where an action's result is written when applied. */
-export type AiActionOutput = 'tags' | 'summary-attr';
+export type AiActionOutput = 'tags';
 
 /** Immutable definition of a built-in action. */
 export interface AiActionDef {
@@ -56,16 +56,6 @@ export const BUILTIN_ACTIONS: readonly AiActionDef[] = [
       'You suggest topical tags for a note. Read the note and return 3–7 short, ' +
       'lowercase tags that capture its topics. Reply with only the tags as a ' +
       'comma-separated list — no commentary, no “#”.',
-  },
-  {
-    id: 'auto-summarize',
-    label: 'Summarize note',
-    description: 'Generate a one–two sentence summary into a `summary` attribute',
-    icon: '📋',
-    output: 'summary-attr',
-    defaultPrompt:
-      'Summarize the note in one or two clear sentences capturing its main ' +
-      'point. Reply with only the summary text — no preamble.',
   },
 ];
 

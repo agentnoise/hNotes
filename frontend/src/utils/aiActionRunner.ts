@@ -17,11 +17,7 @@ import { requestOpenSettings } from '@stores/settings.svelte';
 import { showToast } from '@stores/toast.svelte';
 import { getEditorContent, getBodyContent } from '@stores/noteEditor.svelte';
 import { setEditorContent } from '@stores/noteEditor.svelte';
-import {
-  extractTags,
-  setTagsInFrontmatter,
-  setFrontmatterKey,
-} from '@utils/frontmatter';
+import { extractTags, setTagsInFrontmatter } from '@utils/frontmatter';
 import { getAction, type AiAction } from '@stores/aiActions.svelte';
 import {
   setProposal,
@@ -85,30 +81,20 @@ export function mergeTags(existing: string[], added: string[]): string[] {
 /** Run an action against note content and parse the reply into a proposal. */
 export async function runAiAction(action: AiAction, noteBody: string): Promise<AiProposal> {
   const config = getConfig();
-  const instruction =
-    action.output === 'tags' ? 'Suggest tags for this note.' : 'Summarize this note.';
   const res = await complete({
-    prompt: instruction,
+    prompt: 'Suggest tags for this note.',
     system: action.prompt,
     selected_text: noteBody,
     model: config?.model || undefined,
   });
-  const raw = res.content ?? '';
-  if (action.output === 'tags') {
-    return { action, tags: parseTags(raw) };
-  }
-  return { action, summary: raw.trim() };
+  return { action, tags: parseTags(res.content ?? '') };
 }
 
 /** Apply an accepted proposal to the current note's frontmatter. */
 export function applyProposal(p: AiProposal): void {
   const content = getEditorContent();
-  if (p.action.output === 'tags') {
-    const tags = mergeTags(extractTags(content), p.tags ?? []);
-    setEditorContent(setTagsInFrontmatter(content, tags), false);
-  } else if (p.action.output === 'summary-attr' && p.summary) {
-    setEditorContent(setFrontmatterKey(content, 'summary', p.summary), false);
-  }
+  const tags = mergeTags(extractTags(content), p.tags ?? []);
+  setEditorContent(setTagsInFrontmatter(content, tags), false);
 }
 
 /** Ensure AI is configured; otherwise toast + open Settings → AI. */
@@ -141,12 +127,8 @@ export async function invokeAiAction(id: string): Promise<void> {
   setRunningActionId(id);
   try {
     const proposal = await runAiAction(action, body);
-    if (action.output === 'tags' && !proposal.tags?.length) {
+    if (!proposal.tags?.length) {
       showToast('No tags were suggested.');
-      return;
-    }
-    if (action.output === 'summary-attr' && !proposal.summary) {
-      showToast('No summary was produced.');
       return;
     }
     setProposal(proposal);
