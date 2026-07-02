@@ -901,6 +901,8 @@
     tool = next;
     if (!canvas) return;
     if (next === 'connector') freezeSelectionForConnector();
+    // Note-card header links must not swallow connector-drag clicks.
+    noteOverlay?.setInteractive(next !== 'connector');
     canvas.isDrawingMode = next === 'pen';
     canvas.selection = next === 'select';
     // §49 — eraser uses Fabric's per-object hit-testing instead of free
@@ -1370,7 +1372,9 @@
         canvas,
         container: overlayContainer,
         getRoot: () => getWorkspaceRoot() || undefined,
+        onOpen: (path) => openTab(path),
       });
+      noteOverlay.setInteractive(tool !== 'connector');
       noteOverlay.sync();
 
       canvas.on('object:added', () => { persist(); snapshot(); });
@@ -1845,10 +1849,14 @@
 
   /* §59 P2 — note-node HTML overlay. The container is inserted between fabric's
      lower and upper canvas so selection handles stay on top; each card div is
-     transform-synced to a node's screen rect in JS. The whole card (border,
-     header, body) lives in one DOM layer — the NoteNode object is transparent —
-     so there's no z-order split between canvas chrome and an HTML body. Styles
-     are :global because the divs are created imperatively (not by Svelte). */
+     synced to a node's screen rect in JS. The whole card (border, header, body)
+     lives in one DOM layer — the NoteNode object is transparent — so there's no
+     z-order split between canvas chrome and an HTML body.
+
+     Crispness: the card is sized in screen px and its font-size is scaled by
+     the on-screen scale; everything inside is em-based, so text re-renders
+     sharply at any zoom (no magnified bitmap from a CSS transform scale).
+     Styles are :global because the divs are created imperatively. */
   :global(.wb-note-overlay) {
     position: absolute;
     inset: 0;
@@ -1867,36 +1875,58 @@
     background: var(--color-surface-primary);
     color: var(--color-text-primary);
     border: 1px solid var(--color-border-strong);
-    border-radius: 8px;
+    border-radius: 0.6em;
+    font-family: var(--font-sans);
+    line-height: 1.45;
   }
+  /* The header is the card's link — the only interactive part (the body stays
+     pointer-events:none so the node keeps its canvas drag/select behavior). */
   :global(.wb-note-header) {
     flex: 0 0 auto;
-    height: 28px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    padding: 0 10px;
-    font-family: var(--font-sans);
+    gap: 0.4em;
+    height: 2.25em;
+    padding: 0 0.7em;
     font-weight: 600;
-    font-size: 13px;
+    font-size: 1.05em;
+    background: var(--color-surface-secondary);
+    border-bottom: 1px solid var(--color-border-primary);
+    color: var(--color-interactive, var(--color-text-primary));
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  :global(.wb-note-header:hover) {
+    background: var(--color-surface-hover);
+  }
+  :global(.wb-note-header:hover .wb-note-title) {
+    text-decoration: underline;
+  }
+  /* Suppressed while the connector tool is active so header clicks don't
+     swallow connector-drag gestures. */
+  :global(.wb-note-overlay--noninteractive .wb-note-header) {
+    pointer-events: none;
+    cursor: default;
+  }
+  :global(.wb-note-title) {
+    flex: 1 1 auto;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    background: var(--color-surface-secondary);
-    border-bottom: 1px solid var(--color-border-primary);
+  }
+  :global(.wb-note-open) {
+    flex: 0 0 auto;
+    opacity: 0.65;
+    font-size: 0.95em;
   }
   :global(.wb-note-content) {
     flex: 1 1 auto;
     overflow: hidden;
-    padding: 8px 10px;
-    font-size: 12px;
-    line-height: 1.45;
+    padding: 0.55em 0.75em;
     /* Clamp fade so a long note fades out at the bottom of the card. */
     -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
     mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
-  }
-  :global(.wb-note-content > :first-child) {
-    margin-top: 0;
   }
   :global(.wb-note-card--missing .wb-note-content) {
     display: flex;
@@ -1907,4 +1937,62 @@
     -webkit-mask-image: none;
     mask-image: none;
   }
+
+  /* Self-contained, em-based markdown styles for the card body (kept separate
+     from the heavy .prose rules, which use fixed px/rem and wouldn't scale). */
+  :global(.wb-note-md > :first-child) { margin-top: 0; }
+  :global(.wb-note-md > :last-child) { margin-bottom: 0; }
+  :global(.wb-note-md p) { margin: 0.35em 0; }
+  :global(.wb-note-md h1),
+  :global(.wb-note-md h2),
+  :global(.wb-note-md h3),
+  :global(.wb-note-md h4),
+  :global(.wb-note-md h5),
+  :global(.wb-note-md h6) {
+    margin: 0.5em 0 0.25em;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  :global(.wb-note-md h1) { font-size: 1.35em; }
+  :global(.wb-note-md h2) { font-size: 1.2em; }
+  :global(.wb-note-md h3) { font-size: 1.08em; }
+  :global(.wb-note-md h4),
+  :global(.wb-note-md h5),
+  :global(.wb-note-md h6) { font-size: 1em; }
+  :global(.wb-note-md ul),
+  :global(.wb-note-md ol) { margin: 0.35em 0; padding-left: 1.3em; }
+  :global(.wb-note-md li) { margin: 0.12em 0; }
+  :global(.wb-note-md strong) { font-weight: 700; }
+  :global(.wb-note-md em) { font-style: italic; }
+  :global(.wb-note-md a) { color: var(--color-interactive, inherit); text-decoration: underline; }
+  :global(.wb-note-md code) {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    background: var(--color-surface-secondary);
+    padding: 0.05em 0.3em;
+    border-radius: 0.25em;
+  }
+  :global(.wb-note-md pre) {
+    margin: 0.4em 0;
+    padding: 0.5em 0.6em;
+    background: var(--color-surface-secondary);
+    border-radius: 0.35em;
+    overflow: hidden;
+  }
+  :global(.wb-note-md pre code) { background: none; padding: 0; }
+  :global(.wb-note-md blockquote) {
+    margin: 0.4em 0;
+    padding-left: 0.7em;
+    border-left: 0.2em solid var(--color-border-strong);
+    color: var(--color-text-secondary);
+  }
+  :global(.wb-note-md hr) {
+    margin: 0.5em 0;
+    border: none;
+    border-top: 1px solid var(--color-border-primary);
+  }
+  :global(.wb-note-md img) { max-width: 100%; height: auto; }
+  :global(.wb-note-md table) { border-collapse: collapse; font-size: 0.95em; }
+  :global(.wb-note-md th),
+  :global(.wb-note-md td) { border: 1px solid var(--color-border-primary); padding: 0.15em 0.4em; }
 </style>

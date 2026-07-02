@@ -32,41 +32,36 @@ describe('excerpt', () => {
 });
 
 describe('computeCardLayout', () => {
-  it('at identity, maps the full node rect to its top-left with local size', () => {
+  it('at identity, maps the node rect to its screen box with fontScale 1', () => {
     const l = computeCardLayout(input());
     expect(l.visible).toBe(true);
-    expect(l.width).toBe(240);
-    expect(l.height).toBe(180);
-    expect(l.transform).toBe('translate(100px, 50px) scale(1, 1)');
+    expect(l).toMatchObject({ left: 100, top: 50, width: 240, height: 180, fontScale: 1 });
   });
 
   it('applies pan (viewport translate)', () => {
     const l = computeCardLayout(input({ vt: [1, 0, 0, 1, 30, -20] }));
-    expect(l.transform).toBe('translate(130px, 30px) scale(1, 1)');
+    expect(l).toMatchObject({ left: 130, top: 30 });
   });
 
-  it('applies zoom to position and scale', () => {
+  it('applies zoom to position, size, and fontScale', () => {
     const l = computeCardLayout(input({ vt: [2, 0, 0, 2, 0, 0] }));
-    expect(l.transform).toBe('translate(200px, 100px) scale(2, 2)');
+    expect(l).toMatchObject({ left: 200, top: 100, width: 480, height: 360, fontScale: 2 });
   });
 
-  it('folds object scale into the screen scale', () => {
+  it('folds object scale into the screen size; fontScale follows the Y scale', () => {
     const l = computeCardLayout(input({ scaleX: 1.5, scaleY: 2 }));
-    expect(l.transform).toBe('translate(100px, 50px) scale(1.5, 2)');
+    expect(l).toMatchObject({ width: 360, height: 360, fontScale: 2 });
   });
 
   it('culls a node fully off the left edge', () => {
-    const l = computeCardLayout(input({ left: -500 }));
-    expect(l.visible).toBe(false);
+    expect(computeCardLayout(input({ left: -500 })).visible).toBe(false);
   });
 
   it('culls a node fully below the viewport', () => {
-    const l = computeCardLayout(input({ top: 900 }));
-    expect(l.visible).toBe(false);
+    expect(computeCardLayout(input({ top: 900 })).visible).toBe(false);
   });
 
   it('keeps a node straddling the top edge visible', () => {
-    const l = computeCardLayout(input({ top: -50 }));
-    expect(l.visible).toBe(true);
+    expect(computeCardLayout(input({ top: -50 })).visible).toBe(true);
   });
 });
