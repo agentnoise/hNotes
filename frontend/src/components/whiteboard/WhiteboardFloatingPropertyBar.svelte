@@ -30,6 +30,9 @@
     activeObj: FabricObject | null;
     /** Show/hide flag from parent (`!!activeObj && !isGroupOrAS`). */
     activeShown: boolean;
+    /** §64 — the selection is a connector: only stroke styling applies, so
+     *  fill / fill-style / sketchy / gradient / pattern controls are hidden. */
+    isConnector?: boolean;
 
     /** Color palette used for fill / border popups. */
     palette: readonly string[];
@@ -60,6 +63,7 @@
     canvas,
     activeObj,
     activeShown,
+    isConnector = false,
     palette,
     dashOptions,
     curFill,
@@ -188,24 +192,26 @@
 
 {#if activeShown && pos}
   <div class="wb-floating-prop-bar" style:left="{pos.left}px" style:top="{pos.top}px">
-    <span class="wb-section">Fill</span>
-    <button class="wb-prop-btn" onclick={openFillPopup} title="Fill color">
-      <span class="wb-swatch" style="background-color: {curFill || 'transparent'}"></span>
-    </button>
-    {#if showFillPopup}
-      <div class="wb-popup">
-        <button class="wb-popup-none" onclick={() => { setFill(null); showFillPopup = false; }}>None</button>
-        {#each palette as c}
-          <button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { setFill(c); showFillPopup = false; }}></button>
-        {/each}
-      </div>
+    {#if !isConnector}
+      <span class="wb-section">Fill</span>
+      <button class="wb-prop-btn" onclick={openFillPopup} title="Fill color">
+        <span class="wb-swatch" style="background-color: {curFill || 'transparent'}"></span>
+      </button>
+      {#if showFillPopup}
+        <div class="wb-popup">
+          <button class="wb-popup-none" onclick={() => { setFill(null); showFillPopup = false; }}>None</button>
+          {#each palette as c}
+            <button class="wb-popup-swatch" style="background-color: {c}" onclick={() => { setFill(c); showFillPopup = false; }}></button>
+          {/each}
+        </div>
+      {/if}
+      <button class="wb-prop-btn" class:wb-active={curFillStyle === 'solid'} onclick={() => setFillStyle('solid')} title="Solid fill">■</button>
+      <button class="wb-prop-btn" class:wb-active={curFillStyle === 'hachure'} onclick={() => setFillStyle('hachure')} title="Hachure fill">▥</button>
+      <button class="wb-prop-btn" class:wb-active={curFillStyle === 'cross-hatch'} onclick={() => setFillStyle('cross-hatch')} title="Cross-hatch fill">▦</button>
+      <button class="wb-prop-btn" class:wb-active={curFillStyle === 'dots'} onclick={() => setFillStyle('dots')} title="Dot fill">⠿</button>
+      <button class="wb-prop-btn" class:wb-active={curFillStyle === 'zigzag'} onclick={() => setFillStyle('zigzag')} title="Zigzag fill">⌇</button>
+      <span class="wb-sep">|</span>
     {/if}
-    <button class="wb-prop-btn" class:wb-active={curFillStyle === 'solid'} onclick={() => setFillStyle('solid')} title="Solid fill">■</button>
-    <button class="wb-prop-btn" class:wb-active={curFillStyle === 'hachure'} onclick={() => setFillStyle('hachure')} title="Hachure fill">▥</button>
-    <button class="wb-prop-btn" class:wb-active={curFillStyle === 'cross-hatch'} onclick={() => setFillStyle('cross-hatch')} title="Cross-hatch fill">▦</button>
-    <button class="wb-prop-btn" class:wb-active={curFillStyle === 'dots'} onclick={() => setFillStyle('dots')} title="Dot fill">⠿</button>
-    <button class="wb-prop-btn" class:wb-active={curFillStyle === 'zigzag'} onclick={() => setFillStyle('zigzag')} title="Zigzag fill">⌇</button>
-    <span class="wb-sep">|</span>
     <span class="wb-section">Opc</span>
     <input type="range" class="wb-slider" min="0" max="100" value={curOpacity} oninput={(e) => setOpacity(Number(e.currentTarget.value))} />
     <span class="wb-prop-val">{curOpacity}%</span>
@@ -227,28 +233,30 @@
     <select class="wb-select" onchange={(e) => setDashStyle(dashOptions[Number(e.currentTarget.value)].val)}>
       {#each dashOptions as opt, i}<option value={i}>{opt.label}</option>{/each}
     </select>
-    <span class="wb-sep">|</span>
-    <button class="wb-prop-btn wb-prop-label" class:wb-active={curSketchy} onclick={toggleSketchy} title="Toggle sketchy outline">Sketchy</button>
-    <span class="wb-sep">|</span>
-    <button class="wb-prop-btn wb-prop-label" onclick={openGradientPopup}>Grad</button>
-    {#if showGradientPopup}
-      <div class="wb-popup wb-popup-wide">
-        <span class="wb-popup-label">Dir</span>
-        {#each ['→','↓','↘','↙'] as sym, i}
-          <button class="wb-prop-btn" class:wb-active={gradientDir === i} onclick={() => { gradientDir = i; }}>{sym}</button>
-        {/each}
-        <input type="color" class="wb-color-input" bind:value={gradientStop1} />
-        <input type="color" class="wb-color-input" bind:value={gradientStop2} />
-        <button class="wb-prop-btn" onclick={applyGradient}>Apply</button>
-      </div>
-    {/if}
-    <span class="wb-sep">|</span>
-    <button class="wb-prop-btn wb-prop-label" onclick={openPatternPopup}>Patt</button>
-    {#if showPatternPopup}
-      <div class="wb-popup wb-popup-wide">
-        <input type="text" class="wb-url-input" placeholder="/assets/images/pattern.png" bind:value={patternUrl} />
-        <button class="wb-prop-btn" onclick={applyPattern}>Apply</button>
-      </div>
+    {#if !isConnector}
+      <span class="wb-sep">|</span>
+      <button class="wb-prop-btn wb-prop-label" class:wb-active={curSketchy} onclick={toggleSketchy} title="Toggle sketchy outline">Sketchy</button>
+      <span class="wb-sep">|</span>
+      <button class="wb-prop-btn wb-prop-label" onclick={openGradientPopup}>Grad</button>
+      {#if showGradientPopup}
+        <div class="wb-popup wb-popup-wide">
+          <span class="wb-popup-label">Dir</span>
+          {#each ['→','↓','↘','↙'] as sym, i}
+            <button class="wb-prop-btn" class:wb-active={gradientDir === i} onclick={() => { gradientDir = i; }}>{sym}</button>
+          {/each}
+          <input type="color" class="wb-color-input" bind:value={gradientStop1} />
+          <input type="color" class="wb-color-input" bind:value={gradientStop2} />
+          <button class="wb-prop-btn" onclick={applyGradient}>Apply</button>
+        </div>
+      {/if}
+      <span class="wb-sep">|</span>
+      <button class="wb-prop-btn wb-prop-label" onclick={openPatternPopup}>Patt</button>
+      {#if showPatternPopup}
+        <div class="wb-popup wb-popup-wide">
+          <input type="text" class="wb-url-input" placeholder="/assets/images/pattern.png" bind:value={patternUrl} />
+          <button class="wb-prop-btn" onclick={applyPattern}>Apply</button>
+        </div>
+      {/if}
     {/if}
   </div>
 {/if}

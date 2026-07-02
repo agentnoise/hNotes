@@ -1627,8 +1627,15 @@ nodes are the headline use).
 (stored, serialized, and drawn at the shaft midpoint with a background halo for
 legibility). Double-click a connector → `PromptModal` to set/edit/clear the
 label; connectors get their own `hnId` so the edit resolves the right one.
-**Remaining:** optional both-end arrowheads + orthogonal/curved routing +
-connector styling via the property bar (all need property-bar UI; deferred).
+
+**Cleanup — ✅ shipped.** The legacy `arrow` tool (a Group of shaft+head
+Triangle) was removed — connectors replace it. The floating property bar now
+hides the inapplicable controls (fill, fill-style, sketchy, gradient, pattern)
+for a selected connector, leaving stroke color/width/dash + opacity. The
+arrowhead no longer overshoots: the shaft stops at the arrowhead base
+(`arrowBase`) with a butt line cap. The toolbar icon changed from the (curved)
+Spline to a straight `MoveRight` arrow. **Remaining:** optional both-end
+arrowheads + orthogonal/curved routing (deferred; would need property-bar UI).
 
 Draw labeled **connectors** (edges) between whiteboard objects — especially the
 §59 note nodes — so a board becomes a hand-arranged graph: nodes are notes,

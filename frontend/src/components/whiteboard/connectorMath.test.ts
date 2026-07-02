@@ -4,7 +4,9 @@ import {
   borderPoint,
   connectorEndpoints,
   arrowHead,
+  arrowBase,
   midpoint,
+  ARROW_SPREAD,
   type Rect,
 } from './connectorMath';
 
@@ -65,6 +67,23 @@ describe('arrowHead', () => {
     expect(b.x).toBeLessThan(100);
     expect(a.y).toBeCloseTo(-b.y, 6);
     expect(Math.abs(a.y)).toBeGreaterThan(0);
+  });
+});
+
+describe('arrowBase', () => {
+  it('sits size·cos(spread) back from the tip along the axis', () => {
+    const b = arrowBase({ x: 100, y: 0 }, { x: 0, y: 0 }, 10);
+    expect(b.x).toBeCloseTo(100 - 10 * Math.cos(ARROW_SPREAD), 6);
+    expect(b.y).toBeCloseTo(0, 6);
+  });
+
+  it('is always short of the tip (so the shaft never overshoots)', () => {
+    const tip = { x: 40, y: 30 };
+    const from = { x: 0, y: 0 };
+    const b = arrowBase(tip, from, 11);
+    const dTip = Math.hypot(tip.x - from.x, tip.y - from.y);
+    const dBase = Math.hypot(b.x - from.x, b.y - from.y);
+    expect(dBase).toBeLessThan(dTip);
   });
 });
 

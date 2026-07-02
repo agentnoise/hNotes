@@ -7,7 +7,6 @@
     IText,
     Polygon,
     Line,
-    Triangle,
     Group,
     Gradient,
     Pattern,
@@ -130,7 +129,7 @@
   let mode = $state<'standard' | 'handwritten'>(modeProp);
   const isWrittenNote = $derived(mode === 'handwritten');
 
-  type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'arrow' | 'text' | 'frame' | 'connector';
+  type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'text' | 'frame' | 'connector';
 
   const PALETTE = [
     '#ffffff', '#e5e7eb', '#9ca3af', '#374151',
@@ -507,6 +506,9 @@
   // iterate children via forEachRoughTarget — so the gate was the
   // only thing missing.
   const isMultiSelect = $derived(activeObj?.type === 'activeselection');
+  // §64 — a selected connector only supports stroke styling, so the property
+  // bar hides fill/fill-style/sketchy/gradient/pattern for it.
+  const isConnectorSel = $derived(isConnectorObject(activeObj));
 
   const curFill = $derived(typeof (activeObj as any)?.fill === 'string' ? (activeObj as any).fill : '');
   const curFillStyle = $derived<SketchyFillStyle>(
@@ -951,20 +953,6 @@
       const c = getViewCenter();
       const l = new Line([c.x - 80, c.y, c.x + 80, c.y], { stroke: '#6366f1', strokeWidth: 3, ...sketchyOptions() });
       (l as any).frameId = null; canvas.add(l); canvas.setActiveObject(l); canvas.fire('selection:created', { selected: [l] }); bumpActive(); tool = 'select'; canvas.selection = true;
-    } else if (next === 'arrow') {
-      const c = getViewCenter();
-      const pts: [number, number, number, number] = [c.x - 70, c.y, c.x + 70, c.y];
-      // Arrow is a Group of [shaft, head]. To render sketchy, each
-      // child needs its own sketchy + seed flags (the prototype
-      // patches act on the children, not the Group), and the Group
-      // itself needs objectCaching:false so it doesn't blit an empty
-      // cache canvas over the rough.js output. Separate sketchyOptions
-      // calls give the two children distinct seeds for visual variety.
-      const shaft = new Line(pts, { stroke: '#f59e0b', strokeWidth: 3, ...sketchyOptions() });
-      const angle = Math.atan2(pts[3]-pts[1], pts[2]-pts[0]) + Math.PI/2;
-      const head = new Triangle({ left: pts[2], top: pts[3], width: 12, height: 12, fill: '#f59e0b', angle: (angle*180)/Math.PI, originX: 'center', originY: 'bottom', ...sketchyOptions() });
-      const g = new Group([shaft, head], { left: c.x - 70, top: c.y, ...(globalSketchy ? { objectCaching: false } : {}) });
-      canvas.add(g); canvas.setActiveObject(g); canvas.fire('selection:created', { selected: [g] }); bumpActive(); tool = 'select'; canvas.selection = true;
     } else if (next === 'text') {
       const c = getViewCenter();
       const t = new IText('Text', { left: c.x, top: c.y, fontSize: 22, fill: themeInk() });
@@ -1739,6 +1727,7 @@
         {canvas}
         {activeObj}
         activeShown={!!activeObj && !isMultiSelect}
+        isConnector={isConnectorSel}
         palette={PALETTE}
         dashOptions={DASH_OPTIONS}
         {curFill}

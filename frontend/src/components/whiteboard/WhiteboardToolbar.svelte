@@ -25,9 +25,8 @@
   import Diamond from 'lucide-svelte/icons/diamond';
   import ImageIcon from 'lucide-svelte/icons/image';
   import StickyNote from 'lucide-svelte/icons/sticky-note';
-  import Spline from 'lucide-svelte/icons/spline';
+  import MoveRight from 'lucide-svelte/icons/move-right';
   import Slash from 'lucide-svelte/icons/slash';
-  import ArrowRight from 'lucide-svelte/icons/arrow-right';
   import Type from 'lucide-svelte/icons/type';
   import Frame from 'lucide-svelte/icons/frame';
   import Group from 'lucide-svelte/icons/group';
@@ -49,10 +48,10 @@
     | 'ellipse'
     | 'diamond'
     | 'line'
-    | 'arrow'
     | 'text'
     | 'frame'
     | 'connector';
+  // NOTE: the legacy 'arrow' tool was removed — connectors replace it.
 
   interface Props {
     tool: Tool;
@@ -181,7 +180,7 @@
         ariaLabel="Connector"
         onclick={() => applyTool('connector')}
       >
-        <Spline size={ICON} strokeWidth={SW} />
+        <MoveRight size={ICON} strokeWidth={SW} />
       </ToolButton>
     </div>
 
@@ -191,9 +190,6 @@
     <div class="group">
       <ToolButton variant="icon-only" title="Line" ariaLabel="Line" onclick={() => applyTool('line')}>
         <Slash size={ICON} strokeWidth={SW} />
-      </ToolButton>
-      <ToolButton variant="icon-only" title="Arrow" ariaLabel="Arrow" onclick={() => applyTool('arrow')}>
-        <ArrowRight size={ICON} strokeWidth={SW} />
       </ToolButton>
       <ToolButton variant="icon-only" title="Text" ariaLabel="Text" onclick={() => applyTool('text')}>
         <Type size={ICON} strokeWidth={SW} />

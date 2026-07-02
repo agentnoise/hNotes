@@ -2,6 +2,7 @@ import { FabricObject, classRegistry } from 'fabric';
 import {
   connectorEndpoints,
   arrowHead,
+  arrowBase,
   type Point,
   type Rect,
 } from './connectorMath';
@@ -119,13 +120,14 @@ export class Connector extends FabricObject {
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = this.strokeWidth ?? 2;
-    ctx.lineCap = 'round';
+    ctx.lineCap = 'butt';
     ctx.lineJoin = 'round';
 
-    // Shaft.
+    // Shaft — stop at the arrowhead base so the line doesn't poke through it.
+    const base = arrowBase(this._p2, this._p1, ARROW_SIZE);
     ctx.beginPath();
     ctx.moveTo(this._p1.x, this._p1.y);
-    ctx.lineTo(this._p2.x, this._p2.y);
+    ctx.lineTo(base.x, base.y);
     ctx.stroke();
 
     // Filled arrowhead at the `to` end.

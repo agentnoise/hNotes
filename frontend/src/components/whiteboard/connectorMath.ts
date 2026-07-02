@@ -53,6 +53,9 @@ export function connectorEndpoints(a: Rect, b: Rect): { p1: Point; p2: Point } {
   return { p1: borderPoint(a, cb), p2: borderPoint(b, ca) };
 }
 
+/** Half-angle (radians) of the arrowhead barbs. */
+export const ARROW_SPREAD = Math.PI / 7;
+
 /**
  * The two barb points of an arrowhead whose tip is at `tip`, opening back
  * toward `from`. `size` is the barb length; `spread` the half-angle (radians).
@@ -61,13 +64,29 @@ export function arrowHead(
   tip: Point,
   from: Point,
   size = 11,
-  spread = Math.PI / 7,
+  spread = ARROW_SPREAD,
 ): [Point, Point] {
   const angle = Math.atan2(tip.y - from.y, tip.x - from.x);
   return [
     { x: tip.x - size * Math.cos(angle - spread), y: tip.y - size * Math.sin(angle - spread) },
     { x: tip.x - size * Math.cos(angle + spread), y: tip.y - size * Math.sin(angle + spread) },
   ];
+}
+
+/**
+ * Where the shaft should stop so it doesn't poke through the arrowhead: the
+ * point on the tip→from axis level with the arrowhead's base (its barbs'
+ * projection onto the axis, `size·cos(spread)` back from the tip).
+ */
+export function arrowBase(
+  tip: Point,
+  from: Point,
+  size = 11,
+  spread = ARROW_SPREAD,
+): Point {
+  const angle = Math.atan2(tip.y - from.y, tip.x - from.x);
+  const back = size * Math.cos(spread);
+  return { x: tip.x - back * Math.cos(angle), y: tip.y - back * Math.sin(angle) };
 }
 
 /** Midpoint of two points (label anchor). */
