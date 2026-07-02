@@ -1571,13 +1571,17 @@ palette ("AI: …", also bridged into `/` slash commands), gated on `enabled`,
 reusing the "AI not configured" toast/redirect. Settings → **AI Actions**
 (`AiActionsSection`) toggles each action + edits its prompt with reset-to-default.
 
-**Next (the corrected direction):** let the user **create/name custom prompts**
-in the registry (id + label + prompt), stored per the existing override
-mechanism, and render each enabled prompt as a **button in the chat panel** that
-sends its prompt (with note/selection context) into the chat. The current
-note-action framing (Auto-tag) stays as one built-in; the headline becomes the
-custom-prompt-button library. (Prior Phase-2 items — auto-link, per-action
-model, plugin-registered actions — fold into this.)
+**Custom prompt buttons — ✅ shipped.** `@stores/aiPrompts.svelte.ts` is a
+user-managed prompt library (`ChatPrompt { id, label, prompt }`, full
+create/edit/delete, persisted to localStorage, seeded with Summarize / Improve /
+Explain starters). Each usable prompt renders as a **button in the AI chat
+panel** (`AiChatPanel.svelte`); clicking it sends the prompt with the **editor
+selection** inline (via `@stores/editorSelection.svelte` — fed by a new
+`onSelectionChange` callback on `createHnotesEditor`), or, with no selection,
+attaches the **current note** as chat context. Starts a conversation if none is
+active. Managed in Settings → **AI Actions** (`AiActionsSection`) alongside the
+Auto-tag note action. **Remaining (later):** auto-link, per-action model,
+plugin-registered prompts/actions.
 
 A small, **extensible framework** of one-shot "AI actions" that read the current
 note and propose a change — built-in stubs for **auto-tag**, **auto-summarize**,

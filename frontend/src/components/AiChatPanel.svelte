@@ -27,6 +27,8 @@
   } from '@stores/aiConfig.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { getSelectedPath } from '@stores/selectedNote.svelte';
+  import { getUsableChatPrompts, type ChatPrompt } from '@stores/aiPrompts.svelte';
+  import { getEditorSelectionText } from '@stores/editorSelection.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
   import { closeChatPanel } from '@stores/aiChatPanel.svelte';
@@ -140,6 +142,28 @@
     messageInput = '';
     atMentionQuery = '';
     showAtMention = false;
+    await sendMessage(content, getRoot(), selectedModel || undefined);
+    await loadConversations(getRoot());
+  }
+
+  // §63 — run a custom prompt button: send the prompt with the editor selection
+  // (if any) inline, else attach the current note as context. Starts a
+  // conversation if none is active.
+  const usablePrompts = $derived(getUsableChatPrompts());
+  async function runPrompt(p: ChatPrompt): Promise<void> {
+    if (isStreaming) return;
+    if (!getActiveConversationId()) await handleNewConversation();
+    if (!getActiveConversationId()) return;
+
+    const selection = getEditorSelectionText().trim();
+    let content: string;
+    if (selection) {
+      content = `${p.prompt}\n\n"""\n${selection}\n"""`;
+    } else {
+      const notePath = getSelectedPath();
+      if (notePath) addContextNote(notePath);
+      content = p.prompt;
+    }
     await sendMessage(content, getRoot(), selectedModel || undefined);
     await loadConversations(getRoot());
   }
@@ -284,6 +308,18 @@
 
         {#if activeConversationId}
           <div class="chat-input-area">
+            {#if usablePrompts.length > 0}
+              <div class="prompt-buttons">
+                {#each usablePrompts as p (p.id)}
+                  <button
+                    class="prompt-btn"
+                    onclick={() => runPrompt(p)}
+                    disabled={isStreaming}
+                    title={p.prompt}
+                  >{p.label}</button>
+                {/each}
+              </div>
+            {/if}
             {#if contextNotes.length > 0}
               <div class="context-badges">
                 {#each contextNotes as notePath}
@@ -618,6 +654,33 @@
     flex-shrink: 0;
     position: relative;
   }
+
+  /* §63 — custom AI prompt buttons */
+  .prompt-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .prompt-btn {
+    padding: 3px 9px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 999px;
+    background: var(--color-surface-secondary);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .prompt-btn:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
+    border-color: var(--color-border-strong);
+  }
+  .prompt-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
   .context-badges {
     display: flex;

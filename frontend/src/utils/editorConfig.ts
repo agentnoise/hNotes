@@ -112,6 +112,7 @@ export function createHnotesEditor(
   initialContent: string = '',
   onChange?: ContentChangeCallback,
   onWikilinkClick?: (target: string) => void,
+  onSelectionChange?: (text: string) => void,
 ): Editor {
   const editor = new Editor({
     extensions: getHnotesExtensions(),
@@ -163,6 +164,11 @@ export function createHnotesEditor(
         const md = getMarkdownFromEditor(ed);
         onChange(md);
       }
+    },
+    onSelectionUpdate: ({ editor: ed }: { editor: Editor }) => {
+      if (!onSelectionChange) return;
+      const { from, to } = ed.state.selection;
+      onSelectionChange(from === to ? '' : ed.state.doc.textBetween(from, to, '\n'));
     },
   });
 

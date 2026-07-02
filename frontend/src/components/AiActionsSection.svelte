@@ -17,9 +17,17 @@
   } from '@stores/aiActions.svelte';
   import { getIsConfigured, getConfig, loadConfig } from '@stores/aiConfig.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
+  import {
+    getChatPrompts,
+    addChatPrompt,
+    updateChatPrompt,
+    deleteChatPrompt,
+    resetChatPromptsToDefaults,
+  } from '@stores/aiPrompts.svelte';
 
   const actions = $derived(getActions());
   const configured = $derived(getIsConfigured());
+  const prompts = $derived(getChatPrompts());
 
   onMount(() => {
     if (getConfig() === null) void loadConfig();
@@ -84,6 +92,50 @@
   {/each}
 </div>
 
+<h2 class="modal-title aia-prompts-title">Chat prompt buttons</h2>
+<p class="section-desc">
+  Reusable prompts you define, shown as one-click buttons in the AI chat panel.
+  Clicking a button sends its prompt with your current selection (or the whole
+  note) as context.
+</p>
+
+<div class="aia-list">
+  {#each prompts as p (p.id)}
+    <div class="aia-prompt-card">
+      <div class="aia-prompt-row">
+        <input
+          class="form-input aia-prompt-label"
+          type="text"
+          placeholder="Button label"
+          value={p.label}
+          onchange={(e) => updateChatPrompt(p.id, { label: e.currentTarget.value })}
+        />
+        <button
+          type="button"
+          class="aia-delete"
+          title="Delete prompt"
+          aria-label="Delete prompt"
+          onclick={() => deleteChatPrompt(p.id)}
+        >×</button>
+      </div>
+      <textarea
+        class="form-input aia-prompt"
+        rows="2"
+        placeholder="Prompt sent to the chat…"
+        value={p.prompt}
+        onchange={(e) => updateChatPrompt(p.id, { prompt: e.currentTarget.value })}
+      ></textarea>
+    </div>
+  {/each}
+</div>
+
+<div class="aia-prompt-actions">
+  <button type="button" class="aia-add" onclick={() => addChatPrompt()}>+ Add prompt</button>
+  <button type="button" class="aia-reset" onclick={() => resetChatPromptsToDefaults()}>
+    Reset to defaults
+  </button>
+</div>
+
 <style>
   .aia-warn { margin-bottom: 16px; }
   .aia-link {
@@ -146,4 +198,48 @@
     cursor: pointer;
     font-size: 12px;
   }
+
+  .aia-prompts-title { margin-top: 28px; }
+  .aia-prompt-card {
+    padding: 12px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-sm, 6px);
+    background: var(--color-surface-secondary);
+  }
+  .aia-prompt-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .aia-prompt-label { flex: 1 1 auto; font-weight: 600; }
+  .aia-delete {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-sm, 4px);
+    background: var(--color-surface-primary);
+    color: var(--color-text-tertiary);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .aia-delete:hover { color: var(--color-danger); border-color: var(--color-danger); }
+  .aia-prompt-actions {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    margin-top: 12px;
+  }
+  .aia-add {
+    padding: 5px 12px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--border-radius-sm, 6px);
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .aia-add:hover { background: var(--color-surface-hover); }
 </style>

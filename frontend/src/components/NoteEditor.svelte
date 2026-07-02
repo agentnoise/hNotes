@@ -37,6 +37,7 @@
   import { isLoading as isViewerLoading, getError as getViewerError, getContent, getModified as getViewerModified, getCurrentPath } from '@stores/noteViewer.svelte';
   import { getSelectedPath, setSelectedPath } from '@stores/selectedNote.svelte';
   import { createHnotesEditor, setMarkdownContent } from '@utils/editorConfig';
+  import { setEditorSelectionText, clearEditorSelectionText } from '@stores/editorSelection.svelte';
   import type { Editor } from 'svelte-tiptap';
   import { getModified } from '@stores/noteEditor.svelte';
   import { setSlashCommandRenderer, resetSlashCommandRenderer } from '@utils/slashCommandExtension';
@@ -288,6 +289,7 @@
       if (editor) {
         editor.destroy();
         editor = null;
+        clearEditorSelectionText();
       }
       if (scrollListener) {
         scrollListener();
@@ -326,6 +328,7 @@
           getBodyContent(),
           handleContentChange,
           resolveWikilinkClick,
+          setEditorSelectionText,
         ) as Editor;
         editor = newEditor;
 
@@ -491,6 +494,7 @@
       }
       if (editor) {
         editor.destroy();
+        clearEditorSelectionText();
       }
     };
   });
