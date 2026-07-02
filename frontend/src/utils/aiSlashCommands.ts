@@ -1,12 +1,14 @@
 /**
  * AI slash command action implementations for the hnotes TipTap editor.
  *
- * Provides five AI-powered slash commands:
+ * Provides AI-powered slash commands for the editor:
  * - /ask — Ask a question about selected text
  * - /write — Generate content from a prompt
- * - /summarize — Summarize selected text
  * - /improve — Improve writing quality of selected text
  * - /translate — Translate selected text to another language
+ *
+ * Note-level summarization lives in the §63 AI Actions framework
+ * ("AI: Summarize note" → frontmatter `summary`), not as an inline command.
  *
  * All commands use the non-streaming POST /api/v1/ai/complete endpoint.
  */
@@ -26,7 +28,6 @@ export { getAiSlashLoading } from '@stores/aiSlashLoading.svelte';
 export const SYSTEM_PROMPTS: Record<string, string> = {
   ask: 'Answer the following question about the provided text. Be concise and accurate.',
   write: 'Generate content based on the user\'s prompt. If there is selected text, use it as context for what to write.',
-  summarize: 'Summarize the following text concisely. Capture the key points and main ideas.',
   improve: 'Improve the writing quality of the following text. Fix grammar, improve clarity, and enhance style. Return only the improved text without explanation.',
   translate: 'Translate the following text. The user will specify the target language. Return only the translated text.',
 };
@@ -203,17 +204,6 @@ export async function aiWriteAction(editor: Editor): Promise<void> {
 
   const selectedText = getSelectedText(editor);
   await completeAI(editor, SYSTEM_PROMPTS.write, prompt, selectedText);
-}
-
-/**
- * /summarize — Summarize selected text.
- * Works immediately without a prompt (uses selected text or full note).
- */
-export async function aiSummarizeAction(editor: Editor): Promise<void> {
-  if (!(await ensureConfigured())) return;
-
-  const selectedText = getSelectedText(editor);
-  await completeAI(editor, SYSTEM_PROMPTS.summarize, 'Summarize this text', selectedText);
 }
 
 /**

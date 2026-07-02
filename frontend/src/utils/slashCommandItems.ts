@@ -17,7 +17,7 @@ import { getTree } from '@stores/fileTree.svelte';
 import { showToast } from '@stores/toast.svelte';
 import { openImagePicker } from '@stores/imagePicker.svelte';
 import { resolveDirectoryContext, buildDirectoryContent } from '@utils/directoryTree';
-import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
+import { aiAskAction, aiWriteAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
 import { getCommands } from '@stores/commands.svelte';
 
 /** A single slash command item */
@@ -438,16 +438,6 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     action: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run();
       aiWriteAction(editor);
-    },
-  },
-  {
-    label: 'Summarize',
-    description: 'Summarize selected text',
-    icon: '📋',
-    id: 'ai-summarize',
-    action: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).run();
-      aiSummarizeAction(editor);
     },
   },
   {
