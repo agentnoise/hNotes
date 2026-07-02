@@ -18,6 +18,7 @@ import { showToast } from '@stores/toast.svelte';
 import { openImagePicker } from '@stores/imagePicker.svelte';
 import { resolveDirectoryContext, buildDirectoryContent } from '@utils/directoryTree';
 import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
+import { getCommands } from '@stores/commands.svelte';
 
 /** A single slash command item */
 export interface SlashCommandItem {
@@ -331,7 +332,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    label: 'Tasks Open',
+    label: 'Open Task',
     description: 'All open tasks, newest first',
     icon: '☐',
     id: 'tasks-open',
@@ -492,16 +493,55 @@ export function getPluginSlashCommands(): SlashCommandItem[] {
   return result;
 }
 
+/** Palette command ids already covered by a native slash command (skip to avoid dupes). */
+const COMMAND_SLASH_SKIP = new Set(['file.newNote', 'file.newFolder']);
+
+/** Fallback icon per command group for bridged slash items. */
+const COMMAND_GROUP_ICON: Record<string, string> = {
+  AI: '🤖',
+  View: '👁️',
+  Navigation: '🧭',
+  Appearance: '🎨',
+  Settings: '⚙️',
+  File: '📄',
+};
+
+/**
+ * Bridge the §65 command registry into slash commands, so anything runnable
+ * from the command palette (Ctrl/⌘+/) is also reachable via `/`. Respects each
+ * command's `when` predicate (getCommands already filters) and skips ids a
+ * native slash command already covers. A bridged item deletes the `/query`
+ * range, then runs the command.
+ */
+export function getCommandRegistrySlashCommands(): SlashCommandItem[] {
+  return getCommands()
+    .filter((c) => !COMMAND_SLASH_SKIP.has(c.id))
+    .map((c) => ({
+      id: `cmd:${c.id}`,
+      label: c.title,
+      description: c.group,
+      icon: COMMAND_GROUP_ICON[c.group] ?? '▸',
+      action: ({ editor, range }: { editor: Editor; range: Range }) => {
+        editor.chain().focus().deleteRange(range).run();
+        c.run();
+      },
+    }));
+}
+
 /**
  * Filter slash command items by query string.
  * Matches against both label and description, case-insensitive.
- * Includes both built-in and plugin-registered commands.
+ * Includes built-in, plugin-registered, and command-palette commands.
  *
  * @param query - The text typed after the `/` trigger
  * @returns Filtered list of matching commands
  */
 export function filterSlashCommands(query: string): SlashCommandItem[] {
-  const allCommands = [...SLASH_COMMANDS, ...getPluginSlashCommands()];
+  const allCommands = [
+    ...SLASH_COMMANDS,
+    ...getPluginSlashCommands(),
+    ...getCommandRegistrySlashCommands(),
+  ];
   const q = query.toLowerCase();
   if (!q) return allCommands;
   return allCommands.filter(

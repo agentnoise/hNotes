@@ -2,11 +2,13 @@
  * Unit tests for slash command items and filtering logic.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   SLASH_COMMANDS,
   filterSlashCommands,
+  getCommandRegistrySlashCommands,
 } from '@utils/slashCommandItems';
+import { registerCommand, resetStore as resetCommands } from '@stores/commands.svelte';
 
 describe('slashCommandItems', () => {
   describe('SLASH_COMMANDS', () => {
@@ -197,6 +199,47 @@ describe('slashCommandItems', () => {
       expect(result.length).toBeGreaterThanOrEqual(1);
       const ids = result.map((c) => c.id);
       expect(ids).toContain('query');
+    });
+  });
+
+  describe('command-registry bridge (palette → slash parity)', () => {
+    beforeEach(() => resetCommands());
+    afterEach(() => resetCommands());
+
+    it('bridges a registered command into a slash item', () => {
+      registerCommand({ id: 'ai-action.auto-tag', title: 'AI: Auto-tag note', group: 'AI', run: () => {} });
+      const item = getCommandRegistrySlashCommands().find((i) => i.id === 'cmd:ai-action.auto-tag');
+      expect(item).toBeDefined();
+      expect(item?.label).toBe('AI: Auto-tag note');
+      expect(item?.description).toBe('AI');
+      expect(item?.icon).toBe('🤖');
+    });
+
+    it('bridged commands show up in filterSlashCommands', () => {
+      registerCommand({ id: 'ai-action.auto-tag', title: 'AI: Auto-tag note', group: 'AI', run: () => {} });
+      expect(filterSlashCommands('auto-tag').map((c) => c.id)).toContain('cmd:ai-action.auto-tag');
+    });
+
+    it('respects when() — hidden commands are excluded', () => {
+      registerCommand({ id: 'x', title: 'X', group: 'View', when: () => false, run: () => {} });
+      expect(getCommandRegistrySlashCommands().some((i) => i.id === 'cmd:x')).toBe(false);
+    });
+
+    it('skips ids already covered by a native slash command', () => {
+      registerCommand({ id: 'file.newNote', title: 'New Note', group: 'File', run: () => {} });
+      expect(getCommandRegistrySlashCommands().some((i) => i.id === 'cmd:file.newNote')).toBe(false);
+    });
+
+    it('a bridged action deletes the slash range, then runs the command', () => {
+      let ran = false;
+      registerCommand({ id: 'y', title: 'Y', group: 'View', run: () => { ran = true; } });
+      const item = getCommandRegistrySlashCommands().find((i) => i.id === 'cmd:y')!;
+      const deleteRange = vi.fn().mockReturnThis();
+      const chainObj = { focus: vi.fn().mockReturnThis(), deleteRange, run: vi.fn() };
+      const editor = { chain: () => chainObj } as never;
+      item.action({ editor, range: { from: 0, to: 5 } as never });
+      expect(deleteRange).toHaveBeenCalled();
+      expect(ran).toBe(true);
     });
   });
 });
