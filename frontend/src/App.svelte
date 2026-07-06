@@ -51,6 +51,7 @@
     isRouterInitialized,
   } from '@stores/router.svelte';
   import { isOpen as isMindmapOpen } from '@stores/mindmap.svelte';
+  import { isOpen as isGraphOpen } from '@stores/globalGraph.svelte';
 
   // True once the authenticated initial-data fetch has succeeded at least
   // once. Stays true across mid-session re-locks so the editor / tab state
@@ -240,5 +241,10 @@
 <CreateWhiteboardModal />{#if isMindmapOpen()}
   {#await import('@components/mindmap/MindmapOverlay.svelte') then { default: MindmapOverlay }}
     <MindmapOverlay />
+  {/await}
+{/if}
+{#if isGraphOpen()}
+  {#await import('@components/graph/GlobalGraphOverlay.svelte') then { default: GlobalGraphOverlay }}
+    <GlobalGraphOverlay />
   {/await}
 {/if}

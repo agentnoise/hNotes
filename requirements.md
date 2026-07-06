@@ -1805,7 +1805,25 @@ navigation, and a natural home for the growing set of features.
 
 ---
 
-### 66. Global Graph View
+### 66. Global Graph View — ✅ Shipped (v1)
+
+Shipped v1 (frontend v0.46.0): a full-screen **canvas** force-directed graph
+overlay (`GlobalGraphOverlay.svelte`, opened from the sidebar **Graph** button
+or the `Open Global Graph` command / slash command). Nodes = every `.md` note,
+sized by link degree; directional wikilink edges with arrowheads. Pan/zoom,
+click-a-node-to-open, hover-to-highlight-neighborhood, drag-to-reposition.
+Controls: search-highlight, folder + tag filters, hide-orphans toggle,
+double-click a node for **local graph** (N-hop, depth slider), and
+repulsion/link-distance sliders + a rebuild button. Data comes from
+`@utils/globalGraph` (`buildGraphData` over the tree + note contents; the same
+per-note scan the mindmap uses) and a pure velocity-Verlet sim (`stepForces`),
+both unit-tested. Kept off the Fabric whiteboard — a generated, view-only
+surface, distinct from the §34 Svelte-Flow mindmap.
+
+Deferred (phase 2): web-worker layout + Barnes-Hut for very large vaults,
+node clustering/folder aggregation at scale, tag/connector edge types.
+
+
 
 A force-directed graph of the whole vault: nodes are notes, edges are
 `[[wikilinks]]` (from the backlink index). A single surface to see the shape of
