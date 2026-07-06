@@ -7,9 +7,9 @@
  *   - view controls (folder/tag filter, orphan toggle, search highlight,
  *     local-graph focus + depth)
  *
- * Like the mindmap (§34), nothing is persisted and no `.graph` file exists —
- * the graph is rebuilt from the live tree + note contents each time it opens
- * (or on an explicit rebuild). Layout + rendering live in the overlay component.
+ * Nothing is persisted and no `.graph` file exists — the graph is rebuilt from
+ * the live tree + note contents each time it opens (or on an explicit rebuild).
+ * Layout + rendering live in the overlay component.
  */
 
 import { getTree, getCurrentRootPath } from './fileTree.svelte';
@@ -129,7 +129,7 @@ export function closeGraph(): void {
 /**
  * Rebuild the graph from the current tree: load every note once and assemble
  * the node/edge set. There is no global link index, so this loads each note
- * (the same cost as the mindmap's backlink scan).
+ * (the same per-note scan the backlinks panel uses).
  */
 export async function rebuild(): Promise<void> {
   const token = ++scanToken;

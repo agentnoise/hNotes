@@ -3,7 +3,7 @@
    * ToolButton — the shared Almanac editorial button (§5 `.eb`).
    *
    * One control used across every editor toolbar (markdown, whiteboard,
-   * mindmap, handwritten). Three forms via `variant`:
+   * handwritten). Three forms via `variant`:
    *  - `icon-only` (34×34 square) — single Lucide glyph, 18px / stroke 1.9
    *  - `icon-text` (icon + 12px/.1em/uppercase label, 7px gap)
    *  - `text` (label only — used for Paragraph ▾ and headings)

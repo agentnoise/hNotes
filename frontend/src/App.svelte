@@ -50,7 +50,6 @@
     navigateToTrash,
     isRouterInitialized,
   } from '@stores/router.svelte';
-  import { isOpen as isMindmapOpen } from '@stores/mindmap.svelte';
   import { isOpen as isGraphOpen } from '@stores/globalGraph.svelte';
 
   // True once the authenticated initial-data fetch has succeeded at least
@@ -238,12 +237,7 @@
 {#if isSwitcherOpen()}<QuickSwitcher />{/if}
 <CreateDatabaseModal />
 <AiActionProposalModal />
-<CreateWhiteboardModal />{#if isMindmapOpen()}
-  {#await import('@components/mindmap/MindmapOverlay.svelte') then { default: MindmapOverlay }}
-    <MindmapOverlay />
-  {/await}
-{/if}
-{#if isGraphOpen()}
+<CreateWhiteboardModal />{#if isGraphOpen()}
   {#await import('@components/graph/GlobalGraphOverlay.svelte') then { default: GlobalGraphOverlay }}
     <GlobalGraphOverlay />
   {/await}

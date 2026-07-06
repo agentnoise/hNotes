@@ -286,7 +286,7 @@ export function localSubgraph(
 
 /**
  * Collect every `.md` note path from the tree (depth-first).
- * Mirrors the backlinks/mindmap collectors — only markdown notes carry
+ * Mirrors the backlinks collector — only markdown notes carry
  * wikilink syntax, so databases/whiteboards are excluded.
  */
 export function collectNotePaths(tree: FileNode[]): string[] {

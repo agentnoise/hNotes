@@ -8,8 +8,8 @@
    * Responsibilities (extracted from App.svelte in §49):
    *   - Sidebar collapse/expand + resize handle
    *   - Chat panel resize handle
-   *   - Sidebar nav buttons (mindmap + trash)
-   *   - Mounts the chat panel + mindmap overlay
+   *   - Sidebar nav buttons (graph + trash)
+   *   - Mounts the chat panel + graph overlay
    *
    * NOT responsible for:
    *   - View dispatch (AppRouter)
@@ -22,7 +22,6 @@
   import TabBar from '@components/TabBar.svelte';
   import AiChatPanel from '@components/AiChatPanel.svelte';
   import AppRouter from '@components/AppRouter.svelte';
-  import GitFork from 'lucide-svelte/icons/git-fork';
   import Waypoints from 'lucide-svelte/icons/waypoints';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import FileText from 'lucide-svelte/icons/file-text';
@@ -49,7 +48,6 @@
     tabKind,
     TAB_TRASH,
   } from '@stores/tabs.svelte';
-  import { openMindmap } from '@stores/mindmap.svelte';
   import { openGraph } from '@stores/globalGraph.svelte';
   import { getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getIsOpen as isChatOpen } from '@stores/aiChatPanel.svelte';
@@ -172,15 +170,6 @@
         <TagsPanel />
       </div>
       <div class="app-sidebar-bottom">
-        <button
-          class="app-nav-btn"
-          onclick={openMindmap}
-          disabled={getWorkspaces().length === 0}
-          title="Open workspace mindmap"
-          aria-label="Open workspace mindmap"
-        >
-          <GitFork size={15} strokeWidth={1.75} /> Mindmap
-        </button>
         <button
           class="app-nav-btn"
           onclick={openGraph}

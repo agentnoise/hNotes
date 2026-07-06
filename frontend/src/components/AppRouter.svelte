@@ -13,8 +13,8 @@
    *
    * The lazy-loaded WhiteboardEditor gets a proper error boundary with a
    * Retry button — the previous {:catch} branch was a static "Failed to
-   * load" message with no recovery. The mindmap overlay is also lazy-loaded
-   * and gets the same boundary.
+   * load" message with no recovery. The global graph overlay is also
+   * lazy-loaded and gets the same boundary.
    */
   import NoteEditor from '@components/NoteEditor.svelte';
   import TrashView from '@components/TrashView.svelte';
@@ -28,7 +28,7 @@
   } from '@stores/router.svelte';
 
   // Lazy loaders. Re-invoking the arrow function re-runs the import(),
-  // which lets the error boundary's Retry button work. The mindmap
+  // which lets the error boundary's Retry button work. The global graph
   // overlay is loaded in App.svelte (it mounts as a sibling overlay,
   // not inside the main area).
   const loadWhiteboardEditor = () =>

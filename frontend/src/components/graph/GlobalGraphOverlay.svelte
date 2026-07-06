@@ -3,8 +3,7 @@
    * §66 Global Graph View — full-screen overlay.
    *
    * Renders the vault-wide wikilink graph on a <canvas> with a force-directed
-   * layout (velocity-Verlet sim from @utils/globalGraph). Distinct from the
-   * per-note radial mindmap (§34, Svelte Flow): this is a generated, view-only
+   * layout (velocity-Verlet sim from @utils/globalGraph). A generated, view-only
    * surface — pan/zoom + click-to-open + hover-to-highlight, no editing.
    */
   import { onMount, onDestroy } from 'svelte';

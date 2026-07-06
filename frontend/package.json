@@ -1,7 +1,7 @@
 {
   "name": "hnotes-frontend",
   "private": true,
-  "version": "0.46.0",
+  "version": "0.47.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -57,7 +57,6 @@
     "@tiptap/pm": "^3.22.3",
     "@tiptap/starter-kit": "^3.22.3",
     "@tiptap/suggestion": "^3.22.3",
-    "@xyflow/svelte": "^1.5.2",
     "chart.js": "^4.5.1",
     "chartjs-chart-matrix": "^3.0.4",
     "chartjs-chart-treemap": "^3.1.0",

@@ -29,7 +29,14 @@ Inline chart visualization embedded in notes, querying `.hnotesdb` databases and
 
 **Technology**: Chart.js (MIT) for all 8 chart types. Heatmap via `chartjs-chart-matrix` plugin, treemap via `chartjs-chart-treemap` plugin. ~70KB gzipped with tree-shaking. Svelte integration via thin reactive wrapper component. No custom SVG/Canvas rendering.
 
-### 34. Workspace Mindmap  ✅ Shipped
+### 34. Workspace Mindmap  ❌ Removed (superseded by §66)
+
+**Removed (frontend v0.47.0).** The radial Svelte-Flow mindmap was retired as
+redundant with the §66 Global Graph View, which covers the same "see the shape
+of the vault / navigate by structure" need with a richer force-directed graph.
+Deleted: `mindmap.svelte.ts` store, `MindmapOverlay`/`MindmapNode` components,
+`mindmapLayout` util + tests, the sidebar button, and the `@xyflow/svelte`
+dependency (no longer used anywhere). Original spec preserved below for history.
 
 A radial mindmap view of the workspace file tree enriched with backlink cross-links, always available via a toolbar button — not a file type.
 
@@ -1818,7 +1825,7 @@ repulsion/link-distance sliders + a rebuild button. Data comes from
 `@utils/globalGraph` (`buildGraphData` over the tree + note contents; the same
 per-note scan the mindmap uses) and a pure velocity-Verlet sim (`stepForces`),
 both unit-tested. Kept off the Fabric whiteboard — a generated, view-only
-surface, distinct from the §34 Svelte-Flow mindmap.
+surface. (Superseded the §34 Svelte-Flow mindmap, now removed.)
 
 Deferred (phase 2): web-worker layout + Barnes-Hut for very large vaults,
 node clustering/folder aggregation at scale, tag/connector edge types.

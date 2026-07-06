@@ -29,5 +29,5 @@ declare const __dirname: string;
 // Injected by Vite's `define` from frontend/package.json at build time.
 declare const __APP_VERSION__: string;
 
-// Side-effect CSS imports from third-party packages (highlight.js, @xyflow).
+// Side-effect CSS imports from third-party packages (e.g. highlight.js).
 declare module '*.css';

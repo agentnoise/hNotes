@@ -10,7 +10,6 @@ import { BUILT_IN_THEMES, selectThemeMode, toggleMode } from './theme.svelte';
 import { requestOpenSettings, getRegistry } from './settings.svelte';
 import { openSearch } from './search.svelte';
 import { openSwitcher } from './quickSwitcher.svelte';
-import { openMindmap } from './mindmap.svelte';
 import { openGraph } from './globalGraph.svelte';
 import { openCreateItemModal } from './createItemModal.svelte';
 import { getActions as getAiActions, isActionEnabled as isAiActionEnabled } from './aiActions.svelte';
@@ -27,7 +26,6 @@ export function registerBuiltinCommands(): void {
   registerCommand({ id: 'view.sidebar', title: 'Toggle Sidebar', group: 'View', keybinding: '⌘B', run: toggleSidebar });
   registerCommand({ id: 'nav.search', title: 'Search Notes', group: 'Navigation', keybinding: '⌘K', run: openSearch });
   registerCommand({ id: 'nav.switcher', title: 'Go to Note…', group: 'Navigation', keybinding: '⌘O', run: openSwitcher });
-  registerCommand({ id: 'view.mindmap', title: 'Open Workspace Mindmap', group: 'View', run: openMindmap });
   registerCommand({ id: 'view.graph', title: 'Open Global Graph', group: 'View', run: openGraph });
 
   // Appearance
