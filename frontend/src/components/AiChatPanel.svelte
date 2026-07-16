@@ -339,7 +339,7 @@
                 oninput={handleInputChange}
                 onkeydown={handleKeydown}
                 placeholder="Type a message... (@ to add context)"
-                rows="1"
+                rows="3"
                 disabled={isStreaming}
               ></textarea>
               {#if isStreaming}
@@ -733,10 +733,11 @@
     border-radius: 0;
     background: var(--color-chat-input-bg);
     color: var(--color-text-primary);
-    resize: none;
+    /* Vertical drag handle so the user can size the composer to taste. */
+    resize: vertical;
     line-height: 1.55;
-    min-height: 32px;
-    max-height: 120px;
+    min-height: 64px;
+    max-height: 320px;
   }
 
   .chat-input:focus {

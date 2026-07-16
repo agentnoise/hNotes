@@ -1,0 +1,22 @@
+[Unit]
+Description=hnotes backend
+
+[Container]
+Image=ghcr.io/agentnoise/hnotes-backend:0.32.0
+Pod=hnotes.pod
+Volume=%h/.config/containers/hnotes:/home/hnotes/data:Z
+Environment=HNOTES_PORT=9080
+Environment=HNOTES_DATA_DIR=/home/hnotes/data
+Environment=HNOTES_LOG_LEVEL=info
+Environment=HNOTES_LOG_FORMAT=json
+Environment=RUST_LOG=hnotes_backend=info
+HealthCmd=hnotes-backend --health-check
+HealthInterval=30s
+# Lets `podman auto-update` re-pull when you push a new image to the same tag.
+AutoUpdate=registry
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

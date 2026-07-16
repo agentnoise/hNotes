@@ -1,0 +1,14 @@
+# One pod holding the frontend + backend. Members share a network namespace,
+# so ports are published here (at the pod), not on the individual containers.
+# Install to ~/.config/containers/systemd/ (rootless) or /etc/containers/systemd/.
+[Pod]
+PodName=hnotes
+# Host 8383 -> frontend nginx on 8080 (inside the pod). Backend 9080 stays internal.
+PublishPort=8383:8080
+# Map the container's UID/GID 1000 to the host user running the pod, so the
+# backend (runs as UID 1000) can write the bind-mounted data dir owned by you.
+# The frontend uses the unprivileged nginx image, which is fine under this remap.
+UserNS=keep-id:uid=1000,gid=1000
+
+[Install]
+WantedBy=default.target

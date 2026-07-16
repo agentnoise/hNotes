@@ -17,8 +17,8 @@ services:
       context: .
       dockerfile: Containerfile
       args:
-        VERSION: "0.26.1"
-    image: hnotes-backend:0.26.1
+        VERSION: "0.32.0"
+    image: hnotes-backend:0.32.0
     container_name: hnotes-backend
     restart: unless-stopped
     environment:
@@ -47,7 +47,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Containerfile
-    image: hnotes-frontend:0.26.1
+    image: hnotes-frontend:0.50.0
     container_name: hnotes-frontend
     restart: unless-stopped
     # Plain depends_on (no health condition) — some podman-compose versions
@@ -56,4 +56,6 @@ services:
     depends_on:
       - backend
     ports:
-      - "8080:80"
+      # Frontend nginx now listens on 8080 (unprivileged image); host 8383 to
+      # match the pod deployment (8080 is often already taken).
+      - "8383:8080"
