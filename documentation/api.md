@@ -724,15 +724,17 @@ See `documentation/databases_api.md` for full details.
 
 All endpoints support `?root=` for workspace scoping. The `*path` parameter includes the `.whiteboard` extension (e.g., `Projects/ideas.whiteboard`). Whiteboards are freeform Fabric.js canvases stored as JSON with a `{"kind":"whiteboard"}` marker; the backend validates the file parses and carries that marker but not the internal Fabric schema. `POST` accepts `{ name?, parent_path? }` and returns `{ path }`; `PUT` accepts `{ data }` (the full document as a JSON string). Rename, move, trash, and delete reuse the Note CRUD endpoints. Whiteboard files appear in the file tree with `is_whiteboard: true` and are skipped by the markdown search/tag indexer.
 
-### Diagrams
+> **Removed:** the earlier `/api/v1/diagrams` (`.diagram`, Svelte Flow) endpoints were deleted wholesale in §52 when the diagram editor was replaced by Mermaid. See `documentation/mermaid.md`.
 
-| Method | Path                     | Description                        |
-| ------ | ------------------------ | ---------------------------------- |
-| POST   | `/api/v1/diagrams`       | Create a diagram at a parent path  |
-| GET    | `/api/v1/diagrams/*path` | Get diagram JSON content           |
-| PUT    | `/api/v1/diagrams/*path` | Overwrite diagram JSON (auto-save) |
+### Written Notes
 
-All endpoints support `?root=` for workspace scoping. The `*path` parameter includes the `.diagram` extension (e.g., `Projects/flow.diagram`). Diagrams are Svelte Flow node/edge graphs stored as `{ nodes, edges, viewport }` JSON with a `{"kind":"diagram"}` marker; the backend validates parse + marker only. `POST` accepts `{ name?, parent_path? }` and returns `{ path }`; `PUT` accepts `{ data }` (the full document as a JSON string). Rename, move, trash, and delete reuse the Note CRUD endpoints. Diagram files appear in the file tree with `is_diagram: true` and are skipped by the markdown search/tag indexer. The schema is kept generic so a future mindmap can reuse the `.diagram` format. Whiteboards and diagrams share a backend helper (`src/api/canvas_files.rs`) for slug generation, collision-safe naming, atomic writes, and `kind`-marker validation.
+| Method | Path                           | Description                              |
+| ------ | ------------------------------ | ---------------------------------------- |
+| POST   | `/api/v1/written-notes`        | Create a written note at a parent path   |
+| GET    | `/api/v1/written-notes/*path`  | Get written-note JSON content            |
+| PUT    | `/api/v1/written-notes/*path`  | Overwrite written-note JSON (auto-save)  |
+
+All endpoints support `?root=` for workspace scoping. The `*path` parameter includes the `.wnote` extension (e.g., `Projects/journal.wnote`). Written ("hand-written") notes are the same Fabric.js canvas as whiteboards in a restricted "notebook" layout — they reuse the `{"kind":"whiteboard"}` JSON marker, and the on-disk `.wnote` extension plus the embedded `mode` field are what distinguish them. `POST` accepts `{ name?, parent_path? }` and returns `{ path }`; `PUT` accepts `{ data }` (the full document as a JSON string). Rename, move, trash, and delete reuse the Note CRUD endpoints. Written-note files appear in the file tree with `is_written_note: true` and are skipped by the markdown search/tag indexer. Whiteboards and written notes share a backend helper (`src/api/canvas_files.rs`) for slug generation, collision-safe naming, atomic writes, and `kind`-marker validation.
 
 ### Icons
 
@@ -1323,7 +1325,7 @@ Per-type behavior:
 - **P2-002**: Extracted shared `walk_md_files` function to `src/storage/helpers.rs`, replacing 3 duplicate directory-walk implementations in `src/tags/index.rs`, `src/search/index.rs`, and `src/storage/crud.rs`. The shared function uses a `FnMut` callback pattern so callers can collect results in whatever shape they need while sharing the same dot-entry skip, recursive directory traversal, and `.md` filtering logic.
 - **P2-008**: Cached `build_col_type_map` in databases/storage. The `read_rows` and `read_single_row` functions now accept a pre-built `col_type_map` parameter instead of computing a new `HashMap` on every call. `get_database_from_conn` and `update_row` build the map once and thread it through, eliminating redundant allocations.
 - **P2-010**: Fixed `find_available_filename` TOCTOU for directory creation. Added `try_create_dir_exclusive` helper that atomically detects collisions (fails with `AlreadyExists` if directory exists). `create_folder_template` now uses a retry loop: if the chosen name collides, it advances the suffix and retries. `instantiate_folder_template` uses `try_create_dir_exclusive` instead of check-then-create. For file creation, documented that `create_new(true)` already catches the race.
-- **P2-019**: Added `Cache-Control: no-store` header to AI, diagram, and whiteboard GET responses. Affected endpoints: `GET /api/v1/ai/config`, `GET /api/v1/ai/conversations`, `GET /api/v1/ai/conversations/:id`, `GET /api/v1/diagrams/*path`, `GET /api/v1/whiteboards/*path`. These return mutable data that must not be cached by browsers or CDNs.
+- **P2-019**: Added `Cache-Control: no-store` header to AI, diagram, and whiteboard GET responses. Affected endpoints: `GET /api/v1/ai/config`, `GET /api/v1/ai/conversations`, `GET /api/v1/ai/conversations/:id`, `GET /api/v1/diagrams/*path`, `GET /api/v1/whiteboards/*path`. These return mutable data that must not be cached by browsers or CDNs. _(The `/diagrams` endpoint was later removed in §52; the same header now also covers `GET /api/v1/written-notes/*path`.)_
 
 ### v0.19.1 — AI Tag & Attribute Tools
 

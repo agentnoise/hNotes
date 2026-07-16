@@ -7,7 +7,7 @@ A one-click "Daily Note" button in the file tree header that creates (or opens) 
 A `CalendarPlus` icon button in `.tree-actions` (between Refresh and the "+ New" dropdown), wired in `FileTree.svelte`.
 
 - **Click**: calls `openOrCreateDailyNote()` from `@stores/dailyNote.svelte`.
-- **Disabled state**: `disabled={getWorkspaces().length === 0}` — greyed out and non-interactive when no workspace is active (matches the Mindmap nav button pattern at `AppShell.svelte:145`). No toast on click; the button is simply disabled.
+- **Disabled state**: `disabled={getWorkspaces().length === 0}` — greyed out and non-interactive when no workspace is active (matches the Graph nav button pattern in `AppShell.svelte`). No toast on click; the button is simply disabled.
 - **Styling**: `.icon-btn` + `.icon-btn:disabled` (`opacity: 0.4`, `cursor: not-allowed`) + `.icon-btn:hover:disabled` override (prevents hover background firing on a disabled button).
 
 ## Create / Open Flow

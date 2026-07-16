@@ -1,5 +1,11 @@
 # Enhanced Diagram Editor
 
+> **⚠️ REMOVED (§52).** The Svelte Flow `.diagram` editor described below was removed
+> wholesale — the frontend `components/diagram/` surface, the `@xyflow/svelte`
+> dependency, the `/api/v1/diagrams` endpoints, and the `.diagram` file kind are all
+> gone. Text-based **Mermaid** fences (see `documentation/mermaid.md`) replaced it.
+> This document is retained for historical reference only.
+
 ## Overview
 
 The hnotes diagram editor uses Svelte Flow (`@xyflow/svelte`) for node/edge diagrams stored as `.diagram` files. The editor supports 5 custom node types, inline text editing, a node toolbar with shape selection and color pickers, and image nodes uploaded via the asset picker.
