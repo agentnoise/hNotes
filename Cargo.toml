@@ -33,6 +33,17 @@ ring = "0.17"
 argon2 = "0.5"
 base64 = "0.22"
 wasmtime = "44"
+# Standalone desktop build (§68): embed the built SPA (frontend/dist/) into the
+# binary so one executable serves both the UI and the API — no nginx. Optional
+# and off by default, so the container/nginx deploy is unaffected. Enable with
+# `--features embed-ui` (requires `frontend/dist/` to exist at build time).
+rust-embed = { version = "8", optional = true }
+mime_guess = { version = "2", optional = true }
+dirs = { version = "5", optional = true }
+
+[features]
+default = []
+embed-ui = ["dep:rust-embed", "dep:mime_guess", "dep:dirs"]
 
 [dev-dependencies]
 tokio-test = "0.4"

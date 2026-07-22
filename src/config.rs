@@ -37,6 +37,25 @@ pub struct Settings {
     pub cors_extension_ids: Vec<String>,
 }
 
+/// The default data directory when neither `config.yaml` nor `HNOTES_DATA_DIR`
+/// sets one. The standalone desktop build (§68, `embed-ui`) defaults to the
+/// OS-standard per-user data location (`~/.local/share/hnotes`,
+/// `%APPDATA%\hnotes`, `~/Library/Application Support/hnotes`) so a
+/// double-clicked app stores notes somewhere sane. Every other build keeps
+/// `./data` (relative to CWD) — the container sets `HNOTES_DATA_DIR` explicitly
+/// anyway, so this default never applies there.
+#[cfg(feature = "embed-ui")]
+fn default_data_dir() -> String {
+    dirs::data_dir()
+        .map(|d| d.join("hnotes").to_string_lossy().into_owned())
+        .unwrap_or_else(|| "./data".to_string())
+}
+
+#[cfg(not(feature = "embed-ui"))]
+fn default_data_dir() -> String {
+    "./data".to_string()
+}
+
 fn default_session_max_age_hours() -> u64 {
     720
 }
@@ -53,7 +72,7 @@ impl Settings {
     pub fn load() -> Result<Self, ConfigError> {
         let s = Config::builder()
             .set_default("port", 9080)?
-            .set_default("data_dir", "./data")?
+            .set_default("data_dir", default_data_dir())?
             .set_default("cors_origins", Vec::<String>::new())?
             .set_default("log_level", "info")?
             .set_default("log_format", "pretty")?

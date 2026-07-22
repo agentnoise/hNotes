@@ -74,6 +74,43 @@ fn run_health_check(port: u16) -> ! {
     }
 }
 
+/// Bind the server listener. Container build: bind `0.0.0.0:<port>` (reachable
+/// by nginx / the pod) and hard-fail on a collision — the port is fixed on
+/// purpose, so a failure should be loud.
+#[cfg(not(feature = "embed-ui"))]
+async fn bind_listener(port: u16) -> tokio::net::TcpListener {
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    match tokio::net::TcpListener::bind(addr).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            error!("Failed to bind to address {}: {}", addr, e);
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Bind the server listener. Desktop build (§68): bind **loopback only** (never
+/// expose a single-user notes API to the LAN) and, if the preferred port is
+/// taken, fall back to an OS-assigned ephemeral port so a collision can't stop
+/// the app — the wrapper discovers the real port from stdout.
+#[cfg(feature = "embed-ui")]
+async fn bind_listener(port: u16) -> tokio::net::TcpListener {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    match tokio::net::TcpListener::bind(addr).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            warn!("Port {} unavailable ({}); using an OS-assigned port", port, e);
+            let fallback = SocketAddr::from(([127, 0, 0, 1], 0));
+            tokio::net::TcpListener::bind(fallback)
+                .await
+                .unwrap_or_else(|e2| {
+                    error!("Failed to bind ephemeral loopback port: {}", e2);
+                    std::process::exit(1);
+                })
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     // Check for --health-check CLI flag (used by container HEALTHCHECK)
@@ -305,17 +342,19 @@ async fn main() {
             .on_response(DefaultOnResponse::new().level(tracing::Level::INFO)),
     );
 
-    // Run it with tokio using configured port
-    let addr = SocketAddr::from(([0, 0, 0, 0], settings.port));
-    info!("hnotes backend listening on {}", addr);
+    // Bind the listener (feature-specific: container binds 0.0.0.0 and
+    // hard-fails on collision; desktop binds loopback with an ephemeral-port
+    // fallback — see bind_listener).
+    let listener = bind_listener(settings.port).await;
+    let local_addr = listener
+        .local_addr()
+        .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], settings.port)));
+    info!("hnotes backend listening on {}", local_addr);
 
-    let listener = match tokio::net::TcpListener::bind(addr).await {
-        Ok(listener) => listener,
-        Err(e) => {
-            error!("Failed to bind to address {}: {}", addr, e);
-            std::process::exit(1);
-        }
-    };
+    // Desktop wrapper (Tauri sidecar) discovers the real URL from stdout — the
+    // port may differ from the configured one after an ephemeral fallback.
+    #[cfg(feature = "embed-ui")]
+    println!("HNOTES_LISTENING_ON=http://{}", local_addr);
 
     // `into_make_service_with_connect_info::<SocketAddr>()` is required for
     // the auth middleware to see the peer IP — without it, ConnectInfo is

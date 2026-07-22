@@ -18,6 +18,11 @@ pub mod import;
 pub mod notequery;
 pub mod notes;
 pub mod search;
+/// Embedded SPA serving for the standalone desktop build (§68). Only compiled
+/// when the `embed-ui` feature is on; the default container build serves the
+/// UI via nginx and never mounts this.
+#[cfg(feature = "embed-ui")]
+pub mod spa;
 pub mod state;
 pub mod system;
 pub mod tags;
@@ -261,7 +266,15 @@ pub fn router(state: AppState) -> Router {
             post(|| async { Redirect::temporary("/api/v1/ai/complete") }),
         );
 
-    Router::new().nest("/api/v1", v1).nest("/api", legacy)
+    let app = Router::new().nest("/api/v1", v1).nest("/api", legacy);
+
+    // Standalone desktop build (§68): serve the embedded SPA as the fallback,
+    // below the /api nests so API routes always win. Default build skips this
+    // and returns 404 for non-API paths (nginx serves the UI there).
+    #[cfg(feature = "embed-ui")]
+    let app = spa::attach(app);
+
+    app
 }
 
 /// Health check endpoint.
