@@ -1,0 +1,12 @@
+{
+  "name": "hnotes-desktop-tooling",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tauri CLI for the §68 standalone desktop build. Not part of the container image (see .dockerignore).",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  },
+  "scripts": {
+    "tauri": "tauri"
+  }
+}
