@@ -1,0 +1,63 @@
+# Standalone desktop installers (§68, Phase 3).
+#
+# Builds the Tauri desktop app on each OS and uploads the installers as
+# artifacts. Triggered by a `desktop-v*` tag (kept separate from the container
+# image versioning) or manually. This is a starting point — it has not been run
+# in CI yet; adjust runner images / dep lists as needed, and add signing +
+# release-attach steps when certs are available.
+name: desktop-release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04 # older glibc → AppImage runs on more systems
+            triple: x86_64-unknown-linux-gnu
+          - os: windows-latest
+            triple: x86_64-pc-windows-msvc
+          - os: macos-latest
+            triple: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux webview deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            librsvg2-dev libayatana-appindicator3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Tauri CLI + frontend deps
+        run: |
+          npm install
+          npm --prefix frontend ci
+
+      - name: Build installers
+        shell: bash
+        run: ./src-tauri/build-installers.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hnotes-desktop-${{ matrix.triple }}
+          if-no-files-found: ignore
+          path: |
+            src-tauri/target/release/bundle/**/*.deb
+            src-tauri/target/release/bundle/**/*.rpm
+            src-tauri/target/release/bundle/**/*.AppImage
+            src-tauri/target/release/bundle/**/*.msi
+            src-tauri/target/release/bundle/**/*.exe
+            src-tauri/target/release/bundle/**/*.dmg

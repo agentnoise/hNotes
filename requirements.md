@@ -2022,16 +2022,27 @@ back the standalone Database viewer too). Notes-source results are read-only
 
 ---
 
-### 68. Standalone Desktop App — 📋 Planned
+### 68. Standalone Desktop App — ✅ Shipped (Linux; Win/macOS via CI)
 
-Ship hnotes as a **single downloadable installer** (Linux Flatpak/AppImage/`.deb`,
+Ship hnotes as a **single downloadable installer** (Linux AppImage/`.deb`/`.rpm`,
 Windows `.msi`/NSIS `.exe`, macOS `.dmg`) alongside the existing Podman pod. The
 architecture is well-suited: the frontend uses **relative** API paths
 (`API_BASE = '/api/v1'`) and the backend is a self-contained Rust binary, so the
-nginx layer (static-SPA serving + same-origin API) can collapse into the binary.
-Package that fused binary with **Tauri** (Rust + system-webview, no bundled
+nginx layer (static-SPA serving + same-origin API) collapses into the binary.
+That fused binary is packaged with **Tauri** (Rust + system-webview, no bundled
 Chromium) to emit native installers from one codebase. See
-`goals/68-standalone-desktop-app.md` for the full plan.
+`goals/68-standalone-desktop-app.md` and `documentation/desktop_build.md`.
+
+**Shipped:** Phase 1 — `embed-ui` Cargo feature fuses the SPA into the backend
+(serves SPA + API on one loopback port, per-user data dir, CSP headers). Phase 2
+— `src-tauri/` Tauri shell runs the fused backend as a sidecar and opens the
+window at its announced URL. Phase 3 — `tauri build` produces the installers;
+Linux `.deb`/`.rpm`/`.AppImage` built + the AppImage verified running, plus a
+`desktop-release` CI matrix for all three OSes. The container/pod deploy is
+untouched — all of this is behind the off-by-default `embed-ui` feature.
+
+**Deferred:** Flatpak target (separate manifest; Tauri emits deb/rpm/AppImage
+natively), code-signing/notarization, auto-update.
 
 #### Behaviour
 
