@@ -2022,6 +2022,56 @@ back the standalone Database viewer too). Notes-source results are read-only
 
 ---
 
+### 68. Standalone Desktop App — 📋 Planned
+
+Ship hnotes as a **single downloadable installer** (Linux Flatpak/AppImage/`.deb`,
+Windows `.msi`/NSIS `.exe`, macOS `.dmg`) alongside the existing Podman pod. The
+architecture is well-suited: the frontend uses **relative** API paths
+(`API_BASE = '/api/v1'`) and the backend is a self-contained Rust binary, so the
+nginx layer (static-SPA serving + same-origin API) can collapse into the binary.
+Package that fused binary with **Tauri** (Rust + system-webview, no bundled
+Chromium) to emit native installers from one codebase. See
+`goals/68-standalone-desktop-app.md` for the full plan.
+
+#### Behaviour
+
+- One installer per OS; app runs as a native window (Tauri) over a loopback
+  server, notes stored in the OS-standard per-user data dir.
+- The container/pod deploy stays a first-class target — installers are additive.
+
+#### Architecture
+
+- **Phase 1 — fuse the SPA into the binary:** serve `frontend/dist/` from axum
+  (`rust-embed` for release / `ServeDir` for dev) mounted at `/` with an SPA
+  fallback, alongside the `/api/v1` nest. Relative API paths keep working
+  same-origin → **no frontend change**. Also: per-user `data_dir` default via the
+  `dirs` crate, and move nginx's CSP into a tower layer. Independently useful (a
+  single-port container image drops nginx too).
+- **Phase 2 — Tauri shell:** window points at `http://127.0.0.1:PORT/` served by
+  the fused binary (run as a sidecar), preserving the relative-path origin model.
+- **Phase 3 — installer targets + optional CI matrix** for the per-OS bundles.
+
+#### Acceptance
+
+- The single binary serves the whole app on one port with no nginx/proxy.
+- `tauri build` produces a runnable native bundle; notes persist in the per-user
+  data dir; local/`host.containers.internal` Ollama still reachable.
+
+#### Open questions / decisions
+
+1. **`rust-embed` vs `ServeDir`** for Phase 1? (Rec: `rust-embed` release, dev
+   `ServeDir` behind a feature.)
+2. **Backend as Tauri sidecar vs embedded thread?** (Rec: sidecar first.)
+3. **Chromeless-window-over-local-server (A) vs bundled assets + absolute API
+   base (B)?** (Rec: A — least friction, keeps relative paths.)
+
+#### Non-goals (v1)
+
+- Auto-update, code-signing/notarization, multi-user/networked mode, mobile
+  targets, and removing the container deploy.
+
+---
+
 ## Status Summary
 
 | Phase            | Status         |
