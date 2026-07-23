@@ -12,7 +12,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 config = "0.14"
 serde_yaml = "0.9"
-nix = { version = "0.29", features = ["user"] }
 uuid = { version = "1.0", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 tower-http = { version = "0.5", features = ["trace", "cors"] }
@@ -40,6 +39,11 @@ wasmtime = "44"
 rust-embed = { version = "8", optional = true }
 mime_guess = { version = "2", optional = true }
 dirs = { version = "5", optional = true }
+
+# `nix` provides the Unix `getuid` root check in main.rs; it has no Windows
+# equivalent (the crate builds empty there), so scope it to Unix targets.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.29", features = ["user"] }
 
 [features]
 default = []

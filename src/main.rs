@@ -17,6 +17,7 @@ mod templates;
 mod themes;
 mod workspaces;
 
+#[cfg(unix)]
 use nix::unistd::{getuid, Uid};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -135,7 +136,9 @@ async fn main() {
     // Initialize structured logging with config-driven level and format
     logging::init(&settings.log_level, &settings.log_format);
 
-    // Rootless Check: Native Rust implementation using nix
+    // Rootless Check: Native Rust implementation using nix (Unix only; Windows
+    // has no uid concept and the desktop build never runs as a container root).
+    #[cfg(unix)]
     if getuid() == Uid::from(0) {
         warn!("hnotes is running as root. For security, rootless Podman is recommended.");
     }

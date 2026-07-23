@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run copy-wasm && vite build",
-    "copy-wasm": "cp node_modules/sql.js/dist/sql-wasm-browser.wasm public/sql-wasm-browser.wasm",
+    "copy-wasm": "node -e \"require('fs').copyFileSync('node_modules/sql.js/dist/sql-wasm-browser.wasm','public/sql-wasm-browser.wasm')\"",
     "postinstall": "npm run copy-wasm",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",

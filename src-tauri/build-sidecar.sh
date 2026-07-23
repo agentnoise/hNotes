@@ -14,6 +14,13 @@ cd "$(dirname "$0")"
 BACKEND_DIR="$(cd .. && pwd)"
 TRIPLE="$(rustc -vV | sed -n 's/host: //p')"
 
+# On Windows, Cargo emits `hnotes-backend.exe` and Tauri resolves the sidecar
+# as `binaries/<name>-<triple>.exe`. Add the suffix on Windows targets.
+EXE=""
+case "$TRIPLE" in
+  *windows*) EXE=".exe" ;;
+esac
+
 PROFILE_FLAG="--release"
 PROFILE_DIR="release"
 if [[ "${1:-}" == "--debug" ]]; then
@@ -25,5 +32,5 @@ echo "Building fused backend ($PROFILE_DIR, features=embed-ui) for $TRIPLE ..."
 ( cd "$BACKEND_DIR" && cargo build $PROFILE_FLAG --features embed-ui )
 
 mkdir -p binaries
-cp "$BACKEND_DIR/target/$PROFILE_DIR/hnotes-backend" "binaries/hnotes-backend-$TRIPLE"
-echo "Staged binaries/hnotes-backend-$TRIPLE"
+cp "$BACKEND_DIR/target/$PROFILE_DIR/hnotes-backend$EXE" "binaries/hnotes-backend-$TRIPLE$EXE"
+echo "Staged binaries/hnotes-backend-$TRIPLE$EXE"
