@@ -161,6 +161,13 @@ pub fn validate_manifest(json: &serde_json::Value) -> Result<PluginManifest, Str
         if server.wasm.trim().is_empty() {
             return Err("'server.wasm' cannot be empty".to_string());
         }
+        // The wasm path is joined onto the plugin directory when the module is
+        // loaded (`get_plugin_wasm_bytes`). Constrain it to a relative path
+        // inside that directory so a hand-crafted manifest can't escape via
+        // `../` traversal, an absolute path, or a Windows drive/backslash form.
+        if let Err(e) = crate::storage::path_util::validate_user_path(server.wasm.trim(), false) {
+            return Err(format!("'server.wasm' is not a valid relative path: {}", e));
+        }
         if let Some(ref sched) = server.schedule {
             if sched.every_seconds < SCHEDULE_MIN_SECONDS {
                 return Err(format!(
@@ -308,6 +315,35 @@ mod tests {
         let mut json = valid_manifest_json();
         json["server"]["wasm"] = serde_json::Value::String("  ".to_string());
         assert!(validate_manifest(&json).is_err());
+    }
+
+    #[test]
+    fn test_validate_manifest_rejects_traversing_server_wasm() {
+        // A hand-crafted manifest must not be able to point `server.wasm` at a
+        // file outside the plugin directory. Traversal, absolute, and Windows
+        // drive/backslash forms are all rejected before the module is read.
+        for bad in [
+            "../../../etc/passwd",
+            "/etc/passwd",
+            "sub/../../escape.wasm",
+            "C:\\Windows\\evil.wasm",
+            "bin\\plugin.wasm",
+        ] {
+            let mut json = valid_manifest_json();
+            json["server"]["wasm"] = serde_json::Value::String(bad.to_string());
+            assert!(
+                validate_manifest(&json).is_err(),
+                "should reject server.wasm = {bad:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn test_validate_manifest_accepts_nested_server_wasm() {
+        // A legitimate relative path into a subdirectory still validates.
+        let mut json = valid_manifest_json();
+        json["server"]["wasm"] = serde_json::Value::String("bin/plugin.wasm".to_string());
+        assert!(validate_manifest(&json).is_ok());
     }
 
     #[test]

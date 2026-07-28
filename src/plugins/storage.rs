@@ -344,7 +344,17 @@ pub fn get_plugin_wasm_bytes(root: &Path, plugin_id: &str) -> io::Result<Vec<u8>
         )
     })?;
 
-    let full_path = root.join(PLUGINS_DIR).join(plugin_id).join(&wasm_path);
+    // Defense-in-depth: `validate_manifest` already rejects a traversing
+    // `server.wasm`, but re-check at the sink so this `fs::read` stays safe
+    // even if the call path is refactored to skip manifest validation.
+    crate::storage::path_util::validate_user_path(wasm_path.trim(), false).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Invalid 'server.wasm' path: {}", e),
+        )
+    })?;
+
+    let full_path = root.join(PLUGINS_DIR).join(plugin_id).join(wasm_path.trim());
     fs::read(&full_path)
 }
 
