@@ -181,7 +181,10 @@ async fn main() {
     let config = workspace_manager.config().await;
     let mut roots: Vec<(bool, std::path::PathBuf)> = Vec::new();
     for ws in &config.workspaces {
-        roots.push((ws.root_path.starts_with('/'), std::path::PathBuf::from(&ws.root_path)));
+        roots.push((
+            crate::storage::path_util::is_absolute_root(&ws.root_path),
+            std::path::PathBuf::from(&ws.root_path),
+        ));
     }
     let roots_refs: Vec<(bool, &std::path::Path)> = roots
         .iter()

@@ -78,13 +78,13 @@ pub fn resolve_effective_root(
             validate_root_path(r)?;
 
             let root_str = r.trim();
-            if !root_str.starts_with('/') {
+            if !crate::storage::path_util::is_absolute_root(root_str) {
                 return Err(AppError::user(
                     std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
-                        "Workspace root path must be an absolute path starting with /",
+                        "Workspace root path must be an absolute path",
                     ),
-                    "Workspace root path must be an absolute path starting with /".to_string(),
+                    "Workspace root path must be an absolute path (e.g. /home/user/Notes or C:\\Users\\You\\Notes)".to_string(),
                 ));
             }
 
@@ -134,7 +134,7 @@ pub fn join_root(root: &str, path: &str) -> String {
 /// For no root (unscoped), the relative path is used as-is.
 pub fn tag_index_path(query_root: &Option<String>, relative_path: &str) -> String {
     match query_root {
-        Some(r) if !r.trim().is_empty() && r.trim().starts_with('/') => {
+        Some(r) if !r.trim().is_empty() && crate::storage::path_util::is_absolute_root(r.trim()) => {
             join_root(r.trim(), relative_path)
         }
         _ => relative_path.to_string(),

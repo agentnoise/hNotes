@@ -60,7 +60,7 @@ pub async fn search_notes(
     let _root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     let root_prefix = match &query.root {
-        Some(r) if !r.trim().is_empty() && r.trim().starts_with('/') => {
+        Some(r) if !r.trim().is_empty() && crate::storage::path_util::is_absolute_root(r.trim()) => {
             Some(tag_index_path(&query.root, ""))
         }
         _ => None,

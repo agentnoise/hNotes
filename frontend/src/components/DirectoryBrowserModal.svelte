@@ -1,6 +1,7 @@
 <script lang="ts">
   import { listDirectory, createDirectory, ApiRequestError } from '@api/client';
   import type { DirectoryEntry } from '@app-types/index';
+  import { joinPath, pathBreadcrumbs } from '@utils/pathUtils';
   import Folder from 'lucide-svelte/icons/folder';
   import FileText from 'lucide-svelte/icons/file-text';
 
@@ -56,8 +57,9 @@
 
   function enter(entry: DirectoryEntry): void {
     if (!entry.is_dir || !currentPath) return;
-    const sep = currentPath.endsWith('/') ? '' : '/';
-    load(currentPath + sep + entry.name);
+    // Join with the current path's own separator so Windows (`\`) paths don't
+    // get a stray forward slash appended.
+    load(joinPath(currentPath, entry.name));
   }
 
   function goUp(): void {
@@ -144,17 +146,7 @@
     }
   }
 
-  const breadcrumbs = $derived.by(() => {
-    if (!currentPath) return [];
-    const parts = currentPath.split('/').filter(Boolean);
-    const segs: { label: string; path: string }[] = [{ label: '/', path: '/' }];
-    let accum = '';
-    for (const p of parts) {
-      accum += '/' + p;
-      segs.push({ label: p, path: accum });
-    }
-    return segs;
-  });
+  const breadcrumbs = $derived.by(() => pathBreadcrumbs(currentPath ?? ''));
 </script>
 
 {#if isOpen}
@@ -187,7 +179,7 @@
           type="text"
           bind:value={typedPath}
           onkeydown={handleTypedKey}
-          placeholder="/absolute/path"
+          placeholder="Absolute path"
           aria-label="Path"
         />
         <button class="dir-go-btn" onclick={goToTyped} disabled={loading}>Go</button>

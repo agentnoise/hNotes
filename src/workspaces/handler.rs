@@ -129,34 +129,17 @@ fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Res
                 "Workspace root_path cannot be empty".to_string(),
             ));
         }
-        // Require an absolute path (starts with / on Unix, or drive letter on Windows)
-        if !trimmed.starts_with('/') {
-            #[cfg(windows)]
-            {
-                // On Windows, also accept drive-letter paths like C:\
-                if !(trimmed.len() >= 2
-                    && trimmed.as_bytes()[1] == b':'
-                    && (trimmed.as_bytes()[2] == b'\\' || trimmed.as_bytes()[2] == b'/'))
-                {
-                    return Err(AppError::user(
-                        std::io::Error::new(
-                            std::io::ErrorKind::InvalidInput,
-                            "Workspace root_path must be an absolute path",
-                        ),
-                        "Workspace root_path must be an absolute path".to_string(),
-                    ));
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                return Err(AppError::user(
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "Workspace root_path must be an absolute path starting with /",
-                    ),
-                    "Workspace root_path must be an absolute path starting with /".to_string(),
-                ));
-            }
+        // Require an absolute path. Accepts POSIX (`/…`) and Windows
+        // (`C:\…`, UNC) forms via the shared predicate so the create/update
+        // gate agrees with `resolve_effective_root` and the tag-index keying.
+        if !crate::storage::path_util::is_absolute_root(trimmed) {
+            return Err(AppError::user(
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Workspace root_path must be an absolute path",
+                ),
+                "Workspace root_path must be an absolute path (e.g. /home/user/Notes or C:\\Users\\You\\Notes)".to_string(),
+            ));
         }
         // Defense-in-depth: reject path traversal sequences in root_path
         if trimmed.split(&['/', '\\']).any(|segment| segment == "..") {

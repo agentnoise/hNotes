@@ -20,6 +20,7 @@
   } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { isWorkspaceCreateRequested, consumeWorkspaceCreateRequest } from '@stores/settings.svelte';
+  import { isAbsolutePath } from '@utils/pathUtils';
   import ConfirmModal from './ConfirmModal.svelte';
   import DirectoryBrowserModal from './DirectoryBrowserModal.svelte';
   import Pencil from 'lucide-svelte/icons/pencil';
@@ -114,8 +115,9 @@
       formError = 'Root path is required';
       return;
     }
-    if (!trimmedRootPath.startsWith('/')) {
-      formError = 'Root path must be an absolute path (e.g., /home/user/MyNotes)';
+    if (!isAbsolutePath(trimmedRootPath)) {
+      formError =
+        'Root path must be an absolute path (e.g., /home/user/MyNotes or C:\\Users\\You\\Notes)';
       return;
     }
 

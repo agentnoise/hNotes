@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ApiRequestError } from '@api/client';
   import { createWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
+  import { basename } from '@utils/pathUtils';
   import DirectoryBrowserModal from './DirectoryBrowserModal.svelte';
 
   interface Props {
@@ -22,14 +23,6 @@
   /** Whether the directory browser modal is open */
   let showDirectoryBrowser = $state(false);
 
-  /** Extract folder name from an absolute path (e.g. "/home/user/MyNotes" → "MyNotes") */
-  function folderNameFromPath(path: string): string {
-    // Remove trailing slashes, take the last segment
-    const trimmed = path.replace(/\/+$/, '');
-    const lastSlash = trimmed.lastIndexOf('/');
-    return lastSlash >= 0 ? trimmed.slice(lastSlash + 1) : trimmed;
-  }
-
   function handleChooseFolder(): void {
     // Guard: only allow if workspaces are still empty. Prevents the dialog
     // from opening during init races where the CTA briefly mounts before
@@ -47,7 +40,7 @@
       return;
     }
     selectedPath = path;
-    workspaceName = folderNameFromPath(path);
+    workspaceName = basename(path);
     showNameInput = true;
     phase = 'naming';
   }

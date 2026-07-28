@@ -45,7 +45,42 @@ pub async fn list_directory(
 }
 
 fn default_start_path() -> String {
-    std::env::var("HOME").unwrap_or_else(|_| "/".to_string())
+    #[cfg(windows)]
+    {
+        // Windows has no `HOME`; the user profile is the sensible landing spot.
+        // HOMEDRIVE+HOMEPATH is the documented fallback, then the C: root.
+        std::env::var("USERPROFILE")
+            .or_else(|_| {
+                let drive = std::env::var("HOMEDRIVE")?;
+                let path = std::env::var("HOMEPATH")?;
+                Ok::<String, std::env::VarError>(format!("{drive}{path}"))
+            })
+            .unwrap_or_else(|_| "C:\\".to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("HOME").unwrap_or_else(|_| "/".to_string())
+    }
+}
+
+/// Turn a canonicalized path into the form the user recognizes and other tools
+/// accept. On Windows, `std::fs::canonicalize` yields verbatim paths like
+/// `\\?\C:\Users\You`; that prefix breaks path concatenation in the browse UI
+/// (the frontend appends `\name`, and verbatim paths don't accept the joined
+/// result cleanly) and looks alien to users, so we strip it. On other platforms
+/// this is the identity.
+fn display_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    #[cfg(windows)]
+    {
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{rest}");
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return rest.to_string();
+        }
+    }
+    s.into_owned()
 }
 
 fn list_inner(raw: &str) -> io::Result<ListDirectoryResponse> {
@@ -77,8 +112,8 @@ fn list_inner(raw: &str) -> io::Result<ListDirectoryResponse> {
         _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
 
-    let canon_str = canon.to_string_lossy().into_owned();
-    let parent = canon.parent().map(|p| p.to_string_lossy().into_owned());
+    let canon_str = display_path(&canon);
+    let parent = canon.parent().map(display_path);
 
     Ok(ListDirectoryResponse {
         path: canon_str,
@@ -162,6 +197,6 @@ fn create_inner(parent: &str, name: &str) -> io::Result<CreateDirectoryResponse>
     // directories, and so we get AlreadyExists when the target collides.
     std::fs::create_dir(&new_path)?;
     Ok(CreateDirectoryResponse {
-        path: new_path.to_string_lossy().into_owned(),
+        path: display_path(&new_path),
     })
 }

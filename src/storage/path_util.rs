@@ -62,6 +62,26 @@ pub fn validate_user_path(path: &str, allow_empty: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// True when `path` is an absolute workspace-root path.
+///
+/// Accepts POSIX (`/…`), Windows drive-letter (`C:\…` or `C:/…`), and Windows
+/// UNC (`\\server\share`) forms on **all** targets, so a root created by one
+/// build — e.g. `C:\Users\You\Notes` from the Windows desktop app — validates
+/// identically everywhere. This is the single source of truth for "is this an
+/// absolute root"; every `?root=` gate and tag-index keying decision routes
+/// through it so their notions of absolute never drift apart. The filesystem
+/// remains the final arbiter of whether the path actually exists.
+pub fn is_absolute_root(path: &str) -> bool {
+    let p = path.trim();
+    if p.starts_with('/') || p.starts_with("\\\\") {
+        return true;
+    }
+    // Drive-letter root: `C:\` or `C:/`. Require the separator (a bare `C:` is
+    // drive-*relative*, not absolute) so index keys and fs joins stay well-formed.
+    let b = p.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'/' || b[2] == b'\\')
+}
+
 /// Validate a user-supplied workspace root path (absolute, no `..` segments,
 /// no null bytes, no double slashes).
 pub fn validate_root_path(root: &str) -> io::Result<()> {
@@ -264,5 +284,27 @@ mod tests {
     fn validate_root_accepts_well_formed_roots() {
         assert!(validate_root_path("/home/user/notes").is_ok());
         assert!(validate_root_path("./relative/path").is_ok());
+    }
+
+    // ---- is_absolute_root ----
+
+    #[test]
+    fn is_absolute_root_accepts_posix_and_windows() {
+        assert!(is_absolute_root("/home/user/notes"));
+        assert!(is_absolute_root("C:\\Users\\You\\Notes"));
+        assert!(is_absolute_root("c:/Users/You/Notes"));
+        assert!(is_absolute_root("\\\\server\\share\\notes"));
+        assert!(is_absolute_root("  /home/user  ")); // trims first
+    }
+
+    #[test]
+    fn is_absolute_root_rejects_relative_and_drive_relative() {
+        assert!(!is_absolute_root("notes"));
+        assert!(!is_absolute_root("./notes"));
+        assert!(!is_absolute_root("../notes"));
+        // A bare drive letter is drive-*relative*, not absolute.
+        assert!(!is_absolute_root("C:"));
+        assert!(!is_absolute_root("C:notes"));
+        assert!(!is_absolute_root(""));
     }
 }

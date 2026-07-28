@@ -534,7 +534,7 @@ pub async fn update_conversation(
 
 async fn resolve_workspace_id(state: &AppState, root: &Option<String>) -> Result<String, AppError> {
     let effective_root = if let Some(root_str) = root {
-        if !root_str.starts_with('/') {
+        if !crate::storage::path_util::is_absolute_root(root_str) {
             return Err(AppError::user(
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "Root path must be absolute"),
                 "Root path must be absolute".to_string(),
