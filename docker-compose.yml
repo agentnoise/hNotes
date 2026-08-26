@@ -17,8 +17,8 @@ services:
       context: .
       dockerfile: Containerfile
       args:
-        VERSION: "0.32.0"
-    image: hnotes-backend:0.32.0
+        VERSION: "0.33.0"
+    image: hnotes-backend:0.33.0
     container_name: hnotes-backend
     restart: unless-stopped
     environment:
@@ -47,7 +47,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Containerfile
-    image: hnotes-frontend:0.50.0
+    image: hnotes-frontend:0.51.0
     container_name: hnotes-frontend
     restart: unless-stopped
     # Plain depends_on (no health condition) — some podman-compose versions
