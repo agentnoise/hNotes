@@ -13,6 +13,8 @@ import {
   extractWikilinks,
   getNoteNameFromPath,
   fileNodeKind,
+  wikilinkTarget,
+  stripKnownExtension,
 } from '@utils/wikilinkResolver';
 import type { FileNode } from '@app-types/index';
 
@@ -152,6 +154,54 @@ describe('wikilinkResolver', () => {
       expect(result).not.toBeNull();
       expect(result!.exists).toBe(false);
     });
+
+    describe('same-named disambiguation (exact path)', () => {
+      // Two databases both named "Task" in different folders — the reported bug.
+      const dupTree: FileNode[] = [
+        {
+          name: 'Journal',
+          path: 'Journal',
+          is_dir: true,
+          children: [
+            { name: 'Task.hnotesdb', path: 'Journal/Task.hnotesdb', is_dir: false, children: null, is_database: true },
+          ],
+        },
+        {
+          name: 'Work',
+          path: 'Work',
+          is_dir: true,
+          children: [
+            { name: 'Task.hnotesdb', path: 'Work/Task.hnotesdb', is_dir: false, children: null, is_database: true },
+          ],
+        },
+      ];
+
+      it('resolves a full-path target to that exact node, not the first match', () => {
+        const result = resolveWikilink('Work/Task', dupTree);
+        expect(result).not.toBeNull();
+        expect(result!.path).toBe('Work/Task.hnotesdb');
+        expect(result!.exists).toBe(true);
+      });
+
+      it('resolves the other duplicate by its own path', () => {
+        const result = resolveWikilink('Journal/Task', dupTree);
+        expect(result!.path).toBe('Journal/Task.hnotesdb');
+      });
+
+      it('a bare ambiguous name still falls back to the first match (legacy links)', () => {
+        const result = resolveWikilink('Task', dupTree);
+        expect(result!.path).toBe('Journal/Task.hnotesdb');
+      });
+
+      it('matches a full path whether or not the extension is included', () => {
+        expect(resolveWikilink('Work/Task.hnotesdb', dupTree)!.path).toBe('Work/Task.hnotesdb');
+      });
+
+      it('ignores an alias suffix when resolving', () => {
+        const result = resolveWikilink('Work/Task|Task', dupTree);
+        expect(result!.path).toBe('Work/Task.hnotesdb');
+      });
+    });
   });
 
   describe('getAllNoteNames', () => {
@@ -274,6 +324,35 @@ describe('wikilinkResolver', () => {
 
     it('extracts adjacent wikilinks', () => {
       expect(extractWikilinks('[[A]][[B]]')).toEqual(['A', 'B']);
+    });
+
+    it('strips the alias, returning only the target', () => {
+      expect(extractWikilinks('[[Work/Task|Task]]')).toEqual(['Work/Task']);
+      expect(extractWikilinks('link [[folder/note|My Note]] here')).toEqual(['folder/note']);
+    });
+  });
+
+  describe('wikilinkTarget', () => {
+    it('returns the part before the first pipe', () => {
+      expect(wikilinkTarget('folder/note|Display')).toBe('folder/note');
+    });
+    it('returns the whole string when there is no pipe', () => {
+      expect(wikilinkTarget('folder/note')).toBe('folder/note');
+    });
+    it('keeps only the first pipe as the separator', () => {
+      expect(wikilinkTarget('a|b|c')).toBe('a');
+    });
+  });
+
+  describe('stripKnownExtension', () => {
+    it('strips known extensions but keeps the folder path', () => {
+      expect(stripKnownExtension('folder/note.md')).toBe('folder/note');
+      expect(stripKnownExtension('a/b/Task.hnotesdb')).toBe('a/b/Task');
+      expect(stripKnownExtension('Canvas.whiteboard')).toBe('Canvas');
+    });
+    it('leaves unknown or absent extensions alone', () => {
+      expect(stripKnownExtension('folder/readme')).toBe('folder/readme');
+      expect(stripKnownExtension('note.txt')).toBe('note.txt');
     });
   });
 });

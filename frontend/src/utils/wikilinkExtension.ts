@@ -31,6 +31,7 @@
 import { Extension } from '@tiptap/core';
 import { Suggestion } from '@tiptap/suggestion';
 import { PluginKey } from '@tiptap/pm/state';
+import { stripKnownExtension } from '@utils/wikilinkResolver';
 
 /** Plugin key for the wikilink suggestion plugin */
 export const WIKILINK_PLUGIN_KEY = new PluginKey('wikilink');
@@ -282,6 +283,12 @@ export const WikilinkExtension = Extension.create({
           // Extend range by -1 to delete both brackets
           // range.from points to the second '[', so range.from-1 is the first '['
           const extendedFrom = Math.max(0, range.from - 1);
+          // Store the full workspace path (extension stripped) as the target so
+          // the link resolves to THIS specific item, not the first tree node
+          // that happens to share its name. The display text stays the short
+          // name; serialization emits `[[path|name]]` when they differ and a
+          // clean `[[name]]` when they don't (see WikilinkMark).
+          const target = stripKnownExtension(props.path);
           editor
             .chain()
             .focus()
@@ -289,7 +296,7 @@ export const WikilinkExtension = Extension.create({
             .insertContent({
               type: 'text',
               text: props.name,
-              marks: [{ type: 'wikilink', attrs: { target: props.name } }],
+              marks: [{ type: 'wikilink', attrs: { target } }],
             })
             .run();
         },

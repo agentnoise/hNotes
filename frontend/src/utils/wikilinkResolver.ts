@@ -12,14 +12,38 @@
 
 import type { FileNode } from '@app-types/index';
 
+/** File extensions that are stripped when comparing/deriving wikilink targets. */
+const KNOWN_EXT_RE = /\.(md|hnotesdb|whiteboard|wnote)$/i;
+
 /**
- * Extract the note name (without .md extension) from a file node path.
+ * Strip a known hnotes file extension from a path, preserving any folder
+ * prefix. e.g., "folder/note.md" → "folder/note", "MyDB.hnotesdb" → "MyDB".
+ * Unlike {@link noteNameFromPath}, this keeps the full path.
+ */
+export function stripKnownExtension(path: string): string {
+  return path.replace(KNOWN_EXT_RE, '');
+}
+
+/**
+ * Extract the note name (without extension) from a file node path.
  * e.g., "folder/note.md" → "note", "note.md" → "note"
  */
 export function noteNameFromPath(path: string): string {
-  const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|wnote)$/i, '');
+  const withoutExt = stripKnownExtension(path);
   const segments = withoutExt.split('/');
   return segments[segments.length - 1] || '';
+}
+
+/**
+ * Given a raw wikilink target that may carry an Obsidian-style alias
+ * (`path/to/note|Display Text`), return just the resolvable target part
+ * (everything before the first `|`). Targets without a pipe are returned
+ * unchanged. The display alias is purely cosmetic and never used for
+ * resolution.
+ */
+export function wikilinkTarget(raw: string): string {
+  const pipe = raw.indexOf('|');
+  return pipe >= 0 ? raw.slice(0, pipe) : raw;
 }
 
 /**
@@ -40,9 +64,21 @@ export interface WikilinkResolution {
  * @returns The resolution result, or null if no match found
  */
 export function resolveWikilink(
-  target: string,
+  rawTarget: string,
   tree: FileNode[],
 ): WikilinkResolution | null {
+  // Drop any `|alias` display suffix — only the path/name part resolves.
+  const target = wikilinkTarget(rawTarget);
+
+  // Strategy 0: Exact path match. When a link carries a full workspace path
+  // (as dropdown-inserted links now do), resolve to that exact node. This is
+  // what disambiguates same-named files/databases — a bare-name match would
+  // otherwise always pick the first one in the tree.
+  const exactPath = findNodeByExactPath(target, tree);
+  if (exactPath) {
+    return { path: exactPath.path, exists: true };
+  }
+
   // Strategy 1: Exact name match (target matches a note name exactly)
   const exactMatch = findNodeByName(target, tree, false);
   if (exactMatch) {
@@ -70,6 +106,28 @@ export function resolveWikilink(
   // Use the target as a root-level note path with .md extension
   const suggestedPath = target.endsWith('.md') ? target : `${target}.md`;
   return { path: suggestedPath, exists: false };
+}
+
+/**
+ * Find a file node whose path matches `target` exactly — either the raw path
+ * or the path with its known extension stripped (so both "folder/Task" and
+ * "folder/Task.hnotesdb" match the same node). Searches recursively. This is
+ * the disambiguating lookup for links that carry a full path.
+ */
+function findNodeByExactPath(target: string, tree: FileNode[]): FileNode | null {
+  const targetStripped = stripKnownExtension(target);
+  for (const node of tree) {
+    if (!node.is_dir) {
+      if (node.path === target || stripKnownExtension(node.path) === targetStripped) {
+        return node;
+      }
+    }
+    if (node.is_dir && node.children) {
+      const found = findNodeByExactPath(target, node.children);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 /**
@@ -179,14 +237,16 @@ export function filterNoteNames(
 
 /**
  * Extract all wikilink targets from a markdown content string.
- * Returns an array of target strings found in [[target]] syntax.
+ * Returns an array of target strings found in [[target]] syntax. Any
+ * `|alias` display suffix is stripped so callers (backlinks, graph) key on
+ * the resolvable target, not the cosmetic label.
  */
 export function extractWikilinks(content: string): string[] {
   const regex = /\[\[([^\]]+?)\]\]/g;
   const targets: string[] = [];
   let match: RegExpExecArray | null;
   while ((match = regex.exec(content)) !== null) {
-    targets.push(match[1]);
+    targets.push(wikilinkTarget(match[1]));
   }
   return targets;
 }

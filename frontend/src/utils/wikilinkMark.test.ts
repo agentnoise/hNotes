@@ -90,6 +90,34 @@ describe('wikilinkMark', () => {
       expect(md).toContain('[[wikilink]]');
       editor.destroy();
     });
+
+    it('round-trips an aliased [[target|display]] link, preserving both parts', () => {
+      const editor = createHnotesEditor('See [[Work/Task|Task]] today');
+      const md = getMarkdownFromEditor(editor);
+      expect(md).toContain('[[Work/Task|Task]]');
+      expect(md).not.toContain('\\[\\[');
+      editor.destroy();
+    });
+
+    it('shows only the display label in the rendered link, targets the path', () => {
+      const editor = createHnotesEditor('[[Work/Task|Task]]');
+      const html = editor.getHTML();
+      expect(html).toContain('data-wikilink="Work/Task"');
+      // Visible text is the alias, not the path.
+      expect(html).toContain('>Task<');
+      expect(html).not.toContain('>Work/Task<');
+      editor.destroy();
+    });
+
+    it('collapses to a clean [[name]] when target equals the display text', () => {
+      // A plain link whose target and label match must not gain a redundant
+      // `name|name` alias on save.
+      const editor = createHnotesEditor('[[Task]]');
+      const md = getMarkdownFromEditor(editor);
+      expect(md).toContain('[[Task]]');
+      expect(md).not.toContain('[[Task|Task]]');
+      editor.destroy();
+    });
   });
 
   describe('renderHTML', () => {

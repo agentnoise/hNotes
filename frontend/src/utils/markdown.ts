@@ -128,18 +128,26 @@ const wikilinkExtension = {
   tokenizer(src: string) {
     const match = src.match(/^\[\[([^\]]*?)\]\]/);
     if (match) {
+      const content = match[1];
+      // Obsidian-style alias: `[[target|Display]]`. Resolve/link on the target
+      // (before the pipe); show the display label (after it). No pipe → both
+      // are the same.
+      const pipe = content.indexOf('|');
+      const target = pipe >= 0 ? content.slice(0, pipe) : content;
+      const display = pipe >= 0 ? content.slice(pipe + 1) : content;
       return {
         type: 'wikilink',
         raw: match[0],
-        text: match[1],
-        target: match[1],
+        text: display || target,
+        target,
       };
     }
     return false;
   },
-  renderer(token: { target: string }): string {
+  renderer(token: { target: string; text: string }): string {
     const encoded = encodeWikilinkPath(token.target);
-    return `<a class="wikilink" href="/notes/${encoded}" data-wikilink="${token.target}">${token.target}</a>`;
+    const label = token.text || token.target;
+    return `<a class="wikilink" href="/notes/${encoded}" data-wikilink="${token.target}">${label}</a>`;
   },
 } as TokenizerAndRendererExtension;
 

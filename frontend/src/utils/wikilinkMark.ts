@@ -78,13 +78,23 @@ function wikilinkInlineRule(state: any, silent: boolean): boolean {
   // Don't allow empty wikilinks
   if (!content) return false;
 
+  // Support Obsidian-style aliases: `[[target|Display Text]]`. The part before
+  // the first `|` is the resolvable target (a path or name); the part after is
+  // the visible label. Without a pipe, target and display are the same.
+  const pipeIndex = content.indexOf('|');
+  const target = pipeIndex >= 0 ? content.slice(0, pipeIndex) : content;
+  const display = pipeIndex >= 0 ? content.slice(pipeIndex + 1) : content;
+  // A pipe with an empty target (`[[|x]]`) is malformed — reject it.
+  if (!target) return false;
+  const label = display || target;
+
   if (!silent) {
     const tokenOpen = state.push('wikilink_open', 'a', 1);
     tokenOpen.attrSet('class', 'wikilink');
-    tokenOpen.attrSet('data-wikilink', content);
+    tokenOpen.attrSet('data-wikilink', target);
 
     const tokenText = state.push('text', '', 0);
-    tokenText.content = content;
+    tokenText.content = label;
 
     state.push('wikilink_close', 'a', -1);
   }
@@ -169,22 +179,42 @@ export const WikilinkMark = Mark.create({
       markdown: {
         serialize: {
           /**
-           * Open marker for wikilink serialization.
-           * When serializing a wikilink mark to markdown,
-           * this is prepended before the marked text.
+           * Open marker for wikilink serialization. Prepended before the
+           * marked (visible) text.
+           *
+           * Emits a clean `[[` when the link's target equals its visible text
+           * (so a plain `[[Note]]` round-trips unchanged), and `[[<target>|`
+           * when they differ — carrying the disambiguating path as an
+           * Obsidian-style alias so `[[folder/Task|Task]]` resolves to that
+           * specific Task rather than the first one named "Task".
+           *
+           * tiptap-markdown supports a function `open` and invokes it as
+           * `(state, mark, parent, index)`; `parent.child(index).text` is the
+           * visible text this mark wraps.
            */
-          open: '[[',
+          open: (
+            _state: unknown,
+            mark: { attrs?: { target?: string } },
+            parent: { child: (i: number) => { text?: string } },
+            index: number,
+          ): string => {
+            const target = mark.attrs?.target ?? '';
+            const display = parent.child(index)?.text ?? '';
+            return !target || target === display ? '[[' : `[[${target}|`;
+          },
           /**
            * Close marker for wikilink serialization.
-           * When serializing a wikilink mark to markdown,
-           * this is appended after the marked text.
+           * Appended after the marked text.
            */
           close: ']]',
-          /**
-           * Don't mix wikilink text with surrounding whitespace.
-           * This ensures the [[...]] brackets stay tight around the text.
-           */
-          expelEnclosingWhitespace: true,
+          // NOTE: `expelEnclosingWhitespace` is intentionally NOT set. In
+          // tiptap-markdown it stashes `info.open` as a delimiter and later
+          // calls `trimInline`, which uses `delimiter.length` and substring
+          // math on it. That only works when `open` is a string — with our
+          // function `open` (needed to emit `[[target|display]]`), `.length`
+          // becomes the function's arity and eats surrounding characters,
+          // corrupting the output. Wikilinks are always inserted/parsed tight
+          // (no enclosing whitespace), so expelling it buys us nothing here.
         },
         parse: {
           /**
