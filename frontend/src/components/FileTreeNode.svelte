@@ -1321,4 +1321,28 @@
     background: var(--color-border-primary);
     margin: 4px 0;
   }
+
+  /* Mobile: on phones the size + edited-time metadata is flex-shrink:0 and
+     hogs the row, crushing the note name down to one or two letters —
+     especially for nested items that already give width to indentation.
+     Drop the secondary metadata so the name gets the full line, tighten the
+     per-level indent, and give rows a taller touch target. */
+  @media (max-width: 640px) {
+    .metadata {
+      display: none;
+    }
+
+    .children {
+      padding-left: 10px;
+    }
+
+    .node-row {
+      height: 40px;
+      gap: 10px;
+    }
+
+    .name-btn {
+      font-size: 15px;
+    }
+  }
 </style>
