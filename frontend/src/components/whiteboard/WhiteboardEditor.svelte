@@ -478,6 +478,53 @@
     }
   }
 
+  // §62 — re-resolve image sources from their portable `assetPath` after a
+  // load. Fabric serializes each image's fully-resolved `src`, which is host-
+  // and workspace-root-specific (`…/api/v1/assets/<path>?root=<abs path>`), so
+  // a board synced to another machine or a moved workspace would point every
+  // image at a stale URL. `assetPath` is the logical, portable path: rebuild
+  // the URL against the *current* workspace root and reload the element from
+  // it. Legacy boards saved before `assetPath` was persisted carry only `src`;
+  // recover the logical path from it best-effort so they become portable on
+  // the next save. `assetPath` is the source of truth, so we always re-resolve
+  // (same-host reloads hit the browser cache and don't flash).
+  async function reresolveImageAssets(): Promise<void> {
+    if (!canvas) return;
+    const root = getWorkspaceRoot();
+    const jobs: Promise<void>[] = [];
+    for (const o of canvas.getObjects()) {
+      if (!(o instanceof FabricImage)) continue;
+      const img = o as FabricImage & { assetPath?: string };
+      if (!img.assetPath) img.assetPath = assetPathFromSrc(img.getSrc());
+      if (!img.assetPath) continue;
+      const url = getAssetUrl(img.assetPath, root);
+      jobs.push(img.setSrc(url, { crossOrigin: 'anonymous' }).catch(() => {}));
+    }
+    if (jobs.length === 0) return;
+    await Promise.all(jobs);
+    canvas.requestRenderAll();
+  }
+
+  /** Best-effort inverse of getAssetUrl(): pull the logical asset path back
+   *  out of a stored image `src`. Returns '' when `src` isn't an asset URL
+   *  (e.g. a data: URL or an external image). */
+  function assetPathFromSrc(src: string): string {
+    const marker = '/api/v1/assets/';
+    const i = src.indexOf(marker);
+    if (i === -1) return '';
+    const encoded = src.slice(i + marker.length).split('?')[0];
+    return encoded
+      .split('/')
+      .map((s) => {
+        try {
+          return decodeURIComponent(s);
+        } catch {
+          return s;
+        }
+      })
+      .join('/');
+  }
+
   // RoughCanvas lives in onMount; bound to the same lower-canvas as
   // fabric. The prototype-level _render patch reaches it via the fabric
   // canvas's __roughCanvas stash.
@@ -485,10 +532,12 @@
 
   // Custom object fields whitelisted in canvas.toObject. The fabric.js
   // built-in props (left/top/width/height/etc.) ride along automatically;
-  // these three are §45-specific. `frameId` is registered globally via
+  // these are §45-specific. `frameId` is registered globally via
   // FabricObject.customProperties in ./Frame, so it round-trips without
-  // needing a listing here.
-  const HNOTES_CUSTOM_PROPS = ['sketchy', 'fillStyle', 'roughSeed'];
+  // needing a listing here. `assetPath` (§62) is the *logical* asset path
+  // for image objects — it must persist so a board is portable across
+  // machines/workspaces; see reresolveImageAssets().
+  const HNOTES_CUSTOM_PROPS = ['sketchy', 'fillStyle', 'roughSeed', 'assetPath'];
 
   function bumpActive(): void { activeKey++; }
 
@@ -1343,6 +1392,10 @@
           // post-load so the dots show through on legacy boards too.
           canvas.backgroundColor = 'transparent';
           canvas.requestRenderAll();
+          // §62 — rebuild image URLs from their portable `assetPath` (and
+          // recover it on legacy boards) so images resolve against this
+          // machine/workspace, not the host the board was last saved on.
+          await reresolveImageAssets();
         } catch {}
       }
       rebuildMemberIndex();
