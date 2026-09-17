@@ -30,6 +30,7 @@
   import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
   import XCircle from 'lucide-svelte/icons/x-circle';
   import X from 'lucide-svelte/icons/x';
+  import EmbeddingsSection from '@components/EmbeddingsSection.svelte';
 
   // Reactive state from store
   const config = $derived(getConfig());
@@ -301,6 +302,9 @@
       </button>
     </div>
   {/if}
+
+  <!-- §51 Semantic Search (per-workspace, opt-in) -->
+  <EmbeddingsSection />
 </div>
 
 <style>

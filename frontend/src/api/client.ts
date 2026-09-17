@@ -54,6 +54,7 @@ export {
 export { uploadAsset, listAssets } from './assets';
 
 export { searchNotes } from './search';
+export { getEmbeddingsStatus, reindexEmbeddings } from './embeddings';
 
 export { importNotes, exportWorkspace, exportNote } from './importExport';
 

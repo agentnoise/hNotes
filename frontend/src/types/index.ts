@@ -277,6 +277,9 @@ export interface CreateDirectoryResponse {
   path: string;
 }
 
+/** §51 search mode. `hybrid` fuses lexical + semantic (RRF). */
+export type SearchMode = 'lexical' | 'semantic' | 'hybrid';
+
 /** Search result from GET /api/v1/search */
 export interface SearchResult {
   /** Relative path to the note */
@@ -285,13 +288,29 @@ export interface SearchResult {
   title: string;
   /** Snippet with &lt;mark&gt; highlighted match terms */
   snippet: string;
-  /** Tantivy relevance score */
+  /** Relevance score (Tantivy BM25, cosine, or fused RRF depending on mode) */
   score: number;
+  /** §51 — why this result surfaced. Absent on older/lexical-only responses. */
+  match_type?: SearchMode;
+  /** §51 — the matched passage, present on semantic/hybrid matches. */
+  chunk_snippet?: string;
 }
 
 /** Response from GET /api/v1/search */
 export interface SearchResponse {
   results: SearchResult[];
+  /** §51 — the mode actually used (may be `lexical` when semantic is off). */
+  mode?: SearchMode;
+}
+
+/** Response from GET /api/v1/embeddings/status (§51). */
+export interface EmbeddingsStatus {
+  enabled: boolean;
+  indexed: number;
+  notes: number;
+  model: string | null;
+  dim: number | null;
+  last_reindex: number | null;
 }
 
 /** A single successfully imported file entry */
