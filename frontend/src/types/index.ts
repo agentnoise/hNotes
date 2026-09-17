@@ -303,6 +303,14 @@ export interface SearchResponse {
   mode?: SearchMode;
 }
 
+/** A related-note neighbour from GET /api/v1/embeddings/related (§51). */
+export interface RelatedNote {
+  path: string;
+  title: string;
+  score: number;
+  snippet: string;
+}
+
 /** Response from GET /api/v1/embeddings/status (§51). */
 export interface EmbeddingsStatus {
   enabled: boolean;

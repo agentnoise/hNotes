@@ -9661,3 +9661,18 @@ async fn test_note_save_does_not_create_embeddings_sidecar_when_disabled() {
         "no embeddings sidecar should exist when semantic search is disabled"
     );
 }
+
+#[tokio::test]
+async fn test_embeddings_related_empty_when_disabled() {
+    // §51 Phase 3: related-notes returns an empty list (200) when semantic
+    // search is off, never an error.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/embeddings/related?path=some/note.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value = body_json(resp.into_body()).await;
+    assert!(json["related"].as_array().unwrap().is_empty());
+}

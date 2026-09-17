@@ -83,6 +83,7 @@ pub fn router(state: AppState) -> Router {
         .route("/search", get(search::search_notes))
         .route("/embeddings/status", get(embeddings::embeddings_status))
         .route("/embeddings/reindex", post(embeddings::embeddings_reindex))
+        .route("/embeddings/related", get(embeddings::embeddings_related))
         .route("/query", post(notequery::post_query))
         .route("/notes/*path", get(notes::get_note))
         .route("/notes/*path", put(notes::update_note))

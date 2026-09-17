@@ -11,10 +11,13 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use std::collections::HashMap;
+
 use super::error::AppError;
 use super::helpers::resolve_effective_root;
+use super::search::{snippet_of, title_from_path};
 use super::state::AppState;
-use crate::embeddings::{storage, EmbeddingSettings};
+use crate::embeddings::{search as vsearch, storage, EmbeddingSettings};
 
 #[derive(Debug, Deserialize, Default)]
 pub struct RootQuery {
@@ -122,4 +125,92 @@ pub async fn embeddings_reindex(
     });
 
     Ok((StatusCode::ACCEPTED, Json(ReindexResponse { started: true })))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct RelatedQuery {
+    pub root: Option<String>,
+    /// Workspace-relative path of the note to find neighbours for.
+    pub path: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RelatedNote {
+    pub path: String,
+    pub title: String,
+    pub score: f32,
+    pub snippet: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RelatedResponse {
+    pub related: Vec<RelatedNote>,
+}
+
+/// GET /embeddings/related — notes most similar to `path`, by cosine over the
+/// note's stored chunk centroid. No embedding request needed (vectors already
+/// stored). Returns an empty list when semantic search is off or the note isn't
+/// indexed yet — never errors on those.
+pub async fn embeddings_related(
+    State(state): State<AppState>,
+    Query(query): Query<RelatedQuery>,
+) -> Result<(StatusCode, Json<RelatedResponse>), AppError> {
+    let settings = embedding_settings_for_root(&state, &query.root).await;
+    let target = query.path.clone().unwrap_or_default();
+    if !settings.enabled || target.trim().is_empty() {
+        return Ok((StatusCode::OK, Json(RelatedResponse { related: Vec::new() })));
+    }
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let sidecar = storage::sidecar_path_for_root(&root_dir);
+    let limit = query.limit.unwrap_or(5).clamp(1, 25);
+
+    let related = super::blocking(move || -> std::io::Result<Vec<RelatedNote>> {
+        let chunks = storage::load_all(&sidecar)?;
+        // Source-note vectors → centroid as the query.
+        let source: Vec<Vec<f32>> = chunks
+            .iter()
+            .filter(|c| c.path == target)
+            .map(|c| c.embedding.clone())
+            .collect();
+        let query_vec = vsearch::centroid(&source);
+        if query_vec.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Best cosine per other note.
+        let mut best: HashMap<String, (f32, String)> = HashMap::new();
+        for c in &chunks {
+            if c.path == target {
+                continue;
+            }
+            let score = vsearch::cosine(&query_vec, &c.embedding);
+            best.entry(c.path.clone())
+                .and_modify(|e| {
+                    if score > e.0 {
+                        *e = (score, c.text.clone());
+                    }
+                })
+                .or_insert((score, c.text.clone()));
+        }
+        let mut out: Vec<RelatedNote> = best
+            .into_iter()
+            .map(|(path, (score, text))| RelatedNote {
+                title: title_from_path(&path),
+                snippet: snippet_of(&text, 160),
+                score,
+                path,
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.path.cmp(&b.path))
+        });
+        out.truncate(limit);
+        Ok(out)
+    })
+    .await??;
+
+    Ok((StatusCode::OK, Json(RelatedResponse { related })))
 }

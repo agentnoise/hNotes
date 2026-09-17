@@ -48,7 +48,7 @@ pub struct SearchResponse {
 const RRF_K: f32 = 60.0;
 
 /// Derive a display title from a note path when no lexical hit supplies one.
-fn title_from_path(path: &str) -> String {
+pub(crate) fn title_from_path(path: &str) -> String {
     path.rsplit('/')
         .next()
         .unwrap_or(path)
@@ -58,7 +58,7 @@ fn title_from_path(path: &str) -> String {
 }
 
 /// First `max` characters of a chunk, trimmed — a cheap semantic snippet.
-fn snippet_of(text: &str, max: usize) -> String {
+pub(crate) fn snippet_of(text: &str, max: usize) -> String {
     let t = text.trim();
     let truncated: String = t.chars().take(max).collect();
     if t.chars().count() > max {

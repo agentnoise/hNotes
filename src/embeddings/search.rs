@@ -22,6 +22,34 @@ pub fn unpack_f32(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
+/// Element-wise mean of equal-length vectors — the centroid. Used to represent
+/// a whole note (its chunk vectors) as one query vector for related-notes.
+/// Returns an empty vector when given no input.
+pub fn centroid(vectors: &[Vec<f32>]) -> Vec<f32> {
+    let dim = match vectors.first() {
+        Some(v) => v.len(),
+        None => return Vec::new(),
+    };
+    let mut sum = vec![0.0f32; dim];
+    let mut count = 0usize;
+    for v in vectors {
+        if v.len() != dim {
+            continue;
+        }
+        for (i, x) in v.iter().enumerate() {
+            sum[i] += x;
+        }
+        count += 1;
+    }
+    if count == 0 {
+        return Vec::new();
+    }
+    for s in &mut sum {
+        *s /= count as f32;
+    }
+    sum
+}
+
 /// Cosine similarity of two equal-length vectors. Returns 0.0 for length
 /// mismatch or a zero-magnitude vector (no meaningful direction).
 pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
@@ -61,6 +89,13 @@ mod tests {
     #[test]
     fn cosine_orthogonal_is_zero() {
         assert!(cosine(&[1.0, 0.0], &[0.0, 1.0]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn centroid_averages_and_handles_empty() {
+        assert_eq!(centroid(&[]), Vec::<f32>::new());
+        let c = centroid(&[vec![0.0, 2.0], vec![4.0, 0.0]]);
+        assert_eq!(c, vec![2.0, 1.0]);
     }
 
     #[test]
