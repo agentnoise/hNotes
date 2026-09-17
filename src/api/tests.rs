@@ -7434,8 +7434,10 @@ async fn test_ai_models_without_provider_returns_error() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    // ConfigMissing uses io::Error::other which maps to 500 Internal Server Error
-    assert!(resp.status().is_server_error());
+    // Unconfigured provider → 400 with an actionable, non-generic message the
+    // UI can show (regression guard: this used to collapse to an opaque 500).
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_ai_error_message(resp, "not configured").await;
 }
 
 #[tokio::test]
@@ -7483,7 +7485,8 @@ async fn test_ai_complete_without_provider_returns_error() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    assert!(resp.status().is_server_error());
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_ai_error_message(resp, "not configured").await;
 }
 
 #[tokio::test]
@@ -7503,7 +7506,22 @@ async fn test_ai_chat_without_provider_returns_error() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    assert!(resp.status().is_server_error());
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_ai_error_message(resp, "not configured").await;
+}
+
+/// Assert an AI error response carries a real, actionable message (not the
+/// generic "Internal server error") containing `needle`. Guards the §AI error
+/// bubbling fix — provider failures must reach the UI with their detail.
+async fn assert_ai_error_message(resp: axum::response::Response, needle: &str) {
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let msg = json["error"].as_str().unwrap_or("");
+    assert_ne!(msg, "Internal server error", "message was eaten");
+    assert!(
+        msg.to_lowercase().contains(needle),
+        "expected message to contain {needle:?}, got: {msg:?}"
+    );
 }
 
 #[tokio::test]
