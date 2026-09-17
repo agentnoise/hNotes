@@ -292,7 +292,15 @@ Every dependency on AI in this feature is gated by a workspace setting. When sem
     Curl-able; no UI yet. **Not yet wired:** incremental note-CRUD hooks and the
     SSE `/embeddings/progress` stream (both Phase 2), and at-rest encryption of
     the sidecar (privacy posture, later).
-  - **Phase 2** — Incremental indexing hooks in note CRUD, hybrid mode (RRF), `SearchPanel` mode chip + match-type badges, settings UI with toggle + reindex + progress. End-to-end usable.
+  - **Phase 2 — ✅ Shipped (except SSE progress).** Incremental note-CRUD hooks
+    (debounced 300ms re-embed on save, remove/rename on delete/move — gated on
+    the enabled flag, mirroring §53). Hybrid RRF already landed in Phase 1.
+    `SearchPanel` mode chip (Hybrid/Semantic/Lexical, hidden when off) +
+    per-result match-type badge. `EmbeddingsSection` settings UI (folded into
+    `AiSection`): per-workspace toggle, endpoint/model config, Reindex action,
+    index-status readout. **Progress uses status-polling** (completion detected
+    via the advancing `last_reindex` timestamp); the SSE `/embeddings/progress`
+    stream is **deferred** — not yet needed. End-to-end usable.
   - **Phase 3** — "Related notes" sidebar in the editor (top-K most similar to current note); RAG mode for AI chat that pulls top-K chunks into chat context. Both gated by the same `semantic_search_enabled` flag.
 - **Not in scope (v1)**: Cross-workspace search, approximate-NN indices (HNSW), cloud embedding providers (OpenAI / Voyage / Anthropic), automatic model upgrade migrations (changing models requires full reindex, surfaced as a confirmation in settings), embedding cache across reindexes.
 
