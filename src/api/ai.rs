@@ -157,6 +157,11 @@ pub struct ChatRequestApi {
     #[serde(default)]
     pub context_notes: Vec<String>,
     pub model: Option<String>,
+    /// §51 Phase 3 — when true (and semantic search is enabled for the
+    /// workspace), retrieve the most relevant note passages and add them to the
+    /// system context (RAG). Ignored when semantic search is off.
+    #[serde(default)]
+    pub use_rag: bool,
 }
 
 pub async fn chat(
@@ -224,15 +229,36 @@ pub async fn chat(
         String::new()
     };
 
-    let system_message = if context_content.is_empty() {
-        crate::ai::ollama::OllamaProvider::system_prompt()
+    // §51 Phase 3 (RAG): when requested and semantic search is on, retrieve the
+    // most relevant note passages for the user's message and add them as
+    // context. Best-effort — retrieval failures fall through to a normal chat.
+    let rag_content = if body.use_rag {
+        const RAG_TOP_K: usize = 6;
+        let chunks =
+            super::embeddings::retrieve_context(&state, &query.root, &body.content, RAG_TOP_K).await;
+        if chunks.is_empty() {
+            String::new()
+        } else {
+            let mut s = String::new();
+            for (path, text) in &chunks {
+                s.push_str(&format!("\n---\nFrom {}:\n{}\n", path, text));
+            }
+            s
+        }
     } else {
-        format!(
-            "{}\n\nReferenced notes:\n{}",
-            crate::ai::ollama::OllamaProvider::system_prompt(),
-            context_content
-        )
+        String::new()
     };
+
+    let mut system_message = crate::ai::ollama::OllamaProvider::system_prompt();
+    if !context_content.is_empty() {
+        system_message.push_str(&format!("\n\nReferenced notes:\n{}", context_content));
+    }
+    if !rag_content.is_empty() {
+        system_message.push_str(&format!(
+            "\n\nRelevant passages retrieved from the user's notes (cite the source note when you use them):\n{}",
+            rag_content
+        ));
+    }
 
     let mut messages = vec![Message {
         role: "system".to_string(),

@@ -781,6 +781,9 @@ export interface ChatRequestApi {
   content: string;
   context_notes?: string[];
   model?: string;
+  /** §51 — request RAG retrieval of relevant note passages (semantic search
+   *  must be enabled for the workspace; ignored otherwise). */
+  use_rag?: boolean;
 }
 
 /** Request body for POST /api/v1/ai/conversations */

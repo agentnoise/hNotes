@@ -18,7 +18,11 @@
     addContextNote,
     removeContextNote,
     clearError,
+    getUseRag,
+    setUseRag,
   } from '@stores/aiChat.svelte';
+  import { isSemanticEnabled } from '@stores/search.svelte';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
   import {
     getConfig,
     getAvailableModels,
@@ -356,6 +360,17 @@
               <button class="context-btn" onclick={handleAddCurrentNote} title="Add current note as context" aria-label="Add current note as context">
                 <Paperclip size={13} strokeWidth={1.75} /> Add current note
               </button>
+              {#if isSemanticEnabled()}
+                <button
+                  class="context-btn"
+                  class:active={getUseRag()}
+                  onclick={() => setUseRag(!getUseRag())}
+                  aria-pressed={getUseRag()}
+                  title="Pull relevant passages from your notes into the conversation (semantic retrieval)"
+                >
+                  <Sparkles size={13} strokeWidth={1.75} /> Use notes {getUseRag() ? 'on' : 'off'}
+                </button>
+              {/if}
             </div>
             {#if showAtMention && filteredNotes.length > 0}
               <div class="at-mention-dropdown">
@@ -801,6 +816,10 @@
   }
 
   .context-btn:hover {
+    color: var(--color-interactive);
+  }
+
+  .context-btn.active {
     color: var(--color-interactive);
   }
 

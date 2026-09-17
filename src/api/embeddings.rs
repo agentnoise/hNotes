@@ -148,6 +148,59 @@ pub struct RelatedResponse {
     pub related: Vec<RelatedNote>,
 }
 
+/// §51 Phase 3 (RAG) — retrieve the top-`k` note chunks most relevant to
+/// `query` for injection into AI chat context. Best-effort: returns an empty
+/// list when semantic search is off, the query can't be embedded, or the index
+/// is empty — so a retrieval hiccup never breaks a chat. Chunk-level (passages),
+/// not note-level, since the model wants the specific relevant text.
+pub async fn retrieve_context(
+    state: &AppState,
+    root: &Option<String>,
+    query: &str,
+    k: usize,
+) -> Vec<(String, String)> {
+    let settings = embedding_settings_for_root(state, root).await;
+    if !settings.enabled {
+        return Vec::new();
+    }
+    let query_vec = match state
+        .ai_manager
+        .embed(settings.endpoint.clone(), &settings.model, &[query.to_string()])
+        .await
+    {
+        Ok(v) => match v.into_iter().next() {
+            Some(vec) => vec,
+            None => return Vec::new(),
+        },
+        Err(e) => {
+            tracing::warn!(error = ?e, "§51 RAG: query embed failed; skipping retrieval");
+            return Vec::new();
+        }
+    };
+    let root_dir = match resolve_effective_root(&state.storage.root_dir, root) {
+        Ok(d) => d,
+        Err(_) => return Vec::new(),
+    };
+    let sidecar = storage::sidecar_path_for_root(&root_dir);
+
+    super::blocking(move || {
+        let chunks = storage::load_all(&sidecar).unwrap_or_default();
+        let mut scored: Vec<(f32, String, String)> = chunks
+            .into_iter()
+            .map(|c| (vsearch::cosine(&query_vec, &c.embedding), c.path, c.text))
+            .collect();
+        scored.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.1.cmp(&b.1))
+        });
+        scored.truncate(k);
+        scored.into_iter().map(|(_, path, text)| (path, text)).collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
 /// GET /embeddings/related — notes most similar to `path`, by cosine over the
 /// note's stored chunk centroid. No embedding request needed (vectors already
 /// stored). Returns an empty list when semantic search is off or the note isn't
