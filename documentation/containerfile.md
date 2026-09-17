@@ -1,6 +1,6 @@
 # Containerfile Documentation
 
-> **DEPRIORITIZED**: Container deployment work is deprioritized. The backend will be developed and tested locally (`cargo run` on port 9080) first. Container deployment will be addressed later once the backend is fully stable and all features are complete. This document is retained for reference when container work is re-prioritized.
+> **See [`container_build.md`](container_build.md) for the canonical, current build/publish/deploy guide** (the two-container backend + frontend pod). This page documents the backend `Containerfile` internals only and predates the frontend image; some details (single-container framing) are historical.
 
 ## Overview
 
