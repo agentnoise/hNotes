@@ -13,6 +13,9 @@ pub enum ProviderError {
     RateLimited,
     InvalidResponse(String),
     ConfigMissing,
+    /// The provider doesn't support the requested operation (e.g. Anthropic has
+    /// no native embeddings API). Carries a human-readable explanation.
+    Unsupported(String),
     Other(String),
 }
 
@@ -30,6 +33,7 @@ impl fmt::Display for ProviderError {
                 f,
                 "AI provider not configured. Open Settings \u{2192} AI to set up a provider."
             ),
+            ProviderError::Unsupported(msg) => write!(f, "Unsupported operation: {}", msg),
             ProviderError::Other(msg) => write!(f, "{}", msg),
         }
     }
@@ -139,4 +143,17 @@ pub trait Provider: Send + Sync {
         &self,
         request: CompletionRequest,
     ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<CompletionResponse>> + Send + '_>>;
+
+    /// Embed one or more texts into fixed-dimension float vectors (§51 semantic
+    /// search). Returns one vector per input, in order. Providers without a
+    /// native embeddings API return `ProviderError::Unsupported`.
+    ///
+    /// Note: unlike the spec's `embed(&self, texts)`, the model is passed
+    /// explicitly (mirroring `ChatRequest.model`) since a single provider
+    /// instance serves many models.
+    fn embed(
+        &self,
+        model: &str,
+        texts: &[String],
+    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<Vec<Vec<f32>>>> + Send + '_>>;
 }

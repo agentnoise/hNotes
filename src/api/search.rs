@@ -2,22 +2,77 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 use super::blocking;
+use super::embeddings::embedding_settings_for_root;
 use super::error::AppError;
 use super::helpers::{resolve_effective_root, tag_index_path};
 use super::state::AppState;
+use crate::embeddings::{search as vsearch, storage as vstorage};
 use crate::search::SearchResult;
 
 #[derive(Debug, Deserialize, Default)]
 pub struct SearchQuery {
     pub q: Option<String>,
     pub root: Option<String>,
+    /// `lexical` | `semantic` | `hybrid`. Ignored (treated as `lexical`) when
+    /// semantic search is disabled for the workspace. Defaults to `hybrid` when
+    /// semantic search is enabled, else `lexical`.
+    pub mode: Option<String>,
+    pub limit: Option<usize>,
+}
+
+/// A search hit with a `match_type` telling the user *why* it surfaced, plus an
+/// optional semantic `chunk_snippet` (the matched passage).
+#[derive(Debug, Serialize)]
+pub struct ApiSearchResult {
+    pub path: String,
+    pub title: String,
+    pub snippet: String,
+    pub score: f32,
+    pub match_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunk_snippet: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct SearchResponse {
-    pub results: Vec<SearchResult>,
+    pub results: Vec<ApiSearchResult>,
+    /// The mode actually used (may differ from the request when semantic is off).
+    pub mode: String,
+}
+
+/// RRF constant — dampens the contribution of low-ranked items. 60 is the
+/// commonly used default and needs no per-workspace tuning.
+const RRF_K: f32 = 60.0;
+
+/// Derive a display title from a note path when no lexical hit supplies one.
+fn title_from_path(path: &str) -> String {
+    path.rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .strip_suffix(".md")
+        .unwrap_or(path)
+        .to_string()
+}
+
+/// First `max` characters of a chunk, trimmed — a cheap semantic snippet.
+fn snippet_of(text: &str, max: usize) -> String {
+    let t = text.trim();
+    let truncated: String = t.chars().take(max).collect();
+    if t.chars().count() > max {
+        format!("{}…", truncated.trim_end())
+    } else {
+        truncated
+    }
+}
+
+/// One semantic hit collapsed to note level (best-scoring chunk per path).
+struct SemHit {
+    path: String,
+    score: f32,
+    snippet: String,
 }
 
 /// Strip a root prefix from a stored path to produce a relative path.
@@ -57,32 +112,212 @@ pub async fn search_notes(
         }
     };
 
-    let _root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
 
+    // Resolve the effective mode: semantic modes collapse to lexical unless the
+    // workspace has semantic search enabled.
+    let settings = embedding_settings_for_root(&state, &query.root).await;
+    let requested = query.mode.as_deref().unwrap_or("").to_lowercase();
+    let mode = if !settings.enabled {
+        "lexical"
+    } else {
+        match requested.as_str() {
+            "lexical" => "lexical",
+            "semantic" => "semantic",
+            _ => "hybrid", // "hybrid" or unspecified, when enabled
+        }
+    };
+
+    // --- Lexical retrieval (always available) ---
     let root_prefix = match &query.root {
         Some(r) if !r.trim().is_empty() && crate::storage::path_util::is_absolute_root(r.trim()) => {
             Some(tag_index_path(&query.root, ""))
         }
         _ => None,
     };
+    let lexical: Vec<SearchResult> = if mode == "semantic" {
+        Vec::new()
+    } else {
+        let q2 = q.clone();
+        let prefix = root_prefix.clone();
+        let index = state.search_index.clone();
+        let cand = limit.max(50);
+        let mut results = blocking(move || index.search(&q2, prefix.as_deref(), cand)).await?;
+        if let Some(ref prefix) = root_prefix {
+            for r in &mut results {
+                r.path = strip_root_prefix(&r.path, prefix);
+            }
+        }
+        results
+    };
 
-    let root_prefix_owned = root_prefix.clone();
-    let limit = 50;
+    // --- Semantic retrieval (only when enabled and mode wants it) ---
+    let semantic: Vec<SemHit> = if mode == "lexical" {
+        Vec::new()
+    } else {
+        match semantic_search(&state, &settings, &root_dir, &q, limit.max(50)).await {
+            Ok(hits) => hits,
+            Err(e) => {
+                // Embedding/Ollama failure: degrade to lexical rather than error
+                // out a search box. Hybrid still returns its lexical half.
+                tracing::warn!(error = ?e, "§51 semantic search failed; falling back to lexical");
+                Vec::new()
+            }
+        }
+    };
 
-    let mut results = blocking(move || {
-        state.search_index.search(&q, root_prefix_owned.as_deref(), limit)
+    let results = match mode {
+        "lexical" => lexical
+            .into_iter()
+            .take(limit)
+            .map(|r| ApiSearchResult {
+                path: r.path,
+                title: r.title,
+                snippet: r.snippet,
+                score: r.score,
+                match_type: "lexical".to_string(),
+                chunk_snippet: None,
+            })
+            .collect(),
+        "semantic" => semantic
+            .into_iter()
+            .take(limit)
+            .map(|h| ApiSearchResult {
+                title: title_from_path(&h.path),
+                snippet: h.snippet.clone(),
+                score: h.score,
+                match_type: "semantic".to_string(),
+                chunk_snippet: Some(h.snippet),
+                path: h.path,
+            })
+            .collect(),
+        _ => fuse_hybrid(lexical, semantic, limit),
+    };
+
+    Ok((StatusCode::OK, Json(SearchResponse { results, mode: mode.to_string() })))
+}
+
+/// Embed the query and cosine-scan the sidecar, collapsing to the best chunk
+/// per note. Returns hits sorted by descending similarity.
+async fn semantic_search(
+    state: &AppState,
+    settings: &crate::embeddings::EmbeddingSettings,
+    root_dir: &std::path::Path,
+    q: &str,
+    limit: usize,
+) -> Result<Vec<SemHit>, AppError> {
+    let query_vecs = state
+        .ai_manager
+        .embed(settings.endpoint.clone(), &settings.model, &[q.to_string()])
+        .await
+        .map_err(|e| AppError::new(std::io::Error::other(e.to_string())))?;
+    let query_vec = match query_vecs.into_iter().next() {
+        Some(v) => v,
+        None => return Ok(Vec::new()),
+    };
+
+    let sidecar = vstorage::sidecar_path_for_root(root_dir);
+    let hits = blocking(move || -> std::io::Result<Vec<SemHit>> {
+        let chunks = vstorage::load_all(&sidecar)?;
+        // Best chunk per note path.
+        let mut best: HashMap<String, (f32, String)> = HashMap::new();
+        for c in &chunks {
+            let score = vsearch::cosine(&query_vec, &c.embedding);
+            best.entry(c.path.clone())
+                .and_modify(|e| {
+                    if score > e.0 {
+                        *e = (score, c.text.clone());
+                    }
+                })
+                .or_insert((score, c.text.clone()));
+        }
+        let mut hits: Vec<SemHit> = best
+            .into_iter()
+            .map(|(path, (score, text))| SemHit { path, score, snippet: snippet_of(&text, 240) })
+            .collect();
+        hits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.path.cmp(&b.path))
+        });
+        hits.truncate(limit);
+        Ok(hits)
     })
-    .await?;
+    .await??;
+    Ok(hits)
+}
 
-    // Strip root prefix from paths so frontend gets relative paths
-    // (e.g., "notes/test.md" instead of "/home/user/notes/test.md")
-    if let Some(ref prefix) = root_prefix {
-        for result in &mut results {
-            result.path = strip_root_prefix(&result.path, prefix);
+/// Reciprocal Rank Fusion of the lexical and semantic ranked lists, keyed by
+/// note path. A path present in both is a `hybrid` match; otherwise it keeps
+/// its single source's `match_type`.
+fn fuse_hybrid(
+    lexical: Vec<SearchResult>,
+    semantic: Vec<SemHit>,
+    limit: usize,
+) -> Vec<ApiSearchResult> {
+    let lex_by_path: HashMap<String, (usize, SearchResult)> = lexical
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| (r.path.clone(), (i, r)))
+        .collect();
+    let sem_by_path: HashMap<String, (usize, SemHit)> = semantic
+        .into_iter()
+        .enumerate()
+        .map(|(i, h)| (h.path.clone(), (i, h)))
+        .collect();
+
+    let mut paths: Vec<String> = lex_by_path.keys().cloned().collect();
+    for p in sem_by_path.keys() {
+        if !lex_by_path.contains_key(p) {
+            paths.push(p.clone());
         }
     }
 
-    Ok((StatusCode::OK, Json(SearchResponse { results })))
+    let mut scored: Vec<(String, f32)> = paths
+        .into_iter()
+        .map(|p| {
+            let mut rrf = 0.0;
+            if let Some((rank, _)) = lex_by_path.get(&p) {
+                rrf += 1.0 / (RRF_K + *rank as f32 + 1.0);
+            }
+            if let Some((rank, _)) = sem_by_path.get(&p) {
+                rrf += 1.0 / (RRF_K + *rank as f32 + 1.0);
+            }
+            (p, rrf)
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.0.cmp(&b.0))
+    });
+    scored.truncate(limit);
+
+    scored
+        .into_iter()
+        .map(|(path, score)| {
+            let lex = lex_by_path.get(&path).map(|(_, r)| r);
+            let sem = sem_by_path.get(&path).map(|(_, h)| h);
+            let match_type = match (lex.is_some(), sem.is_some()) {
+                (true, true) => "hybrid",
+                (true, false) => "lexical",
+                _ => "semantic",
+            };
+            ApiSearchResult {
+                title: lex.map(|r| r.title.clone()).unwrap_or_else(|| title_from_path(&path)),
+                snippet: lex
+                    .map(|r| r.snippet.clone())
+                    .or_else(|| sem.map(|h| h.snippet.clone()))
+                    .unwrap_or_default(),
+                score,
+                match_type: match_type.to_string(),
+                chunk_snippet: sem.map(|h| h.snippet.clone()),
+                path,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

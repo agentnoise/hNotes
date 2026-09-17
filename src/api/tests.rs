@@ -9586,3 +9586,52 @@ async fn test_task_aggregation_index_query_and_complete() {
     let all = post_query_json(&app, "$tasks", "SELECT id FROM tasks").await;
     assert_eq!(all["rows"].as_array().unwrap().len(), 0);
 }
+
+// ─── §51 Semantic Search (Phase 1) ──────────────────────────────────
+
+#[tokio::test]
+async fn test_embeddings_status_disabled_by_default() {
+    // With no workspace configured, semantic search is off: status must report
+    // enabled:false and zero counts, and never error.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/embeddings/status")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(json["enabled"], false);
+    assert_eq!(json["indexed"], 0);
+    assert_eq!(json["notes"], 0);
+    assert!(json["model"].is_null());
+}
+
+#[tokio::test]
+async fn test_embeddings_reindex_conflict_when_disabled() {
+    // Reindex is a no-op guard when semantic search is disabled → 409.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/embeddings/reindex")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn test_search_semantic_mode_falls_back_to_lexical_when_disabled() {
+    // Requesting mode=semantic/hybrid when semantic search is off must silently
+    // behave as lexical (spec §51 "what off actually means"), not error.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/search?q=hello&mode=hybrid")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(json["mode"], "lexical");
+    assert!(json["results"].is_array());
+}

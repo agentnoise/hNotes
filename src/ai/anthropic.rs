@@ -39,6 +39,14 @@ impl AnthropicProvider {
 }
 
 fn classify_status_error(status: u16, body: &str) -> ProviderError {
+    // Log the raw status + body. Several failure modes are only diagnosable
+    // from the body, which the mapped ProviderError otherwise discards (e.g.
+    // a 429 whose body is a policy message rather than a real usage limit).
+    tracing::warn!(
+        status,
+        body = %body.chars().take(1000).collect::<String>(),
+        "Anthropic API returned a non-success status"
+    );
     match status {
         401 | 403 => ProviderError::Other(format!("Anthropic auth failed ({}): {}", status, body)),
         404 => ProviderError::ModelNotFound(body.to_string()),
@@ -535,6 +543,21 @@ impl Provider for AnthropicProvider {
                 content: combined,
                 token_count,
             })
+        })
+    }
+
+    fn embed(
+        &self,
+        _model: &str,
+        _texts: &[String],
+    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<Vec<Vec<f32>>>> + Send + '_>> {
+        // Anthropic has no native embeddings API. Semantic search (§51) uses
+        // Ollama for embeddings; the UI hides Anthropic from the embedding
+        // provider dropdown.
+        Box::pin(async {
+            Err(ProviderError::Unsupported(
+                "Anthropic has no embeddings API; use Ollama for semantic search".to_string(),
+            ))
         })
     }
 

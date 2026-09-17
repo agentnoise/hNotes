@@ -3,6 +3,7 @@ mod api;
 mod auth;
 mod config;
 mod databases;
+mod embeddings;
 mod frontmatter;
 mod icons;
 mod logging;
