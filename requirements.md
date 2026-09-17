@@ -226,7 +226,7 @@ A one-click "Daily Note" button in the file tree header that creates (or opens) 
 - **No backend changes**: The daily-note config lives entirely in `Workspace.settings` (already persisted); `createNote` / `instantiateTemplate` already do what's needed. The backend never learns what a "daily note" is.
 - **Not in scope**: Automatic creation at midnight (no cron), yesterday/tomorrow navigation, fresh `created:` frontmatter stamping on templated notes, keyboard shortcut, global (localStorage) config.
 
-### 51. Semantic Search (Opt-in)
+### 51. Semantic Search (Opt-in) — ✅ Shipped (v1)
 
 Add a meaning-based search alongside the current Tantivy lexical search. Query → embedding vector → cosine similarity ranking against per-note chunk vectors, so "PostgreSQL tuning" can match a note titled "Speeding up our DB queries" even though they share no tokens. This is **strictly opt-in and off by default** — hnotes must remain fully functional with the current lexical search and zero AI dependencies.
 
@@ -301,7 +301,14 @@ Every dependency on AI in this feature is gated by a workspace setting. When sem
     index-status readout. **Progress uses status-polling** (completion detected
     via the advancing `last_reindex` timestamp); the SSE `/embeddings/progress`
     stream is **deferred** — not yet needed. End-to-end usable.
-  - **Phase 3** — "Related notes" sidebar in the editor (top-K most similar to current note); RAG mode for AI chat that pulls top-K chunks into chat context. Both gated by the same `semantic_search_enabled` flag.
+  - **Phase 3 — ✅ Shipped.** **Related notes** — `GET /embeddings/related`
+    ranks other notes by cosine over the source note's stored-vector centroid
+    (no embedding call); `RelatedNotesPanel` shows them as a fixed-position
+    collapsible widget in the note view. **RAG chat** — `retrieve_context()`
+    embeds the message and returns top-K chunk passages; the chat handler's
+    `use_rag` flag folds them into the system prompt; a "Use notes" composer
+    toggle drives it. Both gated on `semantic_search_enabled` and invisible
+    when off.
 - **Not in scope (v1)**: Cross-workspace search, approximate-NN indices (HNSW), cloud embedding providers (OpenAI / Voyage / Anthropic), automatic model upgrade migrations (changing models requires full reindex, surfaced as a confirmation in settings), embedding cache across reindexes.
 
 ### 52. KaTeX + Mermaid (replaces the diagram editor) — ✅ Shipped
