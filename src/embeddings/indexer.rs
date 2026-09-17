@@ -7,13 +7,68 @@
 //! - [`build_from_workspace_root`] — full walk of every `.md` note (the
 //!   `POST /embeddings/reindex` background job).
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use super::chunker::chunk_note;
 use super::storage::{self, EmbeddedChunk};
 use super::EmbeddingSettings;
 use crate::ai::AiManager;
+
+/// Debounce window that coalesces rapid saves of the same note before we spend
+/// an embedding request on it (§51 spec).
+const DEBOUNCE_MS: u64 = 300;
+
+/// Per-(root, path) generation counter. Each scheduled reindex bumps the
+/// counter; only the task whose generation still matches after the debounce
+/// window actually embeds, so a burst of saves costs one embed of the latest
+/// content.
+fn debounce_registry() -> &'static Mutex<HashMap<String, u64>> {
+    static R: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    R.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Schedule a debounced incremental re-embed of one note. Fire-and-forget:
+/// spawns a background task, returns immediately, and logs (never propagates)
+/// failures. Caller must have already confirmed semantic search is enabled.
+pub fn schedule_note_reindex(
+    ai: AiManager,
+    root: PathBuf,
+    rel_path: String,
+    content: String,
+    tags: Vec<String>,
+    settings: EmbeddingSettings,
+    note_modified: i64,
+) {
+    let key = format!("{}\u{0}{}", root.display(), rel_path);
+    let generation = {
+        let mut reg = debounce_registry().lock().unwrap();
+        let g = reg.entry(key.clone()).or_insert(0);
+        *g += 1;
+        *g
+    };
+
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(DEBOUNCE_MS)).await;
+        // A newer save superseded us during the debounce window — let it win.
+        if debounce_registry().lock().unwrap().get(&key).copied() != Some(generation) {
+            return;
+        }
+        match reindex_note(&ai, &root, &rel_path, &content, &tags, &settings, note_modified).await {
+            Ok(_) => {
+                // Tidy the registry when we're the last scheduled write.
+                let mut reg = debounce_registry().lock().unwrap();
+                if reg.get(&key).copied() == Some(generation) {
+                    reg.remove(&key);
+                }
+            }
+            Err(e) => tracing::warn!(path = %rel_path, error = %e, "§51 incremental embed failed"),
+        }
+    });
+}
 
 /// Result of a full reindex.
 #[derive(Debug, Clone, Default)]

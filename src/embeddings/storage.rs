@@ -170,8 +170,7 @@ pub fn remove_prefix(sidecar: &Path, dir: &str) -> io::Result<()> {
 }
 
 /// Rewrite `old` → `new` after a note/folder move (content unchanged).
-/// Wired into the note-CRUD move hook in §51 Phase 2.
-#[allow(dead_code)]
+/// Wired into the note-CRUD move hook.
 pub fn rename_path(sidecar: &Path, old: &str, new: &str) -> io::Result<()> {
     if !sidecar.exists() {
         return Ok(());

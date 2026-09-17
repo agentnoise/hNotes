@@ -9635,3 +9635,29 @@ async fn test_search_semantic_mode_falls_back_to_lexical_when_disabled() {
     assert_eq!(json["mode"], "lexical");
     assert!(json["results"].is_array());
 }
+
+#[tokio::test]
+async fn test_note_save_does_not_create_embeddings_sidecar_when_disabled() {
+    // §51 gating: with semantic search off (no workspace enabling it), saving a
+    // note must NOT create the .hnotes_embeddings.db sidecar or make any embed
+    // request. The note operation itself must still succeed.
+    let (app, tmp) = test_app();
+    let create_body = serde_json::json!({
+        "path": "semantic-off.md",
+        "content": "# Postgres tuning\n\nnotes about databases"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&create_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    // Give any (erroneously spawned) background task a beat.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(
+        !tmp.path().join(".hnotes_embeddings.db").exists(),
+        "no embeddings sidecar should exist when semantic search is disabled"
+    );
+}
