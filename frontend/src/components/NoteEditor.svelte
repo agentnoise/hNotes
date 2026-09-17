@@ -754,6 +754,16 @@
     flex-shrink: 0;
     margin-top: 0;
   }
+  /* Zero the paragraph's default 18px bottom margin inside task items — it
+     otherwise inflates the content box, so `align-items: center` seats the
+     checkbox low and the text reads too high. Row spacing comes from the
+     list's `gap`, so nothing collapses. */
+  .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] li > div) {
+    margin: 0;
+  }
+  .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] li > div p) {
+    margin: 0;
+  }
   .note-editor__measure :global(.ProseMirror ul[data-type='taskList'] input[type='checkbox']) {
     appearance: none;
     width: 18px;
