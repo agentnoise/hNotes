@@ -155,6 +155,13 @@ A hybrid plugin system with server-side WASM sandboxing and client-side JS modul
   - `GET/PUT /api/v1/plugins/<id>/settings` — read/update plugin settings
 - **V1 scope**: Plugin loader, manifest format, WASM runtime scaffolding, host function surface, client-side hook registration points (settings panel, editor toolbar, sidebar panel, slash commands), custom endpoint routing. Real-world plugins and iframe sandboxing are future work.
 
+> **Extensions (post-v1):** §69 grows this WASM plugin surface with **richer,
+> finer-grained capabilities** (plugin-private storage, scoped file access,
+> server-side event hooks, mediated AI/query access, more client extension
+> points) — all still host-mediated inside the sandbox, no native-code tier.
+> §70 adds a **curated plugin store** for discover/install/update from a signed
+> registry.
+
 **Settings UI — PluginsSection.svelte**:
 
 - Registered in Settings sidebar with icon `🧩`, label "Plugins", placed after API Keys.
@@ -273,7 +280,18 @@ Every dependency on AI in this feature is gated by a workspace setting. When sem
   - Empty-state hint when semantic mode is selected but no embedding model is configured: "Set an embedding model in Settings → AI → Semantic Search."
 - **Privacy posture**: If a pincode is set, encrypt `.hnotes_embeddings.db` at rest using the pincode-derived key (existing `security/secret.rs` infrastructure). Decrypt on workspace activation. Embedding requests to Ollama go to a local endpoint by default; no cloud-provider data leakage unless the user explicitly configures a remote Ollama. (Anthropic for embeddings is out of scope for v1.)
 - **Phasing**:
-  - **Phase 1** — Backend `src/embeddings/` module, Ollama embed integration, full-walk indexer, flat cosine search, `mode=semantic` query param. No frontend changes; endpoint is curl-able. Toggle config exists but UI doesn't render it yet.
+  - **Phase 1 — ✅ Shipped (backend).** `src/embeddings/` module (`chunker` /
+    `storage` / `search` / `indexer` + `EmbeddingSettings`), `Provider::embed`
+    (Ollama `/api/embed`; Anthropic → `ProviderError::Unsupported`),
+    `AiManager::embed`, full-walk indexer, flat cosine scan. Search endpoint
+    extended with `?mode=lexical|semantic|hybrid` (+ `limit`); hybrid uses RRF
+    (brought forward from Phase 2 since it's cheap). New endpoints
+    `GET /embeddings/status` and `POST /embeddings/reindex` (202; 409 when
+    disabled). Per-result `match_type` + `chunk_snippet`. Strictly gated: OFF
+    forces lexical, never errors, and semantic failures degrade to lexical.
+    Curl-able; no UI yet. **Not yet wired:** incremental note-CRUD hooks and the
+    SSE `/embeddings/progress` stream (both Phase 2), and at-rest encryption of
+    the sidecar (privacy posture, later).
   - **Phase 2** — Incremental indexing hooks in note CRUD, hybrid mode (RRF), `SearchPanel` mode chip + match-type badges, settings UI with toggle + reindex + progress. End-to-end usable.
   - **Phase 3** — "Related notes" sidebar in the editor (top-K most similar to current note); RAG mode for AI chat that pulls top-K chunks into chat context. Both gated by the same `semantic_search_enabled` flag.
 - **Not in scope (v1)**: Cross-workspace search, approximate-NN indices (HNSW), cloud embedding providers (OpenAI / Voyage / Anthropic), automatic model upgrade migrations (changing models requires full reindex, surfaced as a confirmation in settings), embedding cache across reindexes.
@@ -1474,12 +1492,23 @@ surface.
 
 ---
 
-### 62. Git Integration (Versioning / Sync)
+### 62. Git Integration (Versioning / Sync) — Core Feature
 
 Back the workspace with a git repository: commit note history, optionally push
 to a remote, and browse/restore past versions. Notes and canvases are
 text/JSON (git-friendly); the open question this spec must answer is **how
 SQLite databases coexist with git**, since they're binary.
+
+> **Decision history (2026-09):** briefly respecced as a native plugin (would
+> have been the reference implementation for a "native trusted plugin tier"),
+> then **reverted to a core feature.** Git needs whole-workspace filesystem
+> access, a `git` subprocess, and network credentials — none of which fit the
+> WASM sandbox, so "plugin" would have meant a native-code (unsandboxed) tier
+> whose only real safeguard is a scary consent prompt. For a self-hostable app
+> that isn't worth the risk surface *just to relocate a first-party feature that
+> ships in the binary anyway*. Git stays **core**, off by default, behind a
+> Settings toggle. The plugin system still grows richer capabilities (§69) and
+> gets a store (§70) — but for genuine third-party extensions, not to host git.
 
 #### Guiding principle: text content gets real history; binaries get safe handling
 
@@ -1519,10 +1548,19 @@ toggle and a sane default (dump on for small DBs, binary/LFS for large). The
 
 #### Architecture
 
-- **Backend git wrapper** — init/add/commit/log/diff/checkout/push/pull over the
-  workspace dir (a real `git` binary or a lib). The frontend drives it via new
-  API endpoints; no git logic in the browser.
-- **Per-workspace** repo (each workspace root is its own repo).
+- **Backend git module** — a `src/git/` module owning the git wrapper:
+  init/add/commit/log/diff/checkout/push/pull over the workspace dir via a real
+  `git` binary (subprocess) or libgit2. The frontend drives it through new
+  `*/api/v1/git/*` endpoints (status, history, diff, restore, commit, push,
+  pull); no git logic in the browser.
+- **Per-workspace** repo (each workspace root is its own repo). Gated behind a
+  workspace setting (off by default), same pattern as other opt-in workspace
+  features.
+- **Credentials** — the push token / SSH passphrase reuses the existing
+  encrypted-secret mechanism (the pincode-derived key that already protects the
+  AI api_key), not a plaintext config field.
+- **Frontend surface** — a "Sync / Git" area in Settings, a per-note History
+  panel, and a dirty/ahead/behind status indicator.
 - **Conflict policy** — text: present a merge/diff UI; binary DB: choose-a-side
   (or rely on the dump in option 1).
 
@@ -1543,7 +1581,13 @@ toggle and a sane default (dump on for small DBs, binary/LFS for large). The
    start, opt-in auto.)
 3. **Conflict UX** for JSON canvases — three-way merge attempt or last-write-wins
    with a backup? (Rec: last-write-wins + keep the loser as a `.conflict` file.)
-4. **Embedded vs system git** — bundle a git lib or require a system `git`?
+4. **Embedded vs system git** — shell out to a system `git` (simplest, best
+   compatibility, honours user hooks/credential helpers) vs bundling libgit2
+   (works where `git` is absent, no subprocess). Rec: system `git` first, with a
+   clear "git not found" error; libgit2 as a later fallback.
+5. **Credential storage** — reuse the existing encrypted-secret mechanism (the
+   pincode-derived key that already protects the AI api_key) for the push token /
+   SSH passphrase, rather than a plaintext config field. (Rec: yes.)
 
 #### Non-goals (v1)
 
@@ -2080,6 +2124,284 @@ natively), code-signing/notarization, auto-update.
 
 - Auto-update, code-signing/notarization, multi-user/networked mode, mobile
   targets, and removing the container deploy.
+
+---
+
+### 69. Richer Plugin Capabilities (Sandboxed)  🔁 Respecced (draft)
+
+Grow what a **sandboxed** plugin can do. The §36 system shipped a deliberately
+minimal surface — six permissions and a handful of host functions — enough to
+prove the architecture, not enough to host genuinely rich features. This spec
+widens the host-function surface and the permission vocabulary so plugins can
+carry real weight, **without leaving the WASM sandbox**.
+
+> **Respec (2026-09):** an earlier draft of §69 was a "native trusted plugin
+> tier" (in-process `cdylib`s) whose purpose was to let git be a plugin. That's
+> reverted — git went back to **core (§62)**, and loading arbitrary native code
+> guarded only by a consent prompt is the wrong trade for a self-hostable app.
+> §69 is now about **more, finer permissions inside the sandbox** — all
+> host-mediated. No native code, no "trust me" escape hatch.
+
+#### Guiding principle: more power, still mediated
+
+Every new capability is a **host function the backend implements** plus a
+**permission that gates it** (same shape as today's `hnotes_read_note` returning
+`-3` when `read_notes` isn't granted). The plugin never touches raw filesystem,
+sockets, process, or `AppState`. "More permissions" means **finer-grained and
+more numerous**, never "escape the sandbox" — a reviewer (and §70 curation) can
+still read a manifest's permission list and know the blast radius. WASM stays
+the one and only runtime; portability and safety are the whole point.
+
+#### Capability areas (the concrete gaps)
+
+1. **Plugin-private storage** (`plugin_storage`) — durable per-plugin state,
+   namespaced and isolated from other plugins. Today a stateful plugin has to
+   abuse the notes/db surface. **Shape decided: a scoped filesystem** under
+   `<workspace>/.hnotes/plugins/<plugin-id>/`, exposed via host functions
+   `hnotes_file_read` / `hnotes_file_write` / `hnotes_file_list` /
+   `hnotes_file_delete` whose paths are **rooted at that dir** — the host prefixes
+   the plugin-id root and re-applies the centralized escape guard
+   ([[architecture_path_handling]]), so a plugin can never name another plugin's
+   dir or reach outside the workspace. Chosen over a KV store because the files
+   version cleanly under §62 git, stay human-inspectable, and match the §55/§57
+   sidecar pattern. Drivers: §57 flashcards SRS state, §55 PDF annotations, §56
+   clipper.
+2. **Scoped workspace file access** (`read_files` / `write_files`, distinct from
+   `read_notes`/`write_notes`) — read/write non-note workspace files (PDFs,
+   images, assets) through a **path-guarded** host fn reusing the centralized
+   escape guard ([[architecture_path_handling]]). Drivers: §55 PDF viewer,
+   asset-processing plugins.
+3. **Server-side event hooks** (`subscribe_events`) — the plugin's WASM export
+   is invoked on note create / save / delete / rename (and db change), with a
+   defined event payload. This is the hook the tag index, search index, §53
+   tasks, and §57 flashcards all want; it makes §36's sketched `transform_note`
+   a real, permissioned subscription.
+4. **Mediated AI access** (`use_ai`) — **enabled.** `hnotes_ai_complete(prompt,
+   opts)` calls the **user's configured** provider; the plugin never holds a key
+   or endpoint. The host owns the AI client, enforces the §51 "AI is optional"
+   gate (call fails cleanly when AI is off), counts the usage against the user's
+   AI-usage surface, and lets the user **revoke AI per-plugin** independently of
+   the plugin's other permissions. Sandbox-safe and unlocks a whole class of
+   plugins (AI-powered actions, summarizers, taggers) — pairs with §63.
+5. **Mediated query / search** (`query`) — `hnotes_query(fence)` over the §67
+   unified engine and (when built) §51 semantic search, so plugins consume
+   notes-as-data without reimplementing it.
+6. **Richer client extension points** (client JS — sandbox-neutral, already runs
+   in the main context in v1): register **editor extensions** (TipTap
+   nodes/marks/input rules), **file-kind viewers** (open a custom file type
+   full-pane — §55 needs this), **fence renderers** (a `​```<lang>​` block, like
+   mermaid/katex), **command-palette commands** (§65), **context-menu items**,
+   and **status-bar items** — beyond today's settings-panel / toolbar / sidebar
+   / slash-command hooks.
+
+#### Permission vocabulary (superset of §36's six)
+
+Existing: `read_notes`, `write_notes`, `read_databases`, `write_databases`,
+`http_fetch`, `local_http_fetch`.
+New: `plugin_storage`, `read_files`, `write_files`, `subscribe_events`,
+`use_ai`, `query`.
+
+Each maps 1:1 to host functions / registration points. Unknown permissions are
+**rejected cleanly at install** (a manifest may request one the host doesn't
+know; the host refuses with a clear message rather than silently granting).
+
+#### Architecture
+
+- **New host functions** registered in `src/plugins/runtime.rs` beside the
+  current ones, each guarded by its permission (mirror the existing
+  `hnotes_read_note` permission-check + `-3` convention).
+- **Event dispatch** — a fan-out at the existing note-CRUD hook point (the same
+  one the tag/search indexes use) to plugins holding `subscribe_events`, invoked
+  **async/bounded** so a slow or erroring handler can't block or fail a save.
+- **Client extension registry** — extend the client hook API
+  (`registerEditorExtension`, `registerFileViewer`, `registerFenceRenderer`,
+  `registerCommands`, …). Still v1 main-context; iframe/worker isolation remains
+  future work (already flagged in §36).
+- **Backwards compatible** — existing plugins (the six permissions, the current
+  four hooks) keep working unchanged; every addition is opt-in.
+
+#### Acceptance
+
+- A `plugin_storage` plugin persists and reads back state across restarts,
+  isolated to its own namespace, with no access to another plugin's store.
+- A `subscribe_events` plugin is invoked on note save with the path + content;
+  a slow/erroring handler does **not** block or fail the save.
+- A `use_ai` plugin gets a completion from the user's configured provider with
+  no key/endpoint in its manifest; with AI disabled, the call fails cleanly
+  (respects §51).
+- A manifest requesting an **unknown** permission is rejected at install with a
+  clear message (no silent grant).
+- A `read_files` plugin cannot escape the workspace root (path-guard test); a
+  plugin **without** `read_files` gets `-3` from the file host fn.
+
+#### Open questions / decisions
+
+1. ✅ **Storage shape — DECIDED: scoped filesystem** (`hnotes_file_*` under
+   `.hnotes/plugins/<id>/`), not KV. Versions under §62 git, human-inspectable,
+   matches the §55/§57 sidecar pattern.
+2. **Event delivery guarantees** — best-effort fire-and-forget vs at-least-once
+   with a queue? (Rec: best-effort v1; a plugin re-derives from a full walk on
+   enable, like the existing indexes.)
+3. **Observe vs mutate on save** — can a plugin *modify* content on save (a true
+   `transform_note`), or only observe? (Rec: observe-only v1; mutating hooks are
+   a footgun — revisit.)
+4. ✅ **`use_ai` — DECIDED: enabled**, with plugin AI calls counted in the
+   user's AI-usage surface and **revocable per-plugin**. Still open: whether to
+   also expose model/temperature choice to the plugin or pin host defaults (Rec:
+   pin host defaults v1; add opts later).
+5. **Client extension isolation + how much editor reach to grant.** Client
+   plugin code runs in the **main browser context** (no client sandbox in v1 —
+   §36); an editor extension injects directly into the shared TipTap/ProseMirror
+   instance and runs inside its transaction pipeline, so a bad one can freeze the
+   editor, corrupt the document schema, or make notes **serialize to garbage on
+   save** — real data loss, not just a broken panel. Two coupled decisions:
+   - **How much reach does an "editor extension" get?** Fork:
+     (a) **arbitrary ProseMirror/TipTap extensions** — maximally powerful (custom
+     nodes with their own logic, keymaps, input rules, plugins), but unsafe for
+     untrusted authors and **first-party-only** until real isolation exists; vs
+     (b) a **constrained declarative node/mark API** — the plugin describes
+     nodes/marks (schema + render, no arbitrary transaction code) and the host
+     builds the TipTap extension, safe enough to open to third parties at the
+     cost of capability.
+     Rec: ship **(b)** as the third-party-safe surface, allow **(a)** for
+     first-party/curated plugins only, both behind a visible "this plugin
+     extends the editor" flag on the plugin card.
+   - **What isolation architecture** eventually contains even case (a)? A
+     `postMessage` bridge to an iframe/worker isolates panels cleanly but does
+     **not** fit a ProseMirror extension's synchronous, per-transaction coupling
+     — so this needs its own design (the §36 iframe-isolation follow-up may not
+     generalize here). Rec: defer; treat (b) as the safe path until solved.
+
+#### Non-goals (v1)
+
+- Native / unsandboxed plugins (explicitly dropped — see the respec note; git is
+  core, §62).
+- iframe/worker isolation of client plugins (still future, tracked from §36).
+- Mutating server-side transform hooks (observe-only for now).
+
+---
+
+### 70. Plugin Store (Curated Registry)  🆕 Spec (draft)
+
+Give users an in-app way to **discover, install, and update** plugins from a
+curated index, instead of hand-uploading ZIPs (§36). v1 is a **static,
+first-party-curated registry** — a signed JSON manifest hosted on a CDN / GitHub
+Pages — with the client doing browse/install/update against it. No central
+service, accounts, or open submission in v1.
+
+#### Guiding principle: a signed static index, self-hostable, curation over scale
+
+Matches the project's ethos (self-hostable, no mandatory cloud). The registry is
+just files:
+
+- **`registry.json`** — the index: an array of plugin summaries (id, name,
+  description, latest version, category, author, icon URL, min-host-version, the
+  requested **permission list** so it's visible before install) + a per-version
+  **download URL** and **`sha256`**.
+- **Plugin packages** — the same WASM plugin ZIPs §36 already installs, hosted
+  anywhere the URL resolves (releases, CDN, pages). Portable — no per-OS
+  artifacts (a benefit of staying WASM-only; see §69).
+- **Signature** — `registry.json` is signed by the **project key**; the client
+  ships the public key, verifies the index, and verifies each package's
+  `sha256` on download. Signing is for **integrity/authenticity** (this really
+  is the plugin the registry vouches for), not a trust *tier* — every plugin is
+  the same sandboxed WASM runtime. Everything is static and cacheable; the
+  "store backend" is a CDN.
+
+Self-hosters can **point at their own `registry_url`** or **add extra source
+URLs** (each with its own trusted public key), so an org can run a private
+registry. Multiple sources merge into one browse list, labelled by source.
+
+#### Registry schema (v1)
+
+```json
+{
+  "schema": 1,
+  "updated": "2026-09-07T00:00:00Z",
+  "plugins": [
+    {
+      "id": "com.hnotes.web-clipper",
+      "name": "Web Clipper",
+      "description": "Clip web pages into notes (§56).",
+      "author": "hnotes",
+      "category": "capture",
+      "icon": "https://registry.hnotes.app/icons/web-clipper.png",
+      "permissions": ["write_notes", "write_files", "http_fetch"],
+      "latest": "1.0.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "min_host": "0.33.0",
+          "download": "https://.../com.hnotes.web-clipper-1.0.0.zip",
+          "sha256": "…"
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### Behaviour
+
+- **Browse** — a "Store" tab in `PluginsSection.svelte`: cards with name,
+  description, author, category, the **requested permissions** shown up front
+  (same §36 permission badges), and Install/Update.
+- **Install** — client fetches the package from `download`, verifies `sha256`,
+  hands the ZIP to the existing `POST /api/v1/plugins/upload` → the normal §36
+  install (permission prompt, then Enable). No special trust step — every plugin
+  is sandboxed WASM.
+- **Update** — compare installed versions against `registry.latest`; show an
+  "Update available" affordance; update = download+verify+reinstall preserving
+  settings. Respect `min_host` (don't offer updates the host can't run).
+- **Sources** — Settings lists registry sources (default: the project registry);
+  add/remove a source URL + its public key. Fetching is the only network use;
+  the index is cached with a TTL and a manual "Refresh".
+
+#### Backend vs client split
+
+Prefer a **thin backend proxy** over direct browser fetches: a
+`GET /api/v1/plugin-registry` (and `/plugin-registry/refresh`) that the backend
+fetches, signature-verifies, caches, and serves to the client. Reasons: (a)
+signature verification and the trusted-key set live server-side, not in JS; (b)
+avoids CORS on arbitrary registry hosts; (c) the desktop/embedded build (§68)
+and the container build behave identically; (d) `sha256`/signature failures are
+enforced where install actually happens. The browser only renders the list and
+triggers install/update.
+
+#### Acceptance
+
+- With the default source configured, the Store tab lists the project's plugins
+  from a signed `registry.json`; a tampered index (bad signature) is rejected
+  with a clear error and nothing is listed from it.
+- Installing a plugin from the store downloads, verifies `sha256`, and ends in a
+  working install through the normal §36 permission prompt — no manual ZIP
+  handling.
+- An installed plugin with a newer `latest` shows "Update available"; updating
+  preserves its settings; an update needing a higher `min_host` is not offered.
+- Adding a second (self-hosted) source with its own key merges its plugins into
+  the browse list, labelled by source; removing the source removes them.
+
+#### Open questions / decisions
+
+1. **Third-party listing policy** — v1 lists **first-party (project-authored)
+   only**; when do third-party plugins get listed, and through what review?
+   (Rec: first-party-only launch; a documented PR-based submission to the
+   registry repo as the "curation" mechanism before any hosted submission
+   service.)
+2. **Signing key management** — one project key for the registry index; rotation
+   story? (Rec: one key, documented rotation via a key-history file the client
+   trusts.)
+3. **Hosting** — GitHub Releases + a Pages `registry.json`, or a dedicated
+   bucket/CDN? (Rec: Pages/Releases to start — zero infra, matches self-host
+   ethos.)
+
+#### Non-goals (v1)
+
+- A hosted submission service, author accounts, ratings/reviews, download
+  counts, or moderation queues (the "open marketplace" — a much larger surface;
+  explicitly deferred).
+- Paid plugins / licensing.
+- Automatic background updates (updates are user-initiated in v1).
 
 ---
 
