@@ -310,8 +310,10 @@ export interface PdfAnnotation {
   comment: string;
   created_at: number;
   updated_at: number;
-  /** Highlights: text quads (Phase 2b). */
-  text_range?: { quads: number[][] };
+  /** Highlights (Phase 2b): one or more page-normalized rects covering the
+   *  selected text, each `[x0, y0, x1, y1]` with components 0..1 (survives
+   *  zoom / re-render). One rect per line of the selection. */
+  text_range?: { rects: number[][] };
   selected_text?: string;
   /** Sticky notes: page-relative position, each component 0..1. */
   position?: { x: number; y: number };

@@ -4,18 +4,27 @@
    *
    * Phase 1 (view): single-page canvas render, prev/next/jump nav, zoom
    * (fit-width / fit-page / manual ±), keyboard (←/→ pages, +/− zoom).
-   * Phase 2 (annotate): sticky-note tool — click the page to drop a marker;
-   * click a marker to edit its comment / color / delete; an annotation sidebar
-   * lists them. Annotations persist to a JSON sidecar via the pdfViewer store.
-   * (Text highlights are Phase 2b.)
+   * Phase 2 (annotate):
+   *   - Sticky-note tool — click the page to drop a marker.
+   *   - Highlight tool — select text (via the PDF.js text layer) to highlight it.
+   *   - Edit popover (comment / color / delete) + an annotation sidebar.
+   * Annotations persist to a JSON sidecar via the pdfViewer store.
    *
-   * The raw PDF bytes come from the assets endpoint via getAssetUrl — no new
-   * backend for bytes; annotations use the /pdf-annotations endpoint.
+   * Layering: canvas (bottom) → text layer (selectable) → annotation layer.
+   * The annotation layer is pointer-events:none so it never blocks text
+   * selection; its markers/highlight-rects opt back into pointer events, and a
+   * full-surface click-catcher is mounted only while the note tool is active.
    */
   import { onMount, onDestroy } from 'svelte';
   import * as pdfjsLib from 'pdfjs-dist';
   import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-  import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist';
+  import type {
+    PDFDocumentProxy,
+    PDFDocumentLoadingTask,
+    RenderTask,
+    PDFPageProxy,
+    PageViewport,
+  } from 'pdfjs-dist';
   import { getAssetUrl } from '@utils/assetUrls';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import {
@@ -28,6 +37,7 @@
     getSelectedId,
     select,
     addNote,
+    addHighlight,
     updateAnnotation,
     deleteAnnotation,
   } from '@stores/pdfViewer.svelte';
@@ -36,6 +46,7 @@
   import ZoomIn from 'lucide-svelte/icons/zoom-in';
   import ZoomOut from 'lucide-svelte/icons/zoom-out';
   import StickyNote from 'lucide-svelte/icons/sticky-note';
+  import Highlighter from 'lucide-svelte/icons/highlighter';
   import PanelLeft from 'lucide-svelte/icons/panel-left';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import X from 'lucide-svelte/icons/x';
@@ -48,11 +59,13 @@
   let { path }: Props = $props();
 
   let canvasEl = $state<HTMLCanvasElement>();
+  let textLayerEl = $state<HTMLDivElement>();
   let scrollEl = $state<HTMLDivElement>();
 
   let doc: PDFDocumentProxy | null = null;
   let loadingTask: PDFDocumentLoadingTask | null = null;
   let renderTask: RenderTask | null = null;
+  let renderToken = 0;
 
   let numPages = $state(0);
   let page = $state(1);
@@ -61,7 +74,6 @@
   let scale = $state(1);
   let loading = $state(true);
   let error = $state<string | null>(null);
-  // Display (CSS px) size of the rendered page — sizes the annotation overlay.
   let pageW = $state(0);
   let pageH = $state(0);
   let showSidebar = $state(false);
@@ -70,13 +82,24 @@
   const MAX_SCALE = 5;
   const NOTE_COLORS = ['#ffd400', '#ff8a5b', '#7bd88f', '#6fb1ff', '#d98cff'];
 
-  // Reactive annotation state from the store.
   const tool = $derived(getActiveTool());
   const allAnnos = $derived(getAnnotations());
   const pageAnnos = $derived(annotationsForPage(page));
+  const pageNotes = $derived(pageAnnos.filter((a) => a.type === 'note' && a.position));
+  const pageHighlights = $derived(pageAnnos.filter((a) => a.type === 'highlight' && a.text_range?.rects?.length));
   const selectedId = $derived(getSelectedId());
   const selected = $derived(getSelected());
   const sidebarAnnos = $derived([...allAnnos].sort((a, b) => a.page - b.page || a.created_at - b.created_at));
+  // Where to anchor the edit popover for the selected annotation on this page.
+  const popoverAnchor = $derived.by(() => {
+    if (!selected || selected.page !== page) return null;
+    if (selected.type === 'note' && selected.position) return selected.position;
+    const r = selected.text_range?.rects?.[0];
+    if (selected.type === 'highlight' && r) return { x: r[0], y: r[1] };
+    return null;
+  });
+
+  const clamp = (v: number): number => Math.min(1, Math.max(0, v));
 
   onMount(async () => {
     const root = getActiveWorkspace()?.root_path;
@@ -95,7 +118,6 @@
           ? 'This PDF is password-protected and can’t be opened.'
           : `Couldn’t open this PDF: ${(e as Error)?.message ?? 'unknown error'}`;
     }
-    // Load annotations regardless of render outcome (best-effort).
     void loadAnnotations(path, root);
   });
 
@@ -119,6 +141,7 @@
   async function renderPage(): Promise<void> {
     if (!doc || !canvasEl) return;
     renderTask?.cancel();
+    const myToken = ++renderToken;
 
     if (fitMode !== 'custom') {
       scale = await computeFitScale(fitMode);
@@ -147,6 +170,30 @@
       if ((e as { name?: string })?.name !== 'RenderingCancelledException') {
         error = `Render failed: ${(e as Error)?.message ?? 'unknown error'}`;
       }
+      return;
+    }
+    if (myToken === renderToken) {
+      await renderTextLayer(p, viewport, myToken);
+    }
+  }
+
+  /** Render the selectable text layer over the canvas. Spans get %-positions
+   *  (zoom-independent) and font-size via `--scale-factor`, which we set. */
+  async function renderTextLayer(p: PDFPageProxy, viewport: PageViewport, myToken: number): Promise<void> {
+    if (!textLayerEl) return;
+    textLayerEl.replaceChildren();
+    textLayerEl.style.setProperty('--scale-factor', String(viewport.scale));
+    try {
+      const layer = new pdfjsLib.TextLayer({
+        textContentSource: p.streamTextContent(),
+        container: textLayerEl,
+        viewport,
+      });
+      await layer.render();
+      // A newer render superseded us — drop these spans.
+      if (myToken !== renderToken) textLayerEl.replaceChildren();
+    } catch {
+      // Text layer is best-effort; without it, highlighting just won't work.
     }
   }
 
@@ -175,17 +222,37 @@
     void renderPage();
   }
 
-  /** Click on the annotation overlay: place a note (note tool) or deselect. */
-  function onLayerClick(e: MouseEvent): void {
-    const layer = e.currentTarget as HTMLElement;
-    const rect = layer.getBoundingClientRect();
-    if (tool === 'note') {
-      const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-      const y = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
-      addNote(page, x, y);
-    } else if (selectedId) {
-      select(null);
+  /** Note tool: click the catcher to drop a note at a page-relative position. */
+  function placeNote(e: MouseEvent): void {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    addNote(page, clamp((e.clientX - rect.left) / rect.width), clamp((e.clientY - rect.top) / rect.height));
+  }
+
+  /** Highlight tool: on mouseup, turn the current text selection into a
+   *  highlight (one normalized rect per line). */
+  function captureHighlight(): void {
+    if (tool !== 'highlight' || !textLayerEl) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+    if (!textLayerEl.contains(sel.anchorNode) && !textLayerEl.contains(sel.focusNode)) return;
+
+    const c = textLayerEl.getBoundingClientRect();
+    if (c.width === 0 || c.height === 0) return;
+    const rects: number[][] = [];
+    for (let i = 0; i < sel.rangeCount; i++) {
+      for (const r of Array.from(sel.getRangeAt(i).getClientRects())) {
+        if (r.width < 1 || r.height < 1) continue;
+        rects.push([
+          clamp((r.left - c.left) / c.width),
+          clamp((r.top - c.top) / c.height),
+          clamp((r.right - c.left) / c.width),
+          clamp((r.bottom - c.top) / c.height),
+        ]);
+      }
     }
+    const text = sel.toString();
+    sel.removeAllRanges();
+    if (rects.length > 0) addHighlight(page, rects, text);
   }
 
   function goToAnnotation(annoPage: number, id: string): void {
@@ -194,7 +261,6 @@
   }
 
   function onKeydown(e: KeyboardEvent): void {
-    // Don't hijack typing in the comment editor / page input.
     const t = e.target as HTMLElement;
     if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
@@ -244,6 +310,16 @@
     <div class="group">
       <button
         class="tb-btn"
+        class:active={tool === 'highlight'}
+        onclick={() => toggleTool('highlight')}
+        title="Highlight — select text to highlight it"
+        aria-label="Highlight tool"
+        aria-pressed={tool === 'highlight'}
+      >
+        <Highlighter size={16} strokeWidth={1.75} />
+      </button>
+      <button
+        class="tb-btn"
         class:active={tool === 'note'}
         onclick={() => toggleTool('note')}
         title="Sticky note — click the page to place"
@@ -265,14 +341,16 @@
       <aside class="anno-sidebar">
         <div class="anno-sidebar-head">Annotations <span class="anno-count">{allAnnos.length}</span></div>
         {#if allAnnos.length === 0}
-          <p class="anno-empty">No annotations yet. Pick the sticky-note tool and click the page.</p>
+          <p class="anno-empty">No annotations yet. Use the highlight or sticky-note tool.</p>
         {:else}
           <ul class="anno-list">
             {#each sidebarAnnos as a (a.id)}
               <li>
                 <button class="anno-item" class:active={a.id === selectedId} onclick={() => goToAnnotation(a.page, a.id)}>
                   <span class="anno-item-page">p{a.page}</span>
-                  <span class="anno-item-text">{a.comment.trim() || '(no comment)'}</span>
+                  <span class="anno-item-text">
+                    {a.comment.trim() || (a.type === 'highlight' ? (a.selected_text?.trim() || 'Highlight') : '(no comment)')}
+                  </span>
                 </button>
               </li>
             {/each}
@@ -291,31 +369,48 @@
       <div class="page-wrap" class:hidden={loading || !!error} style="width:{pageW}px;height:{pageH}px">
         <canvas bind:this={canvasEl} class="pdf-canvas"></canvas>
 
-        <!-- Annotation overlay: click to place notes; markers for this page. -->
-        <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-        <div class="anno-layer" onclick={onLayerClick}>
-          {#each pageAnnos as a (a.id)}
-            {#if a.type === 'note' && a.position}
+        <!-- Selectable text layer (PDF.js). Not selectable while the note tool
+             is active (the catcher below sits on top). -->
+        <div class="pdf-textlayer" bind:this={textLayerEl} onmouseup={captureHighlight}></div>
+
+        <!-- Annotation overlay: pointer-events:none so it never blocks the text
+             layer; children opt back in. -->
+        <div class="anno-layer">
+          {#if tool === 'note'}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <div class="note-catcher" onclick={placeNote}></div>
+          {/if}
+
+          {#each pageHighlights as a (a.id)}
+            {#each a.text_range?.rects ?? [] as r}
               <button
-                class="anno-marker"
+                class="hl-rect"
                 class:selected={a.id === selectedId}
-                style="left:{a.position.x * 100}%;top:{a.position.y * 100}%;--marker:{a.color}"
-                title={a.comment.trim() || 'Sticky note'}
-                aria-label="Sticky note"
+                style="left:{r[0] * 100}%;top:{r[1] * 100}%;width:{(r[2] - r[0]) * 100}%;height:{(r[3] - r[1]) * 100}%;--hl:{a.color}"
+                aria-label="Highlight"
                 onclick={(e) => { e.stopPropagation(); select(a.id); }}
-              >
-                <StickyNote size={14} strokeWidth={2} />
-              </button>
-            {/if}
+              ></button>
+            {/each}
           {/each}
 
-          {#if selected && selected.type === 'note' && selected.position && selected.page === page}
-            <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-            <div
-              class="anno-popover"
-              style="left:{selected.position.x * 100}%;top:{selected.position.y * 100}%"
-              onclick={(e) => e.stopPropagation()}
+          {#each pageNotes as a (a.id)}
+            <button
+              class="anno-marker"
+              class:selected={a.id === selectedId}
+              style="left:{(a.position?.x ?? 0) * 100}%;top:{(a.position?.y ?? 0) * 100}%;--marker:{a.color}"
+              title={a.comment.trim() || 'Sticky note'}
+              aria-label="Sticky note"
+              onclick={(e) => { e.stopPropagation(); select(a.id); }}
             >
+              <StickyNote size={14} strokeWidth={2} />
+            </button>
+          {/each}
+
+          {#if selected && popoverAnchor}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <div class="anno-popover" style="left:{popoverAnchor.x * 100}%;top:{popoverAnchor.y * 100}%" onclick={(e) => e.stopPropagation()}>
               <div class="anno-popover-head">
                 <div class="swatches">
                   {#each NOTE_COLORS as c}
@@ -335,6 +430,9 @@
                   <X size={13} strokeWidth={2} />
                 </button>
               </div>
+              {#if selected.type === 'highlight' && selected.selected_text}
+                <p class="hl-quote">“{selected.selected_text.slice(0, 200)}”</p>
+              {/if}
               <textarea
                 class="anno-comment"
                 placeholder="Comment (markdown, [[wikilinks]])…"
@@ -546,9 +644,60 @@
     background: var(--color-surface-primary);
   }
 
+  /* PDF.js text layer — invisible, selectable text over the canvas. Spans are
+     created by PDF.js, so these rules must be :global. */
+  .pdf-textlayer {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    line-height: 1;
+    text-size-adjust: none;
+    forced-color-adjust: none;
+    transform-origin: 0 0;
+    z-index: 1;
+  }
+
+  :global(.pdf-textlayer span),
+  :global(.pdf-textlayer br) {
+    color: transparent;
+    position: absolute;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0 0;
+  }
+
+  :global(.pdf-textlayer ::selection) {
+    background: var(--color-interactive-light);
+  }
+
   .anno-layer {
     position: absolute;
     inset: 0;
+    z-index: 2;
+    /* Never block the text layer; interactive children opt back in. */
+    pointer-events: none;
+  }
+
+  .note-catcher {
+    position: absolute;
+    inset: 0;
+    pointer-events: auto;
+    cursor: crosshair;
+  }
+
+  .hl-rect {
+    position: absolute;
+    padding: 0;
+    border: none;
+    background: var(--hl, var(--color-interactive));
+    mix-blend-mode: multiply;
+    pointer-events: auto;
+    cursor: pointer;
+    border-radius: 1px;
+  }
+
+  .hl-rect.selected {
+    outline: 1px solid var(--color-interactive);
   }
 
   .anno-marker {
@@ -565,6 +714,7 @@
     background: var(--marker, var(--color-interactive));
     color: var(--color-text-primary);
     cursor: pointer;
+    pointer-events: auto;
     box-shadow: var(--shadow-modal);
   }
 
@@ -579,6 +729,7 @@
     width: 240px;
     max-width: 80vw;
     z-index: 5;
+    pointer-events: auto;
     background: var(--color-surface-primary);
     border: 1px solid var(--color-border-primary);
     border-radius: var(--border-radius-md);
@@ -628,6 +779,15 @@
 
   .icon-btn:hover {
     color: var(--color-interactive);
+  }
+
+  .hl-quote {
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-style: italic;
+    color: var(--color-text-tertiary);
+    max-height: 3.5em;
+    overflow: hidden;
   }
 
   .anno-comment {

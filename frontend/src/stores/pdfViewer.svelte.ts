@@ -13,11 +13,13 @@ import { getPdfAnnotations, savePdfAnnotations } from '@api/client';
 import type { PdfAnnotation } from '@app-types/index';
 import { showToast } from '@stores/toast.svelte';
 
-export type PdfTool = 'none' | 'note';
+export type PdfTool = 'none' | 'note' | 'highlight';
 
 const SAVE_DEBOUNCE_MS = 500;
 /** Default sticky-note color (§55 spec: amber). */
 export const DEFAULT_NOTE_COLOR = '#ffd400';
+/** Default highlight color (soft yellow; rendered with multiply blend). */
+export const DEFAULT_HIGHLIGHT_COLOR = '#ffe066';
 
 let pdfPath = $state<string | null>(null);
 let root = $state<string | undefined>(undefined);
@@ -110,6 +112,26 @@ export function addNote(page: number, x: number, y: number): string {
     created_at: now,
     updated_at: now,
     position: { x, y },
+  };
+  annotations = [...annotations, anno];
+  selectedId = anno.id;
+  scheduleSave();
+  return anno.id;
+}
+
+/** Create a text highlight from page-normalized rects; selects it. */
+export function addHighlight(page: number, rects: number[][], selectedText: string): string {
+  const now = Date.now();
+  const anno: PdfAnnotation = {
+    id: newId(),
+    type: 'highlight',
+    page,
+    color: DEFAULT_HIGHLIGHT_COLOR,
+    comment: '',
+    created_at: now,
+    updated_at: now,
+    text_range: { rects },
+    selected_text: selectedText,
   };
   annotations = [...annotations, anno];
   selectedId = anno.id;

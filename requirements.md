@@ -710,10 +710,19 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
   (click the page to drop a marker at a page-relative 0..1 position), marker
   overlay, an **edit popover** (comment textarea + color swatches + delete), and
   the **annotation sidebar** (left rail listing all annotations, click to jump).
-  Fit-page is now the default zoom. **Pending (Phase 2b/c):** text **highlights**
-  (PDF.js text layer → quads — browser-only, the harder half), `#page=`/`#anno=`
-  wikilink deep-links, `/pdf` slash command, rendering the `comment` as markdown
-  + wikilinks, and Tantivy-indexing annotation text.
+  Fit-page is now the default zoom.
+  **Phase 2b shipped (highlights):** a selectable **PDF.js text layer** over the
+  canvas (spans get %-positions + `--scale-factor` font sizing), a **highlight
+  tool** that turns a text selection into a highlight — stored as page-normalized
+  rects `[x0,y0,x1,y1]` (0..1, one per line, zoom-independent) in
+  `text_range.rects` — rendered as `mix-blend-mode: multiply` overlay rects,
+  clickable to open the same edit popover (comment/color/delete, plus the quoted
+  `selected_text`). Layering: canvas → text layer (selectable) → annotation
+  layer (`pointer-events:none`, children opt back in; a click-catcher mounts only
+  in note mode so text stays selectable otherwise).
+  **Pending (Phase 2c):** `#page=`/`#anno=` wikilink deep-links, `/pdf` slash
+  command, rendering the `comment` as markdown + wikilinks, and Tantivy-indexing
+  annotation text.
 - **Phase 3 — PDF text search + dbquery surfacing.** PDF text extraction at indexing time so the full PDF body is searchable, not just the annotations. Optional derived `.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on workspace open so users can `dbquery` across their highlight library ("all my highlights tagged `#claim` from PDFs in `research/`").
 
 #### Decisions (signed off 2026-06-20)

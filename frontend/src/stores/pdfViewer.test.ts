@@ -14,6 +14,7 @@ import {
   getAnnotations,
   annotationsForPage,
   addNote,
+  addHighlight,
   updateAnnotation,
   deleteAnnotation,
   select,
@@ -91,6 +92,18 @@ describe('pdfViewer store — annotations (§55 Phase 2)', () => {
     expect(getActiveTool()).toBe('note');
     toggleTool('note');
     expect(getActiveTool()).toBe('none');
+  });
+
+  it('addHighlight creates a highlight with normalized rects and selects it', async () => {
+    await loadAnnotations('p.pdf');
+    const rects = [[0.1, 0.2, 0.6, 0.24]];
+    const id = addHighlight(3, rects, 'quantum');
+    const a = getAnnotations()[0];
+    expect(a).toMatchObject({ id, type: 'highlight', page: 3, selected_text: 'quantum' });
+    expect(a.text_range?.rects).toEqual(rects);
+    expect(getSelectedId()).toBe(id);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(mockSave).toHaveBeenCalled();
   });
 
   it('select sets and clears the selection', async () => {
