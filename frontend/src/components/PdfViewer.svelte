@@ -40,7 +40,11 @@
     addHighlight,
     updateAnnotation,
     deleteAnnotation,
+    getPdfDeepLink,
   } from '@stores/pdfViewer.svelte';
+  import { resolveWikilinkClick } from '@stores/wikilinkCreate.svelte';
+  import { showToast } from '@stores/toast.svelte';
+  import { renderMarkdown } from '@utils/markdown';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import ZoomIn from 'lucide-svelte/icons/zoom-in';
@@ -49,6 +53,7 @@
   import Highlighter from 'lucide-svelte/icons/highlighter';
   import PanelLeft from 'lucide-svelte/icons/panel-left';
   import Trash2 from 'lucide-svelte/icons/trash-2';
+  import Link from 'lucide-svelte/icons/link';
   import X from 'lucide-svelte/icons/x';
 
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -100,6 +105,49 @@
   });
 
   const clamp = (v: number): number => Math.min(1, Math.max(0, v));
+
+  // §55 Phase 2c — apply an incoming deep-link (`#page=`/`#anno=`) once the PDF
+  // is showing. Depends on annotations so an `#anno=` request that arrives
+  // before they load is applied when they do.
+  let appliedDeepLinkNonce = -1;
+  $effect(() => {
+    const dl = getPdfDeepLink();
+    const annos = allAnnos;
+    if (!dl || dl.path !== path || dl.nonce === appliedDeepLinkNonce) return;
+    if (dl.page != null) {
+      appliedDeepLinkNonce = dl.nonce;
+      goToPage(dl.page);
+      return;
+    }
+    if (dl.anno) {
+      const a = annos.find((x) => x.id === dl.anno);
+      if (!a) return; // not loaded yet — effect re-runs when annotations arrive
+      appliedDeepLinkNonce = dl.nonce;
+      goToPage(a.page);
+      select(a.id);
+    }
+  });
+
+  /** Copy a deep-link to this annotation (`[[pdf#anno=id]]`) to the clipboard. */
+  async function copyAnnotationLink(id: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(`[[${path}#anno=${id}]]`);
+      showToast('Annotation link copied');
+    } catch {
+      showToast('Couldn’t copy link');
+    }
+  }
+
+  /** Make [[wikilinks]] inside a rendered comment clickable (open in-app). */
+  function onCommentClick(e: MouseEvent): void {
+    const a = (e.target as HTMLElement).closest('a.wikilink') as HTMLElement | null;
+    if (!a) return;
+    e.preventDefault();
+    const target = a.dataset.wikilink;
+    if (target) resolveWikilinkClick(target);
+  }
+
+  const root = getActiveWorkspace()?.root_path;
 
   onMount(async () => {
     const root = getActiveWorkspace()?.root_path;
@@ -423,6 +471,9 @@
                     ></button>
                   {/each}
                 </div>
+                <button class="icon-btn" aria-label="Copy link to annotation" title="Copy link" onclick={() => copyAnnotationLink(selected.id)}>
+                  <Link size={13} strokeWidth={1.75} />
+                </button>
                 <button class="icon-btn" aria-label="Delete annotation" onclick={() => deleteAnnotation(selected.id)}>
                   <Trash2 size={13} strokeWidth={1.75} />
                 </button>
@@ -439,6 +490,11 @@
                 value={selected.comment}
                 oninput={(e) => updateAnnotation(selected.id, { comment: (e.target as HTMLTextAreaElement).value })}
               ></textarea>
+              {#if selected.comment.trim()}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <!-- svelte-ignore a11y_click_events_have_key_events -->
+                <div class="anno-preview" onclick={onCommentClick}>{@html renderMarkdown(selected.comment, root)}</div>
+              {/if}
             </div>
           {/if}
         </div>
@@ -805,6 +861,31 @@
     border-radius: var(--border-radius-sm);
     padding: 6px;
     box-sizing: border-box;
+  }
+
+  /* Read-only rendered preview of the comment (markdown + clickable wikilinks). */
+  .anno-preview {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--color-border-primary);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--color-text-secondary);
+    word-break: break-word;
+  }
+
+  .anno-preview :global(a.wikilink) {
+    color: var(--color-interactive);
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .anno-preview :global(a.wikilink:hover) {
+    text-decoration: underline;
+  }
+
+  .anno-preview :global(p) {
+    margin: 0 0 4px;
   }
 
   .pdf-status {

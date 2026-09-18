@@ -720,9 +720,16 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
   `selected_text`). Layering: canvas → text layer (selectable) → annotation
   layer (`pointer-events:none`, children opt back in; a click-catcher mounts only
   in note mode so text stays selectable otherwise).
-  **Pending (Phase 2c):** `#page=`/`#anno=` wikilink deep-links, `/pdf` slash
-  command, rendering the `comment` as markdown + wikilinks, and Tantivy-indexing
-  annotation text.
+  **Phase 2c (partial) shipped:** **wikilink deep-links** — `[[file.pdf#page=N]]`
+  and `[[file.pdf#anno=ID]]` resolve (fragment parsed in `wikilinkResolver`) and
+  drive a reactive deep-link signal the viewer consumes (jump to page / select
+  the annotation, applied once annotations load); a **"copy link" button** on the
+  annotation popover writes `[[pdf#anno=id]]` to the clipboard (the creation
+  affordance); and annotation **comments render as markdown with clickable
+  `[[wikilinks]]`** (read-only preview under the editor, links open in-app).
+  **Still pending:** the `/pdf` slash-command picker and Tantivy-indexing
+  annotation text (`selected_text` + `comment`) — a search-index change, its own
+  focused pass.
 - **Phase 3 — PDF text search + dbquery surfacing.** PDF text extraction at indexing time so the full PDF body is searchable, not just the annotations. Optional derived `.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on workspace open so users can `dbquery` across their highlight library ("all my highlights tagged `#claim` from PDFs in `research/`").
 
 #### Decisions (signed off 2026-06-20)

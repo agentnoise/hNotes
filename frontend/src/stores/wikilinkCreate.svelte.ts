@@ -10,6 +10,7 @@ import { getTree, createNewNote } from '@stores/fileTree.svelte';
 import { openTab } from '@stores/tabs.svelte';
 import { resolveWikilink } from '@utils/wikilinkResolver';
 import { showToast } from '@stores/toast.svelte';
+import { requestPdfDeepLink } from '@stores/pdfViewer.svelte';
 import { createModalStore } from './modalStore.svelte';
 
 const store = createModalStore<string>();
@@ -33,6 +34,11 @@ export function resolveWikilinkClick(wikilinkTarget: string): boolean {
   const resolution = resolveWikilink(wikilinkTarget, tree);
 
   if (resolution && resolution.exists) {
+    // §55 — a PDF deep-link (`#page=`/`#anno=`) requests the jump before the
+    // tab opens; PdfViewer applies it once the PDF is showing.
+    if (resolution.fragment && resolution.path.toLowerCase().endsWith('.pdf')) {
+      requestPdfDeepLink(resolution.path, resolution.fragment);
+    }
     // One path for all kinds: openTab() with the full path including its
     // extension (.hnotesdb / .whiteboard / .diagram, or none for notes).
     // App.svelte's activeTab → tabKind dispatch then calls the right

@@ -28,6 +28,12 @@ let activeTool = $state<PdfTool>('none');
 let selectedId = $state<string | null>(null);
 let loading = $state(false);
 
+/** §55 Phase 2c — a reactive deep-link request (`[[file.pdf#page=N]]` /
+ *  `#anno=ID`). PdfViewer watches this and jumps to the page / selects the
+ *  annotation when it matches the open PDF. `nonce` lets the same target be
+ *  re-requested (e.g. clicking the link twice). */
+let deepLink = $state<{ path: string; page?: number; anno?: string; nonce: number } | null>(null);
+
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** Bumped on each load so a stale in-flight fetch can't clobber newer state. */
 let loadVersion = 0;
@@ -66,7 +72,18 @@ export function isLoadingAnnotations(): boolean {
   return loading;
 }
 
+/** The current deep-link request (PdfViewer consumes it reactively). */
+export function getPdfDeepLink(): { path: string; page?: number; anno?: string; nonce: number } | null {
+  return deepLink;
+}
+
 // --- Actions ---
+
+/** Request a PDF deep-link jump (called from the wikilink click handler before
+ *  the tab opens). PdfViewer applies it when the PDF at `path` is showing. */
+export function requestPdfDeepLink(path: string, target: { page?: number; anno?: string }): void {
+  deepLink = { path, page: target.page, anno: target.anno, nonce: (deepLink?.nonce ?? 0) + 1 };
+}
 
 /** Load annotations for a PDF, replacing any current state. */
 export async function loadAnnotations(pdf: string, workspaceRoot?: string): Promise<void> {
@@ -181,6 +198,7 @@ export function resetStore(): void {
   selectedId = null;
   loading = false;
   loadVersion = 0;
+  deepLink = null;
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;

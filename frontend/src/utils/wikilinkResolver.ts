@@ -54,6 +54,9 @@ export interface WikilinkResolution {
   path: string;
   /** Whether the target note exists in the tree */
   exists: boolean;
+  /** §55 PDF deep-link fragment parsed from `[[file.pdf#page=5]]` /
+   *  `[[file.pdf#anno=abc]]`. Absent for plain links. */
+  fragment?: { page?: number; anno?: string };
 }
 
 /**
@@ -67,9 +70,31 @@ export function resolveWikilink(
   rawTarget: string,
   tree: FileNode[],
 ): WikilinkResolution | null {
-  // Drop any `|alias` display suffix — only the path/name part resolves.
-  const target = wikilinkTarget(rawTarget);
+  // Drop any `|alias` display suffix, then split off a `#page=N` / `#anno=ID`
+  // fragment (§55 PDF deep-links) before resolving the path.
+  const aliasStripped = wikilinkTarget(rawTarget);
+  const hashIdx = aliasStripped.indexOf('#');
+  const fragment =
+    hashIdx === -1 ? undefined : parseWikilinkFragment(aliasStripped.slice(hashIdx + 1));
+  const pathPart = hashIdx === -1 ? aliasStripped : aliasStripped.slice(0, hashIdx);
+  const res = resolveTargetPath(pathPart, tree);
+  return res && fragment ? { ...res, fragment } : res;
+}
 
+/** Parse a wikilink fragment into a PDF deep-link target. */
+function parseWikilinkFragment(frag: string): { page?: number; anno?: string } | undefined {
+  const page = /^page=(\d+)$/.exec(frag);
+  if (page) return { page: parseInt(page[1], 10) };
+  const anno = /^anno=(.+)$/.exec(frag);
+  if (anno) return { anno: anno[1] };
+  return undefined;
+}
+
+/** Resolve an alias- and fragment-stripped target to a node path. */
+function resolveTargetPath(
+  target: string,
+  tree: FileNode[],
+): WikilinkResolution | null {
   // Strategy 0: Exact path match. When a link carries a full workspace path
   // (as dropdown-inserted links now do), resolve to that exact node. This is
   // what disambiguates same-named files/databases — a bare-name match would

@@ -22,6 +22,8 @@ import {
   getActiveTool,
   toggleTool,
   resetStore,
+  requestPdfDeepLink,
+  getPdfDeepLink,
 } from './pdfViewer.svelte';
 
 describe('pdfViewer store — annotations (§55 Phase 2)', () => {
@@ -104,6 +106,17 @@ describe('pdfViewer store — annotations (§55 Phase 2)', () => {
     expect(getSelectedId()).toBe(id);
     await vi.advanceTimersByTimeAsync(600);
     expect(mockSave).toHaveBeenCalled();
+  });
+
+  it('requestPdfDeepLink stores a target with an incrementing nonce', () => {
+    expect(getPdfDeepLink()).toBeNull();
+    requestPdfDeepLink('p.pdf', { page: 5 });
+    const a = getPdfDeepLink();
+    expect(a).toMatchObject({ path: 'p.pdf', page: 5 });
+    requestPdfDeepLink('p.pdf', { anno: 'x1' });
+    const b = getPdfDeepLink();
+    expect(b).toMatchObject({ path: 'p.pdf', anno: 'x1' });
+    expect(b!.nonce).toBeGreaterThan(a!.nonce);
   });
 
   it('select sets and clears the selection', async () => {

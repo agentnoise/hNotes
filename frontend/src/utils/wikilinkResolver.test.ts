@@ -356,3 +356,40 @@ describe('wikilinkResolver', () => {
     });
   });
 });
+
+describe('resolveWikilink — §55 PDF deep-link fragments', () => {
+  const tree: FileNode[] = [
+    {
+      name: 'research',
+      path: 'research',
+      is_dir: true,
+      children: [
+        { name: 'paper.pdf', path: 'research/paper.pdf', is_dir: false, children: null, is_pdf: true },
+      ],
+    },
+  ];
+
+  it('parses #page=N into a fragment and resolves the path', () => {
+    const r = resolveWikilink('research/paper.pdf#page=5', tree);
+    expect(r?.path).toBe('research/paper.pdf');
+    expect(r?.exists).toBe(true);
+    expect(r?.fragment).toEqual({ page: 5 });
+  });
+
+  it('parses #anno=ID into a fragment', () => {
+    const r = resolveWikilink('research/paper.pdf#anno=abc123', tree);
+    expect(r?.path).toBe('research/paper.pdf');
+    expect(r?.fragment).toEqual({ anno: 'abc123' });
+  });
+
+  it('leaves fragment undefined for a plain link', () => {
+    const r = resolveWikilink('research/paper.pdf', tree);
+    expect(r?.fragment).toBeUndefined();
+  });
+
+  it('ignores an unrecognized fragment', () => {
+    const r = resolveWikilink('research/paper.pdf#section=intro', tree);
+    expect(r?.path).toBe('research/paper.pdf');
+    expect(r?.fragment).toBeUndefined();
+  });
+})
