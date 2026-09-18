@@ -153,12 +153,19 @@ async function traverseEntry(
   }
 }
 
-/** Extract markdown files from a File[].
- *  Filters to .md and .markdown extensions. */
-export function filterMarkdownFiles(files: File[]): File[] {
+/** Extensions accepted by the standard "Import files" flow — markdown notes
+ *  and PDF documents (§55; PDFs are a first-class file kind). Databases,
+ *  whiteboards, and image assets come in via the SiYuan/all-files path. */
+export const IMPORTABLE_EXTENSIONS = ['.md', '.markdown', '.pdf'] as const;
+
+/** HTML `accept` string for the importable extensions. */
+export const IMPORTABLE_ACCEPT = IMPORTABLE_EXTENSIONS.join(',');
+
+/** Extract importable files (markdown + PDF) from a File[]. */
+export function filterImportableFiles(files: File[]): File[] {
   return files.filter((f) => {
     const name = f.name.toLowerCase();
-    return name.endsWith('.md') || name.endsWith('.markdown');
+    return IMPORTABLE_EXTENSIONS.some((ext) => name.endsWith(ext));
   });
 }
 

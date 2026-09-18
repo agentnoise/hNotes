@@ -17,7 +17,7 @@ import type { ImportEntry, ImportFailure } from '@app-types/index';
 import { refreshTree } from '@stores/fileTree.svelte';
 import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
 import { showToast } from '@stores/toast.svelte';
-import { filterMarkdownFiles } from '@utils/filePicker';
+import { filterImportableFiles } from '@utils/filePicker';
 
 let isImporting = $state(false);
 let progress = $state({ current: 0, total: 0 });
@@ -56,9 +56,9 @@ export function getShowResults(): boolean {
 
 /** Start importing files into a target folder.
  *  Sends all files as a single batch via the import endpoint.
- *  For directory picks (webkitdirectory), filters to .md files only.
- *  When allowAllFiles is true (SiYuan import), skips the .md filter
- *  to include .hnotesdb databases and image assets.
+ *  Filters to importable files — markdown (.md/.markdown) + PDF (.pdf).
+ *  When allowAllFiles is true (SiYuan import), skips the filter to include
+ *  .hnotesdb databases and image assets.
  *  On completion, refreshes the file tree and shows results. */
 export async function startImport(
   files: File[],
@@ -69,11 +69,12 @@ export async function startImport(
   if (files.length === 0) return;
   if (isImporting) return; // Prevent concurrent import operations
 
-  // Filter to markdown files only (unless caller explicitly allows all types)
-  const importFiles = allowAllFiles ? files : filterMarkdownFiles(files);
+  // Filter to importable files — markdown + PDF (unless the caller explicitly
+  // allows all types, e.g. the SiYuan/zip path).
+  const importFiles = allowAllFiles ? files : filterImportableFiles(files);
 
   if (importFiles.length === 0) {
-    showToast('No markdown files found in selection');
+    showToast('No importable files found (.md, .markdown, .pdf)');
     return;
   }
 

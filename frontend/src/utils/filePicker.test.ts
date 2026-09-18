@@ -7,7 +7,7 @@
  * contract: options and the basic DOM structure it creates.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { openFilePicker, isExternalFileDrag, filterMarkdownFiles, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
+import { openFilePicker, isExternalFileDrag, filterImportableFiles, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
 
 describe('filePicker', () => {
   describe('openFilePicker', () => {
@@ -205,12 +205,12 @@ describe('filePicker', () => {
     });
   });
 
-  describe('filterMarkdownFiles', () => {
-    it('filters to .md files only', () => {
+  describe('filterImportableFiles', () => {
+    it('keeps .md and drops non-importable assets', () => {
       const md = new File(['c'], 'note.md');
       const png = new File(['i'], 'image.png');
 
-      const result = filterMarkdownFiles([md, png]);
+      const result = filterImportableFiles([md, png]);
 
       expect(result).toEqual([md]);
     });
@@ -218,25 +218,34 @@ describe('filePicker', () => {
     it('includes .markdown files', () => {
       const md = new File(['c'], 'note.markdown');
 
-      const result = filterMarkdownFiles([md]);
+      const result = filterImportableFiles([md]);
 
       expect(result).toEqual([md]);
     });
 
-    it('returns empty when no markdown files', () => {
+    it('includes .pdf files (§55)', () => {
+      const pdf = new File(['%PDF'], 'paper.pdf');
       const png = new File(['i'], 'image.png');
 
-      const result = filterMarkdownFiles([png]);
+      const result = filterImportableFiles([pdf, png]);
+
+      expect(result).toEqual([pdf]);
+    });
+
+    it('returns empty when no importable files', () => {
+      const png = new File(['i'], 'image.png');
+
+      const result = filterImportableFiles([png]);
 
       expect(result).toEqual([]);
     });
 
     it('is case-insensitive', () => {
       const md = new File(['c'], 'NOTE.MD');
+      const pdf = new File(['%PDF'], 'PAPER.PDF');
 
-      const result = filterMarkdownFiles([md]);
-
-      expect(result).toEqual([md]);
+      expect(filterImportableFiles([md])).toEqual([md]);
+      expect(filterImportableFiles([pdf])).toEqual([pdf]);
     });
   });
 

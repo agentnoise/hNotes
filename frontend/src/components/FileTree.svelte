@@ -55,7 +55,7 @@
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
   import ImportModal from '@components/ImportModal.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
-  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
+  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload, IMPORTABLE_ACCEPT } from '@utils/filePicker';
   import { extractMarkdownFiles, listZipEntries } from '@utils/zipExtractor';
   import { detectSiyuanExport, convertSiyuanZip, debugConversionResult } from '@utils/siyuanConverter';
   import { exportWorkspace, batchTrash } from '@api/client';
@@ -401,7 +401,7 @@
 
   async function handleImportFiles(): Promise<void> {
     showNewMenu = false;
-    const files = await openFilePicker({ accept: '.md,.markdown', multiple: true });
+    const files = await openFilePicker({ accept: IMPORTABLE_ACCEPT, multiple: true });
     if (files.length === 0) return;
     const root = getActiveWorkspace()?.root_path;
     await startImport(files, '.', root);

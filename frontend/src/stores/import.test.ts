@@ -266,13 +266,22 @@ describe('import store', () => {
       expect(mockImportNotes).toHaveBeenCalledWith([mdFile], 'notes', undefined);
     });
 
-    it('shows toast when no markdown files found', async () => {
+    it('shows toast when no importable files found', async () => {
       const imgFile = new File(['img'], 'image.png');
 
       await startImport([imgFile], 'notes');
 
       expect(mockImportNotes).not.toHaveBeenCalled();
-      expect(mockShowToast).toHaveBeenCalledWith('No markdown files found in selection');
+      expect(mockShowToast).toHaveBeenCalledWith('No importable files found (.md, .markdown, .pdf)');
+    });
+
+    it('imports PDF files (§55)', async () => {
+      mockImportNotes.mockResolvedValue({ imported: [], failed: [] });
+      const pdf = new File(['%PDF'], 'paper.pdf');
+
+      await startImport([pdf], 'notes');
+
+      expect(mockImportNotes).toHaveBeenCalledWith([pdf], 'notes', undefined);
     });
 
     it('sets progress total to filtered file count', async () => {
