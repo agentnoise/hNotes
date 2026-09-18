@@ -690,7 +690,9 @@
     padding: 0;
     border: none;
     background: var(--hl, var(--color-interactive));
-    mix-blend-mode: multiply;
+    /* Always render the highlight fill at 50% opacity so the text underneath
+       stays readable (an opaque fill blocks it out). */
+    opacity: 0.5;
     pointer-events: auto;
     cursor: pointer;
     border-radius: 1px;
@@ -698,6 +700,7 @@
 
   .hl-rect.selected {
     outline: 1px solid var(--color-interactive);
+    outline-offset: 1px;
   }
 
   .anno-marker {
