@@ -11,12 +11,13 @@
  *    seeded with a user-defined set of frontmatter key/value pairs. Default off.
  */
 import { safeSetItem, safeGetItem } from '@utils/storage';
-import type { AutoAttribute } from '@utils/autoAttributes';
+import type { AutoAttribute, AutoAttrRule } from '@utils/autoAttributes';
 
 const MASTHEAD_FROZEN_KEY = 'hnotes-masthead-frozen';
 const DROP_CAP_KEY = 'hnotes-drop-cap';
 const AUTO_ATTRS_ENABLED_KEY = 'hnotes-auto-attributes-enabled';
 const AUTO_ATTRS_KEY = 'hnotes-auto-attributes';
+const AUTO_ATTR_RULES_KEY = 'hnotes-auto-attribute-rules';
 
 function readStoredFrozen(): boolean {
   return safeGetItem(MASTHEAD_FROZEN_KEY) === '1';
@@ -46,12 +47,61 @@ function readStoredAutoAttrs(): AutoAttribute[] {
   }
 }
 
+function isAttrArray(x: unknown): x is AutoAttribute[] {
+  return (
+    Array.isArray(x) &&
+    x.every((a) => !!a && typeof a.key === 'string' && typeof a.value === 'string')
+  );
+}
+
+function newRuleId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `rule-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
+/** Read the rule list. One-time migration: if no rules are stored yet but a
+ *  legacy flat auto-attributes list exists, wrap it in a single unconditional
+ *  rule (matches every note, attributes only) and persist that so the rules
+ *  list becomes the source of truth. */
+function readStoredAutoAttrRules(): AutoAttrRule[] {
+  const raw = safeGetItem(AUTO_ATTR_RULES_KEY);
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((r): r is AutoAttrRule => !!r && typeof r.id === 'string')
+        .map((r) => ({
+          id: r.id,
+          folder: typeof r.folder === 'string' ? r.folder : '',
+          name: typeof r.name === 'string' ? r.name : '',
+          attributes: isAttrArray(r.attributes) ? r.attributes : [],
+          tags: Array.isArray(r.tags) ? r.tags.filter((t): t is string => typeof t === 'string') : [],
+        }));
+    } catch {
+      return [];
+    }
+  }
+  // Migrate a legacy flat list → one match-all rule.
+  const legacy = readStoredAutoAttrs();
+  if (legacy.length === 0) return [];
+  const migrated: AutoAttrRule[] = [
+    { id: newRuleId(), folder: '', name: '', attributes: legacy, tags: [] },
+  ];
+  safeSetItem(AUTO_ATTR_RULES_KEY, JSON.stringify(migrated));
+  return migrated;
+}
+
 // Initialised from localStorage at module load; masthead defaults off,
 // drop cap defaults on, auto-attributes default off/empty.
 let mastheadFrozen = $state<boolean>(readStoredFrozen());
 let dropCap = $state<boolean>(readStoredDropCap());
 let autoAttributesEnabled = $state<boolean>(readStoredAutoAttrsEnabled());
 let autoAttributes = $state<AutoAttribute[]>(readStoredAutoAttrs());
+let autoAttributeRules = $state<AutoAttrRule[]>(readStoredAutoAttrRules());
 
 /** Whether the note masthead should be pinned while the body scrolls. */
 export function isMastheadFrozen(): boolean {
@@ -102,10 +152,23 @@ export function setAutoAttributes(attrs: AutoAttribute[]): void {
   safeSetItem(AUTO_ATTRS_KEY, JSON.stringify(attrs));
 }
 
+/** The conditional auto-attribute rules (§58 expansion) — the source of truth
+ *  for seeding. Includes the migrated legacy flat list as a match-all rule. */
+export function getAutoAttributeRules(): AutoAttrRule[] {
+  return autoAttributeRules;
+}
+
+/** Replace the rule list and persist it. */
+export function setAutoAttributeRules(rules: AutoAttrRule[]): void {
+  autoAttributeRules = rules;
+  safeSetItem(AUTO_ATTR_RULES_KEY, JSON.stringify(rules));
+}
+
 /** Reset to defaults (for test isolation). */
 export function resetStore(): void {
   mastheadFrozen = false;
   dropCap = true;
   autoAttributesEnabled = false;
   autoAttributes = [];
+  autoAttributeRules = [];
 }

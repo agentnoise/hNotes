@@ -7,7 +7,7 @@
  * the reserved `banner`/`tags` keys (owned by the banner picker + tag pills),
  * and resolves `{{token}}` values at creation time.
  */
-import { parseFrontmatter, setFrontmatterKey } from './frontmatter';
+import { extractTags, parseFrontmatter, setFrontmatterKey, setTagsInFrontmatter } from './frontmatter';
 import { formatDailyNoteName } from './format';
 
 export interface AutoAttribute {
@@ -15,11 +15,32 @@ export interface AutoAttribute {
   value: string;
 }
 
+/**
+ * A conditional auto-attribute rule (§58 expansion). A rule applies to a new
+ * note when its `folder` glob matches the note's parent folder AND its `name`
+ * glob matches the note's base name (an empty pattern matches anything). A
+ * matching rule contributes both frontmatter `attributes` and `tags`.
+ */
+export interface AutoAttrRule {
+  id: string;
+  /** Glob against the note's parent folder path (`/`-joined, no extension).
+   *  '' = any folder. `projects` = exactly that folder; `projects/*` = its
+   *  direct subfolders; `projects/**` = it and everything beneath it. */
+  folder: string;
+  /** Glob against the note's base name (no extension). '' = any name. */
+  name: string;
+  attributes: AutoAttribute[];
+  tags: string[];
+}
+
 export interface AutoAttrContext {
   /** New note's name (file name minus extension) — `{{title}}`. */
   title: string;
   /** Active workspace name — `{{workspace}}`. */
   workspace: string;
+  /** New note's parent folder path (`/`-joined, '' at root). Used for folder
+   *  rule matching and the `{{folder}}` token (its last segment). */
+  folder?: string;
   /** Injectable clock for deterministic tests. */
   now?: Date;
 }
@@ -33,15 +54,75 @@ export function isReservedAutoAttributeKey(key: string): boolean {
   return RESERVED_AUTO_ATTRIBUTE_KEYS.has(key.trim().toLowerCase());
 }
 
-/** Resolve the `{{date}}`, `{{datetime}}`, `{{title}}`, `{{workspace}}` tokens
- *  in an attribute value. Unknown tokens are left untouched. */
+/** Resolve the `{{date}}`, `{{datetime}}`, `{{title}}`, `{{workspace}}`,
+ *  `{{folder}}` tokens in an attribute/tag value. `{{folder}}` is the parent
+ *  folder's last segment (e.g. a note in `clients/acme` → `acme`). Unknown
+ *  tokens are left untouched. */
 export function resolveAutoAttributeValue(value: string, ctx: AutoAttrContext): string {
   const now = ctx.now ?? new Date();
+  const folderName = (ctx.folder ?? '').split('/').filter(Boolean).pop() ?? '';
   return value
     .replace(/\{\{date\}\}/g, formatDailyNoteName('YYYY-MM-DD', now))
     .replace(/\{\{datetime\}\}/g, now.toISOString())
     .replace(/\{\{title\}\}/g, ctx.title)
-    .replace(/\{\{workspace\}\}/g, ctx.workspace);
+    .replace(/\{\{workspace\}\}/g, ctx.workspace)
+    .replace(/\{\{folder\}\}/g, folderName);
+}
+
+/** Compile a glob into an anchored, case-insensitive RegExp, or `null` for an
+ *  empty pattern (which the matcher treats as "matches anything").
+ *
+ *  Semantics (`/`-aware): `*` matches within a single path segment, `?` one
+ *  non-slash char, `**` any run including slashes. A trailing `/**` is special:
+ *  it also matches the base itself, so `projects/**` matches both `projects`
+ *  and `projects/a/b`. */
+export function globToRegExp(glob: string): RegExp | null {
+  let g = glob.trim();
+  if (g === '') return null;
+  let optionalTail = false;
+  if (g.endsWith('/**')) {
+    g = g.slice(0, -3);
+    optionalTail = true;
+  }
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*') {
+      if (g[i + 1] === '*') {
+        re += '.*';
+        i++; // consume the second star
+      } else {
+        re += '[^/]*';
+      }
+    } else if (c === '?') {
+      re += '[^/]';
+    } else {
+      re += c.replace(/[.+^${}()|[\]\\/]/, '\\$&');
+    }
+  }
+  return new RegExp(`^${re}${optionalTail ? '(?:/.*)?' : ''}$`, 'i');
+}
+
+/** Whether `value` matches a glob `pattern`; an empty pattern matches anything. */
+export function matchesGlob(pattern: string, value: string): boolean {
+  const re = globToRegExp(pattern);
+  return re === null ? true : re.test(value);
+}
+
+/** Merge added tags into existing, case-insensitively (existing casing/order
+ *  wins; new tags appended once). Blank tags dropped. */
+function mergeTags(existing: string[], added: string[]): string[] {
+  const seen = new Set(existing.map((t) => t.toLowerCase()));
+  const out = [...existing];
+  for (const t of added) {
+    const tag = t.trim();
+    if (!tag) continue;
+    const lower = tag.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(tag);
+  }
+  return out;
 }
 
 /**
@@ -66,6 +147,65 @@ export function applyAutoAttributes(
     const value = resolveAutoAttributeValue(attr.value, ctx).trim();
     if (!value) continue;
     out = setFrontmatterKey(out, key, value);
+  }
+  return out;
+}
+
+/** Whether a rule applies to a note with the given base name + parent folder. */
+export function ruleMatches(rule: AutoAttrRule, ctx: AutoAttrContext): boolean {
+  return matchesGlob(rule.folder, ctx.folder ?? '') && matchesGlob(rule.name, ctx.title);
+}
+
+/**
+ * Apply the matching auto-attribute rules to a new note's frontmatter (§58
+ * expansion). Non-destructive, seed-on-create semantics — exactly like
+ * `applyAutoAttributes`, but folder/name-scoped and tag-aware:
+ *
+ * - A rule applies when its folder + name globs both match (empty = any).
+ * - **Attributes**: collected across matching rules in order; existing
+ *   frontmatter always wins, and the first rule to set a key wins over later
+ *   ones. Reserved keys (`banner`/`tags`) and empty-resolved values are skipped.
+ * - **Tags**: the union of every matching rule's tags (tokens resolved) is
+ *   merged case-insensitively into the note's existing tags.
+ *
+ * Returns the (possibly unchanged) content.
+ */
+export function applyAutoAttributeRules(
+  content: string,
+  rules: AutoAttrRule[],
+  ctx: AutoAttrContext,
+): string {
+  const matched = rules.filter((r) => ruleMatches(r, ctx));
+  if (matched.length === 0) return content;
+
+  const existing = parseFrontmatter(content) ?? {};
+  const setKeys = new Set<string>(Object.keys(existing));
+  let out = content;
+
+  for (const rule of matched) {
+    for (const attr of rule.attributes) {
+      const key = attr.key.trim();
+      if (!key || isReservedAutoAttributeKey(key) || setKeys.has(key)) continue;
+      const value = resolveAutoAttributeValue(attr.value, ctx).trim();
+      if (!value) continue;
+      setKeys.add(key);
+      out = setFrontmatterKey(out, key, value);
+    }
+  }
+
+  const addTags: string[] = [];
+  for (const rule of matched) {
+    for (const t of rule.tags ?? []) {
+      const resolved = resolveAutoAttributeValue(t, ctx).trim();
+      if (resolved) addTags.push(resolved);
+    }
+  }
+  if (addTags.length > 0) {
+    const existingTags = extractTags(out);
+    const merged = mergeTags(existingTags, addTags);
+    if (merged.length !== existingTags.length) {
+      out = setTagsInFrontmatter(out, merged);
+    }
   }
   return out;
 }

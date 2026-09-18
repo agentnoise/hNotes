@@ -163,7 +163,7 @@ export async function openOrCreateDailyNote(): Promise<string | null> {
         throw new Error('Template instantiation failed');
       }
       // §58 — seed auto-attributes non-destructively (template values win).
-      await seedAutoAttributesIntoNote(result.path, name, root);
+      await seedAutoAttributesIntoNote(result.path, root);
       await refreshTree();
       // NOTE: the existing confirmCreateItem template branch is missing
       // this openTab call — daily notes include it so the new note opens.
@@ -172,7 +172,7 @@ export async function openOrCreateDailyNote(): Promise<string | null> {
     }
 
     // 3b. No template — create a blank note at the full computed path.
-    await createNote({ path: fullPath, content: seedNewNoteContent('', name) }, root);
+    await createNote({ path: fullPath, content: seedNewNoteContent('', fullPath) }, root);
     if (fullDir) expandPath(fullDir);
     await refreshTree();
     openTab(fullPath);

@@ -84,3 +84,113 @@ describe('applyAutoAttributes', () => {
     expect(applyAutoAttributes(content, [], ctx)).toBe(content);
   });
 });
+
+import {
+  globToRegExp,
+  matchesGlob,
+  ruleMatches,
+  applyAutoAttributeRules,
+  type AutoAttrRule,
+} from './autoAttributes';
+import { extractTags } from './frontmatter';
+
+describe('globToRegExp / matchesGlob', () => {
+  it('empty pattern matches anything', () => {
+    expect(globToRegExp('')).toBeNull();
+    expect(matchesGlob('', 'anything/at/all')).toBe(true);
+  });
+
+  it('exact folder matches only itself', () => {
+    expect(matchesGlob('projects', 'projects')).toBe(true);
+    expect(matchesGlob('projects', 'projects/sub')).toBe(false);
+    expect(matchesGlob('projects', 'other')).toBe(false);
+  });
+
+  it('single * matches within one segment', () => {
+    expect(matchesGlob('projects/*', 'projects/acme')).toBe(true);
+    expect(matchesGlob('projects/*', 'projects/acme/deep')).toBe(false);
+    expect(matchesGlob('projects/*', 'projects')).toBe(false);
+  });
+
+  it('trailing /** matches the base and any depth', () => {
+    expect(matchesGlob('projects/**', 'projects')).toBe(true);
+    expect(matchesGlob('projects/**', 'projects/acme')).toBe(true);
+    expect(matchesGlob('projects/**', 'projects/acme/deep')).toBe(true);
+    expect(matchesGlob('projects/**', 'other')).toBe(false);
+  });
+
+  it('name globs: contains and single-char', () => {
+    expect(matchesGlob('*meeting*', 'weekly-meeting-notes')).toBe(true);
+    expect(matchesGlob('*meeting*', 'standup')).toBe(false);
+    expect(matchesGlob('20??-??-??', '2026-09-18')).toBe(true);
+    expect(matchesGlob('20??-??-??', 'not-a-date')).toBe(false);
+  });
+
+  it('is case-insensitive', () => {
+    expect(matchesGlob('Projects/**', 'projects/acme')).toBe(true);
+    expect(matchesGlob('*Meeting*', 'weekly-meeting')).toBe(true);
+  });
+});
+
+describe('ruleMatches', () => {
+  const rule: AutoAttrRule = { id: 'r', folder: 'projects/**', name: '*meeting*', attributes: [], tags: [] };
+  it('requires both folder and name to match', () => {
+    expect(ruleMatches(rule, { title: 'team-meeting', workspace: 'W', folder: 'projects/acme' })).toBe(true);
+    expect(ruleMatches(rule, { title: 'team-meeting', workspace: 'W', folder: 'journal' })).toBe(false);
+    expect(ruleMatches(rule, { title: 'standup', workspace: 'W', folder: 'projects/acme' })).toBe(false);
+  });
+  it('empty patterns match any', () => {
+    const anyRule: AutoAttrRule = { id: 'a', folder: '', name: '', attributes: [], tags: [] };
+    expect(ruleMatches(anyRule, { title: 'x', workspace: 'W', folder: 'whatever' })).toBe(true);
+  });
+});
+
+describe('applyAutoAttributeRules', () => {
+  const baseCtx: AutoAttrContext = { title: 'team-meeting', workspace: 'W', folder: 'projects/acme', now: NOW };
+
+  it('applies attributes and tags from a matching rule', () => {
+    const rules: AutoAttrRule[] = [
+      { id: 'r1', folder: 'projects/**', name: '', attributes: [{ key: 'status', value: 'active' }], tags: ['work', '{{folder}}'] },
+    ];
+    const out = applyAutoAttributeRules('# Hi', rules, baseCtx);
+    const fm = parseFrontmatter(out)!;
+    expect(fm.status).toBe('active');
+    expect(extractTags(out)).toEqual(['work', 'acme']); // {{folder}} → last segment
+  });
+
+  it('skips non-matching rules', () => {
+    const rules: AutoAttrRule[] = [
+      { id: 'r', folder: 'journal/**', name: '', attributes: [{ key: 'x', value: '1' }], tags: ['j'] },
+    ];
+    expect(applyAutoAttributeRules('# Hi', rules, baseCtx)).toBe('# Hi');
+  });
+
+  it('unions tags across multiple matching rules, case-insensitive dedupe', () => {
+    const rules: AutoAttrRule[] = [
+      { id: 'r1', folder: 'projects/**', name: '', attributes: [], tags: ['Work'] },
+      { id: 'r2', folder: '', name: '*meeting*', attributes: [], tags: ['work', 'meeting'] },
+    ];
+    expect(extractTags(applyAutoAttributeRules('# Hi', rules, baseCtx))).toEqual(['Work', 'meeting']);
+  });
+
+  it('existing frontmatter and earlier rules win for attributes', () => {
+    const rules: AutoAttrRule[] = [
+      { id: 'r1', folder: 'projects/**', name: '', attributes: [{ key: 'status', value: 'first' }], tags: [] },
+      { id: 'r2', folder: '', name: '', attributes: [{ key: 'status', value: 'second' }, { key: 'author', value: 'me' }], tags: [] },
+    ];
+    const out = applyAutoAttributeRules('---\nstatus: keep\n---\n# Hi', rules, baseCtx);
+    const fm = parseFrontmatter(out)!;
+    expect(fm.status).toBe('keep'); // existing wins
+    expect(fm.author).toBe('me');   // gap filled by r2
+  });
+
+  it('never writes the reserved tags/banner keys as attributes', () => {
+    const rules: AutoAttrRule[] = [
+      { id: 'r', folder: '', name: '', attributes: [{ key: 'tags', value: 'nope' }, { key: 'banner', value: 'nope' }], tags: ['real'] },
+    ];
+    const out = applyAutoAttributeRules('# Hi', rules, baseCtx);
+    const fm = parseFrontmatter(out)!;
+    expect(fm.banner).toBeUndefined();
+    expect(extractTags(out)).toEqual(['real']); // tags only via the tags field
+  });
+});

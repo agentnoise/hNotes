@@ -1099,7 +1099,7 @@ Conceptually parallel — both feature a derived view over markdown content. The
 
 ---
 
-### 58. Auto Attributes (Opt-in) — ✅ Shipped
+### 58. Auto Attributes (Opt-in) — ✅ Shipped · 🔁 Expanded (rules + tags)
 
 Decisions: global pref, `{{token}}` layer in v1, daily notes participate.
 Implemented in `@utils/autoAttributes.ts` (pure merge + token resolution),
@@ -1107,6 +1107,32 @@ Implemented in `@utils/autoAttributes.ts` (pure merge + token resolution),
 glue), wired into `createNewNote` / `createItemModal` / `dailyNote`, with the
 Settings → Editor key/value editor. Reserved `banner`/`tags` skipped;
 folder-overview notes not seeded.
+
+> **Expansion (2026-09): folder/name rules + tags.** The flat "one global
+> key/value list" grew into **rules**: each rule matches a new note by a
+> **folder glob** and a **name glob** (empty = any) and seeds both frontmatter
+> **attributes** and **tags**. Still opt-in, still seed-on-create + non-
+> destructive. Details:
+> - **Matching** — glob, `/`-aware: `*` within a folder segment, `**` across
+>   subfolders, `?` one char; a trailing `/**` also matches the base
+>   (`projects/**` matches `projects` and everything beneath). Case-insensitive.
+>   `globToRegExp`/`matchesGlob`/`ruleMatches` in `@utils/autoAttributes.ts`.
+> - **Combination** — all matching rules apply; for attributes the existing
+>   frontmatter wins, then the first rule to set a key wins; tags are the
+>   union across matching rules, merged case-insensitively into existing tags.
+> - **New token** `{{folder}}` → the parent folder's last segment (e.g. a note
+>   in `clients/acme` → `acme`), usable in values and tags.
+> - **Data model** — `autoAttributeRules: {id, folder, name, attributes[],
+>   tags[]}[]` (localStorage `hnotes-auto-attribute-rules`). A one-time
+>   migration wraps any legacy flat `hnotes-auto-attributes` list in a single
+>   unconditional match-all rule, so the rule list becomes the source of truth.
+> - **Seeding glue** now derives the note's title + parent folder from its
+>   **path** (threaded through the three create call sites) and applies
+>   `applyAutoAttributeRules`.
+> - **UI** — `AutoAttributeRulesEditor.svelte` (a rule card = folder + name
+>   inputs, attribute rows, a tags field), replacing the flat editor in
+>   `EditorSection`. This closes the §58 v1 non-goal "per-note-type or
+>   per-folder attribute sets."
 
 An optional feature that, when enabled, automatically seeds every newly-created
 markdown note with a user-defined set of frontmatter attributes (key/value

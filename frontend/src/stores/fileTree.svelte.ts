@@ -187,7 +187,7 @@ export async function createNewNote(
   }
 
   try {
-    await createNote({ path: fullPath, content: seedNewNoteContent('', noteName) }, currentRootPath || undefined);
+    await createNote({ path: fullPath, content: seedNewNoteContent('', fullPath) }, currentRootPath || undefined);
     // Auto-expand parent folder
     if (parentPath) {
       expandPath(parentPath);
@@ -208,7 +208,7 @@ export async function createNewNote(
       noteName = `${baseName} - ${counter}`;
       fullPath = parentPath ? `${parentPath}/${noteName}.md` : `${noteName}.md`;
       try {
-        await createNote({ path: fullPath, content: seedNewNoteContent('', noteName) }, currentRootPath || undefined);
+        await createNote({ path: fullPath, content: seedNewNoteContent('', fullPath) }, currentRootPath || undefined);
         if (parentPath) expandPath(parentPath);
         await refreshTree();
         openTab(fullPath);

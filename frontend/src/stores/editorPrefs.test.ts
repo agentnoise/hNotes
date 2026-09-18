@@ -108,3 +108,38 @@ describe('editorPrefs store — autoAttributes', () => {
     expect(getAutoAttributes()).toEqual([]);
   });
 });
+
+import {
+  getAutoAttributeRules,
+  setAutoAttributeRules,
+} from './editorPrefs.svelte';
+import type { AutoAttrRule } from '@utils/autoAttributes';
+
+describe('editorPrefs store — auto-attribute rules (§58 expansion)', () => {
+  beforeEach(() => {
+    resetStore();
+    vi.clearAllMocks();
+  });
+
+  it('defaults to an empty rule list', () => {
+    expect(getAutoAttributeRules()).toEqual([]);
+  });
+
+  it('sets, reads, and persists rules', () => {
+    const rules: AutoAttrRule[] = [
+      { id: 'r1', folder: 'projects/**', name: '*meeting*', attributes: [{ key: 'status', value: 'active' }], tags: ['work'] },
+    ];
+    setAutoAttributeRules(rules);
+    expect(getAutoAttributeRules()).toEqual(rules);
+    expect(safeSetItem).toHaveBeenCalledWith(
+      'hnotes-auto-attribute-rules',
+      JSON.stringify(rules),
+    );
+  });
+
+  it('resetStore clears rules', () => {
+    setAutoAttributeRules([{ id: 'r', folder: '', name: '', attributes: [], tags: ['x'] }]);
+    resetStore();
+    expect(getAutoAttributeRules()).toEqual([]);
+  });
+});
