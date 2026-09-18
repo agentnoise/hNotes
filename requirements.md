@@ -699,7 +699,21 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
   `pdfViewer.svelte.ts` store — that store is introduced in Phase 2 when
   annotations need shared state. (c) The `/pdf` slash command and the
   `#page=`/`#anno=` wikilink deep-links are Phase 2 (as specced).
-- **Phase 2 — Annotate.** Highlight + sticky note tools, annotation sidebar (left rail listing all annotations on the open PDF), JSON sidecar persistence, `#page=` and `#anno=` wikilink deep-links, `/pdf` slash command, annotations' `comment` field rendered as markdown with wikilinks. Annotation text indexed by Tantivy.
+- **Phase 2 — Annotate. 🔶 Phase 2a shipped (sticky notes).** Delivered: the
+  **annotation data model + JSON sidecar persistence** — dedicated backend
+  endpoints `GET|PUT /api/v1/pdf-annotations?root=&pdf=` (`src/api/pdf_annotations.rs`)
+  writing `<root>/.hnotes/pdf-annotations/<flattened>.json` via `atomic_write_json`
+  (the spec's "no new backend / assets serves bytes" assumption was wrong — the
+  assets endpoint is image+pdf read-only, so a real endpoint was needed);
+  `pdfViewer.svelte.ts` store (annotations cache, active tool, selection,
+  debounced whole-doc save); `pdfAnnotations.ts` API client; **sticky-note tool**
+  (click the page to drop a marker at a page-relative 0..1 position), marker
+  overlay, an **edit popover** (comment textarea + color swatches + delete), and
+  the **annotation sidebar** (left rail listing all annotations, click to jump).
+  Fit-page is now the default zoom. **Pending (Phase 2b/c):** text **highlights**
+  (PDF.js text layer → quads — browser-only, the harder half), `#page=`/`#anno=`
+  wikilink deep-links, `/pdf` slash command, rendering the `comment` as markdown
+  + wikilinks, and Tantivy-indexing annotation text.
 - **Phase 3 — PDF text search + dbquery surfacing.** PDF text extraction at indexing time so the full PDF body is searchable, not just the annotations. Optional derived `.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on workspace open so users can `dbquery` across their highlight library ("all my highlights tagged `#claim` from PDFs in `research/`").
 
 #### Decisions (signed off 2026-06-20)

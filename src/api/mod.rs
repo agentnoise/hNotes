@@ -17,6 +17,7 @@ pub mod icons;
 pub mod import;
 pub mod notequery;
 pub mod notes;
+pub mod pdf_annotations;
 pub mod search;
 /// Embedded SPA serving for the standalone desktop build (§68). Only compiled
 /// when the `embed-ui` feature is on; the default container build serves the
@@ -108,6 +109,8 @@ pub fn router(state: AppState) -> Router {
         .route("/assets/*path", get(assets::get_asset))
         .route("/assets/upload", post(assets::upload_asset))
         .route("/assets/list", get(assets::list_assets))
+        .route("/pdf-annotations", get(pdf_annotations::get_annotations))
+        .route("/pdf-annotations", put(pdf_annotations::put_annotations))
         .route("/databases", post(databases::create_database))
         // Database CRUD uses wildcard path — row/reorder actions are parsed
         // from the path inside the handlers since Axum doesn't support

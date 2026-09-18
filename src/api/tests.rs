@@ -9609,3 +9609,53 @@ async fn test_task_aggregation_index_query_and_complete() {
     let all = post_query_json(&app, "$tasks", "SELECT id FROM tasks").await;
     assert_eq!(all["rows"].as_array().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn test_pdf_annotations_roundtrip() {
+    // §55 Phase 2 — GET returns empty for an un-annotated PDF; PUT persists;
+    // GET returns what was stored.
+    let (app, _tmp) = test_app();
+
+    // Empty by default.
+    let get0 = app.clone().oneshot(
+        Request::builder().uri("/api/v1/pdf-annotations?pdf=research/paper.pdf").body(Body::empty()).unwrap()
+    ).await.unwrap();
+    assert_eq!(get0.status(), StatusCode::OK);
+    let doc0: serde_json::Value = body_json(get0.into_body()).await;
+    assert_eq!(doc0["annotations"].as_array().unwrap().len(), 0);
+
+    // Persist one annotation.
+    let put_body = serde_json::json!({
+        "annotations": [
+            { "id": "a1", "type": "note", "page": 2, "color": "#ffd400",
+              "comment": "see [[my-notes]]", "position": { "x": 0.5, "y": 0.3 } }
+        ]
+    });
+    let put = app.clone().oneshot(
+        Request::builder().method(Method::PUT)
+            .uri("/api/v1/pdf-annotations?pdf=research/paper.pdf")
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::to_string(&put_body).unwrap())).unwrap()
+    ).await.unwrap();
+    assert_eq!(put.status(), StatusCode::NO_CONTENT);
+
+    // Read it back.
+    let get1 = app.oneshot(
+        Request::builder().uri("/api/v1/pdf-annotations?pdf=research/paper.pdf").body(Body::empty()).unwrap()
+    ).await.unwrap();
+    let doc1: serde_json::Value = body_json(get1.into_body()).await;
+    let annos = doc1["annotations"].as_array().unwrap();
+    assert_eq!(annos.len(), 1);
+    assert_eq!(annos[0]["id"], "a1");
+    assert_eq!(annos[0]["page"], 2);
+    assert_eq!(doc1["pdf_path"], "research/paper.pdf");
+}
+
+#[tokio::test]
+async fn test_pdf_annotations_rejects_non_pdf() {
+    let (app, _tmp) = test_app();
+    let resp = app.oneshot(
+        Request::builder().uri("/api/v1/pdf-annotations?pdf=notes/hello.md").body(Body::empty()).unwrap()
+    ).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}

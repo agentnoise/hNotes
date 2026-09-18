@@ -296,6 +296,34 @@ export interface SearchResponse {
   results: SearchResult[];
 }
 
+/** §55 Phase 2 — a PDF annotation. Sticky notes carry a page-relative (0..1)
+ *  position; highlights carry text quads (Phase 2b). Stored in a JSON sidecar
+ *  per PDF. */
+export interface PdfAnnotation {
+  id: string;
+  type: 'highlight' | 'note';
+  /** 1-based page number. */
+  page: number;
+  /** Hex color. */
+  color: string;
+  /** Optional comment (markdown + wikilinks). */
+  comment: string;
+  created_at: number;
+  updated_at: number;
+  /** Highlights: text quads (Phase 2b). */
+  text_range?: { quads: number[][] };
+  selected_text?: string;
+  /** Sticky notes: page-relative position, each component 0..1. */
+  position?: { x: number; y: number };
+}
+
+/** The per-PDF annotation sidecar document (§55). */
+export interface PdfAnnotationsDoc {
+  schema_version: number;
+  pdf_path: string;
+  annotations: PdfAnnotation[];
+}
+
 /** A single successfully imported file entry */
 export interface ImportEntry {
   /** The original relative path as provided in the upload */
