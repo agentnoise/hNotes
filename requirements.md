@@ -551,7 +551,7 @@ were removed.
 
 ---
 
-### 55. PDF View + Annotation
+### 55. PDF View + Annotation — ✅ Shipped (Phases 1–2); Phase 3 (search) spec'd
 
 Make `.pdf` files a first-class kind in the workspace. Click a PDF in the file tree to open it in an in-app viewer. Highlight text passages, drop sticky notes anchored to coordinates, and link annotations to markdown notes via wikilinks. The PDF file itself is never modified — annotations live in sidecar files.
 
@@ -650,15 +650,61 @@ This makes PDF passages addressable from notes and notes addressable from annota
 
 - `/pdf` — opens a file-tree picker scoped to `.pdf` files, inserts the wikilink at the cursor. Same pattern as the existing `/image` command and the `WikilinkMenu` autocomplete.
 
-#### Search integration (Phase 3 — deferred)
+#### Search integration (Phase 3 — spec)
 
-PDF text content is not searched in Phase 1 — Tantivy stays markdown-only. Phase 3 considers text extraction via a Rust PDF parser (`pdf-extract` crate or `pdfium-render`) at indexing time, feeding extracted text into the existing search index. Constraints:
+Two PDF-derived text sources feed the existing Tantivy `SearchIndex`
+(`src/search/index.rs`) as new document kinds, so PDF matches appear in the
+normal search panel and deep-link into the viewer:
 
-- Scanned PDFs (image-only, no embedded text) need OCR — out of scope.
-- Encrypted PDFs (password-protected) — surface a clear error, don't try to extract.
-- Indexing time grows with PDF size; defer to Phase 3 when there's a concrete user pain point.
+- **(A) Annotation text** — each annotation's `selected_text` + `comment`
+  (carried over from Phase 2c; no PDF parser needed — the JSON sidecars we
+  already write are the source).
+- **(B) PDF body text** — text extracted from each PDF page at index time.
 
-Annotations' `selected_text` and `comment` fields ARE indexed in Phase 2, so users find their highlights via search even before full PDF text indexing lands.
+**Search-index changes.** The schema today is `path / title / content / tags /
+modified`. Add:
+- a `kind` STRING|STORED field — `"note"` (default, back-compat for existing
+  docs) | `"pdf"` | `"pdf-annotation"`;
+- optional `page` i64|STORED and `anno_id` STRING|STORED for PDF/annotation docs.
+- `SearchResult` gains `kind`, optional `page`, optional `anno_id` so the client
+  can deep-link. The Tantivy doc id/`path` for a PDF doc is the PDF's workspace
+  path (so a hit resolves to the file); annotation/page specifics ride the extra
+  fields.
+- `build_from_workspace_roots` additionally walks (a) `.hnotes/pdf-annotations/*.json`
+  → one doc per annotation, and (b) `.pdf` files → one doc per page of extracted
+  body text. Incremental: the annotation `PUT` reindexes that PDF's annotation
+  docs; note-CRUD hooks are unchanged. PDF body extraction runs only on the
+  background full-walk / explicit reindex (it's expensive), mtime-gated so
+  unchanged PDFs are skipped.
+
+**PDF text extraction.** A Rust parser at index time — start with `pdf-extract`
+(pure-Rust, no native dependency) for per-page text; `pdfium-render` is the
+higher-fidelity fallback if quality is poor (adds a native lib). Runs in a
+background `tokio::spawn` like the §51 embeddings walk, never on the request
+path. Constraints (unchanged):
+- Scanned/image-only PDFs yield no embedded text → skipped (OCR is out of scope).
+- Encrypted/password-protected PDFs → skipped with a logged warning, never a
+  crash.
+- Indexing time grows with PDF size → background + mtime-gated.
+
+**Search endpoint + UI.** The endpoint returns the new fields. The search panel
+badges PDF-body and annotation hits and, on click, opens the PDF via the Phase-2c
+deep-link machinery — a body hit → `[[pdf#page=N]]`, an annotation hit →
+`[[pdf#anno=id]]` (the search store routes through `openTab` + the deep-link
+signal, reusing what already works).
+
+**Optional dbquery surface (3c).** A derived, read-only
+`.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on
+workspace open, so users can `query` across their highlight library ("all
+highlights in `research/`"). The JSON files stay the source of truth.
+
+**Phasing within Phase 3** (front-loads the cheap, high-value half):
+- **3a — Annotation search.** Index the annotation sidecars + search-UI
+  deep-linking. No new dependency; reuses Phase-2c infrastructure. This is the
+  piece deferred out of Phase 2c.
+- **3b — PDF body-text search.** Add the Rust PDF parser + background,
+  mtime-gated extraction.
+- **3c — (optional) dbquery `.hnotesdb`** derived view over the highlight library.
 
 #### What changes — code surface
 
@@ -734,7 +780,14 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
   change (schema + build walk of the annotation sidecars + endpoint + search-UI
   handling to open the PDF at the annotation); best folded into the Phase 3
   search-integration work.
-- **Phase 3 — PDF text search + dbquery surfacing.** PDF text extraction at indexing time so the full PDF body is searchable, not just the annotations. Optional derived `.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on workspace open so users can `dbquery` across their highlight library ("all my highlights tagged `#claim` from PDFs in `research/`").
+- **Phase 3 — PDF search integration (spec'd, not started).** Make PDF content
+  findable in the normal search panel and deep-link hits into the viewer. See
+  "Search integration (Phase 3 — spec)" above for the design. Phased:
+  **3a** annotation-text search (indexes the JSON sidecars + search-UI
+  deep-linking — the piece deferred out of 2c; no new dependency);
+  **3b** PDF body-text extraction (`pdf-extract`/`pdfium-render`, background +
+  mtime-gated); **3c** optional derived `.hnotes/pdf-annotations.hnotesdb` for
+  `query` over the highlight library. Best done as one focused search pass.
 
 #### Decisions (signed off 2026-06-20)
 
