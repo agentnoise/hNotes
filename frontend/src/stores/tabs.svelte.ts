@@ -24,12 +24,13 @@ export const TAB_TRASH = '__trash__';
 const PERSIST_DEBOUNCE_MS = 500;
 
 /** Determine the kind of a tab from its path */
-export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'writtenNote' | 'trash' {
+export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf' | 'trash' {
   if (path === TAB_TRASH) return 'trash';
   const lower = path.toLowerCase();
   if (lower.endsWith('.hnotesdb')) return 'database';
   if (lower.endsWith('.whiteboard')) return 'whiteboard';
   if (lower.endsWith('.wnote')) return 'writtenNote';
+  if (lower.endsWith('.pdf')) return 'pdf';
   return 'note';
 }
 
@@ -126,7 +127,7 @@ export function switchTab(path: string): void {
 export function tabName(path: string): string {
   if (path === TAB_TRASH) return 'Trash';
   // Strip known extensions
-  const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|wnote)$/i, '');
+  const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|wnote|pdf)$/i, '');
   // Take the final segment
   const segments = withoutExt.split('/');
   const name = segments[segments.length - 1] || '';

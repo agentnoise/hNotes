@@ -47,6 +47,7 @@
     navigateToDatabase,
     navigateToWhiteboard,
     navigateToWrittenNote,
+    navigateToPdf,
     navigateToTrash,
     isRouterInitialized,
   } from '@stores/router.svelte';
@@ -181,6 +182,11 @@
       untrack(() => {
         clearSelection();
         navigateToWrittenNote(active);
+      });
+    } else if (kind === 'pdf') {
+      untrack(() => {
+        clearSelection();
+        navigateToPdf(active);
       });
     } else if (kind === 'trash') {
       untrack(() => {

@@ -54,7 +54,7 @@
   import { openAttributesModal } from '@stores/attributesModal.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
-  import { getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentWrittenNotePath } from '@stores/router.svelte';
+  import { getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentWrittenNotePath, getCurrentPdfPath } from '@stores/router.svelte';
   import { openTab as openTabStore, getActiveTab } from '@stores/tabs.svelte';
   import { createTemplateFromItem, getError } from '@stores/templates.svelte';
   import { setIconForPath } from '@stores/icons.svelte';
@@ -107,6 +107,7 @@
   let isDatabase = $derived(!!node.is_database);
   let isWhiteboard = $derived(!!node.is_whiteboard);
   let isWrittenNote = $derived(!!node.is_written_note);
+  let isPdf = $derived(!!node.is_pdf);
   let expanded = $derived(isExpanded(node.path));
 
   // Per-item tile+glyph metadata (§11 redesign). When the user hasn't
@@ -125,7 +126,9 @@
           ? 'image'
           : isWrittenNote
             ? 'book'
-            : 'file-text',
+            : isPdf
+              ? 'file'
+              : 'file-text',
   );
   // Editorial default: monochrome glyph (no chip) for ALL uncustomized items.
   // A colored tile only appears when the user explicitly assigns a color.
@@ -152,6 +155,9 @@
     if (isWrittenNote && view === 'writtenNote') {
       return getCurrentWrittenNotePath() === node.path;
     }
+    if (isPdf && view === 'pdf') {
+      return getCurrentPdfPath() === node.path;
+    }
     return false;
   })());
   let multiSelected = $derived(isMultiSelected(node.path));
@@ -164,7 +170,9 @@
           ? node.name.replace(/\.whiteboard$/, '')
           : isWrittenNote
             ? node.name.replace(/\.wnote$/, '')
-            : node.name.replace(/\.md$/, ''),
+            : isPdf
+              ? node.name.replace(/\.pdf$/i, '')
+              : node.name.replace(/\.md$/, ''),
   );
   let hasOverview = $derived(isFolder && !!node.overview_path);
 

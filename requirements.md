@@ -682,7 +682,23 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
 
 #### Phasing
 
-- **Phase 1 — View.** PDFs become a first-class file kind. PDF.js viewer with page nav + zoom. Wikilink `[[file.pdf]]` opens the viewer. No annotation surface yet. `pdfViewer.svelte.ts` store + `PdfViewer.svelte` component + AppView/route/tab integration + file-tree icon.
+- **Phase 1 — View. ✅ Shipped.** `.pdf` is a first-class file kind
+  (`FileNode.is_pdf`, tree recognizes `.pdf`), `'pdf'` AppView + `/pdfs/<path>`
+  route + `navigateToPdf`/`getCurrentPdfPath`, `tabKind`→`'pdf'`, file-tree icon
+  (`file` glyph). `PdfViewer.svelte` renders with PDF.js (`pdfjs-dist`):
+  single-page canvas render, prev/next/jump nav, fit-width/fit-page/manual
+  zoom, keyboard (←/→ pages, +/− zoom), password-protected PDFs surface a clear
+  error. Wikilink `[[file.pdf]]` opens the viewer via the existing
+  openTab→extension-routing path (no resolver change). Backend footprint: just
+  the `is_pdf` flag — the existing `/api/v1/assets/*` serves the bytes.
+  **Deviations from spec, deliberate:** (a) `PdfViewer` is **code-split**
+  (lazy-loaded on first PDF open) rather than bundled into the main JS — keeps
+  the initial bundle lean at the cost of a one-time ~400KB+worker load; matches
+  the spec's own "PdfViewer can be code-split" note over Decision 1. (b) Viewer
+  state (page/zoom) is **component-local, keyed per PDF path**, not a global
+  `pdfViewer.svelte.ts` store — that store is introduced in Phase 2 when
+  annotations need shared state. (c) The `/pdf` slash command and the
+  `#page=`/`#anno=` wikilink deep-links are Phase 2 (as specced).
 - **Phase 2 — Annotate.** Highlight + sticky note tools, annotation sidebar (left rail listing all annotations on the open PDF), JSON sidecar persistence, `#page=` and `#anno=` wikilink deep-links, `/pdf` slash command, annotations' `comment` field rendered as markdown with wikilinks. Annotation text indexed by Tantivy.
 - **Phase 3 — PDF text search + dbquery surfacing.** PDF text extraction at indexing time so the full PDF body is searchable, not just the annotations. Optional derived `.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on workspace open so users can `dbquery` across their highlight library ("all my highlights tagged `#claim` from PDFs in `research/`").
 

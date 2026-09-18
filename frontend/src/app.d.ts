@@ -31,3 +31,10 @@ declare const __APP_VERSION__: string;
 
 // Side-effect CSS imports from third-party packages (e.g. highlight.js).
 declare module '*.css';
+
+// Vite `?url` asset imports resolve to the emitted asset URL string
+// (used for the PDF.js worker: `pdfjs-dist/build/pdf.worker.min.mjs?url`).
+declare module '*?url' {
+  const src: string;
+  export default src;
+}

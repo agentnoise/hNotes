@@ -314,6 +314,11 @@ describe('tabs store', () => {
       expect(tabKind('projects/meeting.wnote')).toBe('writtenNote');
     });
 
+    it('returns pdf for .pdf paths', () => {
+      expect(tabKind('research/paper.pdf')).toBe('pdf');
+      expect(tabKind('UPPER.PDF')).toBe('pdf');
+    });
+
     it('returns trash for the trash sentinel', () => {
       expect(tabKind(TAB_TRASH)).toBe('trash');
     });

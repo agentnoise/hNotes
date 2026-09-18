@@ -26,6 +26,11 @@ pub const WHITEBOARD_EXT: &str = "whiteboard";
 /// "New Note" flow as a Markdown / Handwritten sub-option.
 pub const WNOTE_EXT: &str = "wnote";
 
+/// File extension (bare, no dot) for PDF documents (§55). PDFs are first-class
+/// workspace content served as raw bytes by the assets handler; annotations
+/// live in JSON sidecars, never in the PDF itself.
+pub const PDF_EXT: &str = "pdf";
+
 // Cross-device link error code varies by platform
 #[cfg(unix)]
 pub const EXDEV_ERROR_CODE: i32 = 18; // EXDEV on Linux/macOS
@@ -70,6 +75,10 @@ pub struct FileNode {
     /// 📓 icon and route opens to the written-note view.
     #[serde(default)]
     pub is_written_note: bool,
+    /// Whether this file is a `.pdf` document (§55). The frontend uses this to
+    /// display a PDF icon and open the file in the in-app PDF viewer.
+    #[serde(default)]
+    pub is_pdf: bool,
     /// Per-object icon metadata for the §11 tile+glyph renderer (color + glyph).
     /// `None` means the item uses its default rendering (grey folder-tile for
     /// folders, quiet chip-less glyph for file leaves).

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use super::helpers::overview_note_name;
-use super::types::{FileNode, NOTE_EXT, WHITEBOARD_EXT, WNOTE_EXT};
+use super::types::{FileNode, NOTE_EXT, PDF_EXT, WHITEBOARD_EXT, WNOTE_EXT};
 use super::StorageEngine;
 use crate::databases::HNOTESDB_EXT_BARE;
 use crate::icons::IconMeta;
@@ -106,6 +106,7 @@ impl StorageEngine {
                         is_database: false,
                         is_whiteboard: false,
                         is_written_note: false,
+                        is_pdf: false,
                         icon,
                     });
                 } else {
@@ -114,11 +115,13 @@ impl StorageEngine {
                         || ext == Some(HNOTESDB_EXT_BARE)
                         || ext == Some(WHITEBOARD_EXT)
                         || ext == Some(WNOTE_EXT)
+                        || ext == Some(PDF_EXT)
                     {
                         let relative_path = self.relative_path_from(&path, canonical_base);
                         let is_database = ext == Some(HNOTESDB_EXT_BARE);
                         let is_whiteboard = ext == Some(WHITEBOARD_EXT);
                         let is_written_note = ext == Some(WNOTE_EXT);
+                        let is_pdf = ext == Some(PDF_EXT);
 
                         let (modified, created, size) = fs::metadata(&path)
                             .map(|m| {
@@ -143,6 +146,7 @@ impl StorageEngine {
                             is_database,
                             is_whiteboard,
                             is_written_note,
+                            is_pdf,
                             icon,
                         });
                     }

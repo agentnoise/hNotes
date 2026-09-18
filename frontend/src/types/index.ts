@@ -24,6 +24,8 @@ export interface FileNode {
    *  that swaps the dotted bg for ruled paper and hides shape / image
    *  / frame tools. */
   is_written_note?: boolean;
+  /** True if this is a .pdf document (§55). Opens in the in-app PDF viewer. */
+  is_pdf?: boolean;
   /** Per-object tile+glyph metadata (§11 redesign). `null`/absent means
    *  the item uses its default rendering: a grey folder-tile for folders,
    *  a chip-less quiet glyph for file leaves. */

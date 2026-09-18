@@ -4,7 +4,9 @@ import {
   getCurrentView,
   getCurrentDatabasePath,
   getCurrentWhiteboardPath,
+  getCurrentPdfPath,
   navigateToWhiteboard,
+  navigateToPdf,
   isRouterInitialized,
   navigateToPath,
   replacePath,
@@ -627,6 +629,30 @@ describe('router store', () => {
     it('encodes special characters per segment but not slashes', () => {
       navigateToWhiteboard('my notes/my board.whiteboard');
       expect(window.location.pathname).toBe('/whiteboards/my%20notes/my%20board.whiteboard');
+    });
+  });
+
+  describe('navigateToPdf', () => {
+    it('navigates to /pdfs/:path keeping the .pdf extension', () => {
+      navigateToPdf('research/paper.pdf');
+      expect(getCurrentView()).toBe('pdf');
+      expect(getCurrentPdfPath()).toBe('research/paper.pdf');
+      expect(getCurrentPath()).toBeNull();
+      expect(window.location.pathname).toBe('/pdfs/research/paper.pdf');
+    });
+
+    it('clears other view paths when opening a PDF', () => {
+      navigateToWhiteboard('board.whiteboard');
+      navigateToPdf('doc.pdf');
+      expect(getCurrentView()).toBe('pdf');
+      expect(getCurrentWhiteboardPath()).toBeNull();
+    });
+
+    it('skips pushState if already at the same PDF', () => {
+      navigateToPdf('same.pdf');
+      const initialLength = window.history.length;
+      navigateToPdf('same.pdf');
+      expect(window.history.length).toBe(initialLength);
     });
   });
 

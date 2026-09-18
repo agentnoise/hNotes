@@ -13,7 +13,7 @@
  */
 
 /** Current view type */
-export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'writtenNote';
+export type AppView = 'notes' | 'trash' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf';
 
 import { clearSelection } from '@stores/selectedNote.svelte';
 import { encodePathSegments } from '@api/url';
@@ -38,6 +38,10 @@ let currentWhiteboardPath = $state<string | null>(null);
  *  Full file path INCLUDING the .wnote extension, e.g.
  *  "projects/meeting.wnote" — same convention as whiteboards. */
 let currentWrittenNotePath = $state<string | null>(null);
+
+/** Current PDF path when viewing a PDF (null otherwise). Full file path
+ *  INCLUDING the .pdf extension, e.g. "research/paper.pdf" (§55). */
+let currentPdfPath = $state<string | null>(null);
 
 /** Whether the router has been initialized */
 let initialized = $state(false);
@@ -99,6 +103,7 @@ function parseUrlView(): AppView {
   if (pathname.startsWith('/databases/')) return 'database';
   if (pathname.startsWith('/whiteboards/')) return 'whiteboard';
   if (pathname.startsWith('/written-notes/')) return 'writtenNote';
+  if (pathname.startsWith('/pdfs/')) return 'pdf';
   return 'notes';
 }
 
@@ -117,6 +122,15 @@ function parseWhiteboardPath(): string | null {
 function parseWrittenNotePath(): string | null {
   const pathname = window.location.pathname;
   const match = pathname.match(/^\/written-notes\/(.+)$/);
+  if (!match) return null;
+  return match[1].split('/').map(decodeURIComponent).join('/');
+}
+
+/** Extract PDF path from /pdfs/:path* URL. Path can be multi-segment and
+ *  includes the .pdf extension (§55). */
+function parsePdfPath(): string | null {
+  const pathname = window.location.pathname;
+  const match = pathname.match(/^\/pdfs\/(.+)$/);
   if (!match) return null;
   return match[1].split('/').map(decodeURIComponent).join('/');
 }
@@ -159,6 +173,12 @@ export function getCurrentWrittenNotePath(): string | null {
   return currentWrittenNotePath;
 }
 
+/** Get the current PDF path (null when not viewing a PDF). Includes the .pdf
+ *  extension, e.g. "research/paper.pdf" (§55). */
+export function getCurrentPdfPath(): string | null {
+  return currentPdfPath;
+}
+
 /** Check if the router has been initialized */
 export function isRouterInitialized(): boolean {
   return initialized;
@@ -179,7 +199,7 @@ export function navigateToPath(path: string | null): void {
   currentPath = path;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
 }
 
 /** Navigate to the trash view */
@@ -192,7 +212,7 @@ export function navigateToTrash(): void {
   currentPath = null;
   currentView = 'trash';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
   clearSelection();
 }
 
@@ -208,7 +228,7 @@ export function navigateToDatabase(dbPath: string): void {
   currentPath = null;
   currentView = 'database';
   currentDatabasePath = dbPath;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
   clearSelection();
 }
 
@@ -225,7 +245,7 @@ export function navigateToWhiteboard(wbPath: string): void {
   currentPath = null;
   currentView = 'whiteboard';
   currentDatabasePath = null;
-  currentWhiteboardPath = wbPath;  currentWrittenNotePath = null;
+  currentWhiteboardPath = wbPath;  currentWrittenNotePath = null;  currentPdfPath = null;
   clearSelection();
 }
 
@@ -241,7 +261,25 @@ export function navigateToWrittenNote(nbPath: string): void {
   currentPath = null;
   currentView = 'writtenNote';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = nbPath;
+  currentWhiteboardPath = null;  currentWrittenNotePath = nbPath;  currentPdfPath = null;
+  clearSelection();
+}
+
+/** Navigate to a PDF view (§55). pdfPath is the full file path INCLUDING the
+ *  .pdf extension, e.g. "research/paper.pdf". Clears the note selection so the
+ *  tree doesn't show a stale highlight. */
+export function navigateToPdf(pdfPath: string): void {
+  if (currentView === 'pdf' && currentPdfPath === pdfPath) {
+    return;
+  }
+  const urlPath = pathToUrl(pdfPath);
+  window.history.pushState({}, '', `/pdfs/${urlPath}`);
+  currentPath = null;
+  currentView = 'pdf';
+  currentDatabasePath = null;
+  currentWhiteboardPath = null;
+  currentWrittenNotePath = null;
+  currentPdfPath = pdfPath;
   clearSelection();
 }
 
@@ -252,7 +290,7 @@ export function replacePath(path: string | null): void {
   currentPath = path;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
 }
 
 /** Navigate to root (empty state) */
@@ -314,6 +352,7 @@ export function initRouter(): void {
   currentView = parseUrlView();
   currentDatabasePath = parseDatabasePath();
   currentWhiteboardPath = parseWhiteboardPath();  currentWrittenNotePath = parseWrittenNotePath();
+  currentPdfPath = parsePdfPath();
 
   popstateHandler = () => {
     const path = parseUrlPath();
@@ -324,6 +363,7 @@ export function initRouter(): void {
     currentDatabasePath = dbPath;
     currentWhiteboardPath = parseWhiteboardPath();
     currentWrittenNotePath = parseWrittenNotePath();
+    currentPdfPath = parsePdfPath();
     if (popstateCallback) {
       popstateCallback(path);
     }
@@ -347,7 +387,7 @@ export function resetStore(): void {
   currentPath = null;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
   initialized = false;
   scrollPositions.clear();
   cursorPositions.clear();

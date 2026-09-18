@@ -25,25 +25,30 @@
     getCurrentDatabasePath,
     getCurrentWhiteboardPath,
     getCurrentWrittenNotePath,
+    getCurrentPdfPath,
   } from '@stores/router.svelte';
 
   // Lazy loaders. Re-invoking the arrow function re-runs the import(),
   // which lets the error boundary's Retry button work. The global graph
   // overlay is loaded in App.svelte (it mounts as a sibling overlay,
-  // not inside the main area).
+  // not inside the main area). PdfViewer is code-split too — most of its
+  // weight is PDF.js, so it only loads when a PDF is first opened.
   const loadWhiteboardEditor = () =>
     import('@components/whiteboard/WhiteboardEditor.svelte');
+  const loadPdfViewer = () => import('@components/PdfViewer.svelte');
 
   let activeTab = $derived(getActiveTab());
   let activeTabKind = $derived(activeTab ? tabKind(activeTab) : null);
   let currentDatabasePath = $derived(getCurrentDatabasePath());
   let currentWhiteboardPath = $derived(getCurrentWhiteboardPath());
   let currentWrittenNotePath = $derived(getCurrentWrittenNotePath());
+  let currentPdfPath = $derived(getCurrentPdfPath());
 
   // Force-reload counters for the error boundary's Retry button. Bumping
   // the number re-keys the {#await} block and re-runs the import.
   let whiteboardRetry = $state(0);
   let writtenNoteRetry = $state(0);
+  let pdfRetry = $state(0);
 </script>
 
 {#if getWorkspaces().length === 0}
@@ -83,6 +88,21 @@
       <div class="app-empty-state" role="alert">
         <p>Failed to load the written-note editor.</p>
         <button class="retry-btn" onclick={() => writtenNoteRetry++}>
+          Retry
+        </button>
+      </div>
+    {/await}
+  {/key}
+{:else if activeTabKind === 'pdf' && currentPdfPath}
+  {#key pdfRetry}
+    {#await loadPdfViewer() then { default: PdfViewer }}
+      {#key currentPdfPath}
+        <PdfViewer path={currentPdfPath} />
+      {/key}
+    {:catch}
+      <div class="app-empty-state" role="alert">
+        <p>Failed to load the PDF viewer.</p>
+        <button class="retry-btn" onclick={() => pdfRetry++}>
           Retry
         </button>
       </div>

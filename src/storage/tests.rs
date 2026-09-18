@@ -878,6 +878,24 @@ fn test_get_file_tree_returns_full_tree() {
 }
 
 #[test]
+fn test_get_file_tree_recognizes_pdf(){
+    // §55 — a .pdf file is a first-class tree node flagged is_pdf; a .md next
+    // to it is not.
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("paper.pdf"), b"%PDF-1.7\n").unwrap();
+    fs::write(root.join("notes.md"), "notes").unwrap();
+
+    let engine = StorageEngine::new(root.to_path_buf());
+    let tree = engine.get_file_tree().unwrap();
+    let pdf = tree.iter().find(|n| n.name == "paper.pdf").expect("pdf node present");
+    assert!(pdf.is_pdf);
+    assert!(!pdf.is_whiteboard && !pdf.is_database && !pdf.is_written_note);
+    let md = tree.iter().find(|n| n.name == "notes.md").expect("md node present");
+    assert!(!md.is_pdf);
+}
+
+#[test]
 fn test_get_file_tree_at_nonexistent_root() {
     let dir = tempdir().unwrap();
     let root = dir.path();
