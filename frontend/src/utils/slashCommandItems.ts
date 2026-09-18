@@ -16,6 +16,7 @@ import { getSelectedPath } from '@stores/selectedNote.svelte';
 import { getTree } from '@stores/fileTree.svelte';
 import { showToast } from '@stores/toast.svelte';
 import { openImagePicker } from '@stores/imagePicker.svelte';
+import { openPdfPicker } from '@stores/pdfPickerModal.svelte';
 import { resolveDirectoryContext, buildDirectoryContent } from '@utils/directoryTree';
 import { aiAskAction, aiWriteAction, aiSummarizeAction, aiImproveAction, aiTranslateAction } from '@utils/aiSlashCommands';
 import { getCommands } from '@stores/commands.svelte';
@@ -225,6 +226,18 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     action: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run();
       openImagePicker();
+    },
+  },
+  {
+    label: 'PDF',
+    description: 'Insert a link to a PDF in the workspace',
+    icon: '📕',
+    id: 'pdf',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      openPdfPicker((path: string) => {
+        editor.chain().focus().insertContent(`[[${path}]]`).run();
+      });
     },
   },
   {

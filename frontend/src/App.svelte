@@ -26,6 +26,7 @@
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
   import AiActionProposalModal from '@components/AiActionProposalModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
+  import PdfPickerModal from '@components/PdfPickerModal.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
   import {
@@ -243,6 +244,7 @@
 {#if isSwitcherOpen()}<QuickSwitcher />{/if}
 <CreateDatabaseModal />
 <AiActionProposalModal />
+<PdfPickerModal />
 <CreateWhiteboardModal />{#if isGraphOpen()}
   {#await import('@components/graph/GlobalGraphOverlay.svelte') then { default: GlobalGraphOverlay }}
     <GlobalGraphOverlay />

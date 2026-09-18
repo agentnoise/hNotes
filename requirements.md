@@ -727,9 +727,13 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
   annotation popover writes `[[pdf#anno=id]]` to the clipboard (the creation
   affordance); and annotation **comments render as markdown with clickable
   `[[wikilinks]]`** (read-only preview under the editor, links open in-app).
-  **Still pending:** the `/pdf` slash-command picker and Tantivy-indexing
-  annotation text (`selected_text` + `comment`) — a search-index change, its own
-  focused pass.
+  Also shipped: the **`/pdf` slash command** — a filterable PDF picker
+  (`PdfPickerModal`) that inserts a `[[path]]` wikilink.
+  **Still pending (2c):** Tantivy-indexing annotation text (`selected_text` +
+  `comment`) so highlights/notes are findable in search — a real search-index
+  change (schema + build walk of the annotation sidecars + endpoint + search-UI
+  handling to open the PDF at the annotation); best folded into the Phase 3
+  search-integration work.
 - **Phase 3 — PDF text search + dbquery surfacing.** PDF text extraction at indexing time so the full PDF body is searchable, not just the annotations. Optional derived `.hnotes/pdf-annotations.hnotesdb` SQLite view rebuilt from the JSON sidecars on workspace open so users can `dbquery` across their highlight library ("all my highlights tagged `#claim` from PDFs in `research/`").
 
 #### Decisions (signed off 2026-06-20)

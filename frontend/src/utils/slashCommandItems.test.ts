@@ -16,8 +16,8 @@ describe('slashCommandItems', () => {
       expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(5);
     });
 
-    it('contains 32 commands total', () => {
-      expect(SLASH_COMMANDS).toHaveLength(32);
+    it('contains 33 commands total', () => {
+      expect(SLASH_COMMANDS).toHaveLength(33);
     });
 
     it('includes required basic commands: Heading, Bold, Italic, Bullet List, Code Block', () => {
@@ -74,6 +74,13 @@ describe('slashCommandItems', () => {
       expect(img?.label).toBe('Image');
       expect(img?.icon).toBe('🖼️');
       expect(typeof img?.action).toBe('function');
+    });
+
+    it('includes a PDF command (§55)', () => {
+      const pdf = SLASH_COMMANDS.find((c) => c.id === 'pdf');
+      expect(pdf).toBeDefined();
+      expect(pdf?.label).toBe('PDF');
+      expect(typeof pdf?.action).toBe('function');
     });
 
     it('includes the /tasks-* starter-query family', () => {
