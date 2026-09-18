@@ -31,6 +31,10 @@ const IMAGE_TYPES: &[(&str, &str)] = &[
     (".svg", "image/svg+xml"),
 ];
 
+/// Non-image document types this endpoint may also serve (§55). PDFs are a
+/// first-class file kind; the in-app viewer fetches the raw bytes from here.
+const DOC_TYPES: &[(&str, &str)] = &[(".pdf", "application/pdf")];
+
 /// Maximum depth for recursive directory traversal in visit_dir.
 const MAX_VISIT_DEPTH: u32 = 2;
 
@@ -60,17 +64,17 @@ pub struct AssetListResponse {
     pub assets: Vec<AssetEntry>,
 }
 
-/// GET /api/v1/assets/*path - Serve an image file from the data directory.
+/// GET /api/v1/assets/*path - Serve an image or PDF file from the data directory.
 ///
 /// The `*path` is a relative path from the data root (or workspace root
 /// if `?root=` is provided). The endpoint validates that:
 /// - The path does not traverse outside the data directory
-/// - The file extension is one of the supported image types
+/// - The file extension is a supported image type or `.pdf` (§55)
 /// - The file exists and is a regular file
 ///
 /// Returns the file contents with the appropriate `Content-Type` header.
-/// Returns 404 if the file doesn't exist or is not a supported image type.
-/// Returns 400 if the path is invalid or attempts directory traversal.
+/// Returns 400 if the path is invalid, traverses, or the extension is not a
+/// supported type; 404 if the file doesn't exist.
 pub async fn get_asset(
     State(state): State<AppState>,
     Path(path): Path<String>,
@@ -96,6 +100,7 @@ pub async fn get_asset(
 
     let content_type = IMAGE_TYPES
         .iter()
+        .chain(DOC_TYPES.iter())
         .find(|(ext, _)| ext.trim_start_matches('.') == extension)
         .map(|(_, ct)| *ct);
 
@@ -105,9 +110,10 @@ pub async fn get_asset(
             return Err(AppError::user(
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    format!("Unsupported image type: .{}", extension),
+                    format!("Unsupported asset type: .{}", extension),
                 ),
-                "Unsupported image type. Supported: jpg, jpeg, png, gif, webp, svg".to_string(),
+                "Unsupported asset type. Supported: jpg, jpeg, png, gif, webp, svg, pdf"
+                    .to_string(),
             ));
         }
     };

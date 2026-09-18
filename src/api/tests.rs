@@ -3790,16 +3790,39 @@ async fn test_assets_404_for_missing_file() {
 async fn test_assets_reject_unsupported_type() {
     let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
         test_app_with_state();
-    fs::write(tmp.path().join("document.pdf"), b"fake pdf").unwrap();
+    fs::write(tmp.path().join("document.txt"), b"plain text").unwrap();
 
     let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
     let req = Request::builder()
         .method(Method::GET)
-        .uri("/api/v1/assets/document.pdf")
+        .uri("/api/v1/assets/document.txt")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let _ = tmp;
+}
+
+#[tokio::test]
+async fn test_assets_serves_pdf() {
+    // §55 — the assets endpoint serves .pdf bytes so the in-app viewer can
+    // fetch them (previously 400'd as an "unsupported image type").
+    let (_app, tmp, _storage, _tag_index, _search_index, _theme_manager, _workspace_manager) =
+        test_app_with_state();
+    fs::write(tmp.path().join("paper.pdf"), b"%PDF-1.7\n%%EOF").unwrap();
+
+    let app = fresh_router(_storage, _tag_index, _search_index, _theme_manager, _workspace_manager);
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/assets/paper.pdf")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers().get("content-type").unwrap(),
+        "application/pdf"
+    );
     let _ = tmp;
 }
 
