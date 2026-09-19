@@ -10,6 +10,7 @@ pub mod batch;
 pub mod canvas_files;
 pub mod databases;
 pub mod embeddings;
+pub mod git;
 pub mod error;
 pub mod export;
 pub mod files;
@@ -115,6 +116,9 @@ pub fn router(state: AppState) -> Router {
         .route("/assets/list", get(assets::list_assets))
         .route("/pdf-annotations", get(pdf_annotations::get_annotations))
         .route("/pdf-annotations", put(pdf_annotations::put_annotations))
+        .route("/git/status", get(git::git_status))
+        .route("/git/init", post(git::git_init))
+        .route("/git/commit", post(git::git_commit))
         .route("/databases", post(databases::create_database))
         // Database CRUD uses wildcard path — row/reorder actions are parsed
         // from the path inside the handlers since Axum doesn't support

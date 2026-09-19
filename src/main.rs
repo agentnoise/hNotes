@@ -4,6 +4,7 @@ mod auth;
 mod config;
 mod databases;
 mod embeddings;
+mod git;
 mod frontmatter;
 mod icons;
 mod logging;

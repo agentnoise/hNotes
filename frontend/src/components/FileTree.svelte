@@ -67,6 +67,7 @@
   import Package from 'lucide-svelte/icons/package';
   import Key from 'lucide-svelte/icons/key';
   import Puzzle from 'lucide-svelte/icons/puzzle';
+  import GitBranch from 'lucide-svelte/icons/git-branch';
   import Folder from 'lucide-svelte/icons/folder';
   import Bot from 'lucide-svelte/icons/bot';
   import Sparkles from 'lucide-svelte/icons/sparkles';
@@ -210,6 +211,12 @@
       label: 'Workspaces',
       icon: Folder,
       component: () => import('@components/WorkspaceSection.svelte'),
+    });
+    registerSection({
+      id: 'git',
+      label: 'Sync / Git',
+      icon: GitBranch,
+      component: () => import('@components/GitSection.svelte'),
     });
     registerSection({
       id: 'ai',

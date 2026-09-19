@@ -353,6 +353,22 @@ export interface PdfAnnotationsDoc {
   annotations: PdfAnnotation[];
 }
 
+/** §62 — workspace git repo status. */
+export interface GitStatus {
+  initialized: boolean;
+  dirty: boolean;
+  changed: number;
+  commits: number;
+  head_summary: string | null;
+}
+
+/** Response from POST /api/v1/git/commit (§62). */
+export interface GitCommitResponse {
+  /** Short id of the new commit, or null when there was nothing to commit. */
+  committed: string | null;
+  status: GitStatus;
+}
+
 /** A single successfully imported file entry */
 export interface ImportEntry {
   /** The original relative path as provided in the upload */

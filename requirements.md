@@ -1636,7 +1636,23 @@ surface.
 
 ---
 
-### 62. Git Integration (Versioning / Sync) — Core Feature
+### 62. Git Integration (Versioning / Sync) — Core Feature · 🔶 Phase 1a shipped
+
+> **Decisions (2026-09) + Phase 1a status.** Backend uses **libgit2 (`git2`
+> crate, vendored — static, no runtime dep)**, **dual-write `.sql` dumps** for
+> databases, and **manual "Commit now"** (no auto-commit). Shipped in Phase 1a:
+> `src/git/` (`dump` = deterministic export/import of a `.hnotesdb` → `.sql`;
+> `repo` = init/status/commit_all over the workspace root via git2), endpoints
+> `GET /git/status` · `POST /git/init` · `POST /git/commit` (`src/api/git.rs`),
+> and a Settings → **Sync / Git** panel (`GitSection.svelte`): enable, status
+> (dirty/clean + commit count + latest summary), Commit-now. On commit it
+> dual-writes a `<db>.hnotesdb.sql` dump beside each *user* database, writes a
+> `.gitignore` (ignoring `.hnotes/` derived indexes, `*.hnotesdb` binaries +
+> wal/shm, `.hnotes_embeddings.db`), stages honoring ignore, and commits.
+> **Not yet (later phases):** per-note history view + diff + **restore**
+> (`import_sql_to_db` rebuilds a DB from its dump — already implemented + tested,
+> wired on restore), **remote push/pull + credentials**, conflict UX, and
+> rebuild-DBs-from-dumps on a fresh clone.
 
 Back the workspace with a git repository: commit note history, optionally push
 to a remote, and browse/restore past versions. Notes and canvases are

@@ -9767,3 +9767,76 @@ async fn test_embeddings_related_empty_when_disabled() {
     let json: serde_json::Value = body_json(resp.into_body()).await;
     assert!(json["related"].as_array().unwrap().is_empty());
 }
+
+// ─── §62 Git Integration (Phase 1a) ─────────────────────────────────
+
+#[tokio::test]
+async fn test_git_init_status_commit_flow() {
+    let (app, tmp) = test_app();
+
+    // Not a repo yet.
+    let s0: serde_json::Value = body_json(
+        app.clone()
+            .oneshot(Request::builder().uri("/api/v1/git/status").body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    assert_eq!(s0["initialized"], false);
+
+    // Init.
+    let init: serde_json::Value = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder().method(Method::POST).uri("/api/v1/git/init").body(Body::empty()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    assert_eq!(init["initialized"], true);
+    assert_eq!(init["commits"], 0);
+    assert!(tmp.path().join(".gitignore").exists());
+
+    // A file to commit.
+    std::fs::write(tmp.path().join("note.md"), "# hello").unwrap();
+
+    // Commit.
+    let commit: serde_json::Value = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/git/commit")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"message":"first"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    assert!(commit["committed"].is_string(), "should have committed something");
+    assert_eq!(commit["status"]["commits"], 1);
+    assert_eq!(commit["status"]["dirty"], false);
+}
+
+#[tokio::test]
+async fn test_git_commit_without_repo_is_rejected() {
+    let (app, _tmp) = test_app();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/git/commit")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"message":"x"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
