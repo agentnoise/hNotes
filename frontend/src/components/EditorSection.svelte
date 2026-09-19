@@ -6,8 +6,9 @@
    *  - "Freeze masthead" — pins the masthead while the body scrolls (also
    *    mirrored by the pin button in the masthead byline).
    *  - "Drop cap" — large accent leader letter on a note's first paragraph.
-   *  - "Auto attributes" (§58) — seed new markdown notes with default
-   *    frontmatter key/value pairs (with `{{token}}` values).
+   *  - "Auto attributes" (§58) — seed new markdown notes with folder/name-scoped
+   *    frontmatter attributes and tags (rule editor extracted to
+   *    AutoAttributeRulesEditor).
    */
   import {
     isMastheadFrozen,
@@ -16,10 +17,8 @@
     setDropCapEnabled,
     isAutoAttributesEnabled,
     setAutoAttributesEnabled,
-    getAutoAttributes,
-    setAutoAttributes,
   } from '@stores/editorPrefs.svelte';
-  import { isReservedAutoAttributeKey } from '@utils/autoAttributes';
+  import AutoAttributeRulesEditor from '@components/AutoAttributeRulesEditor.svelte';
 
   const frozen = $derived(isMastheadFrozen());
   const dropCap = $derived(isDropCapEnabled());
@@ -37,41 +36,8 @@
 
   const AUTO_ATTRS_OPTIONS: { value: boolean; label: string; hint: string }[] = [
     { value: false, label: 'Off', hint: 'New notes start blank' },
-    { value: true, label: 'On', hint: 'Seed new markdown notes with these attributes' },
+    { value: true, label: 'On', hint: 'Seed new markdown notes via rules below' },
   ];
-
-  // Local editable row list, seeded from the store; persisted (cleaned) on edit.
-  let nextRowId = 0;
-  let rows = $state(
-    getAutoAttributes().map((a) => ({ id: nextRowId++, key: a.key, value: a.value })),
-  );
-
-  function persistRows(): void {
-    setAutoAttributes(
-      rows
-        .map((r) => ({ key: r.key.trim(), value: r.value }))
-        .filter((r) => r.key.length > 0 && !isReservedAutoAttributeKey(r.key)),
-    );
-  }
-
-  function addRow(): void {
-    rows = [...rows, { id: nextRowId++, key: '', value: '' }];
-  }
-
-  function removeRow(id: number): void {
-    rows = rows.filter((r) => r.id !== id);
-    persistRows();
-  }
-
-  function updateRow(id: number, field: 'key' | 'value', value: string): void {
-    rows = rows.map((r) => (r.id === id ? { ...r, [field]: value } : r));
-    persistRows();
-  }
-
-  /** A key that's reserved (managed elsewhere) and may not be auto-set. */
-  function isReservedKey(key: string): boolean {
-    return isReservedAutoAttributeKey(key);
-  }
 </script>
 
 <div class="editor-section">
@@ -132,54 +98,7 @@
   </div>
 
   {#if autoAttrsOn}
-    <div class="attrs-editor">
-      {#each rows as row (row.id)}
-        {@const reserved = isReservedKey(row.key)}
-        <div class="attr-entry">
-          <div class="attr-row">
-            <input
-              class="attr-input attr-key"
-              class:invalid={reserved}
-              type="text"
-              placeholder="key"
-              value={row.key}
-              aria-label="Attribute key"
-              aria-invalid={reserved}
-              oninput={(e) => updateRow(row.id, 'key', (e.target as HTMLInputElement).value)}
-            />
-            <input
-              class="attr-input attr-value"
-              type="text"
-              placeholder="value"
-              value={row.value}
-              aria-label="Attribute value"
-              disabled={reserved}
-              oninput={(e) => updateRow(row.id, 'value', (e.target as HTMLInputElement).value)}
-            />
-            <button
-              type="button"
-              class="attr-remove"
-              onclick={() => removeRow(row.id)}
-              aria-label="Remove attribute"
-              title="Remove"
-            >×</button>
-          </div>
-          {#if reserved}
-            <p class="attr-error" role="alert">
-              “{row.key.trim()}” is managed elsewhere (banner picker / tag pills)
-              and can't be auto-set — this row won't be saved.
-            </p>
-          {/if}
-        </div>
-      {/each}
-      <button type="button" class="attr-add" onclick={addRow}>+ Add attribute</button>
-      <p class="attrs-help">
-        Added to new markdown notes (existing notes and template values are never
-        overwritten). Tokens: <code>{'{{date}}'}</code>, <code>{'{{datetime}}'}</code>,
-        <code>{'{{title}}'}</code>, <code>{'{{workspace}}'}</code>. <code>banner</code>
-        and <code>tags</code> are managed elsewhere and ignored here.
-      </p>
-    </div>
+    <AutoAttributeRulesEditor />
   {/if}
 
   <p class="pref-helper">
@@ -263,118 +182,5 @@
     font-size: 12px;
     line-height: 1.4;
     color: var(--color-text-tertiary);
-  }
-
-  /* Auto-attributes key/value list editor. */
-  .attrs-editor {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 4px 0 8px;
-    padding: 12px;
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-md);
-    background: var(--color-surface-secondary);
-  }
-
-  .attr-entry {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .attr-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .attr-input.invalid {
-    border-color: var(--color-danger);
-  }
-
-  .attr-input:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .attr-error {
-    margin: 0 0 0 2px;
-    font-size: 11px;
-    line-height: 1.4;
-    color: var(--color-danger);
-  }
-
-  .attr-input {
-    padding: 5px 8px;
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-sm);
-    background: var(--color-surface-primary);
-    color: var(--color-text-primary);
-    font-size: 13px;
-    outline: none;
-  }
-
-  .attr-input:focus {
-    border-color: var(--color-border-focus);
-  }
-
-  .attr-key {
-    width: 130px;
-    flex-shrink: 0;
-    font-family: var(--font-mono);
-  }
-
-  .attr-value {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .attr-remove {
-    flex-shrink: 0;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: none;
-    border-radius: var(--border-radius-sm);
-    background: transparent;
-    color: var(--color-text-tertiary);
-    font-size: 16px;
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .attr-remove:hover {
-    color: var(--color-danger);
-  }
-
-  .attr-add {
-    align-self: flex-start;
-    margin-top: 2px;
-    padding: 4px 10px;
-    border: 1px dashed var(--color-border-secondary);
-    border-radius: var(--border-radius-sm);
-    background: transparent;
-    color: var(--color-text-secondary);
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .attr-add:hover {
-    color: var(--color-interactive);
-    border-color: var(--color-interactive);
-  }
-
-  .attrs-help {
-    margin: 4px 0 0;
-    font-size: 11px;
-    line-height: 1.5;
-    color: var(--color-text-tertiary);
-  }
-
-  .attrs-help code {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--color-text-secondary);
   }
 </style>

@@ -7457,8 +7457,10 @@ async fn test_ai_models_without_provider_returns_error() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    // ConfigMissing uses io::Error::other which maps to 500 Internal Server Error
-    assert!(resp.status().is_server_error());
+    // Unconfigured provider → 400 with an actionable, non-generic message the
+    // UI can show (regression guard: this used to collapse to an opaque 500).
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_ai_error_message(resp, "not configured").await;
 }
 
 #[tokio::test]
@@ -7506,7 +7508,8 @@ async fn test_ai_complete_without_provider_returns_error() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    assert!(resp.status().is_server_error());
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_ai_error_message(resp, "not configured").await;
 }
 
 #[tokio::test]
@@ -7526,7 +7529,22 @@ async fn test_ai_chat_without_provider_returns_error() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    assert!(resp.status().is_server_error());
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_ai_error_message(resp, "not configured").await;
+}
+
+/// Assert an AI error response carries a real, actionable message (not the
+/// generic "Internal server error") containing `needle`. Guards the §AI error
+/// bubbling fix — provider failures must reach the UI with their detail.
+async fn assert_ai_error_message(resp: axum::response::Response, needle: &str) {
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let msg = json["error"].as_str().unwrap_or("");
+    assert_ne!(msg, "Internal server error", "message was eaten");
+    assert!(
+        msg.to_lowercase().contains(needle),
+        "expected message to contain {needle:?}, got: {msg:?}"
+    );
 }
 
 #[tokio::test]
@@ -9658,4 +9676,94 @@ async fn test_pdf_annotations_rejects_non_pdf() {
         Request::builder().uri("/api/v1/pdf-annotations?pdf=notes/hello.md").body(Body::empty()).unwrap()
     ).await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// ─── §51 Semantic Search (Phase 1) ──────────────────────────────────
+
+#[tokio::test]
+async fn test_embeddings_status_disabled_by_default() {
+    // With no workspace configured, semantic search is off: status must report
+    // enabled:false and zero counts, and never error.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/embeddings/status")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(json["enabled"], false);
+    assert_eq!(json["indexed"], 0);
+    assert_eq!(json["notes"], 0);
+    assert!(json["model"].is_null());
+}
+
+#[tokio::test]
+async fn test_embeddings_reindex_conflict_when_disabled() {
+    // Reindex is a no-op guard when semantic search is disabled → 409.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/embeddings/reindex")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn test_search_semantic_mode_falls_back_to_lexical_when_disabled() {
+    // Requesting mode=semantic/hybrid when semantic search is off must silently
+    // behave as lexical (spec §51 "what off actually means"), not error.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/search?q=hello&mode=hybrid")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(json["mode"], "lexical");
+    assert!(json["results"].is_array());
+}
+
+#[tokio::test]
+async fn test_note_save_does_not_create_embeddings_sidecar_when_disabled() {
+    // §51 gating: with semantic search off (no workspace enabling it), saving a
+    // note must NOT create the .hnotes_embeddings.db sidecar or make any embed
+    // request. The note operation itself must still succeed.
+    let (app, tmp) = test_app();
+    let create_body = serde_json::json!({
+        "path": "semantic-off.md",
+        "content": "# Postgres tuning\n\nnotes about databases"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&create_body).unwrap()))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    // Give any (erroneously spawned) background task a beat.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(
+        !tmp.path().join(".hnotes_embeddings.db").exists(),
+        "no embeddings sidecar should exist when semantic search is disabled"
+    );
+}
+
+#[tokio::test]
+async fn test_embeddings_related_empty_when_disabled() {
+    // §51 Phase 3: related-notes returns an empty list (200) when semantic
+    // search is off, never an error.
+    let (app, _tmp) = test_app();
+    let req = Request::builder()
+        .uri("/api/v1/embeddings/related?path=some/note.md")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value = body_json(resp.into_body()).await;
+    assert!(json["related"].as_array().unwrap().is_empty());
 }

@@ -239,6 +239,60 @@ async fn rename_note_tasks(root_dir: &std::path::Path, old: &str, new: &str) {
     }
 }
 
+/// §51 — schedule a debounced re-embed of a note. Fully gated: does nothing
+/// unless the note's workspace has semantic search enabled. Best-effort — the
+/// scheduler logs failures and never affects the note operation.
+async fn reindex_note_embeddings(
+    state: &AppState,
+    root_query: &Option<String>,
+    root_dir: &std::path::Path,
+    rel_path: &str,
+    content: &str,
+    modified: i64,
+) {
+    let settings = crate::api::embeddings::embedding_settings_for_root(state, root_query).await;
+    if !settings.enabled {
+        return;
+    }
+    let tags = frontmatter::parse_frontmatter(content).tags.unwrap_or_default();
+    crate::embeddings::indexer::schedule_note_reindex(
+        state.ai_manager.clone(),
+        root_dir.to_path_buf(),
+        rel_path.to_string(),
+        content.to_string(),
+        tags,
+        settings,
+        modified,
+    );
+}
+
+/// §51 — drop a note's (or a folder subtree's) embeddings after delete. Not
+/// gated on the enabled flag: keeping the sidecar consistent is cheap and a
+/// no-op when it doesn't exist.
+async fn remove_note_embeddings(root_dir: &std::path::Path, rel_prefix: &str) {
+    let sidecar = crate::embeddings::storage::sidecar_path_for_root(root_dir);
+    let prefix = rel_prefix.to_string();
+    let log = prefix.clone();
+    if let Ok(Err(e)) =
+        blocking(move || crate::embeddings::storage::remove_prefix(&sidecar, &prefix)).await
+    {
+        tracing::warn!(path = %log, error = %e, "§51 embeddings remove failed");
+    }
+}
+
+/// §51 — rewrite embedding paths after a note/folder move (content unchanged,
+/// so vectors stay valid). No-op when no sidecar exists.
+async fn rename_note_embeddings(root_dir: &std::path::Path, old: &str, new: &str) {
+    let sidecar = crate::embeddings::storage::sidecar_path_for_root(root_dir);
+    let (old, new) = (old.to_string(), new.to_string());
+    let log = old.clone();
+    if let Ok(Err(e)) =
+        blocking(move || crate::embeddings::storage::rename_path(&sidecar, &old, &new)).await
+    {
+        tracing::warn!(old = %log, error = %e, "§51 embeddings rename failed");
+    }
+}
+
 /// POST /api/v1/notes - Create a new note or folder.
 ///
 /// Supports workspace scoping via `?root=` query parameter.
@@ -295,6 +349,7 @@ pub async fn create_note(
             state.search_index.update_note(&path_for_tag, &content_for_tag);
         }
         reindex_note_tasks(&root_dir, &path_for_response, &content_for_tag, now_epoch_secs()).await;
+        reindex_note_embeddings(&state, &query.root, &root_dir, &path_for_response, &content_for_tag, now_epoch_secs()).await;
     }
 
     Ok((
@@ -350,6 +405,7 @@ pub async fn update_note(
     state.search_index.update_note(&path_for_tags, &content_for_tags);
 
     reindex_note_tasks(&root_dir, &path_for_response, &content_for_tags, modified as i64).await;
+    reindex_note_embeddings(&state, &query.root, &root_dir, &path_for_response, &content_for_tags, modified as i64).await;
 
     Ok(Json(UpdateNoteResponse {
         path: path_for_response,
@@ -397,6 +453,7 @@ pub async fn delete_note(
     }
 
     remove_note_tasks(&root_dir, &path_for_icons).await;
+    remove_note_embeddings(&root_dir, &path_for_icons).await;
 
     let root_for_icons = root_dir.clone();
     blocking(move || {
@@ -494,6 +551,7 @@ pub async fn move_note(
     }
 
     rename_note_tasks(&root_dir, &old_path_for_icons, &relative_path).await;
+    rename_note_embeddings(&root_dir, &old_path_for_icons, &relative_path).await;
 
     let root_for_icons = root_dir.clone();
     blocking(move || {

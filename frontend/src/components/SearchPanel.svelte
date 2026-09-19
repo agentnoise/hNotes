@@ -19,9 +19,19 @@
     selectCurrent,
     closeSearch,
     selectResult,
+    isSemanticEnabled,
+    getMode,
+    setMode,
   } from '@stores/search.svelte';
+  import type { SearchMode } from '@app-types/index';
   import SearchResultComponent from '@components/SearchResult.svelte';
   import Search from 'lucide-svelte/icons/search';
+
+  const MODES: { value: SearchMode; label: string }[] = [
+    { value: 'hybrid', label: 'Hybrid' },
+    { value: 'semantic', label: 'Semantic' },
+    { value: 'lexical', label: 'Lexical' },
+  ];
 
   let inputEl: HTMLInputElement | undefined = $state();
 
@@ -65,6 +75,8 @@
   let selectedIndex = $derived(getSelectedIndex());
   let hasResults = $derived(results.length > 0);
   let showNoResults = $derived(!loading && query.trim().length > 0 && results.length === 0);
+  let semanticEnabled = $derived(isSemanticEnabled());
+  let mode = $derived(getMode());
 </script>
 
 {#if getIsOpen()}
@@ -85,6 +97,23 @@
       />
       <span class="search-shortcut-hint">Esc</span>
     </div>
+
+    {#if semanticEnabled}
+      <div class="search-mode" role="tablist" aria-label="Search mode">
+        {#each MODES as m}
+          <button
+            type="button"
+            role="tab"
+            class="search-mode-chip"
+            class:active={mode === m.value}
+            aria-selected={mode === m.value}
+            onclick={() => setMode(m.value)}
+          >
+            {m.label}
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     {#if error}
       <div class="search-error">{error}</div>
@@ -178,6 +207,37 @@
     color: var(--color-text-tertiary);
     border: 1px solid var(--color-border-primary);
     flex-shrink: 0;
+  }
+
+  .search-mode {
+    display: flex;
+    gap: 4px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--color-border-primary);
+  }
+
+  .search-mode-chip {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 10px;
+    border-radius: var(--border-radius-sm);
+    background: var(--color-surface-secondary);
+    color: var(--color-text-tertiary);
+    border: 1px solid var(--color-border-primary);
+    cursor: pointer;
+    transition:
+      background-color 0.1s ease,
+      color 0.1s ease;
+  }
+
+  .search-mode-chip:hover {
+    color: var(--color-text-primary);
+  }
+
+  .search-mode-chip.active {
+    background: var(--color-interactive-light);
+    color: var(--color-interactive);
+    border-color: var(--color-interactive);
   }
 
   .search-results {

@@ -108,7 +108,7 @@ export async function confirmCreateItem(name: string): Promise<void> {
       // §58 — seed auto-attributes into template-created notes (template
       // frontmatter wins on key collisions).
       if (type === 'note') {
-        await seedAutoAttributesIntoNote(result.path, templateName);
+        await seedAutoAttributesIntoNote(result.path);
       }
       if (cb && type === 'note') {
         cb(stripMd(name));

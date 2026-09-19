@@ -15,27 +15,57 @@ use axum::{
 use serde::Deserialize;
 use std::convert::Infallible;
 
-/// Maps a `ProviderError` to an `AppError` with user-friendly messages.
-/// Centralizes the error-mapping logic shared across all AI handler endpoints.
+/// Maps a `ProviderError` to an `AppError` that actually reaches the UI.
+///
+/// Every arm sets an explicit HTTP `status`, which `AppError::into_response`
+/// honors *along with the message*. This matters: an `AppError` whose status is
+/// left implicit is derived from `io::ErrorKind`, and any kind that isn't a
+/// known 4xx (Other, TimedOut, …) collapses to a generic `500 "Internal server
+/// error"` with the message discarded — which is exactly how provider failures
+/// used to get eaten. The messages carry the provider's own detail (API-level
+/// text — no filesystem paths) so a self-hoster can actually diagnose a broken
+/// endpoint, missing model, or rate limit. `code` lets the frontend recognize a
+/// provider failure without string-matching.
 fn map_provider_error(e: ProviderError) -> AppError {
-    match e {
-        ProviderError::ConfigMissing => AppError::user(
-            std::io::Error::other("AI provider not configured"),
+    let (status, message) = match e {
+        ProviderError::ConfigMissing => (
+            StatusCode::BAD_REQUEST,
             "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
         ),
-        ProviderError::ConnectionFailed(msg) => AppError::user(
-            std::io::Error::other(msg),
-            "AI provider not available. Check your configuration in Settings.".to_string(),
+        ProviderError::ConnectionFailed(msg) => (
+            StatusCode::BAD_GATEWAY,
+            format!("Can't reach the AI provider: {}", msg),
         ),
-        ProviderError::Timeout => AppError::user(
-            std::io::Error::new(std::io::ErrorKind::TimedOut, "AI request timed out"),
-            "AI request timed out. Try again or use a smaller model.".to_string(),
+        ProviderError::Timeout => (
+            StatusCode::GATEWAY_TIMEOUT,
+            "The AI provider timed out. Try again, or use a smaller/faster model.".to_string(),
         ),
-        ProviderError::ModelNotFound(msg) => AppError::user(
-            std::io::Error::new(std::io::ErrorKind::NotFound, msg),
-            "Model not found. Check your AI configuration.".to_string(),
+        ProviderError::ModelNotFound(msg) => (
+            StatusCode::NOT_FOUND,
+            format!("Model not found: {}", msg),
         ),
-        other => AppError::new(std::io::Error::other(other.to_string())),
+        ProviderError::RateLimited => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "The AI provider rate-limited this request. Wait a moment and try again.".to_string(),
+        ),
+        ProviderError::InvalidResponse(msg) => (
+            StatusCode::BAD_GATEWAY,
+            format!("The AI provider returned an unexpected response: {}", msg),
+        ),
+        ProviderError::Unsupported(msg) => (
+            StatusCode::BAD_REQUEST,
+            format!("Unsupported by this AI provider: {}", msg),
+        ),
+        ProviderError::Other(msg) => (
+            StatusCode::BAD_GATEWAY,
+            format!("AI provider error: {}", msg),
+        ),
+    };
+    AppError {
+        error: std::io::Error::other(message.clone()),
+        message: Some(message),
+        code: Some("AI_PROVIDER_ERROR"),
+        status: Some(status),
     }
 }
 
@@ -157,6 +187,11 @@ pub struct ChatRequestApi {
     #[serde(default)]
     pub context_notes: Vec<String>,
     pub model: Option<String>,
+    /// §51 Phase 3 — when true (and semantic search is enabled for the
+    /// workspace), retrieve the most relevant note passages and add them to the
+    /// system context (RAG). Ignored when semantic search is off.
+    #[serde(default)]
+    pub use_rag: bool,
 }
 
 pub async fn chat(
@@ -224,15 +259,36 @@ pub async fn chat(
         String::new()
     };
 
-    let system_message = if context_content.is_empty() {
-        crate::ai::ollama::OllamaProvider::system_prompt()
+    // §51 Phase 3 (RAG): when requested and semantic search is on, retrieve the
+    // most relevant note passages for the user's message and add them as
+    // context. Best-effort — retrieval failures fall through to a normal chat.
+    let rag_content = if body.use_rag {
+        const RAG_TOP_K: usize = 6;
+        let chunks =
+            super::embeddings::retrieve_context(&state, &query.root, &body.content, RAG_TOP_K).await;
+        if chunks.is_empty() {
+            String::new()
+        } else {
+            let mut s = String::new();
+            for (path, text) in &chunks {
+                s.push_str(&format!("\n---\nFrom {}:\n{}\n", path, text));
+            }
+            s
+        }
     } else {
-        format!(
-            "{}\n\nReferenced notes:\n{}",
-            crate::ai::ollama::OllamaProvider::system_prompt(),
-            context_content
-        )
+        String::new()
     };
+
+    let mut system_message = crate::ai::ollama::OllamaProvider::system_prompt();
+    if !context_content.is_empty() {
+        system_message.push_str(&format!("\n\nReferenced notes:\n{}", context_content));
+    }
+    if !rag_content.is_empty() {
+        system_message.push_str(&format!(
+            "\n\nRelevant passages retrieved from the user's notes (cite the source note when you use them):\n{}",
+            rag_content
+        ));
+    }
 
     let mut messages = vec![Message {
         role: "system".to_string(),
@@ -571,4 +627,41 @@ async fn resolve_workspace_id(state: &AppState, root: &Option<String>) -> Result
 
     let workspace_id = workspace.map(|w| w.id.clone()).unwrap_or_else(|| "default".to_string());
     Ok(workspace_id)
+}
+#[cfg(test)]
+mod provider_error_tests {
+    use super::*;
+    use crate::ai::provider::ProviderError;
+
+    #[test]
+    fn every_provider_error_surfaces_status_and_message_never_generic_500() {
+        let cases = [
+            (ProviderError::ConfigMissing, StatusCode::BAD_REQUEST),
+            (ProviderError::ConnectionFailed("boom".into()), StatusCode::BAD_GATEWAY),
+            (ProviderError::Timeout, StatusCode::GATEWAY_TIMEOUT),
+            (ProviderError::ModelNotFound("m".into()), StatusCode::NOT_FOUND),
+            (ProviderError::RateLimited, StatusCode::TOO_MANY_REQUESTS),
+            (ProviderError::InvalidResponse("weird".into()), StatusCode::BAD_GATEWAY),
+            (ProviderError::Unsupported("no embed".into()), StatusCode::BAD_REQUEST),
+            (ProviderError::Other("x".into()), StatusCode::BAD_GATEWAY),
+        ];
+        for (err, expected) in cases {
+            let mapped = map_provider_error(err);
+            assert_eq!(mapped.status, Some(expected), "wrong status");
+            assert_ne!(mapped.status, Some(StatusCode::INTERNAL_SERVER_ERROR));
+            assert!(
+                mapped.message.as_ref().is_some_and(|m| !m.is_empty()),
+                "message must be present so the UI can show it"
+            );
+            assert_eq!(mapped.code, Some("AI_PROVIDER_ERROR"));
+        }
+    }
+
+    #[test]
+    fn message_carries_the_underlying_provider_detail() {
+        let mapped = map_provider_error(ProviderError::ConnectionFailed(
+            "connection refused at http://localhost:11434".into(),
+        ));
+        assert!(mapped.message.unwrap().contains("connection refused at http://localhost:11434"));
+    }
 }

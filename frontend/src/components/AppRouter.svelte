@@ -17,6 +17,7 @@
    * lazy-loaded and gets the same boundary.
    */
   import NoteEditor from '@components/NoteEditor.svelte';
+  import RelatedNotesPanel from '@components/RelatedNotesPanel.svelte';
   import TrashView from '@components/TrashView.svelte';
   import DatabaseViewer from '@components/database/DatabaseViewer.svelte';
   import { getActiveTab, tabKind } from '@stores/tabs.svelte';
@@ -111,6 +112,7 @@
 {:else if activeTabKind === 'note' && activeTab}
   {#key activeTab}
     <NoteEditor />
+    <RelatedNotesPanel path={activeTab} />
   {/key}
 {:else}
   <div class="app-empty-state">

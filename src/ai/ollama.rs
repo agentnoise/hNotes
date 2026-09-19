@@ -417,6 +417,64 @@ impl Provider for OllamaProvider {
         })
     }
 
+    fn embed(
+        &self,
+        model: &str,
+        texts: &[String],
+    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<Vec<Vec<f32>>>> + Send + '_>> {
+        let model = model.to_string();
+        let texts = texts.to_vec();
+        Box::pin(async move {
+            if texts.is_empty() {
+                return Ok(Vec::new());
+            }
+            let url = format!("{}/api/embed", self.endpoint);
+            let body = serde_json::json!({ "model": model, "input": texts });
+
+            let response = self
+                .client
+                .post(&url)
+                .timeout(Duration::from_secs(120))
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| classify_reqwest_error(e, &self.endpoint))?;
+
+            if !response.status().is_success() {
+                let status = response.status();
+                let text = response.text().await.unwrap_or_default();
+                if status.as_u16() == 404 {
+                    return Err(ProviderError::ModelNotFound(format!(
+                        "Embedding model '{}' not found: {}",
+                        model, text
+                    )));
+                }
+                return Err(ProviderError::ConnectionFailed(format!(
+                    "Ollama embed returned status {}: {}",
+                    status, text
+                )));
+            }
+
+            let parsed: OllamaEmbedResponse = response.json().await.map_err(|e| {
+                ProviderError::InvalidResponse(format!("Failed to parse Ollama embed response: {}", e))
+            })?;
+
+            if parsed.embeddings.len() != texts.len() {
+                return Err(ProviderError::InvalidResponse(format!(
+                    "Ollama returned {} embeddings for {} inputs",
+                    parsed.embeddings.len(),
+                    texts.len()
+                )));
+            }
+            Ok(parsed.embeddings)
+        })
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct OllamaEmbedResponse {
+    #[serde(default)]
+    embeddings: Vec<Vec<f32>>,
 }
 
 #[cfg(test)]

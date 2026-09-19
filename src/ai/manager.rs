@@ -470,6 +470,29 @@ impl AiManager {
         }
     }
 
+    /// §51 — embed texts for semantic search using Ollama (the only embedding
+    /// provider in v1). `endpoint` is the workspace's `embedding_endpoint`;
+    /// falls back to the AI config's endpoint, then localhost. Reuses the
+    /// manager's shared HTTP client rather than building a new one per call.
+    pub async fn embed(
+        &self,
+        endpoint: Option<String>,
+        model: &str,
+        texts: &[String],
+    ) -> Result<Vec<Vec<f32>>, ProviderError> {
+        let endpoint = match endpoint {
+            Some(e) if !e.trim().is_empty() => e,
+            _ => {
+                let config = self.config.read().await.clone();
+                config
+                    .endpoint
+                    .unwrap_or_else(|| "http://localhost:11434".to_string())
+            }
+        };
+        let provider = OllamaProvider::new_with_client(endpoint, self.client.clone());
+        provider.embed(model, texts).await
+    }
+
     fn conversations_dir(&self, workspace_id: &str) -> PathBuf {
         if workspace_id.contains('\0') {
             tracing::warn!("workspace_id contains null bytes, replacing with empty string");

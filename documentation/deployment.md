@@ -1,6 +1,6 @@
 # Deployment Guide: Rootless Podman
 
-> **Note**: Container deployment is currently **DEPRIORITIZED**. The backend is being developed and tested locally using `cargo run` on port 9080. Container deployment will be addressed once the backend is feature-complete and stable. The container-related sections below are retained for future reference.
+> **Superseded by [`container_build.md`](container_build.md)** for the current two-container (backend + frontend) pod build, GHCR publishing, and Quadlet deploy. This page describes an earlier single-container flow and is kept for reference.
 
 ## Local Development
 

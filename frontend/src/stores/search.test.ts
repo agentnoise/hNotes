@@ -46,6 +46,9 @@ import {
   selectCurrent,
   selectResult,
   resetStore,
+  getMode,
+  setMode,
+  isSemanticEnabled,
 } from './search.svelte';
 
 import type { SearchResult } from '@app-types/index';
@@ -184,7 +187,7 @@ describe('search store', () => {
 
       // Only one call for the final query value
       expect(mockSearchNotes).toHaveBeenCalledOnce();
-      expect(mockSearchNotes).toHaveBeenCalledWith('test', undefined);
+      expect(mockSearchNotes).toHaveBeenCalledWith('test', undefined, 'lexical');
     });
 
     it('cancels previous debounce timer on new input', async () => {
@@ -198,7 +201,7 @@ describe('search store', () => {
 
       // Only the second query should have been sent
       expect(mockSearchNotes).toHaveBeenCalledOnce();
-      expect(mockSearchNotes).toHaveBeenCalledWith('second', undefined);
+      expect(mockSearchNotes).toHaveBeenCalledWith('second', undefined, 'lexical');
     });
 
     it('sends workspace root when workspace is active', async () => {
@@ -209,7 +212,7 @@ describe('search store', () => {
       setQuery('test');
       await vi.advanceTimersByTimeAsync(350);
 
-      expect(mockSearchNotes).toHaveBeenCalledWith('test', '/home/user/notes');
+      expect(mockSearchNotes).toHaveBeenCalledWith('test', '/home/user/notes', 'lexical');
     });
 
     it('handles empty results from API', async () => {
@@ -410,6 +413,51 @@ describe('search store', () => {
       await vi.advanceTimersByTimeAsync(0);
 
       expect(isLoading()).toBe(false);
+    });
+  });
+
+  describe('§51 semantic mode', () => {
+    it('defaults to hybrid mode', () => {
+      expect(getMode()).toBe('hybrid');
+    });
+
+    it('reflects the workspace semantic_search_enabled setting', () => {
+      mockGetActiveWorkspace.mockReturnValue({
+        root_path: '/w',
+        name: 'W',
+        settings: { semantic_search_enabled: 'true' },
+      });
+      expect(isSemanticEnabled()).toBe(true);
+      mockGetActiveWorkspace.mockReturnValue({ root_path: '/w', name: 'W', settings: {} });
+      expect(isSemanticEnabled()).toBe(false);
+    });
+
+    it('sends the selected mode when semantic search is enabled', async () => {
+      mockSearchNotes.mockResolvedValue({ results: sampleResults, mode: 'semantic' });
+      mockGetActiveWorkspace.mockReturnValue({
+        root_path: '/w',
+        name: 'W',
+        settings: { semantic_search_enabled: 'true' },
+      });
+      openSearch();
+      setQuery('db tuning');
+      await vi.advanceTimersByTimeAsync(350);
+      expect(mockSearchNotes).toHaveBeenLastCalledWith('db tuning', '/w', 'hybrid');
+
+      // Switching mode re-runs the query with the new mode.
+      setMode('semantic');
+      await vi.advanceTimersByTimeAsync(10);
+      expect(mockSearchNotes).toHaveBeenLastCalledWith('db tuning', '/w', 'semantic');
+    });
+
+    it('forces lexical when semantic search is disabled, regardless of mode', async () => {
+      mockSearchNotes.mockResolvedValue({ results: [] });
+      mockGetActiveWorkspace.mockReturnValue({ root_path: '/w', name: 'W', settings: {} });
+      setMode('semantic'); // selectable, but should be coerced on the wire
+      openSearch();
+      setQuery('anything');
+      await vi.advanceTimersByTimeAsync(350);
+      expect(mockSearchNotes).toHaveBeenLastCalledWith('anything', '/w', 'lexical');
     });
   });
 });

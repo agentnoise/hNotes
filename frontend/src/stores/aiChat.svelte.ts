@@ -29,6 +29,9 @@ let streamingContent = $state<string>('');
 let streamingThinking = $state<string>('');
 let contextNotes = $state<string[]>([]);
 let error = $state<string | null>(null);
+/** §51 Phase 3 — when true, chat requests ask the backend to retrieve relevant
+ *  note passages (RAG). Only effective when semantic search is enabled. */
+let useRag = $state<boolean>(false);
 
 let currentAbort: (() => void) | null = null;
 
@@ -62,6 +65,16 @@ export function getContextNotes(): string[] {
 
 export function getError(): string | null {
   return error;
+}
+
+/** §51 — whether RAG retrieval is toggled on for chat. */
+export function getUseRag(): boolean {
+  return useRag;
+}
+
+/** §51 — toggle RAG retrieval for subsequent chat messages. */
+export function setUseRag(value: boolean): void {
+  useRag = value;
 }
 
 /** Load conversations for a workspace */
@@ -174,6 +187,7 @@ export async function sendMessage(
     content,
     context_notes: contextNotes.length > 0 ? [...contextNotes] : undefined,
     model,
+    use_rag: useRag || undefined,
   };
 
   try {

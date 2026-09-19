@@ -15,6 +15,12 @@
   }
 
   let { result, selected, onclick }: Props = $props();
+
+  // §51 — surface *why* a result matched, but only when it's not a plain hybrid
+  // hit (hybrid is the default, so a badge there is just noise).
+  let badge = $derived(
+    result.match_type && result.match_type !== 'hybrid' ? result.match_type : null,
+  );
 </script>
 
 <button
@@ -24,7 +30,12 @@
   role="option"
   aria-selected={selected}
 >
-  <div class="search-result-title">{result.title}</div>
+  <div class="search-result-title">
+    <span>{result.title}</span>
+    {#if badge}
+      <span class="search-result-badge" class:semantic={badge === 'semantic'}>{badge}</span>
+    {/if}
+  </div>
   <div class="search-result-path">{result.path}</div>
   <div class="search-result-snippet">{@html sanitizeSnippet(result.snippet)}</div>
 </button>
@@ -56,12 +67,37 @@
   }
 
   .search-result-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 13px;
     font-weight: 600;
     line-height: 1.3;
+  }
+
+  .search-result-title > span:first-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .search-result-badge {
+    flex-shrink: 0;
+    font-size: 9px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 1px 5px;
+    border-radius: var(--border-radius-sm);
+    background: var(--color-surface-secondary);
+    color: var(--color-text-tertiary);
+    border: 1px solid var(--color-border-primary);
+  }
+
+  .search-result-badge.semantic {
+    background: var(--color-interactive-light);
+    color: var(--color-interactive);
+    border-color: var(--color-interactive);
   }
 
   .search-result-path {

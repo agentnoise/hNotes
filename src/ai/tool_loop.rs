@@ -381,6 +381,18 @@ mod tests {
             })
         }
 
+        fn embed(
+            &self,
+            _model: &str,
+            _texts: &[String],
+        ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<Vec<Vec<f32>>>> + Send + '_>>
+        {
+            Box::pin(async {
+                Err(ProviderError::Other(
+                    "MockProvider: embed() not implemented".into(),
+                ))
+            })
+        }
     }
 
     fn text_chunk(content: &str, done: bool) -> ChatChunk {

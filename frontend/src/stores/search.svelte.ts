@@ -9,7 +9,7 @@
  */
 
 import { searchNotes } from '@api/client';
-import type { SearchResult } from '@app-types/index';
+import type { SearchMode, SearchResult } from '@app-types/index';
 import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
 import { openTab } from '@stores/tabs.svelte';
 
@@ -17,6 +17,10 @@ const DEBOUNCE_MS = 300;
 
 /** Current search query input */
 let query = $state('');
+
+/** §51 — selected search mode. Defaults to hybrid; only meaningful (and only
+ *  surfaced in the UI) when semantic search is enabled for the workspace. */
+let mode = $state<SearchMode>('hybrid');
 
 /** Latest search results */
 let results = $state<SearchResult[]>([]);
@@ -71,6 +75,27 @@ export function getSelectedIndex(): number {
   return selectedIndex;
 }
 
+/** §51 — whether semantic search is enabled for the active workspace. Drives
+ *  whether the mode chip is shown at all. */
+export function isSemanticEnabled(): boolean {
+  return getActiveWorkspace()?.settings?.semantic_search_enabled === 'true';
+}
+
+/** Get the current search mode. */
+export function getMode(): SearchMode {
+  return mode;
+}
+
+/** Set the search mode and re-run the current query immediately. */
+export function setMode(newMode: SearchMode): void {
+  if (mode === newMode) return;
+  mode = newMode;
+  if (query.trim()) {
+    searchVersion++;
+    void executeSearch(query, searchVersion);
+  }
+}
+
 // --- Actions ---
 
 /** Open the search panel and focus the input */
@@ -119,7 +144,10 @@ async function executeSearch(searchQuery: string, version: number): Promise<void
   try {
     const workspace = getActiveWorkspace();
     const root = workspace?.root_path ?? undefined;
-    const response = await searchNotes(searchQuery.trim(), root);
+    // Only request a semantic/hybrid mode when it's enabled; otherwise the
+    // backend coerces to lexical anyway, but this keeps the request honest.
+    const effectiveMode: SearchMode = isSemanticEnabled() ? mode : 'lexical';
+    const response = await searchNotes(searchQuery.trim(), root, effectiveMode);
     // Discard stale responses — a newer query may have been issued
     if (version !== searchVersion) return;
     results = response.results;
@@ -193,6 +221,7 @@ export function selectCurrent(): void {
 /** Reset store state (for test isolation) */
 export function resetStore(): void {
   query = '';
+  mode = 'hybrid';
   results = [];
   loading = false;
   error = null;
