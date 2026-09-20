@@ -34,6 +34,10 @@ pub enum PluginPermission {
     /// §69 — per-plugin private scoped filesystem under
     /// `<workspace>/.hnotes/plugins/<id>/`, via `hnotes_file_*` host fns.
     PluginStorage,
+    /// §69 — mediated AI completion (`hnotes_ai_complete`) over the user's
+    /// configured provider. The plugin never holds a key or endpoint; the call
+    /// fails cleanly when AI isn't configured.
+    UseAi,
 }
 
 impl std::fmt::Display for PluginPermission {
@@ -46,6 +50,7 @@ impl std::fmt::Display for PluginPermission {
             PluginPermission::HttpFetch => "http_fetch",
             PluginPermission::LocalHttpFetch => "local_http_fetch",
             PluginPermission::PluginStorage => "plugin_storage",
+            PluginPermission::UseAi => "use_ai",
         };
         f.write_str(s)
     }
@@ -422,6 +427,14 @@ mod tests {
     }
 
     #[test]
+    fn test_use_ai_permission_parses() {
+        let mut json = valid_manifest_json();
+        json["permissions"] = serde_json::json!(["use_ai"]);
+        let m = validate_manifest(&json).expect("use_ai should validate");
+        assert!(m.permissions.contains(&PluginPermission::UseAi));
+    }
+
+    #[test]
     fn test_unknown_permission_rejected_at_install() {
         // §69 acceptance: a manifest requesting an unknown permission is
         // rejected (no silent grant). The closed enum makes serde reject it.
@@ -495,6 +508,7 @@ mod tests {
             PluginPermission::HttpFetch,
             PluginPermission::LocalHttpFetch,
             PluginPermission::PluginStorage,
+            PluginPermission::UseAi,
         ] {
             let serde_repr = serde_json::to_value(&p).unwrap();
             let serde_str = serde_repr.as_str().expect("serializes as JSON string");

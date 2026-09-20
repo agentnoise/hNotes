@@ -29,6 +29,8 @@
 //!     `hnotes_file_write(path_ptr, path_len, content_ptr, content_len)`,
 //!     `hnotes_file_list(out_ptr, out_cap)`,
 //!     `hnotes_file_delete(path_ptr, path_len)`
+//!   - §69 mediated AI (gated by `use_ai`):
+//!     `hnotes_ai_complete(prompt_ptr, prompt_len, out_ptr, out_cap)`
 
 use super::manifest::{PluginPermission, PluginScheduleConfig, SCHEDULE_MIN_SECONDS};
 use std::collections::HashMap;
@@ -59,6 +61,17 @@ struct LoadedInstance {
     scheduler_handle: Option<JoinHandle<()>>,
 }
 
+/// §69 — mediated AI access for plugins. Implemented in the API layer over the
+/// user's configured `AiManager`; the plugin never sees a key or endpoint. The
+/// method is synchronous (host functions run on a blocking thread), so the
+/// implementation bridges to the async provider internally.
+pub trait PluginAi: Send + Sync {
+    /// Complete `prompt` with the user's configured provider (host defaults for
+    /// model/options). `Err` when AI isn't configured or the call fails — the
+    /// host fn surfaces that as a clean error code, never a trap.
+    fn complete(&self, prompt: &str) -> Result<String, String>;
+}
+
 #[derive(Clone, Default)]
 pub struct HostState {
     pub permissions: Vec<PluginPermission>,
@@ -66,6 +79,9 @@ pub struct HostState {
     /// `<root>/.hnotes/plugins/<id>/` for the `hnotes_file_*` host fns (§69).
     /// `None` disables plugin storage.
     pub plugin_id: Option<String>,
+    /// §69 — mediated AI bridge for `hnotes_ai_complete`. `None` disables AI
+    /// (e.g. scheduler ticks, or when the host wires no bridge).
+    pub ai: Option<Arc<dyn PluginAi>>,
     /// Workspace root the plugin's note/file/database ops resolve against.
     /// This is the *active workspace* root (from the request's `?root=`),
     /// NOT the global data dir — so plugin writes land where the user's
@@ -287,6 +303,7 @@ impl PluginRuntime {
         body: &str,
         root: Option<PathBuf>,
         http: Option<Arc<reqwest::blocking::Client>>,
+        ai: Option<Arc<dyn PluginAi>>,
     ) -> Result<String, RuntimeError> {
         let (instance_pre, permissions) = {
             let instances = self.instances.read().await;
@@ -317,6 +334,7 @@ impl PluginRuntime {
                 &body,
                 root,
                 http,
+                ai,
             )
         })
         .await
@@ -530,6 +548,7 @@ fn spawn_scheduler(
                     &settings_json,
                     Some(workspace_root),
                     Some(http_c),
+                    None, // scheduler ticks have no AI bridge in v1
                 )
             })
             .await;
@@ -561,12 +580,14 @@ fn execute_handle_request(
     body: &str,
     root: Option<PathBuf>,
     http: Option<Arc<reqwest::blocking::Client>>,
+    ai: Option<Arc<dyn PluginAi>>,
 ) -> Result<String, RuntimeError> {
     let host_state = HostState {
         permissions: permissions.to_vec(),
         plugin_id: Some(plugin_id.to_string()),
         root,
         http,
+        ai,
         body: body.as_bytes().to_vec(),
     };
 
@@ -645,6 +666,47 @@ fn register_host_functions(
     register_database_create_row(linker)?;
     register_http_fetch(linker)?;
     register_plugin_storage(linker)?;
+    register_ai_complete(linker)?;
+    Ok(())
+}
+
+/// §69 mediated AI: `hnotes_ai_complete(prompt_ptr, prompt_len, out_ptr, out_cap)`.
+/// Gated by `use_ai`. Returns bytes written (`>= 0`), `-2` if the buffer is too
+/// small, `-3` if the permission is missing, or `-1` on any error — including
+/// AI not being configured (fails cleanly, never traps).
+fn register_ai_complete(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_ai_complete",
+            |mut caller: Caller<'_, HostState>,
+             prompt_ptr: i32,
+             prompt_len: i32,
+             out_ptr: i32,
+             out_cap: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::UseAi) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let ai = match caller.data().ai.clone() {
+                    Some(a) => a,
+                    None => return RC_ERR_GENERIC, // AI unavailable → clean error
+                };
+                let prompt = match read_str(&mut caller, prompt_ptr, prompt_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let completion = match ai.complete(&prompt) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        tracing::warn!("hnotes_ai_complete failed: {}", e);
+                        return RC_ERR_GENERIC;
+                    }
+                };
+                write_bytes(&mut caller, out_ptr, out_cap, completion.as_bytes())
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_ai_complete: {}", e)))?;
     Ok(())
 }
 
@@ -1535,6 +1597,7 @@ mod tests {
                 "",
                 Some(tmp.path().to_path_buf()),
                 None,
+                None,
             )
             .await
             .expect("call_handle_request");
@@ -1590,7 +1653,7 @@ mod tests {
             .unwrap();
 
         let result = runtime
-            .call_handle_request("no-perms", "GET", "go", "", Some(tmp.path().to_path_buf()), None)
+            .call_handle_request("no-perms", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
             .await
             .expect("call_handle_request");
         assert_eq!(result, "denied");
@@ -1644,7 +1707,7 @@ mod tests {
             .expect("load_plugin");
 
         let result = runtime
-            .call_handle_request("store-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None)
+            .call_handle_request("store-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
             .await
             .expect("call_handle_request");
         assert_eq!(result, "hello");
@@ -1683,13 +1746,124 @@ mod tests {
             .unwrap();
 
         let result = runtime
-            .call_handle_request("no-store", "GET", "go", "", Some(tmp.path().to_path_buf()), None)
+            .call_handle_request("no-store", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
             .await
             .expect("call_handle_request");
         // Call completed cleanly (no trap); the write was denied (-3) so nothing
         // landed on disk.
         assert_eq!(result, "done");
         assert!(!tmp.path().join(".hnotes/plugins/no-store/s.txt").exists());
+    }
+
+    /// Canned AI bridge for tests — returns a fixed completion (or an error).
+    struct MockAi(Result<String, String>);
+    impl PluginAi for MockAi {
+        fn complete(&self, _prompt: &str) -> Result<String, String> {
+            self.0.clone()
+        }
+    }
+
+    /// A WAT guest that calls `hnotes_ai_complete(prompt@0 len2, out=128 cap=64)`
+    /// and returns offset 128 (the completion, or empty when the call failed —
+    /// memory is zero-initialised so a null-terminated read yields "").
+    fn ai_guest_wasm() -> Vec<u8> {
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_ai_complete"
+                (func $ai (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "hi")
+              (func (export "handle_request") (result i32)
+                (drop (call $ai (i32.const 0) (i32.const 2) (i32.const 128) (i32.const 64)))
+                i32.const 128
+              )
+            )
+        "#;
+        wat::parse_str(wat_src).expect("WAT should compile")
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_use_ai_completion_roundtrip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wasm = ai_guest_wasm();
+        let runtime = PluginRuntime::new().unwrap();
+        let perms = vec![PluginPermission::UseAi];
+        runtime
+            .load_plugin("ai-test", &wasm, &["go".to_string()], None, &perms, tmp.path())
+            .await
+            .unwrap();
+
+        let ai: Arc<dyn PluginAi> = Arc::new(MockAi(Ok("mock-completion".to_string())));
+        let result = runtime
+            .call_handle_request(
+                "ai-test",
+                "GET",
+                "go",
+                "",
+                Some(tmp.path().to_path_buf()),
+                None,
+                Some(ai),
+            )
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "mock-completion");
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_use_ai_denied_without_permission() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wasm = ai_guest_wasm();
+        let runtime = PluginRuntime::new().unwrap();
+        let perms: Vec<PluginPermission> = vec![]; // no use_ai
+        runtime
+            .load_plugin("ai-noperm", &wasm, &["go".to_string()], None, &perms, tmp.path())
+            .await
+            .unwrap();
+
+        // Even with a working bridge wired, the missing permission returns -3
+        // before the bridge is consulted, so nothing is written back.
+        let ai: Arc<dyn PluginAi> = Arc::new(MockAi(Ok("SHOULD-NOT-APPEAR".to_string())));
+        let result = runtime
+            .call_handle_request(
+                "ai-noperm",
+                "GET",
+                "go",
+                "",
+                Some(tmp.path().to_path_buf()),
+                None,
+                Some(ai),
+            )
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "", "permission denied → no completion written");
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_use_ai_without_bridge_fails_cleanly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wasm = ai_guest_wasm();
+        let runtime = PluginRuntime::new().unwrap();
+        let perms = vec![PluginPermission::UseAi];
+        runtime
+            .load_plugin("ai-nobridge", &wasm, &["go".to_string()], None, &perms, tmp.path())
+            .await
+            .unwrap();
+
+        // Permission granted but no bridge (AI not configured / scheduler path):
+        // -1, no trap, empty result.
+        let result = runtime
+            .call_handle_request(
+                "ai-nobridge",
+                "GET",
+                "go",
+                "",
+                Some(tmp.path().to_path_buf()),
+                None,
+                None,
+            )
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "");
     }
 
     #[test]
@@ -1812,6 +1986,7 @@ mod tests {
                 "",
                 Some(tmp.path().to_path_buf()),
                 None,
+                None,
             )
             .await
             .expect("call_handle_request");
@@ -1879,6 +2054,7 @@ mod tests {
                 "go",
                 "",
                 Some(tmp.path().to_path_buf()),
+                None,
                 None,
             )
             .await

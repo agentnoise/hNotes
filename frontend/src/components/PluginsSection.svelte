@@ -230,6 +230,8 @@
         return 'Bypasses the SSRF guard — can reach private network hosts like 192.168.x.x and localhost. Only install plugins you trust to talk to your LAN.';
       case 'plugin_storage':
         return 'Keeps its own private files in your workspace (isolated from other plugins). No access to your notes.';
+      case 'use_ai':
+        return 'Sends prompts to your configured AI provider. The plugin never sees your API key, and this can be revoked on its own.';
       default:
         return perm;
     }

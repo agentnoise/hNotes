@@ -14,6 +14,43 @@ use axum::{
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io;
+use std::sync::Arc;
+
+/// §69 `use_ai` bridge: lets a WASM host function (which runs synchronously on a
+/// blocking thread) call the user's configured async provider. The plugin never
+/// sees a key or endpoint — the host owns the `AiManager`. `block_on` is safe
+/// here because the caller is a `spawn_blocking` thread, not a runtime worker.
+struct PluginAiBridge {
+    manager: crate::ai::AiManager,
+    handle: tokio::runtime::Handle,
+}
+
+impl crate::plugins::runtime::PluginAi for PluginAiBridge {
+    fn complete(&self, prompt: &str) -> Result<String, String> {
+        let manager = self.manager.clone();
+        let prompt = prompt.to_string();
+        self.handle.block_on(async move {
+            let cfg = manager.config().await;
+            let model = cfg
+                .model
+                .clone()
+                .filter(|m| !m.trim().is_empty())
+                .ok_or_else(|| "AI is not configured".to_string())?;
+            // `provider()` fails cleanly when AI isn't set up (respects §51).
+            let provider = manager.provider().await.map_err(|e| e.to_string())?;
+            let resp = provider
+                .complete(crate::ai::provider::CompletionRequest {
+                    model,
+                    system: None,
+                    prompt,
+                    options: None,
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(resp.content)
+        })
+    }
+}
 
 /// Maps `validate_plugin_id`'s `String` error to a 400 AppError.
 fn invalid_plugin_id(msg: String) -> AppError {
@@ -510,6 +547,17 @@ pub async fn dispatch_plugin_endpoint(
     let body_str = String::from_utf8_lossy(&body).to_string();
     let runtime = state.plugin_runtime.clone();
     let http = Some(state.plugin_http_client.clone());
+    // §69 use_ai: wire the AI bridge only when the plugin holds the permission,
+    // so plugins that don't ask for AI can never reach the provider.
+    let ai: Option<Arc<dyn crate::plugins::runtime::PluginAi>> =
+        if plugin.manifest.permissions.contains(&plugins::PluginPermission::UseAi) {
+            Some(Arc::new(PluginAiBridge {
+                manager: state.ai_manager.clone(),
+                handle: tokio::runtime::Handle::current(),
+            }))
+        } else {
+            None
+        };
     let payload = runtime
         .call_handle_request(
             &plugin_id,
@@ -518,6 +566,7 @@ pub async fn dispatch_plugin_endpoint(
             &body_str,
             Some(workspace_root),
             http,
+            ai,
         )
         .await
         .map_err(|e| {

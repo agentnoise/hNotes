@@ -13,11 +13,8 @@ pub use manifest::{
     validate_plugin_id, InstalledPlugin, PluginClientConfig, PluginServerConfig,
     PluginSettingDef,
 };
-// PluginPermission is only referenced by tests at the moment (plus
-// the `has_permission` helper inside runtime, which is itself cfg(test)).
-// Gate the re-export to test builds so the release binary stays free
-// of unused exports.
-#[cfg(test)]
+// PluginPermission is used by the API layer (§69 use_ai wires the AI bridge
+// only when the manifest holds the permission).
 pub use manifest::PluginPermission;
 pub use runtime::PluginRuntime;
 pub use storage::{
