@@ -401,11 +401,15 @@ export interface GitPushResponse {
   branch: string;
 }
 
-/** Response from POST /api/v1/git/pull (§62 Phase 2b). */
+/** Response from POST /api/v1/git/pull (§62 Phase 2b/2c). */
 export interface GitPullResponse {
   branch: string;
   /** False when already up to date. */
   changed: boolean;
+  /** A last-writer-wins merge commit was created (local and remote diverged). */
+  merged: boolean;
+  /** Paths that conflicted — local kept, remote saved as `<path>.conflict`. */
+  conflicts: string[];
   status: GitStatus;
 }
 

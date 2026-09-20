@@ -118,7 +118,19 @@
     try {
       const res = await gitPull(root());
       status = res.status;
-      showToast(res.changed ? `Pulled ${res.branch} from origin` : 'Already up to date');
+      if (res.conflicts.length > 0) {
+        const n = res.conflicts.length;
+        showToast(
+          `Merged with ${n} conflict${n === 1 ? '' : 's'} — your version kept; ` +
+            `remote saved as .conflict (${res.conflicts.join(', ')})`,
+        );
+      } else if (res.merged) {
+        showToast(`Merged origin into ${res.branch}`);
+      } else if (res.changed) {
+        showToast(`Pulled ${res.branch} from origin`);
+      } else {
+        showToast('Already up to date');
+      }
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'Pull failed');
     } finally {

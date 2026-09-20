@@ -317,10 +317,15 @@ pub struct PullResponse {
     pub branch: String,
     /// False when already up to date.
     pub changed: bool,
+    /// A last-writer-wins merge commit was created (local and remote diverged).
+    pub merged: bool,
+    /// Paths that conflicted — local kept, remote saved as `<path>.conflict`.
+    pub conflicts: Vec<String>,
     pub status: git::RepoStatus,
 }
 
-/// POST /git/pull — fetch + fast-forward the current branch (rebuilds DBs).
+/// POST /git/pull — fetch + integrate origin (fast-forward, else last-writer-
+/// wins merge). Rebuilds databases from their dumps.
 pub async fn git_pull(
     State(state): State<AppState>,
     Query(query): Query<WorkspaceQuery>,
@@ -328,17 +333,19 @@ pub async fn git_pull(
     let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     require_repo(&root)?;
     let (username, token) = require_credentials(&state, &root).await?;
-    let (branch, changed, status) = blocking(
-        move || -> std::io::Result<(String, bool, git::RepoStatus)> {
-            let (branch, changed) = git::pull(&root, &username, &token)?;
-            Ok((branch, changed, git::status(&root)?))
+    let (outcome, status) = blocking(
+        move || -> std::io::Result<(git::PullOutcome, git::RepoStatus)> {
+            let outcome = git::pull(&root, &username, &token)?;
+            Ok((outcome, git::status(&root)?))
         },
     )
     .await?
     .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), format!("Pull failed: {}", e)))?;
     Ok(Json(PullResponse {
-        branch,
-        changed,
+        branch: outcome.branch,
+        changed: outcome.changed,
+        merged: outcome.merged,
+        conflicts: outcome.conflicts,
         status,
     }))
 }

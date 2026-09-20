@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use git2::build::CheckoutBuilder;
 use git2::{
-    Cred, FetchOptions, IndexAddOption, PushOptions, RemoteCallbacks, Repository, Signature,
+    Cred, FetchOptions, FileFavor, IndexAddOption, MergeOptions, PushOptions, RemoteCallbacks,
+    Repository, Signature,
 };
 
 use super::dump;
@@ -436,15 +437,33 @@ pub fn fetch(root: &Path, username: &str, token: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Fetch then fast-forward the current branch to `origin`. Phase 2b only
-/// fast-forwards; a diverged history returns an error (merge/conflict UX is a
-/// later phase). After a fast-forward the binary databases are rebuilt from
-/// their pulled `.sql` dumps. Returns `(branch, changed)` — `changed` is false
-/// when already up to date.
-pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<(String, bool)> {
+/// Result of a pull.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PullOutcome {
+    pub branch: String,
+    /// The working tree changed (fast-forward or merge). False when already
+    /// up to date.
+    pub changed: bool,
+    /// A merge commit was created because local and remote had diverged.
+    pub merged: bool,
+    /// Paths where local and remote both changed. Local content was kept
+    /// (last-writer-wins); the remote version is preserved as `<path>.conflict`
+    /// (for a modify/delete conflict where the remote deleted, there is no
+    /// remote version to preserve, so only the path is reported).
+    pub conflicts: Vec<String>,
+}
+
+/// Fetch then integrate `origin` into the current branch. Fast-forwards when
+/// possible; on a diverged history it performs a **last-writer-wins merge**:
+/// local content wins every conflict, and the remote's conflicting version is
+/// written alongside as `<path>.conflict` so nothing is lost. The merge is
+/// recorded as a normal two-parent commit. Binary databases are rebuilt from
+/// their `.sql` dumps afterward.
+pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome> {
     fetch(root, username, token)?;
     let repo = Repository::open(root).map_err(io_err)?;
     let branch = current_branch(&repo);
+    let refname = format!("refs/heads/{branch}");
 
     let upstream_ref = format!("refs/remotes/origin/{branch}");
     let upstream = repo
@@ -460,34 +479,104 @@ pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<(String, boo
     let (analysis, _) = repo.merge_analysis(&[&annotated]).map_err(io_err)?;
 
     if analysis.is_up_to_date() {
-        return Ok((branch, false));
-    }
-    if !(analysis.is_fast_forward() || analysis.is_unborn()) {
-        return Err(io::Error::other(
-            "local and remote have diverged — commit or push your changes; \
-             merge/conflict resolution isn't available yet",
-        ));
+        return Ok(PullOutcome {
+            branch,
+            changed: false,
+            merged: false,
+            conflicts: Vec::new(),
+        });
     }
 
-    // Fast-forward the local branch ref to the fetched commit, then sync the
-    // working tree and rebuild any databases from their dumps.
-    let refname = format!("refs/heads/{branch}");
-    match repo.find_reference(&refname) {
-        Ok(mut r) => {
-            r.set_target(fetch_oid, "pull: fast-forward").map_err(io_err)?;
+    if analysis.is_fast_forward() || analysis.is_unborn() {
+        // Move the branch ref to the fetched commit, sync the working tree, and
+        // rebuild databases from their dumps.
+        match repo.find_reference(&refname) {
+            Ok(mut r) => {
+                r.set_target(fetch_oid, "pull: fast-forward").map_err(io_err)?;
+            }
+            Err(_) => {
+                // Unborn branch (no local commits yet) — create it at the tip.
+                repo.reference(&refname, fetch_oid, true, "pull: create from origin")
+                    .map_err(io_err)?;
+            }
         }
-        Err(_) => {
-            // Unborn branch (no local commits yet) — create it at the fetched tip.
-            repo.reference(&refname, fetch_oid, true, "pull: create from origin")
-                .map_err(io_err)?;
+        repo.set_head(&refname).map_err(io_err)?;
+        repo.checkout_head(Some(CheckoutBuilder::new().force()))
+            .map_err(io_err)?;
+        rebuild_dbs_from_dumps(root)?;
+        return Ok(PullOutcome {
+            branch,
+            changed: true,
+            merged: false,
+            conflicts: Vec::new(),
+        });
+    }
+
+    // Diverged → last-writer-wins merge.
+    let local_commit = repo.head().map_err(io_err)?.peel_to_commit().map_err(io_err)?;
+    let remote_commit = upstream.peel_to_commit().map_err(io_err)?;
+
+    // 1) A plain merge surfaces the conflicts and lets us capture the remote's
+    //    side of each before we discard it in favour of local content.
+    let conflict_index = repo
+        .merge_commits(&local_commit, &remote_commit, None)
+        .map_err(io_err)?;
+    let mut conflicts: Vec<String> = Vec::new();
+    let mut to_preserve: Vec<(String, git2::Oid)> = Vec::new();
+    if conflict_index.has_conflicts() {
+        for c in conflict_index.conflicts().map_err(io_err)? {
+            let c = c.map_err(io_err)?;
+            if let Some(their) = c.their {
+                // Remote has a version worth keeping → write it as `.conflict`.
+                to_preserve.push((String::from_utf8_lossy(&their.path).into_owned(), their.id));
+            } else if let Some(our) = c.our {
+                // Remote deleted; local kept. Report the path, nothing to save.
+                conflicts.push(String::from_utf8_lossy(&our.path).into_owned());
+            }
         }
     }
+
+    // 2) Re-merge favouring local content so the tree is clean (no markers).
+    let mut opts = MergeOptions::new();
+    opts.file_favor(FileFavor::Ours);
+    let mut merged_index = repo
+        .merge_commits(&local_commit, &remote_commit, Some(&opts))
+        .map_err(io_err)?;
+    let tree_oid = merged_index.write_tree_to(&repo).map_err(io_err)?;
+    let tree = repo.find_tree(tree_oid).map_err(io_err)?;
+
+    // 3) Record the merge as a two-parent commit and sync the working tree.
+    let sig = signature(&repo).map_err(io_err)?;
+    let msg = if to_preserve.is_empty() && conflicts.is_empty() {
+        "Merge origin".to_string()
+    } else {
+        format!(
+            "Merge origin (local kept for {} conflict(s); remote saved as .conflict)",
+            to_preserve.len() + conflicts.len()
+        )
+    };
+    repo.commit(Some(&refname), &sig, &sig, &msg, &tree, &[&local_commit, &remote_commit])
+        .map_err(io_err)?;
     repo.set_head(&refname).map_err(io_err)?;
     repo.checkout_head(Some(CheckoutBuilder::new().force()))
         .map_err(io_err)?;
 
+    // 4) Preserve each remote version as an (untracked) `<path>.conflict` file,
+    //    after checkout so it isn't clobbered.
+    for (path, oid) in to_preserve {
+        let blob = repo.find_blob(oid).map_err(io_err)?;
+        let dest = root.join(format!("{path}.conflict"));
+        crate::storage::helpers::atomic_write_bytes(&dest, blob.content())?;
+        conflicts.push(path);
+    }
+
     rebuild_dbs_from_dumps(root)?;
-    Ok((branch, true))
+    Ok(PullOutcome {
+        branch,
+        changed: true,
+        merged: true,
+        conflicts,
+    })
 }
 
 /// Remove the `origin` remote (the "disconnect" action). Idempotent.
@@ -660,16 +749,70 @@ mod tests {
         push(ws1.path(), "x", "x").unwrap();
 
         // Consumer fast-forwards on pull.
-        let (_, changed) = pull(ws2.path(), "x", "x").unwrap();
-        assert!(changed);
+        let out = pull(ws2.path(), "x", "x").unwrap();
+        assert!(out.changed && !out.merged && out.conflicts.is_empty());
         assert_eq!(
             std::fs::read_to_string(ws2.path().join("note.md")).unwrap(),
             "v2"
         );
 
         // Second pull is a no-op.
-        let (_, changed) = pull(ws2.path(), "x", "x").unwrap();
-        assert!(!changed);
+        let out = pull(ws2.path(), "x", "x").unwrap();
+        assert!(!out.changed);
+    }
+
+    #[test]
+    fn pull_diverged_keeps_local_and_saves_remote_conflict() {
+        let remote = tempfile::tempdir().unwrap();
+        Repository::init_bare(remote.path()).unwrap();
+        let remote_url = remote.path().to_str().unwrap();
+
+        // Common base commit, pushed.
+        let ws1 = tempfile::tempdir().unwrap();
+        init(ws1.path()).unwrap();
+        write(ws1.path(), "note.md", "base");
+        commit_all(ws1.path(), "base").unwrap();
+        set_remote_url(ws1.path(), remote_url).unwrap();
+        push(ws1.path(), "x", "x").unwrap();
+        let branch = branch_of(ws1.path());
+        Repository::open_bare(remote.path())
+            .unwrap()
+            .set_head(&format!("refs/heads/{branch}"))
+            .unwrap();
+
+        // Consumer clones the base.
+        let ws2 = tempfile::tempdir().unwrap();
+        Repository::clone(remote_url, ws2.path()).unwrap();
+
+        // Both sides edit the SAME file → divergence.
+        write(ws1.path(), "note.md", "remote-change");
+        commit_all(ws1.path(), "remote edit").unwrap();
+        push(ws1.path(), "x", "x").unwrap();
+
+        write(ws2.path(), "note.md", "local-change");
+        commit_all(ws2.path(), "local edit").unwrap();
+
+        // Pull merges last-writer-wins: local content stays, remote preserved.
+        let out = pull(ws2.path(), "x", "x").unwrap();
+        assert!(out.changed && out.merged);
+        assert_eq!(out.conflicts, vec!["note.md".to_string()]);
+        assert_eq!(
+            std::fs::read_to_string(ws2.path().join("note.md")).unwrap(),
+            "local-change"
+        );
+        assert_eq!(
+            std::fs::read_to_string(ws2.path().join("note.md.conflict")).unwrap(),
+            "remote-change"
+        );
+
+        // The merge is a real two-parent commit.
+        let repo = Repository::open(ws2.path()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 2);
+
+        // Now up to date relative to origin's tip (local is ahead by the merge).
+        let out = pull(ws2.path(), "x", "x").unwrap();
+        assert!(!out.changed);
     }
 
     #[test]

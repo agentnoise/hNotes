@@ -12,5 +12,5 @@ pub mod repo;
 pub use creds::GitCredStore;
 pub use repo::{
     commit_all, diff_for, fetch, get_remote_url, init, is_repo, log, pull, push, remove_remote,
-    restore, set_remote_url, status, CommitInfo, RepoStatus,
+    restore, set_remote_url, status, CommitInfo, PullOutcome, RepoStatus,
 };
