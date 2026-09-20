@@ -199,6 +199,36 @@ pub fn run(root: &Path, sql: &str) -> Result<Value, String> {
     }))
 }
 
+/// §67 unified query, routed by `from`: `notes` projects the note vault,
+/// `$tasks` aliases the task sidecar, anything else is a database path. Returns
+/// the shared `{ columns, rows, editable, source, ... }` shape with `source`
+/// filled in. Shared by the `/query` handler and the §69 `hnotes_query` plugin
+/// host function so they can't drift. Synchronous.
+pub fn run_unified(root: &Path, from: &str, sql: &str) -> Result<Value, String> {
+    let is_notes = from == "notes";
+    let db_path = if from == "$tasks" {
+        crate::tasks::storage::SIDECAR_REL_PATH
+            .trim_end_matches(".hnotesdb")
+            .to_string()
+    } else {
+        from.to_string()
+    };
+
+    let mut result = if is_notes {
+        run(root, sql)?
+    } else {
+        let analysis = crate::databases::query::analyze_select(sql)?;
+        crate::databases::storage::query_database(root, &db_path, &analysis)
+            .map_err(|e| e.to_string())?
+    };
+
+    let source = if is_notes { "notes" } else { "database" };
+    if let Some(obj) = result.as_object_mut() {
+        obj.insert("source".into(), Value::String(source.into()));
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

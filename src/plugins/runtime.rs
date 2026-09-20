@@ -35,6 +35,9 @@
 //!     `hnotes_read_file(path_ptr, path_len, out_ptr, out_cap)` (gated by
 //!     `read_files`), `hnotes_write_file(path_ptr, path_len, content_ptr,
 //!     content_len)` (gated by `write_files`)
+//!   - §69 unified query (gated by `query`):
+//!     `hnotes_query(req_ptr, req_len, out_ptr, out_cap)` — req is JSON
+//!     `{from, sql}`, result is the §67 query JSON
 //!
 //! §69 `subscribe_events`: a plugin holding the permission has its
 //! `handle_request` invoked (method `"EVENT"`, path `"event"`, JSON payload in
@@ -746,6 +749,61 @@ fn register_host_functions(
     register_plugin_storage(linker)?;
     register_ai_complete(linker)?;
     register_workspace_files(linker)?;
+    register_query(linker)?;
+    Ok(())
+}
+
+/// §69 `hnotes_query(req_ptr, req_len, out_ptr, out_cap)` — run a §67 unified
+/// query. Gated by `query`. The request is a JSON object `{ "from": "...",
+/// "sql": "SELECT ..." }` (same shape as the `/query` endpoint); the result is
+/// the query JSON written to the out buffer. Returns bytes written, `-2` if the
+/// buffer is too small, `-3` if the permission is missing, or `-1` on error.
+fn register_query(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    #[derive(serde::Deserialize)]
+    struct QueryReq {
+        from: String,
+        sql: String,
+    }
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_query",
+            |mut caller: Caller<'_, HostState>,
+             req_ptr: i32,
+             req_len: i32,
+             out_ptr: i32,
+             out_cap: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::Query) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
+                    None => return RC_ERR_GENERIC,
+                };
+                let req_json = match read_str(&mut caller, req_ptr, req_len) {
+                    Some(s) => s,
+                    None => return RC_ERR_GENERIC,
+                };
+                let req: QueryReq = match serde_json::from_str(&req_json) {
+                    Ok(r) => r,
+                    Err(_) => return RC_ERR_GENERIC,
+                };
+                let result = match crate::notequery::run_unified(&root, &req.from, &req.sql) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        tracing::debug!("hnotes_query failed: {}", e);
+                        return RC_ERR_GENERIC;
+                    }
+                };
+                let out = match serde_json::to_string(&result) {
+                    Ok(s) => s,
+                    Err(_) => return RC_ERR_GENERIC,
+                };
+                write_bytes(&mut caller, out_ptr, out_cap, out.as_bytes())
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_query: {}", e)))?;
     Ok(())
 }
 
@@ -2269,6 +2327,69 @@ mod tests {
         assert_eq!(result, "done"); // no trap
         // The escape guard rejected the path — nothing written outside root.
         assert!(!tmp.path().parent().unwrap().join("escape.bin").exists());
+    }
+
+    /// A guest that reads a `{from, sql}` request from its body and runs it via
+    /// `hnotes_query`, returning the result JSON.
+    fn query_guest_wasm() -> Vec<u8> {
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_get_request_body"
+                (func $body (param i32 i32) (result i32)))
+              (import "hnotes" "hnotes_query"
+                (func $q (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (func (export "handle_request") (result i32)
+                (local $len i32)
+                (local.set $len (call $body (i32.const 0) (i32.const 256)))
+                (drop (call $q (i32.const 0) (local.get $len) (i32.const 256) (i32.const 8192)))
+                i32.const 256
+              )
+            )
+        "#;
+        wat::parse_str(wat_src).expect("WAT should compile")
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_query_notes_roundtrip() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.md"), "---\nstatus: draft\n---\nAlpha").unwrap();
+        std::fs::write(tmp.path().join("b.md"), "---\nstatus: done\n---\nBeta").unwrap();
+
+        let runtime = PluginRuntime::new().unwrap();
+        runtime
+            .load_plugin("q-test", &query_guest_wasm(), &["go".to_string()], None, &[PluginPermission::Query], tmp.path())
+            .await
+            .unwrap();
+
+        let body = r#"{"from":"notes","sql":"SELECT name FROM notes ORDER BY name"}"#;
+        let result = runtime
+            .call_handle_request("q-test", "POST", "go", body, Some(tmp.path().to_path_buf()), None, None)
+            .await
+            .expect("call_handle_request");
+        assert!(result.contains("\"columns\""), "result: {result}");
+        assert!(result.contains("\"source\":\"notes\""), "result: {result}");
+        assert!(result.contains("\"a\""), "should include note a: {result}");
+        assert!(result.contains("\"b\""), "should include note b: {result}");
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_query_denied_without_permission() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.md"), "secret").unwrap();
+
+        let runtime = PluginRuntime::new().unwrap();
+        runtime
+            .load_plugin("q-noperm", &query_guest_wasm(), &["go".to_string()], None, &[], tmp.path())
+            .await
+            .unwrap();
+
+        let body = r#"{"from":"notes","sql":"SELECT name FROM notes"}"#;
+        let result = runtime
+            .call_handle_request("q-noperm", "POST", "go", body, Some(tmp.path().to_path_buf()), None, None)
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "", "denied query must return nothing");
     }
 
     #[test]

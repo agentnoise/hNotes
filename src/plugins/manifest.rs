@@ -49,6 +49,9 @@ pub enum PluginPermission {
     /// §69 — write any file in the workspace (binary-safe), via
     /// `hnotes_write_file`. Path-guarded to the workspace root.
     WriteFiles,
+    /// §69 — run a §67 unified query (`hnotes_query`) over notes/databases,
+    /// so a plugin can consume notes-as-data without reimplementing it.
+    Query,
 }
 
 impl std::fmt::Display for PluginPermission {
@@ -65,6 +68,7 @@ impl std::fmt::Display for PluginPermission {
             PluginPermission::SubscribeEvents => "subscribe_events",
             PluginPermission::ReadFiles => "read_files",
             PluginPermission::WriteFiles => "write_files",
+            PluginPermission::Query => "query",
         };
         f.write_str(s)
     }
@@ -466,6 +470,14 @@ mod tests {
     }
 
     #[test]
+    fn test_query_permission_parses() {
+        let mut json = valid_manifest_json();
+        json["permissions"] = serde_json::json!(["query"]);
+        let m = validate_manifest(&json).expect("query should validate");
+        assert!(m.permissions.contains(&PluginPermission::Query));
+    }
+
+    #[test]
     fn test_unknown_permission_rejected_at_install() {
         // §69 acceptance: a manifest requesting an unknown permission is
         // rejected (no silent grant). The closed enum makes serde reject it.
@@ -543,6 +555,7 @@ mod tests {
             PluginPermission::SubscribeEvents,
             PluginPermission::ReadFiles,
             PluginPermission::WriteFiles,
+            PluginPermission::Query,
         ] {
             let serde_repr = serde_json::to_value(&p).unwrap();
             let serde_str = serde_repr.as_str().expect("serializes as JSON string");

@@ -238,6 +238,8 @@
         return 'Reads any file in your workspace (including binary files like PDFs and images).';
       case 'write_files':
         return 'Creates and overwrites any file in your workspace, including your notes. Only install plugins you trust.';
+      case 'query':
+        return 'Runs read-only queries over your notes and databases (the same engine as query blocks).';
       default:
         return perm;
     }

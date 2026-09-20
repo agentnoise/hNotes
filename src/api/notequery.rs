@@ -38,32 +38,10 @@ pub async fn post_query(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
-    // §53 — `$tasks` is a system alias for the task-aggregation sidecar
-    // (`.hnotes/tasks`, the db path without the `.hnotesdb` extension).
-    let is_notes = req.from == "notes";
-    let db_path = if req.from == "$tasks" {
-        crate::tasks::storage::SIDECAR_REL_PATH
-            .trim_end_matches(".hnotesdb")
-            .to_string()
-    } else {
-        req.from.clone()
-    };
-
-    let mut result = if is_notes {
-        blocking(move || crate::notequery::run(&root_dir, &req.sql))
-            .await?
-            .map_err(user_err)?
-    } else {
-        // `from` is a database path. analyze_select resolves nothing here; the
-        // logical-column → col_id rewrite happens inside query_database.
-        let analysis = crate::databases::query::analyze_select(&req.sql).map_err(user_err)?;
-        blocking(move || crate::databases::storage::query_database(&root_dir, &db_path, &analysis))
-            .await??
-    };
-
-    let source = if is_notes { "notes" } else { "database" };
-    if let Some(obj) = result.as_object_mut() {
-        obj.insert("source".into(), serde_json::Value::String(source.into()));
-    }
+    // Routing (`notes` / `$tasks` alias / database path) lives in the shared
+    // engine helper so the §69 `hnotes_query` plugin host fn stays in lockstep.
+    let result = blocking(move || crate::notequery::run_unified(&root_dir, &req.from, &req.sql))
+        .await?
+        .map_err(user_err)?;
     Ok((StatusCode::OK, Json(result)))
 }
