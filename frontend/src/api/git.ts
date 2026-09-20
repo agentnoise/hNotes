@@ -7,6 +7,7 @@ import type {
   GitCommit,
   GitRemoteInfo,
   GitPushResponse,
+  GitPullResponse,
 } from '@app-types/index';
 
 function rootQ(root?: string): string {
@@ -82,4 +83,19 @@ export async function setGitRemote(
 /** Push the current branch to origin over HTTPS (uses the stored token). */
 export async function gitPush(root?: string): Promise<GitPushResponse> {
   return request<GitPushResponse>(`/git/push${rootQ(root)}`, { method: 'POST' });
+}
+
+/** Fetch origin, refreshing ahead/behind. Returns the updated status. */
+export async function gitFetch(root?: string): Promise<GitStatus> {
+  return request<GitStatus>(`/git/fetch${rootQ(root)}`, { method: 'POST' });
+}
+
+/** Fetch + fast-forward the current branch (rebuilds databases from dumps). */
+export async function gitPull(root?: string): Promise<GitPullResponse> {
+  return request<GitPullResponse>(`/git/pull${rootQ(root)}`, { method: 'POST' });
+}
+
+/** Remove the origin remote and forget its stored token. */
+export async function disconnectGitRemote(root?: string): Promise<GitRemoteInfo> {
+  return request<GitRemoteInfo>(`/git/remote${rootQ(root)}`, { method: 'DELETE' });
 }

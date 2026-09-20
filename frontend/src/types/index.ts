@@ -360,6 +360,10 @@ export interface GitStatus {
   changed: number;
   commits: number;
   head_summary: string | null;
+  /** Commits ahead of origin (unpushed); 0 without a fetched upstream. */
+  ahead: number;
+  /** Commits behind origin (unpulled); reflects the last fetch. */
+  behind: number;
 }
 
 /** One commit in a §62 history listing. */
@@ -395,6 +399,14 @@ export interface GitRemoteInfo {
 export interface GitPushResponse {
   /** The branch that was pushed. */
   branch: string;
+}
+
+/** Response from POST /api/v1/git/pull (§62 Phase 2b). */
+export interface GitPullResponse {
+  branch: string;
+  /** False when already up to date. */
+  changed: boolean;
+  status: GitStatus;
 }
 
 /** A single successfully imported file entry */

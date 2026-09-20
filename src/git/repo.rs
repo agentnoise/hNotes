@@ -9,7 +9,10 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use git2::{Cred, IndexAddOption, PushOptions, RemoteCallbacks, Repository, Signature};
+use git2::build::CheckoutBuilder;
+use git2::{
+    Cred, FetchOptions, IndexAddOption, PushOptions, RemoteCallbacks, Repository, Signature,
+};
 
 use super::dump;
 
@@ -44,6 +47,12 @@ pub struct RepoStatus {
     pub commits: usize,
     /// Short summary of HEAD, or None before the first commit.
     pub head_summary: Option<String>,
+    /// Commits HEAD is ahead of its `origin` tracking branch (unpushed). 0 when
+    /// there's no fetched upstream to compare against.
+    pub ahead: usize,
+    /// Commits HEAD is behind its `origin` tracking branch (unpulled). Reflects
+    /// the last fetch — call fetch/pull to refresh.
+    pub behind: usize,
 }
 
 fn io_err(e: git2::Error) -> io::Error {
@@ -147,13 +156,29 @@ pub fn status(root: &Path) -> io::Result<RepoStatus> {
         None => (0, None),
     };
 
+    let (ahead, behind) = ahead_behind(&repo).unwrap_or((0, 0));
+
     Ok(RepoStatus {
         initialized: true,
         dirty: changed > 0,
         changed,
         commits,
         head_summary,
+        ahead,
+        behind,
     })
+}
+
+/// Commits HEAD is ahead/behind its `origin/<branch>` tracking ref, based on
+/// the last fetch. `None` when there's no HEAD or no fetched upstream.
+fn ahead_behind(repo: &Repository) -> Option<(usize, usize)> {
+    let local = repo.head().ok()?.target()?;
+    let branch = repo.head().ok()?.shorthand()?.to_string();
+    let upstream = repo
+        .find_reference(&format!("refs/remotes/origin/{branch}"))
+        .ok()?
+        .target()?;
+    repo.graph_ahead_behind(local, upstream).ok()
 }
 
 /// Dual-write DB dumps, stage everything (honoring `.gitignore`), and commit.
@@ -360,32 +385,161 @@ fn current_branch(repo: &Repository) -> String {
         .unwrap_or_else(|| "master".to_string())
 }
 
-/// Push the current branch to `origin` over HTTPS, authenticating with a
-/// username + Personal Access Token. Returns the branch that was pushed.
-pub fn push(root: &Path, username: &str, token: &str) -> io::Result<String> {
-    let repo = Repository::open(root).map_err(io_err)?;
-    let mut remote = repo.find_remote("origin").map_err(|_| {
+/// Remote callbacks that authenticate with an HTTPS username + token.
+fn auth_callbacks(username: &str, token: &str) -> RemoteCallbacks<'static> {
+    let (user, pass) = (username.to_string(), token.to_string());
+    let mut cbs = RemoteCallbacks::new();
+    cbs.credentials(move |_url, _user_from_url, _allowed| Cred::userpass_plaintext(&user, &pass));
+    cbs
+}
+
+fn origin<'a>(repo: &'a Repository) -> io::Result<git2::Remote<'a>> {
+    repo.find_remote("origin").map_err(|_| {
         io::Error::new(
             io::ErrorKind::NotFound,
             "no 'origin' remote — set a remote URL first",
         )
-    })?;
+    })
+}
 
+/// Push the current branch to `origin` over HTTPS, authenticating with a
+/// username + Personal Access Token. Returns the branch that was pushed.
+pub fn push(root: &Path, username: &str, token: &str) -> io::Result<String> {
+    let repo = Repository::open(root).map_err(io_err)?;
+    let mut remote = origin(&repo)?;
     let branch = current_branch(&repo);
     let refspec = format!("refs/heads/{b}:refs/heads/{b}", b = branch);
 
-    let mut callbacks = RemoteCallbacks::new();
-    let (user, pass) = (username.to_string(), token.to_string());
-    callbacks.credentials(move |_url, _user_from_url, _allowed| {
-        Cred::userpass_plaintext(&user, &pass)
-    });
-
     let mut opts = PushOptions::new();
-    opts.remote_callbacks(callbacks);
+    opts.remote_callbacks(auth_callbacks(username, token));
     remote
         .push(&[refspec.as_str()], Some(&mut opts))
         .map_err(io_err)?;
     Ok(branch)
+}
+
+/// Fetch the current branch from `origin`, updating its remote-tracking ref
+/// (`refs/remotes/origin/<branch>`) so ahead/behind counts reflect the remote.
+pub fn fetch(root: &Path, username: &str, token: &str) -> io::Result<()> {
+    let repo = Repository::open(root).map_err(io_err)?;
+    let mut remote = origin(&repo)?;
+    let branch = current_branch(&repo);
+    // Explicit refspec so the tracking ref updates even on a repo that was never
+    // cloned (our `remote add` doesn't configure fetch refspecs).
+    let refspec = format!("+refs/heads/{b}:refs/remotes/origin/{b}", b = branch);
+
+    let mut opts = FetchOptions::new();
+    opts.remote_callbacks(auth_callbacks(username, token));
+    remote
+        .fetch(&[refspec.as_str()], Some(&mut opts), None)
+        .map_err(io_err)?;
+    Ok(())
+}
+
+/// Fetch then fast-forward the current branch to `origin`. Phase 2b only
+/// fast-forwards; a diverged history returns an error (merge/conflict UX is a
+/// later phase). After a fast-forward the binary databases are rebuilt from
+/// their pulled `.sql` dumps. Returns `(branch, changed)` — `changed` is false
+/// when already up to date.
+pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<(String, bool)> {
+    fetch(root, username, token)?;
+    let repo = Repository::open(root).map_err(io_err)?;
+    let branch = current_branch(&repo);
+
+    let upstream_ref = format!("refs/remotes/origin/{branch}");
+    let upstream = repo
+        .find_reference(&upstream_ref)
+        .map_err(|_| io::Error::new(io::ErrorKind::NotFound, "nothing fetched from origin yet"))?;
+    let fetch_oid = upstream
+        .target()
+        .ok_or_else(|| io::Error::other("origin ref has no target"))?;
+    let annotated = repo
+        .reference_to_annotated_commit(&upstream)
+        .map_err(io_err)?;
+
+    let (analysis, _) = repo.merge_analysis(&[&annotated]).map_err(io_err)?;
+
+    if analysis.is_up_to_date() {
+        return Ok((branch, false));
+    }
+    if !(analysis.is_fast_forward() || analysis.is_unborn()) {
+        return Err(io::Error::other(
+            "local and remote have diverged — commit or push your changes; \
+             merge/conflict resolution isn't available yet",
+        ));
+    }
+
+    // Fast-forward the local branch ref to the fetched commit, then sync the
+    // working tree and rebuild any databases from their dumps.
+    let refname = format!("refs/heads/{branch}");
+    match repo.find_reference(&refname) {
+        Ok(mut r) => {
+            r.set_target(fetch_oid, "pull: fast-forward").map_err(io_err)?;
+        }
+        Err(_) => {
+            // Unborn branch (no local commits yet) — create it at the fetched tip.
+            repo.reference(&refname, fetch_oid, true, "pull: create from origin")
+                .map_err(io_err)?;
+        }
+    }
+    repo.set_head(&refname).map_err(io_err)?;
+    repo.checkout_head(Some(CheckoutBuilder::new().force()))
+        .map_err(io_err)?;
+
+    rebuild_dbs_from_dumps(root)?;
+    Ok((branch, true))
+}
+
+/// Remove the `origin` remote (the "disconnect" action). Idempotent.
+pub fn remove_remote(root: &Path) -> io::Result<()> {
+    let repo = Repository::open(root).map_err(io_err)?;
+    if repo.find_remote("origin").is_ok() {
+        repo.remote_delete("origin").map_err(io_err)?;
+    }
+    Ok(())
+}
+
+/// Collect `*.hnotesdb.sql` dump files under `root`, skipping dot-dirs.
+fn collect_sql_dumps(dir: &Path, out: &mut Vec<PathBuf>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            collect_sql_dumps(&path, out);
+        } else if name.ends_with(".hnotesdb.sql") {
+            out.push(path);
+        }
+    }
+}
+
+/// Rebuild each binary `.hnotesdb` from its tracked `.sql` dump. Called after a
+/// pull so the (git-ignored) databases match the notes that were synced.
+/// Best-effort per file: a failure is logged and skipped.
+fn rebuild_dbs_from_dumps(root: &Path) -> io::Result<()> {
+    let mut dumps = Vec::new();
+    collect_sql_dumps(root, &mut dumps);
+    for dump_path in dumps {
+        let db_path = dump_path.with_extension(""); // drop trailing ".sql"
+        match std::fs::read_to_string(&dump_path) {
+            Ok(sql) => {
+                if let Err(e) = dump::import_sql_to_db(&sql, &db_path) {
+                    tracing::warn!(db = %db_path.display(), error = %e, "§62 pull: db rebuild failed; skipping");
+                }
+            }
+            Err(e) => {
+                tracing::warn!(dump = %dump_path.display(), error = %e, "§62 pull: reading dump failed; skipping");
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -427,6 +581,95 @@ mod tests {
             get_remote_url(root).unwrap().as_deref(),
             Some("https://example.com/me/other.git")
         );
+    }
+
+    /// The short branch name of a repo (after at least one commit).
+    fn branch_of(root: &Path) -> String {
+        let r = Repository::open(root).unwrap();
+        let head = r.head().unwrap();
+        let name = head.shorthand().unwrap().to_string();
+        name
+    }
+
+    #[test]
+    fn fetch_updates_ahead_behind() {
+        let remote = tempfile::tempdir().unwrap();
+        Repository::init_bare(remote.path()).unwrap();
+        let remote_url = remote.path().to_str().unwrap();
+
+        let ws = tempfile::tempdir().unwrap();
+        init(ws.path()).unwrap();
+        write(ws.path(), "a.md", "one");
+        commit_all(ws.path(), "c1").unwrap();
+        set_remote_url(ws.path(), remote_url).unwrap();
+        push(ws.path(), "x", "x").unwrap();
+
+        // No tracking ref before a fetch.
+        let st = status(ws.path()).unwrap();
+        assert_eq!((st.ahead, st.behind), (0, 0));
+
+        fetch(ws.path(), "x", "x").unwrap();
+        assert_eq!(
+            {
+                let s = status(ws.path()).unwrap();
+                (s.ahead, s.behind)
+            },
+            (0, 0)
+        );
+
+        // A new local commit is one ahead of the (unmoved) tracking ref.
+        write(ws.path(), "b.md", "two");
+        commit_all(ws.path(), "c2").unwrap();
+        let st = status(ws.path()).unwrap();
+        assert_eq!((st.ahead, st.behind), (1, 0));
+    }
+
+    #[test]
+    fn pull_fast_forwards_and_reports_changed() {
+        let remote = tempfile::tempdir().unwrap();
+        Repository::init_bare(remote.path()).unwrap();
+        let remote_url = remote.path().to_str().unwrap();
+
+        // Producer repo: one commit, pushed.
+        let ws1 = tempfile::tempdir().unwrap();
+        init(ws1.path()).unwrap();
+        write(ws1.path(), "note.md", "v1");
+        commit_all(ws1.path(), "c1").unwrap();
+        set_remote_url(ws1.path(), remote_url).unwrap();
+        push(ws1.path(), "x", "x").unwrap();
+
+        // Point the bare repo's HEAD at the pushed branch so clone checks it out
+        // (avoids init.defaultBranch ambiguity between "master"/"main").
+        let branch = branch_of(ws1.path());
+        Repository::open_bare(remote.path())
+            .unwrap()
+            .set_head(&format!("refs/heads/{branch}"))
+            .unwrap();
+
+        // Consumer repo: clone.
+        let ws2 = tempfile::tempdir().unwrap();
+        Repository::clone(remote_url, ws2.path()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(ws2.path().join("note.md")).unwrap(),
+            "v1"
+        );
+
+        // Producer commits again and pushes.
+        write(ws1.path(), "note.md", "v2");
+        commit_all(ws1.path(), "c2").unwrap();
+        push(ws1.path(), "x", "x").unwrap();
+
+        // Consumer fast-forwards on pull.
+        let (_, changed) = pull(ws2.path(), "x", "x").unwrap();
+        assert!(changed);
+        assert_eq!(
+            std::fs::read_to_string(ws2.path().join("note.md")).unwrap(),
+            "v2"
+        );
+
+        // Second pull is a no-op.
+        let (_, changed) = pull(ws2.path(), "x", "x").unwrap();
+        assert!(!changed);
     }
 
     #[test]

@@ -13,6 +13,9 @@
     getGitRemote,
     setGitRemote,
     gitPush,
+    gitFetch,
+    gitPull,
+    disconnectGitRemote,
   } from '@api/client';
   import type { GitStatus, GitRemoteInfo } from '@app-types/index';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
@@ -33,8 +36,13 @@
   let remoteToken = $state('');
   let savingRemote = $state(false);
   let pushing = $state(false);
+  let pulling = $state(false);
+  let disconnecting = $state(false);
 
   const root = (): string | undefined => getActiveWorkspace()?.root_path;
+
+  // Push/pull need both a remote URL and a stored token.
+  const ready = $derived(!!remote?.url && !!remote?.has_token);
 
   async function refresh(): Promise<void> {
     try {
@@ -88,10 +96,48 @@
     try {
       const res = await gitPush(root());
       showToast(`Pushed ${res.branch} to origin`);
+      // Refresh ahead/behind against the new remote tip.
+      await fetch();
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'Push failed');
     } finally {
       pushing = false;
+    }
+  }
+
+  async function fetch(): Promise<void> {
+    try {
+      status = await gitFetch(root());
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Fetch failed');
+    }
+  }
+
+  async function pull(): Promise<void> {
+    pulling = true;
+    try {
+      const res = await gitPull(root());
+      status = res.status;
+      showToast(res.changed ? `Pulled ${res.branch} from origin` : 'Already up to date');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Pull failed');
+    } finally {
+      pulling = false;
+    }
+  }
+
+  async function disconnect(): Promise<void> {
+    disconnecting = true;
+    try {
+      remote = await disconnectGitRemote(root());
+      remoteUrl = '';
+      remoteUser = '';
+      remoteToken = '';
+      showToast('Remote disconnected');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not disconnect');
+    } finally {
+      disconnecting = false;
     }
   }
 
@@ -148,6 +194,14 @@
       {/if}
       <span class="sep">·</span>
       {status.commits} commit{status.commits === 1 ? '' : 's'}
+      {#if status.ahead > 0}
+        <span class="sep">·</span>
+        <span class="track ahead" title="Commits not yet pushed">↑{status.ahead}</span>
+      {/if}
+      {#if status.behind > 0}
+        <span class="sep">·</span>
+        <span class="track behind" title="Commits on origin not yet pulled">↓{status.behind}</span>
+      {/if}
     </div>
     {#if status.head_summary}
       <p class="head-summary">Latest: {status.head_summary}</p>
@@ -216,9 +270,17 @@
           {savingRemote ? 'Saving…' : 'Save remote'}
         </button>
         <button
+          class="btn-secondary"
+          onclick={pull}
+          disabled={pulling || !ready}
+          title={ready ? 'Fetch and fast-forward from origin' : 'Set a remote URL and token first'}
+        >
+          {pulling ? 'Pulling…' : 'Pull'}
+        </button>
+        <button
           class="btn-confirm"
           onclick={push}
-          disabled={pushing || !remote?.url || !remote?.has_token}
+          disabled={pushing || !ready}
           title={!remote?.url
             ? 'Set a remote URL first'
             : !remote?.has_token
@@ -228,6 +290,12 @@
           {pushing ? 'Pushing…' : 'Push'}
         </button>
       </div>
+
+      {#if remote?.url}
+        <button class="disconnect" onclick={disconnect} disabled={disconnecting}>
+          {disconnecting ? 'Disconnecting…' : 'Disconnect remote'}
+        </button>
+      {/if}
     </div>
   {/if}
 </div>
@@ -386,6 +454,39 @@
   }
 
   .btn-secondary:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .track {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .track.ahead {
+    color: var(--color-interactive);
+  }
+
+  .track.behind {
+    color: var(--color-warning);
+  }
+
+  .disconnect {
+    margin-top: 12px;
+    padding: 0;
+    font-size: 12px;
+    font-family: var(--font-sans);
+    color: var(--color-danger);
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+
+  .disconnect:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  .disconnect:disabled {
     opacity: 0.5;
     cursor: default;
   }

@@ -122,8 +122,15 @@ pub fn router(state: AppState) -> Router {
         .route("/git/log", get(git::git_log))
         .route("/git/diff", get(git::git_diff))
         .route("/git/restore", post(git::git_restore))
-        .route("/git/remote", get(git::git_remote_get).post(git::git_remote_set))
+        .route(
+            "/git/remote",
+            get(git::git_remote_get)
+                .post(git::git_remote_set)
+                .delete(git::git_remote_delete),
+        )
         .route("/git/push", post(git::git_push))
+        .route("/git/fetch", post(git::git_fetch))
+        .route("/git/pull", post(git::git_pull))
         .route("/databases", post(databases::create_database))
         // Database CRUD uses wildcard path — row/reorder actions are parsed
         // from the path inside the handlers since Axum doesn't support

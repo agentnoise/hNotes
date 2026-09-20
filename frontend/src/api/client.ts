@@ -65,6 +65,9 @@ export {
   getGitRemote,
   setGitRemote,
   gitPush,
+  gitFetch,
+  gitPull,
+  disconnectGitRemote,
 } from './git';
 export { getEmbeddingsStatus, reindexEmbeddings, getRelatedNotes } from './embeddings';
 

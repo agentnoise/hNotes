@@ -188,9 +188,8 @@ impl GitCredStore {
         crate::storage::helpers::atomic_write_json(&self.path, &doc)
     }
 
-    /// Remove the stored token (and username) for a workspace. Wired to the
-    /// "disconnect remote" action in Phase 2b.
-    #[allow(dead_code)]
+    /// Remove the stored token (and username) for a workspace. Used by the
+    /// "disconnect remote" action.
     pub async fn clear(&self, root: &Path) -> io::Result<()> {
         let mut doc = read_ondisk(&self.path);
         if doc.remotes.remove(&key_for(root)).is_some() {

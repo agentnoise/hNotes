@@ -265,3 +265,102 @@ pub async fn git_push(
         })?;
     Ok(Json(PushResponse { branch }))
 }
+
+/// Resolve the stored (username, token) for `root`, or a user-facing error.
+async fn require_credentials(
+    state: &AppState,
+    root: &std::path::Path,
+) -> Result<(String, String), AppError> {
+    state
+        .git_creds
+        .resolve(root)
+        .await
+        .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), e.to_string()))?
+        .ok_or_else(|| {
+            AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "no credentials"),
+                "No push token stored. Add a remote URL and access token first.".to_string(),
+            )
+        })
+}
+
+fn require_repo(root: &std::path::Path) -> Result<(), AppError> {
+    if git::is_repo(root) {
+        Ok(())
+    } else {
+        Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a git repo"),
+            "Git is not enabled for this workspace. Enable it first.".to_string(),
+        ))
+    }
+}
+
+/// POST /git/fetch — fetch origin, refreshing ahead/behind. Returns new status.
+pub async fn git_fetch(
+    State(state): State<AppState>,
+    Query(query): Query<WorkspaceQuery>,
+) -> Result<Json<git::RepoStatus>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    require_repo(&root)?;
+    let (username, token) = require_credentials(&state, &root).await?;
+    let status = blocking(move || -> std::io::Result<git::RepoStatus> {
+        git::fetch(&root, &username, &token)?;
+        git::status(&root)
+    })
+    .await?
+    .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), format!("Fetch failed: {}", e)))?;
+    Ok(Json(status))
+}
+
+#[derive(Debug, Serialize)]
+pub struct PullResponse {
+    pub branch: String,
+    /// False when already up to date.
+    pub changed: bool,
+    pub status: git::RepoStatus,
+}
+
+/// POST /git/pull — fetch + fast-forward the current branch (rebuilds DBs).
+pub async fn git_pull(
+    State(state): State<AppState>,
+    Query(query): Query<WorkspaceQuery>,
+) -> Result<Json<PullResponse>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    require_repo(&root)?;
+    let (username, token) = require_credentials(&state, &root).await?;
+    let (branch, changed, status) = blocking(
+        move || -> std::io::Result<(String, bool, git::RepoStatus)> {
+            let (branch, changed) = git::pull(&root, &username, &token)?;
+            Ok((branch, changed, git::status(&root)?))
+        },
+    )
+    .await?
+    .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), format!("Pull failed: {}", e)))?;
+    Ok(Json(PullResponse {
+        branch,
+        changed,
+        status,
+    }))
+}
+
+/// DELETE /git/remote — remove the origin remote and forget its token.
+pub async fn git_remote_delete(
+    State(state): State<AppState>,
+    Query(query): Query<WorkspaceQuery>,
+) -> Result<Json<RemoteInfo>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    if git::is_repo(&root) {
+        let r = root.clone();
+        blocking(move || git::remove_remote(&r)).await??;
+    }
+    state
+        .git_creds
+        .clear(&root)
+        .await
+        .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), e.to_string()))?;
+    Ok(Json(RemoteInfo {
+        url: None,
+        username: None,
+        has_token: false,
+    }))
+}
