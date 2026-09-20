@@ -17,12 +17,29 @@ import {
   unregisterPluginFenceRenderers,
   type PluginFenceRendererDef,
 } from '@utils/pluginFenceRenderers';
+import { registerCommand, unregisterCommand } from '@stores/commands.svelte';
+
+/** §69 — a command a plugin contributes to the ⌘/ command palette (§65). */
+export interface PluginCommandDef {
+  /** Unique within the plugin; namespaced with the plugin id on registration. */
+  id: string;
+  /** Label shown in the palette. */
+  title: string;
+  /** Invoked when chosen. */
+  run: () => void;
+  /** Optional group label; defaults to the plugin id. */
+  group?: string;
+  /** Optional keybinding hint (display only). */
+  keybinding?: string;
+}
 
 export interface PluginHooks {
   slashCommands?: SlashCommandItem[];
   settingsPanel?: (container: HTMLElement) => void;
   /** §69 — custom fenced-code-block renderers (read-only, sandboxed output). */
   fenceRenderers?: PluginFenceRendererDef[];
+  /** §69 — command-palette command ids this plugin registered (for cleanup). */
+  commandIds?: string[];
   cleanup?: () => void;
 }
 
@@ -94,6 +111,28 @@ export async function loadPluginClient(pluginId: string, clientJsPath: string): 
       }
     }
 
+    if (typeof module.registerCommands === 'function') {
+      const defs = module.registerCommands() as PluginCommandDef[];
+      if (Array.isArray(defs)) {
+        const ids: string[] = [];
+        for (const def of defs) {
+          if (!def || typeof def.id !== 'string' || typeof def.title !== 'string' || typeof def.run !== 'function') {
+            continue;
+          }
+          const id = `plugin:${pluginId}:${def.id}`;
+          registerCommand({
+            id,
+            title: def.title,
+            group: def.group || pluginId,
+            run: def.run,
+            keybinding: def.keybinding,
+          });
+          ids.push(id);
+        }
+        hooks.commandIds = ids;
+      }
+    }
+
     if (typeof module.cleanup === 'function') {
       hooks.cleanup = module.cleanup as () => void;
     }
@@ -120,6 +159,9 @@ export function unloadPluginClient(pluginId: string): void {
 
   unregisterPluginSlashCommands(pluginId);
   unregisterPluginFenceRenderers(pluginId);
+  for (const id of loaded.hooks.commandIds ?? []) {
+    unregisterCommand(id);
+  }
   loadedPlugins.delete(pluginId);
 }
 

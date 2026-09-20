@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   registerCommand,
+  unregisterCommand,
   getCommands,
   filterCommands,
   isPaletteOpen,
@@ -35,6 +36,15 @@ describe('command registry', () => {
     registerCommand(cmd({ id: 'a', title: 'Visible' }));
     registerCommand(cmd({ id: 'b', title: 'Hidden', when: () => false }));
     expect(getCommands().map((c) => c.id)).toEqual(['a']);
+  });
+
+  it('unregisterCommand removes by id (and is a no-op when absent)', () => {
+    registerCommand(cmd({ id: 'a', title: 'Alpha' }));
+    registerCommand(cmd({ id: 'b', title: 'Beta' }));
+    unregisterCommand('a');
+    expect(getCommands().map((c) => c.id)).toEqual(['b']);
+    expect(() => unregisterCommand('missing')).not.toThrow();
+    expect(getCommands().map((c) => c.id)).toEqual(['b']);
   });
 });
 

@@ -35,6 +35,12 @@ export function registerCommand(command: Command): void {
   }
 }
 
+/** Remove a command by id (no-op if absent). Used to clean up a plugin's
+ *  commands on unload (§69). */
+export function unregisterCommand(id: string): void {
+  registry = registry.filter((c) => c.id !== id);
+}
+
 /** All currently-visible commands (respecting each `when`). */
 export function getCommands(): Command[] {
   return registry.filter((c) => !c.when || c.when());
