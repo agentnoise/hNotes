@@ -31,6 +31,10 @@
 //!     `hnotes_file_delete(path_ptr, path_len)`
 //!   - §69 mediated AI (gated by `use_ai`):
 //!     `hnotes_ai_complete(prompt_ptr, prompt_len, out_ptr, out_cap)`
+//!   - §69 scoped workspace files (binary-safe, path-guarded to root):
+//!     `hnotes_read_file(path_ptr, path_len, out_ptr, out_cap)` (gated by
+//!     `read_files`), `hnotes_write_file(path_ptr, path_len, content_ptr,
+//!     content_len)` (gated by `write_files`)
 //!
 //! §69 `subscribe_events`: a plugin holding the permission has its
 //! `handle_request` invoked (method `"EVENT"`, path `"event"`, JSON payload in
@@ -453,6 +457,19 @@ fn read_str(caller: &mut Caller<'_, HostState>, ptr: i32, len: i32) -> Option<St
     std::str::from_utf8(&data[start..end]).ok().map(str::to_string)
 }
 
+/// Read a raw byte slice (not required to be UTF-8) from the plugin's linear
+/// memory at `(ptr, len)`. Used for binary file writes (`hnotes_write_file`).
+fn read_bytes(caller: &mut Caller<'_, HostState>, ptr: i32, len: i32) -> Option<Vec<u8>> {
+    let memory = get_memory(caller)?;
+    let data = memory.data(&*caller);
+    let start = ptr as usize;
+    let end = start.checked_add(len as usize)?;
+    if end > data.len() {
+        return None;
+    }
+    Some(data[start..end].to_vec())
+}
+
 /// Write `bytes` into the plugin's linear memory at `ptr`, capped at `cap`.
 /// Returns the number of bytes written, or `RC_ERR_BUFFER_TOO_SMALL` if
 /// `bytes.len() > cap`, or `RC_ERR_GENERIC` if memory access fails.
@@ -728,6 +745,101 @@ fn register_host_functions(
     register_http_fetch(linker)?;
     register_plugin_storage(linker)?;
     register_ai_complete(linker)?;
+    register_workspace_files(linker)?;
+    Ok(())
+}
+
+/// §69 scoped workspace file access: `hnotes_read_file` (gated by `read_files`)
+/// and `hnotes_write_file` (gated by `write_files`). Both are path-guarded to
+/// the workspace root via the centralized escape guard and are binary-safe
+/// (raw bytes), so plugins can process PDFs/images/assets. Distinct from the
+/// note host fns so a manifest can request asset access without notes access.
+fn register_workspace_files(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    register_read_file(linker)?;
+    register_write_file(linker)?;
+    Ok(())
+}
+
+fn register_read_file(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_read_file",
+            |mut caller: Caller<'_, HostState>,
+             path_ptr: i32,
+             path_len: i32,
+             out_ptr: i32,
+             out_cap: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::ReadFiles) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
+                    None => return RC_ERR_GENERIC,
+                };
+                let path = match read_str(&mut caller, path_ptr, path_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let safe = match crate::storage::PathUtil::sanitize_path(&root, &path) {
+                    Ok(p) => p,
+                    Err(_) => return RC_ERR_GENERIC,
+                };
+                let content = match std::fs::read(&safe) {
+                    Ok(c) => c,
+                    Err(_) => return RC_ERR_GENERIC,
+                };
+                write_bytes(&mut caller, out_ptr, out_cap, &content)
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_read_file: {}", e)))?;
+    Ok(())
+}
+
+fn register_write_file(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_write_file",
+            |mut caller: Caller<'_, HostState>,
+             path_ptr: i32,
+             path_len: i32,
+             content_ptr: i32,
+             content_len: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::WriteFiles) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let root = match caller.data().root.clone() {
+                    Some(r) => r,
+                    None => return RC_ERR_GENERIC,
+                };
+                let path = match read_str(&mut caller, path_ptr, path_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                // Binary-safe: content is raw bytes, not required to be UTF-8.
+                let content = match read_bytes(&mut caller, content_ptr, content_len) {
+                    Some(c) => c,
+                    None => return RC_ERR_GENERIC,
+                };
+                let safe = match crate::storage::PathUtil::sanitize_path(&root, &path) {
+                    Ok(p) => p,
+                    Err(_) => return RC_ERR_GENERIC,
+                };
+                if let Some(parent) = safe.parent() {
+                    if std::fs::create_dir_all(parent).is_err() {
+                        return RC_ERR_GENERIC;
+                    }
+                }
+                if crate::storage::atomic_write_bytes(&safe, &content).is_err() {
+                    return RC_ERR_GENERIC;
+                }
+                RC_OK_WRITE
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_write_file: {}", e)))?;
     Ok(())
 }
 
@@ -2027,6 +2139,136 @@ mod tests {
             !root.join(".hnotes/plugins/evt-nosub/event.json").exists(),
             "plugin without subscribe_events must not receive events"
         );
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_write_file_binary_roundtrip() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Guest writes 3 raw bytes (incl. non-UTF-8 0xFF and a NUL) to out.bin.
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_write_file"
+                (func $wf (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "out.bin")
+              (data (i32.const 16) "\ff\00\41")
+              (data (i32.const 512) "ok")
+              (func (export "handle_request") (result i32)
+                (drop (call $wf (i32.const 0) (i32.const 7) (i32.const 16) (i32.const 3)))
+                i32.const 512
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
+        let runtime = PluginRuntime::new().unwrap();
+        runtime
+            .load_plugin("wf-test", &wasm, &["go".to_string()], None, &[PluginPermission::WriteFiles], tmp.path())
+            .await
+            .unwrap();
+
+        let result = runtime
+            .call_handle_request("wf-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "ok");
+        // Binary bytes landed verbatim (write_file is not UTF-8 constrained).
+        let bytes = std::fs::read(tmp.path().join("out.bin")).unwrap();
+        assert_eq!(bytes, vec![0xffu8, 0x00, 0x41]);
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_read_file_roundtrip() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("asset.txt"), "asset-bytes").unwrap();
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_read_file"
+                (func $rf (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "asset.txt")
+              (func (export "handle_request") (result i32)
+                (drop (call $rf (i32.const 0) (i32.const 9) (i32.const 128) (i32.const 64)))
+                i32.const 128
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
+        let runtime = PluginRuntime::new().unwrap();
+        runtime
+            .load_plugin("rf-test", &wasm, &["go".to_string()], None, &[PluginPermission::ReadFiles], tmp.path())
+            .await
+            .unwrap();
+
+        let result = runtime
+            .call_handle_request("rf-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "asset-bytes");
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_read_file_denied_without_permission() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("secret.txt"), "top-secret").unwrap();
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_read_file"
+                (func $rf (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "secret.txt")
+              (func (export "handle_request") (result i32)
+                (drop (call $rf (i32.const 0) (i32.const 10) (i32.const 128) (i32.const 64)))
+                i32.const 128
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).unwrap();
+        let runtime = PluginRuntime::new().unwrap();
+        runtime
+            .load_plugin("rf-noperm", &wasm, &["go".to_string()], None, &[], tmp.path())
+            .await
+            .unwrap();
+
+        // No read_files → -3, nothing written into memory → empty response.
+        let result = runtime
+            .call_handle_request("rf-noperm", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "", "denied read must not leak file contents");
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_write_file_escape_guarded() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Guest (with write_files) tries to escape the workspace via "..".
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_write_file"
+                (func $wf (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "../escape.bin")
+              (data (i32.const 32) "x")
+              (data (i32.const 512) "done")
+              (func (export "handle_request") (result i32)
+                (drop (call $wf (i32.const 0) (i32.const 13) (i32.const 32) (i32.const 1)))
+                i32.const 512
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).unwrap();
+        let runtime = PluginRuntime::new().unwrap();
+        runtime
+            .load_plugin("wf-escape", &wasm, &["go".to_string()], None, &[PluginPermission::WriteFiles], tmp.path())
+            .await
+            .unwrap();
+
+        let result = runtime
+            .call_handle_request("wf-escape", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "done"); // no trap
+        // The escape guard rejected the path — nothing written outside root.
+        assert!(!tmp.path().parent().unwrap().join("escape.bin").exists());
     }
 
     #[test]

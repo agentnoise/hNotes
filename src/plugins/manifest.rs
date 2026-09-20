@@ -42,6 +42,13 @@ pub enum PluginPermission {
     /// The plugin's `handle_request` is invoked with method `EVENT` and a JSON
     /// payload; delivery is best-effort and can't block or fail the operation.
     SubscribeEvents,
+    /// §69 — read any file in the workspace (binary-safe), via
+    /// `hnotes_read_file`. Path-guarded to the workspace root. Distinct from
+    /// `read_notes` so a manifest can express asset access without notes access.
+    ReadFiles,
+    /// §69 — write any file in the workspace (binary-safe), via
+    /// `hnotes_write_file`. Path-guarded to the workspace root.
+    WriteFiles,
 }
 
 impl std::fmt::Display for PluginPermission {
@@ -56,6 +63,8 @@ impl std::fmt::Display for PluginPermission {
             PluginPermission::PluginStorage => "plugin_storage",
             PluginPermission::UseAi => "use_ai",
             PluginPermission::SubscribeEvents => "subscribe_events",
+            PluginPermission::ReadFiles => "read_files",
+            PluginPermission::WriteFiles => "write_files",
         };
         f.write_str(s)
     }
@@ -448,6 +457,15 @@ mod tests {
     }
 
     #[test]
+    fn test_read_write_files_permissions_parse() {
+        let mut json = valid_manifest_json();
+        json["permissions"] = serde_json::json!(["read_files", "write_files"]);
+        let m = validate_manifest(&json).expect("read_files/write_files should validate");
+        assert!(m.permissions.contains(&PluginPermission::ReadFiles));
+        assert!(m.permissions.contains(&PluginPermission::WriteFiles));
+    }
+
+    #[test]
     fn test_unknown_permission_rejected_at_install() {
         // §69 acceptance: a manifest requesting an unknown permission is
         // rejected (no silent grant). The closed enum makes serde reject it.
@@ -523,6 +541,8 @@ mod tests {
             PluginPermission::PluginStorage,
             PluginPermission::UseAi,
             PluginPermission::SubscribeEvents,
+            PluginPermission::ReadFiles,
+            PluginPermission::WriteFiles,
         ] {
             let serde_repr = serde_json::to_value(&p).unwrap();
             let serde_str = serde_repr.as_str().expect("serializes as JSON string");

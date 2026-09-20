@@ -234,6 +234,10 @@
         return 'Sends prompts to your configured AI provider. The plugin never sees your API key, and this can be revoked on its own.';
       case 'subscribe_events':
         return 'Is notified when notes are created, saved, deleted, or renamed (including their content on save). It cannot block or change the edit.';
+      case 'read_files':
+        return 'Reads any file in your workspace (including binary files like PDFs and images).';
+      case 'write_files':
+        return 'Creates and overwrites any file in your workspace, including your notes. Only install plugins you trust.';
       default:
         return perm;
     }
@@ -343,7 +347,7 @@
                 {#each expandedDetail.permissions as perm}
                   <span
                     class="perm-badge"
-                    class:perm-badge--warning={perm === 'local_http_fetch' || perm === 'write_databases'}
+                    class:perm-badge--warning={perm === 'local_http_fetch' || perm === 'write_databases' || perm === 'write_files'}
                     title={permissionDescription(perm)}
                   >{perm}</span>
                 {/each}
