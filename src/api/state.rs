@@ -1,5 +1,6 @@
 use crate::ai::AiManager;
 use crate::api::helpers::IpNet;
+use crate::git::GitCredStore;
 use crate::plugins::PluginRuntime;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
@@ -51,6 +52,8 @@ pub struct AppState {
     pub theme_manager: ThemeManager,
     pub workspace_manager: WorkspaceManager,
     pub ai_manager: AiManager,
+    /// §62 — encrypted git remote credentials (unlocked on login).
+    pub git_creds: GitCredStore,
     pub plugin_runtime: Arc<PluginRuntime>,
     pub session_max_age_hours: u64,
     pub rate_limiter: crate::api::auth::RateLimiter,
@@ -74,6 +77,7 @@ impl AppState {
         theme_manager: ThemeManager,
         workspace_manager: WorkspaceManager,
         ai_manager: AiManager,
+        git_creds: GitCredStore,
         plugin_runtime: Arc<PluginRuntime>,
         session_max_age_hours: u64,
         rate_limit_max_attempts: u32,
@@ -89,6 +93,7 @@ impl AppState {
             theme_manager,
             workspace_manager,
             ai_manager,
+            git_creds,
             plugin_runtime,
             session_max_age_hours,
             rate_limiter: crate::api::auth::RateLimiter::with_config(

@@ -112,6 +112,9 @@ pub async fn setup_pincode(
                     if let Err(e) = state.ai_manager.unlock(&pin_for_unlock).await {
                         tracing::warn!(error = %e, "AI manager unlock failed on setup");
                     }
+                    if let Err(e) = state.git_creds.unlock(&pin_for_unlock).await {
+                        tracing::warn!(error = %e, "git creds unlock failed on setup");
+                    }
                     let cookie = build_session_cookie(&token, remember);
                     (
                         StatusCode::CREATED,
@@ -196,6 +199,9 @@ pub async fn login(
                     // access notes; only AI is unavailable until re-config.
                     if let Err(e) = state.ai_manager.unlock(&pin_for_unlock).await {
                         tracing::warn!(error = %e, "AI manager unlock failed on login");
+                    }
+                    if let Err(e) = state.git_creds.unlock(&pin_for_unlock).await {
+                        tracing::warn!(error = %e, "git creds unlock failed on login");
                     }
                     let cookie = build_session_cookie(&token, remember);
                     (

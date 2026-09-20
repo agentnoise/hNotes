@@ -103,7 +103,7 @@ fn test_app() -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state: crate::api::state::AppState =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30, vec![]);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, crate::git::GitCredStore::for_test(), test_plugin_runtime(), 720, 5, 30, vec![]);
     ensure_test_admin_key(tmp.path());
     let app = with_test_admin_auth(crate::api::router(state));
     (app, tmp)
@@ -138,7 +138,7 @@ fn test_app_with_state() -> (
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
-        ai_manager,
+        ai_manager, crate::git::GitCredStore::for_test(),
         test_plugin_runtime(),
         720,
         5,
@@ -170,7 +170,7 @@ fn fresh_router(
     let root = storage.root_dir.clone();
     let ai_manager = AiManager::from_config(storage.root_dir.clone(), Default::default());
     let state =
-        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(), 720, 5, 30, vec![]);
+        crate::api::state::AppState::new(storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, crate::git::GitCredStore::for_test(), test_plugin_runtime(), 720, 5, 30, vec![]);
     ensure_test_admin_key(&root);
     with_test_admin_auth(crate::api::router(state))
 }
@@ -1451,7 +1451,7 @@ async fn test_theme_persistence_across_restart() {
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
-        ai_manager,
+        ai_manager, crate::git::GitCredStore::for_test(),
         test_plugin_runtime(),
         720,
         5,
@@ -2120,7 +2120,7 @@ async fn test_workspace_persistence_across_restart() {
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
-        ai_manager,
+        ai_manager, crate::git::GitCredStore::for_test(),
         test_plugin_runtime(),
         720,
         5,
@@ -2290,7 +2290,7 @@ async fn test_workspace_fresh_start_api_returns_empty_list() {
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
-        ai_manager,
+        ai_manager, crate::git::GitCredStore::for_test(),
         test_plugin_runtime(),
         720,
         5,
@@ -2730,7 +2730,7 @@ async fn test_workspace_tab_persistence_across_restart() {
         search_index.clone(),
         theme_manager.clone(),
         workspace_manager.clone(),
-        ai_manager,
+        ai_manager, crate::git::GitCredStore::for_test(),
         test_plugin_runtime(),
         720,
         5,
@@ -7890,7 +7890,7 @@ fn test_app_with_api_keys() -> (axum::Router, tempfile::TempDir) {
         WorkspaceManager::from_config(tmp.path().to_path_buf(), WorkspacesConfig::default());
     let ai_manager = AiManager::from_config(tmp.path().to_path_buf(), Default::default());
     let state = crate::api::state::AppState::new(
-        storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, test_plugin_runtime(),
+        storage, tag_index, search_index, theme_manager, workspace_manager, ai_manager, crate::git::GitCredStore::for_test(), test_plugin_runtime(),
         720, 5, 30, vec![],
     );
     // Tests in this group exercise the auth middleware directly; they
@@ -8910,7 +8910,7 @@ async fn test_rate_limit_uses_x_forwarded_for_when_proxy_trusted() {
         search_index,
         theme_manager,
         workspace_manager,
-        ai_manager,
+        ai_manager, crate::git::GitCredStore::for_test(),
         test_plugin_runtime(),
         720,
         5,

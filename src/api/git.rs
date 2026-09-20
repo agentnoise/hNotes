@@ -138,3 +138,130 @@ pub async fn git_restore(
     .await??;
     Ok(Json(status))
 }
+
+#[derive(Debug, Serialize)]
+pub struct RemoteInfo {
+    /// The configured "origin" URL, if any.
+    pub url: Option<String>,
+    /// HTTPS auth username (defaults to `git` at push time when unset).
+    pub username: Option<String>,
+    /// Whether an encrypted push token is stored for this workspace.
+    pub has_token: bool,
+}
+
+/// GET /git/remote — the origin URL + non-secret credential info.
+pub async fn git_remote_get(
+    State(state): State<AppState>,
+    Query(query): Query<WorkspaceQuery>,
+) -> Result<Json<RemoteInfo>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let cred = state.git_creds.info(&root).await;
+    let url = if git::is_repo(&root) {
+        let r = root.clone();
+        blocking(move || git::get_remote_url(&r)).await??
+    } else {
+        None
+    };
+    Ok(Json(RemoteInfo {
+        url,
+        username: cred.username,
+        has_token: cred.has_token,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetRemoteRequest {
+    pub url: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    /// New push token. Omit to keep the existing one; send an empty string to
+    /// leave it unset. The token is never echoed back.
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+/// POST /git/remote — set the origin URL and (optionally) store the token.
+pub async fn git_remote_set(
+    State(state): State<AppState>,
+    Query(query): Query<WorkspaceQuery>,
+    Json(body): Json<SetRemoteRequest>,
+) -> Result<Json<RemoteInfo>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    if !git::is_repo(&root) {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a git repo"),
+            "Git is not enabled for this workspace. Enable it first.".to_string(),
+        ));
+    }
+    let url = body.url.trim().to_string();
+    if url.is_empty() {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "empty url"),
+            "Remote URL can't be empty.".to_string(),
+        ));
+    }
+    let r = root.clone();
+    let u = url.clone();
+    blocking(move || git::set_remote_url(&r, &u)).await??;
+
+    // A blank token means "no change"; a present, non-empty one is stored.
+    let token = body.token.filter(|t| !t.is_empty());
+    state
+        .git_creds
+        .set(&root, body.username, token)
+        .await
+        .map_err(|e| {
+            AppError::user(
+                std::io::Error::other(e.to_string()),
+                e.to_string(),
+            )
+        })?;
+
+    let cred = state.git_creds.info(&root).await;
+    Ok(Json(RemoteInfo {
+        url: Some(url),
+        username: cred.username,
+        has_token: cred.has_token,
+    }))
+}
+
+#[derive(Debug, Serialize)]
+pub struct PushResponse {
+    pub branch: String,
+}
+
+/// POST /git/push — push the current branch to origin over HTTPS.
+pub async fn git_push(
+    State(state): State<AppState>,
+    Query(query): Query<WorkspaceQuery>,
+) -> Result<Json<PushResponse>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    if !git::is_repo(&root) {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a git repo"),
+            "Git is not enabled for this workspace. Enable it first.".to_string(),
+        ));
+    }
+    let (username, token) = state
+        .git_creds
+        .resolve(&root)
+        .await
+        .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), e.to_string()))?
+        .ok_or_else(|| {
+            AppError::user(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "no credentials"),
+                "No push token stored. Add a remote URL and access token first.".to_string(),
+            )
+        })?;
+
+    let branch = blocking(move || git::push(&root, &username, &token))
+        .await?
+        .map_err(|e| {
+            // libgit2 auth/transport failures carry useful detail — surface it.
+            AppError::user(
+                std::io::Error::other(e.to_string()),
+                format!("Push failed: {}", e),
+            )
+        })?;
+    Ok(Json(PushResponse { branch }))
+}

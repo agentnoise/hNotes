@@ -5,7 +5,12 @@
 //! written beside each user database so binaries get diffable history
 //! (`dump`). History/restore and remote push/pull are later phases.
 
+pub mod creds;
 pub mod dump;
 pub mod repo;
 
-pub use repo::{commit_all, diff_for, init, is_repo, log, restore, status, CommitInfo, RepoStatus};
+pub use creds::GitCredStore;
+pub use repo::{
+    commit_all, diff_for, get_remote_url, init, is_repo, log, push, restore, set_remote_url,
+    status, CommitInfo, RepoStatus,
+};

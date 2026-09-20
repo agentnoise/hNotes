@@ -1,12 +1,20 @@
 <script lang="ts">
   /**
    * GitSection (§62) — Settings → Sync / Git. Enable git for the workspace,
-   * commit the current state ("Commit now"), and see repo status. Push/pull and
-   * history/restore are later phases.
+   * commit the current state ("Commit now"), configure an HTTPS remote, and
+   * push (§62 Phase 2). History/diff/restore is per-note (Phase 1b); pull +
+   * conflict UX land in Phase 2b/2c.
    */
   import { onMount } from 'svelte';
-  import { getGitStatus, gitInit, gitCommit } from '@api/client';
-  import type { GitStatus } from '@app-types/index';
+  import {
+    getGitStatus,
+    gitInit,
+    gitCommit,
+    getGitRemote,
+    setGitRemote,
+    gitPush,
+  } from '@api/client';
+  import type { GitStatus, GitRemoteInfo } from '@app-types/index';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
   import GitBranch from 'lucide-svelte/icons/git-branch';
@@ -17,11 +25,21 @@
   let busy = $state(false);
   let message = $state('');
 
+  // Remote config (Phase 2a). `remoteToken` is write-only — a stored token is
+  // never returned, only its presence (`remote.has_token`).
+  let remote = $state<GitRemoteInfo | null>(null);
+  let remoteUrl = $state('');
+  let remoteUser = $state('');
+  let remoteToken = $state('');
+  let savingRemote = $state(false);
+  let pushing = $state(false);
+
   const root = (): string | undefined => getActiveWorkspace()?.root_path;
 
   async function refresh(): Promise<void> {
     try {
       status = await getGitStatus(root());
+      if (status.initialized) await refreshRemote();
     } catch {
       status = null;
     } finally {
@@ -29,12 +47,59 @@
     }
   }
 
+  async function refreshRemote(): Promise<void> {
+    try {
+      remote = await getGitRemote(root());
+      remoteUrl = remote.url ?? '';
+      remoteUser = remote.username ?? '';
+    } catch {
+      remote = null;
+    }
+  }
+
   onMount(refresh);
+
+  async function saveRemote(): Promise<void> {
+    if (!remoteUrl.trim()) {
+      showToast('Enter a remote URL first');
+      return;
+    }
+    savingRemote = true;
+    try {
+      remote = await setGitRemote(
+        remoteUrl.trim(),
+        {
+          username: remoteUser.trim() || undefined,
+          token: remoteToken || undefined,
+        },
+        root(),
+      );
+      remoteToken = '';
+      showToast('Remote saved');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not save remote');
+    } finally {
+      savingRemote = false;
+    }
+  }
+
+  async function push(): Promise<void> {
+    pushing = true;
+    try {
+      const res = await gitPush(root());
+      showToast(`Pushed ${res.branch} to origin`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Push failed');
+    } finally {
+      pushing = false;
+    }
+  }
 
   async function enable(): Promise<void> {
     busy = true;
     try {
       status = await gitInit(root());
+      await refreshRemote();
       showToast('Git enabled for this workspace');
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'Could not enable git');
@@ -103,6 +168,67 @@
     {#if !status.dirty}
       <p class="hint">Nothing to commit — make some edits first.</p>
     {/if}
+
+    <div class="remote-block">
+      <h4 class="sub-heading">Remote (push over HTTPS)</h4>
+      <p class="hint">
+        Set an <code>https://…</code> repository URL and a Personal Access Token.
+        The token is encrypted with your pincode and never leaves this server.
+      </p>
+
+      <label class="field">
+        <span class="field-label">Repository URL</span>
+        <input
+          class="commit-input"
+          type="url"
+          bind:value={remoteUrl}
+          placeholder="https://github.com/you/notes.git"
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Username <span class="opt">(optional)</span></span>
+        <input
+          class="commit-input"
+          type="text"
+          bind:value={remoteUser}
+          placeholder="git"
+          autocomplete="off"
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">
+          Access token
+          {#if remote?.has_token}<span class="opt">· stored — leave blank to keep</span>{/if}
+        </span>
+        <input
+          class="commit-input"
+          type="password"
+          bind:value={remoteToken}
+          placeholder={remote?.has_token ? '•••••••• (unchanged)' : 'ghp_… / glpat-…'}
+          autocomplete="off"
+        />
+      </label>
+
+      <div class="remote-actions">
+        <button class="btn-secondary" onclick={saveRemote} disabled={savingRemote}>
+          {savingRemote ? 'Saving…' : 'Save remote'}
+        </button>
+        <button
+          class="btn-confirm"
+          onclick={push}
+          disabled={pushing || !remote?.url || !remote?.has_token}
+          title={!remote?.url
+            ? 'Set a remote URL first'
+            : !remote?.has_token
+              ? 'Add an access token first'
+              : 'Push the current branch to origin'}
+        >
+          {pushing ? 'Pushing…' : 'Push'}
+        </button>
+      </div>
+    </div>
   {/if}
 </div>
 
@@ -192,5 +318,75 @@
     font-size: 12px;
     color: var(--color-text-tertiary);
     margin: 8px 0 0;
+  }
+
+  .remote-block {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-border-primary);
+  }
+
+  .sub-heading {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-text-heading);
+    margin: 0 0 4px;
+  }
+
+  .remote-block .hint code {
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    background: var(--color-surface-secondary);
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+
+  .field {
+    display: block;
+    margin-top: 12px;
+  }
+
+  .field-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    margin-bottom: 4px;
+  }
+
+  .field-label .opt {
+    font-weight: 400;
+    color: var(--color-text-tertiary);
+  }
+
+  .field .commit-input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .remote-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .btn-secondary {
+    padding: 7px 14px;
+    font-size: 13px;
+    font-family: var(--font-sans);
+    color: var(--color-text-primary);
+    background: var(--color-surface-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-sm);
+    cursor: pointer;
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--color-surface-tertiary);
+  }
+
+  .btn-secondary:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 </style>

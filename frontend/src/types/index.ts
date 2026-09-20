@@ -381,6 +381,22 @@ export interface GitCommitResponse {
   status: GitStatus;
 }
 
+/** Remote config for a workspace (§62 Phase 2). The token is never returned. */
+export interface GitRemoteInfo {
+  /** The configured "origin" URL, or null. */
+  url: string | null;
+  /** HTTPS auth username (defaults to `git` server-side when unset). */
+  username: string | null;
+  /** Whether an encrypted push token is stored. */
+  has_token: boolean;
+}
+
+/** Response from POST /api/v1/git/push (§62 Phase 2). */
+export interface GitPushResponse {
+  /** The branch that was pushed. */
+  branch: string;
+}
+
 /** A single successfully imported file entry */
 export interface ImportEntry {
   /** The original relative path as provided in the upload */

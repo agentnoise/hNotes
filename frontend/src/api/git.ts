@@ -1,7 +1,13 @@
 // §62 Git Integration — workspace repo status / init / commit.
 
 import { request } from './http';
-import type { GitStatus, GitCommitResponse, GitCommit } from '@app-types/index';
+import type {
+  GitStatus,
+  GitCommitResponse,
+  GitCommit,
+  GitRemoteInfo,
+  GitPushResponse,
+} from '@app-types/index';
 
 function rootQ(root?: string): string {
   return root ? `?root=${encodeURIComponent(root)}` : '';
@@ -51,4 +57,29 @@ export async function gitRestore(rev: string, path: string, root?: string): Prom
     method: 'POST',
     body: JSON.stringify({ rev, path }),
   });
+}
+
+/** The workspace's origin URL + non-secret credential info. */
+export async function getGitRemote(root?: string): Promise<GitRemoteInfo> {
+  return request<GitRemoteInfo>(`/git/remote${rootQ(root)}`);
+}
+
+/**
+ * Set the origin URL and optionally store the push token. Omit `token` to keep
+ * the existing one; pass a non-empty string to replace it.
+ */
+export async function setGitRemote(
+  url: string,
+  opts: { username?: string; token?: string } = {},
+  root?: string,
+): Promise<GitRemoteInfo> {
+  return request<GitRemoteInfo>(`/git/remote${rootQ(root)}`, {
+    method: 'POST',
+    body: JSON.stringify({ url, username: opts.username, token: opts.token }),
+  });
+}
+
+/** Push the current branch to origin over HTTPS (uses the stored token). */
+export async function gitPush(root?: string): Promise<GitPushResponse> {
+  return request<GitPushResponse>(`/git/push${rootQ(root)}`, { method: 'POST' });
 }

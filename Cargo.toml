@@ -19,7 +19,7 @@ percent-encoding = "2"
 tantivy = "0.22"
 zip = "2"
 rusqlite = { version = "0.39.0", features = ["bundled", "hooks"] }
-git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2", "https", "vendored-openssl"] }
 sqlparser = { version = "0.62.0", features = ["visitor"] }
 globset = "0.4"
 reqwest = { version = "0.12", features = ["json", "stream", "blocking"] }

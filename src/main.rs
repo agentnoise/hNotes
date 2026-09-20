@@ -272,6 +272,7 @@ async fn main() {
     // Initialize AI manager
     info!("Initializing AI manager...");
     let ai_manager = crate::ai::AiManager::new(settings.data_dir.clone()).await;
+    let git_creds = crate::git::GitCredStore::new(settings.data_dir.clone()).await;
 
     // Initialize plugin runtime
     info!("Initializing plugin runtime...");
@@ -302,6 +303,7 @@ async fn main() {
         theme_manager,
         workspace_manager,
         ai_manager,
+        git_creds,
         plugin_runtime,
         settings.session_max_age_hours,
         settings.rate_limit_max_attempts,

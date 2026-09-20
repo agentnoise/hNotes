@@ -9,7 +9,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use git2::{IndexAddOption, Repository, Signature};
+use git2::{Cred, IndexAddOption, PushOptions, RemoteCallbacks, Repository, Signature};
 
 use super::dump;
 
@@ -330,6 +330,64 @@ pub fn restore(root: &Path, rev: &str, path: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The "origin" remote URL, if one is configured. Non-secret (a well-formed
+/// URL never carries the token — that lives in the encrypted creds store).
+pub fn get_remote_url(root: &Path) -> io::Result<Option<String>> {
+    let repo = Repository::open(root).map_err(io_err)?;
+    Ok(repo
+        .find_remote("origin")
+        .ok()
+        .and_then(|r| r.url().map(String::from)))
+}
+
+/// Set (or create) the "origin" remote URL.
+pub fn set_remote_url(root: &Path, url: &str) -> io::Result<()> {
+    let repo = Repository::open(root).map_err(io_err)?;
+    if repo.find_remote("origin").is_ok() {
+        repo.remote_set_url("origin", url).map_err(io_err)?;
+    } else {
+        repo.remote("origin", url).map_err(io_err)?;
+    }
+    Ok(())
+}
+
+/// The short name of the current branch (falls back to "master" on a detached
+/// or unborn HEAD so the first push has a sensible target).
+fn current_branch(repo: &Repository) -> String {
+    repo.head()
+        .ok()
+        .and_then(|h| h.shorthand().map(String::from))
+        .unwrap_or_else(|| "master".to_string())
+}
+
+/// Push the current branch to `origin` over HTTPS, authenticating with a
+/// username + Personal Access Token. Returns the branch that was pushed.
+pub fn push(root: &Path, username: &str, token: &str) -> io::Result<String> {
+    let repo = Repository::open(root).map_err(io_err)?;
+    let mut remote = repo.find_remote("origin").map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "no 'origin' remote — set a remote URL first",
+        )
+    })?;
+
+    let branch = current_branch(&repo);
+    let refspec = format!("refs/heads/{b}:refs/heads/{b}", b = branch);
+
+    let mut callbacks = RemoteCallbacks::new();
+    let (user, pass) = (username.to_string(), token.to_string());
+    callbacks.credentials(move |_url, _user_from_url, _allowed| {
+        Cred::userpass_plaintext(&user, &pass)
+    });
+
+    let mut opts = PushOptions::new();
+    opts.remote_callbacks(callbacks);
+    remote
+        .push(&[refspec.as_str()], Some(&mut opts))
+        .map_err(io_err)?;
+    Ok(branch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +408,25 @@ mod tests {
         let st = status(dir.path()).unwrap();
         assert!(st.initialized);
         assert_eq!(st.commits, 0);
+    }
+
+    #[test]
+    fn remote_url_set_get_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        init(root).unwrap();
+        assert_eq!(get_remote_url(root).unwrap(), None);
+        set_remote_url(root, "https://example.com/me/repo.git").unwrap();
+        assert_eq!(
+            get_remote_url(root).unwrap().as_deref(),
+            Some("https://example.com/me/repo.git")
+        );
+        // Updating replaces, doesn't duplicate.
+        set_remote_url(root, "https://example.com/me/other.git").unwrap();
+        assert_eq!(
+            get_remote_url(root).unwrap().as_deref(),
+            Some("https://example.com/me/other.git")
+        );
     }
 
     #[test]
