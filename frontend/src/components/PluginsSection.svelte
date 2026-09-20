@@ -232,6 +232,8 @@
         return 'Keeps its own private files in your workspace (isolated from other plugins). No access to your notes.';
       case 'use_ai':
         return 'Sends prompts to your configured AI provider. The plugin never sees your API key, and this can be revoked on its own.';
+      case 'subscribe_events':
+        return 'Is notified when notes are created, saved, deleted, or renamed (including their content on save). It cannot block or change the edit.';
       default:
         return perm;
     }

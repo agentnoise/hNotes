@@ -31,6 +31,11 @@
 //!     `hnotes_file_delete(path_ptr, path_len)`
 //!   - §69 mediated AI (gated by `use_ai`):
 //!     `hnotes_ai_complete(prompt_ptr, prompt_len, out_ptr, out_cap)`
+//!
+//! §69 `subscribe_events`: a plugin holding the permission has its
+//! `handle_request` invoked (method `"EVENT"`, path `"event"`, JSON payload in
+//! the request body) on note create/save/delete/rename — see `dispatch_event`.
+//! Delivery is fire-and-forget and observe-only (the return value is ignored).
 
 use super::manifest::{PluginPermission, PluginScheduleConfig, SCHEDULE_MIN_SECONDS};
 use std::collections::HashMap;
@@ -341,11 +346,67 @@ impl PluginRuntime {
         .map_err(|e| RuntimeError::CallError(format!("Plugin call task failed: {}", e)))?
     }
 
+    /// §69 `subscribe_events` — fan an observe-only event out to every loaded
+    /// plugin that holds the permission. Fully fire-and-forget: it spawns
+    /// detached tasks and returns immediately, so a slow or erroring handler
+    /// can never block or fail the note operation that triggered the event.
+    /// Each handler is CPU-bounded by the wasm fuel limit and gets no HTTP or
+    /// AI bridge (observe-only). Best-effort — failures are logged at debug.
+    pub fn dispatch_event(&self, event: PluginEvent, root: Option<PathBuf>) {
+        let instances = self.instances.clone();
+        let engine = self.engine.clone();
+        tokio::spawn(async move {
+            let payload = match serde_json::to_string(&event) {
+                Ok(p) => p,
+                Err(_) => return,
+            };
+            let targets: Vec<(String, wasmtime::InstancePre<HostState>, Vec<PluginPermission>)> = {
+                let guard = instances.read().await;
+                guard
+                    .iter()
+                    .filter(|(_, l)| l.permissions.contains(&PluginPermission::SubscribeEvents))
+                    .map(|(id, l)| (id.clone(), l.instance_pre.clone(), l.permissions.clone()))
+                    .collect()
+            };
+            for (pid, pre, perms) in targets {
+                let engine = engine.clone();
+                let root = root.clone();
+                let payload = payload.clone();
+                tokio::task::spawn_blocking(move || {
+                    if let Err(e) = execute_handle_request(
+                        &engine, &pre, &perms, &pid, "EVENT", "event", &payload, root, None, None,
+                    ) {
+                        tracing::debug!(plugin = %pid, error = %e, "§69 event handler failed (ignored)");
+                    }
+                });
+            }
+        });
+    }
+
     #[cfg(test)]
     pub async fn is_loaded(&self, plugin_id: &str) -> bool {
         let instances = self.instances.read().await;
         instances.contains_key(plugin_id)
     }
+}
+
+/// §69 `subscribe_events` payload. Delivered to a subscribing plugin's
+/// `handle_request` export with method `"EVENT"` and path `"event"`; the JSON
+/// is readable via `hnotes_get_request_body`. Observe-only in v1 — the plugin's
+/// return value is ignored, so it cannot mutate the note.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PluginEvent {
+    /// `note.created` | `note.saved` | `note.deleted` | `note.renamed`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Workspace-relative path of the affected note (the new path on rename).
+    pub path: String,
+    /// Previous path, present only on `note.renamed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
+    /// Note body, present on create/save (absent on delete/rename).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
 }
 
 fn build_request_args(
@@ -1864,6 +1925,108 @@ mod tests {
             .await
             .expect("call_handle_request");
         assert_eq!(result, "");
+    }
+
+    #[test]
+    fn plugin_event_serializes_with_type_and_optional_fields() {
+        let renamed = PluginEvent {
+            kind: "note.renamed".into(),
+            path: "new.md".into(),
+            old_path: Some("old.md".into()),
+            content: None,
+        };
+        let v = serde_json::to_value(&renamed).unwrap();
+        assert_eq!(v["type"], "note.renamed");
+        assert_eq!(v["path"], "new.md");
+        assert_eq!(v["old_path"], "old.md");
+        assert!(v.get("content").is_none(), "content omitted when None");
+    }
+
+    /// A guest that persists the event payload it receives to its private
+    /// storage — the observable side effect proving the event was delivered.
+    fn event_recorder_wasm() -> Vec<u8> {
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_get_request_body"
+                (func $body (param i32 i32) (result i32)))
+              (import "hnotes" "hnotes_file_write"
+                (func $fw (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "event.json")
+              (data (i32.const 600) "ok")
+              (func (export "handle_request") (result i32)
+                (local $len i32)
+                (local.set $len (call $body (i32.const 256) (i32.const 300)))
+                (drop (call $fw (i32.const 0) (i32.const 10) (i32.const 256) (local.get $len)))
+                i32.const 600
+              )
+            )
+        "#;
+        wat::parse_str(wat_src).expect("WAT should compile")
+    }
+
+    #[tokio::test]
+    async fn test_dispatch_event_reaches_subscribers_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
+        let wasm = event_recorder_wasm();
+        let runtime = PluginRuntime::new().unwrap();
+
+        // Subscriber: has subscribe_events + plugin_storage (to record).
+        runtime
+            .load_plugin(
+                "evt-sub",
+                &wasm,
+                &["go".to_string()],
+                None,
+                &[PluginPermission::SubscribeEvents, PluginPermission::PluginStorage],
+                tmp.path(),
+            )
+            .await
+            .unwrap();
+        // Non-subscriber: has storage but NOT subscribe_events → must be skipped.
+        runtime
+            .load_plugin(
+                "evt-nosub",
+                &wasm,
+                &["go".to_string()],
+                None,
+                &[PluginPermission::PluginStorage],
+                tmp.path(),
+            )
+            .await
+            .unwrap();
+
+        runtime.dispatch_event(
+            PluginEvent {
+                kind: "note.saved".into(),
+                path: "a.md".into(),
+                old_path: None,
+                content: Some("hello world".into()),
+            },
+            Some(root.clone()),
+        );
+
+        // Fire-and-forget → poll for the subscriber's recorded event.
+        let sub_file = root.join(".hnotes/plugins/evt-sub/event.json");
+        let mut recorded = None;
+        for _ in 0..40 {
+            if let Ok(s) = std::fs::read_to_string(&sub_file) {
+                recorded = Some(s);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let recorded = recorded.expect("subscriber should have recorded the event");
+        assert!(recorded.contains("note.saved"), "payload: {recorded}");
+        assert!(recorded.contains("a.md"), "payload: {recorded}");
+        assert!(recorded.contains("hello world"), "payload: {recorded}");
+
+        // The non-subscriber was never invoked.
+        assert!(
+            !root.join(".hnotes/plugins/evt-nosub/event.json").exists(),
+            "plugin without subscribe_events must not receive events"
+        );
     }
 
     #[test]

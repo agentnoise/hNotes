@@ -350,6 +350,15 @@ pub async fn create_note(
         }
         reindex_note_tasks(&root_dir, &path_for_response, &content_for_tag, now_epoch_secs()).await;
         reindex_note_embeddings(&state, &query.root, &root_dir, &path_for_response, &content_for_tag, now_epoch_secs()).await;
+        state.plugin_runtime.dispatch_event(
+            crate::plugins::runtime::PluginEvent {
+                kind: "note.created".into(),
+                path: path_for_response.clone(),
+                old_path: None,
+                content: Some(content_for_tag.clone()),
+            },
+            Some(root_dir.clone()),
+        );
     }
 
     Ok((
@@ -406,6 +415,15 @@ pub async fn update_note(
 
     reindex_note_tasks(&root_dir, &path_for_response, &content_for_tags, modified as i64).await;
     reindex_note_embeddings(&state, &query.root, &root_dir, &path_for_response, &content_for_tags, modified as i64).await;
+    state.plugin_runtime.dispatch_event(
+        crate::plugins::runtime::PluginEvent {
+            kind: "note.saved".into(),
+            path: path_for_response.clone(),
+            old_path: None,
+            content: Some(content_for_tags.clone()),
+        },
+        Some(root_dir.clone()),
+    );
 
     Ok(Json(UpdateNoteResponse {
         path: path_for_response,
@@ -454,6 +472,15 @@ pub async fn delete_note(
 
     remove_note_tasks(&root_dir, &path_for_icons).await;
     remove_note_embeddings(&root_dir, &path_for_icons).await;
+    state.plugin_runtime.dispatch_event(
+        crate::plugins::runtime::PluginEvent {
+            kind: "note.deleted".into(),
+            path: path_for_icons.clone(),
+            old_path: None,
+            content: None,
+        },
+        Some(root_dir.clone()),
+    );
 
     let root_for_icons = root_dir.clone();
     blocking(move || {
@@ -552,6 +579,15 @@ pub async fn move_note(
 
     rename_note_tasks(&root_dir, &old_path_for_icons, &relative_path).await;
     rename_note_embeddings(&root_dir, &old_path_for_icons, &relative_path).await;
+    state.plugin_runtime.dispatch_event(
+        crate::plugins::runtime::PluginEvent {
+            kind: "note.renamed".into(),
+            path: relative_path.clone(),
+            old_path: Some(old_path_for_icons.clone()),
+            content: None,
+        },
+        Some(root_dir.clone()),
+    );
 
     let root_for_icons = root_dir.clone();
     blocking(move || {

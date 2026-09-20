@@ -38,6 +38,10 @@ pub enum PluginPermission {
     /// configured provider. The plugin never holds a key or endpoint; the call
     /// fails cleanly when AI isn't configured.
     UseAi,
+    /// §69 — observe-only server-side note events (create/save/delete/rename).
+    /// The plugin's `handle_request` is invoked with method `EVENT` and a JSON
+    /// payload; delivery is best-effort and can't block or fail the operation.
+    SubscribeEvents,
 }
 
 impl std::fmt::Display for PluginPermission {
@@ -51,6 +55,7 @@ impl std::fmt::Display for PluginPermission {
             PluginPermission::LocalHttpFetch => "local_http_fetch",
             PluginPermission::PluginStorage => "plugin_storage",
             PluginPermission::UseAi => "use_ai",
+            PluginPermission::SubscribeEvents => "subscribe_events",
         };
         f.write_str(s)
     }
@@ -435,6 +440,14 @@ mod tests {
     }
 
     #[test]
+    fn test_subscribe_events_permission_parses() {
+        let mut json = valid_manifest_json();
+        json["permissions"] = serde_json::json!(["subscribe_events"]);
+        let m = validate_manifest(&json).expect("subscribe_events should validate");
+        assert!(m.permissions.contains(&PluginPermission::SubscribeEvents));
+    }
+
+    #[test]
     fn test_unknown_permission_rejected_at_install() {
         // §69 acceptance: a manifest requesting an unknown permission is
         // rejected (no silent grant). The closed enum makes serde reject it.
@@ -509,6 +522,7 @@ mod tests {
             PluginPermission::LocalHttpFetch,
             PluginPermission::PluginStorage,
             PluginPermission::UseAi,
+            PluginPermission::SubscribeEvents,
         ] {
             let serde_repr = serde_json::to_value(&p).unwrap();
             let serde_str = serde_repr.as_str().expect("serializes as JSON string");
