@@ -14,7 +14,9 @@
 
   import QueryEmbed from '@components/QueryEmbed.svelte';
   import MermaidEmbed from '@components/MermaidEmbed.svelte';
+  import PluginFenceEmbed from '@components/PluginFenceEmbed.svelte';
   import { parseQueryFence, buildQuerySQL } from '@utils/queryConfig';
+  import { getPluginFenceRenderer } from '@utils/pluginFenceRenderers';
 
   const { node }: NodeViewProps = $props();
 
@@ -22,6 +24,11 @@
   const isQuery = $derived(language === 'query');
   const isMermaid = $derived(language === 'mermaid');
   const textSource = $derived(node.textContent);
+  // §69: a plugin may render a custom fence language (read-only, sandboxed to
+  // its own output). Built-in languages always take precedence.
+  const hasPluginRenderer = $derived(
+    !isQuery && !isMermaid && getPluginFenceRenderer(language) !== null,
+  );
 
   const queryParsed = $derived(isQuery ? parseQueryFence(textSource) : null);
 </script>
@@ -43,6 +50,8 @@
     </div>
   {:else if isMermaid}
     <MermaidEmbed source={textSource} />
+  {:else if hasPluginRenderer}
+    <PluginFenceEmbed {language} source={textSource} />
   {/if}
 </NodeViewWrapper>
 

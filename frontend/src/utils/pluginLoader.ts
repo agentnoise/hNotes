@@ -12,10 +12,17 @@ import {
   registerPluginSlashCommands,
   unregisterPluginSlashCommands,
 } from '@utils/slashCommandItems';
+import {
+  registerPluginFenceRenderers,
+  unregisterPluginFenceRenderers,
+  type PluginFenceRendererDef,
+} from '@utils/pluginFenceRenderers';
 
 export interface PluginHooks {
   slashCommands?: SlashCommandItem[];
   settingsPanel?: (container: HTMLElement) => void;
+  /** §69 — custom fenced-code-block renderers (read-only, sandboxed output). */
+  fenceRenderers?: PluginFenceRendererDef[];
   cleanup?: () => void;
 }
 
@@ -79,6 +86,14 @@ export async function loadPluginClient(pluginId: string, clientJsPath: string): 
       hooks.settingsPanel = module.registerSettingsPanel as (container: HTMLElement) => void;
     }
 
+    if (typeof module.registerFenceRenderers === 'function') {
+      const defs = module.registerFenceRenderers() as PluginFenceRendererDef[];
+      if (Array.isArray(defs)) {
+        hooks.fenceRenderers = defs;
+        registerPluginFenceRenderers(pluginId, defs);
+      }
+    }
+
     if (typeof module.cleanup === 'function') {
       hooks.cleanup = module.cleanup as () => void;
     }
@@ -104,6 +119,7 @@ export function unloadPluginClient(pluginId: string): void {
   }
 
   unregisterPluginSlashCommands(pluginId);
+  unregisterPluginFenceRenderers(pluginId);
   loadedPlugins.delete(pluginId);
 }
 
