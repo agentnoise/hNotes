@@ -23,6 +23,12 @@
 //!   - `hnotes_list_files(prefix_ptr, prefix_len, out_ptr, out_cap)`
 //!   - `hnotes_query_database(path_ptr, path_len, sql_ptr, sql_len, out_ptr, out_cap)`
 //!   - `hnotes_http_fetch(url_ptr, url_len, method_ptr, method_len, headers_ptr, headers_len, body_ptr, body_len, out_ptr, out_cap)`
+//!   - §69 plugin-private storage (gated by `plugin_storage`, rooted at
+//!     `<workspace>/.hnotes/plugins/<id>/`, escape-guarded):
+//!     `hnotes_file_read(path_ptr, path_len, out_ptr, out_cap)`,
+//!     `hnotes_file_write(path_ptr, path_len, content_ptr, content_len)`,
+//!     `hnotes_file_list(out_ptr, out_cap)`,
+//!     `hnotes_file_delete(path_ptr, path_len)`
 
 use super::manifest::{PluginPermission, PluginScheduleConfig, SCHEDULE_MIN_SECONDS};
 use std::collections::HashMap;
@@ -56,6 +62,10 @@ struct LoadedInstance {
 #[derive(Clone, Default)]
 pub struct HostState {
     pub permissions: Vec<PluginPermission>,
+    /// The plugin's id — roots its private scoped storage at
+    /// `<root>/.hnotes/plugins/<id>/` for the `hnotes_file_*` host fns (§69).
+    /// `None` disables plugin storage.
+    pub plugin_id: Option<String>,
     /// Workspace root the plugin's note/file/database ops resolve against.
     /// This is the *active workspace* root (from the request's `?root=`),
     /// NOT the global data dir — so plugin writes land where the user's
@@ -295,11 +305,13 @@ impl PluginRuntime {
         let method = method.to_string();
         let path = path.to_string();
         let body = body.to_string();
+        let pid = plugin_id.to_string();
         tokio::task::spawn_blocking(move || {
             execute_handle_request(
                 &engine,
                 &instance_pre,
                 &permissions,
+                &pid,
                 &method,
                 &path,
                 &body,
@@ -506,11 +518,13 @@ fn spawn_scheduler(
             let perms_c = permissions.clone();
             let endpoint_c = schedule.endpoint.clone();
             let http_c = http.clone();
+            let pid_c = plugin_id.clone();
             let result = tokio::task::spawn_blocking(move || {
                 execute_handle_request(
                     &engine_c,
                     &pre_c,
                     &perms_c,
+                    &pid_c,
                     "POST",
                     &endpoint_c,
                     &settings_json,
@@ -541,6 +555,7 @@ fn execute_handle_request(
     engine: &wasmtime::Engine,
     instance_pre: &wasmtime::InstancePre<HostState>,
     permissions: &[PluginPermission],
+    plugin_id: &str,
     method: &str,
     path: &str,
     body: &str,
@@ -549,6 +564,7 @@ fn execute_handle_request(
 ) -> Result<String, RuntimeError> {
     let host_state = HostState {
         permissions: permissions.to_vec(),
+        plugin_id: Some(plugin_id.to_string()),
         root,
         http,
         body: body.as_bytes().to_vec(),
@@ -628,6 +644,186 @@ fn register_host_functions(
     register_database_create(linker)?;
     register_database_create_row(linker)?;
     register_http_fetch(linker)?;
+    register_plugin_storage(linker)?;
+    Ok(())
+}
+
+/// §69 plugin-private storage: the four `hnotes_file_*` host functions, each
+/// gated by `PluginPermission::PluginStorage`. All paths are rooted at
+/// `<workspace>/.hnotes/plugins/<plugin-id>/` and re-run through the centralized
+/// escape guard, so a plugin can never name another plugin's directory or reach
+/// outside the workspace.
+fn register_plugin_storage(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    register_file_read(linker)?;
+    register_file_write(linker)?;
+    register_file_list(linker)?;
+    register_file_delete(linker)?;
+    Ok(())
+}
+
+/// `<root>/.hnotes/plugins/<plugin-id>/` — a plugin's private storage root.
+fn plugin_storage_root(root: &Path, plugin_id: &str) -> PathBuf {
+    root.join(".hnotes").join("plugins").join(plugin_id)
+}
+
+/// Resolve a plugin-supplied relative path to an absolute path inside the
+/// plugin's storage root, creating the root if needed (so the escape guard,
+/// which canonicalizes the base, has something to resolve against). Returns
+/// `None` on a traversal/escape attempt or any I/O error.
+fn resolve_plugin_file(root: &Path, plugin_id: &str, rel: &str) -> Option<PathBuf> {
+    let base = plugin_storage_root(root, plugin_id);
+    std::fs::create_dir_all(&base).ok()?;
+    crate::storage::PathUtil::sanitize_path(&base, rel).ok()
+}
+
+/// Pull `(root, plugin_id)` out of the host state, or `None` when either is
+/// absent (plugin storage disabled).
+fn storage_ctx(caller: &Caller<'_, HostState>) -> Option<(PathBuf, String)> {
+    let root = caller.data().root.clone()?;
+    let plugin_id = caller.data().plugin_id.clone()?;
+    Some((root, plugin_id))
+}
+
+fn register_file_read(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_file_read",
+            |mut caller: Caller<'_, HostState>,
+             path_ptr: i32,
+             path_len: i32,
+             out_ptr: i32,
+             out_cap: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let (root, pid) = match storage_ctx(&caller) {
+                    Some(v) => v,
+                    None => return RC_ERR_GENERIC,
+                };
+                let rel = match read_str(&mut caller, path_ptr, path_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let safe = match resolve_plugin_file(&root, &pid, &rel) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let content = match std::fs::read(&safe) {
+                    Ok(c) => c,
+                    Err(_) => return RC_ERR_GENERIC,
+                };
+                write_bytes(&mut caller, out_ptr, out_cap, &content)
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_read: {}", e)))?;
+    Ok(())
+}
+
+fn register_file_write(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_file_write",
+            |mut caller: Caller<'_, HostState>,
+             path_ptr: i32,
+             path_len: i32,
+             content_ptr: i32,
+             content_len: i32|
+             -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let (root, pid) = match storage_ctx(&caller) {
+                    Some(v) => v,
+                    None => return RC_ERR_GENERIC,
+                };
+                let rel = match read_str(&mut caller, path_ptr, path_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let content = match read_str(&mut caller, content_ptr, content_len) {
+                    Some(c) => c,
+                    None => return RC_ERR_GENERIC,
+                };
+                let safe = match resolve_plugin_file(&root, &pid, &rel) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                if let Some(parent) = safe.parent() {
+                    if std::fs::create_dir_all(parent).is_err() {
+                        return RC_ERR_GENERIC;
+                    }
+                }
+                if crate::storage::atomic_write_bytes(&safe, content.as_bytes()).is_err() {
+                    return RC_ERR_GENERIC;
+                }
+                RC_OK_WRITE
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_write: {}", e)))?;
+    Ok(())
+}
+
+fn register_file_list(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_file_list",
+            |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let (root, pid) = match storage_ctx(&caller) {
+                    Some(v) => v,
+                    None => return RC_ERR_GENERIC,
+                };
+                let base = plugin_storage_root(&root, &pid);
+                // Missing store → empty listing (0 bytes), not an error.
+                let mut paths: Vec<String> = Vec::new();
+                if base.exists() {
+                    paths.extend(walk_dir(&base, &base));
+                }
+                paths.sort();
+                let joined = paths.join("\n");
+                write_bytes(&mut caller, out_ptr, out_cap, joined.as_bytes())
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_list: {}", e)))?;
+    Ok(())
+}
+
+fn register_file_delete(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_file_delete",
+            |mut caller: Caller<'_, HostState>, path_ptr: i32, path_len: i32| -> i32 {
+                if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
+                    return RC_ERR_PERMISSION_DENIED;
+                }
+                let (root, pid) = match storage_ctx(&caller) {
+                    Some(v) => v,
+                    None => return RC_ERR_GENERIC,
+                };
+                let rel = match read_str(&mut caller, path_ptr, path_len) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                let safe = match resolve_plugin_file(&root, &pid, &rel) {
+                    Some(p) => p,
+                    None => return RC_ERR_GENERIC,
+                };
+                // Deleting a non-existent file is a no-op success (idempotent).
+                match std::fs::remove_file(&safe) {
+                    Ok(_) => RC_OK_WRITE,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => RC_OK_WRITE,
+                    Err(_) => RC_ERR_GENERIC,
+                }
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_delete: {}", e)))?;
     Ok(())
 }
 
@@ -1398,6 +1594,102 @@ mod tests {
             .await
             .expect("call_handle_request");
         assert_eq!(result, "denied");
+    }
+
+    #[test]
+    fn plugin_storage_path_isolated_and_escape_guarded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+
+        // A normal relative path resolves inside the plugin's own dir.
+        let p = resolve_plugin_file(root, "plugin-a", "sub/state.json").expect("ok");
+        assert!(p.starts_with(plugin_storage_root(root, "plugin-a")));
+
+        // Traversal into another plugin's dir is rejected.
+        assert!(resolve_plugin_file(root, "plugin-a", "../plugin-b/secret.json").is_none());
+        // Absolute paths can't escape the store.
+        assert!(resolve_plugin_file(root, "plugin-a", "/etc/passwd").is_none());
+        // Deep traversal out of the workspace is rejected.
+        assert!(resolve_plugin_file(root, "plugin-a", "../../../../etc/passwd").is_none());
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_plugin_storage_write_read_roundtrip() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Guest writes "hello" to "s.txt" in its private store, then reads it
+        // back into memory at 128 and returns that offset.
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_file_write"
+                (func $w (param i32 i32 i32 i32) (result i32)))
+              (import "hnotes" "hnotes_file_read"
+                (func $r (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "s.txt")
+              (data (i32.const 16) "hello")
+              (func (export "handle_request") (result i32)
+                (drop (call $w (i32.const 0) (i32.const 5) (i32.const 16) (i32.const 5)))
+                (drop (call $r (i32.const 0) (i32.const 5) (i32.const 128) (i32.const 64)))
+                i32.const 128
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
+
+        let runtime = PluginRuntime::new().unwrap();
+        let perms = vec![PluginPermission::PluginStorage];
+        runtime
+            .load_plugin("store-test", &wasm, &["go".to_string()], None, &perms, tmp.path())
+            .await
+            .expect("load_plugin");
+
+        let result = runtime
+            .call_handle_request("store-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None)
+            .await
+            .expect("call_handle_request");
+        assert_eq!(result, "hello");
+
+        // Persisted under the plugin's private dir.
+        let on_disk = tmp
+            .path()
+            .join(".hnotes/plugins/store-test/s.txt");
+        assert_eq!(std::fs::read_to_string(&on_disk).unwrap(), "hello");
+    }
+
+    #[tokio::test]
+    async fn test_host_fn_plugin_storage_denied_without_permission() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_file_write"
+                (func $w (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "s.txt")
+              (data (i32.const 16) "hello")
+              (data (i32.const 256) "done")
+              (func (export "handle_request") (result i32)
+                (drop (call $w (i32.const 0) (i32.const 5) (i32.const 16) (i32.const 5)))
+                i32.const 256
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).unwrap();
+
+        let runtime = PluginRuntime::new().unwrap();
+        let perms: Vec<PluginPermission> = vec![]; // no plugin_storage
+        runtime
+            .load_plugin("no-store", &wasm, &["go".to_string()], None, &perms, tmp.path())
+            .await
+            .unwrap();
+
+        let result = runtime
+            .call_handle_request("no-store", "GET", "go", "", Some(tmp.path().to_path_buf()), None)
+            .await
+            .expect("call_handle_request");
+        // Call completed cleanly (no trap); the write was denied (-3) so nothing
+        // landed on disk.
+        assert_eq!(result, "done");
+        assert!(!tmp.path().join(".hnotes/plugins/no-store/s.txt").exists());
     }
 
     #[test]

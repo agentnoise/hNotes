@@ -31,6 +31,9 @@ pub enum PluginPermission {
     WriteDatabases,
     HttpFetch,
     LocalHttpFetch,
+    /// §69 — per-plugin private scoped filesystem under
+    /// `<workspace>/.hnotes/plugins/<id>/`, via `hnotes_file_*` host fns.
+    PluginStorage,
 }
 
 impl std::fmt::Display for PluginPermission {
@@ -42,6 +45,7 @@ impl std::fmt::Display for PluginPermission {
             PluginPermission::WriteDatabases => "write_databases",
             PluginPermission::HttpFetch => "http_fetch",
             PluginPermission::LocalHttpFetch => "local_http_fetch",
+            PluginPermission::PluginStorage => "plugin_storage",
         };
         f.write_str(s)
     }
@@ -410,6 +414,27 @@ mod tests {
     }
 
     #[test]
+    fn test_plugin_storage_permission_parses() {
+        let mut json = valid_manifest_json();
+        json["permissions"] = serde_json::json!(["plugin_storage"]);
+        let m = validate_manifest(&json).expect("plugin_storage should validate");
+        assert!(m.permissions.contains(&PluginPermission::PluginStorage));
+    }
+
+    #[test]
+    fn test_unknown_permission_rejected_at_install() {
+        // §69 acceptance: a manifest requesting an unknown permission is
+        // rejected (no silent grant). The closed enum makes serde reject it.
+        let mut json = valid_manifest_json();
+        json["permissions"] = serde_json::json!(["read_notes", "make_coffee"]);
+        let err = validate_manifest(&json).expect_err("unknown permission must be rejected");
+        assert!(
+            err.contains("make_coffee") || err.contains("unknown"),
+            "error should name the bad permission: {err}"
+        );
+    }
+
+    #[test]
     fn test_local_http_fetch_requires_http_fetch() {
         let mut json = valid_manifest_json();
         // local_http_fetch present, http_fetch absent → must reject.
@@ -469,6 +494,7 @@ mod tests {
             PluginPermission::WriteDatabases,
             PluginPermission::HttpFetch,
             PluginPermission::LocalHttpFetch,
+            PluginPermission::PluginStorage,
         ] {
             let serde_repr = serde_json::to_value(&p).unwrap();
             let serde_str = serde_repr.as_str().expect("serializes as JSON string");

@@ -228,6 +228,8 @@
         return 'Makes outbound HTTP requests (public hosts only by default).';
       case 'local_http_fetch':
         return 'Bypasses the SSRF guard — can reach private network hosts like 192.168.x.x and localhost. Only install plugins you trust to talk to your LAN.';
+      case 'plugin_storage':
+        return 'Keeps its own private files in your workspace (isolated from other plugins). No access to your notes.';
       default:
         return perm;
     }
