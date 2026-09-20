@@ -197,6 +197,139 @@ pub fn commit_all(root: &Path, message: &str) -> io::Result<Option<String>> {
     Ok(Some(format!("{:.8}", oid)))
 }
 
+/// One commit in a history listing.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CommitInfo {
+    /// Short id (for display).
+    pub id: String,
+    /// Full 40-char id (for diff/restore requests).
+    pub full_id: String,
+    pub summary: String,
+    pub author: String,
+    /// Commit time, Unix epoch seconds.
+    pub timestamp: i64,
+}
+
+/// The blob oid at `path` in `tree`, or None when the path isn't present.
+fn path_oid(tree: &git2::Tree, path: &str) -> Option<git2::Oid> {
+    tree.get_path(Path::new(path)).ok().map(|e| e.id())
+}
+
+/// Whether `commit` changed `path` relative to its first parent (added,
+/// removed, or modified). The initial commit "touches" any path it contains.
+fn commit_touched(commit: &git2::Commit, path: &str) -> bool {
+    let this = commit.tree().ok().and_then(|t| path_oid(&t, path));
+    match commit.parent(0) {
+        Ok(parent) => {
+            let prev = parent.tree().ok().and_then(|t| path_oid(&t, path));
+            this != prev
+        }
+        Err(_) => this.is_some(), // root commit
+    }
+}
+
+/// Commit history, newest first. When `path` is given, only commits that
+/// changed that file are returned (per-note history).
+pub fn log(root: &Path, path: Option<&str>, limit: usize) -> io::Result<Vec<CommitInfo>> {
+    let repo = match Repository::open(root) {
+        Ok(r) => r,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut walk = repo.revwalk().map_err(io_err)?;
+    if walk.push_head().is_err() {
+        return Ok(Vec::new()); // no commits yet
+    }
+    walk.set_sorting(git2::Sort::TIME).map_err(io_err)?;
+
+    let mut out = Vec::new();
+    for oid in walk {
+        let oid = match oid {
+            Ok(o) => o,
+            Err(_) => continue,
+        };
+        let commit = match repo.find_commit(oid) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        if let Some(p) = path {
+            if !commit_touched(&commit, p) {
+                continue;
+            }
+        }
+        out.push(CommitInfo {
+            id: format!("{:.8}", oid),
+            full_id: oid.to_string(),
+            summary: commit.summary().unwrap_or("").to_string(),
+            author: commit.author().name().unwrap_or("").to_string(),
+            timestamp: commit.time().seconds(),
+        });
+        if out.len() >= limit {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Unified diff for `path` at commit `rev` versus its first parent.
+pub fn diff_for(root: &Path, rev: &str, path: &str) -> io::Result<String> {
+    let repo = Repository::open(root).map_err(io_err)?;
+    let commit = repo
+        .revparse_single(rev)
+        .and_then(|o| o.peel_to_commit())
+        .map_err(io_err)?;
+    let tree = commit.tree().map_err(io_err)?;
+    let parent_tree = commit.parent(0).ok().and_then(|p| p.tree().ok());
+
+    let mut opts = git2::DiffOptions::new();
+    opts.pathspec(path);
+    let diff = repo
+        .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))
+        .map_err(io_err)?;
+
+    let mut buf = String::new();
+    diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
+        match line.origin() {
+            '+' | '-' | ' ' => buf.push(line.origin()),
+            _ => {}
+        }
+        buf.push_str(std::str::from_utf8(line.content()).unwrap_or(""));
+        true
+    })
+    .map_err(io_err)?;
+    Ok(buf)
+}
+
+/// Restore `path` to its content at commit `rev`, writing it into the working
+/// tree. When restoring a database's `.sql` dump, also rebuild the binary DB
+/// from it so the change is live.
+pub fn restore(root: &Path, rev: &str, path: &str) -> io::Result<()> {
+    let repo = Repository::open(root).map_err(io_err)?;
+    let commit = repo
+        .revparse_single(rev)
+        .and_then(|o| o.peel_to_commit())
+        .map_err(io_err)?;
+    let tree = commit.tree().map_err(io_err)?;
+    let entry = tree
+        .get_path(Path::new(path))
+        .map_err(|e| io::Error::new(io::ErrorKind::NotFound, format!("git: {}", e.message())))?;
+    let obj = entry.to_object(&repo).map_err(io_err)?;
+    let blob = obj
+        .as_blob()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "path is not a file at that revision"))?;
+
+    let dest = root.join(path);
+    crate::storage::helpers::atomic_write_bytes(&dest, blob.content())?;
+
+    // Restoring a DB dump rebuilds the binary so the workspace stays consistent.
+    if path.ends_with(".hnotesdb.sql") {
+        let db_path = root.join(path.trim_end_matches(".sql"));
+        if let Ok(sql) = std::str::from_utf8(blob.content()) {
+            dump::import_sql_to_db(sql, &db_path)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,5 +380,30 @@ mod tests {
         assert!(!status(root).unwrap().dirty);
         // Second commit with no changes is a no-op.
         assert!(commit_all(root, "again").unwrap().is_none());
+    }
+
+    #[test]
+    fn log_diff_restore_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        init(root).unwrap();
+        write(root, "note.md", "line one\n");
+        commit_all(root, "v1").unwrap();
+        write(root, "note.md", "line one\nline two\n");
+        commit_all(root, "v2").unwrap();
+
+        // Per-path history: newest first, both commits touched note.md.
+        let commits = log(root, Some("note.md"), 10).unwrap();
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].summary, "v2");
+        assert_eq!(commits[1].summary, "v1");
+
+        // Diff of the latest commit shows the added line.
+        let diff = diff_for(root, &commits[0].full_id, "note.md").unwrap();
+        assert!(diff.contains("+line two"), "diff should show the added line:\n{diff}");
+
+        // Restore the v1 revision → working file reverts.
+        restore(root, &commits[1].full_id, "note.md").unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("note.md")).unwrap(), "line one\n");
     }
 }

@@ -362,6 +362,18 @@ export interface GitStatus {
   head_summary: string | null;
 }
 
+/** One commit in a §62 history listing. */
+export interface GitCommit {
+  /** Short id (display). */
+  id: string;
+  /** Full id (for diff/restore requests). */
+  full_id: string;
+  summary: string;
+  author: string;
+  /** Unix epoch seconds. */
+  timestamp: number;
+}
+
 /** Response from POST /api/v1/git/commit (§62). */
 export interface GitCommitResponse {
   /** Short id of the new commit, or null when there was nothing to commit. */

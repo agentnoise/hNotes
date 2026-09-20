@@ -6,6 +6,7 @@
   import 'highlight.js/styles/atom-one-dark.css';
   import EditorToolbar from '@components/EditorToolbar.svelte';
   import NoteMasthead from '@components/NoteMasthead.svelte';
+  import { openGitHistory, getRestoreSignal } from '@stores/gitHistoryModal.svelte';
   import SlashMenu from '@components/SlashMenu.svelte';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -252,6 +253,18 @@
       setMarkdownContent(editor, getBodyContent());
     }
   }
+
+  // §62: after a git restore of the currently-open note, reload it from disk so
+  // the editor shows the restored content (and doesn't clobber it via autosave).
+  let lastRestoreNonce = 0;
+  $effect(() => {
+    const signal = getRestoreSignal();
+    if (!signal || signal.nonce === lastRestoreNonce) return;
+    lastRestoreNonce = signal.nonce;
+    if (signal.path === untrack(() => editingPath)) {
+      void handleReload();
+    }
+  });
 
   // When the selected note changes, save cursor position for the current note
   // BEFORE switchNote() SYNCHRONOUSLY clears editingPath.
@@ -544,6 +557,7 @@
             onSetAttribute={handleSetAttribute}
             onRemoveAttribute={handleRemoveAttribute}
             freezable
+            onShowHistory={editingPath ? () => openGitHistory(editingPath) : undefined}
           />
         {/if}
         <EditorContent {editor} />

@@ -60,9 +60,8 @@ pub fn export_db_to_sql(db_path: &Path) -> io::Result<String> {
 }
 
 /// Rebuild a binary database from a dump, replacing any existing file. Used by
-/// the §62 Phase 2 restore / rebuild-on-clone path (a fresh checkout has the
-/// `.sql` dumps but not the git-ignored binaries).
-#[allow(dead_code)]
+/// the §62 restore path (and rebuild-on-clone: a fresh checkout has the `.sql`
+/// dumps but not the git-ignored binaries).
 pub fn import_sql_to_db(sql: &str, db_path: &Path) -> io::Result<()> {
     // Remove the existing db + WAL sidecars so the rebuild is clean.
     for suffix in ["", "-wal", "-shm"] {

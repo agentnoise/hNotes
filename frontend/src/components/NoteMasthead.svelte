@@ -23,6 +23,7 @@
   import Settings2 from 'lucide-svelte/icons/settings-2';
   import Tag from 'lucide-svelte/icons/tag';
   import Pin from 'lucide-svelte/icons/pin';
+  import History from 'lucide-svelte/icons/history';
   import { formatRelativeTime } from '@utils/format';
   import { extractTags, stripFrontmatter, parseFrontmatter } from '@utils/frontmatter';
   import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
@@ -54,6 +55,9 @@
      *  masthead-frozen preference by pinning the masthead. Editor-only;
      *  the read-only viewer omits it. */
     freezable?: boolean;
+    /** Open the §62 version-history modal for this note. When provided, the
+     *  masthead shows a history (clock) control alongside the freeze pin. */
+    onShowHistory?: () => void;
   }
 
   let {
@@ -66,6 +70,7 @@
     onSetAttribute,
     onRemoveAttribute,
     freezable = false,
+    onShowHistory,
   }: Props = $props();
 
   // Freeze (sticky masthead) — driven by the global editorPrefs store. The
@@ -273,6 +278,17 @@
       <span>{wordsLabel}</span>
       <span class="dot" aria-hidden="true"></span>
       <span>{readingMin} min read</span>
+    {/if}
+    {#if onShowHistory && !focused}
+      <button
+        type="button"
+        class="freeze"
+        onclick={onShowHistory}
+        title="Version history"
+        aria-label="Version history"
+      >
+        <History size={13} strokeWidth={2} />
+      </button>
     {/if}
     {#if freezable && !focused}
       <button

@@ -27,6 +27,7 @@
   import AiActionProposalModal from '@components/AiActionProposalModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
   import PdfPickerModal from '@components/PdfPickerModal.svelte';
+  import GitHistoryModal from '@components/GitHistoryModal.svelte';
   import EmptyWorkspaceCTA from '@components/EmptyWorkspaceCTA.svelte';
   import { initWorkspaces, getWorkspaces } from '@stores/workspaceStore.svelte';
   import {
@@ -245,6 +246,7 @@
 <CreateDatabaseModal />
 <AiActionProposalModal />
 <PdfPickerModal />
+<GitHistoryModal />
 <CreateWhiteboardModal />{#if isGraphOpen()}
   {#await import('@components/graph/GlobalGraphOverlay.svelte') then { default: GlobalGraphOverlay }}
     <GlobalGraphOverlay />

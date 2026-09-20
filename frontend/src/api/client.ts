@@ -55,7 +55,7 @@ export { uploadAsset, listAssets } from './assets';
 
 export { searchNotes } from './search';
 export { getPdfAnnotations, savePdfAnnotations } from './pdfAnnotations';
-export { getGitStatus, gitInit, gitCommit } from './git';
+export { getGitStatus, gitInit, gitCommit, gitLog, gitDiff, gitRestore } from './git';
 export { getEmbeddingsStatus, reindexEmbeddings, getRelatedNotes } from './embeddings';
 
 export { importNotes, exportWorkspace, exportNote } from './importExport';

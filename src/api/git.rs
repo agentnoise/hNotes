@@ -70,3 +70,71 @@ pub async fn git_commit(
     .await??;
     Ok(Json(CommitResponse { committed, status }))
 }
+
+#[derive(Debug, Deserialize)]
+pub struct LogQuery {
+    pub root: Option<String>,
+    /// Workspace-relative file path — when present, only commits touching it.
+    pub path: Option<String>,
+    pub limit: Option<usize>,
+}
+
+/// GET /git/log — commit history, newest first (per-path when `path` given).
+pub async fn git_log(
+    State(state): State<AppState>,
+    Query(query): Query<LogQuery>,
+) -> Result<Json<Vec<git::CommitInfo>>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let path = query.path.clone();
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    let commits =
+        blocking(move || git::log(&root, path.as_deref(), limit)).await??;
+    Ok(Json(commits))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DiffQuery {
+    pub root: Option<String>,
+    pub rev: String,
+    pub path: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DiffResponse {
+    pub patch: String,
+}
+
+/// GET /git/diff — unified diff for a path at a revision vs its parent.
+pub async fn git_diff(
+    State(state): State<AppState>,
+    Query(query): Query<DiffQuery>,
+) -> Result<Json<DiffResponse>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    super::helpers::validate_path(&query.path)?;
+    let (rev, path) = (query.rev.clone(), query.path.clone());
+    let patch = blocking(move || git::diff_for(&root, &rev, &path)).await??;
+    Ok(Json(DiffResponse { patch }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RestoreRequest {
+    pub rev: String,
+    pub path: String,
+}
+
+/// POST /git/restore — restore a file to its content at a revision.
+pub async fn git_restore(
+    State(state): State<AppState>,
+    Query(query): Query<WorkspaceQuery>,
+    Json(body): Json<RestoreRequest>,
+) -> Result<Json<git::RepoStatus>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    super::helpers::validate_path(&body.path)?;
+    let (rev, path) = (body.rev.clone(), body.path.clone());
+    let status = blocking(move || -> std::io::Result<git::RepoStatus> {
+        git::restore(&root, &rev, &path)?;
+        git::status(&root)
+    })
+    .await??;
+    Ok(Json(status))
+}

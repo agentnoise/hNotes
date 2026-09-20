@@ -119,6 +119,9 @@ pub fn router(state: AppState) -> Router {
         .route("/git/status", get(git::git_status))
         .route("/git/init", post(git::git_init))
         .route("/git/commit", post(git::git_commit))
+        .route("/git/log", get(git::git_log))
+        .route("/git/diff", get(git::git_diff))
+        .route("/git/restore", post(git::git_restore))
         .route("/databases", post(databases::create_database))
         // Database CRUD uses wildcard path — row/reorder actions are parsed
         // from the path inside the handlers since Axum doesn't support

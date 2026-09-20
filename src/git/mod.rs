@@ -8,4 +8,4 @@
 pub mod dump;
 pub mod repo;
 
-pub use repo::{commit_all, init, is_repo, status, RepoStatus};
+pub use repo::{commit_all, diff_for, init, is_repo, log, restore, status, CommitInfo, RepoStatus};
