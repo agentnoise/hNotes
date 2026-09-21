@@ -938,6 +938,35 @@ export interface ListPluginsResponse {
   plugins: PluginSummary[];
 }
 
+/** §70 — a plugin as listed in the store registry. */
+export interface RegistryPlugin {
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  category: string;
+  icon: string | null;
+  /** Requested permissions, shown before install. */
+  permissions: string[];
+  latest: string;
+  versions: RegistryVersion[];
+}
+
+export interface RegistryVersion {
+  version: string;
+  min_host: string | null;
+  download: string;
+  sha256: string;
+}
+
+/** §70 — response from GET /api/v1/plugin-registry. */
+export interface PluginRegistryResponse {
+  /** False when no registry source is configured. */
+  configured: boolean;
+  updated: string;
+  plugins: RegistryPlugin[];
+}
+
 export interface PluginDetailResponse {
   id: string;
   name: string;

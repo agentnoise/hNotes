@@ -6,6 +6,7 @@ import type {
   ListPluginsResponse,
   PluginDetailResponse,
   PluginSummary,
+  PluginRegistryResponse,
 } from '@app-types/index';
 
 /** List all installed plugins with status. */
@@ -78,5 +79,30 @@ export async function updatePluginSettings(
   return request<void>(`/plugins/${encodeURIComponent(pluginId)}/settings${query}`, {
     method: 'PUT',
     body: JSON.stringify({ settings }),
+  });
+}
+
+/** §70 — the signature-verified plugin store index. */
+export async function getPluginRegistry(root?: string): Promise<PluginRegistryResponse> {
+  return request<PluginRegistryResponse>(`/plugin-registry${rootQuery(root)}`);
+}
+
+/** §70 — force a re-fetch + re-verify of the store index. */
+export async function refreshPluginRegistry(root?: string): Promise<PluginRegistryResponse> {
+  return request<PluginRegistryResponse>(`/plugin-registry/refresh${rootQuery(root)}`, {
+    method: 'POST',
+  });
+}
+
+/** §70 — install (or update) a plugin from the store. Fresh installs land
+ *  disabled; the caller enables them via the normal permission prompt. */
+export async function installFromRegistry(
+  id: string,
+  version?: string,
+  root?: string,
+): Promise<PluginSummary> {
+  return request<PluginSummary>(`/plugin-registry/install${rootQuery(root)}`, {
+    method: 'POST',
+    body: JSON.stringify({ id, version }),
   });
 }

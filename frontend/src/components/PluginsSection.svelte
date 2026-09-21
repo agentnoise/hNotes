@@ -9,9 +9,18 @@
   } from '@stores/plugins.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { syncPluginClients, getPluginHooks } from '@utils/pluginLoader';
-  import { getPluginDetail } from '@api/client';
+  import {
+    getPluginDetail,
+    getPluginRegistry,
+    refreshPluginRegistry,
+    installFromRegistry,
+  } from '@api/client';
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
-  import type { PluginDetailResponse, PluginSettingDef } from '@app-types/index';
+  import type {
+    PluginDetailResponse,
+    PluginSettingDef,
+    RegistryPlugin,
+  } from '@app-types/index';
   import ConfirmModal from './ConfirmModal.svelte';
   import Settings from 'lucide-svelte/icons/settings';
   import Check from 'lucide-svelte/icons/check';
@@ -42,11 +51,65 @@
 
   let installing = $state(false);
   let installError = $state('');
-  let fileInput: HTMLInputElement;
+  let fileInput = $state<HTMLInputElement>();
 
   let revokeId = $state('');
   let revokeName = $state('');
   let showRemoveConfirm = $state(false);
+
+  // ── §70 Store tab state ──────────────────────────────────────────────
+  let tab = $state<'installed' | 'store'>('installed');
+  let registry = $state<RegistryPlugin[] | null>(null);
+  let registryConfigured = $state(true);
+  let registryLoading = $state(false);
+  let registryError = $state('');
+  let installingId = $state<string | null>(null);
+
+  async function loadStore(force = false): Promise<void> {
+    registryLoading = true;
+    registryError = '';
+    try {
+      const root = getCurrentRootPath() || undefined;
+      const res = force ? await refreshPluginRegistry(root) : await getPluginRegistry(root);
+      registryConfigured = res.configured;
+      registry = res.plugins;
+    } catch (e) {
+      registry = [];
+      registryError = e instanceof Error ? e.message : 'Could not load the store';
+    } finally {
+      registryLoading = false;
+    }
+  }
+
+  function openStore(): void {
+    tab = 'store';
+    if (registry === null) void loadStore(false);
+  }
+
+  /** The installed version of a registry plugin, or null if not installed. */
+  function installedVersion(id: string): string | null {
+    return plugins.find((p) => p.id === id)?.version ?? null;
+  }
+
+  async function handleStoreInstall(entry: RegistryPlugin): Promise<void> {
+    installingId = entry.id;
+    const wasInstalled = installedVersion(entry.id) !== null;
+    try {
+      const root = getCurrentRootPath() || undefined;
+      await installFromRegistry(entry.id, entry.latest, root);
+      await loadPlugins();
+      await syncPluginClients();
+      showToast(
+        wasInstalled
+          ? `Updated ${entry.name} to ${entry.latest}`
+          : `Installed ${entry.name} — enable it in the Installed tab`,
+      );
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : `Could not install ${entry.name}`);
+    } finally {
+      installingId = null;
+    }
+  }
 
   // ── Settings panel state ─────────────────────────────────────────────
   /** Plugin id whose settings are currently expanded, or null if none. */
@@ -63,7 +126,7 @@
   let customPanelEl: HTMLDivElement | null = $state(null);
 
   async function handleFileSelect() {
-    const file = fileInput.files?.[0];
+    const file = fileInput?.files?.[0];
     if (!file) return;
     installing = true;
     installError = '';
@@ -75,7 +138,7 @@
       showToast(`Installation failed: ${installError}`);
     }
     installing = false;
-    fileInput.value = '';
+    if (fileInput) fileInput.value = '';
   }
 
   function promptRemove(id: string, name: string) {
@@ -267,6 +330,23 @@
     <code>manifest.json</code> and optional WASM/JS modules.
   </p>
 
+  <div class="plugins-tabs" role="tablist">
+    <button
+      class="plugins-tab"
+      class:active={tab === 'installed'}
+      role="tab"
+      aria-selected={tab === 'installed'}
+      onclick={() => (tab = 'installed')}
+    >Installed</button>
+    <button
+      class="plugins-tab"
+      class:active={tab === 'store'}
+      role="tab"
+      aria-selected={tab === 'store'}
+      onclick={openStore}
+    >Store</button>
+  </div>
+
   {#if showRemoveConfirm}
     <ConfirmModal
       isOpen={showRemoveConfirm}
@@ -278,8 +358,9 @@
     />
   {/if}
 
+  {#if tab === 'installed'}
   <div class="plugins-actions">
-    <button class="btn-confirm" onclick={() => fileInput.click()} disabled={installing}>
+    <button class="btn-confirm" onclick={() => fileInput?.click()} disabled={installing}>
       {installing ? 'Installing...' : '+ Install Plugin'}
     </button>
     <input
@@ -417,6 +498,72 @@
       {/each}
     </div>
   {/if}
+  {/if}
+
+  {#if tab === 'store'}
+    <div class="store-actions">
+      <button class="btn-sm" onclick={() => loadStore(true)} disabled={registryLoading}>
+        {registryLoading ? 'Refreshing…' : 'Refresh'}
+      </button>
+    </div>
+
+    {#if registryLoading && registry === null}
+      <p class="empty-message">Loading store…</p>
+    {:else if !registryConfigured}
+      <p class="empty-message">
+        No plugin store is configured. Set <code>registry_url</code> and
+        <code>registry_public_key</code> to enable the store.
+      </p>
+    {:else if registryError}
+      <p class="error-message">{registryError}</p>
+    {:else if (registry?.length ?? 0) === 0}
+      <p class="empty-message">The store has no plugins.</p>
+    {:else}
+      <div class="store-list">
+        {#each registry ?? [] as entry (entry.id)}
+          {@const installed = installedVersion(entry.id)}
+          {@const isUpdate = installed !== null && installed !== entry.latest}
+          <div class="store-card">
+            <div class="store-card-head">
+              <span class="store-card-name">{entry.name}</span>
+              <span class="store-card-meta">v{entry.latest}{entry.author ? ` · ${entry.author}` : ''}{entry.category ? ` · ${entry.category}` : ''}</span>
+            </div>
+            {#if entry.description}<p class="store-card-desc">{entry.description}</p>{/if}
+            {#if entry.permissions.length > 0}
+              <div class="permissions-list" role="group" aria-label="Requested permissions">
+                {#each entry.permissions as perm}
+                  <span
+                    class="perm-badge"
+                    class:perm-badge--warning={perm === 'local_http_fetch' || perm === 'write_databases' || perm === 'write_files'}
+                    title={permissionDescription(perm)}
+                  >{perm}</span>
+                {/each}
+              </div>
+            {/if}
+            <div class="store-card-actions">
+              {#if installed !== null && !isUpdate}
+                <button class="btn-sm" disabled>Installed</button>
+              {:else}
+                <button
+                  class="btn-confirm btn-sm"
+                  onclick={() => handleStoreInstall(entry)}
+                  disabled={installingId === entry.id}
+                >
+                  {#if installingId === entry.id}
+                    {isUpdate ? 'Updating…' : 'Installing…'}
+                  {:else if isUpdate}
+                    Update to {entry.latest}
+                  {:else}
+                    Install
+                  {/if}
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  {/if}
 </div>
 
 <style>
@@ -437,6 +584,85 @@
     background: var(--color-surface-tertiary);
     padding: 0.125rem 0.25rem;
     border-radius: 3px;
+  }
+
+  .plugins-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--color-border-primary);
+    margin-bottom: 1rem;
+  }
+
+  .plugins-tab {
+    padding: 6px 12px;
+    font-size: 0.875rem;
+    font-family: var(--font-sans);
+    color: var(--color-text-secondary);
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    cursor: pointer;
+  }
+
+  .plugins-tab:hover {
+    color: var(--color-text-primary);
+  }
+
+  .plugins-tab.active {
+    color: var(--color-interactive);
+    border-bottom-color: var(--color-interactive);
+    font-weight: 600;
+  }
+
+  .store-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 0.75rem;
+  }
+
+  .store-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .store-card {
+    padding: 12px 14px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: var(--border-radius-md);
+    background: var(--color-surface-secondary);
+  }
+
+  .store-card-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .store-card-name {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--color-text-primary);
+  }
+
+  .store-card-meta {
+    font-size: 0.75rem;
+    color: var(--color-text-tertiary);
+  }
+
+  .store-card-desc {
+    margin: 6px 0 8px;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--color-text-secondary);
+  }
+
+  .store-card-actions {
+    margin-top: 10px;
+    display: flex;
+    justify-content: flex-end;
   }
 
   .plugins-actions {

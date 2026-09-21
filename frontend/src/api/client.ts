@@ -131,4 +131,7 @@ export {
   deletePlugin,
   getPluginSettings,
   updatePluginSettings,
+  getPluginRegistry,
+  refreshPluginRegistry,
+  installFromRegistry,
 } from './plugins';
