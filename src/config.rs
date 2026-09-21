@@ -35,6 +35,18 @@ pub struct Settings {
     /// Env: comma-separated `HNOTES_CORS_EXTENSION_IDS=abc,def`.
     #[serde(default)]
     pub cors_extension_ids: Vec<String>,
+
+    /// §70 — base URL of the plugin-store index (`registry.json`; the detached
+    /// signature is fetched from `<url>.sig`). Empty disables the store.
+    /// Env: `HNOTES_REGISTRY_URL`.
+    #[serde(default)]
+    pub registry_url: String,
+
+    /// §70 — trusted Ed25519 public key (base64) for the registry source. The
+    /// backend verifies `registry.json` against it. Empty disables the store.
+    /// Env: `HNOTES_REGISTRY_PUBLIC_KEY`.
+    #[serde(default)]
+    pub registry_public_key: String,
 }
 
 /// The default data directory when neither `config.yaml` nor `HNOTES_DATA_DIR`
@@ -81,6 +93,8 @@ impl Settings {
             .set_default("rate_limit_lockout_seconds", 30_i64)?
             .set_default("trusted_proxies", Vec::<String>::new())?
             .set_default("cors_extension_ids", Vec::<String>::new())?
+            .set_default("registry_url", "")?
+            .set_default("registry_public_key", "")?
             .add_source(config::File::with_name("config").required(false))
             .add_source(
                 Environment::with_prefix("HNOTES")
@@ -141,6 +155,8 @@ mod tests {
             rate_limit_lockout_seconds: 30,
             trusted_proxies: vec![],
             cors_extension_ids: vec![],
+            registry_url: String::new(),
+            registry_public_key: String::new(),
         };
         assert!(s.trusted_proxies.is_empty());
         assert!(s.cors_extension_ids.is_empty());
@@ -175,6 +191,8 @@ mod tests {
             rate_limit_lockout_seconds: 30,
             trusted_proxies: vec![],
             cors_extension_ids: vec![],
+            registry_url: String::new(),
+            registry_public_key: String::new(),
         };
         assert!(s.cors_extension_ids.is_empty());
     }

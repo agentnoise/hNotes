@@ -40,6 +40,7 @@ pub mod workspaces;
 pub mod ai;
 pub mod api_keys;
 pub mod auth;
+pub mod plugin_registry;
 pub mod plugins;
 
 // Re-export state for convenience
@@ -167,6 +168,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/change-pincode", post(auth::change_pincode))
         .route("/api-keys", get(api_keys::list_api_keys).post(api_keys::create_api_key))
         .route("/api-keys/:id", delete(api_keys::delete_api_key))
+        .route("/plugin-registry", get(plugin_registry::get_registry))
+        .route("/plugin-registry/refresh", post(plugin_registry::refresh_registry))
         .route("/plugins", get(plugins::list_plugins).post(plugins::upload_plugin))
         .route("/plugins/:id", get(plugins::get_plugin_detail).delete(plugins::delete_plugin))
         .route("/plugins/:id/enable", put(plugins::enable_plugin))

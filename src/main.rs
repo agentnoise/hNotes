@@ -274,6 +274,13 @@ async fn main() {
     let ai_manager = crate::ai::AiManager::new(settings.data_dir.clone()).await;
     let git_creds = crate::git::GitCredStore::new(settings.data_dir.clone()).await;
 
+    // §70 — initialize the plugin-store registry client from config (disabled
+    // when no URL/key is set).
+    crate::plugins::registry::init_registry(
+        settings.registry_url.clone(),
+        settings.registry_public_key.clone(),
+    );
+
     // Initialize plugin runtime
     info!("Initializing plugin runtime...");
     let plugin_runtime = crate::plugins::PluginRuntime::new()
