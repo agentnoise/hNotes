@@ -170,6 +170,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api-keys/:id", delete(api_keys::delete_api_key))
         .route("/plugin-registry", get(plugin_registry::get_registry))
         .route("/plugin-registry/refresh", post(plugin_registry::refresh_registry))
+        .route("/plugin-registry/install", post(plugin_registry::install_from_registry))
         .route("/plugins", get(plugins::list_plugins).post(plugins::upload_plugin))
         .route("/plugins/:id", get(plugins::get_plugin_detail).delete(plugins::delete_plugin))
         .route("/plugins/:id/enable", put(plugins::enable_plugin))

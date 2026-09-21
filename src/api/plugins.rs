@@ -234,13 +234,24 @@ pub async fn enable_plugin(
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
 ) -> Result<(StatusCode, Json<PluginSummary>), AppError> {
     plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
+    let plugin = enable_and_load(&state, &plugin_id).await?;
+    Ok((StatusCode::OK, Json(PluginSummary::from(&plugin))))
+}
 
+/// Mark a plugin enabled and (if it has a server section) load its WASM into
+/// the runtime. Shared by `enable_plugin` and the §70 store install/update path
+/// so re-enabling after an update actually reloads the module (avoids the
+/// "enabled but not loaded until restart" state).
+pub(crate) async fn enable_and_load(
+    state: &AppState,
+    plugin_id: &str,
+) -> Result<InstalledPlugin, AppError> {
     let storage = state.storage.clone();
     let runtime = state.plugin_runtime.clone();
 
     let plugin = {
         let storage = storage.clone();
-        let pid = plugin_id.clone();
+        let pid = plugin_id.to_string();
         blocking(move || -> io::Result<InstalledPlugin> {
             let root = storage.root_dir();
             plugins::set_plugin_enabled(root, &pid, true)
@@ -296,7 +307,7 @@ pub async fn enable_plugin(
         }
     }
 
-    Ok((StatusCode::OK, Json(PluginSummary::from(&plugin))))
+    Ok(plugin)
 }
 
 pub async fn disable_plugin(

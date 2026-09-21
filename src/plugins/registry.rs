@@ -67,7 +67,6 @@ fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Hex-encode bytes (lowercase).
-#[allow(dead_code)] // used by sha256 helpers below (§70 phase 2: install verification)
 pub fn to_hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -77,16 +76,35 @@ pub fn to_hex(bytes: &[u8]) -> String {
 }
 
 /// SHA-256 of `bytes`, lowercase hex.
-#[allow(dead_code)] // §70 phase 2: verify a downloaded package before install
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
     to_hex(digest.as_ref())
 }
 
 /// Whether `bytes` hashes to `expected_hex` (case-insensitive).
-#[allow(dead_code)] // §70 phase 2: verify a downloaded package before install
 pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
     sha256_hex(bytes).eq_ignore_ascii_case(expected_hex.trim())
+}
+
+/// Dotted-version comparison: is `a` >= `b`? Compares numeric components
+/// left-to-right (so 0.10 > 0.9); non-numeric/pre-release suffixes parse as 0.
+/// Used for the registry `min_host` gate.
+pub fn version_gte(a: &str, b: &str) -> bool {
+    fn parts(s: &str) -> Vec<u64> {
+        s.trim()
+            .split('.')
+            .map(|p| p.trim().parse::<u64>().unwrap_or(0))
+            .collect()
+    }
+    let (va, vb) = (parts(a), parts(b));
+    for i in 0..va.len().max(vb.len()) {
+        let x = va.get(i).copied().unwrap_or(0);
+        let y = vb.get(i).copied().unwrap_or(0);
+        if x != y {
+            return x > y;
+        }
+    }
+    true
 }
 
 /// Verify a detached Ed25519 `signature_b64` over `message` with a base64
@@ -173,6 +191,22 @@ impl PluginRegistry {
             });
         }
         Ok(registry)
+    }
+
+    /// Download raw bytes from a URL (e.g. a plugin package). Caller verifies
+    /// the sha256; there is no host restriction (packages may live anywhere).
+    pub async fn fetch_bytes(&self, url: &str) -> Result<Vec<u8>, String> {
+        let body = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| format!("download failed: {e}"))?
+            .bytes()
+            .await
+            .map_err(|e| format!("reading download: {e}"))?;
+        Ok(body.to_vec())
     }
 
     /// Fetch `registry.json` + `registry.json.sig`, verify the signature, parse.
@@ -293,5 +327,16 @@ mod tests {
     fn unconfigured_registry_is_disabled() {
         let r = PluginRegistry::new(String::new(), String::new());
         assert!(!r.is_configured());
+    }
+
+    #[test]
+    fn version_gte_compares_numerically() {
+        assert!(version_gte("0.33.0", "0.33.0")); // equal
+        assert!(version_gte("0.34.0", "0.33.0"));
+        assert!(version_gte("0.10.0", "0.9.0")); // numeric, not lexical
+        assert!(version_gte("1.0.0", "0.99.99"));
+        assert!(!version_gte("0.32.0", "0.33.0"));
+        assert!(!version_gte("0.9.0", "0.10.0"));
+        assert!(version_gte("0.33.1", "0.33")); // trailing components default 0
     }
 }
