@@ -127,7 +127,7 @@ describe('editorPrefs store — auto-attribute rules (§58 expansion)', () => {
 
   it('sets, reads, and persists rules', () => {
     const rules: AutoAttrRule[] = [
-      { id: 'r1', folder: 'projects/**', name: '*meeting*', attributes: [{ key: 'status', value: 'active' }], tags: ['work'] },
+      { id: 'r1', folders: ['projects/**'], name: '*meeting*', attributes: [{ key: 'status', value: 'active' }], tags: ['work'] },
     ];
     setAutoAttributeRules(rules);
     expect(getAutoAttributeRules()).toEqual(rules);
@@ -138,7 +138,7 @@ describe('editorPrefs store — auto-attribute rules (§58 expansion)', () => {
   });
 
   it('resetStore clears rules', () => {
-    setAutoAttributeRules([{ id: 'r', folder: '', name: '', attributes: [], tags: ['x'] }]);
+    setAutoAttributeRules([{ id: 'r', folders: [], name: '', attributes: [], tags: ['x'] }]);
     resetStore();
     expect(getAutoAttributeRules()).toEqual([]);
   });

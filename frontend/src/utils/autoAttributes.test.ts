@@ -133,15 +133,28 @@ describe('globToRegExp / matchesGlob', () => {
 });
 
 describe('ruleMatches', () => {
-  const rule: AutoAttrRule = { id: 'r', folder: 'projects/**', name: '*meeting*', attributes: [], tags: [] };
+  const rule: AutoAttrRule = { id: 'r', folders: ['projects/**'], name: '*meeting*', attributes: [], tags: [] };
   it('requires both folder and name to match', () => {
     expect(ruleMatches(rule, { title: 'team-meeting', workspace: 'W', folder: 'projects/acme' })).toBe(true);
     expect(ruleMatches(rule, { title: 'team-meeting', workspace: 'W', folder: 'journal' })).toBe(false);
     expect(ruleMatches(rule, { title: 'standup', workspace: 'W', folder: 'projects/acme' })).toBe(false);
   });
   it('empty patterns match any', () => {
-    const anyRule: AutoAttrRule = { id: 'a', folder: '', name: '', attributes: [], tags: [] };
+    const anyRule: AutoAttrRule = { id: 'a', folders: [], name: '', attributes: [], tags: [] };
     expect(ruleMatches(anyRule, { title: 'x', workspace: 'W', folder: 'whatever' })).toBe(true);
+  });
+  it('matches when ANY of several folders match', () => {
+    const multi: AutoAttrRule = {
+      id: 'm',
+      folders: ['projects/**', 'clients/**', 'inbox'],
+      name: '',
+      attributes: [],
+      tags: [],
+    };
+    expect(ruleMatches(multi, { title: 'n', workspace: 'W', folder: 'projects/acme' })).toBe(true);
+    expect(ruleMatches(multi, { title: 'n', workspace: 'W', folder: 'clients/beta' })).toBe(true);
+    expect(ruleMatches(multi, { title: 'n', workspace: 'W', folder: 'inbox' })).toBe(true);
+    expect(ruleMatches(multi, { title: 'n', workspace: 'W', folder: 'journal' })).toBe(false);
   });
 });
 
@@ -150,7 +163,7 @@ describe('applyAutoAttributeRules', () => {
 
   it('applies attributes and tags from a matching rule', () => {
     const rules: AutoAttrRule[] = [
-      { id: 'r1', folder: 'projects/**', name: '', attributes: [{ key: 'status', value: 'active' }], tags: ['work', '{{folder}}'] },
+      { id: 'r1', folders: ['projects/**'], name: '', attributes: [{ key: 'status', value: 'active' }], tags: ['work', '{{folder}}'] },
     ];
     const out = applyAutoAttributeRules('# Hi', rules, baseCtx);
     const fm = parseFrontmatter(out)!;
@@ -160,23 +173,23 @@ describe('applyAutoAttributeRules', () => {
 
   it('skips non-matching rules', () => {
     const rules: AutoAttrRule[] = [
-      { id: 'r', folder: 'journal/**', name: '', attributes: [{ key: 'x', value: '1' }], tags: ['j'] },
+      { id: 'r', folders: ['journal/**'], name: '', attributes: [{ key: 'x', value: '1' }], tags: ['j'] },
     ];
     expect(applyAutoAttributeRules('# Hi', rules, baseCtx)).toBe('# Hi');
   });
 
   it('unions tags across multiple matching rules, case-insensitive dedupe', () => {
     const rules: AutoAttrRule[] = [
-      { id: 'r1', folder: 'projects/**', name: '', attributes: [], tags: ['Work'] },
-      { id: 'r2', folder: '', name: '*meeting*', attributes: [], tags: ['work', 'meeting'] },
+      { id: 'r1', folders: ['projects/**'], name: '', attributes: [], tags: ['Work'] },
+      { id: 'r2', folders: [], name: '*meeting*', attributes: [], tags: ['work', 'meeting'] },
     ];
     expect(extractTags(applyAutoAttributeRules('# Hi', rules, baseCtx))).toEqual(['Work', 'meeting']);
   });
 
   it('existing frontmatter and earlier rules win for attributes', () => {
     const rules: AutoAttrRule[] = [
-      { id: 'r1', folder: 'projects/**', name: '', attributes: [{ key: 'status', value: 'first' }], tags: [] },
-      { id: 'r2', folder: '', name: '', attributes: [{ key: 'status', value: 'second' }, { key: 'author', value: 'me' }], tags: [] },
+      { id: 'r1', folders: ['projects/**'], name: '', attributes: [{ key: 'status', value: 'first' }], tags: [] },
+      { id: 'r2', folders: [], name: '', attributes: [{ key: 'status', value: 'second' }, { key: 'author', value: 'me' }], tags: [] },
     ];
     const out = applyAutoAttributeRules('---\nstatus: keep\n---\n# Hi', rules, baseCtx);
     const fm = parseFrontmatter(out)!;
@@ -186,7 +199,7 @@ describe('applyAutoAttributeRules', () => {
 
   it('never writes the reserved tags/banner keys as attributes', () => {
     const rules: AutoAttrRule[] = [
-      { id: 'r', folder: '', name: '', attributes: [{ key: 'tags', value: 'nope' }, { key: 'banner', value: 'nope' }], tags: ['real'] },
+      { id: 'r', folders: [], name: '', attributes: [{ key: 'tags', value: 'nope' }, { key: 'banner', value: 'nope' }], tags: ['real'] },
     ];
     const out = applyAutoAttributeRules('# Hi', rules, baseCtx);
     const fm = parseFrontmatter(out)!;

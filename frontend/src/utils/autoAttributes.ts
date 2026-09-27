@@ -17,16 +17,19 @@ export interface AutoAttribute {
 
 /**
  * A conditional auto-attribute rule (§58 expansion). A rule applies to a new
- * note when its `folder` glob matches the note's parent folder AND its `name`
- * glob matches the note's base name (an empty pattern matches anything). A
- * matching rule contributes both frontmatter `attributes` and `tags`.
+ * note when ANY of its `folders` globs matches the note's parent folder AND its
+ * `name` glob matches the note's base name. An empty `folders` list (or an
+ * empty entry) matches any folder; an empty `name` matches any name. A matching
+ * rule contributes both frontmatter `attributes` and `tags`.
  */
 export interface AutoAttrRule {
   id: string;
-  /** Glob against the note's parent folder path (`/`-joined, no extension).
-   *  '' = any folder. `projects` = exactly that folder; `projects/*` = its
-   *  direct subfolders; `projects/**` = it and everything beneath it. */
-  folder: string;
+  /** Globs against the note's parent folder path (`/`-joined, no extension).
+   *  The folder condition matches when ANY listed glob matches; an empty list
+   *  (or an empty entry) matches any folder. Per glob: `projects` = exactly
+   *  that folder; `projects/*` = its direct subfolders; `projects/**` = it and
+   *  everything beneath it. */
+  folders: string[];
   /** Glob against the note's base name (no extension). '' = any name. */
   name: string;
   attributes: AutoAttribute[];
@@ -151,9 +154,15 @@ export function applyAutoAttributes(
   return out;
 }
 
-/** Whether a rule applies to a note with the given base name + parent folder. */
+/** Whether a rule applies to a note with the given base name + parent folder.
+ *  The name glob must match, and (when the rule lists any folders) at least one
+ *  folder glob must match the note's parent folder. An empty folder list means
+ *  "any folder". */
 export function ruleMatches(rule: AutoAttrRule, ctx: AutoAttrContext): boolean {
-  return matchesGlob(rule.folder, ctx.folder ?? '') && matchesGlob(rule.name, ctx.title);
+  if (!matchesGlob(rule.name, ctx.title)) return false;
+  const folders = rule.folders ?? [];
+  if (folders.length === 0) return true;
+  return folders.some((f) => matchesGlob(f, ctx.folder ?? ''));
 }
 
 /**

@@ -73,14 +73,24 @@ function readStoredAutoAttrRules(): AutoAttrRule[] {
       const parsed: unknown = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
       return parsed
-        .filter((r): r is AutoAttrRule => !!r && typeof r.id === 'string')
-        .map((r) => ({
-          id: r.id,
-          folder: typeof r.folder === 'string' ? r.folder : '',
-          name: typeof r.name === 'string' ? r.name : '',
-          attributes: isAttrArray(r.attributes) ? r.attributes : [],
-          tags: Array.isArray(r.tags) ? r.tags.filter((t): t is string => typeof t === 'string') : [],
-        }));
+        .filter((r): r is Record<string, unknown> => !!r && typeof (r as Record<string, unknown>).id === 'string')
+        .map((r): AutoAttrRule => {
+          // Migrate legacy single `folder: string` → `folders: string[]`.
+          const folders = Array.isArray(r.folders)
+            ? (r.folders as unknown[]).filter((f): f is string => typeof f === 'string')
+            : typeof r.folder === 'string' && r.folder !== ''
+              ? [r.folder]
+              : [];
+          return {
+            id: r.id as string,
+            folders,
+            name: typeof r.name === 'string' ? r.name : '',
+            attributes: isAttrArray(r.attributes) ? r.attributes : [],
+            tags: Array.isArray(r.tags)
+              ? (r.tags as unknown[]).filter((t): t is string => typeof t === 'string')
+              : [],
+          };
+        });
     } catch {
       return [];
     }
@@ -89,7 +99,7 @@ function readStoredAutoAttrRules(): AutoAttrRule[] {
   const legacy = readStoredAutoAttrs();
   if (legacy.length === 0) return [];
   const migrated: AutoAttrRule[] = [
-    { id: newRuleId(), folder: '', name: '', attributes: legacy, tags: [] },
+    { id: newRuleId(), folders: [], name: '', attributes: legacy, tags: [] },
   ];
   safeSetItem(AUTO_ATTR_RULES_KEY, JSON.stringify(migrated));
   return migrated;

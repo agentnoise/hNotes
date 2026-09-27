@@ -19,9 +19,13 @@
     key: string;
     value: string;
   }
+  interface FolderRow {
+    rid: number;
+    value: string;
+  }
   interface EditRule {
     id: string;
-    folder: string;
+    folders: FolderRow[];
     name: string;
     attrs: AttrRow[];
     tagsText: string;
@@ -40,7 +44,7 @@
   let rules = $state<EditRule[]>(
     getAutoAttributeRules().map((r) => ({
       id: r.id,
-      folder: r.folder,
+      folders: r.folders.map((f) => ({ rid: nextId++, value: f })),
       name: r.name,
       attrs: r.attributes.map((a) => ({ rid: nextId++, key: a.key, value: a.value })),
       tagsText: r.tags.join(', '),
@@ -57,7 +61,7 @@
   function persist(): void {
     const cleaned: AutoAttrRule[] = rules.map((r) => ({
       id: r.id,
-      folder: r.folder.trim(),
+      folders: r.folders.map((f) => f.value.trim()).filter((f) => f.length > 0),
       name: r.name.trim(),
       attributes: r.attrs
         .map((a) => ({ key: a.key.trim(), value: a.value }))
@@ -68,15 +72,35 @@
   }
 
   function addRule(): void {
-    rules = [...rules, { id: newId(), folder: '', name: '', attrs: [], tagsText: '' }];
+    // Start with one empty folder input to type into; blank = any folder.
+    rules = [...rules, { id: newId(), folders: [{ rid: nextId++, value: '' }], name: '', attrs: [], tagsText: '' }];
     // Don't persist an empty rule until it has content.
   }
   function removeRule(id: string): void {
     rules = rules.filter((r) => r.id !== id);
     persist();
   }
-  function updateRuleField(id: string, field: 'folder' | 'name' | 'tagsText', value: string): void {
+  function updateRuleField(id: string, field: 'name' | 'tagsText', value: string): void {
     rules = rules.map((r) => (r.id === id ? { ...r, [field]: value } : r));
+    persist();
+  }
+  function addFolder(id: string): void {
+    rules = rules.map((r) =>
+      r.id === id ? { ...r, folders: [...r.folders, { rid: nextId++, value: '' }] } : r,
+    );
+  }
+  function removeFolder(id: string, rid: number): void {
+    rules = rules.map((r) =>
+      r.id === id ? { ...r, folders: r.folders.filter((f) => f.rid !== rid) } : r,
+    );
+    persist();
+  }
+  function updateFolder(id: string, rid: number, value: string): void {
+    rules = rules.map((r) =>
+      r.id === id
+        ? { ...r, folders: r.folders.map((f) => (f.rid === rid ? { ...f, value } : f)) }
+        : r,
+    );
     persist();
   }
   function addAttr(id: string): void {
@@ -124,15 +148,29 @@
     <div class="rule-card">
       <div class="rule-head">
         <div class="match-fields">
-          <label class="match-field">
-            <span>Folder</span>
-            <input
-              type="text"
-              placeholder="any folder — e.g. projects/**"
-              value={rule.folder}
-              oninput={(e) => updateRuleField(rule.id, 'folder', (e.target as HTMLInputElement).value)}
-            />
-          </label>
+          <div class="match-field">
+            <span>Folders <span class="field-hint">— matches any of these; blank = any folder</span></span>
+            {#each rule.folders as f (f.rid)}
+              <div class="folder-row">
+                <input
+                  class="folder-input"
+                  type="text"
+                  placeholder="any folder — e.g. projects/**"
+                  value={f.value}
+                  aria-label="Folder glob"
+                  oninput={(e) => updateFolder(rule.id, f.rid, (e.target as HTMLInputElement).value)}
+                />
+                <button
+                  type="button"
+                  class="attr-remove"
+                  onclick={() => removeFolder(rule.id, f.rid)}
+                  aria-label="Remove folder"
+                  title="Remove folder"
+                >×</button>
+              </div>
+            {/each}
+            <button type="button" class="ghost-add" onclick={() => addFolder(rule.id)}>+ folder</button>
+          </div>
           <label class="match-field">
             <span>Name</span>
             <input
@@ -221,8 +259,9 @@
 
   <p class="rules-help">
     Rules seed new markdown notes on create (existing notes and template values
-    are never overwritten). A rule applies when both its <strong>Folder</strong>
-    and <strong>Name</strong> globs match — leave a field blank to match any.
+    are never overwritten). A rule applies when <strong>any</strong> of its
+    <strong>Folders</strong> match (or it lists none) <em>and</em> its
+    <strong>Name</strong> glob matches — leave a field blank to match any.
     Globs: <code>*</code> within a folder, <code>**</code> across subfolders,
     <code>?</code> one character (e.g. <code>projects/**</code>,
     <code>*meeting*</code>, <code>20??-??-??</code>). Tokens in values/tags:
@@ -251,15 +290,31 @@
 
   .rule-head {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 8px;
   }
 
   .match-fields {
     display: flex;
-    gap: 8px;
+    flex-direction: column;
+    gap: 10px;
     flex: 1;
     min-width: 0;
+  }
+
+  .folder-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .folder-row .folder-input {
+    flex: 1;
+  }
+
+  .field-hint {
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
   }
 
   .match-field {
@@ -274,6 +329,7 @@
 
   .match-field input,
   .attr-input,
+  .folder-input,
   .tags-field input {
     padding: 5px 8px;
     font-size: 13px;
