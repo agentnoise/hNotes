@@ -47,7 +47,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Containerfile
-    image: hnotes-frontend:0.53.0
+    image: hnotes-frontend:0.54.0
     container_name: hnotes-frontend
     restart: unless-stopped
     # Plain depends_on (no health condition) — some podman-compose versions
