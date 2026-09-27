@@ -9,6 +9,9 @@
     getAutoAttributeRules,
     setAutoAttributeRules,
   } from '@stores/editorPrefs.svelte';
+  import { runAutoAttributesNow } from '@stores/autoAttributesSeed';
+  import { getCurrentRootPath } from '@stores/fileTree.svelte';
+  import { showToast } from '@stores/toast.svelte';
   import { isReservedAutoAttributeKey, type AutoAttrRule } from '@utils/autoAttributes';
 
   interface AttrRow {
@@ -94,6 +97,25 @@
         : r,
     );
     persist();
+  }
+
+  // §58 "Run now" — apply the current rules to every existing note.
+  let running = $state(false);
+  const hasRules = $derived(rules.length > 0);
+
+  async function runNow(): Promise<void> {
+    persist(); // make sure any in-flight edits are saved before running
+    running = true;
+    try {
+      const res = await runAutoAttributesNow(getCurrentRootPath() || undefined);
+      const parts = [`Updated ${res.updated} of ${res.scanned} note${res.scanned === 1 ? '' : 's'}`];
+      if (res.failed > 0) parts.push(`${res.failed} failed`);
+      showToast(parts.join(' · '));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Run failed');
+    } finally {
+      running = false;
+    }
   }
 </script>
 
@@ -186,7 +208,16 @@
     </div>
   {/each}
 
-  <button type="button" class="rule-add" onclick={addRule}>+ Add rule</button>
+  <div class="rules-actions">
+    <button type="button" class="rule-add" onclick={addRule}>+ Add rule</button>
+    <button
+      type="button"
+      class="btn-confirm run-now"
+      onclick={runNow}
+      disabled={running || !hasRules}
+      title="Apply these rules to every existing note now (adds only missing tags/attributes)"
+    >{running ? 'Running…' : 'Run now'}</button>
+  </div>
 
   <p class="rules-help">
     Rules seed new markdown notes on create (existing notes and template values
@@ -197,6 +228,9 @@
     <code>*meeting*</code>, <code>20??-??-??</code>). Tokens in values/tags:
     <code>{'{{date}}'}</code>, <code>{'{{title}}'}</code>,
     <code>{'{{folder}}'}</code>, <code>{'{{workspace}}'}</code>.
+    <strong>Run now</strong> applies the current rules to every existing note —
+    it only adds missing tags/attributes, never overwrites, so it's safe to
+    re-run.
   </p>
 </div>
 
@@ -320,6 +354,25 @@
   .rule-add:hover {
     color: var(--color-interactive);
     border-color: var(--color-interactive);
+  }
+
+  .rules-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* Reuse the global .btn-confirm colors; just size it to the settings row. */
+  .run-now {
+    padding: 5px 12px;
+    font-size: 12px;
+    border-radius: var(--border-radius-sm);
+  }
+
+  .run-now:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   .field-error {

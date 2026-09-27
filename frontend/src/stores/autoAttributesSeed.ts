@@ -12,10 +12,11 @@
  * note's parent folder and base name (derived from its path) drive which rules
  * apply (§58 expansion — folder/name globs, attributes + tags).
  */
-import { getNote, updateNote } from '@api/client';
+import { getNote, updateNote, getFileTree } from '@api/client';
 import { isAutoAttributesEnabled, getAutoAttributeRules } from './editorPrefs.svelte';
 import { getActiveWorkspace } from './workspaceStore.svelte';
 import { applyAutoAttributeRules, type AutoAttrContext } from '@utils/autoAttributes';
+import type { FileNode } from '@app-types/index';
 
 /** Split a workspace-relative note path into `{ title, folder }`:
  *  the base name minus `.md`, and the `/`-joined parent folder ('' at root). */
@@ -52,4 +53,60 @@ export async function seedAutoAttributesIntoNote(path: string, root?: string): P
   if (merged !== content) {
     await updateNote(path, { content: merged, expected_modified: modified ?? undefined }, root);
   }
+}
+
+/** Outcome of a retroactive "Run now" pass. */
+export interface AutoAttrRunResult {
+  /** Markdown notes examined. */
+  scanned: number;
+  /** Notes whose frontmatter the rules changed. */
+  updated: number;
+  /** Notes that couldn't be read or written (logged, skipped). */
+  failed: number;
+}
+
+/** Collect every markdown note path in the tree (skips folders, databases,
+ *  whiteboards, written notes, PDFs — auto-attributes only touch `.md`). */
+function collectNotePaths(nodes: FileNode[], out: string[]): void {
+  for (const node of nodes) {
+    if (node.is_dir) {
+      if (node.children) collectNotePaths(node.children, out);
+    } else if (node.path.toLowerCase().endsWith('.md')) {
+      out.push(node.path);
+    }
+  }
+}
+
+/**
+ * §58 "Run now" — apply the current rules retroactively to every existing
+ * markdown note. Same non-destructive merge as seed-on-create (existing
+ * frontmatter/tags win; only missing keys/tags are added), so it's safe to run
+ * repeatedly. Ignores the enabled toggle — this is an explicit user action —
+ * but no-ops when there are no rules. Sequential to avoid `expected_modified`
+ * races and backend load; a per-note failure is counted and skipped.
+ */
+export async function runAutoAttributesNow(root?: string): Promise<AutoAttrRunResult> {
+  const rules = getAutoAttributeRules();
+  const result: AutoAttrRunResult = { scanned: 0, updated: 0, failed: 0 };
+  if (rules.length === 0) return result;
+
+  const tree = await getFileTree(root);
+  const paths: string[] = [];
+  collectNotePaths(tree, paths);
+  result.scanned = paths.length;
+
+  for (const path of paths) {
+    try {
+      const { content, modified } = await getNote(path, root);
+      const merged = applyAutoAttributeRules(content, rules, contextFor(path));
+      if (merged !== content) {
+        await updateNote(path, { content: merged, expected_modified: modified ?? undefined }, root);
+        result.updated += 1;
+      }
+    } catch (e) {
+      console.error(`Auto-attributes run: failed on '${path}'`, e);
+      result.failed += 1;
+    }
+  }
+  return result;
 }
