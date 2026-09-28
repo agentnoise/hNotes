@@ -4,7 +4,7 @@ Requires=hnotes-backend.service
 After=hnotes-backend.service
 
 [Container]
-Image=ghcr.io/agentnoise/hnotes-frontend:0.54.0
+Image=ghcr.io/agentnoise/hnotes-frontend:0.55.0
 Pod=hnotes.pod
 # Pod members share a netns — reach the backend over localhost, not by hostname.
 Environment=BACKEND_UPSTREAM=127.0.0.1:9080
