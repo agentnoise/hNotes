@@ -11,7 +11,7 @@
  *    seeded with a user-defined set of frontmatter key/value pairs. Default off.
  */
 import { safeSetItem, safeGetItem } from '@utils/storage';
-import type { AutoAttribute, AutoAttrRule } from '@utils/autoAttributes';
+import type { AutoAttribute, AutoAttrFolder, AutoAttrRule } from '@utils/autoAttributes';
 
 const MASTHEAD_FROZEN_KEY = 'hnotes-masthead-frozen';
 const DROP_CAP_KEY = 'hnotes-drop-cap';
@@ -54,6 +54,44 @@ function isAttrArray(x: unknown): x is AutoAttribute[] {
   );
 }
 
+function toAttrArray(x: unknown): AutoAttribute[] {
+  return isAttrArray(x) ? x : [];
+}
+
+function toStringArray(x: unknown): string[] {
+  return Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [];
+}
+
+/** Normalise a stored rule's folder scopes across every historical shape:
+ *   - oldest: `{ folder: 'x', attributes, tags }` (single glob + rule-level a/t)
+ *   - middle: `{ folders: ['x','y'], attributes, tags }` (globs + rule-level a/t)
+ *   - current: `{ folders: [{ folder, attributes, tags }, …] }` (per-folder a/t)
+ *  Legacy shapes (rule carries `attributes`/`tags`/`folder`) fan the shared
+ *  attributes+tags out to one scope per glob. */
+function normalizeFolders(r: Record<string, unknown>): AutoAttrFolder[] {
+  const legacy = r.attributes !== undefined || r.tags !== undefined || typeof r.folder === 'string';
+  if (legacy) {
+    const attributes = toAttrArray(r.attributes);
+    const tags = toStringArray(r.tags);
+    let globs = Array.isArray(r.folders)
+      ? toStringArray(r.folders)
+      : typeof r.folder === 'string' && r.folder !== ''
+        ? [r.folder]
+        : [];
+    if (globs.length === 0) globs = ['']; // rule-level a/t with no folder → any folder
+    return globs.map((folder) => ({ folder, attributes, tags }));
+  }
+  // Current shape: array of {folder, attributes, tags}.
+  if (!Array.isArray(r.folders)) return [];
+  return r.folders
+    .filter((f): f is Record<string, unknown> => !!f && typeof f === 'object')
+    .map((f) => ({
+      folder: typeof f.folder === 'string' ? f.folder : '',
+      attributes: toAttrArray(f.attributes),
+      tags: toStringArray(f.tags),
+    }));
+}
+
 function newRuleId(): string {
   try {
     return crypto.randomUUID();
@@ -74,32 +112,20 @@ function readStoredAutoAttrRules(): AutoAttrRule[] {
       if (!Array.isArray(parsed)) return [];
       return parsed
         .filter((r): r is Record<string, unknown> => !!r && typeof (r as Record<string, unknown>).id === 'string')
-        .map((r): AutoAttrRule => {
-          // Migrate legacy single `folder: string` → `folders: string[]`.
-          const folders = Array.isArray(r.folders)
-            ? (r.folders as unknown[]).filter((f): f is string => typeof f === 'string')
-            : typeof r.folder === 'string' && r.folder !== ''
-              ? [r.folder]
-              : [];
-          return {
-            id: r.id as string,
-            folders,
-            name: typeof r.name === 'string' ? r.name : '',
-            attributes: isAttrArray(r.attributes) ? r.attributes : [],
-            tags: Array.isArray(r.tags)
-              ? (r.tags as unknown[]).filter((t): t is string => typeof t === 'string')
-              : [],
-          };
-        });
+        .map((r): AutoAttrRule => ({
+          id: r.id as string,
+          name: typeof r.name === 'string' ? r.name : '',
+          folders: normalizeFolders(r),
+        }));
     } catch {
       return [];
     }
   }
-  // Migrate a legacy flat list → one match-all rule.
+  // Migrate a legacy flat list → one match-all rule (any folder).
   const legacy = readStoredAutoAttrs();
   if (legacy.length === 0) return [];
   const migrated: AutoAttrRule[] = [
-    { id: newRuleId(), folders: [], name: '', attributes: legacy, tags: [] },
+    { id: newRuleId(), name: '', folders: [{ folder: '', attributes: legacy, tags: [] }] },
   ];
   safeSetItem(AUTO_ATTR_RULES_KEY, JSON.stringify(migrated));
   return migrated;

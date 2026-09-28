@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
-   * §58 (expansion) — editor for conditional auto-attribute rules. Each rule
-   * matches new notes by parent-folder + name glob and seeds both frontmatter
-   * attributes and tags. Reads/writes the global `editorPrefs` rule list,
-   * persisting a cleaned copy on every edit (mirrors the old flat editor).
+   * §58 (expansion) — editor for conditional auto-attribute rules. A rule's
+   * Name glob applies to all of its folders; each folder carries its OWN
+   * attributes + tags, so one rule can seed different tags/attributes for
+   * different folders. Persists a cleaned copy to `editorPrefs` on every edit.
    */
   import {
     getAutoAttributeRules,
@@ -19,16 +19,16 @@
     key: string;
     value: string;
   }
-  interface FolderRow {
-    rid: number;
-    value: string;
+  interface FolderScope {
+    fid: number;
+    folder: string;
+    attrs: AttrRow[];
+    tagsText: string;
   }
   interface EditRule {
     id: string;
-    folders: FolderRow[];
     name: string;
-    attrs: AttrRow[];
-    tagsText: string;
+    folders: FolderScope[];
   }
 
   let nextId = 0;
@@ -40,14 +40,21 @@
     }
   }
 
+  function emptyScope(): FolderScope {
+    return { fid: nextId++, folder: '', attrs: [], tagsText: '' };
+  }
+
   // Seed local editable state from the store.
   let rules = $state<EditRule[]>(
     getAutoAttributeRules().map((r) => ({
       id: r.id,
-      folders: r.folders.map((f) => ({ rid: nextId++, value: f })),
       name: r.name,
-      attrs: r.attributes.map((a) => ({ rid: nextId++, key: a.key, value: a.value })),
-      tagsText: r.tags.join(', '),
+      folders: r.folders.map((f) => ({
+        fid: nextId++,
+        folder: f.folder,
+        attrs: f.attributes.map((a) => ({ rid: nextId++, key: a.key, value: a.value })),
+        tagsText: f.tags.join(', '),
+      })),
     })),
   );
 
@@ -61,65 +68,78 @@
   function persist(): void {
     const cleaned: AutoAttrRule[] = rules.map((r) => ({
       id: r.id,
-      folders: r.folders.map((f) => f.value.trim()).filter((f) => f.length > 0),
       name: r.name.trim(),
-      attributes: r.attrs
-        .map((a) => ({ key: a.key.trim(), value: a.value }))
-        .filter((a) => a.key.length > 0 && !isReservedAutoAttributeKey(a.key)),
-      tags: parseTags(r.tagsText),
+      folders: r.folders.map((f) => ({
+        folder: f.folder.trim(),
+        attributes: f.attrs
+          .map((a) => ({ key: a.key.trim(), value: a.value }))
+          .filter((a) => a.key.length > 0 && !isReservedAutoAttributeKey(a.key)),
+        tags: parseTags(f.tagsText),
+      })),
     }));
     setAutoAttributeRules(cleaned);
   }
 
+  function patchRule(id: string, fn: (r: EditRule) => EditRule): void {
+    rules = rules.map((r) => (r.id === id ? fn(r) : r));
+  }
+  function patchFolder(ruleId: string, fid: number, fn: (f: FolderScope) => FolderScope): void {
+    patchRule(ruleId, (r) => ({
+      ...r,
+      folders: r.folders.map((f) => (f.fid === fid ? fn(f) : f)),
+    }));
+  }
+
   function addRule(): void {
-    // Start with one empty folder input to type into; blank = any folder.
-    rules = [...rules, { id: newId(), folders: [{ rid: nextId++, value: '' }], name: '', attrs: [], tagsText: '' }];
+    rules = [...rules, { id: newId(), name: '', folders: [emptyScope()] }];
     // Don't persist an empty rule until it has content.
   }
   function removeRule(id: string): void {
     rules = rules.filter((r) => r.id !== id);
     persist();
   }
-  function updateRuleField(id: string, field: 'name' | 'tagsText', value: string): void {
-    rules = rules.map((r) => (r.id === id ? { ...r, [field]: value } : r));
+  function updateRuleName(id: string, value: string): void {
+    patchRule(id, (r) => ({ ...r, name: value }));
     persist();
   }
-  function addFolder(id: string): void {
-    rules = rules.map((r) =>
-      r.id === id ? { ...r, folders: [...r.folders, { rid: nextId++, value: '' }] } : r,
-    );
+
+  function addFolder(ruleId: string): void {
+    patchRule(ruleId, (r) => ({ ...r, folders: [...r.folders, emptyScope()] }));
   }
-  function removeFolder(id: string, rid: number): void {
-    rules = rules.map((r) =>
-      r.id === id ? { ...r, folders: r.folders.filter((f) => f.rid !== rid) } : r,
-    );
+  function removeFolder(ruleId: string, fid: number): void {
+    patchRule(ruleId, (r) => ({ ...r, folders: r.folders.filter((f) => f.fid !== fid) }));
     persist();
   }
-  function updateFolder(id: string, rid: number, value: string): void {
-    rules = rules.map((r) =>
-      r.id === id
-        ? { ...r, folders: r.folders.map((f) => (f.rid === rid ? { ...f, value } : f)) }
-        : r,
-    );
+  function updateFolderGlob(ruleId: string, fid: number, value: string): void {
+    patchFolder(ruleId, fid, (f) => ({ ...f, folder: value }));
     persist();
   }
-  function addAttr(id: string): void {
-    rules = rules.map((r) =>
-      r.id === id ? { ...r, attrs: [...r.attrs, { rid: nextId++, key: '', value: '' }] } : r,
-    );
-  }
-  function removeAttr(id: string, rid: number): void {
-    rules = rules.map((r) =>
-      r.id === id ? { ...r, attrs: r.attrs.filter((a) => a.rid !== rid) } : r,
-    );
+  function updateFolderTags(ruleId: string, fid: number, value: string): void {
+    patchFolder(ruleId, fid, (f) => ({ ...f, tagsText: value }));
     persist();
   }
-  function updateAttr(id: string, rid: number, field: 'key' | 'value', value: string): void {
-    rules = rules.map((r) =>
-      r.id === id
-        ? { ...r, attrs: r.attrs.map((a) => (a.rid === rid ? { ...a, [field]: value } : a)) }
-        : r,
-    );
+
+  function addAttr(ruleId: string, fid: number): void {
+    patchFolder(ruleId, fid, (f) => ({
+      ...f,
+      attrs: [...f.attrs, { rid: nextId++, key: '', value: '' }],
+    }));
+  }
+  function removeAttr(ruleId: string, fid: number, rid: number): void {
+    patchFolder(ruleId, fid, (f) => ({ ...f, attrs: f.attrs.filter((a) => a.rid !== rid) }));
+    persist();
+  }
+  function updateAttr(
+    ruleId: string,
+    fid: number,
+    rid: number,
+    field: 'key' | 'value',
+    value: string,
+  ): void {
+    patchFolder(ruleId, fid, (f) => ({
+      ...f,
+      attrs: f.attrs.map((a) => (a.rid === rid ? { ...a, [field]: value } : a)),
+    }));
     persist();
   }
 
@@ -147,40 +167,15 @@
   {#each rules as rule (rule.id)}
     <div class="rule-card">
       <div class="rule-head">
-        <div class="match-fields">
-          <div class="match-field">
-            <span>Folders <span class="field-hint">— matches any of these; blank = any folder</span></span>
-            {#each rule.folders as f (f.rid)}
-              <div class="folder-row">
-                <input
-                  class="folder-input"
-                  type="text"
-                  placeholder="any folder — e.g. projects/**"
-                  value={f.value}
-                  aria-label="Folder glob"
-                  oninput={(e) => updateFolder(rule.id, f.rid, (e.target as HTMLInputElement).value)}
-                />
-                <button
-                  type="button"
-                  class="attr-remove"
-                  onclick={() => removeFolder(rule.id, f.rid)}
-                  aria-label="Remove folder"
-                  title="Remove folder"
-                >×</button>
-              </div>
-            {/each}
-            <button type="button" class="ghost-add" onclick={() => addFolder(rule.id)}>+ folder</button>
-          </div>
-          <label class="match-field">
-            <span>Name</span>
-            <input
-              type="text"
-              placeholder="any name — e.g. *meeting*"
-              value={rule.name}
-              oninput={(e) => updateRuleField(rule.id, 'name', (e.target as HTMLInputElement).value)}
-            />
-          </label>
-        </div>
+        <label class="match-field">
+          <span>Name <span class="field-hint">— applies to every folder below; blank = any name</span></span>
+          <input
+            type="text"
+            placeholder="any name — e.g. *meeting*"
+            value={rule.name}
+            oninput={(e) => updateRuleName(rule.id, (e.target as HTMLInputElement).value)}
+          />
+        </label>
         <button
           type="button"
           class="rule-remove"
@@ -190,58 +185,81 @@
         >×</button>
       </div>
 
-      <div class="rule-body">
-        <div class="field-group">
-          <span class="field-legend">Attributes</span>
-          {#each rule.attrs as a (a.rid)}
-            {@const reserved = isReservedAutoAttributeKey(a.key)}
-            <div class="attr-row">
+      <div class="folders">
+        {#each rule.folders as f (f.fid)}
+          <div class="folder-card">
+            <div class="folder-head">
               <input
-                class="attr-input"
-                class:invalid={reserved}
+                class="folder-input"
                 type="text"
-                placeholder="key"
-                value={a.key}
-                aria-label="Attribute key"
-                aria-invalid={reserved}
-                oninput={(e) => updateAttr(rule.id, a.rid, 'key', (e.target as HTMLInputElement).value)}
-              />
-              <input
-                class="attr-input"
-                type="text"
-                placeholder="value"
-                value={a.value}
-                aria-label="Attribute value"
-                disabled={reserved}
-                oninput={(e) => updateAttr(rule.id, a.rid, 'value', (e.target as HTMLInputElement).value)}
+                placeholder="any folder — e.g. projects/**"
+                value={f.folder}
+                aria-label="Folder glob"
+                oninput={(e) => updateFolderGlob(rule.id, f.fid, (e.target as HTMLInputElement).value)}
               />
               <button
                 type="button"
                 class="attr-remove"
-                onclick={() => removeAttr(rule.id, a.rid)}
-                aria-label="Remove attribute"
-                title="Remove"
+                onclick={() => removeFolder(rule.id, f.fid)}
+                aria-label="Remove folder"
+                title="Remove folder"
               >×</button>
             </div>
-            {#if reserved}
-              <p class="field-error" role="alert">
-                “{a.key.trim()}” is managed elsewhere — use the Tags field below for tags. This row won't be saved.
-              </p>
-            {/if}
-          {/each}
-          <button type="button" class="ghost-add" onclick={() => addAttr(rule.id)}>+ attribute</button>
-        </div>
 
-        <label class="field-group tags-field">
-          <span class="field-legend">Tags</span>
-          <input
-            type="text"
-            placeholder="comma-separated — e.g. work, {'{{folder}}'}"
-            value={rule.tagsText}
-            aria-label="Tags"
-            oninput={(e) => updateRuleField(rule.id, 'tagsText', (e.target as HTMLInputElement).value)}
-          />
-        </label>
+            <div class="field-group">
+              <span class="field-legend">Attributes</span>
+              {#each f.attrs as a (a.rid)}
+                {@const reserved = isReservedAutoAttributeKey(a.key)}
+                <div class="attr-row">
+                  <input
+                    class="attr-input"
+                    class:invalid={reserved}
+                    type="text"
+                    placeholder="key"
+                    value={a.key}
+                    aria-label="Attribute key"
+                    aria-invalid={reserved}
+                    oninput={(e) => updateAttr(rule.id, f.fid, a.rid, 'key', (e.target as HTMLInputElement).value)}
+                  />
+                  <input
+                    class="attr-input"
+                    type="text"
+                    placeholder="value"
+                    value={a.value}
+                    aria-label="Attribute value"
+                    disabled={reserved}
+                    oninput={(e) => updateAttr(rule.id, f.fid, a.rid, 'value', (e.target as HTMLInputElement).value)}
+                  />
+                  <button
+                    type="button"
+                    class="attr-remove"
+                    onclick={() => removeAttr(rule.id, f.fid, a.rid)}
+                    aria-label="Remove attribute"
+                    title="Remove"
+                  >×</button>
+                </div>
+                {#if reserved}
+                  <p class="field-error" role="alert">
+                    “{a.key.trim()}” is managed elsewhere — use the Tags field for tags. This row won't be saved.
+                  </p>
+                {/if}
+              {/each}
+              <button type="button" class="ghost-add" onclick={() => addAttr(rule.id, f.fid)}>+ attribute</button>
+            </div>
+
+            <label class="field-group tags-field">
+              <span class="field-legend">Tags</span>
+              <input
+                type="text"
+                placeholder="comma-separated — e.g. work, {'{{folder}}'}"
+                value={f.tagsText}
+                aria-label="Tags"
+                oninput={(e) => updateFolderTags(rule.id, f.fid, (e.target as HTMLInputElement).value)}
+              />
+            </label>
+          </div>
+        {/each}
+        <button type="button" class="ghost-add" onclick={() => addFolder(rule.id)}>+ folder</button>
       </div>
     </div>
   {/each}
@@ -259,13 +277,13 @@
 
   <p class="rules-help">
     Rules seed new markdown notes on create (existing notes and template values
-    are never overwritten). A rule applies when <strong>any</strong> of its
-    <strong>Folders</strong> match (or it lists none) <em>and</em> its
-    <strong>Name</strong> glob matches — leave a field blank to match any.
-    Globs: <code>*</code> within a folder, <code>**</code> across subfolders,
-    <code>?</code> one character (e.g. <code>projects/**</code>,
-    <code>*meeting*</code>, <code>20??-??-??</code>). Tokens in values/tags:
-    <code>{'{{date}}'}</code>, <code>{'{{title}}'}</code>,
+    are never overwritten). A rule's <strong>Name</strong> glob applies to all
+    of its folders; each <strong>folder</strong> then seeds its own
+    attributes + tags — so one rule can give different folders different tags.
+    Leave a field blank to match any. Globs: <code>*</code> within a folder,
+    <code>**</code> across subfolders, <code>?</code> one character (e.g.
+    <code>projects/**</code>, <code>*meeting*</code>, <code>20??-??-??</code>).
+    Tokens in values/tags: <code>{'{{date}}'}</code>, <code>{'{{title}}'}</code>,
     <code>{'{{folder}}'}</code>, <code>{'{{workspace}}'}</code>.
     <strong>Run now</strong> applies the current rules to every existing note —
     it only adds missing tags/attributes, never overwrites, so it's safe to
@@ -290,25 +308,8 @@
 
   .rule-head {
     display: flex;
-    align-items: flex-start;
+    align-items: flex-end;
     gap: 8px;
-  }
-
-  .match-fields {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    flex: 1;
-    min-width: 0;
-  }
-
-  .folder-row {
-    display: flex;
-    gap: 6px;
-  }
-
-  .folder-row .folder-input {
-    flex: 1;
   }
 
   .field-hint {
@@ -345,11 +346,32 @@
     border-color: var(--color-danger);
   }
 
-  .rule-body {
+  /* Per-folder scope: its own attributes + tags. */
+  .folders {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .folder-card {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    margin-top: 10px;
+    border: 1px solid var(--color-border-primary);
+    border-left: 3px solid var(--color-interactive);
+    border-radius: var(--border-radius-sm);
+    padding: 8px 10px;
+    background: var(--color-surface-primary);
+  }
+
+  .folder-head {
+    display: flex;
+    gap: 6px;
+  }
+
+  .folder-head .folder-input {
+    flex: 1;
   }
 
   .field-group {

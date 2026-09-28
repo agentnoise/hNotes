@@ -50,10 +50,8 @@ describe('runAutoAttributesNow', () => {
   it('applies a folder-scoped rule only to matching markdown notes', async () => {
     const rule: AutoAttrRule = {
       id: 'r1',
-      folders: ['inbox'],
       name: '',
-      attributes: [],
-      tags: ['auto'],
+      folders: [{ folder: 'inbox', attributes: [], tags: ['auto'] }],
     };
     mockGetRules.mockReturnValue([rule]);
 
@@ -86,7 +84,7 @@ describe('runAutoAttributesNow', () => {
 
   it('counts a failed note and keeps going', async () => {
     mockGetRules.mockReturnValue([
-      { id: 'r', folders: [], name: '', attributes: [], tags: ['t'] } as AutoAttrRule,
+      { id: 'r', name: '', folders: [{ folder: '', attributes: [], tags: ['t'] }] } as AutoAttrRule,
     ]);
     mockGetFileTree.mockResolvedValue([
       node({ path: 'a.md', is_dir: false }),

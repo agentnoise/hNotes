@@ -16,24 +16,32 @@ export interface AutoAttribute {
 }
 
 /**
- * A conditional auto-attribute rule (§58 expansion). A rule applies to a new
- * note when ANY of its `folders` globs matches the note's parent folder AND its
- * `name` glob matches the note's base name. An empty `folders` list (or an
- * empty entry) matches any folder; an empty `name` matches any name. A matching
- * rule contributes both frontmatter `attributes` and `tags`.
+ * One folder scope within a rule (§58): a folder glob plus the attributes and
+ * tags to seed for notes in that folder. Different folders in the same rule can
+ * carry different attributes/tags.
+ */
+export interface AutoAttrFolder {
+  /** Glob against the note's parent folder path (`/`-joined, no extension).
+   *  '' = any folder. `projects` = exactly that folder; `projects/*` = its
+   *  direct subfolders; `projects/**` = it and everything beneath it. */
+  folder: string;
+  attributes: AutoAttribute[];
+  tags: string[];
+}
+
+/**
+ * A conditional auto-attribute rule (§58 expansion). The rule's `name` glob
+ * applies to all its folders; each `folders` entry then contributes its OWN
+ * attributes + tags for notes whose parent folder matches that entry's glob.
+ * So one rule can seed different tags/attributes for different folders. An
+ * empty `name` matches any name; an empty folder glob matches any folder.
  */
 export interface AutoAttrRule {
   id: string;
-  /** Globs against the note's parent folder path (`/`-joined, no extension).
-   *  The folder condition matches when ANY listed glob matches; an empty list
-   *  (or an empty entry) matches any folder. Per glob: `projects` = exactly
-   *  that folder; `projects/*` = its direct subfolders; `projects/**` = it and
-   *  everything beneath it. */
-  folders: string[];
   /** Glob against the note's base name (no extension). '' = any name. */
   name: string;
-  attributes: AutoAttribute[];
-  tags: string[];
+  /** Per-folder scopes, each with its own attributes + tags. */
+  folders: AutoAttrFolder[];
 }
 
 export interface AutoAttrContext {
@@ -154,27 +162,39 @@ export function applyAutoAttributes(
   return out;
 }
 
-/** Whether a rule applies to a note with the given base name + parent folder.
- *  The name glob must match, and (when the rule lists any folders) at least one
- *  folder glob must match the note's parent folder. An empty folder list means
- *  "any folder". */
+/** Whether a rule applies to a note at all: its name glob matches AND at least
+ *  one of its folder scopes matches the note's parent folder. */
 export function ruleMatches(rule: AutoAttrRule, ctx: AutoAttrContext): boolean {
   if (!matchesGlob(rule.name, ctx.title)) return false;
   const folders = rule.folders ?? [];
-  if (folders.length === 0) return true;
-  return folders.some((f) => matchesGlob(f, ctx.folder ?? ''));
+  if (folders.length === 0) return false;
+  return folders.some((f) => matchesGlob(f.folder, ctx.folder ?? ''));
+}
+
+/** The folder scopes that apply to a note: from every rule whose name glob
+ *  matches, each folder scope whose glob matches the note's parent folder. */
+function matchingScopes(rules: AutoAttrRule[], ctx: AutoAttrContext): AutoAttrFolder[] {
+  const out: AutoAttrFolder[] = [];
+  for (const rule of rules) {
+    if (!matchesGlob(rule.name, ctx.title)) continue;
+    for (const fs of rule.folders ?? []) {
+      if (matchesGlob(fs.folder, ctx.folder ?? '')) out.push(fs);
+    }
+  }
+  return out;
 }
 
 /**
  * Apply the matching auto-attribute rules to a new note's frontmatter (§58
- * expansion). Non-destructive, seed-on-create semantics — exactly like
- * `applyAutoAttributes`, but folder/name-scoped and tag-aware:
+ * expansion). Non-destructive, seed-on-create semantics. The unit of
+ * application is the per-folder scope: for every rule whose `name` glob matches
+ * the note, each folder scope whose glob matches the note's parent folder
+ * contributes its own attributes + tags.
  *
- * - A rule applies when its folder + name globs both match (empty = any).
- * - **Attributes**: collected across matching rules in order; existing
- *   frontmatter always wins, and the first rule to set a key wins over later
+ * - **Attributes**: collected across matching scopes in order; existing
+ *   frontmatter always wins, and the first scope to set a key wins over later
  *   ones. Reserved keys (`banner`/`tags`) and empty-resolved values are skipped.
- * - **Tags**: the union of every matching rule's tags (tokens resolved) is
+ * - **Tags**: the union of every matching scope's tags (tokens resolved) is
  *   merged case-insensitively into the note's existing tags.
  *
  * Returns the (possibly unchanged) content.
@@ -184,15 +204,15 @@ export function applyAutoAttributeRules(
   rules: AutoAttrRule[],
   ctx: AutoAttrContext,
 ): string {
-  const matched = rules.filter((r) => ruleMatches(r, ctx));
-  if (matched.length === 0) return content;
+  const scopes = matchingScopes(rules, ctx);
+  if (scopes.length === 0) return content;
 
   const existing = parseFrontmatter(content) ?? {};
   const setKeys = new Set<string>(Object.keys(existing));
   let out = content;
 
-  for (const rule of matched) {
-    for (const attr of rule.attributes) {
+  for (const scope of scopes) {
+    for (const attr of scope.attributes ?? []) {
       const key = attr.key.trim();
       if (!key || isReservedAutoAttributeKey(key) || setKeys.has(key)) continue;
       const value = resolveAutoAttributeValue(attr.value, ctx).trim();
@@ -203,8 +223,8 @@ export function applyAutoAttributeRules(
   }
 
   const addTags: string[] = [];
-  for (const rule of matched) {
-    for (const t of rule.tags ?? []) {
+  for (const scope of scopes) {
+    for (const t of scope.tags ?? []) {
       const resolved = resolveAutoAttributeValue(t, ctx).trim();
       if (resolved) addTags.push(resolved);
     }
