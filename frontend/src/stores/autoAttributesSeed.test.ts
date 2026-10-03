@@ -5,7 +5,13 @@
  * mocked.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { runAutoAttributesNow } from '@stores/autoAttributesSeed';
+import {
+  runAutoAttributesNow,
+  contextFor,
+  overviewNotePath,
+  seedFolderOverview,
+  seedNewNoteContent,
+} from '@stores/autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
 import type { AutoAttrRule } from '@utils/autoAttributes';
 
@@ -99,5 +105,85 @@ describe('runAutoAttributesNow', () => {
     expect(res.scanned).toBe(2);
     expect(res.failed).toBe(1);
     expect(res.updated).toBe(1);
+  });
+});
+
+describe('folder overview notes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('overviewNotePath mirrors the backend naming', () => {
+    expect(overviewNotePath('projects')).toBe('projects/.projects.md');
+    expect(overviewNotePath('clients/acme')).toBe('clients/acme/.acme.md');
+    expect(overviewNotePath('/clients/acme/')).toBe('clients/acme/.acme.md');
+  });
+
+  it('contextFor treats an overview note as named after its folder', () => {
+    expect(contextFor('clients/acme/.acme.md')).toMatchObject({ title: 'acme', folder: 'clients/acme' });
+    // A dot-note that is NOT the folder's overview keeps its own name.
+    expect(contextFor('clients/acme/.other.md')).toMatchObject({ title: '.other', folder: 'clients/acme' });
+    expect(contextFor('clients/acme/note.md')).toMatchObject({ title: 'note', folder: 'clients/acme' });
+  });
+
+  it('seeds a new overview note with the folder-scoped rule and folder-name title', () => {
+    mockGetRules.mockReturnValue([
+      {
+        id: 'r',
+        name: 'acme',
+        folders: [{ folder: 'clients/*', attributes: [{ key: 'client', value: '{{title}}' }], tags: ['client'] }],
+      } as AutoAttrRule,
+    ]);
+    const out = seedNewNoteContent('', 'clients/acme/.acme.md');
+    expect(out).toContain('client: acme');
+    expect(out).toMatch(/tags:[\s\S]*client/);
+  });
+
+  it('seedFolderOverview read-merge-writes the backend-created overview', async () => {
+    mockGetRules.mockReturnValue([
+      { id: 'r', name: '', folders: [{ folder: 'inbox', attributes: [], tags: ['auto'] }] } as AutoAttrRule,
+    ]);
+    mockGetNote.mockResolvedValue({ content: '', modified: 5 });
+    mockUpdateNote.mockResolvedValue(undefined);
+
+    await seedFolderOverview('inbox', '/root');
+
+    expect(mockGetNote).toHaveBeenCalledWith('inbox/.inbox.md', '/root');
+    const [path, payload, root] = mockUpdateNote.mock.calls[0];
+    expect(path).toBe('inbox/.inbox.md');
+    expect(payload.content).toContain('auto');
+    expect(payload.expected_modified).toBe(5);
+    expect(root).toBe('/root');
+  });
+
+  it('seedFolderOverview swallows failures', async () => {
+    mockGetRules.mockReturnValue([
+      { id: 'r', name: '', folders: [{ folder: '', attributes: [], tags: ['t'] }] } as AutoAttrRule,
+    ]);
+    mockGetNote.mockRejectedValue(new Error('missing'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(seedFolderOverview('x')).resolves.toBeUndefined();
+    spy.mockRestore();
+  });
+
+  it('Run now includes overview notes via overview_path', async () => {
+    mockGetRules.mockReturnValue([
+      { id: 'r', name: '', folders: [{ folder: 'inbox', attributes: [], tags: ['auto'] }] } as AutoAttrRule,
+    ]);
+    mockGetFileTree.mockResolvedValue([
+      node({
+        path: 'inbox',
+        is_dir: true,
+        overview_path: 'inbox/.inbox.md',
+        children: [node({ path: 'inbox/a.md', is_dir: false })],
+      }),
+    ]);
+    mockGetNote.mockResolvedValue({ content: '# body', modified: 1 });
+    mockUpdateNote.mockResolvedValue(undefined);
+
+    const res = await runAutoAttributesNow('/root');
+    expect(res.scanned).toBe(2);
+    expect(res.updated).toBe(2);
+    expect(mockUpdateNote.mock.calls.map((c) => c[0])).toEqual(['inbox/.inbox.md', 'inbox/a.md']);
   });
 });

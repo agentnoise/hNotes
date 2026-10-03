@@ -10,7 +10,9 @@
  *
  * Both no-op cheaply (no I/O) when the feature is off or no rule matches. The
  * note's parent folder and base name (derived from its path) drive which rules
- * apply (§58 expansion — folder/name globs, attributes + tags).
+ * apply (§58 expansion — folder/name globs, attributes + tags). Folder
+ * overview notes are seeded too (`seedFolderOverview` on folder creation),
+ * matched as a note named after the folder, inside that folder.
  */
 import { getNote, updateNote, getFileTree } from '@api/client';
 import { isAutoAttributesEnabled, getAutoAttributeRules } from './editorPrefs.svelte';
@@ -28,9 +30,29 @@ function splitPath(path: string): { title: string; folder: string } {
   return { title: base.replace(/\.md$/i, ''), folder };
 }
 
-function contextFor(path: string): AutoAttrContext {
+/** Workspace-relative path of a folder's overview note
+ *  (`projects` → `projects/.projects.md`), mirroring the backend's
+ *  `overview_note_name`. */
+export function overviewNotePath(folderPath: string): string {
+  const norm = folderPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const name = norm.split('/').pop() ?? norm;
+  return `${norm}/.${name}.md`;
+}
+
+/** Rule-matching context for a note. A folder overview note
+ *  (`projects/.projects.md`) stands in for its folder, so its title is the
+ *  folder's name (`projects`, not `.projects`) — name globs and `{{title}}`
+ *  then see the folder name. Its folder is the folder itself, so a rule for
+ *  `projects` seeds that folder's overview like any other note in it. */
+export function contextFor(path: string): AutoAttrContext {
   const { title, folder } = splitPath(path);
-  return { title, folder, workspace: getActiveWorkspace()?.name ?? '' };
+  const folderName = folder.split('/').pop() ?? '';
+  const isOverview = folder !== '' && title === `.${folderName}`;
+  return {
+    title: isOverview ? folderName : title,
+    folder,
+    workspace: getActiveWorkspace()?.name ?? '',
+  };
 }
 
 /** Fold matching auto-attribute rules into known initial content (blank/new
@@ -55,6 +77,17 @@ export async function seedAutoAttributesIntoNote(path: string, root?: string): P
   }
 }
 
+/** Seed a folder's overview note after the folder was created (the backend
+ *  creates the overview empty alongside the folder). Best-effort: a failure is
+ *  logged and never fails the folder creation itself. */
+export async function seedFolderOverview(folderPath: string, root?: string): Promise<void> {
+  try {
+    await seedAutoAttributesIntoNote(overviewNotePath(folderPath), root);
+  } catch (e) {
+    console.error(`Auto-attributes: failed to seed overview for '${folderPath}'`, e);
+  }
+}
+
 /** Outcome of a retroactive "Run now" pass. */
 export interface AutoAttrRunResult {
   /** Markdown notes examined. */
@@ -66,10 +99,13 @@ export interface AutoAttrRunResult {
 }
 
 /** Collect every markdown note path in the tree (skips folders, databases,
- *  whiteboards, written notes, PDFs — auto-attributes only touch `.md`). */
+ *  whiteboards, written notes, PDFs — auto-attributes only touch `.md`).
+ *  Folder overview notes are hidden from the tree's children, so they're
+ *  picked up from each folder's `overview_path`. */
 function collectNotePaths(nodes: FileNode[], out: string[]): void {
   for (const node of nodes) {
     if (node.is_dir) {
+      if (node.overview_path) out.push(node.overview_path);
       if (node.children) collectNotePaths(node.children, out);
     } else if (node.path.toLowerCase().endsWith('.md')) {
       out.push(node.path);

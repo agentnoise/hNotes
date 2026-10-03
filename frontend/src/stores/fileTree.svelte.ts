@@ -5,7 +5,7 @@
  */
 
 import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
-import { seedNewNoteContent } from './autoAttributesSeed';
+import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
 import { isSelected, clearSelection } from './selectedNote.svelte';
 import { isOpen as isTabOpen, closeTab, openTab } from './tabs.svelte';
@@ -246,6 +246,8 @@ export async function createNewFolder(
 
   try {
     await createNote({ path: fullPath, is_folder: true }, currentRootPath || undefined);
+    // §58 — seed the backend-created overview note before it opens.
+    await seedFolderOverview(fullPath, currentRootPath || undefined);
     // Auto-expand parent folder
     if (parentPath) {
       expandPath(parentPath);
@@ -275,6 +277,7 @@ export async function createNewFolder(
       fullPath = parentPath ? `${parentPath}/${folderName}` : folderName;
       try {
         await createNote({ path: fullPath, is_folder: true }, currentRootPath || undefined);
+        await seedFolderOverview(fullPath, currentRootPath || undefined);
         if (parentPath) expandPath(parentPath);
         await refreshTree();
         refreshTags(); // Update tag index after folder create
@@ -379,7 +382,7 @@ export async function ensureOverviewNote(folderNode: FileNode): Promise<string |
 
   try {
     await createNote(
-      { path: overviewPath, content: '' },
+      { path: overviewPath, content: seedNewNoteContent('', overviewPath) },
       currentRootPath || undefined,
     );
     // Refresh tree so it picks up the new overview_path on the folder node
