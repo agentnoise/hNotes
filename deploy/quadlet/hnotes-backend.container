@@ -2,7 +2,7 @@
 Description=hnotes backend
 
 [Container]
-Image=ghcr.io/agentnoise/hnotes-backend:0.34.0
+Image=ghcr.io/agentnoise/hnotes-backend:latest
 Pod=hnotes.pod
 Volume=%h/.config/containers/hnotes:/home/hnotes/data:Z
 Environment=HNOTES_PORT=9080

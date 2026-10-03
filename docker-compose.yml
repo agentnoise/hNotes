@@ -18,7 +18,7 @@ services:
       dockerfile: Containerfile
       args:
         VERSION: "0.34.0"
-    image: hnotes-backend:0.34.0
+    image: hnotes-backend:latest
     container_name: hnotes-backend
     restart: unless-stopped
     environment:
