@@ -32,8 +32,8 @@ function overview(over: Partial<FolderOverview> = {}): FolderOverview {
       { path: 'Projects/Active/Lamp.md', name: 'Lamp', modified: now - 1000 },
     ],
     subfolders: [
-      { name: 'Active', path: 'Projects/Active', notes: 2, last_modified: now, overview_path: 'Projects/Active/.Active.md' },
-      { name: 'Archived', path: 'Projects/Archived', notes: 0, last_modified: null, overview_path: null },
+      { name: 'Active', path: 'Projects/Active', notes: 2, last_modified: now, overview_path: 'Projects/Active/.Active.md', open_tasks: 3 },
+      { name: 'Archived', path: 'Projects/Archived', notes: 0, last_modified: null, overview_path: null, open_tasks: 0 },
     ],
     databases: [{ name: 'Task', path: 'Projects/Active/Task.hnotesdb', rows: 1 }],
     tasks: { open: 12, done: 1, open_items: [{ path: 'Projects/Plan.md', line_number: 3, text: 'cut the panels' }] },
@@ -79,6 +79,12 @@ describe('FolderOverviewPanel', () => {
   it('separates every level of a nested path the same way', async () => {
     await show(overview({ recent: [{ path: 'Projects/Active/Desk lamp/Parts.md', name: 'Parts', modified: now }] }));
     expect(screen.getByText('Active / Desk lamp / Parts')).toBeTruthy();
+  });
+
+  it("shows a subfolder's open tasks", async () => {
+    await show(overview());
+    expect(screen.getByText(/2 notes · 3 tasks ·/)).toBeTruthy();
+    expect(screen.getByText('0 notes')).toBeTruthy();
   });
 
   it('shows the total when more tasks are open than listed', async () => {

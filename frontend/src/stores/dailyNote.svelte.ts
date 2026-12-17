@@ -118,6 +118,31 @@ async function ensureFolderSegments(folderPath: string, root: string | undefined
  * Returns the full path on success, or `null` on failure (with a toast).
  */
 export async function openOrCreateDailyNote(): Promise<string | null> {
+  const path = await ensureDailyNote();
+  if (path) openTab(path);
+  return path;
+}
+
+/** Workspace-relative path of the daily note for `date` (default today),
+ *  from the configured folder and date format. Pure: creates nothing. */
+export function getDailyNotePath(date: Date = new Date()): string {
+  const cfg = getDailyNoteConfig();
+  const name = formatDailyNoteName(cfg.format, date);
+  const folderPath = cfg.folder.replace(/^\/+|\/+$/g, '');
+  return folderPath ? `${folderPath}/${name}.md` : `${name}.md`;
+}
+
+/** True when a template is configured for daily notes. */
+export function hasDailyNoteTemplate(): boolean {
+  return getDailyNoteConfig().template !== NO_TEMPLATE;
+}
+
+/**
+ * Make sure today's daily note exists, creating it (and any missing folders)
+ * from the configured template, or blank with `body` as its text. Does not
+ * open it. Returns the path, or null on failure (with a toast).
+ */
+export async function ensureDailyNote(body = ''): Promise<string | null> {
   error = null;
 
   // Defense-in-depth: the FileTree button is disabled when no workspace
@@ -132,13 +157,10 @@ export async function openOrCreateDailyNote(): Promise<string | null> {
   const cfg = getDailyNoteConfig();
   const name = formatDailyNoteName(cfg.format);
   const folderPath = cfg.folder.replace(/^\/+|\/+$/g, '');
-  const fullPath = folderPath ? `${folderPath}/${name}.md` : `${name}.md`;
+  const fullPath = getDailyNotePath();
 
-  // 1. If today's note already exists, just open it — no duplicate.
-  if (pathExists(fullPath)) {
-    openTab(fullPath);
-    return fullPath;
-  }
+  // 1. If today's note already exists, use it — no duplicate.
+  if (pathExists(fullPath)) return fullPath;
 
   try {
     // 2. Ensure every folder segment in the full path exists. This covers
@@ -165,24 +187,20 @@ export async function openOrCreateDailyNote(): Promise<string | null> {
       // §58 — seed auto-attributes non-destructively (template values win).
       await seedAutoAttributesIntoNote(result.path, root);
       await refreshTree();
-      // NOTE: the existing confirmCreateItem template branch is missing
-      // this openTab call — daily notes include it so the new note opens.
-      openTab(result.path);
       return result.path;
     }
 
-    // 3b. No template — create a blank note at the full computed path.
-    await createNote({ path: fullPath, content: seedNewNoteContent('', fullPath) }, root);
+    // 3b. No template — create a note at the full computed path.
+    await createNote({ path: fullPath, content: seedNewNoteContent(body, fullPath) }, root);
     if (fullDir) expandPath(fullDir);
     await refreshTree();
-    openTab(fullPath);
     refreshTags();
     return fullPath;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     error = `Could not create daily note: ${message}`;
     showToast(error);
-    console.error('[dailyNote] openOrCreateDailyNote failed:', err);
+    console.error('[dailyNote] ensureDailyNote failed:', err);
     return null;
   }
 }

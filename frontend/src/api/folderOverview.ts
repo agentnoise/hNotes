@@ -25,6 +25,8 @@ export interface FolderSubfolder {
   notes: number;
   last_modified: number | null;
   overview_path: string | null;
+  /** Open markdown tasks below it. */
+  open_tasks: number;
 }
 
 export interface FolderDatabase {

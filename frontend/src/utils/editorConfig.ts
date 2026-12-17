@@ -26,6 +26,7 @@ import { DbqueryAwareCodeBlock } from '@utils/dbqueryNodeExtension';
 import { ImageNode } from '@utils/imageNode';
 import { TransclusionNode } from '@utils/transclusionNode';
 import { MathInline, MathBlock } from '@utils/mathNodes';
+import { CalloutNode } from '@utils/calloutNode';
 import { ImagePaste } from '@utils/imagePaste';
 import { ImageDrop } from '@utils/imageDrop';
 
@@ -97,6 +98,7 @@ export function getHnotesExtensions(options: { placeholder?: string } = {}) {
     TransclusionNode,
     MathInline,
     MathBlock,
+    CalloutNode,
     ImagePaste,
     ImageDrop,
     SlashCommandExtension,

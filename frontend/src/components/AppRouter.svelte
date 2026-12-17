@@ -19,9 +19,10 @@
   import NoteEditor from '@components/NoteEditor.svelte';
   import RelatedNotesPanel from '@components/RelatedNotesPanel.svelte';
   import TrashView from '@components/TrashView.svelte';
+  import TodayView from '@components/TodayView.svelte';
   import DatabaseViewer from '@components/database/DatabaseViewer.svelte';
   import { getActiveTab, tabKind } from '@stores/tabs.svelte';
-  import { getWorkspaces } from '@stores/workspaceStore.svelte';
+  import { getWorkspaces, getActiveWorkspaceId } from '@stores/workspaceStore.svelte';
   import {
     getCurrentDatabasePath,
     getCurrentWhiteboardPath,
@@ -57,6 +58,11 @@
        everything; AppRouter only handles the active-tab dispatch. -->
 {:else if activeTabKind === 'trash'}
   <TrashView />
+{:else if activeTabKind === 'today'}
+  <!-- Re-mount per workspace: the daily note and lists belong to it. -->
+  {#key getActiveWorkspaceId()}
+    <TodayView />
+  {/key}
 {:else if activeTabKind === 'database' && currentDatabasePath}
   <DatabaseViewer databaseId={currentDatabasePath} />
 {:else if activeTabKind === 'whiteboard' && currentWhiteboardPath}

@@ -23,6 +23,7 @@
   import AiChatPanel from '@components/AiChatPanel.svelte';
   import AppRouter from '@components/AppRouter.svelte';
   import Waypoints from 'lucide-svelte/icons/waypoints';
+  import Sun from 'lucide-svelte/icons/sun';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import FileText from 'lucide-svelte/icons/file-text';
   import Settings from 'lucide-svelte/icons/settings';
@@ -56,6 +57,7 @@
     closeTab,
     tabKind,
     TAB_TRASH,
+    TAB_TODAY,
   } from '@stores/tabs.svelte';
   import { openGraph } from '@stores/globalGraph.svelte';
   import { getWorkspaces } from '@stores/workspaceStore.svelte';
@@ -231,6 +233,16 @@
         <TagsPanel />
       </div>
       <div class="app-sidebar-bottom">
+        <button
+          class="app-nav-btn"
+          class:active={activeTabKind === 'today'}
+          onclick={fromDrawer(() => openTab(TAB_TODAY))}
+          disabled={getWorkspaces().length === 0}
+          title="Open Today"
+          aria-label="Open Today"
+        >
+          <Sun size={15} strokeWidth={1.75} /> Today
+        </button>
         <button
           class="app-nav-btn"
           onclick={fromDrawer(openGraph)}

@@ -24,6 +24,7 @@
   import Tag from 'lucide-svelte/icons/tag';
   import Pin from 'lucide-svelte/icons/pin';
   import History from 'lucide-svelte/icons/history';
+  import Bookmark from 'lucide-svelte/icons/bookmark';
   import { formatRelativeTime } from '@utils/format';
   import { extractTags, stripFrontmatter, parseFrontmatter } from '@utils/frontmatter';
   import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
@@ -58,6 +59,11 @@
     /** Open the §62 version-history modal for this note. When provided, the
      *  masthead shows a history (clock) control alongside the freeze pin. */
     onShowHistory?: () => void;
+    /** Whether this note is pinned to the Today page. */
+    pinned?: boolean;
+    /** Pin/unpin the note on the Today page. When provided, the masthead
+     *  shows a bookmark control. */
+    onTogglePin?: () => void;
   }
 
   let {
@@ -71,6 +77,8 @@
     onRemoveAttribute,
     freezable = false,
     onShowHistory,
+    pinned = false,
+    onTogglePin,
   }: Props = $props();
 
   // Freeze (sticky masthead) — driven by the global editorPrefs store. The
@@ -278,6 +286,19 @@
       <span>{wordsLabel}</span>
       <span class="dot" aria-hidden="true"></span>
       <span>{readingMin} min read</span>
+    {/if}
+    {#if onTogglePin && !focused}
+      <button
+        type="button"
+        class="freeze"
+        class:active={pinned}
+        aria-pressed={pinned}
+        onclick={onTogglePin}
+        title={pinned ? 'Unpin from Today' : 'Pin to Today'}
+        aria-label={pinned ? 'Unpin from Today' : 'Pin to Today'}
+      >
+        <Bookmark size={13} strokeWidth={2} />
+      </button>
     {/if}
     {#if onShowHistory && !focused}
       <button

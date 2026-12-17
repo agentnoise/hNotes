@@ -53,6 +53,8 @@ pub struct SubfolderStat {
     /// Unix milliseconds of the newest file below it, if any.
     pub last_modified: Option<i64>,
     pub overview_path: Option<String>,
+    /// Open markdown tasks below this subfolder (§53 index).
+    pub open_tasks: i64,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -203,13 +205,15 @@ pub fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
     recent.truncate(RECENT_LIMIT);
     databases.sort_by(|a, b| a.path.cmp(&b.path));
 
+    let open_by_sub = open_tasks_by_subfolder(&canonical_root, &folder_rel).unwrap_or_default();
     let subfolders = sub
         .into_iter()
         .map(|(n, (notes, lm))| {
             let path = if folder_rel.is_empty() { n.clone() } else { format!("{folder_rel}/{n}") };
             let ov = overview_note_name(&n);
             let overview_path = dir.join(&n).join(&ov).is_file().then(|| format!("{path}/{ov}"));
-            SubfolderStat { name: n, path, notes, last_modified: lm, overview_path }
+            let open_tasks = open_by_sub.get(&n).copied().unwrap_or(0);
+            SubfolderStat { name: n, path, notes, last_modified: lm, overview_path, open_tasks }
         })
         .collect();
 
@@ -225,6 +229,34 @@ pub fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
         databases,
         tasks,
     })
+}
+
+/// Open-task counts below `folder_rel`, keyed by immediate subfolder name.
+/// Tasks in notes directly inside the folder are not counted here.
+fn open_tasks_by_subfolder(root: &Path, folder_rel: &str) -> io::Result<BTreeMap<String, i64>> {
+    let sidecar = crate::tasks::storage::sidecar_path_for_root(root);
+    let mut out = BTreeMap::new();
+    if !sidecar.is_file() {
+        return Ok(out);
+    }
+    let conn = open_db_readonly(&sidecar)?;
+    let prefix = if folder_rel.is_empty() { String::new() } else { format!("{folder_rel}/") };
+    let mut stmt = conn
+        .prepare(
+            "SELECT path, COUNT(*) FROM tasks \
+             WHERE done = 0 AND substr(path, 1, length(?1)) = ?1 GROUP BY path",
+        )
+        .map_err(rusqlite_to_io)?;
+    let rows = stmt
+        .query_map(params![prefix], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+        .map_err(rusqlite_to_io)?;
+    for row in rows {
+        let (path, n) = row.map_err(rusqlite_to_io)?;
+        if let Some((first, _)) = path[prefix.len()..].split_once('/') {
+            *out.entry(first.to_string()).or_insert(0) += n;
+        }
+    }
+    Ok(out)
 }
 
 /// Row count of an `.hnotesdb`, opened read-only. `None` if unreadable.
@@ -376,12 +408,21 @@ mod tests {
         crate::tasks::storage::upsert_for_note(&sidecar, "Projects/Plan.md", "- [ ] cut\n- [x] sand\n- [ ] oil\n", &[], 2).unwrap();
         crate::tasks::storage::upsert_for_note(&sidecar, "Projects_old/x.md", "- [ ] not mine\n", &[], 3).unwrap();
         crate::tasks::storage::upsert_for_note(&sidecar, "Journal/today.md", "- [ ] other\n", &[], 4).unwrap();
+        crate::tasks::storage::upsert_for_note(&sidecar, "Projects/Active/Box/Build log.md", "- [ ] glue\n- [ ] clamp\n- [x] cut\n", &[], 5).unwrap();
         let o = build(v.path(), "Projects").unwrap();
-        assert_eq!((o.tasks.open, o.tasks.done), (2, 1));
+        assert_eq!((o.tasks.open, o.tasks.done), (4, 2));
+        // Per subfolder: Active has the two Build log tasks; Plan.md sits
+        // directly in Projects so it belongs to no subfolder.
+        assert_eq!(o.subfolders[0].open_tasks, 2);
+        assert_eq!(o.subfolders[1].open_tasks, 0);
         let texts: Vec<_> = o.tasks.open_items.iter().map(|t| t.text.as_str()).collect();
-        assert_eq!(texts, ["cut", "oil"]);
-        // Whole workspace sees all four open tasks.
-        assert_eq!(build(v.path(), "").unwrap().tasks.open, 4);
+        // Newest note first (Build log, modified 5), then Plan.md.
+        assert_eq!(texts, ["glue", "clamp", "cut", "oil"]);
+        // Whole workspace sees all six open tasks; the root's subfolders split them.
+        let root = build(v.path(), "").unwrap();
+        assert_eq!(root.tasks.open, 6);
+        let by: Vec<_> = root.subfolders.iter().map(|s| (s.name.as_str(), s.open_tasks)).collect();
+        assert_eq!(by, [("Journal", 1), ("Projects", 4)]);
     }
 
     #[test]

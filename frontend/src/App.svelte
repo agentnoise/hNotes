@@ -36,7 +36,7 @@
     markSessionValid,
   } from '@stores/auth.svelte';
   import { syncPluginClients } from '@utils/pluginLoader';
-  import { getActiveTab, tabKind, tabForRoute, openTab, closeTab } from '@stores/tabs.svelte';
+  import { getActiveTab, tabKind, tabForRoute, openTab, closeTab, TAB_TODAY } from '@stores/tabs.svelte';
   import type { RouteState } from '@stores/tabs.svelte';
   import { setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
@@ -52,6 +52,7 @@
     navigateToWrittenNote,
     navigateToPdf,
     navigateToTrash,
+    navigateToToday,
     replacePath,
     isRouterInitialized,
     getCurrentView as getRouterView,
@@ -155,9 +156,12 @@
     // the page was opened with.
     const target = tabForRoute(currentRoute());
     try {
-      if (target && !target.validate) {
+      if (!target) {
+        // The bare URL: start on Today (restored tabs stay open behind it).
+        openTab(TAB_TODAY);
+      } else if (!target.validate) {
         openTab(target.tab);
-      } else if (target) {
+      } else {
         // Ensure the active workspace's tree is loaded before checking existence.
         await refreshTree();
         if (pathExists(target.tab)) openTab(target.tab);
@@ -215,6 +219,9 @@
         break;
       case 'trash':
         navigateToTrash();
+        break;
+      case 'today':
+        navigateToToday(replace);
         break;
     }
   }

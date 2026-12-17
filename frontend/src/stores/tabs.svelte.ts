@@ -22,12 +22,21 @@ export const MAX_TABS = 10;
 /** Sentinel path for the trash view tab */
 export const TAB_TRASH = '__trash__';
 
+/** Sentinel path for the Today home view tab */
+export const TAB_TODAY = '__today__';
+
+/** Virtual tabs: views that are not files, so are never validated or pruned. */
+export function isVirtualTab(path: string): boolean {
+  return path === TAB_TRASH || path === TAB_TODAY;
+}
+
 /** Debounce delay for tab state persistence (ms) */
 const PERSIST_DEBOUNCE_MS = 500;
 
 /** Determine the kind of a tab from its path */
-export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf' | 'trash' {
+export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf' | 'trash' | 'today' {
   if (path === TAB_TRASH) return 'trash';
+  if (path === TAB_TODAY) return 'today';
   const lower = path.toLowerCase();
   if (lower.endsWith('.hnotesdb')) return 'database';
   if (lower.endsWith('.whiteboard')) return 'whiteboard';
@@ -61,6 +70,8 @@ export function tabForRoute(route: RouteState): RouteTab | null {
   switch (route.view) {
     case 'trash':
       return { tab: TAB_TRASH, validate: false };
+    case 'today':
+      return { tab: TAB_TODAY, validate: false };
     case 'database':
       return route.databasePath ? { tab: `${route.databasePath}.hnotesdb`, validate: true } : null;
     case 'whiteboard':
@@ -166,6 +177,7 @@ export function switchTab(path: string): void {
  *  if the name exceeds that limit. */
 export function tabName(path: string): string {
   if (path === TAB_TRASH) return 'Trash';
+  if (path === TAB_TODAY) return 'Today';
   // A folder's overview note is labelled with the folder's name, not `.name`.
   const overviewName = overviewDisplayName(path);
   // Strip known extensions
@@ -230,7 +242,7 @@ export function restoreTabs(tabs: string[] | null | undefined, active: string | 
   // Filter out stale tabs (paths that no longer exist)
   let filtered: string[];
   if (existingPaths) {
-    filtered = tabs.filter((t) => t === TAB_TRASH || existingPaths.has(t));
+    filtered = tabs.filter((t) => isVirtualTab(t) || existingPaths.has(t));
     if (filtered.length !== tabs.length) {
       // Stale tabs detected — schedule a persist to clean up the server state
       setTimeout(() => {

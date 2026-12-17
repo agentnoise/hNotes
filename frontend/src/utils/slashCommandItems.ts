@@ -143,6 +143,24 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    label: 'Callout',
+    description: 'Highlighted note box with a title',
+    icon: 'ⓘ',
+    id: 'callout',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).setCallout('note').run();
+    },
+  },
+  {
+    label: 'Summary',
+    description: 'Summary box for book and study notes',
+    icon: '≡',
+    id: 'summary',
+    action: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).setCallout('summary').run();
+    },
+  },
+  {
     label: 'Horizontal Rule',
     description: 'Divider line',
     icon: '—',

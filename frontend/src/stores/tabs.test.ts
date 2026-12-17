@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   MAX_TABS,
   TAB_TRASH,
+  TAB_TODAY,
+  isVirtualTab,
+  restoreTabs,
   getOpenTabs,
   getActiveTab,
   isOpen,
@@ -387,5 +390,36 @@ describe('tabForRoute', () => {
   it('returns null when a typed view is missing its path', () => {
     expect(tabForRoute({ ...base, view: 'database' })).toBeNull();
     expect(tabForRoute({ ...base, view: 'pdf' })).toBeNull();
+  });
+});
+
+describe('Today tab', () => {
+  beforeEach(() => resetStore());
+
+  it('is a virtual tab named Today', () => {
+    expect(TAB_TODAY).toBe('__today__');
+    expect(tabKind(TAB_TODAY)).toBe('today');
+    expect(tabName(TAB_TODAY)).toBe('Today');
+    expect(isVirtualTab(TAB_TODAY)).toBe(true);
+    expect(isVirtualTab(TAB_TRASH)).toBe(true);
+    expect(isVirtualTab('a.md')).toBe(false);
+  });
+
+  it('maps the /today route to the Today tab without validation', () => {
+    const base: RouteState = {
+      view: 'today',
+      notePath: null,
+      databasePath: null,
+      whiteboardPath: null,
+      writtenNotePath: null,
+      pdfPath: null,
+    };
+    expect(tabForRoute(base)).toEqual({ tab: TAB_TODAY, validate: false });
+  });
+
+  it('survives restore even though it is not a file', () => {
+    restoreTabs([TAB_TODAY, 'gone.md', 'a.md'], TAB_TODAY, new Set(['a.md']));
+    expect(getOpenTabs()).toEqual([TAB_TODAY, 'a.md']);
+    expect(getActiveTab()).toBe(TAB_TODAY);
   });
 });

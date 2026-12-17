@@ -67,6 +67,7 @@
   import { consumePendingScroll, getPendingScroll } from '@stores/pendingScroll.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { overviewDisplayName, overviewFolderOf } from '@utils/overviewNote';
+  import { isPinned, togglePin } from '@stores/pins.svelte';
   import { getAllNoteNames, filterNoteNames } from '@utils/wikilinkResolver';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
@@ -582,6 +583,8 @@
             onRemoveAttribute={handleRemoveAttribute}
             freezable
             onShowHistory={editingPath ? () => openGitHistory(editingPath) : undefined}
+            pinned={editingPath ? isPinned(editingPath) : false}
+            onTogglePin={editingPath ? () => togglePin(editingPath) : undefined}
           />
         {/if}
         {#if overviewFolder !== null}

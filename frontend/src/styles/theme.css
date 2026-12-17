@@ -2694,6 +2694,67 @@
 
 /* --- Click-outside overlay (replaces per-component overlay divs) --- */
 
+/* ── Stat lists (folder overview panel, Today page) ────────────────────
+   A small-caps heading over a list of clickable rows: name on the left,
+   mono metadata on the right. */
+.stat-heading {
+  margin: 0 0 8px;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.stat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.stat-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 6px;
+  margin: 0 -6px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stat-item:hover,
+.stat-item:focus-visible {
+  background: var(--color-surface-hover);
+}
+
+.stat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stat-task::before {
+  content: '☐ ';
+  color: var(--color-text-tertiary);
+}
+
+.stat-meta {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+
 .click-overlay {
   position: fixed;
   top: 0;

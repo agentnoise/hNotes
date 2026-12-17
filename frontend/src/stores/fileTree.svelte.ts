@@ -8,6 +8,7 @@ import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
 import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
 import { overviewFolderOf, overviewNotePath } from '@utils/overviewNote';
+import { renamePinned } from './pins.svelte';
 import { isSelected, clearSelection } from './selectedNote.svelte';
 import { isOpen as isTabOpen, closeTab, openTab } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
@@ -336,6 +337,7 @@ export async function deleteNode(path: string): Promise<string | null> {
 export async function moveNode(oldPath: string, newPath: string): Promise<boolean> {
   try {
     await moveNote({ old_path: oldPath, new_path: newPath }, currentRootPath || undefined);
+    renamePinned(oldPath, newPath);
     // Refresh tree and tags
     await refreshTree();
     refreshTags(); // Update tag index after move/rename

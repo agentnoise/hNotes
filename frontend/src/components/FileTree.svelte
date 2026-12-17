@@ -63,6 +63,7 @@
   import { getIsImporting } from '@stores/import.svelte';
   import Palette from 'lucide-svelte/icons/palette';
   import Pencil from 'lucide-svelte/icons/pencil';
+  import Sun from 'lucide-svelte/icons/sun';
   import Lock from 'lucide-svelte/icons/lock';
   import Package from 'lucide-svelte/icons/package';
   import Key from 'lucide-svelte/icons/key';
@@ -187,6 +188,12 @@
       label: 'Editor',
       icon: Pencil,
       component: () => import('@components/EditorSection.svelte'),
+    });
+    registerSection({
+      id: 'today',
+      label: 'Today',
+      icon: Sun,
+      component: () => import('@components/TodaySection.svelte'),
     });
     registerSection({
       id: 'security',

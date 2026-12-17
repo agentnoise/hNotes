@@ -6,7 +6,7 @@
    * (`GET /folder-overview`); nothing is written into the note, so opening a
    * folder never changes a file.
    */
-  import { getFolderOverview, type FolderOverview } from '@api/folderOverview';
+  import { getFolderOverview, type FolderOverview, type FolderSubfolder } from '@api/folderOverview';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { openTab } from '@stores/tabs.svelte';
   import { findNodeByPath, ensureOverviewNote, getTree } from '@stores/fileTree.svelte';
@@ -75,6 +75,13 @@
     if (node) void ensureOverviewNote(node);
   }
 
+  function subfolderMeta(sf: FolderSubfolder): string {
+    const parts = [plural(sf.notes, 'note')];
+    if (sf.open_tasks) parts.push(plural(sf.open_tasks, 'task'));
+    if (sf.last_modified !== null) parts.push(ago(sf.last_modified));
+    return parts.join(' · ');
+  }
+
   function noteLabel(path: string, name: string): string {
     // Show where a note sits below this folder when it isn't directly in it.
     const prefix = overview?.folder ? `${overview.folder}/` : '';
@@ -103,13 +110,13 @@
       <div class="fo-grid">
         {#if overview.subfolders.length}
           <div class="fo-block">
-            <h2 class="fo-heading">Folders</h2>
-            <ul class="fo-list">
+            <h2 class="stat-heading">Folders</h2>
+            <ul class="stat-list">
               {#each overview.subfolders as sf (sf.path)}
                 <li>
-                  <button class="fo-item" onclick={() => openSubfolder(sf.path, sf.overview_path)} title={sf.path}>
-                    <span class="fo-name">{sf.name}</span>
-                    <span class="fo-meta">{plural(sf.notes, 'note')}{sf.last_modified !== null ? ` · ${ago(sf.last_modified)}` : ''}</span>
+                  <button class="stat-item" onclick={() => openSubfolder(sf.path, sf.overview_path)} title={sf.path}>
+                    <span class="stat-name">{sf.name}</span>
+                    <span class="stat-meta">{subfolderMeta(sf)}</span>
                   </button>
                 </li>
               {/each}
@@ -119,13 +126,13 @@
 
         {#if overview.recent.length}
           <div class="fo-block">
-            <h2 class="fo-heading">Recently changed</h2>
-            <ul class="fo-list">
+            <h2 class="stat-heading">Recently changed</h2>
+            <ul class="stat-list">
               {#each overview.recent as note (note.path)}
                 <li>
-                  <button class="fo-item" onclick={() => openTab(note.path)} title={note.path}>
-                    <span class="fo-name">{noteLabel(note.path, note.name)}</span>
-                    <span class="fo-meta">{ago(note.modified)}</span>
+                  <button class="stat-item" onclick={() => openTab(note.path)} title={note.path}>
+                    <span class="stat-name">{noteLabel(note.path, note.name)}</span>
+                    <span class="stat-meta">{ago(note.modified)}</span>
                   </button>
                 </li>
               {/each}
@@ -135,14 +142,14 @@
 
         {#if overview.tasks.open_items.length}
           <div class="fo-block">
-            <h2 class="fo-heading">
+            <h2 class="stat-heading">
               Open tasks{overview.tasks.open > overview.tasks.open_items.length ? ` · ${overview.tasks.open}` : ''}
             </h2>
-            <ul class="fo-list">
+            <ul class="stat-list">
               {#each overview.tasks.open_items as task (`${task.path}:${task.line_number}`)}
                 <li>
-                  <button class="fo-item" onclick={() => openTab(task.path)} title={task.path}>
-                    <span class="fo-name fo-task">{task.text}</span>
+                  <button class="stat-item" onclick={() => openTab(task.path)} title={task.path}>
+                    <span class="stat-name stat-task">{task.text}</span>
                   </button>
                 </li>
               {/each}
@@ -152,13 +159,13 @@
 
         {#if overview.databases.length}
           <div class="fo-block">
-            <h2 class="fo-heading">Databases</h2>
-            <ul class="fo-list">
+            <h2 class="stat-heading">Databases</h2>
+            <ul class="stat-list">
               {#each overview.databases as db (db.path)}
                 <li>
-                  <button class="fo-item" onclick={() => openTab(db.path)} title={db.path}>
-                    <span class="fo-name">{noteLabel(db.path, db.name)}</span>
-                    <span class="fo-meta">{db.rows === null ? '' : plural(db.rows, 'row')}</span>
+                  <button class="stat-item" onclick={() => openTab(db.path)} title={db.path}>
+                    <span class="stat-name">{noteLabel(db.path, db.name)}</span>
+                    <span class="stat-meta">{db.rows === null ? '' : plural(db.rows, 'row')}</span>
                   </button>
                 </li>
               {/each}
@@ -210,63 +217,5 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: 22px 32px;
-  }
-
-  .fo-heading {
-    margin: 0 0 8px;
-    font-family: var(--font-ui);
-    font-weight: 700;
-    font-size: 11px;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: var(--color-text-secondary);
-  }
-
-  .fo-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .fo-item {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    width: 100%;
-    padding: 5px 6px;
-    margin: 0 -6px;
-    border: none;
-    border-radius: 4px;
-    background: none;
-    color: var(--color-text-primary);
-    font-family: var(--font-ui);
-    font-size: 14px;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .fo-item:hover,
-  .fo-item:focus-visible {
-    background: var(--color-surface-hover);
-  }
-
-  .fo-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .fo-task::before {
-    content: '☐ ';
-    color: var(--color-text-tertiary);
-  }
-
-  .fo-meta {
-    flex-shrink: 0;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--color-text-tertiary);
   }
 </style>

@@ -84,6 +84,9 @@ vi.mock('@utils/format', () => ({
 
 import {
   getDailyNoteConfig,
+  getDailyNotePath,
+  ensureDailyNote,
+  hasDailyNoteTemplate,
   openOrCreateDailyNote,
   saveDailyNoteSetting,
   getError,
@@ -260,6 +263,40 @@ describe('openOrCreateDailyNote — create without template', () => {
       { path: 'Daily/2026-06-18.md', content: '' },
       '/home/user/Notes',
     );
+  });
+});
+
+describe('getDailyNotePath / ensureDailyNote (Today page)', () => {
+  it('computes the path from the configured folder and format without creating anything', () => {
+    activeWorkspace({ ...WORKSPACE, settings: { [DAILY_NOTE_FOLDER_KEY]: '/Journal/' } });
+    expect(getDailyNotePath()).toBe('Journal/2026-06-18.md');
+    expect(mockCreateNote).not.toHaveBeenCalled();
+  });
+
+  it('reports whether a template is configured', () => {
+    activeWorkspace({ ...WORKSPACE, settings: {} });
+    expect(hasDailyNoteTemplate()).toBe(false);
+    activeWorkspace({ ...WORKSPACE, settings: { [DAILY_NOTE_TEMPLATE_KEY]: 'Daily.md' } });
+    expect(hasDailyNoteTemplate()).toBe(true);
+  });
+
+  it('creates the note with the given body but does not open it', async () => {
+    activeWorkspace({ ...WORKSPACE, settings: {} });
+    mockPathExists.mockReturnValue(false);
+    const result = await ensureDailyNote('First line.');
+    expect(result).toBe('Daily/2026-06-18.md');
+    expect(mockCreateNote).toHaveBeenCalledWith(
+      { path: 'Daily/2026-06-18.md', content: 'First line.' },
+      '/home/user/Notes',
+    );
+    expect(mockOpenTab).not.toHaveBeenCalled();
+  });
+
+  it('returns an existing note untouched', async () => {
+    activeWorkspace({ ...WORKSPACE, settings: {} });
+    mockPathExists.mockReturnValue(true);
+    expect(await ensureDailyNote('ignored')).toBe('Daily/2026-06-18.md');
+    expect(mockCreateNote).not.toHaveBeenCalled();
   });
 });
 
