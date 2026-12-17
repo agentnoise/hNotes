@@ -38,7 +38,8 @@ by) with a **Done** option. `Complete`, `Completed`, `Finished`, `Cancelled`
 and `Won't do` count as done too. Every row whose status isn't one of those is
 an open task, including rows with no status. The task's name comes from the
 **Task**, **Name** or **Title** column, and its due date from the first date
-column. No setup is needed.
+column. Rows with no name are left out, so a blank card added by accident
+doesn't show up as a task. No setup is needed.
 
 ## Choosing where tasks come from
 

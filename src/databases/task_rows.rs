@@ -13,6 +13,8 @@
 //! - Due date: the first date column, if any.
 //! - A row is open when its status is not a done option; rows with no status
 //!   are open (the kanban shows them as Uncategorized).
+//! - Rows with an empty title are not tasks (blank rows left in the table or
+//!   kanban) and are skipped. A database with no title column has no tasks.
 //!
 //! Read-only: callers pass a connection from `open_db_readonly`.
 
@@ -75,7 +77,8 @@ pub fn detect(columns: &[ColumnDef]) -> Option<TaskColumns> {
     Some(TaskColumns { status: status.id.clone(), title, due })
 }
 
-/// Every row of `conn`'s database as a task, or `None` when it is not a task database.
+/// Every titled row of `conn`'s database as a task, or `None` when it is not a
+/// task database. Rows with an empty title are skipped.
 ///
 /// # Errors
 /// SQLite errors reading the columns or rows.
@@ -107,7 +110,7 @@ pub fn read_task_rows(conn: &Connection) -> io::Result<Option<Vec<TaskRow>>> {
         .map_err(rusqlite_to_io)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(rusqlite_to_io)?;
-    Ok(Some(rows))
+    Ok(Some(rows.into_iter().filter(|r| !r.title.is_empty()).collect()))
 }
 
 #[cfg(test)]
@@ -188,6 +191,9 @@ mod tests {
             ("r2", Some("Glue up"), Some("In Progress"), Some("2026-10-24")),
             ("r3", Some("Finish"), None, None),
             ("r4", None, Some(" "), None),
+            // Blank rows (no title) are not tasks, whatever their status.
+            ("r5", Some("  "), Some("To Do"), None),
+            ("r6", None, Some("To Do"), Some("2026-10-24")),
         ];
         for (i, (id, t, s, d)) in rows.iter().enumerate() {
             conn.execute(
@@ -207,7 +213,6 @@ mod tests {
                 ("r1", "Cut panels", Some("Done"), Some("2026-10-01"), true),
                 ("r2", "Glue up", Some("In Progress"), Some("2026-10-24"), false),
                 ("r3", "Finish", None, None, false),
-                ("r4", "", None, None, false),
             ]
         );
     }
