@@ -15,6 +15,7 @@ import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import { TaskList } from '@tiptap/extension-task-list';
 import { TaskItem } from '@tiptap/extension-task-item';
+import { BulletToTask, TightTaskLists } from './taskLists';
 import Highlight from '@tiptap/extension-highlight';
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table';
 import { Markdown } from 'tiptap-markdown';
@@ -85,6 +86,8 @@ export function getHnotesExtensions(options: { placeholder?: string } = {}) {
     TaskItem.configure({
       nested: true,
     }),
+    BulletToTask,
+    TightTaskLists,
     Highlight,
     Table.configure({
       resizable: false,

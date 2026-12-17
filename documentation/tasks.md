@@ -8,6 +8,13 @@ note tags, folder, etc.) into one note with a `query` fence (§53).
 projection — rebuilt whenever a note is saved. You complete a task by toggling
 the checkbox in the source note, not by editing the query result.
 
+## Typing a task
+
+In the editor, type `[ ] ` (or `[x] ` for a done task) at the start of a line
+or a bullet: `- [ ] Buy oil` typed in one go becomes a checkbox. Enter starts
+the next checkbox; Enter on an empty one ends the list. A list of checkboxes
+saves one per line, without blank lines between them.
+
 ## How to query tasks
 
 Use the **`/tasks-open`** slash command, which inserts a ready-made `query` fence, or

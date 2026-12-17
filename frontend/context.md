@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.63.0
+**Current Version**: v0.64.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -73,7 +73,7 @@ Each row describes *what kind of code* lives in the directory. The actual file l
 - **Pattern**: Typed `request<T>()` wrapper over `fetch` with timeout (10s default).
 - **All types imported from** `@app-types/index`.
 - **Markdown rendering**: `@utils/markdown.ts` renders markdown to sanitized HTML using `marked` + `highlight.js` + `dompurify`. Its `renderMarkdown` was the removed `NoteViewer`'s render path — no component calls it now (the editor uses TipTap), but it's **kept on purpose**: it shares the configured `marked` instance with `getMarkedInstance` (used by `CodeBlockNodeView`) and its tests are the primary coverage for the marked extensions + DOMPurify sanitization. `getMarkedInstance`/`parseDbqueryFence` are used directly.
-- **TipTap editor**: `@utils/editorConfig.ts` builds the configured TipTap editor — `createHnotesEditor(initial, onChange?, onWikilinkClick?, onSelectionChange?)` (the 4th callback feeds `@stores/editorSelection` for §63 chat-prompt buttons) and the underlying `getHnotesExtensions()`. The full extension set is listed in the Utilities import map further down (`@utils/editorConfig.ts` row); summary: StarterKit + `DbqueryAwareCodeBlock` (extends `CodeBlockLowlight` with the dbquery/dataviz node view) + Strike + Underline + Link + Placeholder + `tiptap-markdown` (Markdown) + TaskList/TaskItem + Highlight + Table suite + WikilinkMark + ImageNode/Paste/Drop + SlashCommandExtension + WikilinkExtension. Uses `lowlight` for syntax highlighting. `svelte-tiptap` provides `EditorContent` (Svelte wrapper) plus `SvelteNodeViewRenderer` / `NodeViewWrapper` / `NodeViewContent` used by `CodeBlockNodeView.svelte` (which superseded `DbQueryNodeView.svelte` — the latter still exists on disk as an unused remnant).
+- **TipTap editor**: `@utils/editorConfig.ts` builds the configured TipTap editor — `createHnotesEditor(initial, onChange?, onWikilinkClick?, onSelectionChange?)` (the 4th callback feeds `@stores/editorSelection` for §63 chat-prompt buttons) and the underlying `getHnotesExtensions()`. The full extension set is listed in the Utilities import map further down (`@utils/editorConfig.ts` row); summary: StarterKit + `DbqueryAwareCodeBlock` (extends `CodeBlockLowlight` with the dbquery/dataviz node view) + Strike + Underline + Link + Placeholder + `tiptap-markdown` (Markdown) + TaskList/TaskItem (+ `BulletToTask`, `TightTaskLists` from `@utils/taskLists`) + Highlight + Table suite + WikilinkMark + ImageNode/Paste/Drop + SlashCommandExtension + WikilinkExtension. Uses `lowlight` for syntax highlighting. `svelte-tiptap` provides `EditorContent` (Svelte wrapper) plus `SvelteNodeViewRenderer` / `NodeViewWrapper` / `NodeViewContent` used by `CodeBlockNodeView.svelte` (which superseded `DbQueryNodeView.svelte` — the latter still exists on disk as an unused remnant).
 
 ## Workspace Architecture (v0.10.19)
 
@@ -294,6 +294,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@utils/slashCommandExtension.ts` | `SlashCommandExtension`, `SLASH_COMMAND_PLUGIN_KEY`, `SlashCommandRenderer`, `setSlashCommandRenderer`, `getSlashCommandRenderer`, `resetSlashCommandRenderer`. |
 | `@utils/slashCommandItems.ts` | `SLASH_COMMANDS` (32 entries — verified by `slashCommandItems.test.ts`), `filterSlashCommands`, `SlashCommandItem`, `registerPluginSlashCommands`, `unregisterPluginSlashCommands`, `getPluginSlashCommands`. |
 | `@utils/storage.ts` | `safeSetItem`, `safeGetItem`, `safeRemoveItem`. |
+| `@utils/taskLists.ts` | `BulletToTask` (input rule: `[ ] `/`[x] ` at the start of a bullet item turns it into a task item via `toggleTaskList`; TaskItem's own rule only fires in plain paragraphs), `TightTaskLists` (adds tiptap-markdown's `tight` attribute to `taskList`, so task lists save without blank lines; loose lists stay loose), `BULLET_TASK_INPUT`. Both registered in `editorConfig`. |
 | `@utils/themeProperties.ts` | `THEME_PROPERTIES`, `getThemePropertyNames`, `getThemePropertyDefaults`, `getThemeCategories`, `getThemePropertiesByCategory`, `ThemePropertyDef`. |
 | `@utils/urlSafety.ts` | `isSafeLinkUrl`, `isSafeHrefUrl`. |
 | `@utils/wikilinkExtension.ts` | `WIKILINK_PLUGIN_KEY`, `WikilinkItemKind`, `WikilinkItem`, `WikilinkRenderer`, `setWikilinkRenderer`, `getWikilinkRenderer`. |

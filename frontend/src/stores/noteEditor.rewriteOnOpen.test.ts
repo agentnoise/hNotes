@@ -42,6 +42,8 @@ const NOTES: Record<string, string> = {
   'ends in a heading': `${FRONTMATTER}Intro paragraph.\n\n## Next steps`,
   'ends in a callout': `${FRONTMATTER}Intro paragraph.\n\n> [!summary] Chapter 3\n> Debt came before money.`,
   'has a quote that is not a callout': `${FRONTMATTER}> Just a quote.\n\nAfter.`,
+  'has a tight task list': `${FRONTMATTER}Today.\n\n- [ ] Buy oil\n- [x] Sand to 220\n- [ ] Wax`,
+  'has a loose task list': `${FRONTMATTER}- [ ] Buy oil\n\n- [ ] Wax`,
   'ends in a code block': `${FRONTMATTER}Intro paragraph.\n\n\`\`\`\nsummary text\n\`\`\``,
   // Serializing this note changes it (double spaces collapse), so before the
   // fix, opening it would have saved altered markdown, not just bumped mtime.
