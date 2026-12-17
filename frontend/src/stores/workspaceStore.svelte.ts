@@ -139,8 +139,22 @@ function applyWorkspaceChange(workspace: Workspace | null, skipTabRestore = fals
  * which case the caller should leave the app uninitialized and let the lock
  * screen show. Never throws.
  */
-export async function initWorkspaces(): Promise<boolean> {
-  if (initialized) return true;
+export function initWorkspaces(): Promise<boolean> {
+  // A call made while init is in flight shares that run: `initialized` flips
+  // after the list fetch but BEFORE the active workspace (root, tree, tabs) is
+  // applied, so returning early on it would let the caller proceed too soon.
+  if (initInFlight) return initInFlight;
+  if (initialized) return Promise.resolve(true);
+  initInFlight = runInitWorkspaces().finally(() => {
+    initInFlight = null;
+  });
+  return initInFlight;
+}
+
+/** In-flight initWorkspaces() run, shared by concurrent callers. */
+let initInFlight: Promise<boolean> | null = null;
+
+async function runInitWorkspaces(): Promise<boolean> {
   loading = true;
 
   try {
@@ -336,4 +350,5 @@ export function resetStore(): void {
   activeWorkspaceId = null;
   loading = false;
   initialized = false;
+  initInFlight = null;
 }

@@ -10,8 +10,10 @@ import {
   switchTab,
   tabName,
   tabKind,
+  tabForRoute,
   resetStore,
 } from './tabs.svelte';
+import type { RouteState } from './tabs.svelte';
 
 beforeEach(() => {
   resetStore();
@@ -340,5 +342,50 @@ describe('tabs store', () => {
       closeTab(TAB_TRASH);
       expect(getActiveTab()).toBeNull();
     });
+  });
+});
+describe('tabForRoute', () => {
+  const base: RouteState = {
+    view: 'notes',
+    notePath: null,
+    databasePath: null,
+    whiteboardPath: null,
+    writtenNotePath: null,
+    pdfPath: null,
+  };
+
+  it('maps a note URL to the note tab, validated against the workspace', () => {
+    expect(tabForRoute({ ...base, notePath: 'Projects/Trinity 6.2/Trinity 6.2.md' })).toEqual({
+      tab: 'Projects/Trinity 6.2/Trinity 6.2.md',
+      validate: true,
+    });
+  });
+
+  it('returns null for the root URL', () => {
+    expect(tabForRoute(base)).toBeNull();
+  });
+
+  it('maps trash to the trash tab without validation (virtual tab)', () => {
+    expect(tabForRoute({ ...base, view: 'trash' })).toEqual({ tab: TAB_TRASH, validate: false });
+  });
+
+  it('adds the .hnotesdb extension back for databases', () => {
+    const route = { ...base, view: 'database' as const, databasePath: 'Projects/Task' };
+    expect(tabForRoute(route)).toEqual({ tab: 'Projects/Task.hnotesdb', validate: true });
+    expect(tabKind(tabForRoute(route)!.tab)).toBe('database');
+  });
+
+  it('maps whiteboards, written notes and PDFs to their file tabs', () => {
+    expect(tabForRoute({ ...base, view: 'whiteboard', whiteboardPath: 'a/b.whiteboard' }))
+      .toEqual({ tab: 'a/b.whiteboard', validate: true });
+    expect(tabForRoute({ ...base, view: 'writtenNote', writtenNotePath: 'a/n.wnote' }))
+      .toEqual({ tab: 'a/n.wnote', validate: true });
+    expect(tabForRoute({ ...base, view: 'pdf', pdfPath: 'a/paper.pdf' }))
+      .toEqual({ tab: 'a/paper.pdf', validate: true });
+  });
+
+  it('returns null when a typed view is missing its path', () => {
+    expect(tabForRoute({ ...base, view: 'database' })).toBeNull();
+    expect(tabForRoute({ ...base, view: 'pdf' })).toBeNull();
   });
 });

@@ -13,6 +13,7 @@
 
 import { getActiveWorkspaceId } from './workspaceStore.svelte';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
+import type { AppView } from './router.svelte';
 
 /** Maximum number of open tabs */
 export const MAX_TABS = 10;
@@ -32,6 +33,44 @@ export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'wri
   if (lower.endsWith('.wnote')) return 'writtenNote';
   if (lower.endsWith('.pdf')) return 'pdf';
   return 'note';
+}
+
+/** The router state a URL resolves to (see `@stores/router.svelte` getters). */
+export interface RouteState {
+  view: AppView;
+  notePath: string | null;
+  /** Database path WITHOUT the .hnotesdb extension, as the router stores it. */
+  databasePath: string | null;
+  whiteboardPath: string | null;
+  writtenNotePath: string | null;
+  pdfPath: string | null;
+}
+
+/** The tab a URL names. `validate` is false for virtual tabs (trash) that do
+ *  not correspond to a file, so need no existence check. */
+export interface RouteTab {
+  tab: string;
+  validate: boolean;
+}
+
+/** Map a route to the tab it names, or null for the root URL (or a typed view
+ *  missing its path). Used on startup (deep links) and on browser back/forward
+ *  so the URL drives which tab is active. */
+export function tabForRoute(route: RouteState): RouteTab | null {
+  switch (route.view) {
+    case 'trash':
+      return { tab: TAB_TRASH, validate: false };
+    case 'database':
+      return route.databasePath ? { tab: `${route.databasePath}.hnotesdb`, validate: true } : null;
+    case 'whiteboard':
+      return route.whiteboardPath ? { tab: route.whiteboardPath, validate: true } : null;
+    case 'writtenNote':
+      return route.writtenNotePath ? { tab: route.writtenNotePath, validate: true } : null;
+    case 'pdf':
+      return route.pdfPath ? { tab: route.pdfPath, validate: true } : null;
+    case 'notes':
+      return route.notePath ? { tab: route.notePath, validate: true } : null;
+  }
 }
 
 /** Ordered list of open tab paths (leftmost = oldest) */

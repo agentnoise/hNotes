@@ -48,12 +48,12 @@ vi.mock('@stores/sidebar.svelte', () => ({ flushSidebarState: vi.fn(), restoreSi
 
 import * as wsApi from '@api/workspace';
 import { initWorkspaces, resetStore as resetWs } from '@stores/workspaceStore.svelte';
-import { getActiveTab, tabKind, openTab, TAB_TRASH, resetStore as resetTabs } from '@stores/tabs.svelte';
+import { getActiveTab, tabKind, tabForRoute, openTab, resetStore as resetTabs } from '@stores/tabs.svelte';
 import { loadNote, getWorkspaceRoot, resetStore as resetViewer } from '@stores/noteViewer.svelte';
 import { pathExists, refreshTree, resetStore as resetTree } from '@stores/fileTree.svelte';
 import {
   initRouter, getCurrentPath, getCurrentView, getCurrentDatabasePath,
-  getCurrentWhiteboardPath, replacePath, resetStore as resetRouter,
+  getCurrentWhiteboardPath, getCurrentWrittenNotePath, getCurrentPdfPath, replacePath, resetStore as resetRouter,
 } from '@stores/router.svelte';
 
 const MY_ROOT = '/home/max/Documents/MyNotes';
@@ -76,12 +76,17 @@ function runActiveTabEffect(): void {
     void loadNote(active);
   }
 }
-function deepLinkTab(): { tab: string; validate: boolean } | null {
-  const view = getCurrentView();
-  if (view === 'trash') return { tab: TAB_TRASH, validate: false };
-  if (view === 'database') { const p = getCurrentDatabasePath(); return p ? { tab: p + '.hnotesdb', validate: true } : null; }
-  if (view === 'whiteboard') { const p = getCurrentWhiteboardPath(); return p ? { tab: p, validate: true } : null; }
-  const p = getCurrentPath(); return p ? { tab: p, validate: true } : null;
+// The URL→tab mapping is the real one (tabForRoute); only the orchestration
+// around it is copied from App.svelte.
+function deepLinkTab() {
+  return tabForRoute({
+    view: getCurrentView(),
+    notePath: getCurrentPath(),
+    databasePath: getCurrentDatabasePath(),
+    whiteboardPath: getCurrentWhiteboardPath(),
+    writtenNotePath: getCurrentWrittenNotePath(),
+    pdfPath: getCurrentPdfPath(),
+  });
 }
 async function handleInitialDeepLink(): Promise<void> {
   const target = deepLinkTab();

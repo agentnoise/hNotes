@@ -4,8 +4,19 @@
 
 hnotes implements client-side URL-based routing using a custom History API router. The `svelte-routing` npm package was evaluated but found incompatible with Svelte 5 (uses `$:`, `$$props`, `<slot>` — Svelte 4 syntax). A custom router was built instead.
 
-**URL Pattern**: `/notes/:path*` (e.g., `/notes/folder/note.md`)  
-**Root URL**: `/` (empty state — no note selected)
+**URL forms** (one per `AppView`):
+
+| URL | View | Tab it maps to |
+|-----|------|----------------|
+| `/notes/<path>` | `notes` | `<path>` (e.g. `folder/note.md`) |
+| `/databases/<path>` | `database` | `<path>.hnotesdb` (the URL drops the extension) |
+| `/whiteboards/<path>` | `whiteboard` | `<path>` (keeps `.whiteboard`) |
+| `/written-notes/<path>` | `writtenNote` | `<path>` (keeps `.wnote`) |
+| `/pdfs/<path>` | `pdf` | `<path>` (keeps `.pdf`) |
+| `/trash` | `trash` | `TAB_TRASH` |
+| `/` | `notes` | none (empty state) |
+
+The mapping lives in `tabForRoute()` (`@stores/tabs.svelte`). The Global Graph is an overlay with no URL route.
 
 ## Architecture
 
@@ -29,8 +40,8 @@ Custom History API-based router using Svelte 5 runes (`$state`) for reactive sta
 | `initRouter()` | Parse current URL and register popstate listener (call once on mount) |
 | `destroyRouter()` | Remove popstate listener (call on component unmount) |
 | `resetStore()` | Reset all state (for testing) |
-| `pathToUrl(path)` | Encode note path to URL segment |
-| `urlToPath(urlPath)` | Decode URL segment to note path |
+
+`getCurrentView()`, `getCurrent{Database,Whiteboard,WrittenNote,Pdf}Path()` and `navigateTo{Trash,Database,Whiteboard,WrittenNote,Pdf}()` cover the other views; each `navigateTo*` skips `pushState` when the URL already matches. `pathToUrl()` / `urlToPath()` are module-private helpers.
 
 **Key Design Decisions**:
 
@@ -44,13 +55,14 @@ Custom History API-based router using Svelte 5 runes (`$state`) for reactive sta
 
 ### App.svelte Integration
 
-The router is initialized in `App.svelte` via `onMount()`:
+The tabs store, not the router, decides what is on screen: `AppRouter` renders the active tab. The URL and the active tab are kept in step by `App.svelte`:
 
-1. `initRouter()` — parses current URL and registers popstate listener
-2. If URL has a note path (deep link), `setSelectedPath()` and `replacePath()` are called
-3. `onPopstate()` callback updates `selectedPath` on browser back/forward
-4. `$effect()` on `selectedPath` calls `navigateToPath()` to update browser URL
-5. `$effect()` saves scroll position before navigating away
+1. **Mount**: `initRouter()` parses the URL the page was opened with and registers the popstate listener.
+2. **Startup**: `loadAppData()` (single-flight) awaits `initWorkspaces()`, which applies the active workspace and restores its saved tabs. `initWorkspaces()` shares one in-flight run between concurrent callers, so nobody proceeds before the workspace is applied.
+3. **Deep link**: `handleInitialDeepLink()` maps the URL with `tabForRoute()`. Trash opens directly. A file tab is opened only if `pathExists()` finds it in the active workspace's tree (after `refreshTree()`); a path from another workspace, or a renamed or deleted one, leaves the restored tab in place instead of 404ing.
+4. **URL sync hold**: until step 3 finishes, the activeTab `$effect` does not write the URL (`urlSyncReady`), so restoring the saved tab cannot overwrite the deep link. Step 3 ends by syncing the URL to the active tab with `replacePath()` for notes, so startup leaves no extra history entry.
+5. **Tab changes**: after that, the activeTab `$effect` pushes the matching URL (`syncUrlToTab()` → `navigateTo*`).
+6. **Back/forward**: the `onPopstate()` callback maps the new URL with `tabForRoute()` and calls `openTab()`; the effect's URL sync is then a no-op because the URL already matches. Popping back to `/` closes the active tab.
 
 ### 404 Handling (Note Not Found)
 

@@ -160,6 +160,32 @@ describe('workspaceStore', () => {
   });
 
   describe('initWorkspaces', () => {
+    it('a concurrent call waits for the in-flight init instead of returning early', async () => {
+      // Regression: App's auth effect could call initWorkspaces() a second time
+      // while the first was awaiting the active-workspace fetch. The second
+      // call saw `initialized` and returned true before any workspace was
+      // applied, so the deep link was reconciled against an empty tree.
+      let resolveActive!: (v: { workspace_id: string }) => void;
+      mockFetchWorkspaces.mockResolvedValueOnce(sampleWorkspaces);
+      mockFetchActiveWorkspace.mockReturnValueOnce(
+        new Promise((r) => { resolveActive = r; }),
+      );
+
+      const first = initWorkspaces();
+      await Promise.resolve(); await Promise.resolve(); // let the list fetch settle
+      let secondDone = false;
+      const second = initWorkspaces().then((ok) => { secondDone = true; return ok; });
+      await Promise.resolve(); await Promise.resolve();
+      expect(secondDone).toBe(false);
+      expect(getActiveWorkspaceId()).toBeNull();
+
+      resolveActive({ workspace_id: 'ws-2' });
+      expect(await second).toBe(true);
+      expect(getActiveWorkspaceId()).toBe('ws-2');
+      expect(await first).toBe(true);
+      expect(mockFetchWorkspaces).toHaveBeenCalledTimes(1);
+    });
+
     it('loads workspaces from the backend', async () => {
       mockFetchWorkspaces.mockResolvedValueOnce(sampleWorkspaces);
       mockFetchActiveWorkspace.mockResolvedValueOnce({ workspace_id: 'ws-1' });

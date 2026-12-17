@@ -36,10 +36,11 @@
     markSessionValid,
   } from '@stores/auth.svelte';
   import { syncPluginClients } from '@utils/pluginLoader';
-  import { getActiveTab, tabKind } from '@stores/tabs.svelte';
+  import { getActiveTab, tabKind, tabForRoute, openTab, closeTab } from '@stores/tabs.svelte';
+  import type { RouteState } from '@stores/tabs.svelte';
   import { setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
-  import { refreshTree } from '@stores/fileTree.svelte';
+  import { refreshTree, pathExists } from '@stores/fileTree.svelte';
   import { switchNote, flushAutoSave } from '@stores/noteEditor.svelte';
   import {
     initRouter,
@@ -51,7 +52,14 @@
     navigateToWrittenNote,
     navigateToPdf,
     navigateToTrash,
+    replacePath,
     isRouterInitialized,
+    getCurrentView as getRouterView,
+    getCurrentPath as getRouterPath,
+    getCurrentDatabasePath,
+    getCurrentWhiteboardPath,
+    getCurrentWrittenNotePath,
+    getCurrentPdfPath,
   } from '@stores/router.svelte';
   import { isOpen as isGraphOpen } from '@stores/globalGraph.svelte';
 
@@ -80,8 +88,24 @@
    * fetch actually succeeds. On failure the app stays uninitialized and the
    * caller's auth state decides whether the LockScreen shows.
    */
+  // In-flight guard: loadAppData must run once even if the auth effect
+  // re-fires while initWorkspaces() is still awaiting (appInitialized only
+  // flips at the end). A second concurrent run would see initWorkspaces()
+  // return early, before the workspace and its tabs are applied, and
+  // reconcile the deep link against an empty tree.
+  let appDataLoading = false;
+
   async function loadAppData(): Promise<void> {
-    if (appInitialized) return;
+    if (appInitialized || appDataLoading) return;
+    appDataLoading = true;
+    try {
+      await loadAppDataOnce();
+    } finally {
+      appDataLoading = false;
+    }
+  }
+
+  async function loadAppDataOnce(): Promise<void> {
     const ok = await initWorkspaces();
     if (!ok) {
       console.warn('[App] Workspace load failed; deferring app init.');
@@ -104,7 +128,10 @@
   // `appInitialized` guard keeps it to a single run.
   $effect(() => {
     if (getAuthenticated() && !appInitialized) {
-      void loadAppData();
+      // untrack: loadAppData reads store runes (e.g. workspaceStore's
+      // `initialized`) before its first await; tracking them would re-run
+      // this effect mid-load.
+      untrack(() => void loadAppData());
     }
   });
 
@@ -119,17 +146,77 @@
    * 404s — "not found" — until the user reselects. So we validate the path
    * against the active workspace's loaded tree first; if it isn't there we leave
    * whatever the workspace restored (its saved active tab) in place. `restoreTabs`
-   * + the activeTab→loadNote effect have already loaded and URL-synced that tab.
+   * + the activeTab→loadNote effect have already loaded that tab; its URL is
+   * synced at the end of this function (the effect's URL sync is held until then).
    */
   async function handleInitialDeepLink(): Promise<void> {
-    // The router store doesn't expose the deep-link path publicly as a
-    // separate "deep link" object — we just read the current view/path
-    // and pass through if it's a path-bearing view. Implementation detail
-    // preserved from the pre-refactor App.svelte.
-    // (Kept as a no-op stub here; the activeTab→loadNote effect + URL
-    // sync already handles the path restoration. Full deep-link
-    // validation is left as future work.)
-    await refreshTree();
+    // URL sync is held (urlSyncReady=false) until here, so the restored tab
+    // has not overwritten the address bar: the router still holds the URL
+    // the page was opened with.
+    const target = tabForRoute(currentRoute());
+    try {
+      if (target && !target.validate) {
+        openTab(target.tab);
+      } else if (target) {
+        // Ensure the active workspace's tree is loaded before checking existence.
+        await refreshTree();
+        if (pathExists(target.tab)) openTab(target.tab);
+        // Otherwise the URL points outside the active workspace (or at a
+        // stale path): the restored active tab stands.
+      }
+    } finally {
+      urlSyncReady = true;
+      // Point the URL at whatever tab is now active, replacing (not pushing)
+      // the entry so the initial URL leaves no stray history behind.
+      const active = getActiveTab();
+      if (active) untrack(() => syncUrlToTab(active, true));
+    }
+  }
+
+  /** Snapshot of the router's current route, for tabForRoute(). */
+  function currentRoute(): RouteState {
+    return {
+      view: getRouterView(),
+      notePath: getRouterPath(),
+      databasePath: getCurrentDatabasePath(),
+      whiteboardPath: getCurrentWhiteboardPath(),
+      writtenNotePath: getCurrentWrittenNotePath(),
+      pdfPath: getCurrentPdfPath(),
+    };
+  }
+
+  // False until the initial deep link has been reconciled. Until then the
+  // activeTab effect must not write the URL: restoreTabs() activates the
+  // workspace's saved tab first, and syncing its URL would overwrite the
+  // deep link before handleInitialDeepLink() reads it. Plain variable — only
+  // read inside untrack().
+  let urlSyncReady = false;
+
+  /** Make the browser URL match a tab. Notes can replace the history entry;
+   *  the other views' navigate* functions push (and skip if already there). */
+  function syncUrlToTab(tab: string, replace = false): void {
+    if (!urlSyncReady || !isRouterInitialized()) return;
+    switch (tabKind(tab)) {
+      case 'note':
+        if (replace) replacePath(tab);
+        else navigateToPath(tab);
+        break;
+      case 'database':
+        navigateToDatabase(tab.replace(/\.hnotesdb$/i, ''));
+        break;
+      case 'whiteboard':
+        navigateToWhiteboard(tab);
+        break;
+      case 'writtenNote':
+        navigateToWrittenNote(tab);
+        break;
+      case 'pdf':
+        navigateToPdf(tab);
+        break;
+      case 'trash':
+        navigateToTrash();
+        break;
+    }
   }
 
   // Active tab → load note. When the user opens a note tab, set the
@@ -164,36 +251,11 @@
     if (kind === 'note') {
       setSelectedPath(active);
       loadNote(active);
-      untrack(() => {
-        if (isRouterInitialized()) {
-          navigateToPath(active);
-        }
-      });
-    } else if (kind === 'database') {
-      const dbPath = active.replace(/\.hnotesdb$/i, '');
+      untrack(() => syncUrlToTab(active));
+    } else {
       untrack(() => {
         clearSelection();
-        navigateToDatabase(dbPath);
-      });
-    } else if (kind === 'whiteboard') {
-      untrack(() => {
-        clearSelection();
-        navigateToWhiteboard(active);
-      });
-    } else if (kind === 'writtenNote') {
-      untrack(() => {
-        clearSelection();
-        navigateToWrittenNote(active);
-      });
-    } else if (kind === 'pdf') {
-      untrack(() => {
-        clearSelection();
-        navigateToPdf(active);
-      });
-    } else if (kind === 'trash') {
-      untrack(() => {
-        clearSelection();
-        navigateToTrash();
+        syncUrlToTab(active);
       });
     }
   });
@@ -211,13 +273,18 @@
     registerBuiltinCommands();
 
     // Register popstate callback for browser back/forward navigation.
-    // navigateToPath() will skip pushState because the URL already changed.
-    onPopstate((path) => {
-      // The router store has already updated its currentPath / currentView
-      // state. AppRouter's $derived re-reads those values and re-renders
-      // the appropriate view. The activeTab $effect above picks up the
-      // resulting change.
-      void path;
+    onPopstate(() => {
+      // The router store has already parsed the new URL. Map it to a tab
+      // switch; the activeTab effect then loads it, and its URL sync is a
+      // no-op because the URL already matches.
+      const target = tabForRoute(currentRoute());
+      if (target) {
+        openTab(target.tab);
+      } else {
+        // Back at the root URL: no tab to show.
+        const active = getActiveTab();
+        if (active) closeTab(active);
+      }
     });
 
     return () => {
