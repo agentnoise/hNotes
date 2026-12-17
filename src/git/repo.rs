@@ -19,9 +19,13 @@ use super::dump;
 
 /// `.gitignore` hnotes writes on init: derived indexes and binary databases are
 /// excluded; databases are versioned through their `.sql` dumps instead.
+/// Inside `.hnotes/`, user-authored data stays tracked: workspace config
+/// (`config/`) and PDF annotations (`pdf-annotations/`).
 const GITIGNORE: &str = "\
 # hnotes-managed — derived indexes (rebuilt from notes), never versioned
-.hnotes/
+.hnotes/*
+!.hnotes/config/
+!.hnotes/pdf-annotations/
 .hnotes_embeddings.db
 .hnotes_embeddings.db-wal
 .hnotes_embeddings.db-shm
@@ -65,15 +69,62 @@ pub fn is_repo(root: &Path) -> bool {
     Repository::open(root).is_ok()
 }
 
+/// First line of the block hnotes writes into `.gitignore`; marks the file
+/// (or at least that block) as hnotes-managed.
+const GITIGNORE_HEADER: &str = "# hnotes-managed";
+
+/// The line older hnotes versions wrote, which ignored ALL of `.hnotes/`
+/// (including the user's workspace config and PDF annotations).
+const LEGACY_HNOTES_LINE: &str = ".hnotes/";
+
+/// Lines that replace [`LEGACY_HNOTES_LINE`].
+const HNOTES_LINES: [&str; 3] = [".hnotes/*", "!.hnotes/config/", "!.hnotes/pdf-annotations/"];
+
 /// Initialize a repo at `root` (idempotent) and write the hnotes `.gitignore`
-/// if one isn't present.
+/// (or bring an older hnotes-written one up to date).
 pub fn init(root: &Path) -> io::Result<()> {
     Repository::init(root).map_err(io_err)?;
-    let gitignore = root.join(".gitignore");
-    if !gitignore.exists() {
-        std::fs::write(&gitignore, GITIGNORE)?;
+    ensure_gitignore(root)
+}
+
+/// Write the hnotes `.gitignore` if missing; otherwise migrate an older
+/// hnotes-written one, replacing its blanket `.hnotes/` line with rules that
+/// keep `.hnotes/config/` and `.hnotes/pdf-annotations/` tracked. Only a
+/// `.hnotes/` line that follows the hnotes header is touched, so a
+/// `.gitignore` the user wrote themselves is never rewritten. Idempotent.
+pub fn ensure_gitignore(root: &Path) -> io::Result<()> {
+    let path = root.join(".gitignore");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return std::fs::write(&path, GITIGNORE);
+        }
+        Err(e) => return Err(e),
+    };
+    let mut in_hnotes_block = false;
+    let mut changed = false;
+    let mut out: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with(GITIGNORE_HEADER) {
+            in_hnotes_block = true;
+        } else if line.trim().is_empty() {
+            in_hnotes_block = false;
+        }
+        if in_hnotes_block && line.trim() == LEGACY_HNOTES_LINE {
+            out.extend(HNOTES_LINES);
+            changed = true;
+        } else {
+            out.push(line);
+        }
     }
-    Ok(())
+    if !changed {
+        return Ok(());
+    }
+    let mut new_text = out.join("\n");
+    if text.ends_with('\n') {
+        new_text.push('\n');
+    }
+    crate::storage::helpers::atomic_write_bytes(&path, new_text.as_bytes())
 }
 
 /// Author/committer signature: the repo's configured identity, else a stable
@@ -85,7 +136,7 @@ fn signature(repo: &Repository) -> Result<Signature<'static>, git2::Error> {
 
 /// Recursively collect user `.hnotesdb` files under `root`, skipping dot-dirs
 /// (`.git`, `.hnotes`, …) — those are derived/internal and never dumped.
-fn collect_user_dbs(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
+fn collect_user_dbs(dir: &Path, out: &mut Vec<PathBuf>) {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return,
@@ -98,7 +149,7 @@ fn collect_user_dbs(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
             continue;
         }
         if path.is_dir() {
-            collect_user_dbs(root, &path, out);
+            collect_user_dbs(&path, out);
         } else if path.extension().and_then(|e| e.to_str()) == Some("hnotesdb") {
             out.push(path);
         }
@@ -110,7 +161,7 @@ fn collect_user_dbs(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
 /// whole commit.
 fn export_all_dumps(root: &Path) -> io::Result<()> {
     let mut dbs = Vec::new();
-    collect_user_dbs(root, root, &mut dbs);
+    collect_user_dbs(root, &mut dbs);
     for db in dbs {
         match dump::export_db_to_sql(&db) {
             Ok(sql) => {
@@ -131,6 +182,9 @@ pub fn status(root: &Path) -> io::Result<RepoStatus> {
         Ok(r) => r,
         Err(_) => return Ok(RepoStatus::default()), // not a repo yet
     };
+    // Bring an older hnotes .gitignore up to date first, so the change count
+    // already includes newly-tracked workspace config / PDF annotations.
+    ensure_gitignore(root)?;
 
     let mut opts = git2::StatusOptions::new();
     opts.include_ignored(false).include_untracked(true);
@@ -186,6 +240,7 @@ fn ahead_behind(repo: &Repository) -> Option<(usize, usize)> {
 /// Returns the new commit's short id, or `None` when there was nothing to
 /// commit.
 pub fn commit_all(root: &Path, message: &str) -> io::Result<Option<String>> {
+    ensure_gitignore(root)?;
     export_all_dumps(root)?;
     let repo = Repository::open(root).map_err(io_err)?;
 
@@ -651,6 +706,71 @@ mod tests {
         let st = status(dir.path()).unwrap();
         assert!(st.initialized);
         assert_eq!(st.commits, 0);
+    }
+
+    fn ignored(root: &Path, rel: &str) -> bool {
+        Repository::open(root).unwrap().is_path_ignored(rel).unwrap()
+    }
+
+    #[test]
+    fn gitignore_tracks_config_and_annotations_but_not_caches() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        init(root).unwrap();
+        assert!(!ignored(root, ".hnotes/config/ai-prompts.json"));
+        assert!(!ignored(root, ".hnotes/pdf-annotations/research--paper.pdf.json"));
+        assert!(ignored(root, ".hnotes/tasks.hnotesdb"));
+        assert!(ignored(root, ".hnotes/plugins/clipper/state.json"));
+        assert!(ignored(root, ".hnotes_embeddings.db"));
+        assert!(!ignored(root, "notes/hello.md"));
+    }
+
+    #[test]
+    fn commit_includes_workspace_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        init(root).unwrap();
+        write(root, ".hnotes/config/editor.json", "{\"dropCap\":false}");
+        write(root, ".hnotes/tasks.hnotesdb", "cache");
+        commit_all(root, "settings").unwrap().expect("a commit");
+        let repo = Repository::open(root).unwrap();
+        let tree = repo.head().unwrap().peel_to_tree().unwrap();
+        assert!(tree.get_path(Path::new(".hnotes/config/editor.json")).is_ok());
+        assert!(tree.get_path(Path::new(".hnotes/tasks.hnotesdb")).is_err());
+    }
+
+    #[test]
+    fn legacy_gitignore_is_migrated_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        Repository::init(root).unwrap();
+        let legacy = "# hnotes-managed — derived indexes (rebuilt from notes), never versioned\n.hnotes/\n.hnotes_embeddings.db\n\n# mine\nscratch/\n";
+        std::fs::write(root.join(".gitignore"), legacy).unwrap();
+        assert!(ignored(root, ".hnotes/config/editor.json"));
+
+        ensure_gitignore(root).unwrap();
+        let text = std::fs::read_to_string(root.join(".gitignore")).unwrap();
+        assert!(!text.lines().any(|l| l == ".hnotes/"), "legacy line removed: {text}");
+        assert!(text.contains("scratch/"), "user lines kept: {text}");
+        assert!(!ignored(root, ".hnotes/config/editor.json"));
+        assert!(ignored(root, ".hnotes/tasks.hnotesdb"));
+        assert!(ignored(root, "scratch/x"));
+
+        // Idempotent.
+        ensure_gitignore(root).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(".gitignore")).unwrap(), text);
+    }
+
+    #[test]
+    fn user_owned_gitignore_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        Repository::init(root).unwrap();
+        // No hnotes header: the user wrote this file, so don't rewrite it.
+        let mine = ".hnotes/\nbuild/\n";
+        std::fs::write(root.join(".gitignore"), mine).unwrap();
+        ensure_gitignore(root).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(".gitignore")).unwrap(), mine);
     }
 
     #[test]

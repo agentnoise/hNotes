@@ -20,6 +20,7 @@ pub mod import;
 pub mod notequery;
 pub mod notes;
 pub mod pdf_annotations;
+pub mod workspace_config;
 pub mod search;
 /// Embedded SPA serving for the standalone desktop build (§68). Only compiled
 /// when the `embed-ui` feature is on; the default container build serves the
@@ -117,6 +118,8 @@ pub fn router(state: AppState) -> Router {
         .route("/assets/list", get(assets::list_assets))
         .route("/pdf-annotations", get(pdf_annotations::get_annotations))
         .route("/pdf-annotations", put(pdf_annotations::put_annotations))
+        .route("/workspace-config", get(workspace_config::get_all))
+        .route("/workspace-config/:name", put(workspace_config::put_one))
         .route("/git/status", get(git::git_status))
         .route("/git/init", post(git::git_init))
         .route("/git/commit", post(git::git_commit))

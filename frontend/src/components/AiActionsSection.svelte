@@ -4,7 +4,7 @@
    *
    * Lists the built-in AI note actions with a per-action enable toggle and an
    * editable prompt (with reset-to-default). Prompts + enabled state persist to
-   * localStorage via the aiActions store. When AI isn't configured, a hint
+   * the workspace config via the aiActions store. When AI isn't configured, a hint
    * links to Settings → AI.
    */
   import { onMount } from 'svelte';

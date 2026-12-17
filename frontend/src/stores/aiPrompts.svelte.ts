@@ -3,10 +3,11 @@
  *
  * A user-managed library of reusable prompts. Each is rendered as a button in
  * the AI chat panel; clicking it sends the prompt (plus the editor selection,
- * or the current note) into the chat. Fully CRUD-able and persisted to
- * localStorage. Seeded with a few starter prompts the user can edit or delete.
+ * or the current note) into the chat. Fully CRUD-able and saved per workspace
+ * (`.hnotes/config/ai-prompts.json`, via `@stores/workspaceConfig.svelte`).
+ * Seeded with a few starter prompts the user can edit or delete.
  */
-import { safeGetItem, safeSetItem } from '@utils/storage';
+import { registerConfigBinding, setConfigDoc, readLegacyJson } from './workspaceConfig.svelte';
 
 export interface ChatPrompt {
   id: string;
@@ -14,7 +15,10 @@ export interface ChatPrompt {
   prompt: string;
 }
 
-const STORAGE_KEY = 'hnotes-ai-prompts';
+/** Workspace config document name. */
+export const CONFIG_NAME = 'ai-prompts';
+/** Where this browser kept the prompts before they moved into the workspace. */
+const LEGACY_STORAGE_KEY = 'hnotes-ai-prompts';
 
 /** Starter prompts (editable/deletable like any other). */
 const DEFAULT_PROMPTS: readonly ChatPrompt[] = [
@@ -37,26 +41,28 @@ const DEFAULT_PROMPTS: readonly ChatPrompt[] = [
   },
 ];
 
-let prompts = $state<ChatPrompt[]>(load());
+let prompts = $state<ChatPrompt[]>(DEFAULT_PROMPTS.map((p) => ({ ...p })));
 
-function load(): ChatPrompt[] {
-  const raw = safeGetItem(STORAGE_KEY);
-  if (!raw) return DEFAULT_PROMPTS.map((p) => ({ ...p }));
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return DEFAULT_PROMPTS.map((p) => ({ ...p }));
-    // Keep only well-formed entries.
-    return parsed.filter(
-      (p): p is ChatPrompt =>
-        p && typeof p.id === 'string' && typeof p.label === 'string' && typeof p.prompt === 'string',
-    );
-  } catch {
-    return DEFAULT_PROMPTS.map((p) => ({ ...p }));
-  }
+/** A stored value → prompts (defaults when missing or not a list). */
+function fromStored(value: unknown): ChatPrompt[] {
+  if (!Array.isArray(value)) return DEFAULT_PROMPTS.map((p) => ({ ...p }));
+  // Keep only well-formed entries.
+  return value.filter(
+    (p): p is ChatPrompt =>
+      !!p && typeof p.id === 'string' && typeof p.label === 'string' && typeof p.prompt === 'string',
+  );
 }
 
+registerConfigBinding({
+  name: CONFIG_NAME,
+  apply: (value) => {
+    prompts = fromStored(value);
+  },
+  readLegacy: () => readLegacyJson(LEGACY_STORAGE_KEY),
+});
+
 function persist(): void {
-  safeSetItem(STORAGE_KEY, JSON.stringify(prompts));
+  setConfigDoc(CONFIG_NAME, prompts);
 }
 
 /** All prompts, in order. */
@@ -103,5 +109,4 @@ export function resetChatPromptsToDefaults(): void {
 /** Test isolation. */
 export function resetStore(): void {
   prompts = DEFAULT_PROMPTS.map((p) => ({ ...p }));
-  persist();
 }

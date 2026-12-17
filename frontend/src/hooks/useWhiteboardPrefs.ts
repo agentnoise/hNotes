@@ -1,26 +1,27 @@
 /**
  * Whiteboard preferences persistence.
  *
- * The whiteboard editor keeps a small set of per-user defaults — pen
- * color, pen width, pen dash style, and the §45 "born sketchy" toggle —
- * in `localStorage` so they survive page reloads and HMR.
+ * The whiteboard editor keeps a small set of user defaults — pen color,
+ * pen width, pen dash style, and the §45 "born sketchy" toggle — saved per
+ * workspace in `.hnotes/config/whiteboard.json` (via
+ * `@stores/workspaceConfig.svelte`, git-tracked).
  *
  * The state itself stays in the calling component as Svelte 5 `$state`
  * runes (runes only work inside `.svelte` / `.svelte.ts` files compiled
  * by the Svelte plugin; this is a plain `.ts` hook so it has to stay
  * stateless). The hook hands back two functions:
  *
- *   - `load()` — read once at `onMount`, returning the persisted prefs
- *     (or undefined fields when no entry exists). Handles the legacy
- *     `hnotes_wb_pen` → `hnotes_wb_prefs` key migration in-place: if
- *     the legacy entry is the only one present, we read it, write the
- *     new shape, and delete the legacy entry in one shot.
+ *   - `load()` — read once at `onMount`, returning the active workspace's
+ *     prefs (or undefined fields when none are saved).
  *
  *   - `save(prefs)` — write the current values back. The caller wires
  *     this into a `$effect` that fires on any pref change.
+ *
+ * A workspace with no saved prefs imports this browser's pre-workspace
+ * localStorage value (`hnotes_wb_prefs`, or the older `hnotes_wb_pen`).
  */
 
-import { safeGetItem, safeRemoveItem, safeSetItem } from '@utils/storage';
+import { registerConfigBinding, setConfigDoc, readLegacyJson } from '@stores/workspaceConfig.svelte';
 import {
   EASING_NAMES,
   PEN_TYPES,
@@ -53,7 +54,10 @@ export interface WhiteboardPrefs {
   penAdvanced?: Partial<Record<PenType, PenAdvancedOverrides>>;
 }
 
-const PREFS_STORAGE_KEY = 'hnotes_wb_prefs';
+/** Workspace config document name. */
+export const CONFIG_NAME = 'whiteboard';
+// Legacy localStorage keys (read only, for the one-time import).
+const LEGACY_PREFS_STORAGE_KEY = 'hnotes_wb_prefs';
 const LEGACY_PEN_STORAGE_KEY = 'hnotes_wb_pen';
 
 function isPenStyle(v: unknown): v is WhiteboardPrefs['style'] {
@@ -130,29 +134,11 @@ function sanitizePenAdvanced(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/**
- * Read the persisted prefs. Returns `{}` when nothing is stored or the
- * stored value is unparseable — the caller falls back to its compiled-in
- * defaults. If only the legacy key is present, this function reads it,
- * writes the new shape back, and deletes the legacy entry, so subsequent
- * loads no longer pay the migration cost.
- */
-export function loadWhiteboardPrefs(): WhiteboardPrefs {
-  let raw = safeGetItem(PREFS_STORAGE_KEY);
-  let migrating = false;
-  if (!raw) {
-    raw = safeGetItem(LEGACY_PEN_STORAGE_KEY);
-    migrating = !!raw;
-  }
-  if (!raw) return {};
-
-  let parsed: Partial<WhiteboardPrefs>;
-  try {
-    parsed = JSON.parse(raw) as Partial<WhiteboardPrefs>;
-  } catch {
-    return {};
-  }
-
+/** Validate a stored value into prefs: unknown or out-of-range fields are
+ *  dropped, so the caller falls back to its compiled-in defaults for them. */
+export function sanitizeWhiteboardPrefs(value: unknown): WhiteboardPrefs {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const parsed = value as Partial<WhiteboardPrefs>;
   const out: WhiteboardPrefs = {};
   if (
     typeof parsed.width === 'number' &&
@@ -171,19 +157,32 @@ export function loadWhiteboardPrefs(): WhiteboardPrefs {
   if (sanitizedColors) out.penColors = sanitizedColors;
   const sanitizedAdvanced = sanitizePenAdvanced(parsed.penAdvanced);
   if (sanitizedAdvanced) out.penAdvanced = sanitizedAdvanced;
-
-  if (migrating) {
-    safeSetItem(PREFS_STORAGE_KEY, JSON.stringify(out));
-    safeRemoveItem(LEGACY_PEN_STORAGE_KEY);
-  }
   return out;
 }
 
-/**
- * Persist the prefs. Safe to call frequently — Svelte 5 effects will
- * batch by themselves, and localStorage writes are cheap synchronous
- * IO. Failures (quota, private mode) are swallowed.
- */
+/** The active workspace's prefs, installed by the config binding. */
+let current: WhiteboardPrefs = {};
+
+registerConfigBinding({
+  name: CONFIG_NAME,
+  apply: (value) => {
+    current = sanitizeWhiteboardPrefs(value);
+  },
+  readLegacy: () => {
+    const legacy =
+      readLegacyJson(LEGACY_PREFS_STORAGE_KEY) ?? readLegacyJson(LEGACY_PEN_STORAGE_KEY);
+    return legacy === undefined ? undefined : sanitizeWhiteboardPrefs(legacy);
+  },
+});
+
+/** The active workspace's prefs; `{}` when none are saved. */
+export function loadWhiteboardPrefs(): WhiteboardPrefs {
+  return { ...current };
+}
+
+/** Save the prefs to the active workspace (debounced by the config store;
+ *  an unchanged value is not re-sent). */
 export function saveWhiteboardPrefs(prefs: WhiteboardPrefs): void {
-  safeSetItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  current = { ...prefs };
+  setConfigDoc(CONFIG_NAME, current);
 }

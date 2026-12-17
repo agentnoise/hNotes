@@ -182,7 +182,7 @@ export const DEFAULT_PEN_TYPE: PenType = 'pen';
  *
  * `easing` is a named curve resolved to a function at draw time.
  * Stored as a name (not a function) because functions aren't
- * JSON-serializable and we have to round-trip through localStorage.
+ * JSON-serializable and we have to round-trip through the saved prefs.
  * ──────────────────────────────────────────────────────────────── */
 
 export type EasingName = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';

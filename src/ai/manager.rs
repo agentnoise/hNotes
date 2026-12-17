@@ -384,8 +384,8 @@ impl AiManager {
         // and leave the in-memory api_key live for the current session.
         // The auth flow normally unlocks before any update_config call,
         // so the unlocked-with-key branch is the steady state.
-        let key_guard = self.encryption_key.read().await.clone();
-        let salt_guard = self.encryption_salt.read().await.clone();
+        let key_guard = *self.encryption_key.read().await;
+        let salt_guard = *self.encryption_salt.read().await;
         let plain_key = new_config.api_key.clone();
         match (key_guard, salt_guard) {
             (Some(key), Some(salt)) => {

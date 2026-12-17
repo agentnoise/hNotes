@@ -11,6 +11,7 @@ mod tests;
 pub mod trash;
 pub mod tree;
 pub mod types;
+pub mod workspace_config;
 
 // Only items actually consumed through `storage::*` are re-exported.
 // Submodule-path consumers (`storage::helpers::*`, `storage::types::*`)

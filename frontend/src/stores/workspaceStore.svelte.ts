@@ -35,6 +35,7 @@ import { persistTabs, restoreTabs } from './tabs.svelte';
 import { flushSidebarState, restoreSidebarState } from './sidebar.svelte';
 import { restoreWorkspaceTheme } from './theme.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
+import { loadWorkspaceConfig, whenConfigLoaded } from './workspaceConfig.svelte';
 
 const STORAGE_KEY = 'hnotes:active_workspace';
 
@@ -102,6 +103,9 @@ function applyWorkspaceChange(workspace: Workspace | null, skipTabRestore = fals
   // under the default 'global' scope.
   restoreWorkspaceTheme(workspace);
 
+  // The user's per-workspace settings (<root>/.hnotes/config/).
+  void loadWorkspaceConfig(workspace ? rootPath : null);
+
   if (workspace) {
     loadTree(rootPath || undefined).catch((err: unknown) => {
       console.warn('[workspaceStore] Failed to reload tree after workspace change:', err);
@@ -145,9 +149,16 @@ export function initWorkspaces(): Promise<boolean> {
   // applied, so returning early on it would let the caller proceed too soon.
   if (initInFlight) return initInFlight;
   if (initialized) return Promise.resolve(true);
-  initInFlight = runInitWorkspaces().finally(() => {
-    initInFlight = null;
-  });
+  initInFlight = runInitWorkspaces()
+    // Settings stores must hold the workspace's values (not defaults) before
+    // the app renders. whenConfigLoaded() never rejects.
+    .then(async (ok) => {
+      if (ok) await whenConfigLoaded();
+      return ok;
+    })
+    .finally(() => {
+      initInFlight = null;
+    });
   return initInFlight;
 }
 

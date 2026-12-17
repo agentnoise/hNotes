@@ -5,6 +5,10 @@ use std::pin::Pin;
 
 pub type ProviderResult<T> = Result<T, ProviderError>;
 
+/// Future returned by [`Provider::embed`]: one vector per input text.
+pub type EmbedFuture<'a> =
+    Pin<Box<dyn std::future::Future<Output = ProviderResult<Vec<Vec<f32>>>> + Send + 'a>>;
+
 #[derive(Debug, Clone)]
 pub enum ProviderError {
     ConnectionFailed(String),
@@ -155,5 +159,5 @@ pub trait Provider: Send + Sync {
         &self,
         model: &str,
         texts: &[String],
-    ) -> Pin<Box<dyn std::future::Future<Output = ProviderResult<Vec<Vec<f32>>>> + Send + '_>>;
+    ) -> EmbedFuture<'_>;
 }

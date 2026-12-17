@@ -2,7 +2,19 @@
  * Unit tests for the §63 AI action registry — built-in defaults + user
  * overrides (enable/disable, prompt edit + reset), persisted per action.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+vi.mock('@api/workspaceConfig', () => ({
+  getWorkspaceConfig: vi.fn(),
+  putWorkspaceConfig: vi.fn(() => Promise.resolve()),
+}));
+
+import { getWorkspaceConfig, putWorkspaceConfig } from '@api/workspaceConfig';
+import {
+  loadWorkspaceConfig,
+  flushWorkspaceConfig,
+  resetStore as resetConfig,
+} from './workspaceConfig.svelte';
 import {
   BUILTIN_ACTIONS,
   getActions,
@@ -17,7 +29,22 @@ import {
 } from './aiActions.svelte';
 
 describe('aiActions registry', () => {
-  beforeEach(() => resetStore());
+  beforeEach(() => {
+    resetConfig();
+    resetStore();
+    vi.mocked(putWorkspaceConfig).mockClear();
+  });
+
+  it('applies the workspace\'s overrides and saves changes back to it', async () => {
+    const id = BUILTIN_ACTIONS[0].id;
+    vi.mocked(getWorkspaceConfig).mockResolvedValueOnce({ 'ai-actions': { [id]: { enabled: false } } });
+    await loadWorkspaceConfig('/ws/a');
+    expect(isActionEnabled(id)).toBe(false);
+
+    setActionEnabled(id, true);
+    await flushWorkspaceConfig();
+    expect(putWorkspaceConfig).toHaveBeenCalledWith('ai-actions', { [id]: { enabled: true } }, '/ws/a');
+  });
 
   it('exposes the built-in actions enabled with their default prompts', () => {
     const actions = getActions();

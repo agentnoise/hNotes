@@ -171,6 +171,11 @@ Svelte 5 `$effect` blocks may fire before parent `$effect`s settle their state. 
 - Use `safeSetItem()` and `safeGetItem()` from `@utils/storage.ts` for all localStorage access — they handle the Safari private-mode quota exception.
 - Never use `localStorage.setItem` or `localStorage.getItem` directly.
 
+### Settings Live In The Workspace
+
+- Anything the user creates or configures is saved **per workspace** via `@stores/workspaceConfig.svelte` (`<root>/.hnotes/config/<name>.json`, git-tracked): register a binding with `registerConfigBinding({ name, apply, readLegacy })` and write with `setConfigDoc`.
+- localStorage is only for per-device UI state (theme, panel widths, active workspace, last Settings section). Never add new localStorage persistence for user-authored settings.
+
 ### Security
 
 - Use `isSafeLinkUrl()` or `isSafeHrefUrl()` from `@utils/urlSafety.ts` to reject `javascript:`, `data:`, `vbscript:` URIs.

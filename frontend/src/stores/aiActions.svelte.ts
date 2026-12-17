@@ -4,7 +4,8 @@
  * A small, extensible set of one-shot "AI actions" that read the current note
  * and propose a change (never mutate silently — see the runner + proposal UI).
  * Built-ins are seeded here with default prompts; the user can enable/disable
- * each and edit its prompt (persisted to localStorage, global — not per note).
+ * each and edit its prompt (saved per workspace in `.hnotes/config/ai-actions.json`
+ * via `@stores/workspaceConfig.svelte` — not per note).
  * The prompt being editable *data* (not hardcoded) is what makes this a stub
  * others can extend.
  *
@@ -12,7 +13,7 @@
  * surgically edit the TipTap body. Richer outputs (summary section, wikilinks)
  * are phase 2.
  */
-import { safeGetItem, safeSetItem } from '@utils/storage';
+import { registerConfigBinding, setConfigDoc, readLegacyJson } from './workspaceConfig.svelte';
 
 /** Where an action's result is written when applied. */
 export type AiActionOutput = 'tags';
@@ -36,13 +37,16 @@ export interface AiAction extends AiActionDef {
   prompt: string;
 }
 
-/** Per-action user overrides persisted to localStorage. */
+/** Per-action user overrides (saved in the workspace's `ai-actions` config). */
 interface AiActionOverride {
   enabled?: boolean;
   prompt?: string;
 }
 
-const STORAGE_KEY = 'hnotes-ai-actions';
+/** Workspace config document name. */
+export const CONFIG_NAME = 'ai-actions';
+/** Where this browser kept the overrides before they moved into the workspace. */
+const LEGACY_STORAGE_KEY = 'hnotes-ai-actions';
 
 /** The built-in stub actions. */
 export const BUILTIN_ACTIONS: readonly AiActionDef[] = [
@@ -59,22 +63,26 @@ export const BUILTIN_ACTIONS: readonly AiActionDef[] = [
   },
 ];
 
-/** Overrides map, loaded lazily from localStorage. */
-let overrides = $state<Record<string, AiActionOverride>>(loadOverrides());
+/** Overrides map — the active workspace's, applied by the config binding. */
+let overrides = $state<Record<string, AiActionOverride>>({});
 
-function loadOverrides(): Record<string, AiActionOverride> {
-  const raw = safeGetItem(STORAGE_KEY);
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+/** A stored value → overrides (empty when missing or not an object). */
+function fromStored(value: unknown): Record<string, AiActionOverride> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, AiActionOverride>)
+    : {};
 }
 
+registerConfigBinding({
+  name: CONFIG_NAME,
+  apply: (value) => {
+    overrides = fromStored(value);
+  },
+  readLegacy: () => readLegacyJson(LEGACY_STORAGE_KEY),
+});
+
 function persist(): void {
-  safeSetItem(STORAGE_KEY, JSON.stringify(overrides));
+  setConfigDoc(CONFIG_NAME, overrides);
 }
 
 /** Resolve a definition + its override into a live action. */
@@ -142,8 +150,7 @@ export function isPromptCustomized(id: string): boolean {
   return typeof overrides[id]?.prompt === 'string';
 }
 
-/** Test isolation: clear all overrides in memory + storage. */
+/** Test isolation: clear all overrides in memory. */
 export function resetStore(): void {
   overrides = {};
-  persist();
 }

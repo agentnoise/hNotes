@@ -9678,6 +9678,50 @@ async fn test_pdf_annotations_rejects_non_pdf() {
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
+#[tokio::test]
+async fn test_workspace_config_roundtrip() {
+    // Per-workspace config: empty map by default; PUT stores a document under
+    // .hnotes/config/<name>.json; GET returns all documents keyed by name.
+    let (app, tmp) = test_app();
+
+    let get0 = app.clone().oneshot(
+        Request::builder().uri("/api/v1/workspace-config").body(Body::empty()).unwrap()
+    ).await.unwrap();
+    assert_eq!(get0.status(), StatusCode::OK);
+    let all0: serde_json::Value = body_json(get0.into_body()).await;
+    assert_eq!(all0, serde_json::json!({}));
+
+    let put = app.clone().oneshot(
+        Request::builder().method(Method::PUT)
+            .uri("/api/v1/workspace-config/ai-prompts")
+            .header("content-type", "application/json")
+            .body(Body::from(r#"[{"id":"p1","label":"Summarize"}]"#)).unwrap()
+    ).await.unwrap();
+    assert_eq!(put.status(), StatusCode::NO_CONTENT);
+    assert!(tmp.path().join(".hnotes/config/ai-prompts.json").is_file());
+
+    let get1 = app.oneshot(
+        Request::builder().uri("/api/v1/workspace-config").body(Body::empty()).unwrap()
+    ).await.unwrap();
+    let all1: serde_json::Value = body_json(get1.into_body()).await;
+    assert_eq!(all1["ai-prompts"][0]["label"], "Summarize");
+}
+
+#[tokio::test]
+async fn test_workspace_config_rejects_bad_name() {
+    let (app, tmp) = test_app();
+    for name in ["Bad_Name", "a.b", "-x"] {
+        let resp = app.clone().oneshot(
+            Request::builder().method(Method::PUT)
+                .uri(format!("/api/v1/workspace-config/{}", name))
+                .header("content-type", "application/json")
+                .body(Body::from("{}")).unwrap()
+        ).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "name {name:?}");
+    }
+    assert!(!tmp.path().join(".hnotes/config").exists());
+}
+
 // ─── §51 Semantic Search (Phase 1) ──────────────────────────────────
 
 #[tokio::test]

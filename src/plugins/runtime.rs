@@ -307,6 +307,7 @@ impl PluginRuntime {
     /// Dispatch an HTTP request to the plugin's `handle_request` export.
     /// Host functions invoked from inside the WASM call get access to the
     /// storage + HTTP client passed here.
+    #[allow(clippy::too_many_arguments)]
     pub async fn call_handle_request(
         &self,
         plugin_id: &str,

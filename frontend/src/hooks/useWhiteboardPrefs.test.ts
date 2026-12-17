@@ -1,43 +1,47 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// Mock the storage helpers with a tiny in-memory store so the hook
-// behaves the same way under vitest's jsdom (which blocks localStorage
-// on opaque about:blank origins) as it does in the browser.
-const store = new Map<string, string>();
+// Legacy localStorage values (read only, for the one-time import).
+const legacy = new Map<string, string>();
 vi.mock('@utils/storage', () => ({
-  safeGetItem: vi.fn((key: string) => store.get(key) ?? null),
-  safeSetItem: vi.fn((key: string, value: string) => {
-    store.set(key, value);
-  }),
-  safeRemoveItem: vi.fn((key: string) => {
-    store.delete(key);
-  }),
+  safeGetItem: vi.fn((key: string) => legacy.get(key) ?? null),
+  safeSetItem: vi.fn(),
+  safeRemoveItem: vi.fn(),
+}));
+vi.mock('@api/workspaceConfig', () => ({
+  getWorkspaceConfig: vi.fn(),
+  putWorkspaceConfig: vi.fn(() => Promise.resolve()),
 }));
 
+import { getWorkspaceConfig, putWorkspaceConfig } from '@api/workspaceConfig';
+import {
+  loadWorkspaceConfig,
+  flushWorkspaceConfig,
+  resetStore as resetConfig,
+} from '@stores/workspaceConfig.svelte';
 import {
   loadWhiteboardPrefs,
   saveWhiteboardPrefs,
-  type WhiteboardPrefs,
+  sanitizeWhiteboardPrefs,
 } from './useWhiteboardPrefs';
 
-const PREFS_KEY = 'hnotes_wb_prefs';
-const LEGACY_KEY = 'hnotes_wb_pen';
+const getMock = vi.mocked(getWorkspaceConfig);
+const putMock = vi.mocked(putWorkspaceConfig);
+
+async function openWorkspace(docs: Record<string, unknown> = {}, root = '/ws/a'): Promise<void> {
+  getMock.mockResolvedValueOnce(docs);
+  await loadWorkspaceConfig(root);
+}
 
 beforeEach(() => {
-  store.clear();
+  legacy.clear();
+  resetConfig();
+  getMock.mockReset();
+  putMock.mockClear();
 });
 
-describe('loadWhiteboardPrefs', () => {
-  it('returns {} when no prefs are stored', () => {
-    expect(loadWhiteboardPrefs()).toEqual({});
-  });
-
-  it('reads a full valid prefs blob', () => {
-    store.set(
-      PREFS_KEY,
-      JSON.stringify({ width: 5, color: '#abc', style: 'dashed', globalSketchy: true }),
-    );
-    expect(loadWhiteboardPrefs()).toEqual({
+describe('sanitizeWhiteboardPrefs', () => {
+  it('keeps a full valid prefs blob', () => {
+    expect(sanitizeWhiteboardPrefs({ width: 5, color: '#abc', style: 'dashed', globalSketchy: true })).toEqual({
       width: 5,
       color: '#abc',
       style: 'dashed',
@@ -46,72 +50,80 @@ describe('loadWhiteboardPrefs', () => {
   });
 
   it('drops invalid pen style values rather than letting them through', () => {
-    store.set(
-      PREFS_KEY,
-      JSON.stringify({ width: 3, style: 'wiggly', color: '#000' }),
-    );
-    const out = loadWhiteboardPrefs();
+    const out = sanitizeWhiteboardPrefs({ width: 3, style: 'wiggly', color: '#000' });
     expect(out.style).toBeUndefined();
     expect(out.color).toBe('#000');
   });
 
   it('drops out-of-range widths', () => {
-    store.set(PREFS_KEY, JSON.stringify({ width: -5 }));
-    expect(loadWhiteboardPrefs().width).toBeUndefined();
-
-    store.set(PREFS_KEY, JSON.stringify({ width: 9999 }));
-    expect(loadWhiteboardPrefs().width).toBeUndefined();
+    expect(sanitizeWhiteboardPrefs({ width: -5 }).width).toBeUndefined();
+    expect(sanitizeWhiteboardPrefs({ width: 9999 }).width).toBeUndefined();
   });
 
-  it('returns {} on unparseable JSON', () => {
-    store.set(PREFS_KEY, 'not json');
-    expect(loadWhiteboardPrefs()).toEqual({});
-  });
-
-  it('migrates the legacy hnotes_wb_pen key in place', () => {
-    store.set(
-      LEGACY_KEY,
-      JSON.stringify({ width: 4, color: '#123', style: 'dotted' }),
-    );
-    expect(store.has(PREFS_KEY)).toBe(false);
-
-    const out = loadWhiteboardPrefs();
-    expect(out).toEqual({ width: 4, color: '#123', style: 'dotted' });
-
-    // After migration the new key is populated and the legacy one is gone.
-    expect(store.has(LEGACY_KEY)).toBe(false);
-    const stored = JSON.parse(store.get(PREFS_KEY)!) as WhiteboardPrefs;
-    expect(stored).toEqual({ width: 4, color: '#123', style: 'dotted' });
-  });
-
-  it('prefers the new key over the legacy one when both exist', () => {
-    store.set(LEGACY_KEY, JSON.stringify({ width: 99, color: 'legacy' }));
-    store.set(PREFS_KEY, JSON.stringify({ width: 7, color: 'new' }));
-    expect(loadWhiteboardPrefs()).toEqual({ width: 7, color: 'new' });
-    // Legacy left alone (no migration since the new key already exists).
-    expect(store.has(LEGACY_KEY)).toBe(true);
+  it('returns {} for non-objects', () => {
+    expect(sanitizeWhiteboardPrefs('not prefs')).toEqual({});
+    expect(sanitizeWhiteboardPrefs(null)).toEqual({});
+    expect(sanitizeWhiteboardPrefs([1, 2])).toEqual({});
   });
 });
 
-describe('saveWhiteboardPrefs', () => {
-  it('writes the given prefs under the new key', () => {
-    saveWhiteboardPrefs({ width: 8, color: '#456', style: 'solid', globalSketchy: false });
-    const stored = JSON.parse(store.get(PREFS_KEY)!) as WhiteboardPrefs;
-    expect(stored).toEqual({
-      width: 8,
-      color: '#456',
-      style: 'solid',
-      globalSketchy: false,
-    });
+describe('loadWhiteboardPrefs / saveWhiteboardPrefs', () => {
+  it('returns {} in a workspace with no saved prefs', async () => {
+    await openWorkspace();
+    expect(loadWhiteboardPrefs()).toEqual({});
+    expect(putMock).not.toHaveBeenCalled();
   });
 
-  it('round-trips through load', () => {
+  it('loads (sanitized) prefs from the workspace document', async () => {
+    await openWorkspace({ whiteboard: { width: 7, color: 'new', style: 'wiggly' } });
+    expect(loadWhiteboardPrefs()).toEqual({ width: 7, color: 'new' });
+  });
+
+  it('saves to the workspace and round-trips through load', async () => {
+    await openWorkspace();
     saveWhiteboardPrefs({ width: 6, color: '#789', style: 'dashed', globalSketchy: true });
-    expect(loadWhiteboardPrefs()).toEqual({
-      width: 6,
-      color: '#789',
-      style: 'dashed',
-      globalSketchy: true,
-    });
+    expect(loadWhiteboardPrefs()).toEqual({ width: 6, color: '#789', style: 'dashed', globalSketchy: true });
+    await flushWorkspaceConfig();
+    expect(putMock).toHaveBeenCalledWith(
+      'whiteboard',
+      { width: 6, color: '#789', style: 'dashed', globalSketchy: true },
+      '/ws/a',
+    );
+  });
+
+  it('does not re-send prefs that did not change', async () => {
+    await openWorkspace({ whiteboard: { width: 4 } });
+    saveWhiteboardPrefs(loadWhiteboardPrefs());
+    await flushWorkspaceConfig();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('legacy import', () => {
+  it('imports hnotes_wb_prefs into a workspace with none', async () => {
+    legacy.set('hnotes_wb_prefs', JSON.stringify({ width: 5, color: '#abc' }));
+    await openWorkspace();
+    expect(loadWhiteboardPrefs()).toEqual({ width: 5, color: '#abc' });
+    expect(putMock).toHaveBeenCalledWith('whiteboard', { width: 5, color: '#abc' }, '/ws/a');
+  });
+
+  it('falls back to the older hnotes_wb_pen key', async () => {
+    legacy.set('hnotes_wb_pen', JSON.stringify({ width: 4, color: '#123', style: 'dotted' }));
+    await openWorkspace();
+    expect(loadWhiteboardPrefs()).toEqual({ width: 4, color: '#123', style: 'dotted' });
+  });
+
+  it('prefers hnotes_wb_prefs over hnotes_wb_pen', async () => {
+    legacy.set('hnotes_wb_pen', JSON.stringify({ width: 99, color: 'legacy' }));
+    legacy.set('hnotes_wb_prefs', JSON.stringify({ width: 7, color: 'new' }));
+    await openWorkspace();
+    expect(loadWhiteboardPrefs()).toEqual({ width: 7, color: 'new' });
+  });
+
+  it('never overrides prefs the workspace already has', async () => {
+    legacy.set('hnotes_wb_prefs', JSON.stringify({ width: 5 }));
+    await openWorkspace({ whiteboard: { width: 9 } });
+    expect(loadWhiteboardPrefs()).toEqual({ width: 9 });
+    expect(putMock).not.toHaveBeenCalled();
   });
 });

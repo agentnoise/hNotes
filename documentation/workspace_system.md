@@ -197,6 +197,25 @@ Workspaces and the active preference are stored in `data/.workspaces.json`:
 
 The `open_tabs` and `active_tab` fields are optional in the persisted JSON. Workspaces created before this feature was added will not have these fields in the JSON file; they default to `null` on deserialization. Data persists across server restarts. If the file does not exist on startup, an empty configuration is used.
 
+`data/.workspaces.json` lives in the server's data directory, outside every workspace, so git never sees it.
+
+### Per-Workspace Config (`.hnotes/config/`)
+
+The user's own settings live **inside the workspace**, one JSON document per setting group at `<root>/.hnotes/config/<name>.json`. They travel with the vault and are versioned by git (the hnotes `.gitignore` tracks `.hnotes/config/` and `.hnotes/pdf-annotations/`, and ignores the rest of `.hnotes/`, which is rebuildable cache or plugin storage).
+
+| Document | Store | Contents |
+|----------|-------|----------|
+| `ai-prompts` | `aiPrompts.svelte.ts` | Chat prompt buttons |
+| `ai-actions` | `aiActions.svelte.ts` | Per-action enable flag + prompt overrides |
+| `editor` | `editorPrefs.svelte.ts` | `{ mastheadFrozen, dropCap }` |
+| `auto-attributes` | `editorPrefs.svelte.ts` | `{ enabled, rules }` (§58) |
+| `whiteboard` | `hooks/useWhiteboardPrefs.ts` | Pen type, widths, colors, advanced stroke overrides |
+
+- **API**: `GET /api/v1/workspace-config?root=` returns all documents keyed by name; `PUT /api/v1/workspace-config/:name?root=` replaces one (name `[a-z0-9][a-z0-9-]{0,63}`). The backend stores the JSON opaquely; the frontend owns each shape.
+- **Frontend**: `@stores/workspaceConfig.svelte` loads the documents on every workspace change (`applyWorkspaceChange`); `initWorkspaces()` waits for that load so stores never render defaults first. Each settings store registers a binding (`registerConfigBinding({ name, apply, readLegacy })`). Writes are debounced (400 ms), go to the workspace that was active when the change was made, skip unchanged values, and are flushed on `pagehide`.
+- **One-time import**: before this, these settings lived in each browser's localStorage. When a workspace has no document for a setting and the browser still has the old value, that value is imported into the workspace. A workspace that already has the document is never overwritten.
+- **Stays per device (localStorage)**: theme and preferred light/dark themes, panel widths, the active workspace, the last Settings section, the Tags panel expanded state.
+
 ### Auto-Provisioning (Removed in v0.11.0)
 
 Auto-provisioning of a default workspace was removed. The server starts with zero workspaces. The user creates workspaces explicitly through the Settings → Workspaces UI or the WorkspaceSwitcher. The frontend `EmptyWorkspaceCTA` component guides new users to create their first workspace. Previously, a default workspace named `"hnotes"` with root path `"Documents"` was auto-created on first startup.
