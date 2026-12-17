@@ -75,18 +75,24 @@ artifact into a slim runtime.
 
 Versions are **not** auto-derived; keep these in sync when you cut a release:
 
-**Backend** (`X` = e.g. `0.33.0`)
+**Backend** (`X` = e.g. `0.34.0`)
 - `Cargo.toml` → `version = "X"`
-- `docker-compose.yml` → `backend.image: hnotes-backend:X` and `build.args.VERSION: "X"`
-- `deploy/quadlet/hnotes-backend.container` → `Image=ghcr.io/agentnoise/hnotes-backend:X`
+- `docker-compose.yml` → `build.args.VERSION: "X"` (stamps the OCI label)
 
-**Frontend** (`Y` = e.g. `0.52.1`)
+**Frontend** (`Y` = e.g. `0.56.1`)
 - `frontend/package.json` → `"version": "Y"`
-- `docker-compose.yml` → `frontend.image: hnotes-frontend:Y`
-- `deploy/quadlet/hnotes-frontend.container` → `Image=ghcr.io/agentnoise/hnotes-frontend:Y`
+
+The deploy files track **`:latest`**, not a version tag, so they need no edit
+per release:
+- `docker-compose.yml` → `hnotes-backend:latest`, `hnotes-frontend:latest`
+- `deploy/quadlet/hnotes-*.container` → `Image=ghcr.io/agentnoise/hnotes-*:latest`
+  with `AutoUpdate=registry`
+
+Every release is therefore pushed under **two tags**: the version (`X`/`Y`, for
+history and rollback) and `latest` (what deployed hosts pull).
 
 The two images version **independently** — a frontend-only change bumps only
-`Y`.
+`Y` and rebuilds only the frontend image.
 
 ## Build locally
 
@@ -113,12 +119,12 @@ Arch/Debian).
 ```sh
 # Backend — pass VERSION so the OCI label is stamped correctly
 podman build -f Containerfile \
-  --build-arg VERSION=0.33.0 \
-  -t hnotes-backend:0.33.0 .
+  --build-arg VERSION=0.34.0 \
+  -t hnotes-backend:0.34.0 -t hnotes-backend:latest .
 
 # Frontend — build context is ./frontend
 podman build -f frontend/Containerfile \
-  -t hnotes-frontend:0.52.1 ./frontend
+  -t hnotes-frontend:0.56.1 -t hnotes-frontend:latest ./frontend
 ```
 
 ## Publish to GHCR (manual)
@@ -128,20 +134,24 @@ There is **no CI pipeline for the container images** — only
 built and pushed by hand to `ghcr.io/agentnoise/…`:
 
 ```sh
-# 1. Authenticate (needs a PAT with write:packages)
+# 1. Authenticate: a CLASSIC PAT with write:packages. Fine-grained tokens and
+#    the account password are refused (403). If the GitHub CLI is logged in,
+#    `gh auth refresh -s write:packages` then pipe `gh auth token` in instead.
 echo "$GHCR_PAT" | podman login ghcr.io -u <github-user> --password-stdin
 
-# 2. Tag the local images for GHCR
-podman tag hnotes-backend:0.33.0  ghcr.io/agentnoise/hnotes-backend:0.33.0
-podman tag hnotes-frontend:0.52.1 ghcr.io/agentnoise/hnotes-frontend:0.52.1
+# 2. Tag the local image for GHCR: the version AND latest
+#    (frontend shown; the backend is the same with hnotes-backend:X)
+podman tag hnotes-frontend:0.56.1 ghcr.io/agentnoise/hnotes-frontend:0.56.1
+podman tag hnotes-frontend:0.56.1 ghcr.io/agentnoise/hnotes-frontend:latest
 
-# 3. Push
-podman push ghcr.io/agentnoise/hnotes-backend:0.33.0
-podman push ghcr.io/agentnoise/hnotes-frontend:0.52.1
+# 3. Push both tags
+podman push ghcr.io/agentnoise/hnotes-frontend:0.56.1
+podman push ghcr.io/agentnoise/hnotes-frontend:latest
 ```
 
-Push to the **same tag** to let `podman auto-update` re-pull on deployed hosts
-(the quadlet units set `AutoUpdate=registry`).
+Deployed hosts pull `:latest` (the quadlet units set `AutoUpdate=registry`), so
+pushing a new image under `latest` is what reaches them; `podman auto-update`
+on the host re-pulls it.
 
 ## Deploy with Quadlet (systemd, rootless)
 
@@ -171,8 +181,10 @@ What the units do:
   `BACKEND_UPSTREAM=127.0.0.1:9080` (shared netns), and `Requires=`/`After=` the
   backend service.
 
-Update a running deployment by pushing a new image to the same tag and running
-`podman auto-update` (or bumping the tag in the unit + `daemon-reload`).
+Update a running deployment by pushing the new image as `:latest` and running
+`podman auto-update` on the host. To pin a host to a specific version instead,
+set the version tag in the unit + `daemon-reload` (and change it back to
+`:latest` to resume auto-updates).
 
 ### Runtime configuration (env vars)
 
@@ -189,10 +201,11 @@ Update a running deployment by pushing a new image to the same tag and running
 
 1. Bump versions in the sources of truth above (backend and/or frontend).
 2. `podman compose up -d --build` and smoke-test at http://localhost:8383.
-3. Build/tag/push the changed image(s) to GHCR.
-4. Ensure the quadlet unit tag(s) match the pushed tag(s).
-5. On the host: `podman auto-update` (same tag) or `daemon-reload` + restart
-   (new tag).
+3. Build the changed image(s) and push each to GHCR under **both** its version
+   tag and `latest`.
+4. Verify: `podman pull ghcr.io/agentnoise/hnotes-<name>:latest` returns the
+   new image ID.
+5. On the host: `podman auto-update`.
 
 ## Troubleshooting
 
@@ -204,6 +217,6 @@ Update a running deployment by pushing a new image to the same tag and running
 - **Health check "unhealthy"** — the backend probe is `hnotes-backend
   --health-check` (TCP to `/api/health`); confirm the backend is up and
   `HNOTES_PORT` matches.
-- **`AutoUpdate` didn't pull** — it only re-pulls when the image tag is
-  unchanged but the registry digest moved; a brand-new tag needs a unit edit +
-  `daemon-reload`.
+- **`AutoUpdate` didn't pull** — it only re-pulls when the unit's tag
+  (`latest`) points at a new registry digest. Check that the new image was
+  pushed as `latest`, not only under its version tag.
