@@ -50,6 +50,14 @@ let unsavedChanges = $state<boolean>(false);
 /** Whether to suppress the change callback (e.g., during reloadNote). */
 let suppressChangeCallback = false;
 
+/** The full note content (frontmatter included) known to be on disk: set on
+ *  load, after each successful save, and on reload. An editor update that
+ *  produces exactly this content is not an edit — e.g. TipTap's trailing-node
+ *  plugin appending an empty paragraph to a note that ends in a table or list,
+ *  which serializes to identical markdown. Without this check, merely opening
+ *  such a note rewrote the file. Plain variable: nothing renders from it. */
+let persistedContent: string | null = null;
+
 /** Current workspace root for scoping note operations */
 let workspaceRoot = $state<string>('');
 
@@ -148,6 +156,7 @@ export async function switchNote(): Promise<void> {
   // IMMEDIATELY clear editing state — no await before this point
   editingPath = null;
   editorContent = '';
+  persistedContent = null;
   modified = null;
   currentBanner = null;
   storedFrontmatter = null;
@@ -193,6 +202,7 @@ export function startEditing(path: string, content: string, modifiedTime: number
 
   editingPath = path;
   editorContent = content;
+  persistedContent = content;
   modified = modifiedTime;
   currentBanner = extractBannerPath(content);
   // Strip and store frontmatter separately so TipTap only sees the body
@@ -221,6 +231,7 @@ export async function stopEditing(): Promise<void> {
 
   editingPath = null;
   editorContent = '';
+  persistedContent = null;
   modified = null;
   currentBanner = null;
   storedFrontmatter = null;
@@ -263,6 +274,16 @@ export function setEditorContent(content: string, fromEditor: boolean = false): 
   // Update stored frontmatter to match current editorContent
   const stripped = stripFrontmatter(editorContent);
   storedFrontmatter = stripped.raw;
+
+  // Content identical to what is on disk is not an edit: drop any pending
+  // save. Skipped while a save is in flight — the disk is about to hold the
+  // content being sent, so this content must still be saved after it.
+  if (!saving && editorContent === persistedContent) {
+    cancelAutoSave();
+    unsavedChanges = false;
+    if (saveStatus === 'unsaved') saveStatus = 'saved';
+    return;
+  }
 
   unsavedChanges = true;
   saveError = null;
@@ -331,6 +352,7 @@ export async function saveNote(): Promise<boolean> {
 
     if (editingPath === savedPath) {
       modified = result.modified;
+      persistedContent = data.content;
       unsavedChanges = false;
       saveStatus = 'saved';
       refreshTags(); // Update tag index after save
@@ -383,6 +405,7 @@ export async function forceOverwrite(): Promise<boolean> {
 
     if (editingPath === savedPath) {
       modified = result.modified;
+      persistedContent = data.content;
       unsavedChanges = false;
       saveStatus = 'saved';
     }
@@ -414,6 +437,7 @@ export async function reloadNote(): Promise<string | null> {
     suppressChangeCallback = true;
     const result = await getNote(editingPath, workspaceRoot || undefined);
     editorContent = result.content;
+    persistedContent = result.content;
     modified = result.modified;
     currentBanner = extractBannerPath(result.content);
     // Update stored frontmatter from reloaded content
@@ -435,6 +459,7 @@ export async function reloadNote(): Promise<string | null> {
 export function resetStore(): void {
   cancelAutoSave();
   editorContent = '';
+  persistedContent = null;
   editingPath = null;
   modified = null;
   currentBanner = null;

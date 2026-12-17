@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.56.0
+**Current Version**: v0.56.1
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -50,7 +50,7 @@ Each row describes *what kind of code* lives in the directory. The actual file l
 - **Pattern**: Svelte 5 runes (`$state`, `$derived`, `SvelteSet`).
 - **Store files**: `*.svelte.ts` suffix.
 - **Exports**: getter functions + sync/async action functions. `$state` is never exported directly.
-- **Auto-save**: `noteEditor.svelte.ts` implements debounced auto-save (1s) with OCC via `expected_modified` timestamp. Save status tracked via `SaveStatus` type (`'idle' | 'unsaved' | 'saving' | 'saved' | 'conflict'`). `flushAutoSave()` for immediate save on note switch.
+- **Auto-save**: `noteEditor.svelte.ts` implements debounced auto-save (1s) with OCC via `expected_modified` timestamp. Save status tracked via `SaveStatus` type (`'idle' | 'unsaved' | 'saving' | 'saved' | 'conflict'`). `flushAutoSave()` for immediate save on note switch. **No save on open**: the store tracks the content known to be on disk (set on load, save, reload) and ignores an update whose content equals it; `createHnotesEditor` also drops updates whose root transaction has no steps (plugin-only changes such as TipTap's trailing-node paragraph on first focus). Regression test: `noteEditor.rewriteOnOpen.test.ts`.
 - **Wikilinks**: `@utils/wikilinkExtension.ts` provides TipTap `[[` autocomplete. `@utils/wikilinkResolver.ts` resolves targets to file paths (supports notes, databases, whiteboards). `WikilinkItem` includes a `kind` field (`'note' | 'database' | 'whiteboard'`) for per-type icon display. `wikilinkMenu.svelte.ts` manages menu state. `WikilinkMenu.svelte` renders floating autocomplete with type-specific icons.
 - **Backlinks**: `backlinks.svelte.ts` scans markdown notes (`.md` only) for incoming `[[wikilink]]` references. Non-markdown files (databases, whiteboards) are skipped. It powers the per-note backlinks scan; the old `BacklinksPanel.svelte` (only ever mounted by the removed `NoteViewer`) is gone. The vault-wide edge list for the §66 Global Graph is built separately in `@utils/globalGraph.ts` (`buildGraphData`), not from this store.
 - **Tags**: `tags.svelte.ts` manages tag state (list, selected tag, tag notes) with `?root=` workspace scoping. Tags are frontmatter-only (extracted from YAML `tags:` field, not inline `#tag`). `TagsPanel.svelte` displays tag badges with counts. Tag panel is collapsible and collapsed by default.

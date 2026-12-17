@@ -291,6 +291,73 @@ describe('noteEditor store', () => {
   });
 
   // ============================================================
+  // Rewrite-on-open: no save when content matches what is on disk
+  // ============================================================
+
+  describe('no-op updates do not save', () => {
+    it('does not save when the editor re-emits the loaded content on open', () => {
+      // TipTap's trailing-node plugin appends an empty paragraph on the first
+      // transaction for notes that end in a table or list. That fires an
+      // update whose markdown is identical to the loaded body.
+      startEditing('test/note.md', '---\ntags: [a]\n---\n| a |\n| - |\n| 1 |', 1000);
+      setEditorContent('| a |\n| - |\n| 1 |', true);
+      expect(hasUnsavedChanges()).toBe(false);
+      expect(getSaveStatus()).toBe('idle');
+      vi.advanceTimersByTime(5000);
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+    });
+
+    it('cancels a pending save when an edit is undone back to the saved content', () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      setEditorContent('Hello world');
+      expect(getSaveStatus()).toBe('unsaved');
+      setEditorContent('Hello');
+      expect(hasUnsavedChanges()).toBe(false);
+      expect(getSaveStatus()).toBe('saved');
+      vi.advanceTimersByTime(5000);
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+    });
+
+    it('compares against the last saved content, not the originally loaded one', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      mockedUpdateNote.mockResolvedValueOnce({ path: 'test/note.md', modified: 1001 });
+      setEditorContent('Hello world');
+      await saveNote();
+      expect(mockedUpdateNote).toHaveBeenCalledTimes(1);
+      // Same content as just saved: nothing to do.
+      setEditorContent('Hello world');
+      expect(hasUnsavedChanges()).toBe(false);
+      // Back to the originally loaded text is a real change now.
+      setEditorContent('Hello');
+      expect(hasUnsavedChanges()).toBe(true);
+    });
+
+    it('compares against reloaded content after a reload', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      mockedGetNote.mockResolvedValueOnce({ path: 'test/note.md', content: 'From disk', modified: 2000 } as never);
+      await reloadNote();
+      setEditorContent('From disk');
+      expect(hasUnsavedChanges()).toBe(false);
+      vi.advanceTimersByTime(5000);
+      expect(mockedUpdateNote).not.toHaveBeenCalled();
+    });
+
+    it('still saves when content returns to the saved text while a save is in flight', async () => {
+      startEditing('test/note.md', 'Hello', 1000);
+      let resolveSave!: (v: UpdateNoteResponse) => void;
+      mockedUpdateNote.mockReturnValueOnce(new Promise((r) => { resolveSave = r; }));
+      setEditorContent('Hello world');
+      const inFlight = saveNote();
+      // The disk is about to hold "Hello world", so "Hello" must be saved after.
+      setEditorContent('Hello');
+      expect(hasUnsavedChanges()).toBe(true);
+      resolveSave({ path: 'test/note.md', modified: 1001 });
+      await inFlight;
+      expect(getEditorContent()).toBe('Hello');
+    });
+  });
+
+  // ============================================================
   // Banner (Goal 18b)
   // ============================================================
 

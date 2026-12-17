@@ -159,11 +159,16 @@ export function createHnotesEditor(
         },
       },
     },
-    onUpdate: ({ editor: ed }: { editor: Editor }) => {
-      if (onChange) {
-        const md = getMarkdownFromEditor(ed);
-        onChange(md);
-      }
+    onUpdate: ({ editor: ed, transaction }) => {
+      if (!onChange) return;
+      // A root transaction with no steps changed the doc only through
+      // plugin-appended transactions, e.g. the trailing-node plugin adding an
+      // empty paragraph after a final table/list when the editor is first
+      // focused. That is not an edit: reporting it would re-serialize the note
+      // and save it (normalizing its markdown) just because it was opened.
+      if (transaction.steps.length === 0) return;
+      const md = getMarkdownFromEditor(ed);
+      onChange(md);
     },
     onSelectionUpdate: ({ editor: ed }: { editor: Editor }) => {
       if (!onSelectionChange) return;
