@@ -6,6 +6,7 @@
   import 'highlight.js/styles/atom-one-dark.css';
   import EditorToolbar from '@components/EditorToolbar.svelte';
   import NoteMasthead from '@components/NoteMasthead.svelte';
+  import RelatedNotesPanel from '@components/RelatedNotesPanel.svelte';
   import FolderOverviewPanel from '@components/FolderOverviewPanel.svelte';
   import { openGitHistory, getRestoreSignal } from '@stores/gitHistoryModal.svelte';
   import SlashMenu from '@components/SlashMenu.svelte';
@@ -591,6 +592,9 @@
           <FolderOverviewPanel folder={overviewFolder} />
         {/if}
         <EditorContent {editor} />
+        {#if editingPath}
+          <RelatedNotesPanel path={editingPath} />
+        {/if}
       </div>
     </div>
   {:else if selectedPath}
@@ -684,18 +688,28 @@
       padding: 28px 18px 64px;
     }
 
-    /* Tables render without a .tableWrapper here, so make the table its own
-       horizontal scroll box: a wide table scrolls, the page doesn't.
-       TipTap's table view sets an inline `min-width` (the sum of the column
-       widths), and min-width beats max-width, so it has to be overridden
-       with !important to let max-width cap the box. */
-    .note-editor__measure :global(.ProseMirror table) {
-      display: block;
-      width: max-content;
-      max-width: 100%;
-      min-width: 0 !important;
-      overflow-x: auto;
-    }
+  }
+
+  /* Tables render without a .tableWrapper here, so make the table its own
+     horizontal scroll box: a wide table scrolls, the page doesn't.
+     TipTap's table view sets an inline `min-width` (the sum of the column
+     widths), and min-width beats max-width, so it has to be overridden
+     with !important to let max-width cap the box. */
+  .note-editor__measure :global(.ProseMirror table) {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    min-width: 0 !important;
+    overflow-x: auto;
+  }
+
+  /* Long URLs and other unbroken strings wrap inside their cell. The
+     measure's `overflow-wrap: break-word` doesn't lower a cell's minimum
+     width, so a URL used to stretch the table past the column; `anywhere`
+     does. Ordinary words still wrap at spaces. */
+  .note-editor__measure :global(.ProseMirror td),
+  .note-editor__measure :global(.ProseMirror th) {
+    overflow-wrap: anywhere;
   }
 
   /* ProseMirror styles */

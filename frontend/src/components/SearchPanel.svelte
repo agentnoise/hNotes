@@ -27,10 +27,11 @@
   import SearchResultComponent from '@components/SearchResult.svelte';
   import Search from 'lucide-svelte/icons/search';
 
-  const MODES: { value: SearchMode; label: string }[] = [
-    { value: 'hybrid', label: 'Hybrid' },
-    { value: 'semantic', label: 'Semantic' },
-    { value: 'lexical', label: 'Lexical' },
+  /** Plain-language names for the §51 modes (hybrid / semantic / lexical). */
+  const MODES: { value: SearchMode; label: string; hint: string }[] = [
+    { value: 'hybrid', label: 'Best match', hint: 'Matching words and similar meaning, together' },
+    { value: 'semantic', label: 'Similar meaning', hint: 'Notes about the same idea, even in other words' },
+    { value: 'lexical', label: 'Exact words', hint: 'Only notes containing the words you typed' },
   ];
 
   let inputEl: HTMLInputElement | undefined = $state();
@@ -107,6 +108,7 @@
             class="search-mode-chip"
             class:active={mode === m.value}
             aria-selected={mode === m.value}
+            title={m.hint}
             onclick={() => setMode(m.value)}
           >
             {m.label}
