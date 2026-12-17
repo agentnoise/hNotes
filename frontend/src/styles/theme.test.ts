@@ -865,6 +865,20 @@ describe('Theme semantic parity', () => {
         ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL);
       });
 
+      // Code blocks have their own surface; the default light theme once paired
+      // a dark code background with dark code text (1.05:1, unreadable).
+      it('code-text meets WCAG AA contrast against code-background', () => {
+        const codeBg = parseColor(values.get('--color-code-background') ?? '');
+        const codeText = parseColor(values.get('--color-code-text') ?? '');
+        expect(codeBg).not.toBeNull();
+        expect(codeText).not.toBeNull();
+        const ratio = contrastRatio(flattenAlpha(codeText!, codeBg!), codeBg!);
+        expect(
+          ratio,
+          `${theme.name}: code-text on code-background contrast = ${ratio.toFixed(2)}, need ≥ ${WCAG_AA_NORMAL}`,
+        ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL);
+      });
+
       it('text-secondary meets WCAG AA-Large contrast against surface-primary', () => {
         expect(surface).not.toBeNull();
         expect(textSecondary).not.toBeNull();
