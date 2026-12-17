@@ -21,6 +21,7 @@ const prefs = vi.hoisted(() => ({ projects: 'Projects/Active' as string | null, 
 vi.mock('@stores/todayPrefs.svelte', () => ({
   resolveProjectsFolder: () => prefs.projects,
   resolveReadingFolder: () => prefs.reading,
+  todayTaskOptions: () => ({ skipArchivedTasks: true, taskFolders: [], skipTaskFolders: ['Projects/Potential Projects'] }),
 }));
 vi.mock('@stores/settings.svelte', () => ({ requestOpenSettings: vi.fn() }));
 
@@ -113,8 +114,12 @@ describe('TodayView', () => {
     expect(screen.getByText('Order hinges')).toBeTruthy();
     expect(screen.getByText('Plan')).toBeTruthy();
     expect(screen.getByText('To Do · Knotbloom')).toBeTruthy();
-    // Archived projects' tasks are left out of Today.
-    expect(getFolderOverview).toHaveBeenCalledWith('', '/ws', { skipArchivedTasks: true });
+    // Today asks only for the tasks its settings allow.
+    expect(getFolderOverview).toHaveBeenCalledWith('', '/ws', {
+      skipArchivedTasks: true,
+      taskFolders: [],
+      skipTaskFolders: ['Projects/Potential Projects'],
+    });
     expect(screen.getByText('Open tasks · 14')).toBeTruthy();
     expect(screen.getByText('Journal / 2026 / Day')).toBeTruthy();
   });

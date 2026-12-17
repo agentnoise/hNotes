@@ -404,7 +404,7 @@ Directories are moved as-is without extension modification.
 
 ### Folder Overview
 
-**GET** `/api/v1/folder-overview?path=<folder>&root=<workspace root>&skip_archived_tasks=<bool>`
+**GET** `/api/v1/folder-overview?path=<folder>&root=<workspace root>&skip_archived_tasks=<bool>&task_folders=<folders>&skip_task_folders=<folders>`
 
 Live statistics for a folder's overview page. Computed on each request; nothing is written. `path` is workspace-relative; empty or absent means the workspace root. Hidden (dot-prefixed) files and folders, including overview notes, are not counted.
 
@@ -428,7 +428,11 @@ Live statistics for a folder's overview page. Computed on each request; nothing 
 - `recent`: at most 8 notes, newest first.
 - Tasks are markdown checkboxes (from the §53 task index) and open rows of **task databases**: databases with a select column (the one named `Status`, else the first) whose options include `Done`, `Complete`, `Completed`, `Finished`, `Cancelled`/`Canceled` or `Won't do` (any case). A row is open unless its status is one of those; rows with no status are open. The title is the text column named `Task`/`Name`/`Title` (else the first text column); `due` is the first date column.
 - `tasks.open_items`: at most 10 open tasks. Database tasks overdue or due within 7 days come first, soonest first; then everything else, most recently changed first (the note's or the row's last change). `tasks.open` and `tasks.done` are full counts. Markdown items carry `line_number`; database items carry `row_id`, and `status`/`due` when set.
-- `skip_archived_tasks=true` leaves out tasks under any folder named `Archived` (any case, any depth). Files, notes and databases there are still counted and listed. The Today page uses it.
+- Task filters, used by the Today page. They only filter tasks; files, notes and databases are always counted and listed.
+  - `skip_archived_tasks=true` leaves out tasks under any folder named `Archived` (any case, any depth).
+  - `task_folders` keeps only tasks under the listed folders.
+  - `skip_task_folders` leaves out tasks under the listed folders.
+  - Lists are newline-separated workspace-relative folder paths (`%0A` in the URL). A folder matches itself and everything inside it, not siblings that share a prefix (`Projects/Active` doesn't match `Projects/Activeish`).
 - Times are Unix milliseconds. `rows` is `null` when a database file can't be read.
 - Errors: `404` when the folder doesn't exist or is a file; `400`/`403` for a path outside the workspace.
 

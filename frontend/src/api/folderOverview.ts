@@ -70,9 +70,14 @@ export interface FolderOverview {
   tasks: { open: number; done: number; open_items: FolderOpenTask[] };
 }
 
+/** Task filters (only tasks are filtered; files are always counted). */
 export interface FolderOverviewOptions {
   /** Leave out tasks under folders named `Archived` (any depth). */
   skipArchivedTasks?: boolean;
+  /** Only tasks under these folders (empty = everywhere). */
+  taskFolders?: string[];
+  /** Leave out tasks under these folders. */
+  skipTaskFolders?: string[];
 }
 
 export async function getFolderOverview(
@@ -83,5 +88,8 @@ export async function getFolderOverview(
   const params = new URLSearchParams({ path: folder });
   if (root) params.set('root', root);
   if (options.skipArchivedTasks) params.set('skip_archived_tasks', 'true');
+  // Lists travel newline-separated (folder names can contain commas).
+  if (options.taskFolders?.length) params.set('task_folders', options.taskFolders.join('\n'));
+  if (options.skipTaskFolders?.length) params.set('skip_task_folders', options.skipTaskFolders.join('\n'));
   return request<FolderOverview>(`/folder-overview?${params.toString()}`);
 }

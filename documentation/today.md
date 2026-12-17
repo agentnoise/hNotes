@@ -26,7 +26,7 @@ folder, name format and template from **Settings → Daily Notes**.
 |---------|---------------|
 | Pinned | Notes and folders you pinned. Pin from a note's page with the bookmark button next to its title; unpin there or with × on Today. A pin whose note was deleted shows as *missing*. Moving or renaming a pinned note keeps the pin. |
 | Active projects | Each folder inside your projects folder, newest change first, with its note count and open tasks (checkboxes and task-database rows). |
-| Open tasks | Unchecked checkboxes (`- [ ]`) and open rows of task databases (see below), from anywhere in the workspace except folders named `Archived`. Database tasks due within a week or overdue come first; then the most recently changed. Database tasks show their status, due date and project folder; clicking one opens the database. |
+| Open tasks | Unchecked checkboxes (`- [ ]`) and open rows of task databases (see below), from the folders chosen in Settings (by default the whole workspace except folders named `Archived`). Database tasks due within a week or overdue come first; then the most recently changed. Database tasks show their status, due date and project folder; clicking one opens the database. |
 | Currently reading | The most recently changed notes in your reading folder. |
 | Recently changed | The notes changed most recently in the workspace. |
 
@@ -40,18 +40,30 @@ an open task, including rows with no status. The task's name comes from the
 **Task**, **Name** or **Title** column, and its due date from the first date
 column. No setup is needed.
 
-Archived projects stay out of Today: tasks in any folder named `Archived` are
-skipped. A folder's own page still counts everything inside it.
+## Choosing where tasks come from
+
+**Settings → Today → Open tasks** decides which tasks Today shows:
+
+- **Only from**: list folders to take tasks from only those. Empty means the
+  whole workspace.
+- **Leave out**: tasks inside these folders never show, for example
+  `Projects/Potential Projects`.
+- **Leave out folders named Archived**: on by default. Skips any folder named
+  `Archived`, at any depth.
+
+A folder includes everything inside it. These settings only affect Today; a
+folder's own page always counts every task inside it.
 
 ## Settings
 
-**Settings → Today** chooses the two folders:
+**Settings → Today** chooses the two section folders (and where Open tasks
+come from, above):
 
 - **Projects folder**: by default the first of `Projects/Active` or
   `Projects` that exists.
 - **Reading folder**: by default the first of `Learning` or `Reading` that
   exists.
 
-Pins and these settings are saved in the workspace
+Pins and all these settings are saved in the workspace
 (`.hnotes/config/pins.json` and `.hnotes/config/today.json`), so they travel
 with it and are tracked by git.

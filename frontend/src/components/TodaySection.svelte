@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
    * Settings → Today: which folders feed the Today page's "Active projects"
-   * and "Currently reading" sections. Saved per workspace (`today` config
-   * doc). Empty = automatic (the first default folder that exists).
+   * and "Currently reading" sections (empty = automatic: the first default
+   * folder that exists), and where its Open tasks come from. Saved per
+   * workspace (`today` config doc).
    */
+  import FolderListInput from '@components/FolderListInput.svelte';
   import {
     getProjectsFolderSetting,
     getReadingFolderSetting,
@@ -13,6 +15,12 @@
     resolveReadingFolder,
     DEFAULT_PROJECTS_FOLDERS,
     DEFAULT_READING_FOLDERS,
+    getTaskFolders,
+    getSkipTaskFolders,
+    getSkipArchivedTasks,
+    setTaskFolders,
+    setSkipTaskFolders,
+    setSkipArchivedTasks,
   } from '@stores/todayPrefs.svelte';
   import { getTree } from '@stores/fileTree.svelte';
 
@@ -63,6 +71,41 @@
       Its recently changed notes show as "Currently reading". {reading ? '' : autoNote(resolvedReading, DEFAULT_READING_FOLDERS)}
     </span>
   </label>
+
+  <h4 class="sub-heading">Open tasks</h4>
+  <p class="pref-helper">
+    Checkboxes in notes and open rows of task databases. Choose where they come
+    from; a folder includes everything inside it.
+  </p>
+
+  <div class="pref-field pref-field--list">
+    <span class="pref-label">Only from</span>
+    <FolderListInput
+      folders={getTaskFolders()}
+      onChange={setTaskFolders}
+      label="Add a folder to take tasks from"
+      placeholder="e.g. Projects/Active"
+    />
+    <span class="pref-note">
+      {getTaskFolders().length ? 'Only tasks inside these folders.' : 'Empty: the whole workspace.'}
+    </span>
+  </div>
+
+  <div class="pref-field pref-field--list">
+    <span class="pref-label">Leave out</span>
+    <FolderListInput
+      folders={getSkipTaskFolders()}
+      onChange={setSkipTaskFolders}
+      label="Add a folder to leave out"
+      placeholder="e.g. Projects/Potential Projects"
+    />
+    <span class="pref-note">Tasks inside these folders never show.</span>
+  </div>
+
+  <label class="pref-check">
+    <input type="checkbox" checked={getSkipArchivedTasks()} onchange={(e) => setSkipArchivedTasks(e.currentTarget.checked)} />
+    Leave out folders named <code>Archived</code>, at any depth
+  </label>
 </div>
 
 <style>
@@ -93,6 +136,31 @@
     font-size: 13px;
     font-weight: 600;
     color: var(--color-text-primary);
+  }
+
+  .sub-heading {
+    margin: 28px 0 6px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-text-secondary);
+  }
+
+  .pref-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 146px;
+    font-size: 13px;
+    color: var(--color-text-primary);
+  }
+
+  .pref-field--list {
+    align-items: start;
+  }
+  .pref-field--list .pref-label {
+    padding-top: 8px;
   }
 
   .pref-note {

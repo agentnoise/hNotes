@@ -13,7 +13,13 @@ import { getWorkspaceConfig, putWorkspaceConfig } from '@api/workspaceConfig';
 import { loadWorkspaceConfig, flushWorkspaceConfig, resetStore as resetConfig } from '@stores/workspaceConfig.svelte';
 import {
   getProjectsFolderSetting,
+  getTaskFolders,
+  getSkipArchivedTasks,
   setProjectsFolder,
+  setTaskFolders,
+  setSkipTaskFolders,
+  setSkipArchivedTasks,
+  todayTaskOptions,
   setReadingFolder,
   resolveProjectsFolder,
   resolveReadingFolder,
@@ -60,11 +66,40 @@ describe('todayPrefs', () => {
     setProjectsFolder(' Projects/Active ');
     setReadingFolder('Books');
     await flushWorkspaceConfig();
-    expect(putMock).toHaveBeenLastCalledWith('today', { projectsFolder: 'Projects/Active', readingFolder: 'Books' }, '/ws');
+    expect(putMock).toHaveBeenLastCalledWith(
+      'today',
+      { projectsFolder: 'Projects/Active', readingFolder: 'Books', taskFolders: [], skipTaskFolders: [], skipArchivedTasks: true },
+      '/ws',
+    );
   });
 
   it('ignores a malformed document', async () => {
     await open({ today: 'nope' });
     expect(getProjectsFolderSetting()).toBe('');
+  });
+
+  it('keeps task folder settings, cleaned and de-duplicated', async () => {
+    await open({ today: { taskFolders: ['/Projects/Active/', 'Journal', 'Journal', 7, ''], skipArchivedTasks: false } });
+    expect(getTaskFolders()).toEqual(['Projects/Active', 'Journal']);
+    expect(getSkipArchivedTasks()).toBe(false);
+    setSkipTaskFolders([' Projects/Potential Projects ']);
+    setSkipArchivedTasks(true);
+    expect(todayTaskOptions()).toEqual({
+      skipArchivedTasks: true,
+      taskFolders: ['Projects/Active', 'Journal'],
+      skipTaskFolders: ['Projects/Potential Projects'],
+    });
+    setTaskFolders([]);
+    await flushWorkspaceConfig();
+    expect(putMock).toHaveBeenLastCalledWith(
+      'today',
+      expect.objectContaining({ taskFolders: [], skipTaskFolders: ['Projects/Potential Projects'], skipArchivedTasks: true }),
+      '/ws',
+    );
+  });
+
+  it('skips archived tasks by default', async () => {
+    await open();
+    expect(todayTaskOptions()).toEqual({ skipArchivedTasks: true, taskFolders: [], skipTaskFolders: [] });
   });
 });

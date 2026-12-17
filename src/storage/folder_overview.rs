@@ -98,12 +98,35 @@ pub struct OpenTask {
     pub due: Option<String>,
 }
 
-/// What [`build_with`] includes.
-#[derive(Debug, Default, Clone, Copy)]
+/// Which tasks [`build_with`] counts and lists. Only tasks are filtered:
+/// files, notes and databases are always counted and listed.
+#[derive(Debug, Default, Clone)]
 pub struct OverviewOptions {
     /// Leave out tasks under any folder named `Archived` (any case, any depth).
-    /// Only tasks: files, notes and databases are still listed and counted.
     pub skip_archived_tasks: bool,
+    /// When non-empty, only tasks under these folders (workspace-relative).
+    pub task_folders: Vec<String>,
+    /// Leave out tasks under these folders (workspace-relative).
+    pub skip_task_folders: Vec<String>,
+}
+
+/// Whether `rel` (a file path) is inside `folder` (or `folder` is the root).
+fn is_under(rel: &str, folder: &str) -> bool {
+    let folder = folder.trim_matches('/');
+    folder.is_empty() || rel.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
+}
+
+impl OverviewOptions {
+    /// Whether the task in file `rel` passes these options.
+    pub fn allows_task(&self, rel: &str) -> bool {
+        if self.skip_archived_tasks && in_archived(rel) {
+            return false;
+        }
+        if !self.task_folders.is_empty() && !self.task_folders.iter().any(|f| is_under(rel, f)) {
+            return false;
+        }
+        !self.skip_task_folders.iter().any(|f| !f.trim_matches('/').is_empty() && is_under(rel, f))
+    }
 }
 
 #[derive(Debug, Default, Serialize, PartialEq)]
@@ -201,7 +224,7 @@ fn subfolder_of<'a>(folder_rel: &str, rel: &'a str) -> Option<&'a str> {
 /// # Errors
 /// `InvalidInput`/`PermissionDenied` for a path outside the workspace,
 /// `NotFound` when the folder does not exist or is not a directory.
-pub fn build_with(root: &Path, folder: &str, opts: OverviewOptions) -> io::Result<FolderOverview> {
+pub fn build_with(root: &Path, folder: &str, opts: &OverviewOptions) -> io::Result<FolderOverview> {
     let folder = folder.trim_matches('/');
     let canonical_root = root.canonicalize()?;
     let dir = if folder.is_empty() {
@@ -278,7 +301,7 @@ pub fn build_with(root: &Path, folder: &str, opts: OverviewOptions) -> io::Resul
                 .unwrap_or_default();
             let (rows, task_rows) = read_database(abs);
             if let Some(task_rows) = task_rows {
-                if !(opts.skip_archived_tasks && in_archived(&rel_s)) {
+                if opts.allows_task(&rel_s) {
                     let first = subfolder_of(&folder_rel, &rel_s).filter(|f| sub.contains_key(*f));
                     for row in task_rows {
                         let changed = chrono::DateTime::parse_from_rfc3339(&row.updated_at)
@@ -356,7 +379,7 @@ fn read_database(db: &Path) -> (Option<i64>, Option<Vec<TaskRow>>) {
 fn add_markdown_tasks(
     root: &Path,
     folder_rel: &str,
-    opts: OverviewOptions,
+    opts: &OverviewOptions,
     sub: &BTreeMap<String, (u64, Option<i64>)>,
     tally: &mut TaskTally,
 ) -> io::Result<()> {
@@ -386,7 +409,7 @@ fn add_markdown_tasks(
         .map_err(rusqlite_to_io)?;
     for row in rows {
         let (path, line_number, text, done, note_modified) = row.map_err(rusqlite_to_io)?;
-        if opts.skip_archived_tasks && in_archived(&path) {
+        if !opts.allows_task(&path) {
             continue;
         }
         let first = subfolder_of(folder_rel, &path).filter(|f| sub.contains_key(*f)).map(str::to_string);
@@ -441,7 +464,7 @@ mod tests {
     use std::fs;
 
     fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
-        build_with(root, folder, OverviewOptions::default())
+        build_with(root, folder, &OverviewOptions::default())
     }
 
     fn write(root: &Path, rel: &str, content: &str) {
@@ -672,8 +695,8 @@ mod tests {
 
         let all = build(v.path(), "").unwrap();
         assert_eq!(all.tasks.open, 5);
-        let opts = OverviewOptions { skip_archived_tasks: true };
-        let o = build_with(v.path(), "", opts).unwrap();
+        let opts = OverviewOptions { skip_archived_tasks: true, ..Default::default() };
+        let o = build_with(v.path(), "", &opts).unwrap();
         let mut texts: Vec<_> = o.tasks.open_items.iter().map(|t| t.text.as_str()).collect();
         texts.sort_unstable();
         assert_eq!(texts, ["live db", "live md", "named"]);
@@ -681,6 +704,39 @@ mod tests {
         // Databases and file counts are unchanged.
         assert_eq!(o.counts.databases, 2);
         assert_eq!(o.databases.len(), 2);
+    }
+
+    #[test]
+    fn task_folders_and_skip_task_folders_choose_where_tasks_come_from() {
+        let v = vault();
+        let sidecar = crate::tasks::storage::sidecar_path_for_root(v.path());
+        crate::tasks::storage::upsert_for_note(&sidecar, "Projects/Active/Box/n.md", "- [ ] active\n", &[], 1).unwrap();
+        crate::tasks::storage::upsert_for_note(&sidecar, "Projects/Potential Projects/Idea/n.md", "- [ ] potential\n", &[], 1).unwrap();
+        crate::tasks::storage::upsert_for_note(&sidecar, "Projects/Activeish.md", "- [ ] sibling\n", &[], 1).unwrap();
+        crate::tasks::storage::upsert_for_note(&sidecar, "Journal/today.md", "- [ ] journal\n", &[], 1).unwrap();
+        task_db(v.path(), "Projects/Potential Projects/Idea/Task.hnotesdb", &[("potential db", Some("To Do"), None, "2026-01-01T00:00:00Z")]);
+        let texts = |opts: OverviewOptions| {
+            let o = build_with(v.path(), "", &opts).unwrap();
+            let mut t: Vec<String> = o.tasks.open_items.iter().map(|t| t.text.clone()).collect();
+            t.sort_unstable();
+            assert_eq!(o.tasks.open as usize, t.len());
+            t
+        };
+        // Only these folders; a folder prefix doesn't match a sibling name.
+        let only = OverviewOptions { task_folders: vec!["Projects/Active".into(), "/Journal/".into()], ..Default::default() };
+        assert_eq!(texts(only), ["active", "journal"]);
+        // Everything except one folder (database tasks too).
+        let skip = OverviewOptions { skip_task_folders: vec!["Projects/Potential Projects".into()], ..Default::default() };
+        assert_eq!(texts(skip), ["active", "journal", "sibling"]);
+        // Both: inside Projects, but not Potential Projects.
+        let both = OverviewOptions {
+            task_folders: vec!["Projects".into()],
+            skip_task_folders: vec!["Projects/Potential Projects".into(), String::new()],
+            ..Default::default()
+        };
+        assert_eq!(texts(both), ["active", "sibling"]);
+        // The files themselves are still counted.
+        assert_eq!(build_with(v.path(), "", &OverviewOptions { task_folders: vec!["Journal".into()], ..Default::default() }).unwrap().counts.databases, 1);
     }
 
     #[test]

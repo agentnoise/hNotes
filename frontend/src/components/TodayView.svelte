@@ -12,7 +12,7 @@
   import { openTab, tabName } from '@stores/tabs.svelte';
   import { getTree, findNodeByPath, ensureOverviewNote, pathExists } from '@stores/fileTree.svelte';
   import { getPins, unpin } from '@stores/pins.svelte';
-  import { resolveProjectsFolder, resolveReadingFolder } from '@stores/todayPrefs.svelte';
+  import { resolveProjectsFolder, resolveReadingFolder, todayTaskOptions } from '@stores/todayPrefs.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
   import { overviewDisplayName, overviewNotePath } from '@utils/overviewNote';
   import { formatRelativeTime } from '@utils/format';
@@ -48,7 +48,7 @@
     const id = ++requestId;
     const get = (folder: string | null) =>
       folder === null ? Promise.resolve(null) : getFolderOverview(folder, root).catch(() => null);
-    const root$ = getFolderOverview('', root, { skipArchivedTasks: true }).catch(() => null);
+    const root$ = getFolderOverview('', root, todayTaskOptions()).catch(() => null);
     void Promise.all([root$, get(pf), get(rf)]).then(([w, p, r]) => {
       if (id !== requestId) return;
       workspace = w;
