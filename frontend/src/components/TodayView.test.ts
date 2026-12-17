@@ -98,12 +98,23 @@ describe('TodayView', () => {
   it('lists workspace open tasks and recent notes', async () => {
     serve({
       '': {
-        tasks: { open: 14, done: 0, open_items: [{ path: 'Projects/Plan.md', line_number: 2, text: 'Order hinges' }] },
+        tasks: {
+          open: 14,
+          done: 0,
+          open_items: [
+            { path: 'Projects/Active/Knotbloom/task.hnotesdb', source: 'database', row_id: 'row_1', text: 'Generate Gcode', status: 'To Do' },
+            { path: 'Projects/Plan.md', source: 'markdown', line_number: 2, text: 'Order hinges' },
+          ],
+        },
         recent: [{ path: 'Journal/2026/Day.md', name: 'Day', modified: now }],
       },
     });
     await show();
     expect(screen.getByText('Order hinges')).toBeTruthy();
+    expect(screen.getByText('Plan')).toBeTruthy();
+    expect(screen.getByText('To Do · Knotbloom')).toBeTruthy();
+    // Archived projects' tasks are left out of Today.
+    expect(getFolderOverview).toHaveBeenCalledWith('', '/ws', { skipArchivedTasks: true });
     expect(screen.getByText('Open tasks · 14')).toBeTruthy();
     expect(screen.getByText('Journal / 2026 / Day')).toBeTruthy();
   });

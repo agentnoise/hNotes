@@ -11,6 +11,7 @@
   import { openTab } from '@stores/tabs.svelte';
   import { findNodeByPath, ensureOverviewNote, getTree } from '@stores/fileTree.svelte';
   import { formatRelativeTime } from '@utils/format';
+  import { openTaskKey, openTaskMeta, dueState, isoDate } from '@utils/openTask';
 
   interface Props {
     /** Workspace-relative folder path. */
@@ -19,6 +20,7 @@
   let { folder }: Props = $props();
 
   let overview = $state<FolderOverview | null>(null);
+  const today = isoDate(new Date());
   let failed = $state(false);
   let requestId = 0;
 
@@ -146,10 +148,11 @@
               Open tasks{overview.tasks.open > overview.tasks.open_items.length ? ` · ${overview.tasks.open}` : ''}
             </h2>
             <ul class="stat-list">
-              {#each overview.tasks.open_items as task (`${task.path}:${task.line_number}`)}
+              {#each overview.tasks.open_items as task (openTaskKey(task))}
                 <li>
                   <button class="stat-item" onclick={() => openTab(task.path)} title={task.path}>
                     <span class="stat-name stat-task">{task.text}</span>
+                    <span class="stat-meta" class:overdue={dueState(task, today) === 'overdue'}>{openTaskMeta(task, today, task.source === 'database')}</span>
                   </button>
                 </li>
               {/each}

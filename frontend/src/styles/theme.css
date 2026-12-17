@@ -2755,6 +2755,10 @@
   color: var(--color-text-tertiary);
 }
 
+.stat-meta.overdue {
+  color: var(--color-danger);
+}
+
 .click-overlay {
   position: fixed;
   top: 0;

@@ -36,7 +36,7 @@ function overview(over: Partial<FolderOverview> = {}): FolderOverview {
       { name: 'Archived', path: 'Projects/Archived', notes: 0, last_modified: null, overview_path: null, open_tasks: 0 },
     ],
     databases: [{ name: 'Task', path: 'Projects/Active/Task.hnotesdb', rows: 1 }],
-    tasks: { open: 12, done: 1, open_items: [{ path: 'Projects/Plan.md', line_number: 3, text: 'cut the panels' }] },
+    tasks: { open: 12, done: 1, open_items: [{ path: 'Projects/Plan.md', source: 'markdown', line_number: 3, text: 'cut the panels' }] },
     ...over,
   };
 }
@@ -90,6 +90,25 @@ describe('FolderOverviewPanel', () => {
   it('shows the total when more tasks are open than listed', async () => {
     await show(overview());
     expect(screen.getByText('Open tasks · 12')).toBeTruthy();
+  });
+
+  it('shows database tasks with their status, due date and project', async () => {
+    await show(
+      overview({
+        tasks: {
+          open: 2,
+          done: 0,
+          open_items: [
+            { path: 'Projects/Active/Lamp/Task.hnotesdb', source: 'database', row_id: 'row_1', text: 'Wire the socket', status: 'In Progress', due: '2001-01-01' },
+            { path: 'Projects/Plan.md', source: 'markdown', line_number: 3, text: 'cut the panels' },
+          ],
+        },
+      }),
+    );
+    const meta = screen.getByText(/^In Progress · overdue · .* · Lamp$/);
+    expect(meta.classList.contains('overdue')).toBe(true);
+    await fireEvent.click(screen.getByText('Wire the socket'));
+    expect(openTab).toHaveBeenCalledWith('Projects/Active/Lamp/Task.hnotesdb');
   });
 
   it('opens notes, databases and subfolder overviews', async () => {

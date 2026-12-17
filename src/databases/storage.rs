@@ -316,7 +316,7 @@ fn read_meta(conn: &Connection) -> io::Result<HashMap<String, String>> {
     Ok(map)
 }
 
-fn read_columns(conn: &Connection) -> io::Result<Vec<ColumnDef>> {
+pub(crate) fn read_columns(conn: &Connection) -> io::Result<Vec<ColumnDef>> {
     let mut stmt = conn
         .prepare("SELECT id, name, type, options FROM _hnotesdb_columns ORDER BY position, id")
         .map_err(rusqlite_to_io)?;

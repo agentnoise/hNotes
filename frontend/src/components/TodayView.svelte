@@ -16,10 +16,12 @@
   import { requestOpenSettings } from '@stores/settings.svelte';
   import { overviewDisplayName, overviewNotePath } from '@utils/overviewNote';
   import { formatRelativeTime } from '@utils/format';
+  import { openTaskKey, openTaskMeta, dueState, isoDate } from '@utils/openTask';
 
   const now = new Date();
   const weekday = now.toLocaleDateString(undefined, { weekday: 'long' });
   const dateTitle = now.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const today = isoDate(now);
 
   let workspace = $state<FolderOverview | null>(null);
   let projects = $state<FolderOverview | null>(null);
@@ -46,7 +48,8 @@
     const id = ++requestId;
     const get = (folder: string | null) =>
       folder === null ? Promise.resolve(null) : getFolderOverview(folder, root).catch(() => null);
-    void Promise.all([get(''), get(pf), get(rf)]).then(([w, p, r]) => {
+    const root$ = getFolderOverview('', root, { skipArchivedTasks: true }).catch(() => null);
+    void Promise.all([root$, get(pf), get(rf)]).then(([w, p, r]) => {
       if (id !== requestId) return;
       workspace = w;
       projects = p;
@@ -174,17 +177,17 @@
         </h2>
         {#if workspace?.tasks.open_items.length}
           <ul class="stat-list">
-            {#each workspace.tasks.open_items as task (`${task.path}:${task.line_number}`)}
+            {#each workspace.tasks.open_items as task (openTaskKey(task))}
               <li>
                 <button class="stat-item" onclick={() => openTab(task.path)} title={task.path}>
                   <span class="stat-name stat-task">{task.text}</span>
-                  <span class="stat-meta">{tabName(task.path)}</span>
+                  <span class="stat-meta" class:overdue={dueState(task, today) === 'overdue'}>{openTaskMeta(task, today)}</span>
                 </button>
               </li>
             {/each}
           </ul>
         {:else if workspace}
-          <p class="today__hint">No open tasks. Checkboxes (<code>- [ ]</code>) in any note show up here.</p>
+          <p class="today__hint">No open tasks. Checkboxes (<code>- [ ]</code>) in notes and open rows of task databases show up here.</p>
         {/if}
       </section>
 

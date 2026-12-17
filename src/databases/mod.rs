@@ -9,6 +9,7 @@ pub mod path_resolve;
 pub mod query;
 pub mod sqlite;
 pub mod storage;
+pub mod task_rows;
 
 pub use query::analyze_select;
 

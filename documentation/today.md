@@ -25,10 +25,23 @@ folder, name format and template from **Settings → Daily Notes**.
 | Section | What it shows |
 |---------|---------------|
 | Pinned | Notes and folders you pinned. Pin from a note's page with the bookmark button next to its title; unpin there or with × on Today. A pin whose note was deleted shows as *missing*. Moving or renaming a pinned note keeps the pin. |
-| Active projects | Each folder inside your projects folder, newest change first, with its note count and open tasks. |
-| Open tasks | Unchecked checkboxes (`- [ ]`) from anywhere in the workspace, newest notes first. Tasks inside databases are not counted yet. |
+| Active projects | Each folder inside your projects folder, newest change first, with its note count and open tasks (checkboxes and task-database rows). |
+| Open tasks | Unchecked checkboxes (`- [ ]`) and open rows of task databases (see below), from anywhere in the workspace except folders named `Archived`. Database tasks due within a week or overdue come first; then the most recently changed. Database tasks show their status, due date and project folder; clicking one opens the database. |
 | Currently reading | The most recently changed notes in your reading folder. |
 | Recently changed | The notes changed most recently in the workspace. |
+
+## Task databases
+
+A database counts as a task database when it has a select column (the one
+named **Status**, or else the first select column — the one the kanban groups
+by) with a **Done** option. `Complete`, `Completed`, `Finished`, `Cancelled`
+and `Won't do` count as done too. Every row whose status isn't one of those is
+an open task, including rows with no status. The task's name comes from the
+**Task**, **Name** or **Title** column, and its due date from the first date
+column. No setup is needed.
+
+Archived projects stay out of Today: tasks in any folder named `Archived` are
+skipped. A folder's own page still counts everything inside it.
 
 ## Settings
 

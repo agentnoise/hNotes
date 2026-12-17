@@ -25,7 +25,7 @@ export interface FolderSubfolder {
   notes: number;
   last_modified: number | null;
   overview_path: string | null;
-  /** Open markdown tasks below it. */
+  /** Open tasks below it: markdown checkboxes and task-database rows. */
   open_tasks: number;
 }
 
@@ -37,9 +37,19 @@ export interface FolderDatabase {
 }
 
 export interface FolderOpenTask {
+  /** The note, or the database file. */
   path: string;
-  line_number: number;
   text: string;
+  /** A `- [ ]` line in a note, or an open row of a task database (§71). */
+  source: 'markdown' | 'database';
+  /** Markdown tasks only: 1-based line. */
+  line_number?: number;
+  /** Database tasks only. */
+  row_id?: string;
+  /** Database tasks only; absent when no status is set. */
+  status?: string;
+  /** Database tasks only: `YYYY-MM-DD`, when set. */
+  due?: string;
 }
 
 export interface FolderOverview {
@@ -55,12 +65,23 @@ export interface FolderOverview {
   subfolders: FolderSubfolder[];
   /** Every database below the folder, by path. */
   databases: FolderDatabase[];
-  /** Markdown checkbox tasks below the folder; `open_items` capped at 10. */
+  /** Markdown checkboxes and task-database rows below the folder. `open_items`
+   *  (at most 10): due within 7 days or overdue first, then most recently changed. */
   tasks: { open: number; done: number; open_items: FolderOpenTask[] };
 }
 
-export async function getFolderOverview(folder: string, root?: string): Promise<FolderOverview> {
+export interface FolderOverviewOptions {
+  /** Leave out tasks under folders named `Archived` (any depth). */
+  skipArchivedTasks?: boolean;
+}
+
+export async function getFolderOverview(
+  folder: string,
+  root?: string,
+  options: FolderOverviewOptions = {},
+): Promise<FolderOverview> {
   const params = new URLSearchParams({ path: folder });
   if (root) params.set('root', root);
+  if (options.skipArchivedTasks) params.set('skip_archived_tasks', 'true');
   return request<FolderOverview>(`/folder-overview?${params.toString()}`);
 }

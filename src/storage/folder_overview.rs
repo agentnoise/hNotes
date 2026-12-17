@@ -1,7 +1,7 @@
 //! Live statistics for a folder's overview page.
 //!
 //! Computed on request from the filesystem, the §53 task index and the
-//! folder's databases. Nothing is written: the overview note itself stays the
+//! folder's databases (row counts, and open rows of task databases, §71). Nothing is written: the overview note itself stays the
 //! user's own text, and these numbers are drawn above it by the frontend.
 //!
 //! Hidden entries (dot-prefixed: overview notes, `.hnotes/`, `.trash/`) are
@@ -19,11 +19,14 @@ use super::helpers::{overview_note_name, walk_workspace};
 use super::path_util::PathUtil;
 use super::types::{NOTE_EXT, PDF_EXT, WHITEBOARD_EXT, WNOTE_EXT};
 use crate::databases::sqlite::{open_db_readonly, rusqlite_to_io};
+use crate::databases::task_rows::{read_task_rows, TaskRow};
 
 /// Recently changed notes returned.
 pub const RECENT_LIMIT: usize = 8;
 /// Open tasks listed (the total is always counted in full).
 pub const OPEN_TASK_LIMIT: usize = 10;
+/// Database tasks due within this many days (or overdue) are listed first.
+pub const DUE_SOON_DAYS: i64 = 7;
 
 const DB_EXT: &str = "hnotesdb";
 
@@ -53,7 +56,8 @@ pub struct SubfolderStat {
     /// Unix milliseconds of the newest file below it, if any.
     pub last_modified: Option<i64>,
     pub overview_path: Option<String>,
-    /// Open markdown tasks below this subfolder (§53 index).
+    /// Open tasks below this subfolder: markdown checkboxes (§53 index) and
+    /// open rows of task databases (§71).
     pub open_tasks: i64,
 }
 
@@ -65,18 +69,50 @@ pub struct DatabaseStat {
     pub rows: Option<i64>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskSource {
+    /// A `- [ ]` line in a note (§53 index).
+    Markdown,
+    /// An open row of a task database (§71).
+    Database,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct OpenTask {
+    /// The note, or the database file.
     pub path: String,
-    pub line_number: i64,
     pub text: String,
+    pub source: TaskSource,
+    /// Markdown tasks: 1-based line in the note.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_number: Option<i64>,
+    /// Database tasks: the row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_id: Option<String>,
+    /// Database tasks: the status as stored (`None` = no status set).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// Database tasks: the due date (`YYYY-MM-DD`), when set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
+}
+
+/// What [`build_with`] includes.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OverviewOptions {
+    /// Leave out tasks under any folder named `Archived` (any case, any depth).
+    /// Only tasks: files, notes and databases are still listed and counted.
+    pub skip_archived_tasks: bool,
 }
 
 #[derive(Debug, Default, Serialize, PartialEq)]
 pub struct TaskStats {
     pub open: i64,
     pub done: i64,
-    /// Newest notes' open tasks first, at most [`OPEN_TASK_LIMIT`].
+    /// At most [`OPEN_TASK_LIMIT`]: database tasks overdue or due within
+    /// [`DUE_SOON_DAYS`] first (soonest first), then the rest, most recently
+    /// changed first.
     pub open_items: Vec<OpenTask>,
 }
 
@@ -94,7 +130,7 @@ pub struct FolderOverview {
     pub subfolders: Vec<SubfolderStat>,
     /// Databases anywhere below the folder, by path.
     pub databases: Vec<DatabaseStat>,
-    /// Markdown checkbox tasks (§53 index) below the folder.
+    /// Markdown checkbox tasks (§53 index) and task-database rows (§71) below the folder.
     pub tasks: TaskStats,
 }
 
@@ -111,12 +147,61 @@ fn modified_millis(entry: &std::fs::DirEntry) -> Option<i64> {
     i64::try_from(d.as_millis()).ok()
 }
 
+
+/// A task waiting to be ranked into `open_items`.
+struct Candidate {
+    task: OpenTask,
+    /// Unix milliseconds: the note's or the row's last change.
+    modified: i64,
+}
+
+/// Open/done tallies while walking.
+#[derive(Default)]
+struct TaskTally {
+    open: i64,
+    done: i64,
+    /// Immediate subfolder name -> open tasks below it.
+    by_sub: BTreeMap<String, i64>,
+    candidates: Vec<Candidate>,
+}
+
+impl TaskTally {
+    fn add(&mut self, sub: Option<&str>, done: bool, candidate: impl FnOnce() -> Candidate) {
+        if done {
+            self.done += 1;
+            return;
+        }
+        self.open += 1;
+        if let Some(s) = sub {
+            *self.by_sub.entry(s.to_string()).or_insert(0) += 1;
+        }
+        self.candidates.push(candidate());
+    }
+}
+
+/// Whether `rel` (a file path) sits under a folder named `Archived`.
+fn in_archived(rel: &str) -> bool {
+    let mut parts: Vec<&str> = rel.split('/').collect();
+    parts.pop();
+    parts.iter().any(|p| p.eq_ignore_ascii_case("archived"))
+}
+
+/// The immediate subfolder of `folder_rel` that `rel` sits under, if any.
+fn subfolder_of<'a>(folder_rel: &str, rel: &'a str) -> Option<&'a str> {
+    let inner = if folder_rel.is_empty() {
+        rel
+    } else {
+        rel.strip_prefix(folder_rel)?.strip_prefix('/')?
+    };
+    inner.split_once('/').map(|(first, _)| first)
+}
+
 /// Build the overview for `folder` (workspace-relative; `""` for the root).
 ///
 /// # Errors
 /// `InvalidInput`/`PermissionDenied` for a path outside the workspace,
 /// `NotFound` when the folder does not exist or is not a directory.
-pub fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
+pub fn build_with(root: &Path, folder: &str, opts: OverviewOptions) -> io::Result<FolderOverview> {
     let folder = folder.trim_matches('/');
     let canonical_root = root.canonicalize()?;
     let dir = if folder.is_empty() {
@@ -140,6 +225,7 @@ pub fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
     let mut databases: Vec<DatabaseStat> = Vec::new();
     // Subfolder name -> (notes, last_modified).
     let mut sub: BTreeMap<String, (u64, Option<i64>)> = BTreeMap::new();
+    let mut tally = TaskTally::default();
 
     // Immediate subfolders are listed even when empty.
     for entry in std::fs::read_dir(&dir)? {
@@ -167,12 +253,7 @@ pub fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
             last_modified = Some(last_modified.map_or(m, |l| l.max(m)));
         }
         // Which immediate subfolder (if any) this file sits under.
-        let inner = if folder_rel.is_empty() {
-            rel_s.as_str()
-        } else {
-            rel_s.strip_prefix(&format!("{folder_rel}/")).unwrap_or(&rel_s)
-        };
-        if let Some((first, _)) = inner.split_once('/') {
+        if let Some(first) = subfolder_of(&folder_rel, &rel_s) {
             if let Some(s) = sub.get_mut(first) {
                 if is_note {
                     s.0 += 1;
@@ -195,7 +276,33 @@ pub fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            databases.push(DatabaseStat { name: db_name, path: rel_s, rows: count_rows(abs) });
+            let (rows, task_rows) = read_database(abs);
+            if let Some(task_rows) = task_rows {
+                if !(opts.skip_archived_tasks && in_archived(&rel_s)) {
+                    let first = subfolder_of(&folder_rel, &rel_s).filter(|f| sub.contains_key(*f));
+                    for row in task_rows {
+                        let changed = chrono::DateTime::parse_from_rfc3339(&row.updated_at)
+                            .map(|t| t.timestamp_millis())
+                            .ok()
+                            .or(modified)
+                            .unwrap_or(0);
+                        let path = rel_s.clone();
+                        tally.add(first, row.done, || Candidate {
+                            task: OpenTask {
+                                path,
+                                text: row.title,
+                                source: TaskSource::Database,
+                                line_number: None,
+                                row_id: Some(row.row_id),
+                                status: row.status,
+                                due: row.due,
+                            },
+                            modified: changed,
+                        });
+                    }
+                }
+            }
+            databases.push(DatabaseStat { name: db_name, path: rel_s, rows });
         }
         ControlFlow::Continue(())
     })
@@ -205,19 +312,21 @@ pub fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
     recent.truncate(RECENT_LIMIT);
     databases.sort_by(|a, b| a.path.cmp(&b.path));
 
-    let open_by_sub = open_tasks_by_subfolder(&canonical_root, &folder_rel).unwrap_or_default();
+    // Markdown tasks from the §53 index; a missing or unreadable index adds none.
+    let _ = add_markdown_tasks(&canonical_root, &folder_rel, opts, &sub, &mut tally);
     let subfolders = sub
         .into_iter()
         .map(|(n, (notes, lm))| {
             let path = if folder_rel.is_empty() { n.clone() } else { format!("{folder_rel}/{n}") };
             let ov = overview_note_name(&n);
             let overview_path = dir.join(&n).join(&ov).is_file().then(|| format!("{path}/{ov}"));
-            let open_tasks = open_by_sub.get(&n).copied().unwrap_or(0);
+            let open_tasks = tally.by_sub.get(&n).copied().unwrap_or(0);
             SubfolderStat { name: n, path, notes, last_modified: lm, overview_path, open_tasks }
         })
         .collect();
 
-    let tasks = task_stats(&canonical_root, &folder_rel).unwrap_or_default();
+    let today = chrono::Local::now().date_naive();
+    let tasks = TaskStats { open: tally.open, done: tally.done, open_items: rank(tally.candidates, today) };
 
     Ok(FolderOverview {
         folder: folder_rel,
@@ -231,81 +340,109 @@ pub fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
     })
 }
 
-/// Open-task counts below `folder_rel`, keyed by immediate subfolder name.
-/// Tasks in notes directly inside the folder are not counted here.
-fn open_tasks_by_subfolder(root: &Path, folder_rel: &str) -> io::Result<BTreeMap<String, i64>> {
-    let sidecar = crate::tasks::storage::sidecar_path_for_root(root);
-    let mut out = BTreeMap::new();
-    if !sidecar.is_file() {
-        return Ok(out);
-    }
-    let conn = open_db_readonly(&sidecar)?;
-    let prefix = if folder_rel.is_empty() { String::new() } else { format!("{folder_rel}/") };
-    let mut stmt = conn
-        .prepare(
-            "SELECT path, COUNT(*) FROM tasks \
-             WHERE done = 0 AND substr(path, 1, length(?1)) = ?1 GROUP BY path",
-        )
-        .map_err(rusqlite_to_io)?;
-    let rows = stmt
-        .query_map(params![prefix], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
-        .map_err(rusqlite_to_io)?;
-    for row in rows {
-        let (path, n) = row.map_err(rusqlite_to_io)?;
-        if let Some((first, _)) = path[prefix.len()..].split_once('/') {
-            *out.entry(first.to_string()).or_insert(0) += n;
-        }
-    }
-    Ok(out)
+/// Row count of an `.hnotesdb` and, for a task database (§71), its rows as
+/// tasks. Opened read-only; `(None, None)` if unreadable.
+fn read_database(db: &Path) -> (Option<i64>, Option<Vec<TaskRow>>) {
+    let Ok(conn) = open_db_readonly(db) else {
+        return (None, None);
+    };
+    let rows = conn.query_row("SELECT COUNT(*) FROM data", [], |r| r.get(0)).ok();
+    let tasks = read_task_rows(&conn).ok().flatten();
+    (rows, tasks)
 }
 
-/// Row count of an `.hnotesdb`, opened read-only. `None` if unreadable.
-fn count_rows(db: &Path) -> Option<i64> {
-    let conn = open_db_readonly(db).ok()?;
-    conn.query_row("SELECT COUNT(*) FROM data", [], |r| r.get(0)).ok()
-}
-
-/// Open/done counts and the newest open tasks below `folder_rel`, from the
-/// §53 sidecar. A missing sidecar means no indexed tasks yet.
-fn task_stats(root: &Path, folder_rel: &str) -> io::Result<TaskStats> {
+/// Add the §53 index's tasks below `folder_rel` to `tally`. A missing index
+/// means no markdown tasks yet.
+fn add_markdown_tasks(
+    root: &Path,
+    folder_rel: &str,
+    opts: OverviewOptions,
+    sub: &BTreeMap<String, (u64, Option<i64>)>,
+    tally: &mut TaskTally,
+) -> io::Result<()> {
     let sidecar = crate::tasks::storage::sidecar_path_for_root(root);
     if !sidecar.is_file() {
-        return Ok(TaskStats::default());
+        return Ok(());
     }
     let conn = open_db_readonly(&sidecar)?;
     // Prefix match without LIKE, so `_`/`%` in folder names are literal.
     let prefix = if folder_rel.is_empty() { String::new() } else { format!("{folder_rel}/") };
-    let filter = "substr(path, 1, length(?1)) = ?1";
-    let (open, done): (i64, i64) = conn
-        .query_row(
-            &format!(
-                "SELECT COALESCE(SUM(done = 0), 0), COALESCE(SUM(done != 0), 0) \
-                 FROM tasks WHERE {filter}"
-            ),
-            params![prefix],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+    let mut stmt = conn
+        .prepare(
+            "SELECT path, line_number, text, done, note_modified FROM tasks \
+             WHERE substr(path, 1, length(?1)) = ?1 ORDER BY path, line_number",
         )
         .map_err(rusqlite_to_io)?;
-    let mut stmt = conn
-        .prepare(&format!(
-            "SELECT path, line_number, text FROM tasks WHERE done = 0 AND {filter} \
-             ORDER BY note_modified DESC, path, line_number LIMIT ?2"
-        ))
-        .map_err(rusqlite_to_io)?;
-    let open_items = stmt
-        .query_map(params![prefix, OPEN_TASK_LIMIT as i64], |r| {
-            Ok(OpenTask { path: r.get(0)?, line_number: r.get(1)?, text: r.get(2)? })
+    let rows = stmt
+        .query_map(params![prefix], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
         })
-        .map_err(rusqlite_to_io)?
-        .collect::<Result<Vec<_>, _>>()
         .map_err(rusqlite_to_io)?;
-    Ok(TaskStats { open, done, open_items })
+    for row in rows {
+        let (path, line_number, text, done, note_modified) = row.map_err(rusqlite_to_io)?;
+        if opts.skip_archived_tasks && in_archived(&path) {
+            continue;
+        }
+        let first = subfolder_of(folder_rel, &path).filter(|f| sub.contains_key(*f)).map(str::to_string);
+        tally.add(first.as_deref(), done, || Candidate {
+            task: OpenTask {
+                path,
+                text,
+                source: TaskSource::Markdown,
+                line_number: Some(line_number),
+                row_id: None,
+                status: None,
+                due: None,
+            },
+            // The index stores seconds.
+            modified: note_modified.saturating_mul(1000),
+        });
+    }
+    Ok(())
+}
+
+/// Order open tasks for `open_items` and keep the first [`OPEN_TASK_LIMIT`]:
+/// tasks overdue or due within [`DUE_SOON_DAYS`] of `today` first (soonest
+/// first), then everything else, most recently changed first.
+fn rank(mut candidates: Vec<Candidate>, today: chrono::NaiveDate) -> Vec<OpenTask> {
+    let soon = today + chrono::Duration::days(DUE_SOON_DAYS);
+    let due_soon = |c: &Candidate| {
+        c.task
+            .due
+            .as_deref()
+            .and_then(|d| chrono::NaiveDate::parse_from_str(d.get(..10).unwrap_or(d), "%Y-%m-%d").ok())
+            .filter(|d| *d <= soon)
+    };
+    candidates.sort_by(|a, b| {
+        let (da, db) = (due_soon(a), due_soon(b));
+        // Some(date) before None; earlier dates first.
+        match (da, db) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => b.modified.cmp(&a.modified),
+        }
+        .then_with(|| a.task.path.cmp(&b.task.path))
+        .then_with(|| a.task.line_number.cmp(&b.task.line_number))
+    });
+    candidates.truncate(OPEN_TASK_LIMIT);
+    candidates.into_iter().map(|c| c.task).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    fn build(root: &Path, folder: &str) -> io::Result<FolderOverview> {
+        build_with(root, folder, OverviewOptions::default())
+    }
 
     fn write(root: &Path, rel: &str, content: &str) {
         let p = root.join(rel);
@@ -423,6 +560,146 @@ mod tests {
         assert_eq!(root.tasks.open, 6);
         let by: Vec<_> = root.subfolders.iter().map(|s| (s.name.as_str(), s.open_tasks)).collect();
         assert_eq!(by, [("Journal", 1), ("Projects", 4)]);
+    }
+
+    /// A task database like the ones the kanban uses: Task / Status / Due Date.
+    fn task_db(root: &Path, rel: &str, rows: &[(&str, Option<&str>, Option<&str>, &str)]) {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let conn = crate::databases::sqlite::open_db(&path).unwrap();
+        let cols = [
+            ("col_t", "Task", "text", "[]"),
+            ("col_s", "Status", "select", r#"["To Do","In Progress","Done"]"#),
+            ("col_d", "Due Date", "date", "[]"),
+        ];
+        for (i, (id, name, t, o)) in cols.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO _hnotesdb_columns (id, name, type, options, position) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, name, t, o, i as i64],
+            )
+            .unwrap();
+            conn.execute(&format!("ALTER TABLE data ADD COLUMN {id} TEXT"), []).unwrap();
+        }
+        for (i, (title, status, due, updated)) in rows.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO data (_row_id, _created_at, _updated_at, _position, col_t, col_s, col_d) \
+                 VALUES (?1, 'x', ?2, ?3, ?4, ?5, ?6)",
+                params![format!("row_{i}"), updated, i as i64, title, status, due],
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn database_tasks_count_alongside_markdown_tasks() {
+        let v = vault();
+        let sidecar = crate::tasks::storage::sidecar_path_for_root(v.path());
+        crate::tasks::storage::upsert_for_note(&sidecar, "Projects/Active/Box/Build log.md", "- [ ] glue\n- [x] cut\n", &[], 1_000)
+            .unwrap();
+        task_db(
+            v.path(),
+            "Projects/Active/Box/Task.hnotesdb",
+            &[
+                ("Sand", Some("To Do"), None, "2026-01-01T00:00:00Z"),
+                ("Oil", Some("In Progress"), None, "2026-01-02T00:00:00Z"),
+                ("Cut", Some("Done"), None, "2026-01-03T00:00:00Z"),
+                ("Plan", None, None, "2026-01-04T00:00:00Z"),
+            ],
+        );
+        task_db(v.path(), "Projects/Task.hnotesdb", &[("Top", Some("To Do"), None, "2026-01-05T00:00:00Z")]);
+        let o = build(v.path(), "Projects").unwrap();
+        // Markdown 1 open/1 done; databases 4 open (no status counts as open)/1 done.
+        assert_eq!((o.tasks.open, o.tasks.done), (5, 2));
+        // Active holds Box; Projects/Task.hnotesdb sits directly in Projects.
+        assert_eq!(o.subfolders[0].open_tasks, 4);
+        let db: Vec<_> = o
+            .tasks
+            .open_items
+            .iter()
+            .filter(|t| t.source == TaskSource::Database)
+            .map(|t| (t.text.as_str(), t.status.as_deref(), t.row_id.as_deref()))
+            .collect();
+        // Most recently changed first.
+        assert_eq!(
+            db,
+            [
+                ("Top", Some("To Do"), Some("row_0")),
+                ("Plan", None, Some("row_3")),
+                ("Oil", Some("In Progress"), Some("row_1")),
+                ("Sand", Some("To Do"), Some("row_0")),
+            ]
+        );
+        let json = serde_json::to_value(&o.tasks.open_items[0]).unwrap();
+        assert_eq!(json["source"], "database");
+        assert!(json.get("line_number").is_none());
+        let md = o.tasks.open_items.iter().find(|t| t.source == TaskSource::Markdown).unwrap();
+        assert_eq!((md.text.as_str(), md.line_number), ("glue", Some(1)));
+        assert_eq!(serde_json::to_value(md).unwrap()["source"], "markdown");
+    }
+
+    #[test]
+    fn tasks_due_soon_come_first() {
+        let v = vault();
+        let today = chrono::Local::now().date_naive();
+        let day = |n: i64| (today + chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        let (late, soon, later) = (day(-3), day(2), day(30));
+        task_db(
+            v.path(),
+            "Projects/Task.hnotesdb",
+            &[
+                ("Later", Some("To Do"), Some(&later), "2026-01-09T00:00:00Z"),
+                ("Soon", Some("To Do"), Some(&soon), "2026-01-01T00:00:00Z"),
+                ("Overdue", Some("To Do"), Some(&late), "2026-01-01T00:00:00Z"),
+                ("Undated", Some("To Do"), None, "2026-01-05T00:00:00Z"),
+            ],
+        );
+        let o = build(v.path(), "Projects").unwrap();
+        let texts: Vec<_> = o.tasks.open_items.iter().map(|t| t.text.as_str()).collect();
+        // Overdue and due-soon by date; then the rest by last change.
+        assert_eq!(texts, ["Overdue", "Soon", "Later", "Undated"]);
+    }
+
+    #[test]
+    fn skip_archived_tasks_leaves_out_archived_folders_only_for_tasks() {
+        let v = vault();
+        let sidecar = crate::tasks::storage::sidecar_path_for_root(v.path());
+        crate::tasks::storage::upsert_for_note(&sidecar, "Projects/archived/Old/n.md", "- [ ] old md\n", &[], 1).unwrap();
+        crate::tasks::storage::upsert_for_note(&sidecar, "Projects/Plan.md", "- [ ] live md\n", &[], 2).unwrap();
+        task_db(v.path(), "Projects/Archived/Lamp/Task.hnotesdb", &[("old db", Some("To Do"), None, "2026-01-01T00:00:00Z")]);
+        task_db(v.path(), "Projects/Active/Task.hnotesdb", &[("live db", Some("To Do"), None, "2026-01-01T00:00:00Z")]);
+        // A note *named* Archived is not a folder.
+        crate::tasks::storage::upsert_for_note(&sidecar, "Projects/Archived.md", "- [ ] named\n", &[], 3).unwrap();
+
+        let all = build(v.path(), "").unwrap();
+        assert_eq!(all.tasks.open, 5);
+        let opts = OverviewOptions { skip_archived_tasks: true };
+        let o = build_with(v.path(), "", opts).unwrap();
+        let mut texts: Vec<_> = o.tasks.open_items.iter().map(|t| t.text.as_str()).collect();
+        texts.sort_unstable();
+        assert_eq!(texts, ["live db", "live md", "named"]);
+        assert_eq!(o.tasks.open, 3);
+        // Databases and file counts are unchanged.
+        assert_eq!(o.counts.databases, 2);
+        assert_eq!(o.databases.len(), 2);
+    }
+
+    #[test]
+    fn a_database_without_a_done_option_has_no_tasks() {
+        let v = vault();
+        let db = v.path().join("Projects/Parts.hnotesdb");
+        let conn = crate::databases::sqlite::open_db(&db).unwrap();
+        conn.execute(
+            "INSERT INTO _hnotesdb_columns (id, name, type, options, position) VALUES ('col_s', 'Status', 'select', '[\"In stock\",\"Ordered\"]', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute("ALTER TABLE data ADD COLUMN col_s TEXT", []).unwrap();
+        conn.execute("INSERT INTO data (_row_id, _created_at, _updated_at, _position, col_s) VALUES ('r', 'x', 'x', 0, 'Ordered')", [])
+            .unwrap();
+        drop(conn);
+        let o = build(v.path(), "Projects").unwrap();
+        assert_eq!((o.tasks.open, o.tasks.done), (0, 0));
+        assert_eq!(o.databases[0].rows, Some(1));
     }
 
     #[test]

@@ -404,7 +404,7 @@ Directories are moved as-is without extension modification.
 
 ### Folder Overview
 
-**GET** `/api/v1/folder-overview?path=<folder>&root=<workspace root>`
+**GET** `/api/v1/folder-overview?path=<folder>&root=<workspace root>&skip_archived_tasks=<bool>`
 
 Live statistics for a folder's overview page. Computed on each request; nothing is written. `path` is workspace-relative; empty or absent means the workspace root. Hidden (dot-prefixed) files and folders, including overview notes, are not counted.
 
@@ -417,12 +417,18 @@ Live statistics for a folder's overview page. Computed on each request; nothing 
   "recent": [{ "path": "Projects/Active/Desk lamp/Parts.md", "name": "Parts", "modified": 1797532749000 }],
   "subfolders": [{ "name": "Active", "path": "Projects/Active", "notes": 2, "last_modified": 1797532749000, "overview_path": "Projects/Active/.Active.md", "open_tasks": 3 }],
   "databases": [{ "name": "task", "path": "Projects/Active/Walnut box/task.hnotesdb", "rows": 0 }],
-  "tasks": { "open": 4, "done": 1, "open_items": [{ "path": "Projects/Active/Desk lamp/Parts.md", "line_number": 3, "text": "Order LED strip" }] }
+  "tasks": { "open": 4, "done": 1, "open_items": [
+    { "path": "Projects/Active/Walnut box/task.hnotesdb", "text": "Glue up", "source": "database", "row_id": "row_1f…", "status": "In Progress", "due": "2026-12-19" },
+    { "path": "Projects/Active/Desk lamp/Parts.md", "text": "Order LED strip", "source": "markdown", "line_number": 3 }
+  ] }
 }
 ```
 
 - `counts`, `databases` and `tasks` cover everything below the folder, recursively. `subfolders` lists only the immediate subfolders, each with a recursive note count and its recursive count of open tasks (`open_tasks`; tasks directly in the folder itself belong to no subfolder).
-- `recent`: at most 8 notes, newest first. `tasks.open_items`: at most 10 open tasks (from the §53 task index, so markdown checkboxes only), newest notes first; `tasks.open` is the full count.
+- `recent`: at most 8 notes, newest first.
+- Tasks are markdown checkboxes (from the §53 task index) and open rows of **task databases**: databases with a select column (the one named `Status`, else the first) whose options include `Done`, `Complete`, `Completed`, `Finished`, `Cancelled`/`Canceled` or `Won't do` (any case). A row is open unless its status is one of those; rows with no status are open. The title is the text column named `Task`/`Name`/`Title` (else the first text column); `due` is the first date column.
+- `tasks.open_items`: at most 10 open tasks. Database tasks overdue or due within 7 days come first, soonest first; then everything else, most recently changed first (the note's or the row's last change). `tasks.open` and `tasks.done` are full counts. Markdown items carry `line_number`; database items carry `row_id`, and `status`/`due` when set.
+- `skip_archived_tasks=true` leaves out tasks under any folder named `Archived` (any case, any depth). Files, notes and databases there are still counted and listed. The Today page uses it.
 - Times are Unix milliseconds. `rows` is `null` when a database file can't be read.
 - Errors: `404` when the folder doesn't exist or is a file; `400`/`403` for a path outside the workspace.
 
