@@ -43,7 +43,7 @@
   });
 
   function open(p: string): void {
-    openTab(p);
+    openTab(p, { preview: true });
   }
 </script>
 

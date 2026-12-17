@@ -675,7 +675,7 @@
     // §59 — double-click a note node opens the referenced note in a tab.
     // Single click only selects (keeps the node draggable/resizable).
     if (isNoteNodeObject(target) && (target as NoteNode).notePath) {
-      openTab((target as NoteNode).notePath);
+      openTab((target as NoteNode).notePath, { preview: true });
       return;
     }
     // §64 — double-click a connector edits its inline label.
@@ -1422,7 +1422,7 @@
         canvas,
         container: overlayContainer,
         getRoot: () => getWorkspaceRoot() || undefined,
-        onOpen: (path) => openTab(path),
+        onOpen: (path) => openTab(path, { preview: true }),
       });
       noteOverlay.setInteractive(tool !== 'connector');
       noteOverlay.sync();

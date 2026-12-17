@@ -85,7 +85,7 @@ describe('TodayView', () => {
     expect(names).toEqual(['Walnut box', 'Lamp']);
     expect(screen.getByText(/3 notes · 2 tasks/)).toBeTruthy();
     await fireEvent.click(screen.getByText('Walnut box'));
-    expect(openTab).toHaveBeenCalledWith('Projects/Active/Walnut box/.Walnut box.md');
+    expect(openTab).toHaveBeenCalledWith('Projects/Active/Walnut box/.Walnut box.md', { preview: true });
   });
 
   it('offers Settings when no projects folder exists', async () => {

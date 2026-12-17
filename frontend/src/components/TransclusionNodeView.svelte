@@ -68,7 +68,7 @@
   });
 
   function open(): void {
-    if (resolution?.exists) openTab(resolution.path);
+    if (resolution?.exists) openTab(resolution.path, { preview: true });
   }
 </script>
 

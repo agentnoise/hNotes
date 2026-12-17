@@ -74,11 +74,11 @@
 
   function openFolder(path: string, overviewPath: string | null): void {
     if (overviewPath) {
-      openTab(overviewPath);
+      openTab(overviewPath, { preview: true });
       return;
     }
     const node = findNodeByPath(path);
-    if (node) void ensureOverviewNote(node);
+    if (node) void ensureOverviewNote(node, { preview: true });
   }
 
   interface PinRow {
@@ -131,7 +131,7 @@
           <ul class="stat-list">
             {#each pinRows as pin (pin.path)}
               <li class="today__pin">
-                <button class="stat-item" class:missing={pin.missing} onclick={() => openTab(pin.path)} title={pin.path} disabled={pin.missing}>
+                <button class="stat-item" class:missing={pin.missing} onclick={() => openTab(pin.path, { preview: true })} title={pin.path} disabled={pin.missing}>
                   <span class="stat-name">{pin.label}</span>
                   <span class="stat-meta">{pin.missing ? 'missing' : pin.kind}</span>
                 </button>
@@ -179,7 +179,7 @@
           <ul class="stat-list">
             {#each workspace.tasks.open_items as task (openTaskKey(task))}
               <li>
-                <button class="stat-item" onclick={() => openTab(task.path)} title={task.path}>
+                <button class="stat-item" onclick={() => openTab(task.path, { preview: true })} title={task.path}>
                   <span class="stat-name stat-task">{task.text}</span>
                   <span class="stat-meta" class:overdue={dueState(task, today) === 'overdue'}>{openTaskMeta(task, today)}</span>
                 </button>
@@ -206,7 +206,7 @@
           <ul class="stat-list">
             {#each reading.recent.slice(0, 5) as note (note.path)}
               <li>
-                <button class="stat-item" onclick={() => openTab(note.path)} title={note.path}>
+                <button class="stat-item" onclick={() => openTab(note.path, { preview: true })} title={note.path}>
                   <span class="stat-name">{inside(readingFolder, note.path, note.name)}</span>
                   <span class="stat-meta">{ago(note.modified)}</span>
                 </button>
@@ -224,7 +224,7 @@
           <ul class="stat-list today__recent">
             {#each workspace.recent as note (note.path)}
               <li>
-                <button class="stat-item" onclick={() => openTab(note.path)} title={note.path}>
+                <button class="stat-item" onclick={() => openTab(note.path, { preview: true })} title={note.path}>
                   <span class="stat-name">{inside('', note.path, note.name)}</span>
                   <span class="stat-meta">{ago(note.modified)}</span>
                 </button>

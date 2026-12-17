@@ -45,7 +45,7 @@ export function resolveWikilinkClick(wikilinkTarget: string): boolean {
     // navigateTo*() and loads content. Calling navigateToDatabase etc.
     // directly here only pushed the URL and never opened a tab, so
     // wikilinks to databases/whiteboards/diagrams appeared to do nothing.
-    openTab(resolution.path);
+    openTab(resolution.path, { preview: true });
     return true;
   }
 

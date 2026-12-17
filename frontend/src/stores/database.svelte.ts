@@ -20,6 +20,7 @@ import type {
   ColumnDefRequest,
 } from '@app-types/index';
 import { parseLoadError } from '@utils/apiErrors';
+import { keepTab } from './tabs.svelte';
 
 /** Currently loaded database (null if none loaded) */
 let currentDatabase = $state<HnotesDatabase | null>(null);
@@ -53,6 +54,12 @@ export function getDbRevision(dbPath: string): number {
 /** Bump the revision for a database path. Internal helper. */
 function bumpDbRevision(dbPath: string): void {
   dbRevisions = { ...dbRevisions, [dbPath]: (dbRevisions[dbPath] ?? 0) + 1 };
+  markEdited(dbPath);
+}
+
+/** An edit keeps the database's preview tab (the tab path has the extension). */
+function markEdited(dbPath: string): void {
+  keepTab(dbPath.toLowerCase().endsWith('.hnotesdb') ? dbPath : `${dbPath}.hnotesdb`);
 }
 
 // ============================================================
@@ -160,6 +167,7 @@ export async function addColumn(
   try {
     const updated = await apiUpdateDatabase(dbPath, { add_columns: [columnDef] }, workspaceRoot || undefined);
     currentDatabase = updated;
+    markEdited(dbPath);
     return updated;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to add column';
@@ -175,6 +183,7 @@ export async function deleteColumn(
   try {
     const updated = await apiUpdateDatabase(dbPath, { remove_columns: [columnId] }, workspaceRoot || undefined);
     currentDatabase = updated;
+    markEdited(dbPath);
     return updated;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to delete column';
@@ -265,6 +274,7 @@ export async function updateColumn(
       workspaceRoot || undefined,
     );
     currentDatabase = updated;
+    markEdited(dbPath);
     return updated;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to update column';
@@ -285,6 +295,7 @@ export async function updateColumnOptions(
       workspaceRoot || undefined,
     );
     currentDatabase = updated;
+    markEdited(dbPath);
     return updated;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to update column options';
@@ -297,6 +308,7 @@ export async function updateDatabaseName(dbPath: string, name: string): Promise<
   try {
     const updated = await apiUpdateDatabase(dbPath, { name }, workspaceRoot || undefined);
     currentDatabase = updated;
+    markEdited(dbPath);
     return updated;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to update database name';

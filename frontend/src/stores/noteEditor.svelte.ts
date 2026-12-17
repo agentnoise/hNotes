@@ -12,6 +12,7 @@ import type { UpdateNoteRequest } from '@app-types/index';
 import { extractBannerPath, stripFrontmatter, prependFrontmatter } from '@utils/frontmatter';
 import { refreshTags } from './tags.svelte';
 import { bumpNotesRevision } from './notesRevision.svelte';
+import { keepTab } from './tabs.svelte';
 
 /** Auto-save debounce delay in milliseconds */
 const AUTO_SAVE_DELAY_MS = 1000;
@@ -288,6 +289,8 @@ export function setEditorContent(content: string, fromEditor: boolean = false): 
   unsavedChanges = true;
   saveError = null;
   saveStatus = 'unsaved';
+  // A real edit keeps the note's preview tab.
+  keepTab(editingPath);
 
   scheduleAutoSave();
 }

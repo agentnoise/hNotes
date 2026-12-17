@@ -6,6 +6,13 @@
  * When a tab is opened or switched, it moves to the rightmost (MRU) position.
  * When the tab limit is reached, the leftmost (oldest) tab is evicted.
  *
+ * Preview tab: browsing clicks (file tree, lists, search, links) open with
+ * `{ preview: true }`. At most one tab is a preview; the next preview open
+ * replaces it in place instead of adding a tab. It becomes a normal tab when
+ * kept: `keepTab` (first edit, double-click on the tab) or a plain `openTab`
+ * of the same path. The preview flag is not persisted: restored tabs are
+ * normal.
+ *
  * Persistence: tab state (open_tabs, active_tab) is saved per-workspace via
  * debounced writes to PUT /api/v1/workspaces/:id. On workspace switch, the
  * current tabs are saved and the new workspace's tabs are restored.
@@ -91,6 +98,9 @@ let openTabs = $state<string[]>([]);
 /** Path of the currently active tab (null when nothing is active) */
 let activeTab = $state<string | null>(null);
 
+/** The preview tab's path (null when every tab is kept). */
+let previewTab = $state<string | null>(null);
+
 /** Timer handle for debounced persistence */
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -109,23 +119,55 @@ export function isOpen(path: string): boolean {
   return openTabs.includes(path);
 }
 
+/** The preview tab's path, or null. */
+export function getPreviewTab(): string | null {
+  return previewTab;
+}
+
+/** Whether `path` is the preview tab. */
+export function isPreviewTab(path: string): boolean {
+  return previewTab === path;
+}
+
+export interface OpenTabOptions {
+  /** Open as the preview tab (a browsing click): replaces the current
+   *  preview tab instead of adding one. Ignored when `path` is already open. */
+  preview?: boolean;
+}
+
 /**
  * Open a tab or switch to it if already open.
- * - If path is already open, just switch to it (no reorder).
- * - If path is new, append to the right and set as active.
- * - If at the tab limit, evict the leftmost tab first.
+ * - If path is already open, just switch to it (no reorder). A plain open of
+ *   the preview tab keeps it.
+ * - If path is new and `preview` is set, it replaces the preview tab in place
+ *   (or is appended as the new preview tab).
+ * - Otherwise it is appended to the right as a normal tab.
+ * - If at the tab limit, evict the leftmost tab first (never the active one).
  * - Always sets the activeTab to the given path.
  */
-export function openTab(path: string): void {
+export function openTab(path: string, options: OpenTabOptions = {}): void {
   const idx = openTabs.indexOf(path);
-  if (idx === -1) {
-    if (openTabs.length >= MAX_TABS) {
-      openTabs.shift();
+  if (idx !== -1) {
+    if (!options.preview && previewTab === path) previewTab = null;
+  } else {
+    const previewIdx = options.preview && previewTab !== null ? openTabs.indexOf(previewTab) : -1;
+    if (previewIdx !== -1) {
+      openTabs[previewIdx] = path;
+    } else {
+      if (openTabs.length >= MAX_TABS) {
+        openTabs.shift();
+      }
+      openTabs.push(path);
     }
-    openTabs.push(path);
+    previewTab = options.preview ? path : previewTab;
   }
   activeTab = path;
   schedulePersistTabs();
+}
+
+/** Keep the preview tab: it becomes a normal tab. No-op for any other path. */
+export function keepTab(path: string | null | undefined): void {
+  if (path && previewTab === path) previewTab = null;
 }
 
 /**
@@ -142,6 +184,7 @@ export function closeTab(path: string): void {
   const wasActive = activeTab === path;
 
   openTabs.splice(idx, 1);
+  if (previewTab === path) previewTab = null;
 
   if (wasActive) {
     if (openTabs.length === 0) {
@@ -234,6 +277,7 @@ export function restoreTabs(tabs: string[] | null | undefined, active: string | 
     clearTimeout(persistTimer);
     persistTimer = null;
   }
+  previewTab = null;
   if (!tabs || tabs.length === 0) {
     openTabs = [];
     activeTab = null;
@@ -261,6 +305,7 @@ export function restoreTabs(tabs: string[] | null | undefined, active: string | 
 export function resetStore(): void {
   openTabs = [];
   activeTab = null;
+  previewTab = null;
   if (persistTimer !== null) {
     clearTimeout(persistTimer);
     persistTimer = null;

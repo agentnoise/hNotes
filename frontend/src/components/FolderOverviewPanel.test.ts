@@ -108,23 +108,23 @@ describe('FolderOverviewPanel', () => {
     const meta = screen.getByText(/^In Progress · overdue · .* · Lamp$/);
     expect(meta.classList.contains('overdue')).toBe(true);
     await fireEvent.click(screen.getByText('Wire the socket'));
-    expect(openTab).toHaveBeenCalledWith('Projects/Active/Lamp/Task.hnotesdb');
+    expect(openTab).toHaveBeenCalledWith('Projects/Active/Lamp/Task.hnotesdb', { preview: true });
   });
 
   it('opens notes, databases and subfolder overviews', async () => {
     await show(overview());
     await fireEvent.click(screen.getByText('Plan'));
-    expect(openTab).toHaveBeenCalledWith('Projects/Plan.md');
+    expect(openTab).toHaveBeenCalledWith('Projects/Plan.md', { preview: true });
     await fireEvent.click(screen.getByText('Active'));
-    expect(openTab).toHaveBeenCalledWith('Projects/Active/.Active.md');
+    expect(openTab).toHaveBeenCalledWith('Projects/Active/.Active.md', { preview: true });
     await fireEvent.click(screen.getByText('Active / Task'));
-    expect(openTab).toHaveBeenCalledWith('Projects/Active/Task.hnotesdb');
+    expect(openTab).toHaveBeenCalledWith('Projects/Active/Task.hnotesdb', { preview: true });
   });
 
   it('creates the overview for a subfolder that has none', async () => {
     await show(overview());
     await fireEvent.click(screen.getByText('Archived'));
-    expect(ensureOverviewNote).toHaveBeenCalledWith(expect.objectContaining({ path: 'Projects/Archived' }));
+    expect(ensureOverviewNote).toHaveBeenCalledWith(expect.objectContaining({ path: 'Projects/Archived' }), { preview: true });
   });
 
   it('says so when the folder is empty', async () => {

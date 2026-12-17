@@ -70,11 +70,11 @@
 
   function openSubfolder(path: string, overviewPath: string | null): void {
     if (overviewPath) {
-      openTab(overviewPath);
+      openTab(overviewPath, { preview: true });
       return;
     }
     const node = findNodeByPath(path);
-    if (node) void ensureOverviewNote(node);
+    if (node) void ensureOverviewNote(node, { preview: true });
   }
 
   function subfolderMeta(sf: FolderSubfolder): string {
@@ -132,7 +132,7 @@
             <ul class="stat-list">
               {#each overview.recent as note (note.path)}
                 <li>
-                  <button class="stat-item" onclick={() => openTab(note.path)} title={note.path}>
+                  <button class="stat-item" onclick={() => openTab(note.path, { preview: true })} title={note.path}>
                     <span class="stat-name">{noteLabel(note.path, note.name)}</span>
                     <span class="stat-meta">{ago(note.modified)}</span>
                   </button>
@@ -150,7 +150,7 @@
             <ul class="stat-list">
               {#each overview.tasks.open_items as task (openTaskKey(task))}
                 <li>
-                  <button class="stat-item" onclick={() => openTab(task.path)} title={task.path}>
+                  <button class="stat-item" onclick={() => openTab(task.path, { preview: true })} title={task.path}>
                     <span class="stat-name stat-task">{task.text}</span>
                     <span class="stat-meta" class:overdue={dueState(task, today) === 'overdue'}>{openTaskMeta(task, today, task.source === 'database')}</span>
                   </button>
@@ -166,7 +166,7 @@
             <ul class="stat-list">
               {#each overview.databases as db (db.path)}
                 <li>
-                  <button class="stat-item" onclick={() => openTab(db.path)} title={db.path}>
+                  <button class="stat-item" onclick={() => openTab(db.path, { preview: true })} title={db.path}>
                     <span class="stat-name">{noteLabel(db.path, db.name)}</span>
                     <span class="stat-meta">{db.rows === null ? '' : plural(db.rows, 'row')}</span>
                   </button>

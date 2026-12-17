@@ -65,7 +65,7 @@
    *  then sits on "Preparing editor…" forever because nothing kicked off
    *  the fetch. Mirrors FileTreeNode's note-click behavior. */
   function handleNoteClick(path: string): void {
-    openTab(path);
+    openTab(path, { preview: true });
   }
 
   /** Handle clearing the tag selection */

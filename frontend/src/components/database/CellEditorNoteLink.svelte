@@ -66,7 +66,7 @@
       // openTab() triggers the activeTab→loadNote effect in App.svelte.
       // navigateToPath alone only updates the URL — the editor would
       // sit on "Preparing editor…" forever.
-      openTab(trimmed);
+      openTab(trimmed, { preview: true });
     }
   }
 

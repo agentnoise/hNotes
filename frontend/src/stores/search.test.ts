@@ -346,7 +346,7 @@ describe('search store', () => {
         selectDown(); // 0
         selectCurrent();
 
-        expect(mockOpenTab).toHaveBeenCalledWith('notes/note1.md');
+        expect(mockOpenTab).toHaveBeenCalledWith('notes/note1.md', { preview: true });
         expect(getIsOpen()).toBe(false);
       });
 
@@ -369,7 +369,7 @@ describe('search store', () => {
       openSearch();
       selectResult(result);
 
-      expect(mockOpenTab).toHaveBeenCalledWith('notes/test.md');
+      expect(mockOpenTab).toHaveBeenCalledWith('notes/test.md', { preview: true });
       expect(getIsOpen()).toBe(false);
       expect(getQuery()).toBe('');
       expect(getResults()).toEqual([]);

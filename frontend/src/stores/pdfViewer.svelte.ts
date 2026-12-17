@@ -12,6 +12,7 @@
 import { getPdfAnnotations, savePdfAnnotations } from '@api/client';
 import type { PdfAnnotation } from '@app-types/index';
 import { showToast } from '@stores/toast.svelte';
+import { keepTab } from '@stores/tabs.svelte';
 
 export type PdfTool = 'none' | 'note' | 'highlight';
 
@@ -171,6 +172,8 @@ export function deleteAnnotation(id: string): void {
 
 /** Debounced whole-document persist. Best-effort; toasts on failure. */
 function scheduleSave(): void {
+  // Annotating keeps the PDF's preview tab.
+  keepTab(pdfPath);
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     void flushSave();

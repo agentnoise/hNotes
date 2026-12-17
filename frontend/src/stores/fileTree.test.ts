@@ -865,7 +865,13 @@ describe('fileTree store', () => {
       const notesDir = findNodeByPath('notes')!;
       const result = await ensureOverviewNote(notesDir);
       expect(result).toBe('notes/.notes.md');
-      expect(openTab).toHaveBeenCalledWith('notes/.notes.md');
+      expect(openTab).toHaveBeenCalledWith('notes/.notes.md', {});
+    });
+
+    it('passes the preview option through to openTab', async () => {
+      await refreshTree();
+      await ensureOverviewNote(findNodeByPath('notes')!, { preview: true });
+      expect(openTab).toHaveBeenCalledWith('notes/.notes.md', { preview: true });
     });
 
     it('creates overview note when folder has null overview_path', async () => {
@@ -893,7 +899,7 @@ describe('fileTree store', () => {
         TEST_ROOT,
       );
       expect(result).toBe('projects/.projects.md');
-      expect(openTab).toHaveBeenCalledWith('projects/.projects.md');
+      expect(openTab).toHaveBeenCalledWith('projects/.projects.md', {});
     });
 
     it('creates overview note for root-level folder', async () => {

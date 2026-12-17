@@ -147,7 +147,7 @@
         setPendingScroll(path, line);
       }
     }
-    openTab(path);
+    openTab(path, { preview: true });
   }
 
   // Board grouping by the configured column.

@@ -55,7 +55,7 @@
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
   import { getCurrentView, getCurrentDatabasePath, getCurrentWhiteboardPath, getCurrentWrittenNotePath, getCurrentPdfPath } from '@stores/router.svelte';
-  import { openTab as openTabStore, getActiveTab } from '@stores/tabs.svelte';
+  import { openTab as openTabStore, getActiveTab, keepTab } from '@stores/tabs.svelte';
   import { createTemplateFromItem, getError } from '@stores/templates.svelte';
   import { setIconForPath } from '@stores/icons.svelte';
   import Tile from './Tile.svelte';
@@ -219,10 +219,11 @@
     if (isFolder) {
       toggleExpanded(node.path);
       // Open (or auto-create) the folder's overview note
-      ensureOverviewNote(node);
+      ensureOverviewNote(node, { preview: true });
     } else {
-      // Open item as a tab — openTab handles the navigation
-      openTabStore(node.path);
+      // A plain click opens a preview tab (replaced by the next click,
+      // kept on edit or double-click) — openTab handles the navigation.
+      openTabStore(node.path, { preview: true });
     }
   }
 
@@ -233,6 +234,8 @@
 
   function handleDoubleClick(): void {
     if (!isFolder) {
+      // The clicks before it opened a preview tab; keep it.
+      keepTab(node.path);
       startRename();
     }
   }

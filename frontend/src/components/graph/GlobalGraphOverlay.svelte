@@ -378,7 +378,7 @@
     panning = false;
     // A click (no drag) on a node opens it.
     if (!moved && wasDragNode) {
-      openTab(wasDragNode.id);
+      openTab(wasDragNode.id, { preview: true });
       closeGraph();
     }
   }

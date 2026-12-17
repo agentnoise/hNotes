@@ -124,7 +124,7 @@ export function filterNotes(query: string): NoteEntry[] {
 
 /** Open the chosen note as a tab and close the switcher. */
 export function selectNote(path: string): void {
-  openTab(path);
+  openTab(path, { preview: true });
   closeSwitcher();
 }
 

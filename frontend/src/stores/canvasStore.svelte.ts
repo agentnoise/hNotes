@@ -22,6 +22,7 @@
  */
 
 import { parseLoadError } from '@utils/apiErrors';
+import { keepTab } from './tabs.svelte';
 
 /** Debounce window for auto-save, in milliseconds. */
 const SAVE_DEBOUNCE_MS = 1000;
@@ -194,6 +195,8 @@ export function createCanvasStore<TData, TCreateResponse>(
     scheduleSave(serialized: string): void {
       pendingData = serialized;
       dirty = true;
+      // A real edit keeps the board's preview tab.
+      keepTab(currentPath);
       if (saveTimer !== null) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         saveTimer = null;

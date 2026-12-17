@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.64.0
+**Current Version**: v0.65.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -208,7 +208,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | `@stores/sidebar.svelte` | `isSidebarCollapsed`, `toggleSidebar`, `collapseSidebar`, `expandSidebar`, `restoreSidebarState`, `flushSidebarState`, `resetStore` |
 | `@stores/sidebarWidth.svelte` | `getSidebarWidth`, `setSidebarWidth`, `getMinWidth`, `getMaxWidth` — persisted via `persistedState` |
 | `@stores/slashMenu.svelte` | Re-exports `floatingMenu`'s `createFloatingMenuStore` surface: `getIsOpen`, `getItems`, `getSelectedIndex`, `getDecorationNode`, `openMenu`, `updateItems`, `updateCommand`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `executeByIndex` |
-| `@stores/tabs.svelte` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `tabKind`, `tabForRoute`, `RouteState`/`RouteTab` (types), `persistTabs`, `restoreTabs`, `MAX_TABS`, `TAB_TRASH`, `TAB_TODAY`, `isVirtualTab`, `resetStore` |
+| `@stores/tabs.svelte` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `tabKind`, `tabForRoute`, `RouteState`/`RouteTab` (types), `persistTabs`, `restoreTabs`, `MAX_TABS`, `TAB_TRASH`, `TAB_TODAY`, `isVirtualTab`, `getPreviewTab`, `isPreviewTab`, `keepTab`, `OpenTabOptions` (type), `resetStore` |
 | `@stores/tags.svelte` | `setWorkspaceRoot`, `getWorkspaceRoot`, `getTagsList`, `getSelectedTag`, `getTagNotesList`, `isTagsLoading`, `getTagsError`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
 | `@stores/templates.svelte` | `getTemplates`, `getNoteTemplates`, `getDatabaseTemplates`, `getFolderTemplates`, `getWorkspaceRoot`, `setWorkspaceRoot`, `isLoading`, `getError`, `fetchTemplates`, `createTemplateFromItem`, `instantiateTemplate` |
 | `@stores/theme.svelte` | `getCurrentMode`, `getScope`, `setScope`, `getCurrentThemeId`, `getCustomThemes`, `isLoadingThemes`, `loadThemes`, `restoreWorkspaceTheme`, `selectTheme`, `saveCustomTheme`, `updateCustomTheme`, `deleteCustomTheme`, `initTheme`, `toggleMode`, `setMode`, `isDarkMode`, `DARK_MODES`, `selectThemeMode`, `getPreferredLightMode`, `getPreferredDarkMode`, `setPreferredLightMode`, `setPreferredDarkMode` |
@@ -304,8 +304,9 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 
 ### Tab System & Sidebar
 
-- **Tab model**: `openTab(path)` adds a new tab at the right end if not already open; switches to it if already open. No MRU reordering — tabs stay in the order they were opened.
-- **`TabBar.svelte`**: Horizontal scrollable tab bar between sidebar and content. Almanac §4 styling (Phase 3): 42px transparent strip with `0 22px` padding + 1px strong bottom rule; ui 12/`.13em`/uppercase labels with 1px hair `border-right` separators; active = accent red text + 2px red bottom underline (flush to strip bottom, no bg fill, zero radius); first tab has no left padding. Close via × glyph (12px) or middle-click. Active tab no longer uses `--color-surface-active` bg fill — purely typographic + the underline.
+- **Tab model**: `openTab(path, { preview? })` adds a new tab at the right end if not already open; switches to it if already open. No MRU reordering — tabs stay in the order they were opened.
+- **Preview tab**: browsing clicks open with `{ preview: true }` — file tree single click (files and folder overviews via `ensureOverviewNote(node, options)`), folder overview panel, Today lists, search, quick switcher, tags panel, related notes, query embeds, graph, wikilink/transclusion/note-link clicks, whiteboard note nodes. At most one preview tab (`getPreviewTab`/`isPreviewTab`); the next preview open replaces it in place. `keepTab(path)` turns it into a normal tab: called on the first real edit (`noteEditor.setEditorContent` past the no-op check, `database` mutations, `canvasStore.scheduleSave` for whiteboards/written notes, `pdfViewer` annotation saves), on double-click of the tab, and on double-click in the file tree (rename). A plain `openTab` of the preview path also keeps it. Creating items opens normal tabs. Not persisted: restored tabs are normal.
+- **`TabBar.svelte`**: Horizontal scrollable tab bar between sidebar and content. Almanac §4 styling (Phase 3): 42px transparent strip with `0 22px` padding + 1px strong bottom rule; ui 13px/500 sentence-case labels (were 12/`.13em`/uppercase) with 1px hair `border-right` separators; the preview tab's label is italic (title hint "edit or double-click to keep"); active = accent red text + 2px red bottom underline (flush to strip bottom, no bg fill, zero radius); first tab has no left padding. Close via × glyph (12px) or middle-click. Active tab no longer uses `--color-surface-active` bg fill — purely typographic + the underline.
 - **Content switching**: `App.svelte` renders content based on `activeTab`/`tabKind()` from tabs store, not router state. `$effect` watches `activeTab`, flushes auto-save on leave, loads content, updates router URL.
 - **Persistence**: `open_tabs`/`active_tab` saved to workspace via `PUT /workspaces/:id` with 500ms debounce. `restoreTabs()` filters stale paths. `TAB_TRASH = '__trash__'` and `TAB_TODAY = '__today__'` are virtual tabs (`isVirtualTab`), kept by `restoreTabs` without a file check.
 - **Collapsible sidebar**: `sidebar.svelte.ts` store manages collapsed state. `Cmd/Ctrl+B` toggles. Persisted as `sidebar_collapsed` workspace setting. Transition: 200ms ease-out on width.

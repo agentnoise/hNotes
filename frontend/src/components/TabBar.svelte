@@ -5,6 +5,8 @@
     switchTab,
     closeTab,
     tabName,
+    getPreviewTab,
+    keepTab,
   } from '@stores/tabs.svelte';
   import X from 'lucide-svelte/icons/x';
 
@@ -46,6 +48,7 @@
 
   let tabs = $derived(getOpenTabs());
   let active = $derived(getActiveTab());
+  let preview = $derived(getPreviewTab());
 </script>
 
 {#if tabs.length > 0}
@@ -54,11 +57,13 @@
       <button
         class="tab"
         class:active={tabPath === active}
+        class:preview={tabPath === preview}
         role="tab"
         aria-selected={tabPath === active}
         tabindex={tabPath === active ? 0 : -1}
-        title={tabName(tabPath)}
+        title={tabPath === preview ? `${tabName(tabPath)} (preview: edit or double-click to keep)` : tabName(tabPath)}
         onclick={() => switchTab(tabPath)}
+        ondblclick={() => keepTab(tabPath)}
         onkeyup={(e) => handleTabKeydown(e)}
         onmouseup={(e) => handleMiddleClick(e, tabPath)}
       >
@@ -87,8 +92,9 @@
 
 <style>
   /* Almanac §4 tab strip — 42px, transparent surface, 0 22px padding,
-     1px strong bottom rule. Tabs are ui 12/.13em uppercase labels
-     separated by 1px hair border-right rules. Active = accent red text
+     1px strong bottom rule. Tabs are ui 13px sentence-case labels (calmer
+     to scan than the original 12/.13em uppercase) separated by 1px hair
+     border-right rules. The preview tab's label is italic. Active = accent red text
      + 2px red bottom underline flush to the strip's bottom (no bg
      fill, no rounded corners). First tab has no left padding so its
      label aligns flush with the strip's left edge. */
@@ -126,10 +132,8 @@
     background: transparent;
     color: var(--color-text-tertiary);
     font-family: var(--font-ui);
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.13em;
-    text-transform: uppercase;
+    font-size: 13px;
+    font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
     position: relative;
@@ -152,6 +156,10 @@
 
   .tab.active {
     color: var(--color-interactive);
+  }
+
+  .tab.preview .tab-name {
+    font-style: italic;
   }
 
   .tab.active::after {

@@ -10,7 +10,7 @@ import type { FileNode } from '@app-types/index';
 import { overviewFolderOf, overviewNotePath } from '@utils/overviewNote';
 import { renamePinned } from './pins.svelte';
 import { isSelected, clearSelection } from './selectedNote.svelte';
-import { isOpen as isTabOpen, closeTab, openTab } from './tabs.svelte';
+import { isOpen as isTabOpen, closeTab, openTab, type OpenTabOptions } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
@@ -371,12 +371,12 @@ export function findNodeByPath(path: string): FileNode | null {
  *  (POST /api/v1/notes with path "<folder_path>/.<folder_name>.md"),
  *  then refresh the tree and select it.
  *  Returns the overview note path on success, or null on failure. */
-export async function ensureOverviewNote(folderNode: FileNode): Promise<string | null> {
+export async function ensureOverviewNote(folderNode: FileNode, options: OpenTabOptions = {}): Promise<string | null> {
   if (!folderNode.is_dir) return null;
 
   // If the folder already has an overview note, just open it
   if (folderNode.overview_path) {
-    openTab(folderNode.overview_path);
+    openTab(folderNode.overview_path, options);
     return folderNode.overview_path;
   }
 
@@ -394,7 +394,7 @@ export async function ensureOverviewNote(folderNode: FileNode): Promise<string |
     );
     // Refresh tree so it picks up the new overview_path on the folder node
     await refreshTree();
-    openTab(overviewPath);
+    openTab(overviewPath, options);
     return overviewPath;
   } catch (err) {
     // Creation failed (e.g., race condition) — graceful degradation

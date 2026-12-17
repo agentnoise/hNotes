@@ -5,6 +5,9 @@ import {
   TAB_TODAY,
   isVirtualTab,
   restoreTabs,
+  keepTab,
+  getPreviewTab,
+  isPreviewTab,
   getOpenTabs,
   getActiveTab,
   isOpen,
@@ -421,5 +424,70 @@ describe('Today tab', () => {
     restoreTabs([TAB_TODAY, 'gone.md', 'a.md'], TAB_TODAY, new Set(['a.md']));
     expect(getOpenTabs()).toEqual([TAB_TODAY, 'a.md']);
     expect(getActiveTab()).toBe(TAB_TODAY);
+  });
+});
+
+describe('preview tab', () => {
+  beforeEach(() => resetStore());
+
+  it('a preview open replaces the previous preview tab in place', () => {
+    openTab('a.md');
+    openTab('b.md', { preview: true });
+    openTab('c.md');
+    openTab('d.md', { preview: true });
+    expect(getOpenTabs()).toEqual(['a.md', 'd.md', 'c.md']);
+    expect(getActiveTab()).toBe('d.md');
+    expect(getPreviewTab()).toBe('d.md');
+    expect(isPreviewTab('d.md')).toBe(true);
+  });
+
+  it('switching to an open tab with a preview click changes nothing', () => {
+    openTab('a.md');
+    openTab('b.md', { preview: true });
+    openTab('a.md', { preview: true });
+    expect(getOpenTabs()).toEqual(['a.md', 'b.md']);
+    expect(getActiveTab()).toBe('a.md');
+    expect(getPreviewTab()).toBe('b.md');
+  });
+
+  it('keepTab makes the preview a normal tab, so the next preview adds a tab', () => {
+    openTab('a.md', { preview: true });
+    keepTab('a.md');
+    expect(getPreviewTab()).toBeNull();
+    openTab('b.md', { preview: true });
+    expect(getOpenTabs()).toEqual(['a.md', 'b.md']);
+    keepTab('other.md');
+    expect(getPreviewTab()).toBe('b.md');
+    keepTab(null);
+    expect(getPreviewTab()).toBe('b.md');
+  });
+
+  it('a plain open of the preview tab keeps it', () => {
+    openTab('a.md', { preview: true });
+    openTab('a.md');
+    expect(getPreviewTab()).toBeNull();
+  });
+
+  it('a plain open of a new path leaves the preview tab as it is', () => {
+    openTab('a.md', { preview: true });
+    openTab('b.md');
+    expect(getOpenTabs()).toEqual(['a.md', 'b.md']);
+    expect(getPreviewTab()).toBe('a.md');
+  });
+
+  it('closing the preview tab clears it', () => {
+    openTab('a.md', { preview: true });
+    closeTab('a.md');
+    openTab('b.md', { preview: true });
+    expect(getOpenTabs()).toEqual(['b.md']);
+    expect(getPreviewTab()).toBe('b.md');
+  });
+
+  it('restored tabs are all normal tabs', () => {
+    openTab('a.md', { preview: true });
+    restoreTabs(['x.md', 'y.md'], 'y.md');
+    expect(getPreviewTab()).toBeNull();
+    openTab('z.md', { preview: true });
+    expect(getOpenTabs()).toEqual(['x.md', 'y.md', 'z.md']);
   });
 });

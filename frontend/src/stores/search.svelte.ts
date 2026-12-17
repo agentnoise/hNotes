@@ -124,7 +124,7 @@ export function closeSearch(): void {
  *  in App.svelte fetches the content and mounts the editor; calling
  *  setSelectedPath alone leaves the editor stuck on "Preparing editor…". */
 export function selectResult(result: SearchResult): void {
-  openTab(result.path);
+  openTab(result.path, { preview: true });
   closeSearch();
 }
 
