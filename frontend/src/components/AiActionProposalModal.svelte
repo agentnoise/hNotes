@@ -153,7 +153,7 @@
   .ap-btn-primary {
     background: var(--color-interactive);
     border-color: var(--color-interactive);
-    color: var(--color-interactive-text, #fff);
+    color: var(--color-text-inverse);
   }
   .ap-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
   @keyframes ap-fade { from { opacity: 0; } to { opacity: 1; } }

@@ -1945,7 +1945,7 @@
     font-size: 1.05em;
     background: var(--color-surface-secondary);
     border-bottom: 1px solid var(--color-border-primary);
-    color: var(--color-interactive, var(--color-text-primary));
+    color: var(--color-interactive);
     pointer-events: auto;
     cursor: pointer;
   }
@@ -2016,7 +2016,7 @@
   :global(.wb-note-md li) { margin: 0.12em 0; }
   :global(.wb-note-md strong) { font-weight: 700; }
   :global(.wb-note-md em) { font-style: italic; }
-  :global(.wb-note-md a) { color: var(--color-interactive, inherit); text-decoration: underline; }
+  :global(.wb-note-md a) { color: var(--color-interactive); text-decoration: underline; }
   :global(.wb-note-md code) {
     font-family: var(--font-mono);
     font-size: 0.9em;
