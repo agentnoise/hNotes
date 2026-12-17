@@ -56,6 +56,8 @@ artifact into a slim runtime.
 - Health check uses the binary's own `--health-check` flag (a raw-TCP GET to
   `/api/health`) instead of shipping curl.
 - Takes a `VERSION` build-arg (stamped into the OCI `image.version` label).
+  The `ARG` is declared in the runtime stage (build args don't cross `FROM`);
+  without `--build-arg` the label reads `dev`.
 
 ### Frontend (`frontend/Containerfile`)
 
@@ -204,7 +206,9 @@ set the version tag in the unit + `daemon-reload` (and change it back to
 3. Build the changed image(s) and push each to GHCR under **both** its version
    tag and `latest`.
 4. Verify: `podman pull ghcr.io/agentnoise/hnotes-<name>:latest` returns the
-   new image ID.
+   new image ID. For the backend, also check the label:
+   `podman inspect hnotes-backend:X --format '{{index .Labels "org.opencontainers.image.version"}}'`
+   should print `X`, not `dev`.
 5. On the host: `podman auto-update`.
 
 ## Troubleshooting

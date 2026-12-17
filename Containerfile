@@ -7,8 +7,6 @@
 # Pin Rust version for reproducible builds (m4)
 FROM docker.io/library/rust:1.92-bookworm AS builder
 
-ARG VERSION=0.28.1
-
 WORKDIR /usr/src/hnotes-backend
 
 # Cache dependency builds by copying manifests first
@@ -33,6 +31,11 @@ RUN cargo build --release
 
 # --- Stage 2: Runtime ---
 FROM docker.io/library/debian:bookworm-slim
+
+# Declared in THIS stage: build args don't carry across FROM, so declaring it
+# only in the builder left the label below empty. Pass the release version with
+# --build-arg VERSION=X (compose does); "dev" marks an unversioned build.
+ARG VERSION=dev
 
 # OCI image labels (M1)
 LABEL org.opencontainers.image.title="hnotes-backend" \
