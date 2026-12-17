@@ -14,6 +14,7 @@
 import { getActiveWorkspaceId } from './workspaceStore.svelte';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
 import type { AppView } from './router.svelte';
+import { overviewDisplayName } from '@utils/overviewNote';
 
 /** Maximum number of open tabs */
 export const MAX_TABS = 10;
@@ -165,11 +166,13 @@ export function switchTab(path: string): void {
  *  if the name exceeds that limit. */
 export function tabName(path: string): string {
   if (path === TAB_TRASH) return 'Trash';
+  // A folder's overview note is labelled with the folder's name, not `.name`.
+  const overviewName = overviewDisplayName(path);
   // Strip known extensions
   const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|wnote|pdf)$/i, '');
   // Take the final segment
   const segments = withoutExt.split('/');
-  const name = segments[segments.length - 1] || '';
+  const name = overviewName ?? (segments[segments.length - 1] || '');
   // Truncate to 24 chars with ellipsis
   if (name.length > 24) {
     return name.slice(0, 24) + '…';

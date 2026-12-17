@@ -402,6 +402,30 @@ Directories are moved as-is without extension modification.
 
 ---
 
+### Folder Overview
+
+**GET** `/api/v1/folder-overview?path=<folder>&root=<workspace root>`
+
+Live statistics for a folder's overview page. Computed on each request; nothing is written. `path` is workspace-relative; empty or absent means the workspace root. Hidden (dot-prefixed) files and folders, including overview notes, are not counted.
+
+```json
+{
+  "folder": "Projects",
+  "name": "Projects",
+  "counts": { "notes": 7, "databases": 1, "whiteboards": 0, "written_notes": 0, "pdfs": 0 },
+  "last_modified": 1797532749000,
+  "recent": [{ "path": "Projects/Active/Desk lamp/Parts.md", "name": "Parts", "modified": 1797532749000 }],
+  "subfolders": [{ "name": "Active", "path": "Projects/Active", "notes": 2, "last_modified": 1797532749000, "overview_path": "Projects/Active/.Active.md" }],
+  "databases": [{ "name": "task", "path": "Projects/Active/Walnut box/task.hnotesdb", "rows": 0 }],
+  "tasks": { "open": 4, "done": 1, "open_items": [{ "path": "Projects/Active/Desk lamp/Parts.md", "line_number": 3, "text": "Order LED strip" }] }
+}
+```
+
+- `counts`, `databases` and `tasks` cover everything below the folder, recursively. `subfolders` lists only the immediate subfolders, each with a recursive note count.
+- `recent`: at most 8 notes, newest first. `tasks.open_items`: at most 10 open tasks (from the §53 task index, so markdown checkboxes only), newest notes first; `tasks.open` is the full count.
+- Times are Unix milliseconds. `rows` is `null` when a database file can't be read.
+- Errors: `404` when the folder doesn't exist or is a file; `400`/`403` for a path outside the workspace.
+
 ### System
 
 | Method | Path                              | Description                                       |

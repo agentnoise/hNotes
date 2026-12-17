@@ -60,7 +60,7 @@
   import { openGraph } from '@stores/globalGraph.svelte';
   import { getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getIsOpen as isChatOpen } from '@stores/aiChatPanel.svelte';
-  import { isOverviewNotePath } from '@stores/autoAttributesSeed';
+  import { isOverviewNotePath } from '@utils/overviewNote';
   import { useResize } from '@hooks/useResize';
   import { installKeyboardShortcuts } from '@hooks/useKeyboardShortcuts';
   import {

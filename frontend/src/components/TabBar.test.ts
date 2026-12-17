@@ -67,6 +67,11 @@ describe('TabBar component logic', () => {
       expect(tabName('notes/hello.md')).toBe('hello');
     });
 
+    it("shows a folder overview note under the folder's name", () => {
+      expect(tabName('Projects/.Projects.md')).toBe('Projects');
+      expect(tabName('Projects/Active/.Active.md')).toBe('Active');
+    });
+
     it('shows database name without .hnotesdb extension', () => {
       expect(tabName('projects/tracker.hnotesdb')).toBe('tracker');
     });

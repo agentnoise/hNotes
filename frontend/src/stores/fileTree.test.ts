@@ -554,6 +554,18 @@ describe('fileTree store', () => {
     it('returns false for empty tree', () => {
       expect(pathExists('readme.md')).toBe(false);
     });
+
+    it("returns true for a folder's overview note when the folder has one", async () => {
+      await refreshTree();
+      // Overview notes are hidden from the tree; the folder's overview_path says they exist.
+      expect(pathExists('notes/.notes.md')).toBe(true);
+      expect(pathExists('notes/.other.md')).toBe(false);
+    });
+
+    it("returns false for an overview note the folder doesn't have", async () => {
+      await refreshTree();
+      expect(pathExists('projects/.projects.md')).toBe(false);
+    });
   });
 
   // ============================================================

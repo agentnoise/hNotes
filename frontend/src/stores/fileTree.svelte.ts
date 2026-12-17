@@ -7,6 +7,7 @@
 import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
 import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
+import { overviewFolderOf, overviewNotePath } from '@utils/overviewNote';
 import { isSelected, clearSelection } from './selectedNote.svelte';
 import { isOpen as isTabOpen, closeTab, openTab } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
@@ -163,7 +164,11 @@ export async function refreshTree(): Promise<void> {
 
 /** Check if a path exists in the current tree */
 export function pathExists(path: string): boolean {
-  return findNodeByPath(path) !== null;
+  if (findNodeByPath(path) !== null) return true;
+  // Overview notes (`a/.a.md`) are hidden from the tree; they exist when
+  // their folder points at them.
+  const folder = overviewFolderOf(path);
+  return folder !== null && findNodeByPath(folder)?.overview_path === overviewNotePath(folder);
 }
 
 /** Create a new note in the given folder (or root).

@@ -19,6 +19,7 @@ import { isAutoAttributesEnabled, getAutoAttributeRules } from './editorPrefs.sv
 import { getActiveWorkspace } from './workspaceStore.svelte';
 import { applyAutoAttributeRules, type AutoAttrContext } from '@utils/autoAttributes';
 import type { FileNode } from '@app-types/index';
+import { overviewNotePath } from '@utils/overviewNote';
 
 /** Split a workspace-relative note path into `{ title, folder }`:
  *  the base name minus `.md`, and the `/`-joined parent folder ('' at root). */
@@ -28,23 +29,6 @@ function splitPath(path: string): { title: string; folder: string } {
   const folder = slash === -1 ? '' : norm.slice(0, slash);
   const base = slash === -1 ? norm : norm.slice(slash + 1);
   return { title: base.replace(/\.md$/i, ''), folder };
-}
-
-/** Workspace-relative path of a folder's overview note
- *  (`projects` → `projects/.projects.md`), mirroring the backend's
- *  `overview_note_name`. */
-export function overviewNotePath(folderPath: string): string {
-  const norm = folderPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-  const name = norm.split('/').pop() ?? norm;
-  return `${norm}/.${name}.md`;
-}
-
-/** True when `path` is a folder's overview note (`a/b/.b.md`). */
-export function isOverviewNotePath(path: string): boolean {
-  const { folder } = splitPath(path);
-  if (!folder) return false;
-  const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
-  return overviewNotePath(folder) === norm;
 }
 
 /** Rule-matching context for a note. A folder overview note

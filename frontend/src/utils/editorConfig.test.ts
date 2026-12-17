@@ -171,6 +171,13 @@ describe('editorConfig', () => {
       expect(extensions.length).toBeGreaterThan(0);
     });
 
+    it('uses the default placeholder unless one is given', () => {
+      const placeholderOf = (exts: ReturnType<typeof getHnotesExtensions>) =>
+        (exts.find((e) => e.name === 'placeholder') as { options: { placeholder: string } }).options.placeholder;
+      expect(placeholderOf(getHnotesExtensions())).toBe('Begin writing');
+      expect(placeholderOf(getHnotesExtensions({ placeholder: 'Notes about this folder' }))).toBe('Notes about this folder');
+    });
+
     it('includes StarterKit extensions', () => {
       const extensionsEditor = createHnotesEditor('');
       // StarterKit provides: bold, italic, heading, bulletList, orderedList, blockquote, hr, code, document, text, paragraph, hardBreak, history

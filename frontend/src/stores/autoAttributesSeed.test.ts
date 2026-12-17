@@ -8,8 +8,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   runAutoAttributesNow,
   contextFor,
-  overviewNotePath,
-  isOverviewNotePath,
   seedFolderOverview,
   seedNewNoteContent,
 } from '@stores/autoAttributesSeed';
@@ -112,21 +110,6 @@ describe('runAutoAttributesNow', () => {
 describe('folder overview notes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('overviewNotePath mirrors the backend naming', () => {
-    expect(overviewNotePath('projects')).toBe('projects/.projects.md');
-    expect(overviewNotePath('clients/acme')).toBe('clients/acme/.acme.md');
-    expect(overviewNotePath('/clients/acme/')).toBe('clients/acme/.acme.md');
-  });
-
-  it('isOverviewNotePath recognises only a folder\'s own overview note', () => {
-    expect(isOverviewNotePath('projects/.projects.md')).toBe(true);
-    expect(isOverviewNotePath('clients/acme/.acme.md')).toBe(true);
-    expect(isOverviewNotePath('clients/acme/.other.md')).toBe(false);
-    expect(isOverviewNotePath('clients/acme/acme.md')).toBe(false);
-    expect(isOverviewNotePath('.root.md')).toBe(false);
-    expect(isOverviewNotePath('projects/Alpha.md')).toBe(false);
   });
 
   it('contextFor treats an overview note as named after its folder', () => {

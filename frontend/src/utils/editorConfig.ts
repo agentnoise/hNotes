@@ -44,7 +44,10 @@ export type ContentChangeCallback = (markdown: string) => void;
  * Placeholder, Markdown, TaskList, TaskItem, Table suite,
  * SlashCommandExtension, WikilinkExtension, and WikilinkMark.
  */
-export function getHnotesExtensions() {
+/** Shown in an empty note. */
+export const DEFAULT_PLACEHOLDER = 'Begin writing';
+
+export function getHnotesExtensions(options: { placeholder?: string } = {}) {
   return [
     StarterKit.configure({
       codeBlock: false,
@@ -70,7 +73,7 @@ export function getHnotesExtensions() {
       },
     }),
     Placeholder.configure({
-      placeholder: 'Begin writing',
+      placeholder: options.placeholder ?? DEFAULT_PLACEHOLDER,
     }),
     Markdown.configure({
       html: true,
@@ -106,6 +109,7 @@ export function getHnotesExtensions() {
  *
  * @param initialContent - Markdown string to load into the editor
  * @param onChange - Callback fired when editor content changes (receives markdown)
+ * @param options.placeholder - Empty-note prompt (default {@link DEFAULT_PLACEHOLDER})
  * @returns Configured Editor instance
  */
 export function createHnotesEditor(
@@ -113,9 +117,10 @@ export function createHnotesEditor(
   onChange?: ContentChangeCallback,
   onWikilinkClick?: (target: string) => void,
   onSelectionChange?: (text: string) => void,
+  options: { placeholder?: string } = {},
 ): Editor {
   const editor = new Editor({
-    extensions: getHnotesExtensions(),
+    extensions: getHnotesExtensions(options),
     content: initialContent,
     editorProps: {
       attributes: {

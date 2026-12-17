@@ -6,6 +6,7 @@
   import 'highlight.js/styles/atom-one-dark.css';
   import EditorToolbar from '@components/EditorToolbar.svelte';
   import NoteMasthead from '@components/NoteMasthead.svelte';
+  import FolderOverviewPanel from '@components/FolderOverviewPanel.svelte';
   import { openGitHistory, getRestoreSignal } from '@stores/gitHistoryModal.svelte';
   import SlashMenu from '@components/SlashMenu.svelte';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
@@ -65,6 +66,7 @@
   import { getScrollPosition, saveScrollPosition, getCursorPosition, saveCursorPosition, navigateToRoot } from '@stores/router.svelte';
   import { consumePendingScroll, getPendingScroll } from '@stores/pendingScroll.svelte';
   import { getTree } from '@stores/fileTree.svelte';
+  import { overviewDisplayName, overviewFolderOf } from '@utils/overviewNote';
   import { getAllNoteNames, filterNoteNames } from '@utils/wikilinkResolver';
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
@@ -173,11 +175,17 @@
    *  (spec §6). Empty string when the note is at the workspace root. */
   const mastheadKicker = $derived(deriveMastheadKicker(editingPath));
 
+  /** The folder this note is the overview of (live stats drawn above it), else null. */
+  const overviewFolder = $derived(editingPath ? overviewFolderOf(editingPath) : null);
+
   /** Live note content (frontmatter + body) for word/tag derivation. */
   const mastheadContent = $derived(getEditorContent());
 
   function deriveMastheadTitle(path: string | null): string {
     if (!path) return '';
+    // A folder's overview note is the folder's page: titled with its name.
+    const folderName = overviewDisplayName(path);
+    if (folderName !== null) return folderName;
     const leaf = path.includes('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
     return leaf.replace(/\.(md|hnotesdb|whiteboard|wnote)$/, '');
   }
@@ -185,6 +193,9 @@
   /** Derive the kicker (parent folder path) for the masthead. */
   function deriveMastheadKicker(path: string | null): string {
     if (!path) return '';
+    // For an overview note the kicker is the folder's parent, not the folder.
+    const folder = overviewFolderOf(path);
+    if (folder !== null) path = folder;
     if (!path.includes('/')) return '';
     const parent = path.substring(0, path.lastIndexOf('/'));
     return parent || '';
@@ -342,6 +353,8 @@
           handleContentChange,
           resolveWikilinkClick,
           setEditorSelectionText,
+          // A folder's page: its own text sits under the live stats.
+          { placeholder: overviewFolderOf(path) !== null ? 'Notes about this folder' : undefined },
         ) as Editor;
         editor = newEditor;
 
@@ -570,6 +583,9 @@
             freezable
             onShowHistory={editingPath ? () => openGitHistory(editingPath) : undefined}
           />
+        {/if}
+        {#if overviewFolder !== null}
+          <FolderOverviewPanel folder={overviewFolder} />
         {/if}
         <EditorContent {editor} />
       </div>

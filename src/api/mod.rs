@@ -14,6 +14,7 @@ pub mod git;
 pub mod error;
 pub mod export;
 pub mod files;
+pub mod folder_overview;
 pub mod helpers;
 pub mod icons;
 pub mod import;
@@ -119,6 +120,7 @@ pub fn router(state: AppState) -> Router {
         .route("/pdf-annotations", get(pdf_annotations::get_annotations))
         .route("/pdf-annotations", put(pdf_annotations::put_annotations))
         .route("/workspace-config", get(workspace_config::get_all))
+        .route("/folder-overview", get(folder_overview::get_folder_overview))
         .route("/workspace-config/:name", put(workspace_config::put_one))
         .route("/git/status", get(git::git_status))
         .route("/git/init", post(git::git_init))

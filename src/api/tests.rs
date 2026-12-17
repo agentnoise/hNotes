@@ -9722,6 +9722,37 @@ async fn test_workspace_config_rejects_bad_name() {
     assert!(!tmp.path().join(".hnotes/config").exists());
 }
 
+#[tokio::test]
+async fn test_folder_overview_stats() {
+    let (app, tmp) = test_app();
+    std::fs::create_dir_all(tmp.path().join("Projects/Active")).unwrap();
+    std::fs::write(tmp.path().join("Projects/.Projects.md"), "").unwrap();
+    std::fs::write(tmp.path().join("Projects/Plan.md"), "# Plan").unwrap();
+    std::fs::write(tmp.path().join("Projects/Active/Lamp.md"), "lamp").unwrap();
+    let resp = app.clone().oneshot(
+        Request::builder().uri("/api/v1/folder-overview?path=Projects").body(Body::empty()).unwrap()
+    ).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let json: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(json["folder"], "Projects");
+    assert_eq!(json["counts"]["notes"], 2);
+    assert_eq!(json["subfolders"][0]["path"], "Projects/Active");
+    assert_eq!(json["recent"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn test_folder_overview_rejects_missing_and_escaping_paths() {
+    let (app, _tmp) = test_app();
+    let resp = app.clone().oneshot(
+        Request::builder().uri("/api/v1/folder-overview?path=Nope").body(Body::empty()).unwrap()
+    ).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = app.clone().oneshot(
+        Request::builder().uri("/api/v1/folder-overview?path=..%2F..").body(Body::empty()).unwrap()
+    ).await.unwrap();
+    assert!(resp.status().is_client_error(), "got {}", resp.status());
+}
+
 // ─── §51 Semantic Search (Phase 1) ──────────────────────────────────
 
 #[tokio::test]
