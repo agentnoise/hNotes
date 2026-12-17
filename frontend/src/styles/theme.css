@@ -2765,6 +2765,8 @@ body {
 .app-layout {
   display: flex;
   height: 100vh;
+  /* Mobile browsers: 100vh includes the area behind the address bar. */
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -3060,6 +3062,88 @@ body {
   border-left: 1px solid var(--color-border-strong);
 }
 
+/* Tab row: the TabBar, plus the ☰ drawer button in compact layout. */
+.app-tabrow {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.app-tabrow > .tab-bar {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---- Compact (phone-width) layout --------------------------------------
+   Applied by AppShell's `.compact` class, set from the compactLayout store
+   (max-width: 768px). The sidebar becomes a slide-over drawer and the chat
+   panel covers the screen, so the content gets the full width. */
+
+.app-drawer-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--color-border-strong);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.app-drawer-btn:hover {
+  background: var(--color-surface-hover);
+}
+
+.app-drawer-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-sidebar);
+  background: var(--color-overlay);
+  border: none;
+  padding: 0;
+  cursor: default;
+}
+
+.app-layout.compact .app-sidebar.drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  height: 100dvh;
+  width: min(85vw, 320px);
+  z-index: calc(var(--z-index-sidebar) + 1);
+  box-shadow: var(--shadow-modal);
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform 200ms ease-out, visibility 0s linear 200ms;
+}
+
+.app-layout.compact .app-sidebar.drawer.drawer-open {
+  transform: none;
+  visibility: visible;
+  transition: transform 200ms ease-out, visibility 0s;
+}
+
+.app-layout.compact .app-sidebar.drawer .app-sidebar-inner {
+  min-width: 0;
+}
+
+.app-layout.compact .app-tabrow > .tab-bar {
+  padding: 0 12px;
+}
+
+.app-layout.compact .app-chat-panel {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  width: 100%;
+  z-index: var(--z-index-sidebar);
+  border-left: none;
+}
+
 /* Almanac §14 focus mode — 680px measure, generous top/bottom padding.
    Overrides the 720px measure from NoteEditor when the .focus-mode class is
    on the parent .app-layout. */
@@ -3070,6 +3154,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .app-sidebar,
+  .app-layout.compact .app-sidebar.drawer,
+  .app-layout.compact .app-sidebar.drawer.drawer-open,
   .app-resize-handle::after,
   .app-chat-resize-handle::after,
   .app-nav-btn {

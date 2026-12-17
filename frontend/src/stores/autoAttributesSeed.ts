@@ -39,6 +39,14 @@ export function overviewNotePath(folderPath: string): string {
   return `${norm}/.${name}.md`;
 }
 
+/** True when `path` is a folder's overview note (`a/b/.b.md`). */
+export function isOverviewNotePath(path: string): boolean {
+  const { folder } = splitPath(path);
+  if (!folder) return false;
+  const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
+  return overviewNotePath(folder) === norm;
+}
+
 /** Rule-matching context for a note. A folder overview note
  *  (`projects/.projects.md`) stands in for its folder, so its title is the
  *  folder's name (`projects`, not `.projects`) — name globs and `{{title}}`

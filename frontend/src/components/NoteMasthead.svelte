@@ -500,6 +500,15 @@
     transition: font-size 0.18s ease, margin 0.18s ease;
   }
 
+  /* Phone width (matches compactLayout's COMPACT_MEDIA_QUERY). */
+  @media (max-width: 768px) {
+    .title {
+      font-size: 34px;
+      max-width: none;
+      overflow-wrap: anywhere;
+    }
+  }
+
   /* Byline — mono 11/.04em, bottom strong rule (spec §6 `.byl`). */
   .meta {
     display: flex;

@@ -5,7 +5,7 @@
  */
 import { registerCommand } from './commands.svelte';
 import { toggleFocusMode } from './focusMode.svelte';
-import { toggleSidebar } from './sidebar.svelte';
+import { toggleNavigation } from './compactLayout.svelte';
 import { BUILT_IN_THEMES, selectThemeMode, toggleMode } from './theme.svelte';
 import { requestOpenSettings, getRegistry } from './settings.svelte';
 import { openSearch } from './search.svelte';
@@ -23,7 +23,7 @@ export function registerBuiltinCommands(): void {
 
   // View / navigation
   registerCommand({ id: 'view.focus', title: 'Toggle Focus Mode', group: 'View', run: toggleFocusMode });
-  registerCommand({ id: 'view.sidebar', title: 'Toggle Sidebar', group: 'View', keybinding: '⌘B', run: toggleSidebar });
+  registerCommand({ id: 'view.sidebar', title: 'Toggle Sidebar', group: 'View', keybinding: '⌘B', run: toggleNavigation });
   registerCommand({ id: 'nav.search', title: 'Search Notes', group: 'Navigation', keybinding: '⌘K', run: openSearch });
   registerCommand({ id: 'nav.switcher', title: 'Go to Note…', group: 'Navigation', keybinding: '⌘O', run: openSwitcher });
   registerCommand({ id: 'view.graph', title: 'Open Global Graph', group: 'View', run: openGraph });

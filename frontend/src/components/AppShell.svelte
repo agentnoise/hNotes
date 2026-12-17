@@ -16,7 +16,7 @@
    *   - Active tab tracking (tabs.svelte.ts store)
    *   - Auth gating (App.svelte)
    */
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import FileTree from '@components/FileTree.svelte';
   import TagsPanel from '@components/TagsPanel.svelte';
   import TabBar from '@components/TabBar.svelte';
@@ -27,6 +27,7 @@
   import FileText from 'lucide-svelte/icons/file-text';
   import Settings from 'lucide-svelte/icons/settings';
   import ChevronsLeft from 'lucide-svelte/icons/chevrons-left';
+  import Menu from 'lucide-svelte/icons/menu';
   import {
     getSidebarWidth,
     setSidebarWidth,
@@ -41,6 +42,14 @@
   } from '@stores/chatPanelWidth.svelte';
   import { isSidebarCollapsed, toggleSidebar } from '@stores/sidebar.svelte';
   import {
+    initCompactLayout,
+    isCompactLayout,
+    isDrawerOpen,
+    openDrawer,
+    closeDrawer,
+    toggleNavigation,
+  } from '@stores/compactLayout.svelte';
+  import {
     getActiveTab,
     getOpenTabs,
     openTab,
@@ -51,6 +60,7 @@
   import { openGraph } from '@stores/globalGraph.svelte';
   import { getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getIsOpen as isChatOpen } from '@stores/aiChatPanel.svelte';
+  import { isOverviewNotePath } from '@stores/autoAttributesSeed';
   import { useResize } from '@hooks/useResize';
   import { installKeyboardShortcuts } from '@hooks/useKeyboardShortcuts';
   import {
@@ -70,6 +80,36 @@
   let activeTab = $derived(getActiveTab());
   let activeTabKind = $derived(activeTab ? tabKind(activeTab) : null);
   let focused = $derived(isFocusMode());
+  // Phone width: the sidebar is a slide-over drawer (see compactLayout store).
+  let compact = $derived(isCompactLayout());
+  let drawerOpen = $derived(isDrawerOpen());
+  // Wide layout: the sidebar column is hidden when collapsed by the user or
+  // in focus mode. (Compact layout ignores this and uses the drawer.)
+  let sidebarHidden = $derived(sidebarCollapsed || focused);
+
+  onMount(() => initCompactLayout());
+
+  // Opening something from the drawer (a note, a database, trash…) should
+  // reveal it: close the drawer whenever the active tab changes. Except a
+  // folder's overview note: tapping a folder in the tree both expands it and
+  // opens its overview, and closing then would make it impossible to drill
+  // into folders on a phone.
+  $effect(() => {
+    const tab = activeTab;
+    untrack(() => {
+      if (tab && isOverviewNotePath(tab)) return;
+      closeDrawer();
+    });
+  });
+
+  /** Run a drawer nav action, closing the drawer first so the result
+   *  (a modal, the graph overlay) isn't covered by it. */
+  function fromDrawer(action: () => void): () => void {
+    return () => {
+      closeDrawer();
+      action();
+    };
+  }
 
   const sidebarResize = useResize({
     direction: 1,
@@ -116,7 +156,8 @@
       isSearchOpen,
       openSearch,
       closeSearch,
-      toggleSidebar,
+      // ⌘B: the drawer on phone width, the persisted sidebar otherwise.
+      toggleSidebar: toggleNavigation,
       toggleCommandPalette,
       toggleQuickSwitcher,
     }),
@@ -141,15 +182,35 @@
     window.addEventListener('keydown', handleExit);
     return () => window.removeEventListener('keydown', handleExit);
   });
+
+  // Escape closes the compact-layout drawer.
+  onMount(() => {
+    function handleDrawerEscape(e: KeyboardEvent): void {
+      if (e.key === 'Escape' && isDrawerOpen()) closeDrawer();
+    }
+    window.addEventListener('keydown', handleDrawerEscape);
+    return () => window.removeEventListener('keydown', handleDrawerEscape);
+  });
 </script>
 
-<div class="app-layout" class:focus-mode={focused}>
+<div class="app-layout" class:focus-mode={focused} class:compact>
+  {#if compact && drawerOpen}
+    <button
+      class="app-drawer-scrim"
+      onclick={closeDrawer}
+      aria-label="Close navigation"
+      tabindex="-1"
+    ></button>
+  {/if}
   <aside
     class="app-sidebar"
-    class:collapsed={sidebarCollapsed || focused}
-    style="width: {sidebarCollapsed || focused
-      ? 0
-      : sidebarWidth}px; min-width: {sidebarCollapsed || focused ? 0 : getSidebarMinWidth()}px; max-width: {sidebarCollapsed || focused ? 0 : getSidebarMaxWidth()}px;"
+    class:collapsed={!compact && sidebarHidden}
+    class:drawer={compact}
+    class:drawer-open={compact && drawerOpen}
+    inert={compact && !drawerOpen}
+    style={compact
+      ? undefined
+      : `width: ${sidebarHidden ? 0 : sidebarWidth}px; min-width: ${sidebarHidden ? 0 : getSidebarMinWidth()}px; max-width: ${sidebarHidden ? 0 : getSidebarMaxWidth()}px;`}
   >
     <div class="app-sidebar-inner">
       <div class="app-sidebar-header">
@@ -158,9 +219,9 @@
         </div>
         <button
           class="app-sidebar-collapse-btn"
-          onclick={toggleSidebar}
-          title="Collapse sidebar (Ctrl+B)"
-          aria-label="Collapse sidebar"
+          onclick={compact ? closeDrawer : toggleSidebar}
+          title={compact ? 'Close navigation' : 'Collapse sidebar (Ctrl+B)'}
+          aria-label={compact ? 'Close navigation' : 'Collapse sidebar'}
         >
           <ChevronsLeft size={16} strokeWidth={1.75} />
         </button>
@@ -172,7 +233,7 @@
       <div class="app-sidebar-bottom">
         <button
           class="app-nav-btn"
-          onclick={openGraph}
+          onclick={fromDrawer(openGraph)}
           disabled={getWorkspaces().length === 0}
           title="Open global graph"
           aria-label="Open global graph"
@@ -181,7 +242,7 @@
         </button>
         <button
           class="app-nav-btn"
-          onclick={() => requestOpenSettings()}
+          onclick={fromDrawer(() => requestOpenSettings())}
           title="Open settings"
           aria-label="Open settings"
         >
@@ -203,7 +264,10 @@
       </div>
     </div>
   </aside>
-  {#if !sidebarCollapsed && !focused}
+  {#if compact}
+    <!-- Drawer mode: no resize handle or collapsed strip; the ☰ button in
+         the tab row opens it. -->
+  {:else if !sidebarHidden}
     <div
       class="app-resize-handle"
       class:active={sidebarIsResizing}
@@ -223,13 +287,27 @@
   {/if}
   <div class="app-main-area">
     {#if !focused}
-      <TabBar />
+      <div class="app-tabrow">
+        {#if compact}
+          <button
+            class="app-drawer-btn"
+            onclick={openDrawer}
+            title="Open navigation"
+            aria-label="Open navigation"
+            aria-expanded={drawerOpen}
+          >
+            <Menu size={18} strokeWidth={1.75} />
+          </button>
+        {/if}
+        <TabBar />
+      </div>
     {/if}
     <main class="app-content">
       <AppRouter />
     </main>
   </div>
   {#if isChatOpen()}
+    {#if !compact}
     <div
       class="app-resize-handle app-chat-resize-handle"
       class:active={chatIsResizing}
@@ -237,9 +315,13 @@
       aria-orientation="vertical"
       onmousedown={chatResize.startResize}
     ></div>
+    {/if}
+    <!-- Compact layout: the chat panel covers the screen (theme.css). -->
     <aside
       class="app-chat-panel"
-      style="width: {chatPanelWidth}px; min-width: {getChatPanelMinWidth()}px; max-width: {getChatPanelMaxWidth()}px;"
+      style={compact
+        ? undefined
+        : `width: ${chatPanelWidth}px; min-width: ${getChatPanelMinWidth()}px; max-width: ${getChatPanelMaxWidth()}px;`}
     >
       <AiChatPanel />
     </aside>

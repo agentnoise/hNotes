@@ -348,8 +348,18 @@
         // Focus the editor, restore cursor position, then restore scroll position.
         // Order matters: focus() → setTextSelection() → scrollTop
         // scrollTop must be LAST to override any scroll from cursor positioning.
+        // Both frame callbacks bail if this editor was already replaced or
+        // destroyed (a quick note switch, e.g. the restored tab then a deep
+        // link): touching a destroyed editor throws ("reading 'commands'") or
+        // dispatches against a stale state ("mismatched transaction").
+        const isStale = (): boolean => newEditor.isDestroyed || editor !== newEditor;
         requestAnimationFrame(() => {
-          newEditor.commands.focus();
+          if (isStale()) return;
+          // ProseMirror's view.focus(), not TipTap's focus command: on iOS and
+          // Android that command focuses the DOM synchronously, whose focus
+          // event dispatches first and leaves the command's own transaction
+          // stale ("Applying a mismatched transaction"; TipTap 3.27).
+          newEditor.view.focus();
           // §53 Phase 2a-bis: a pending "go to source" click (from QueryEmbed)
           // takes precedence over the saved cursor — place the cursor on the
           // target line and scroll it into view. The pending target is
@@ -388,6 +398,7 @@
 
         // Set up continuous scroll + cursor position saving via event listener.
         requestAnimationFrame(() => {
+          if (isStale()) return;
           const scrollEl = getEditorScrollEl();
           if (scrollEl) {
             if (scrollListener) {
@@ -640,10 +651,32 @@
     margin: 0 auto;
     padding: 54px 40px 80px;
     position: relative;
+    /* Long URLs / unbroken strings must wrap, not widen the page. */
+    overflow-wrap: break-word;
     font-family: var(--font-read);
     font-size: 17px;
     line-height: 1.66;
     color: var(--color-text-primary);
+  }
+
+  /* Phone width (matches compactLayout's COMPACT_MEDIA_QUERY). */
+  @media (max-width: 768px) {
+    .note-editor__measure {
+      padding: 28px 18px 64px;
+    }
+
+    /* Tables render without a .tableWrapper here, so make the table its own
+       horizontal scroll box: a wide table scrolls, the page doesn't.
+       TipTap's table view sets an inline `min-width` (the sum of the column
+       widths), and min-width beats max-width, so it has to be overridden
+       with !important to let max-width cap the box. */
+    .note-editor__measure :global(.ProseMirror table) {
+      display: block;
+      width: max-content;
+      max-width: 100%;
+      min-width: 0 !important;
+      overflow-x: auto;
+    }
   }
 
   /* ProseMirror styles */
