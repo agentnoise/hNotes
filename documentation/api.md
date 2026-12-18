@@ -707,19 +707,30 @@ The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare 
 | Method | Path                                   | Description                                                           |
 | ------ | -------------------------------------- | --------------------------------------------------------------------- |
 | POST   | `/api/v1/plugins`                      | Upload a plugin `.zip` (manifest + WASM + client)                     |
-| GET    | `/api/v1/plugins`                      | List installed plugins                                                |
-| GET    | `/api/v1/plugins/:id`                  | Get plugin detail                                                     |
-| PUT    | `/api/v1/plugins/:id/enable`           | Enable a plugin (loads the WASM into the runtime)                     |
-| PUT    | `/api/v1/plugins/:id/disable`          | Disable a plugin (unloads it)                                         |
-| DELETE | `/api/v1/plugins/:id`                  | Delete a plugin                                                       |
-| GET    | `/api/v1/plugins/:id/settings`         | Read the plugin's settings (JSON object)                              |
-| PUT    | `/api/v1/plugins/:id/settings`         | Update the plugin's settings                                          |
+| GET    | `/api/v1/plugins`                      | List installed plugins (`enabled` = in this workspace)                |
+| GET    | `/api/v1/plugins/:id`                  | Get plugin detail (this workspace's settings + `secrets_set`)         |
+| PUT    | `/api/v1/plugins/:id/enable`           | Enable a plugin in this workspace                                     |
+| PUT    | `/api/v1/plugins/:id/disable`          | Disable a plugin in this workspace                                    |
+| DELETE | `/api/v1/plugins/:id`                  | Delete a plugin (from the server, with its saved secrets)             |
+| GET    | `/api/v1/plugins/:id/settings`         | Read this workspace's settings (JSON object, secrets left out)        |
+| PUT    | `/api/v1/plugins/:id/settings`         | Update this workspace's settings and secrets                          |
 | GET    | `/api/v1/plugins/:id/client/*filename` | Serve the plugin's client bundle (if `client` block present)          |
 | ANY    | `/api/v1/plugins/:id/*endpoint_path`   | Dispatch an HTTP request to the plugin's `handle_request` WASM export |
 
+**Per workspace (§79).** A plugin is installed once for the server, but enabled and configured per workspace. Every route above takes `?root=<absolute-workspace-path>` (default: the data root). Enabled state and settings are stored in the workspace at `.hnotes/config/plugins.json` (git-tracked).
+
+**Secrets.** A manifest setting with `"secret": true` (API keys, tokens) is kept on the server, encrypted, never in the workspace or git, and never returned. Keys `<key>:<suffix>` are items of a secret setting (e.g. one key per printer: `printer_key:<id>`). `GET /plugins/:id` lists the saved names in `secrets_set`. Settings update body:
+
+```json
+{ "settings": { "db_path": "prints" },
+  "secrets": { "api_key": "new value", "printer_key:p2": null } }
+```
+
+A string sets a secret, `null` clears it. A secret key sent inside `settings` is stored as a secret (an empty value keeps the saved one). Naming a non-secret setting in `secrets` is `400`. The plugin reads its settings, secrets included, with the `hnotes_get_settings` host function.
+
 The plugin dispatch route is the only one that does not have a fixed shape — `endpoint_path` is anything the plugin declared in its manifest. The plugin's response body is returned verbatim as `application/json`.
 
-**Workspace resolution** for the dispatched call: the handler accepts EITHER `?root=<absolute-workspace-path>` (headless callers — CLI, scripts) OR `?workspace=<uuid>` (the browser-extension flow; the backend resolves the UUID to its `root_path` via `WorkspaceManager`). `root` wins if both are present. Falling back to no query param writes into the global data dir (almost never what callers want — the web clipper extension always sends `?workspace=`).
+**Workspace resolution** for the dispatched call: the handler accepts EITHER `?root=<absolute-workspace-path>` (headless callers — CLI, scripts) OR `?workspace=<uuid>` (the browser-extension flow; the backend resolves the UUID to its `root_path` via `WorkspaceManager`). `root` wins if both are present. Falling back to no query param writes into the global data dir (almost never what callers want — the web clipper extension always sends `?workspace=`). The plugin must be enabled in that workspace, else `409` with `{"error": "Plugin is not enabled in this workspace"}`.
 
 **Example — Web Clipper §56**:
 

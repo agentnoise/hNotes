@@ -9577,13 +9577,25 @@ async fn test_web_clipper_plugin_dispatch_via_workspace_id() {
         "/api/v1/plugins/web-clipper/clip?workspace={}",
         workspace_id
     );
+    let clip = |app: axum::Router| {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(&uri)
+            .header("Content-Type", "application/json")
+            .body(Body::from(serde_json::to_vec(&body).unwrap()))
+            .unwrap();
+        async move { app.oneshot(req).await.unwrap() }
+    };
+    // §79: enabled in the data root only, so this workspace refuses it.
+    assert_eq!(clip(app.clone()).await.status(), StatusCode::CONFLICT);
+    let enc: String = url::form_urlencoded::byte_serialize(workspace_dir.as_bytes()).collect();
     let req = Request::builder()
-        .method(Method::POST)
-        .uri(&uri)
-        .header("Content-Type", "application/json")
-        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+        .method(Method::PUT)
+        .uri(format!("/api/v1/plugins/web-clipper/enable?root={enc}"))
+        .body(Body::empty())
         .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+    let resp = clip(app.clone()).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let body_bytes = body_bytes(resp.into_body()).await;
     let response: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
@@ -10234,4 +10246,81 @@ async fn test_sources_add_list_and_existing() {
 
     let bad = app.clone().oneshot(get("/api/v1/sources?folder=../x")).await.unwrap();
     assert!(bad.status().is_client_error());
+}
+
+/// §79 — a plugin is enabled and configured per workspace; secrets stay on
+/// the server and are never returned.
+#[tokio::test]
+async fn test_plugins_are_per_workspace_with_server_side_secrets() {
+    let (app, tmp) = test_app();
+    let manifest = serde_json::json!({
+        "id": "printer-sync", "name": "Printer sync", "version": "1.0.0", "description": "",
+        "settings": [
+            { "key": "db_path", "label": "Database", "type": "string", "default": "prints" },
+            { "key": "api_key", "label": "API key", "type": "string", "secret": true }
+        ]
+    });
+    let buf = std::io::Cursor::new(Vec::new());
+    let mut w = zip::ZipWriter::new(buf);
+    w.start_file("manifest.json", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(manifest.to_string().as_bytes()).unwrap();
+    assert_eq!(upload_plugin(&app, w.finish().unwrap().into_inner()).await, StatusCode::CREATED);
+
+    let ws_a = workspace_root(&tmp, "A");
+    let ws_b = workspace_root(&tmp, "B");
+    let q = |root: &str| -> String { url::form_urlencoded::byte_serialize(root.as_bytes()).collect() };
+    let send = |method: Method, uri: String, body: Option<serde_json::Value>| {
+        let app = app.clone();
+        async move {
+            let mut req = Request::builder().method(method).uri(uri);
+            let body = match body {
+                Some(b) => {
+                    req = req.header("Content-Type", "application/json");
+                    Body::from(b.to_string())
+                }
+                None => Body::empty(),
+            };
+            let resp = app.oneshot(req.body(body).unwrap()).await.unwrap();
+            let status = resp.status();
+            let bytes = body_bytes(resp.into_body()).await;
+            (status, serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or(serde_json::Value::Null))
+        }
+    };
+
+    // Enable in A only.
+    let (st, _) = send(Method::PUT, format!("/api/v1/plugins/printer-sync/enable?root={}", q(&ws_a)), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, list_a) = send(Method::GET, format!("/api/v1/plugins?root={}", q(&ws_a)), None).await;
+    let (_, list_b) = send(Method::GET, format!("/api/v1/plugins?root={}", q(&ws_b)), None).await;
+    assert_eq!(list_a["plugins"][0]["enabled"], true);
+    assert_eq!(list_b["plugins"][0]["enabled"], false);
+
+    // Settings + a secret in A. A secret sent as a plain setting is routed to
+    // the secret store; a blank one means "keep".
+    let body = serde_json::json!({ "settings": { "db_path": "a-prints", "api_key": "tok-a" } });
+    let (st, _) = send(Method::PUT, format!("/api/v1/plugins/printer-sync/settings?root={}", q(&ws_a)), Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    let body = serde_json::json!({ "settings": { "db_path": "a-prints-2", "api_key": "" } });
+    send(Method::PUT, format!("/api/v1/plugins/printer-sync/settings?root={}", q(&ws_a)), Some(body)).await;
+
+    let (_, detail_a) = send(Method::GET, format!("/api/v1/plugins/printer-sync?root={}", q(&ws_a)), None).await;
+    assert_eq!(detail_a["settings"], serde_json::json!({ "db_path": "a-prints-2" }));
+    assert_eq!(detail_a["secrets_set"], serde_json::json!(["api_key"]));
+    assert!(!detail_a.to_string().contains("tok-a"), "secret values are never returned");
+    let (_, detail_b) = send(Method::GET, format!("/api/v1/plugins/printer-sync?root={}", q(&ws_b)), None).await;
+    assert_eq!(detail_b["settings"], serde_json::json!({}));
+    assert_eq!(detail_b["secrets_set"], serde_json::json!([]));
+
+    // The workspace file holds the settings but not the secret.
+    let doc = std::fs::read_to_string(std::path::Path::new(&ws_a).join(".hnotes/config/plugins.json")).unwrap();
+    assert!(doc.contains("a-prints-2") && !doc.contains("tok-a"));
+
+    // Unknown secret names are refused; clearing works.
+    let body = serde_json::json!({ "settings": {}, "secrets": { "db_path": "x" } });
+    let (st, _) = send(Method::PUT, format!("/api/v1/plugins/printer-sync/settings?root={}", q(&ws_a)), Some(body)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let body = serde_json::json!({ "settings": {}, "secrets": { "api_key": null } });
+    send(Method::PUT, format!("/api/v1/plugins/printer-sync/settings?root={}", q(&ws_a)), Some(body)).await;
+    let (_, detail_a) = send(Method::GET, format!("/api/v1/plugins/printer-sync?root={}", q(&ws_a)), None).await;
+    assert_eq!(detail_a["secrets_set"], serde_json::json!([]));
 }

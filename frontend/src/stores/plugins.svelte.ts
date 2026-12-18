@@ -75,9 +75,15 @@ export async function loadPluginSettings(id: string): Promise<Record<string, str
   return getPluginSettings(id, root);
 }
 
-export async function savePluginSettings(id: string, settings: Record<string, string>): Promise<void> {
+/** Save a plugin's settings for the current workspace; `secrets` are kept
+ *  on the server (string sets, null clears). */
+export async function savePluginSettings(
+  id: string,
+  settings: Record<string, string>,
+  secrets: Record<string, string | null> = {},
+): Promise<void> {
   const root = getCurrentRootPath() || undefined;
-  return updatePluginSettingsApi(id, settings, root);
+  return updatePluginSettingsApi(id, settings, root, secrets);
 }
 
 export function resetPluginsStore(): void {

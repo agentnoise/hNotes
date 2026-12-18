@@ -43,7 +43,7 @@
   import type { RouteState } from '@stores/tabs.svelte';
   import { setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
-  import { refreshTree, pathExists } from '@stores/fileTree.svelte';
+  import { refreshTree, pathExists, getCurrentRootPath } from '@stores/fileTree.svelte';
   import { switchNote, flushAutoSave } from '@stores/noteEditor.svelte';
   import {
     initRouter,
@@ -125,6 +125,26 @@
       console.warn('[App] Initial plugin sync failed:', err);
     });
   }
+
+  // §79 — plugins are enabled per workspace: after a workspace switch, load
+  // the client parts enabled there and unload the rest. (The first sync runs
+  // in loadAppDataOnce.)
+  let pluginSyncRoot: string | null = null;
+  $effect(() => {
+    const root = getCurrentRootPath();
+    if (!appInitialized) return;
+    if (pluginSyncRoot === null) {
+      pluginSyncRoot = root;
+      return;
+    }
+    if (root === pluginSyncRoot) return;
+    pluginSyncRoot = root;
+    untrack(() => {
+      void syncPluginClients().catch((err: unknown) => {
+        console.warn('[App] Plugin sync after workspace change failed:', err);
+      });
+    });
+  });
 
   // Whenever the session is authenticated and the app hasn't initialized yet,
   // load workspaces. This fires for: a valid session detected on mount

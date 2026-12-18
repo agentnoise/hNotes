@@ -1,17 +1,18 @@
 use super::manifest::{
     validate_manifest, validate_plugin_id, InstalledPlugin, PluginManifest, PluginStatus,
 };
-use crate::storage::helpers::{atomic_write_json, load_or_default, load_or_default_lossy};
-use std::collections::HashMap;
+use crate::storage::helpers::load_or_default_lossy;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 pub const PLUGINS_DIR: &str = ".plugins";
 pub const PLUGIN_MANIFEST_FILE: &str = "manifest.json";
-const PLUGIN_SETTINGS_FILE: &str = "settings.json";
 const PLUGIN_STATE_FILE: &str = "state.json";
 
+/// Pre-§79 server-wide state (`state.json`). Only read now, so the startup
+/// migration knows whether an old install was enabled; new installs don't
+/// write it (plugins are enabled per workspace, `plugins::workspace`).
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct PluginState {
     enabled: bool,
@@ -257,8 +258,6 @@ fn install_into_staging(staging_dir: &Path, zip_bytes: &[u8]) -> io::Result<()> 
         }
     }
 
-    let state = PluginState { enabled: false };
-    save_plugin_state(staging_dir, &state)?;
     Ok(())
 }
 
@@ -272,61 +271,6 @@ pub fn remove_plugin(root: &Path, plugin_id: &str) -> io::Result<()> {
     }
 
     fs::remove_dir_all(&plugin_dir)
-}
-
-pub fn set_plugin_enabled(
-    root: &Path,
-    plugin_id: &str,
-    enabled: bool,
-) -> io::Result<InstalledPlugin> {
-    let plugin_dir = plugin_dir(root, plugin_id)?;
-    if !plugin_dir.exists() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("Plugin '{}' not found", plugin_id),
-        ));
-    }
-
-    let state = PluginState { enabled };
-    save_plugin_state(&plugin_dir, &state)?;
-
-    let mut plugin = get_plugin(root, plugin_id)?.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("Plugin '{}' not found", plugin_id),
-        )
-    })?;
-
-    plugin.enabled = enabled;
-    plugin.status = if enabled {
-        PluginStatus::Enabled
-    } else {
-        PluginStatus::Disabled
-    };
-
-    Ok(plugin)
-}
-
-pub fn load_plugin_settings(root: &Path, plugin_id: &str) -> io::Result<HashMap<String, String>> {
-    let settings_path = plugin_dir(root, plugin_id)?.join(PLUGIN_SETTINGS_FILE);
-    load_or_default(&settings_path)
-}
-
-pub fn save_plugin_settings(
-    root: &Path,
-    plugin_id: &str,
-    settings: &HashMap<String, String>,
-) -> io::Result<()> {
-    let plugin_dir = plugin_dir(root, plugin_id)?;
-    if !plugin_dir.exists() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("Plugin '{}' not found", plugin_id),
-        ));
-    }
-
-    let settings_path = plugin_dir.join(PLUGIN_SETTINGS_FILE);
-    atomic_write_json(&settings_path, settings)
 }
 
 pub fn get_plugin_wasm_bytes(root: &Path, plugin_id: &str) -> io::Result<Vec<u8>> {
@@ -360,11 +304,6 @@ pub fn get_plugin_wasm_bytes(root: &Path, plugin_id: &str) -> io::Result<Vec<u8>
 
 fn load_plugin_state(plugin_dir: &Path) -> PluginState {
     load_or_default_lossy(&plugin_dir.join(PLUGIN_STATE_FILE))
-}
-
-fn save_plugin_state(plugin_dir: &Path, state: &PluginState) -> io::Result<()> {
-    let state_path = plugin_dir.join(PLUGIN_STATE_FILE);
-    atomic_write_json(&state_path, state)
 }
 
 #[cfg(test)]
@@ -455,46 +394,6 @@ mod tests {
         let result = remove_plugin(dir.path(), "nonexistent");
         assert!(result.is_err());
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
-    }
-
-    #[test]
-    fn test_set_plugin_enabled() {
-        let dir = TempDir::new().unwrap();
-        let zip_bytes = create_test_zip("test-plugin");
-
-        install_plugin(dir.path(), &zip_bytes).unwrap();
-
-        let plugin = set_plugin_enabled(dir.path(), "test-plugin", true).unwrap();
-        assert!(plugin.enabled);
-        assert_eq!(plugin.status, PluginStatus::Enabled);
-
-        let plugin = set_plugin_enabled(dir.path(), "test-plugin", false).unwrap();
-        assert!(!plugin.enabled);
-        assert_eq!(plugin.status, PluginStatus::Disabled);
-    }
-
-    #[test]
-    fn test_plugin_settings_crud() {
-        let dir = TempDir::new().unwrap();
-        let zip_bytes = create_test_zip("test-plugin");
-        install_plugin(dir.path(), &zip_bytes).unwrap();
-
-        let settings = HashMap::new();
-        let result = save_plugin_settings(dir.path(), "test-plugin", &settings);
-        assert!(result.is_ok());
-
-        let loaded = load_plugin_settings(dir.path(), "test-plugin").unwrap();
-        assert!(loaded.is_empty());
-
-        let mut settings = HashMap::new();
-        settings.insert("api_url".to_string(), "https://example.com".to_string());
-        save_plugin_settings(dir.path(), "test-plugin", &settings).unwrap();
-
-        let loaded = load_plugin_settings(dir.path(), "test-plugin").unwrap();
-        assert_eq!(
-            loaded.get("api_url"),
-            Some(&"https://example.com".to_string())
-        );
     }
 
     #[test]

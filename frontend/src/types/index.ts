@@ -982,7 +982,10 @@ export interface PluginDetailResponse {
   status: string;
   has_server: boolean;
   has_client: boolean;
+  /** The current workspace's (non-secret) settings. */
   settings: Record<string, string>;
+  /** §79 — names of the secret settings saved for this workspace. */
+  secrets_set?: string[];
   /** Server-side config — present when the plugin has a WASM module. */
   server?: { wasm: string; endpoints?: string[] };
   /** Client-side config — present when the plugin has a client JS module.
@@ -1007,6 +1010,9 @@ export interface PluginSettingDef {
   default?: string | number | boolean | null;
   /** Choices for `type: "select"`. */
   options?: string[];
+  /** §79 — kept on the server, never sent back (tokens, API keys). Keys
+   *  `<key>:<suffix>` are items of it (one secret per list item). */
+  secret?: boolean;
 }
 
 // ── Auth (pincode + session) ──

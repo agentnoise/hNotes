@@ -1,4 +1,5 @@
 // Plugin surface: list/get/upload + enable/disable/delete + per-plugin settings.
+// §79: enabled state and settings are per workspace (the `root` argument).
 
 import { rootQuery } from './url';
 import { request, fetchWithTimeout, handleErrorResponse, API_BASE } from './http';
@@ -69,16 +70,18 @@ export async function getPluginSettings(pluginId: string, root?: string): Promis
   return request<Record<string, string>>(`/plugins/${encodeURIComponent(pluginId)}/settings${query}`);
 }
 
-/** Update plugin settings. */
+/** Update a plugin's settings for a workspace. `secrets` sets (string) or
+ *  clears (null) secret settings, which stay on the server. */
 export async function updatePluginSettings(
   pluginId: string,
   settings: Record<string, string>,
   root?: string,
+  secrets: Record<string, string | null> = {},
 ): Promise<void> {
   const query = rootQuery(root);
   return request<void>(`/plugins/${encodeURIComponent(pluginId)}/settings${query}`, {
     method: 'PUT',
-    body: JSON.stringify({ settings }),
+    body: JSON.stringify({ settings, secrets }),
   });
 }
 

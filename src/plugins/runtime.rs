@@ -39,6 +39,18 @@
 //!     `hnotes_query(req_ptr, req_len, out_ptr, out_cap)` — req is JSON
 //!     `{from, sql}`, result is the §67 query JSON
 //!
+//!   - §79 settings (no permission needed): `hnotes_get_settings(out_ptr,
+//!     out_cap)` — the plugin's settings for the workspace of this call, as a
+//!     JSON object of strings (manifest defaults, the workspace's settings,
+//!     then its secrets). Scheduled calls also get them as the request body.
+//!
+//! §79 per-workspace: every installed plugin is loaded (compiled) once, but
+//! it only *runs* for a workspace that has it enabled
+//! (`<root>/.hnotes/config/plugins.json`, see `plugins::workspace`). The API
+//! layer checks this for endpoint calls; events and scheduled ticks check it
+//! here. A scheduled plugin ticks once per enabled workspace, with that
+//! workspace as its root (the roots come from [`PluginRuntime::set_roots_provider`]).
+//!
 //! §69 `subscribe_events`: a plugin holding the permission has its
 //! `handle_request` invoked (method `"EVENT"`, path `"event"`, JSON payload in
 //! the request body) on note create/save/delete/rename — see `dispatch_event`.
@@ -53,9 +65,19 @@ use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
 use wasmtime::{Caller, Memory};
 
+/// §79 — the workspace roots a scheduled plugin may tick in (filtered by
+/// each workspace's own enabled flag). Set once by `main` over the
+/// workspace manager.
+pub type RootsProvider = Arc<
+    dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<PathBuf>> + Send>>
+        + Send
+        + Sync,
+>;
+
 pub struct PluginRuntime {
     engine: wasmtime::Engine,
     instances: Arc<RwLock<HashMap<String, LoadedInstance>>>,
+    roots: Arc<std::sync::RwLock<Option<RootsProvider>>>,
     /// Floor on scheduler tick intervals. Defaults to
     /// [`SCHEDULE_MIN_SECONDS`]; tests inject a shorter floor via
     /// [`PluginRuntime::new_with_min_interval`].
@@ -67,6 +89,8 @@ struct LoadedInstance {
     /// Permissions granted at install/enable time. Threaded into the
     /// HostState built per-call so host functions can enforce them.
     permissions: Vec<PluginPermission>,
+    /// The server data dir the plugin is installed under (manifest + secrets).
+    data_dir: PathBuf,
     /// Per-instance scheduler task. `Some` when the manifest declared a
     /// `server.schedule` and the runtime spawned a polling loop. Aborted on
     /// `unload_plugin` so reload/disable cleanly stops background work.
@@ -108,6 +132,9 @@ pub struct HostState {
     /// JSON here on every tick so the plugin sees live config without
     /// needing a separate `get_setting` host fn.
     pub body: Vec<u8>,
+    /// §79 — the plugin's settings for this call's workspace (JSON object),
+    /// read by `hnotes_get_settings`.
+    pub settings: String,
 }
 
 #[derive(Debug)]
@@ -155,8 +182,14 @@ impl PluginRuntime {
         Ok(Self {
             engine,
             instances: Arc::new(RwLock::new(HashMap::new())),
+            roots: Arc::new(std::sync::RwLock::new(None)),
             min_interval,
         })
+    }
+
+    /// §79 — where scheduled plugins look for workspaces to tick in.
+    pub fn set_roots_provider(&self, provider: RootsProvider) {
+        *self.roots.write().unwrap_or_else(|e| e.into_inner()) = Some(provider);
     }
 
     /// Compile + pre-instantiate the WASM module and (optionally) spawn the
@@ -201,17 +234,23 @@ impl PluginRuntime {
                 plugins_root.to_path_buf(),
                 schedule,
                 self.min_interval,
+                self.roots.clone(),
             )
         });
 
         let loaded = LoadedInstance {
             instance_pre,
             permissions: permissions.to_vec(),
+            data_dir: plugins_root.to_path_buf(),
             scheduler_handle,
         };
 
         let mut instances = self.instances.write().await;
-        instances.insert(plugin_id.to_string(), loaded);
+        if let Some(old) = instances.insert(plugin_id.to_string(), loaded) {
+            if let Some(h) = old.scheduler_handle {
+                h.abort();
+            }
+        }
         tracing::info!(
             "Plugin '{}' WASM loaded with {} permitted endpoints",
             plugin_id,
@@ -221,10 +260,10 @@ impl PluginRuntime {
         Ok(())
     }
 
-    /// Walk the on-disk plugin directory under `root` and load any plugin
-    /// whose state.json reports `enabled: true` AND which has a server
-    /// (WASM) section. Used at server startup so the in-memory instances
-    /// map matches what the user enabled before the previous shutdown.
+    /// Walk the on-disk plugin directory under `root` and load every
+    /// installed plugin with a server (WASM) section. §79: whether it runs is
+    /// decided per workspace at call time, so all installed plugins are
+    /// loaded at startup.
     ///
     /// Failures load-plugin-by-load-plugin: a broken WASM blob, a deleted
     /// directory, a corrupt manifest — each gets logged at WARN and the
@@ -232,7 +271,7 @@ impl PluginRuntime {
     /// path; one busted plugin should not keep the whole server offline.
     ///
     /// Returns the number of plugins that were successfully loaded.
-    pub async fn reload_enabled_plugins(&self, root: &Path) -> usize {
+    pub async fn load_installed_plugins(&self, root: &Path) -> usize {
         let plugins = match crate::plugins::storage::list_plugins(root) {
             Ok(p) => p,
             Err(e) => {
@@ -242,9 +281,6 @@ impl PluginRuntime {
         };
         let mut loaded = 0usize;
         for plugin in plugins {
-            if !plugin.enabled {
-                continue;
-            }
             let Some(ref server_config) = plugin.manifest.server else {
                 // Client-only plugin — nothing to load into the WASM runtime.
                 continue;
@@ -256,7 +292,7 @@ impl PluginRuntime {
                     tracing::warn!(
                         plugin_id = %plugin_id,
                         error = %e,
-                        "Plugin marked enabled but WASM unreadable; skipping reload"
+                        "Plugin WASM unreadable; not loaded"
                     );
                     continue;
                 }
@@ -273,14 +309,14 @@ impl PluginRuntime {
                 .await
             {
                 Ok(()) => {
-                    tracing::info!(plugin_id = %plugin_id, "Plugin reloaded at startup");
+                    tracing::info!(plugin_id = %plugin_id, "Plugin loaded at startup");
                     loaded += 1;
                 }
                 Err(e) => {
                     tracing::warn!(
                         plugin_id = %plugin_id,
                         error = %e,
-                        "Plugin marked enabled but failed to reload"
+                        "Plugin failed to load"
                     );
                 }
             }
@@ -318,12 +354,12 @@ impl PluginRuntime {
         http: Option<Arc<reqwest::blocking::Client>>,
         ai: Option<Arc<dyn PluginAi>>,
     ) -> Result<String, RuntimeError> {
-        let (instance_pre, permissions) = {
+        let (instance_pre, permissions, data_dir) = {
             let instances = self.instances.read().await;
             let loaded = instances.get(plugin_id).ok_or_else(|| {
                 RuntimeError::NotFound(format!("Plugin '{}' not loaded", plugin_id))
             })?;
-            (loaded.instance_pre.clone(), loaded.permissions.clone())
+            (loaded.instance_pre.clone(), loaded.permissions.clone(), loaded.data_dir.clone())
         };
         // Run on a blocking thread: `execute_handle_request` is fully
         // synchronous (wasmtime + blocking HTTP), and dropping the
@@ -337,6 +373,7 @@ impl PluginRuntime {
         let body = body.to_string();
         let pid = plugin_id.to_string();
         tokio::task::spawn_blocking(move || {
+            let settings = settings_json_for(&data_dir, &pid, root.as_deref());
             execute_handle_request(
                 &engine,
                 &instance_pre,
@@ -348,6 +385,7 @@ impl PluginRuntime {
                 root,
                 http,
                 ai,
+                settings,
             )
         })
         .await
@@ -368,21 +406,28 @@ impl PluginRuntime {
                 Ok(p) => p,
                 Err(_) => return,
             };
-            let targets: Vec<(String, wasmtime::InstancePre<HostState>, Vec<PluginPermission>)> = {
+            // §79: only plugins enabled in the event's workspace hear it.
+            let Some(root) = root else { return };
+            type Target = (String, wasmtime::InstancePre<HostState>, Vec<PluginPermission>, PathBuf);
+            let targets: Vec<Target> = {
                 let guard = instances.read().await;
                 guard
                     .iter()
                     .filter(|(_, l)| l.permissions.contains(&PluginPermission::SubscribeEvents))
-                    .map(|(id, l)| (id.clone(), l.instance_pre.clone(), l.permissions.clone()))
+                    .map(|(id, l)| (id.clone(), l.instance_pre.clone(), l.permissions.clone(), l.data_dir.clone()))
                     .collect()
             };
-            for (pid, pre, perms) in targets {
+            for (pid, pre, perms, data_dir) in targets {
                 let engine = engine.clone();
                 let root = root.clone();
                 let payload = payload.clone();
                 tokio::task::spawn_blocking(move || {
+                    if !crate::plugins::workspace::is_enabled(&root, &pid) {
+                        return;
+                    }
+                    let settings = settings_json_for(&data_dir, &pid, Some(&root));
                     if let Err(e) = execute_handle_request(
-                        &engine, &pre, &perms, &pid, "EVENT", "event", &payload, root, None, None,
+                        &engine, &pre, &perms, &pid, "EVENT", "event", &payload, Some(root), None, None, settings,
                     ) {
                         tracing::debug!(plugin = %pid, error = %e, "§69 event handler failed (ignored)");
                     }
@@ -391,7 +436,6 @@ impl PluginRuntime {
         });
     }
 
-    #[cfg(test)]
     pub async fn is_loaded(&self, plugin_id: &str) -> bool {
         let instances = self.instances.read().await;
         instances.contains_key(plugin_id)
@@ -502,12 +546,14 @@ fn write_bytes(
 
 // ── Scheduler ────────────────────────────────────────────────────────────
 
-/// Spawn the per-plugin scheduler task. It reads the plugin's settings from
-/// disk on every tick (so the user's edits take effect without a reload),
-/// resolves the reserved `workspace_root` setting into `HostState.root`, and
-/// invokes the configured endpoint via `execute_handle_request`. Errors are
+/// Spawn the per-plugin scheduler task. On every tick it asks the roots
+/// provider for the workspaces, and for each one that has the plugin enabled
+/// (§79) reads the plugin's settings for it (so edits take effect without a
+/// reload) and invokes the configured endpoint with that workspace as the
+/// root via `execute_handle_request`. Errors are
 /// logged and swallowed — the loop survives them so a momentary failure
 /// (Moonraker down, etc.) doesn't kill the plugin.
+#[allow(clippy::too_many_arguments)]
 fn spawn_scheduler(
     engine: wasmtime::Engine,
     instance_pre: wasmtime::InstancePre<HostState>,
@@ -516,6 +562,7 @@ fn spawn_scheduler(
     plugins_root: PathBuf,
     schedule: PluginScheduleConfig,
     min_interval: Duration,
+    roots: Arc<std::sync::RwLock<Option<RootsProvider>>>,
 ) -> JoinHandle<()> {
     let interval = Duration::from_secs(schedule.every_seconds).max(min_interval);
     tokio::spawn(async move {
@@ -563,85 +610,63 @@ fn spawn_scheduler(
         loop {
             ticker.tick().await;
 
-            let settings = {
-                let plugins_root_for_task = plugins_root.clone();
-                let pid_for_task = plugin_id.clone();
-                match tokio::task::spawn_blocking(move || {
-                    crate::plugins::storage::load_plugin_settings(
-                        &plugins_root_for_task,
-                        &pid_for_task,
-                    )
+            // §79: tick once per workspace that has this plugin enabled.
+            let provider = roots.read().unwrap_or_else(|e| e.into_inner()).clone();
+            let Some(provider) = provider else { continue };
+            let candidates = provider().await;
+
+            for root in candidates {
+                let (pid_c, root_c, data_c) = (plugin_id.clone(), root.clone(), plugins_root.clone());
+                let settings = match tokio::task::spawn_blocking(move || {
+                    if !root_c.is_dir() || !crate::plugins::workspace::is_enabled(&root_c, &pid_c) {
+                        return None;
+                    }
+                    Some(settings_json_for(&data_c, &pid_c, Some(&root_c)))
                 })
                 .await
                 {
-                    Ok(Ok(s)) => s,
-                    Ok(Err(e)) => {
-                        tracing::warn!(
-                            "Scheduler {}: failed to load settings ({}); skipping tick",
-                            plugin_id, e,
-                        );
+                    Ok(Some(s)) => s,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        tracing::warn!("Scheduler {}: settings task failed ({}); skipping", plugin_id, e);
                         continue;
+                    }
+                };
+
+                let engine_c = engine.clone();
+                let pre_c = instance_pre.clone();
+                let perms_c = permissions.clone();
+                let endpoint_c = schedule.endpoint.clone();
+                let http_c = http.clone();
+                let pid_c = plugin_id.clone();
+                let root_for_call = root.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    // Scheduled calls also get the settings as the request
+                    // body (the pre-§79 contract).
+                    execute_handle_request(
+                        &engine_c,
+                        &pre_c,
+                        &perms_c,
+                        &pid_c,
+                        "POST",
+                        &endpoint_c,
+                        &settings.clone(),
+                        Some(root_for_call),
+                        Some(http_c),
+                        None, // scheduler ticks have no AI bridge in v1
+                        settings,
+                    )
+                })
+                .await;
+
+                match result {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => {
+                        tracing::warn!("Scheduler {} tick failed in {}: {}", plugin_id, root.display(), e);
                     }
                     Err(e) => {
-                        tracing::warn!(
-                            "Scheduler {}: settings load task failed ({}); skipping tick",
-                            plugin_id, e,
-                        );
-                        continue;
+                        tracing::warn!("Scheduler {} blocking task failed: {}", plugin_id, e);
                     }
-                }
-            };
-
-            let workspace_root = match settings.get("workspace_root") {
-                Some(s) if !s.trim().is_empty() => PathBuf::from(s),
-                _ => {
-                    tracing::warn!(
-                        "Scheduler {}: 'workspace_root' setting missing or empty; skipping tick",
-                        plugin_id,
-                    );
-                    continue;
-                }
-            };
-            if !workspace_root.is_dir() {
-                tracing::warn!(
-                    "Scheduler {}: workspace_root '{}' is not a directory; skipping tick",
-                    plugin_id, workspace_root.display(),
-                );
-                continue;
-            }
-
-            let settings_json =
-                serde_json::to_string(&settings).unwrap_or_else(|_| "{}".to_string());
-
-            let engine_c = engine.clone();
-            let pre_c = instance_pre.clone();
-            let perms_c = permissions.clone();
-            let endpoint_c = schedule.endpoint.clone();
-            let http_c = http.clone();
-            let pid_c = plugin_id.clone();
-            let result = tokio::task::spawn_blocking(move || {
-                execute_handle_request(
-                    &engine_c,
-                    &pre_c,
-                    &perms_c,
-                    &pid_c,
-                    "POST",
-                    &endpoint_c,
-                    &settings_json,
-                    Some(workspace_root),
-                    Some(http_c),
-                    None, // scheduler ticks have no AI bridge in v1
-                )
-            })
-            .await;
-
-            match result {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => {
-                    tracing::warn!("Scheduler {} tick failed: {}", plugin_id, e);
-                }
-                Err(e) => {
-                    tracing::warn!("Scheduler {} blocking task failed: {}", plugin_id, e);
                 }
             }
         }
@@ -663,6 +688,7 @@ fn execute_handle_request(
     root: Option<PathBuf>,
     http: Option<Arc<reqwest::blocking::Client>>,
     ai: Option<Arc<dyn PluginAi>>,
+    settings: String,
 ) -> Result<String, RuntimeError> {
     let host_state = HostState {
         permissions: permissions.to_vec(),
@@ -671,6 +697,7 @@ fn execute_handle_request(
         http,
         ai,
         body: body.as_bytes().to_vec(),
+        settings,
     };
 
     let mut store = wasmtime::Store::new(engine, host_state);
@@ -739,6 +766,7 @@ fn register_host_functions(
     linker: &mut wasmtime::Linker<HostState>,
 ) -> Result<(), RuntimeError> {
     register_get_request_body(linker)?;
+    register_get_settings(linker)?;
     register_read_note(linker)?;
     register_write_note(linker)?;
     register_list_files(linker)?;
@@ -1118,6 +1146,34 @@ fn register_file_delete(linker: &mut wasmtime::Linker<HostState>) -> Result<(), 
             },
         )
         .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_delete: {}", e)))?;
+    Ok(())
+}
+
+/// §79 — the plugin's effective settings for `root` as a JSON object (`{}`
+/// without a root or an installed manifest).
+fn settings_json_for(data_dir: &Path, plugin_id: &str, root: Option<&Path>) -> String {
+    let (Some(root), Ok(Some(plugin))) = (root, crate::plugins::storage::get_plugin(data_dir, plugin_id)) else {
+        return "{}".to_string();
+    };
+    let secrets = crate::plugins::workspace::SecretStore::new(data_dir);
+    let map = crate::plugins::workspace::effective_settings(&secrets, root, &plugin.manifest);
+    serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// §79 `hnotes_get_settings(out_ptr, out_cap)` — the plugin's settings for
+/// this call's workspace (JSON object of strings). Bytes written, or `-2` if
+/// the buffer is too small. No permission needed: it's the plugin's own config.
+fn register_get_settings(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
+    linker
+        .func_wrap(
+            "hnotes",
+            "hnotes_get_settings",
+            |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
+                let settings = caller.data().settings.clone().into_bytes();
+                write_bytes(&mut caller, out_ptr, out_cap, &settings)
+            },
+        )
+        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_get_settings: {}", e)))?;
     Ok(())
 }
 
@@ -1687,64 +1743,63 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_reload_enabled_plugins_loads_enabled() {
+    async fn test_load_installed_plugins_loads_server_plugins() {
         let tmp = tempfile::tempdir().unwrap();
         stage_plugin_on_disk(tmp.path(), "reload-target", true, true);
 
         let runtime = PluginRuntime::new().unwrap();
         assert!(!runtime.is_loaded("reload-target").await);
 
-        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
+        let loaded = runtime.load_installed_plugins(tmp.path()).await;
         assert_eq!(loaded, 1);
         assert!(runtime.is_loaded("reload-target").await);
     }
 
     #[tokio::test]
-    async fn test_reload_enabled_plugins_skips_disabled() {
+    async fn test_load_installed_plugins_ignores_the_old_enabled_flag() {
+        // §79: whether a plugin runs is decided per workspace at call time,
+        // so an installed plugin loads whatever its old state.json says.
         let tmp = tempfile::tempdir().unwrap();
         stage_plugin_on_disk(tmp.path(), "disabled-plugin", false, true);
 
         let runtime = PluginRuntime::new().unwrap();
-        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
-        assert_eq!(loaded, 0);
-        assert!(!runtime.is_loaded("disabled-plugin").await);
+        assert_eq!(runtime.load_installed_plugins(tmp.path()).await, 1);
+        assert!(runtime.is_loaded("disabled-plugin").await);
     }
 
     #[tokio::test]
-    async fn test_reload_enabled_plugins_skips_client_only() {
+    async fn test_load_installed_plugins_skips_client_only() {
         let tmp = tempfile::tempdir().unwrap();
         stage_plugin_on_disk(tmp.path(), "client-only", true, false);
 
         let runtime = PluginRuntime::new().unwrap();
-        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
-        // enabled=true but no server section → not loaded into the WASM
-        // runtime, and not counted in the reload total.
+        let loaded = runtime.load_installed_plugins(tmp.path()).await;
+        // No server section → nothing to load into the WASM runtime.
         assert_eq!(loaded, 0);
         assert!(!runtime.is_loaded("client-only").await);
     }
 
     #[tokio::test]
-    async fn test_reload_enabled_plugins_handles_mixed_set() {
-        // Three plugins, one of each variant: one should load, two skipped.
+    async fn test_load_installed_plugins_handles_mixed_set() {
         let tmp = tempfile::tempdir().unwrap();
         stage_plugin_on_disk(tmp.path(), "yes-server-enabled", true, true);
         stage_plugin_on_disk(tmp.path(), "yes-server-disabled", false, true);
         stage_plugin_on_disk(tmp.path(), "client-enabled", true, false);
 
         let runtime = PluginRuntime::new().unwrap();
-        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
-        assert_eq!(loaded, 1);
+        let loaded = runtime.load_installed_plugins(tmp.path()).await;
+        assert_eq!(loaded, 2);
         assert!(runtime.is_loaded("yes-server-enabled").await);
-        assert!(!runtime.is_loaded("yes-server-disabled").await);
+        assert!(runtime.is_loaded("yes-server-disabled").await);
         assert!(!runtime.is_loaded("client-enabled").await);
     }
 
     #[tokio::test]
-    async fn test_reload_enabled_plugins_empty_dir() {
+    async fn test_load_installed_plugins_empty_dir() {
         let tmp = tempfile::tempdir().unwrap();
         // No .plugins/ directory at all — should return 0 without erroring.
         let runtime = PluginRuntime::new().unwrap();
-        let loaded = runtime.reload_enabled_plugins(tmp.path()).await;
+        let loaded = runtime.load_installed_plugins(tmp.path()).await;
         assert_eq!(loaded, 0);
     }
 
@@ -2167,6 +2222,20 @@ mod tests {
             )
             .await
             .unwrap();
+        // A third subscriber that isn't enabled in this workspace (§79).
+        runtime
+            .load_plugin(
+                "evt-elsewhere",
+                &wasm,
+                &["go".to_string()],
+                None,
+                &[PluginPermission::SubscribeEvents, PluginPermission::PluginStorage],
+                tmp.path(),
+            )
+            .await
+            .unwrap();
+        crate::plugins::workspace::set_enabled(&root, "evt-sub", true).unwrap();
+        crate::plugins::workspace::set_enabled(&root, "evt-nosub", true).unwrap();
 
         runtime.dispatch_event(
             PluginEvent {
@@ -2197,6 +2266,11 @@ mod tests {
         assert!(
             !root.join(".hnotes/plugins/evt-nosub/event.json").exists(),
             "plugin without subscribe_events must not receive events"
+        );
+        // Nor was the subscriber that isn't enabled in this workspace.
+        assert!(
+            !root.join(".hnotes/plugins/evt-elsewhere/event.json").exists(),
+            "a plugin not enabled in the workspace must not receive its events"
         );
     }
 
@@ -2593,36 +2667,27 @@ mod tests {
         );
     }
 
+    fn provider_for(roots: Vec<PathBuf>) -> RootsProvider {
+        Arc::new(move || {
+            let roots = roots.clone();
+            Box::pin(async move { roots })
+        })
+    }
+
     /// Lifecycle test for the manifest-driven scheduler: a plugin with a
-    /// `schedule` config gets its `handle_request` called periodically. The
-    /// plugin writes a marker file on each tick; we observe the marker
-    /// appear, then unload the plugin and verify no further ticks fire.
+    /// `schedule` config gets its `handle_request` called periodically, once
+    /// per workspace that has it enabled (§79). The plugin writes a marker
+    /// file on each tick; we observe the marker appear in the enabled
+    /// workspace only, then unload the plugin and verify no further ticks.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn test_scheduler_lifecycle() {
-        use std::collections::HashMap;
-
         let tmp = tempfile::tempdir().unwrap();
         let plugins_root = tmp.path().to_path_buf();
-        let workspace_root = tmp.path().join("workspace");
-        std::fs::create_dir_all(&workspace_root).unwrap();
-
-        // Seed plugin settings with the reserved workspace_root key. We write
-        // the JSON file directly rather than going through
-        // `save_plugin_settings`, which insists the plugin directory was
-        // already created by `install_plugin`. The scheduler only reads the
-        // file, so this is sufficient.
-        let plugin_dir = plugins_root.join(".plugins").join("sched-test");
-        std::fs::create_dir_all(&plugin_dir).unwrap();
-        let mut settings: HashMap<String, String> = HashMap::new();
-        settings.insert(
-            "workspace_root".to_string(),
-            workspace_root.to_string_lossy().to_string(),
-        );
-        std::fs::write(
-            plugin_dir.join("settings.json"),
-            serde_json::to_string(&settings).unwrap(),
-        )
-        .unwrap();
+        let enabled_ws = tmp.path().join("enabled");
+        let other_ws = tmp.path().join("other");
+        std::fs::create_dir_all(&enabled_ws).unwrap();
+        std::fs::create_dir_all(&other_ws).unwrap();
+        crate::plugins::workspace::set_enabled(&enabled_ws, "sched-test", true).unwrap();
 
         // WASM module: on each handle_request, write "tick" to `marker.md`.
         let wat_src = r#"
@@ -2644,6 +2709,7 @@ mod tests {
         // Runtime with a 50ms floor — much shorter than the 30s production
         // floor — so the test runs in ~200ms.
         let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
+        runtime.set_roots_provider(provider_for(vec![enabled_ws.clone(), other_ws.clone()]));
         let endpoints = vec!["tick".to_string()];
         let schedule = PluginScheduleConfig {
             every_seconds: 0, // every_seconds.max(min_interval) → 50ms
@@ -2663,7 +2729,7 @@ mod tests {
             .expect("load_plugin");
 
         // Wait for at least one tick to fire.
-        let marker = workspace_root.join("marker.md");
+        let marker = enabled_ws.join("marker.md");
         let mut tick_observed = false;
         for _ in 0..40 {
             if marker.exists() {
@@ -2674,6 +2740,7 @@ mod tests {
         }
         assert!(tick_observed, "expected scheduler to write marker.md within 2s");
         assert_eq!(std::fs::read_to_string(&marker).unwrap(), "tick");
+        assert!(!other_ws.join("marker.md").exists(), "must not tick where the plugin isn't enabled");
 
         // Unload — the scheduler must abort. Removing the marker and waiting
         // a few intervals should leave it removed (no further ticks).
@@ -2687,10 +2754,10 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn test_scheduler_skips_when_workspace_root_missing() {
+    async fn test_scheduler_skips_workspaces_without_the_plugin_enabled() {
         let tmp = tempfile::tempdir().unwrap();
         let plugins_root = tmp.path().to_path_buf();
-        // NO settings.json written — workspace_root will be missing.
+        // A workspace is known, but nothing enables the plugin in it.
 
         let wat_src = r#"
             (module
@@ -2709,6 +2776,7 @@ mod tests {
         let wasm = wat::parse_str(wat_src).unwrap();
 
         let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
+        runtime.set_roots_provider(provider_for(vec![plugins_root.clone()]));
         let endpoints = vec!["tick".to_string()];
         let schedule = PluginScheduleConfig {
             every_seconds: 0,
@@ -2726,14 +2794,81 @@ mod tests {
             .await
             .unwrap();
 
-        // Give the scheduler several intervals to (try and) tick. Each tick
-        // should skip because workspace_root is missing.
+        // Give the scheduler several intervals to (try and) tick.
         tokio::time::sleep(Duration::from_millis(300)).await;
 
-        // Nothing should have been written anywhere in plugins_root.
         let stray = plugins_root.join("x.md");
-        assert!(!stray.exists(), "scheduler must not write when workspace_root missing");
+        assert!(!stray.exists(), "scheduler must not run where the plugin isn't enabled");
 
         runtime.unload_plugin("no-settings").await.unwrap();
+    }
+
+    /// §79 `hnotes_get_settings` hands the plugin its settings for the
+    /// call's workspace: manifest defaults, the workspace's settings, its
+    /// secrets.
+    #[tokio::test]
+    async fn test_get_settings_is_per_workspace_and_includes_secrets() {
+        let data = tempfile::tempdir().unwrap();
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let dir = data.path().join(".plugins/cfg-echo");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::json!({
+                "id": "cfg-echo", "name": "Echo", "version": "1.0.0", "description": "",
+                "permissions": ["write_notes"],
+                "server": { "wasm": "x.wasm", "endpoints": ["go"] },
+                "settings": [
+                    { "key": "colour", "label": "Colour", "type": "string", "default": "red" },
+                    { "key": "token", "label": "Token", "type": "string", "secret": true }
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let manifest = crate::plugins::storage::get_plugin(data.path(), "cfg-echo").unwrap().unwrap().manifest;
+        crate::plugins::workspace::save_settings(
+            a.path(),
+            &manifest,
+            &HashMap::from([("colour".to_string(), "blue".to_string())]),
+        )
+        .unwrap();
+        crate::plugins::workspace::SecretStore::new(data.path())
+            .set(a.path(), "cfg-echo", "token", Some("s3cret"))
+            .unwrap();
+
+        // Writes its settings JSON to settings.md.
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_get_settings" (func $get (param i32 i32) (result i32)))
+              (import "hnotes" "hnotes_write_note" (func $write (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "settings.md")
+              (data (i32.const 32) "ok")
+              (func (export "handle_request") (result i32) (local $n i32)
+                (local.set $n (call $get (i32.const 256) (i32.const 1024)))
+                (drop (call $write (i32.const 0) (i32.const 11) (i32.const 256) (local.get $n)))
+                i32.const 32
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).unwrap();
+        let runtime = PluginRuntime::new().unwrap();
+        runtime
+            .load_plugin("cfg-echo", &wasm, &["go".into()], None, &[PluginPermission::WriteNotes], data.path())
+            .await
+            .unwrap();
+        for ws in [a.path(), b.path()] {
+            runtime
+                .call_handle_request("cfg-echo", "POST", "go", "", Some(ws.to_path_buf()), None, None)
+                .await
+                .unwrap();
+        }
+        let got_a: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(a.path().join("settings.md")).unwrap()).unwrap();
+        assert_eq!(got_a, serde_json::json!({ "colour": "blue", "token": "s3cret" }));
+        let got_b: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(b.path().join("settings.md")).unwrap()).unwrap();
+        assert_eq!(got_b, serde_json::json!({ "colour": "red" }));
     }
 }

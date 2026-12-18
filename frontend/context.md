@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.76.0
+**Current Version**: v0.77.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -296,7 +296,8 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@utils/openTask.ts` | `openTaskKey`, `openTaskMeta(task, today, withLocation?)`, `dueState`, `dueLabel`, `taskLocation`, `isoDate` — display helpers for `folder-overview` open tasks (markdown + task-database rows): status · due · project, overdue detection. |
 | `@utils/overviewNote.ts` | `overviewNotePath(folder)`, `overviewFolderOf(path)` (folder or null), `isOverviewNotePath(path)`, `overviewDisplayName(path)` — folder overview notes (`a/b/.b.md`, mirrors Rust `overview_note_name`). Used by the tab label, the masthead title and `pathExists`. |
 | `@utils/pincodeInput.ts` | `isPinComplete`. |
-| `@utils/pluginLoader.ts` | `loadPluginClient`, `unloadPluginClient`, `syncPluginClients`, `getLoadedPlugins`, `getPluginHooks`, `PluginHooks` — dynamic-import + hook registry for plugin client JS. |
+| `@utils/pluginLoader.ts` | `loadPluginClient`, `unloadPluginClient`, `syncPluginClients`, `getLoadedPlugins`, `getPluginHooks`, `PluginHooks`, `PluginPanelContext` — dynamic-import + hook registry for plugin client JS. §79: the manifest is read for the current workspace (`getCurrentRootPath()`), a plugin's `registerSettingsPanel(container, { root })` is told the workspace it configures, and `App.svelte` re-syncs clients on a workspace switch (plugins are enabled per workspace). |
+| `@utils/pluginSettings.ts` | `isSecretKey`, `initialFormValues`, `splitForSave`, `missingRequired` — §79 plugin settings auto-form: secret settings (`secret: true`, kept on the server) start empty, are sent only when typed, and count as filled when already saved (`secrets_set`). |
 | `@utils/roughRender.ts` | `roughOptionsFor`, `shouldUseRough`, `migrateLegacyHatchObject`, `SKETCHY_FILL_STYLES`, `SketchyFillStyle`, `_resetDrawableCache` — rough.js helpers + pen styles + legacy hatch migration. |
 | `@utils/roughRenderPatch.ts` | `installRoughPatch` — monkey-patches Fabric prototypes to render sketchy strokes. |
 | `@utils/searchSnippet.ts` | `sanitizeSnippet`. |

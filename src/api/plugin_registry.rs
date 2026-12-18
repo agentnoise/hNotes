@@ -13,7 +13,7 @@ use std::io;
 
 use crate::api::error::AppError;
 use crate::api::helpers::{resolve_effective_root, WorkspaceQuery};
-use crate::api::plugins::{enable_and_load, PluginSummary};
+use crate::api::plugins::{load_into_runtime, PluginSummary};
 use crate::api::state::{blocking, AppState};
 use crate::plugins::registry::{self, RegistryPlugin};
 use crate::plugins::{self, InstalledPlugin};
@@ -137,51 +137,25 @@ pub async fn install_from_registry(
     Ok((StatusCode::OK, Json(PluginSummary::from(&installed))))
 }
 
-/// Install `zip_bytes`, or update an already-installed plugin in place
-/// (preserving its settings + enabled state). Returns the resulting plugin.
+/// Install `zip_bytes`, or update an already-installed plugin in place, and
+/// load it. §79: settings and the enabled flag live in each workspace (and
+/// secrets on the server), so an update keeps them without copying anything.
 async fn install_or_update(
     state: &AppState,
     plugin_id: &str,
     zip_bytes: Vec<u8>,
 ) -> Result<InstalledPlugin, AppError> {
-    let storage = state.storage.clone();
-    let root = storage.root_dir().to_path_buf();
-
+    let root = state.storage.root_dir().to_path_buf();
     let existing = {
         let (root, pid) = (root.clone(), plugin_id.to_string());
         blocking(move || plugins::get_plugin(&root, &pid)).await??
     };
-
-    if let Some(prev) = existing {
-        let was_enabled = prev.enabled;
-        // Preserve settings across the reinstall.
-        let settings = {
-            let (root, pid) = (root.clone(), plugin_id.to_string());
-            blocking(move || plugins::load_plugin_settings(&root, &pid)).await??
-        };
-        // Unload the running module + remove the old install, then reinstall.
+    if existing.is_some() {
         let _ = state.plugin_runtime.unload_plugin(plugin_id).await;
-        {
-            let (root, pid) = (root.clone(), plugin_id.to_string());
-            blocking(move || plugins::remove_plugin(&root, &pid)).await??;
-        }
-        let installed = {
-            let root = root.clone();
-            blocking(move || plugins::install_plugin(&root, &zip_bytes)).await??
-        };
-        // Restore settings, then re-enable (reloading WASM) if it was enabled.
-        {
-            let (root, pid) = (root.clone(), plugin_id.to_string());
-            blocking(move || plugins::save_plugin_settings(&root, &pid, &settings)).await??;
-        }
-        if was_enabled {
-            return enable_and_load(state, plugin_id).await;
-        }
-        Ok(installed)
-    } else {
-        // Fresh install — lands disabled; the client enables with the permission
-        // prompt (normal §36 flow).
-        let installed = blocking(move || plugins::install_plugin(&root, &zip_bytes)).await??;
-        Ok(installed)
+        let (root, pid) = (root.clone(), plugin_id.to_string());
+        blocking(move || plugins::remove_plugin(&root, &pid)).await??;
     }
+    let installed = blocking(move || plugins::install_plugin(&root, &zip_bytes)).await??;
+    load_into_runtime(state, &installed).await;
+    Ok(installed)
 }

@@ -7,32 +7,37 @@
  * Moonraker integration needs a list of printer objects — so we render our
  * own form and serialize the list into the `printers_json` string setting.
  *
- * Saves go to `PUT /api/v1/plugins/moonraker-sync/settings` with the shape
- *   { settings: { workspace_root, db_path, printers_json } }
- * and `Sync now` triggers `POST /api/v1/plugins/moonraker-sync/poll` to
- * force an immediate sync without waiting for the 60s scheduler tick.
+ * hnotes §79: the plugin is enabled and configured per workspace. The panel
+ * is given `ctx.root` (the workspace it configures) and sends it as `?root=`.
+ * Saves go to `PUT /api/v1/plugins/moonraker-sync/settings?root=…` with
+ *   { settings: { db_path, printers_json, first_run_limit },
+ *     secrets: { "printer_key:<id>": "<key>" | null } }
+ * API keys are secrets: kept on the server, never in the workspace or git,
+ * and never sent back (the panel only learns which printers have one).
+ * `Sync now` triggers `POST /api/v1/plugins/moonraker-sync/poll?root=…`,
+ * which syncs with the saved settings without waiting for the 60s tick.
  */
 
 const PLUGIN_ID = 'moonraker-sync';
-const SETTINGS_URL = `/api/v1/plugins/${PLUGIN_ID}/settings`;
-const POLL_URL = `/api/v1/plugins/${PLUGIN_ID}/poll`;
+const KEY_PREFIX = 'printer_key:';
 
 let panelCleanup = null;
 
-export function registerSettingsPanel(container) {
+export function registerSettingsPanel(container, ctx) {
+  const root = (ctx && ctx.root) || '';
+  const q = root ? `?root=${encodeURIComponent(root)}` : '';
+  const DETAIL_URL = `/api/v1/plugins/${PLUGIN_ID}${q}`;
+  const SETTINGS_URL = `/api/v1/plugins/${PLUGIN_ID}/settings${q}`;
+  const POLL_URL = `/api/v1/plugins/${PLUGIN_ID}/poll${q}`;
+
   container.innerHTML = `
     <div class="moonraker-panel">
       <h4>Moonraker Print Sync</h4>
       <p class="hint">
         Polls each Moonraker server every 60s and writes finished prints
-        into <code>&lt;workspace&gt;/&lt;db_path&gt;.hnotesdb</code>.
+        into <code>&lt;db_path&gt;.hnotesdb</code> in this workspace. API keys
+        are kept on the server, never in the workspace or git.
       </p>
-
-      <label>
-        <span>Workspace folder (absolute path)</span>
-        <input type="text" data-key="workspace_root"
-               placeholder="/home/max/Documents/MyNotes">
-      </label>
 
       <label>
         <span>Database path (relative, no extension)</span>
@@ -159,7 +164,6 @@ export function registerSettingsPanel(container) {
     </style>
   `;
 
-  const $workspace = container.querySelector('[data-key="workspace_root"]');
   const $dbPath = container.querySelector('[data-key="db_path"]');
   const $firstRunLimit = container.querySelector('[data-key="first_run_limit"]');
   const $list = container.querySelector('.printer-list');
@@ -168,8 +172,12 @@ export function registerSettingsPanel(container) {
   const $syncBtn = container.querySelector('[data-action="sync"]');
   const $status = container.querySelector('.status');
 
-  /** Local printer model — mirrored to/from `printers_json` setting. */
+  /** Local printer model — mirrored to/from `printers_json` setting.
+   *  `api_key` here is only a key typed in this panel (or one left inside an
+   *  older `printers_json`); saved keys stay on the server. */
   let printers = [];
+  /** Ids of printers with a saved key (from the server's `secrets_set`). */
+  let savedKeys = new Set();
 
   function setStatus(text, kind = '') {
     $status.textContent = text;
@@ -221,8 +229,7 @@ export function registerSettingsPanel(container) {
       </label>
       <label class="full">
         <span>API key (optional)</span>
-        <input type="password" data-field="api_key"
-               placeholder="Bearer token if [authorization] is enabled">
+        <input type="password" data-field="api_key" autocomplete="off">
       </label>
       <div class="row full">
         <button type="button" data-action="test">Test connection</button>
@@ -241,6 +248,9 @@ export function registerSettingsPanel(container) {
     $name.value = printer.name ?? '';
     $url.value = printer.url ?? '';
     $key.value = printer.api_key ?? '';
+    $key.placeholder = savedKeys.has(printer.id)
+      ? 'Saved (type to replace)'
+      : 'Token if [authorization] is enabled';
 
     function sync() {
       printer.name = $name.value;
@@ -309,8 +319,10 @@ export function registerSettingsPanel(container) {
     renderPrinters();
   }
 
-  function applySettings(settings) {
-    $workspace.value = settings.workspace_root ?? '';
+  function applySettings(settings, secretsSet) {
+    savedKeys = new Set(
+      (secretsSet || []).filter((k) => k.startsWith(KEY_PREFIX)).map((k) => k.slice(KEY_PREFIX.length)),
+    );
     $dbPath.value = settings.db_path ?? 'print-history';
     $firstRunLimit.value = settings.first_run_limit ?? '0';
     try {
@@ -329,30 +341,43 @@ export function registerSettingsPanel(container) {
   function collectSettings() {
     const rawLimit = ($firstRunLimit.value ?? '').trim();
     return {
-      workspace_root: $workspace.value.trim(),
       db_path: $dbPath.value.trim() || 'print-history',
+      // Keys are not part of printers_json; they go to `secrets`.
       printers_json: JSON.stringify(
         printers.map((p) => ({
           id: p.id,
           name: (p.name || '').trim(),
           url: (p.url || '').trim().replace(/\/+$/, ''),
-          api_key: (p.api_key || '').trim(),
         })),
       ),
       first_run_limit: rawLimit === '' ? '0' : rawLimit,
     };
   }
 
+  /** Typed keys to save, and saved keys of deleted printers to clear. */
+  function collectSecrets() {
+    const secrets = {};
+    const ids = new Set(printers.map((p) => p.id));
+    for (const p of printers) {
+      const key = (p.api_key || '').trim();
+      if (key) secrets[KEY_PREFIX + p.id] = key;
+    }
+    for (const id of savedKeys) {
+      if (!ids.has(id)) secrets[KEY_PREFIX + id] = null;
+    }
+    return secrets;
+  }
+
   async function load() {
     setStatus('Loading…');
     try {
-      const res = await fetch(SETTINGS_URL, { cache: 'no-store' });
+      const res = await fetch(DETAIL_URL, { cache: 'no-store' });
       if (!res.ok) {
         setStatus(`Load failed (${res.status})`, 'error');
         return;
       }
       const data = await res.json();
-      applySettings(data ?? {});
+      applySettings(data?.settings ?? {}, data?.secrets_set ?? []);
       setStatus('');
     } catch (err) {
       setStatus(`Load error: ${err.message ?? err}`, 'error');
@@ -360,22 +385,22 @@ export function registerSettingsPanel(container) {
   }
 
   async function save() {
-    if (!$workspace.value.trim()) {
-      setStatus('Workspace folder is required.', 'error');
-      return;
-    }
     setStatus('Saving…');
     try {
       const settings = collectSettings();
+      const secrets = collectSecrets();
       const res = await fetch(SETTINGS_URL, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings }),
+        body: JSON.stringify({ settings, secrets }),
+        cache: 'no-store',
       });
       if (!res.ok) {
         setStatus(`Save failed (${res.status})`, 'error');
         return;
       }
+      // Typed keys are now saved: clear them and refresh which are set.
+      await load();
       setStatus('✓ Saved');
     } catch (err) {
       setStatus(`Save error: ${err.message ?? err}`, 'error');
@@ -385,10 +410,12 @@ export function registerSettingsPanel(container) {
   async function syncNow() {
     setStatus('Syncing…');
     try {
+      // Syncs with the saved settings (save first after editing).
       const res = await fetch(POLL_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(collectSettings()),
+        body: '{}',
+        cache: 'no-store',
       });
       if (!res.ok) {
         setStatus(`Sync failed (${res.status})`, 'error');

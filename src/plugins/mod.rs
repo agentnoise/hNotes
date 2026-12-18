@@ -2,6 +2,7 @@ pub mod manifest;
 pub mod registry;
 pub mod runtime;
 pub mod storage;
+pub mod workspace;
 
 // Public surface of the plugins subsystem. Only items used outside the
 // plugins module are re-exported; the runtime-internal types
@@ -19,6 +20,5 @@ pub use manifest::{
 pub use manifest::PluginPermission;
 pub use runtime::PluginRuntime;
 pub use storage::{
-    get_plugin, get_plugin_wasm_bytes, install_plugin, list_plugins, load_plugin_settings,
-    remove_plugin, save_plugin_settings, set_plugin_enabled, PLUGINS_DIR,
+    get_plugin, get_plugin_wasm_bytes, install_plugin, list_plugins, remove_plugin, PLUGINS_DIR,
 };

@@ -1,12 +1,18 @@
+//! Plugin API. §79: a plugin is installed once per server but enabled and
+//! configured per workspace — every handler below works on the workspace
+//! named by `?root=` (the data root when absent). See `plugins::workspace`.
+
 use crate::api::error::AppError;
+use crate::api::helpers::{resolve_effective_root, WorkspaceQuery};
 use crate::api::state::blocking;
 use crate::api::AppState;
 use crate::plugins::{
     self, InstalledPlugin, PluginClientConfig, PluginServerConfig, PluginSettingDef,
 };
+use crate::plugins::workspace as pws;
 use axum::{
     body::Bytes,
-    extract::{Multipart, State},
+    extract::{Multipart, Query, State},
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -14,7 +20,29 @@ use axum::{
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// The workspace a request is about: `?root=`, else the data root.
+fn request_root(state: &AppState, q: &WorkspaceQuery) -> Result<PathBuf, AppError> {
+    resolve_effective_root(&state.storage.root_dir, &q.root)
+}
+
+/// Overwrite the installed plugin's enabled flag/status with its state in
+/// the workspace at `root`.
+fn in_workspace(mut p: InstalledPlugin, root: &Path) -> InstalledPlugin {
+    p.enabled = pws::is_enabled(root, &p.manifest.id);
+    p.status = if p.enabled {
+        crate::plugins::manifest::PluginStatus::Enabled
+    } else {
+        crate::plugins::manifest::PluginStatus::Disabled
+    };
+    p
+}
+
+fn secrets(state: &AppState) -> pws::SecretStore {
+    pws::SecretStore::new(state.storage.root_dir())
+}
 
 /// §69 `use_ai` bridge: lets a WASM host function (which runs synchronously on a
 /// blocking thread) call the user's configured async provider. The plugin never
@@ -101,10 +129,12 @@ pub struct ListPluginsResponse {
 
 pub async fn list_plugins(
     State(state): State<AppState>,
+    Query(q): Query<WorkspaceQuery>,
 ) -> Result<(StatusCode, Json<ListPluginsResponse>), AppError> {
+    let ws = request_root(&state, &q)?;
     let plugins = blocking(move || -> io::Result<Vec<InstalledPlugin>> {
         let root = state.storage.root_dir();
-        plugins::list_plugins(root)
+        Ok(plugins::list_plugins(root)?.into_iter().map(|p| in_workspace(p, &ws)).collect())
     })
     .await??;
 
@@ -123,7 +153,11 @@ pub struct PluginDetailResponse {
     pub status: String,
     pub has_server: bool,
     pub has_client: bool,
+    /// The workspace's (non-secret) settings.
     pub settings: HashMap<String, String>,
+    /// §79 — names of the secret settings set for this workspace. Secret
+    /// values are never sent to the client.
+    pub secrets_set: Vec<String>,
     /// Server-side config (WASM path + declared endpoints). None when the
     /// plugin has no server-side. Frontend pluginLoader doesn't currently
     /// use this, but it's served alongside `client` for symmetry.
@@ -146,29 +180,21 @@ pub struct PluginDetailResponse {
 pub async fn get_plugin_detail(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
+    Query(q): Query<WorkspaceQuery>,
 ) -> Result<(StatusCode, Json<PluginDetailResponse>), AppError> {
     plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
+    let ws = request_root(&state, &q)?;
+    let store = secrets(&state);
 
-    let state_for_settings = state.clone();
-    let plugin = blocking(move || -> io::Result<Option<InstalledPlugin>> {
+    let (plugin, settings, secrets_set) = blocking(move || -> io::Result<_> {
         let root = state.storage.root_dir();
-        plugins::get_plugin(root, &plugin_id)
+        let Some(p) = plugins::get_plugin(root, &plugin_id)? else { return Ok(None) };
+        let settings: HashMap<String, String> = pws::settings(&ws, &plugin_id).into_iter().collect();
+        let set = store.keys_set(&ws, &plugin_id);
+        Ok(Some((in_workspace(p, &ws), settings, set)))
     })
     .await??
     .ok_or_else(|| not_found("Plugin not found"))?;
-
-    // Settings are best-effort: a load failure (corrupt JSON, missing file)
-    // shouldn't 500 the detail endpoint — the UI degrades gracefully to an
-    // empty bag.
-    let plugin_id_for_settings = plugin.manifest.id.clone();
-    let settings = blocking(move || -> io::Result<HashMap<String, String>> {
-        let root = state_for_settings.storage.root_dir();
-        plugins::load_plugin_settings(root, &plugin_id_for_settings)
-    })
-    .await
-    .ok()
-    .and_then(|r| r.ok())
-    .unwrap_or_default();
 
     let detail = PluginDetailResponse {
         id: plugin.manifest.id.clone(),
@@ -186,6 +212,7 @@ pub async fn get_plugin_detail(
         has_server: plugin.manifest.server.is_some(),
         has_client: plugin.manifest.client.is_some(),
         settings,
+        secrets_set,
         server: plugin.manifest.server.clone(),
         client: plugin.manifest.client.clone(),
         setting_defs: plugin.manifest.settings.clone(),
@@ -220,11 +247,15 @@ pub async fn upload_plugin(
 
     // install_plugin's io::ErrorKind already encodes AlreadyExists → 409
     // and InvalidData → 400, which match the previous hand-written mapping.
+    let st = state.clone();
     let plugin = blocking(move || -> io::Result<InstalledPlugin> {
-        let root = state.storage.root_dir();
+        let root = st.storage.root_dir();
         plugins::install_plugin(root, &zip_bytes)
     })
     .await??;
+    // Installed plugins are loaded right away; they run only in workspaces
+    // that enable them (§79).
+    load_into_runtime(&state, &plugin).await;
 
     Ok((StatusCode::CREATED, Json(PluginSummary::from(&plugin))))
 }
@@ -232,105 +263,74 @@ pub async fn upload_plugin(
 pub async fn enable_plugin(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
+    Query(q): Query<WorkspaceQuery>,
 ) -> Result<(StatusCode, Json<PluginSummary>), AppError> {
     plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
-    let plugin = enable_and_load(&state, &plugin_id).await?;
+    let ws = request_root(&state, &q)?;
+    let plugin = set_enabled_in(&state, &plugin_id, &ws, true).await?;
     Ok((StatusCode::OK, Json(PluginSummary::from(&plugin))))
-}
-
-/// Mark a plugin enabled and (if it has a server section) load its WASM into
-/// the runtime. Shared by `enable_plugin` and the §70 store install/update path
-/// so re-enabling after an update actually reloads the module (avoids the
-/// "enabled but not loaded until restart" state).
-pub(crate) async fn enable_and_load(
-    state: &AppState,
-    plugin_id: &str,
-) -> Result<InstalledPlugin, AppError> {
-    let storage = state.storage.clone();
-    let runtime = state.plugin_runtime.clone();
-
-    let plugin = {
-        let storage = storage.clone();
-        let pid = plugin_id.to_string();
-        blocking(move || -> io::Result<InstalledPlugin> {
-            let root = storage.root_dir();
-            plugins::set_plugin_enabled(root, &pid, true)
-        })
-        .await??
-    };
-
-    if plugin.manifest.server.is_some() {
-        let plugin_id_for_wasm = plugin.manifest.id.clone();
-        let perms = plugin.manifest.permissions.clone();
-        let root_path = storage.root_dir().to_path_buf();
-        let storage_for_wasm = storage.clone();
-        let wasm_bytes_result = blocking(move || -> io::Result<Vec<u8>> {
-            let root = storage_for_wasm.root_dir();
-            plugins::get_plugin_wasm_bytes(root, &plugin_id_for_wasm)
-        })
-        .await;
-
-        match wasm_bytes_result {
-            Ok(Ok(wasm_bytes)) => {
-                let pid = plugin.manifest.id.clone();
-                if let Some(ref server_config) = plugin.manifest.server {
-                    match runtime
-                        .load_plugin(
-                            &pid,
-                            &wasm_bytes,
-                            &server_config.endpoints,
-                            server_config.schedule.as_ref(),
-                            &perms,
-                            &root_path,
-                        )
-                        .await
-                    {
-                        Ok(()) => tracing::info!("Plugin '{}' WASM loaded", pid),
-                        Err(e) => tracing::warn!("Plugin '{}' WASM load failed: {}", pid, e),
-                    }
-                }
-            }
-            Ok(Err(e)) => {
-                tracing::warn!(
-                    "Plugin '{}' WASM bytes read failed: {}",
-                    plugin.manifest.id,
-                    e
-                );
-            }
-            Err(e) => {
-                tracing::warn!(
-                    "Plugin '{}' WASM retrieval failed: {:?}",
-                    plugin.manifest.id,
-                    e
-                );
-            }
-        }
-    }
-
-    Ok(plugin)
 }
 
 pub async fn disable_plugin(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
+    Query(q): Query<WorkspaceQuery>,
 ) -> Result<(StatusCode, Json<PluginSummary>), AppError> {
     plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
+    let ws = request_root(&state, &q)?;
+    let plugin = set_enabled_in(&state, &plugin_id, &ws, false).await?;
+    Ok((StatusCode::OK, Json(PluginSummary::from(&plugin))))
+}
 
-    let pid_for_runtime = plugin_id.clone();
-    let runtime = state.plugin_runtime.clone();
-    let storage = state.storage.clone();
-
-    if let Err(e) = runtime.unload_plugin(&pid_for_runtime).await {
-        tracing::debug!("Plugin '{}' unload note: {}", pid_for_runtime, e);
-    }
-
+/// Enable or disable a plugin in one workspace. Enabling also makes sure its
+/// WASM is loaded (it normally is, from install or startup).
+pub(crate) async fn set_enabled_in(
+    state: &AppState,
+    plugin_id: &str,
+    ws: &Path,
+    enabled: bool,
+) -> Result<InstalledPlugin, AppError> {
+    let (st, pid, root) = (state.clone(), plugin_id.to_string(), ws.to_path_buf());
     let plugin = blocking(move || -> io::Result<InstalledPlugin> {
-        let root = storage.root_dir();
-        plugins::set_plugin_enabled(root, &plugin_id, false)
+        let p = plugins::get_plugin(st.storage.root_dir(), &pid)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("Plugin '{pid}' not found")))?;
+        pws::set_enabled(&root, &pid, enabled)?;
+        Ok(in_workspace(p, &root))
     })
     .await??;
+    if enabled && !state.plugin_runtime.is_loaded(plugin_id).await {
+        load_into_runtime(state, &plugin).await;
+    }
+    Ok(plugin)
+}
 
-    Ok((StatusCode::OK, Json(PluginSummary::from(&plugin))))
+/// Load a plugin's WASM (if it has a server part) into the runtime. Failures
+/// are logged; the plugin just won't answer until it loads.
+pub(crate) async fn load_into_runtime(state: &AppState, plugin: &InstalledPlugin) {
+    let Some(server_config) = plugin.manifest.server.clone() else { return };
+    let pid = plugin.manifest.id.clone();
+    let data_dir = state.storage.root_dir().to_path_buf();
+    let (dir, id) = (data_dir.clone(), pid.clone());
+    let bytes = match blocking(move || plugins::get_plugin_wasm_bytes(&dir, &id)).await {
+        Ok(Ok(b)) => b,
+        Ok(Err(e)) => return tracing::warn!("Plugin '{}' WASM bytes read failed: {}", pid, e),
+        Err(e) => return tracing::warn!("Plugin '{}' WASM retrieval failed: {:?}", pid, e),
+    };
+    match state
+        .plugin_runtime
+        .load_plugin(
+            &pid,
+            &bytes,
+            &server_config.endpoints,
+            server_config.schedule.as_ref(),
+            &plugin.manifest.permissions,
+            &data_dir,
+        )
+        .await
+    {
+        Ok(()) => tracing::info!("Plugin '{}' WASM loaded", pid),
+        Err(e) => tracing::warn!("Plugin '{}' WASM load failed: {}", pid, e),
+    }
 }
 
 pub async fn delete_plugin(
@@ -339,24 +339,33 @@ pub async fn delete_plugin(
 ) -> Result<StatusCode, AppError> {
     plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
 
+    let _ = state.plugin_runtime.unload_plugin(&plugin_id).await;
+    let store = secrets(&state);
     blocking(move || -> io::Result<()> {
         let root = state.storage.root_dir();
-        plugins::remove_plugin(root, &plugin_id)
+        plugins::remove_plugin(root, &plugin_id)?;
+        // Its secrets go with it; workspace settings stay (harmless, and
+        // they come back if it's reinstalled).
+        store.remove_plugin(&plugin_id)
     })
     .await??;
 
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The workspace's (non-secret) settings for a plugin. Secret values are
+/// never returned; `GET /plugins/:id` lists which are set (`secrets_set`).
 pub async fn get_plugin_settings(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
+    Query(q): Query<WorkspaceQuery>,
 ) -> Result<(StatusCode, Json<HashMap<String, String>>), AppError> {
     plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
-
+    let ws = request_root(&state, &q)?;
     let settings = blocking(move || -> io::Result<HashMap<String, String>> {
-        let root = state.storage.root_dir();
-        plugins::load_plugin_settings(root, &plugin_id)
+        plugins::get_plugin(state.storage.root_dir(), &plugin_id)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Plugin not found"))?;
+        Ok(pws::settings(&ws, &plugin_id).into_iter().collect())
     })
     .await??;
 
@@ -365,20 +374,52 @@ pub async fn get_plugin_settings(
 
 #[derive(serde::Deserialize)]
 pub struct UpdateSettingsRequest {
+    /// The workspace's settings, replaced wholesale. A secret key sent here
+    /// with a non-empty value is stored as a secret; with an empty value it
+    /// is left unchanged (a blank password field means "keep").
     pub settings: HashMap<String, String>,
+    /// §79 — secrets to set (string) or clear (null). Keys must be secret
+    /// settings of the manifest (or `<key>:<suffix>` items of one).
+    #[serde(default)]
+    pub secrets: HashMap<String, Option<String>>,
 }
 
 pub async fn update_plugin_settings(
     State(state): State<AppState>,
     axum::extract::Path(plugin_id): axum::extract::Path<String>,
+    Query(q): Query<WorkspaceQuery>,
     Json(req): Json<UpdateSettingsRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     plugins::validate_plugin_id(&plugin_id).map_err(invalid_plugin_id)?;
+    let ws = request_root(&state, &q)?;
+    let store = secrets(&state);
 
-    let settings = req.settings;
     blocking(move || -> io::Result<()> {
-        let root = state.storage.root_dir();
-        plugins::save_plugin_settings(root, &plugin_id, &settings)
+        let plugin = plugins::get_plugin(state.storage.root_dir(), &plugin_id)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Plugin not found"))?;
+        let m = &plugin.manifest;
+        let mut plain = HashMap::new();
+        let mut secret_updates = req.secrets;
+        for (k, v) in req.settings {
+            if pws::is_secret_key(m, &k) {
+                if !v.is_empty() {
+                    secret_updates.insert(k, Some(v));
+                }
+            } else {
+                plain.insert(k, v);
+            }
+        }
+        if let Some(k) = secret_updates.keys().find(|k| !pws::is_secret_key(m, k)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("'{k}' is not a secret setting of this plugin"),
+            ));
+        }
+        pws::save_settings(&ws, m, &plain)?;
+        for (k, v) in &secret_updates {
+            store.set(&ws, &plugin_id, k, v.as_deref())?;
+        }
+        Ok(())
     })
     .await??;
 
@@ -534,10 +575,11 @@ pub async fn dispatch_plugin_endpoint(
     .await??
     .ok_or_else(|| not_found("Plugin not found"))?;
 
-    if !plugin.enabled {
+    let (ws_check, pid_check) = (workspace_root.clone(), plugin_id.clone());
+    if !blocking(move || pws::is_enabled(&ws_check, &pid_check)).await? {
         return Err(AppError::user(
             io::Error::new(io::ErrorKind::AlreadyExists, "plugin disabled"),
-            "Plugin is not enabled".to_string(),
+            "Plugin is not enabled in this workspace".to_string(),
         ));
     }
     let server: &PluginServerConfig = plugin

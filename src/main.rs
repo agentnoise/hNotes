@@ -302,15 +302,34 @@ async fn main() {
         .expect("Failed to initialize WASM plugin runtime");
     let plugin_runtime = std::sync::Arc::new(plugin_runtime);
 
-    // Reload any plugins that were enabled before the previous shutdown.
-    // The on-disk state.json files survive restarts; the in-memory
-    // instances map does not. Without this step the user sees their
-    // plugins as "Enabled" in the UI but every dispatch fails with
-    // "plugin not loaded" until they manually disable + re-enable. Errors
-    // load-plugin-by-load-plugin are logged but never block startup.
-    let reload_root = std::path::Path::new(&settings.data_dir).to_path_buf();
-    let reloaded = plugin_runtime.reload_enabled_plugins(&reload_root).await;
-    info!("Reloaded {} enabled plugin(s) from disk.", reloaded);
+    // §79 — plugins are enabled and configured per workspace. Scheduled
+    // plugins tick in each workspace (and the default data root) that has
+    // them enabled.
+    {
+        let wm = workspace_manager.clone();
+        let data_root = std::path::PathBuf::from(&settings.data_dir);
+        plugin_runtime.set_roots_provider(std::sync::Arc::new(move || {
+            let wm = wm.clone();
+            let data_root = data_root.clone();
+            Box::pin(async move { plugin_workspace_roots(&wm, &data_root).await })
+        }));
+    }
+    let plugin_data_dir = std::path::Path::new(&settings.data_dir).to_path_buf();
+    // Move old server-wide plugin settings into workspaces (once).
+    {
+        let roots = plugin_workspace_roots(&workspace_manager, &plugin_data_dir).await;
+        let dir = plugin_data_dir.clone();
+        let migrated = tokio::task::spawn_blocking(move || crate::plugins::workspace::migrate_legacy(&dir, &roots))
+            .await
+            .unwrap_or(0);
+        if migrated > 0 {
+            info!("Moved settings of {} plugin(s) into their workspaces.", migrated);
+        }
+    }
+    // Every installed plugin is loaded; it runs only where it's enabled.
+    // Errors plugin-by-plugin are logged and never block startup.
+    let loaded = plugin_runtime.load_installed_plugins(&plugin_data_dir).await;
+    info!("Loaded {} installed plugin(s).", loaded);
 
     // Pull the CORS-relevant fields out of settings before AppState::new
     // moves the rest, so we can still build the CORS origin list below.
@@ -428,4 +447,23 @@ mod tests {
         let port: u16 = "99999".parse::<u16>().ok().unwrap_or(9080);
         assert_eq!(port, 9080);
     }
+}
+
+/// §79 — the roots plugins can be enabled in: every workspace with an
+/// absolute root, plus the data root (the API's default when no workspace is
+/// named). Deduplicated.
+async fn plugin_workspace_roots(
+    wm: &crate::workspaces::WorkspaceManager,
+    data_root: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
+    let mut out: Vec<std::path::PathBuf> = vec![data_root.to_path_buf()];
+    for ws in wm.config().await.workspaces {
+        if crate::storage::path_util::is_absolute_root(&ws.root_path) {
+            let p = std::path::PathBuf::from(&ws.root_path);
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
 }

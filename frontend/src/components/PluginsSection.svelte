@@ -9,6 +9,7 @@
   } from '@stores/plugins.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { syncPluginClients, getPluginHooks } from '@utils/pluginLoader';
+  import { initialFormValues, splitForSave, missingRequired } from '@utils/pluginSettings';
   import {
     getPluginDetail,
     getPluginRegistry,
@@ -18,7 +19,6 @@
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
   import type {
     PluginDetailResponse,
-    PluginSettingDef,
     RegistryPlugin,
   } from '@app-types/index';
   import ConfirmModal from './ConfirmModal.svelte';
@@ -182,23 +182,9 @@
     try {
       const root = getCurrentRootPath() || undefined;
       const detail = await getPluginDetail(id, root);
-      // detail.settings is the current key→value bag; merge with defaults
-      // from setting_defs so newly-installed plugins show their declared
-      // defaults before the user clicks Save for the first time.
-      const initial: Record<string, string> = {};
-      for (const def of detail.setting_defs ?? []) {
-        const stored = detail.settings?.[def.key];
-        if (stored !== undefined) {
-          initial[def.key] = stored;
-        } else if (def.default !== undefined && def.default !== null) {
-          initial[def.key] = String(def.default);
-        } else if (def.type === 'boolean') {
-          initial[def.key] = 'false';
-        } else {
-          initial[def.key] = '';
-        }
-      }
-      formValues = initial;
+      // The workspace's settings, else the manifest defaults; secret
+      // fields start empty (their values never reach the client).
+      formValues = initialFormValues(detail.setting_defs ?? [], detail.settings);
       expandedDetail = detail;
     } catch (err) {
       showToast(`Failed to load settings: ${err instanceof Error ? err.message : 'unknown error'}`);
@@ -220,7 +206,8 @@
     if (!hooks?.settingsPanel) return;
     el.innerHTML = '';
     try {
-      hooks.settingsPanel(el);
+      // §79: the panel configures the current workspace.
+      hooks.settingsPanel(el, { root: getCurrentRootPath() || '' });
     } catch (err) {
       el.textContent = `Settings panel error: ${err instanceof Error ? err.message : 'unknown error'}`;
     }
@@ -233,37 +220,23 @@
     formValues = { ...formValues, [key]: value };
   }
 
-  function validateForm(defs: PluginSettingDef[]): string | null {
-    for (const def of defs) {
-      if (!def.required) continue;
-      const v = formValues[def.key];
-      if (v === undefined || v.trim() === '') {
-        return `"${def.label}" is required`;
-      }
-    }
-    return null;
-  }
-
   async function saveSettings(): Promise<void> {
     if (!expandedPluginId || !expandedDetail) return;
     const defs = expandedDetail.setting_defs ?? [];
-    const err = validateForm(defs);
-    if (err) {
-      showToast(err);
+    const missing = missingRequired(defs, formValues, expandedDetail.secrets_set ?? []);
+    if (missing) {
+      showToast(`"${missing.label}" is required`);
       return;
     }
     settingsSaving = true;
     try {
-      await savePluginSettings(expandedPluginId, formValues);
-      // Re-fetch so the canonical values from the backend are mirrored
-      // into the form (covers any backend normalization).
+      const { settings, secrets } = splitForSave(defs, formValues);
+      await savePluginSettings(expandedPluginId, settings, secrets);
+      // Re-fetch so the form mirrors what the backend stored (and which
+      // secrets are now saved).
       const root = getCurrentRootPath() || undefined;
       const fresh = await getPluginDetail(expandedPluginId, root);
-      const merged: Record<string, string> = {};
-      for (const def of fresh.setting_defs ?? []) {
-        merged[def.key] = fresh.settings?.[def.key] ?? formValues[def.key] ?? '';
-      }
-      formValues = merged;
+      formValues = initialFormValues(fresh.setting_defs ?? [], fresh.settings);
       expandedDetail = fresh;
       showToast('Settings saved');
     } catch (e) {
@@ -327,7 +300,9 @@
   <h2 class="modal-title">Plugins</h2>
   <p class="section-desc">
     Extend hnotes with community plugins. Upload a ZIP file containing a
-    <code>manifest.json</code> and optional WASM/JS modules.
+    <code>manifest.json</code> and optional WASM/JS modules. A plugin is
+    installed once for the server, then enabled and set up separately in
+    each workspace; this list shows the current workspace.
   </p>
 
   <div class="plugins-tabs" role="tablist">
@@ -466,6 +441,15 @@
                           <option value={opt}>{opt}</option>
                         {/each}
                       </select>
+                    {:else if def.secret}
+                      <input
+                        type="password"
+                        autocomplete="off"
+                        placeholder={(expandedDetail.secrets_set ?? []).includes(def.key) ? 'Saved (type to replace)' : 'Not set'}
+                        value={formValues[def.key] ?? ''}
+                        oninput={(e) => setFormValue(def.key, (e.currentTarget as HTMLInputElement).value)}
+                      />
+                      <span class="settings-field-hint">Kept on the server, never in the workspace or git.</span>
                     {:else if def.type === 'number'}
                       <input
                         type="number"
@@ -883,6 +867,7 @@
   }
   .settings-field input[type='text'],
   .settings-field input[type='number'],
+  .settings-field input[type='password'],
   .settings-field select {
     padding: 0.3125rem 0.5rem;
     border: 1px solid var(--color-border-primary);
@@ -894,6 +879,10 @@
   .required {
     color: var(--color-danger);
     margin-left: 0.25rem;
+  }
+  .settings-field-hint {
+    font-size: 0.75rem;
+    color: var(--color-text-tertiary);
   }
 
   .settings-form-actions {

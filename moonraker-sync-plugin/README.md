@@ -19,26 +19,28 @@ hnotes plugin running inside the same backend container.
 
 ## Configuration
 
-After installing and enabling the plugin (Settings → Plugins → Install
-plugin → pick `moonraker-sync.zip`), click the ⚙️ gear on the plugin
-card to open the **Configure** panel.
+Install the plugin once (Settings → Plugins → Install plugin → pick
+`moonraker-sync.zip`). It is then enabled and set up **per workspace**:
+open the workspace the prints should go to, click **Enable**, then the
+⚙️ gear on the plugin card to open the **Configure** panel. Settings
+are saved in that workspace (`.hnotes/config/plugins.json`).
 
-1. **Workspace folder** — absolute path on the server, e.g.
-   `/home/max/Documents/MyNotes`. This is where the print-history
-   database file gets created.
-2. **Database path** — relative to the workspace, no extension. Default
+1. **Database path** — relative to the workspace, no extension. Default
    `print-history` → produces `<workspace>/print-history.hnotesdb`.
-3. **Printers** — click *Add printer* and fill in:
+2. **Printers** — click *Add printer* and fill in:
    - **Name** — e.g. `Voron 2.4`.
    - **Moonraker URL** — `http://192.168.1.50:7125`.
    - **API key** — optional, only needed if Moonraker's
-     `[authorization]` module is enabled.
+     `[authorization]` module is enabled. Kept on the hnotes server
+     (encrypted), never in the workspace or git; the panel shows
+     "Saved" once one is set.
    - Click **Test connection** to verify the URL is reachable from
      your browser.
-4. Click **Save**, then **Enable** the plugin.
+3. Click **Save**.
 
-The scheduler polls every 60 seconds. Click **Sync now** in the panel
-to force an immediate poll without waiting.
+The scheduler polls every 60 seconds, for each workspace that has the
+plugin enabled. Click **Sync now** in the panel to poll right away with
+the saved settings.
 
 ## What gets synced
 

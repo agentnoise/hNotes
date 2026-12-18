@@ -6,6 +6,7 @@
  */
 
 import { getPlugins, loadPlugins } from '@stores/plugins.svelte';
+import { getCurrentRootPath } from '@stores/fileTree.svelte';
 import type { PluginDetailResponse } from '@app-types/index';
 import type { SlashCommandItem } from '@utils/slashCommandItems';
 import {
@@ -33,9 +34,15 @@ export interface PluginCommandDef {
   keybinding?: string;
 }
 
+/** §79 — what a plugin's settings panel is told: the workspace it's
+ *  configuring (pass it as `?root=` to the plugin's settings and endpoints). */
+export interface PluginPanelContext {
+  root: string;
+}
+
 export interface PluginHooks {
   slashCommands?: SlashCommandItem[];
-  settingsPanel?: (container: HTMLElement) => void;
+  settingsPanel?: (container: HTMLElement, ctx: PluginPanelContext) => void;
   /** §69 — custom fenced-code-block renderers (read-only, sandboxed output). */
   fenceRenderers?: PluginFenceRendererDef[];
   /** §69 — command-palette command ids this plugin registered (for cleanup). */
@@ -100,7 +107,7 @@ export async function loadPluginClient(pluginId: string, clientJsPath: string): 
     }
 
     if (typeof module.registerSettingsPanel === 'function') {
-      hooks.settingsPanel = module.registerSettingsPanel as (container: HTMLElement) => void;
+      hooks.settingsPanel = module.registerSettingsPanel as PluginHooks['settingsPanel'];
     }
 
     if (typeof module.registerFenceRenderers === 'function') {
@@ -196,7 +203,7 @@ async function getPluginManifest(
   try {
     const apiBase = '/api/v1/plugins';
     const encodedId = encodeURIComponent(pluginId);
-    const root = localStorage.getItem('hnotes_root') || '';
+    const root = getCurrentRootPath() || '';
     const query = root ? `?root=${encodeURIComponent(root)}` : '';
     const response = await fetch(`${apiBase}/${encodedId}${query}`, { cache: 'no-store' });
     if (!response.ok) return null;

@@ -5,8 +5,12 @@
 //! once per HTTP POST to `/api/v1/plugins/moonraker-sync/poll`.
 //!
 //! Algorithm per call:
-//!   1. Read settings JSON from the request body via `hnotes_get_request_body`.
-//!   2. Parse `printers_json` setting into a list of printers.
+//!   1. Read this workspace's settings via `hnotes_get_settings` (hnotes
+//!      §79; falls back to the request body, the older contract).
+//!   2. Parse `printers_json` setting into a list of printers. Each printer's
+//!      API key is the secret setting `printer_key:<printer id>` (kept on the
+//!      server, never in the workspace); a key still inside `printers_json`
+//!      (older configs) is used when there's no secret.
 //!   3. Ensure the database exists; create it on first run with the schema
 //!      defined in [`build_schema_json`].
 //!   4. Load the state file (`<db_path>-state.json`); maps printer id → last
@@ -29,6 +33,7 @@ use serde::Deserialize;
 #[link(wasm_import_module = "hnotes")]
 unsafe extern "C" {
     fn hnotes_get_request_body(out_ptr: *mut u8, out_cap: i32) -> i32;
+    fn hnotes_get_settings(out_ptr: *mut u8, out_cap: i32) -> i32;
     fn hnotes_read_note(p: *const u8, pl: i32, out: *mut u8, cap: i32) -> i32;
     fn hnotes_write_note(p: *const u8, pl: i32, c: *const u8, cl: i32) -> i32;
     fn hnotes_http_fetch(
@@ -86,7 +91,7 @@ fn write_response(s: &str) -> i32 {
 // ── Settings & printer model ─────────────────────────────────────────────
 
 #[cfg(target_arch = "wasm32")]
-#[derive(Deserialize, Debug)]
+#[derive(Debug)]
 struct Settings {
     db_path: Option<String>,
     printers_json: Option<String>,
@@ -315,7 +320,7 @@ fn state_file_path(db_path: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn load_state(db_path: &str) -> std::collections::HashMap<String, PrinterState> {
+fn load_state(db_path: &str) -> std::collections::BTreeMap<String, PrinterState> {
     let path = state_file_path(db_path);
     let mut buf = vec![0u8; 64 * 1024];
     let n = unsafe {
@@ -336,7 +341,7 @@ fn load_state(db_path: &str) -> std::collections::HashMap<String, PrinterState> 
     let Ok(parsed): Result<serde_json::Value, _> = serde_json::from_str(&text) else {
         return Default::default();
     };
-    let mut out: std::collections::HashMap<String, PrinterState> = Default::default();
+    let mut out: std::collections::BTreeMap<String, PrinterState> = Default::default();
     if let Some(printers) = parsed.get("printers").and_then(|v| v.as_object()) {
         for (id, val) in printers {
             let last = val
@@ -355,7 +360,7 @@ fn load_state(db_path: &str) -> std::collections::HashMap<String, PrinterState> 
 }
 
 #[cfg(target_arch = "wasm32")]
-fn save_state(db_path: &str, state: &std::collections::HashMap<String, PrinterState>) {
+fn save_state(db_path: &str, state: &std::collections::BTreeMap<String, PrinterState>) {
     let mut printers = serde_json::Map::new();
     for (id, ps) in state {
         let mut entry = serde_json::Map::new();
@@ -460,10 +465,15 @@ fn pick_new_jobs<'a>(jobs: &'a [MoonrakerJob], last_seen: Option<&str>) -> Vec<&
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
 pub extern "C" fn handle_request() -> i32 {
-    let body = read_body();
-    let settings: Settings = match serde_json::from_str(&body) {
+    let raw = read_settings();
+    let all: std::collections::BTreeMap<String, String> = match serde_json::from_str(&raw) {
         Ok(s) => s,
-        Err(_) => return write_response("error: invalid settings body"),
+        Err(_) => return write_response("error: invalid settings"),
+    };
+    let settings = Settings {
+        db_path: all.get("db_path").cloned(),
+        printers_json: all.get("printers_json").cloned(),
+        first_run_limit: all.get("first_run_limit").cloned(),
     };
 
     let db_path = settings.db_path.unwrap_or_default();
@@ -471,8 +481,8 @@ pub extern "C" fn handle_request() -> i32 {
         return write_response("error: db_path setting missing");
     }
     let printers_raw = settings.printers_json.unwrap_or_else(|| "[]".to_string());
-    let printers: Vec<Printer> = match serde_json::from_str(&printers_raw) {
-        Ok(p) => p,
+    let printers: Vec<Printer> = match serde_json::from_str::<Vec<Printer>>(&printers_raw) {
+        Ok(p) => with_secret_keys(p, &all),
         Err(_) => return write_response("error: printers_json invalid"),
     };
     if printers.is_empty() {
@@ -619,6 +629,42 @@ pub extern "C" fn handle_request() -> i32 {
         }
     }
     write_response(&parts.join(" "))
+}
+
+/// Fill each printer's API key from the secret setting
+/// `printer_key:<printer id>`, keeping a key from `printers_json` (older
+/// configs) when there's no secret. Blank keys become `None`.
+fn with_secret_keys(
+    printers: Vec<Printer>,
+    settings: &std::collections::BTreeMap<String, String>,
+) -> Vec<Printer> {
+    printers
+        .into_iter()
+        .map(|mut p| {
+            if let Some(k) = settings.get(&format!("printer_key:{}", p.id)) {
+                p.api_key = Some(k.clone());
+            }
+            if p.api_key.as_deref().is_some_and(|k| k.trim().is_empty()) {
+                p.api_key = None;
+            }
+            p
+        })
+        .collect()
+}
+
+/// The workspace's settings (`hnotes_get_settings`), or the request body
+/// when that is empty (older hosts and callers sent settings as the body).
+#[cfg(target_arch = "wasm32")]
+fn read_settings() -> String {
+    let mut buf = vec![0u8; 64 * 1024];
+    let n = unsafe { hnotes_get_settings(buf.as_mut_ptr(), buf.len() as i32) };
+    if n > 2 {
+        buf.truncate(n as usize);
+        if let Ok(s) = String::from_utf8(buf) {
+            return s;
+        }
+    }
+    read_body()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -779,5 +825,19 @@ mod tests {
             total_duration: None,
             filament_used: None,
         }
+    }
+
+    #[test]
+    fn printer_keys_come_from_secret_settings() {
+        let printers = vec![
+            Printer { id: "a".into(), name: "A".into(), url: "http://a".into(), api_key: Some("old".into()) },
+            Printer { id: "b".into(), name: "B".into(), url: "http://b".into(), api_key: None },
+            Printer { id: "c".into(), name: "C".into(), url: "http://c".into(), api_key: Some(" ".into()) },
+        ];
+        let settings = std::collections::BTreeMap::from([("printer_key:b".to_string(), "kb".to_string())]);
+        let out = with_secret_keys(printers, &settings);
+        assert_eq!(out[0].api_key.as_deref(), Some("old"));
+        assert_eq!(out[1].api_key.as_deref(), Some("kb"));
+        assert_eq!(out[2].api_key, None);
     }
 }

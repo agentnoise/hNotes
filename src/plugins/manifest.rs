@@ -129,6 +129,12 @@ pub struct PluginSettingDef {
     pub default: Option<serde_json::Value>,
     #[serde(default)]
     pub options: Vec<String>,
+    /// Kept on the server (encrypted, never in the workspace or git) and
+    /// never sent back to the client: tokens, API keys. Keys of the form
+    /// `<key>:<suffix>` belong to this setting too (one secret per item of a
+    /// list, e.g. per printer).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
