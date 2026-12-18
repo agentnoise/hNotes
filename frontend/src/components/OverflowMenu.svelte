@@ -20,8 +20,11 @@
   import ListOrdered from 'lucide-svelte/icons/list-ordered';
   import ImageIcon from 'lucide-svelte/icons/image';
   import MoreHorizontal from 'lucide-svelte/icons/more-horizontal';
+  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
 
   import { openImagePicker } from '@stores/imagePicker.svelte';
+  import { openLogToProject, setLogEditor } from '@stores/logToProject.svelte';
+  import { getEditingPath } from '@stores/noteEditor.svelte';
 
   interface Props {
     editor: Editor;
@@ -161,6 +164,24 @@
       >
         <ImageIcon size={ICON} strokeWidth={SW} />
         <span>Image</span>
+      </button>
+
+      <div class="separator"></div>
+
+      <button
+        type="button"
+        class="item"
+        role="menuitem"
+        title="Copy the selection, or this paragraph, into a project's log"
+        onclick={() =>
+          handle(() => {
+            const path = getEditingPath();
+            if (path) setLogEditor(editor, path);
+            openLogToProject();
+          })}
+      >
+        <NotebookPen size={ICON} strokeWidth={SW} />
+        <span>Log to project…</span>
       </button>
     </div>
   {/if}

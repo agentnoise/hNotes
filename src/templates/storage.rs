@@ -921,8 +921,11 @@ pub const PROJECT_TEMPLATE_NAME: &str = "Project";
 /// The built-in Project template's page.
 const DEFAULT_PROJECT_PAGE: &str = "---\nProject: {{project}}\nDate: {{date}}\n---\nWhat this project is, and what done looks like.\n";
 
+/// The built-in Project template's build log (§76 log to project adds to it).
+const DEFAULT_PROJECT_LOG: &str = "# {{project}} log\n";
+
 /// The folder template named "Project" (any case), creating the built-in one
-/// first if the workspace has none: a page plus a `task` database (Task,
+/// first if the workspace has none: a page, a `Log.md` build log and a `task` database (Task,
 /// Status To Do / In Progress / Done, Description, Due Date), saved as a
 /// kanban view. Returns the template's path and whether it was just made.
 pub fn ensure_project_template(root: &Path) -> io::Result<(String, bool)> {
@@ -937,6 +940,7 @@ pub fn ensure_project_template(root: &Path) -> io::Result<(String, bool)> {
     let dir = root.join(&rel);
     fs::create_dir_all(&dir)?;
     fs::write(dir.join(crate::storage::helpers::overview_note_name(PROJECT_TEMPLATE_NAME)), DEFAULT_PROJECT_PAGE)?;
+    fs::write(dir.join(crate::mdtext::PROJECT_LOG_NOTE), DEFAULT_PROJECT_LOG)?;
     use crate::databases::{generate_id, ColumnDef, ColumnType, DatabaseSchema, COL_ID_PREFIX};
     let col = |name: &str, column_type: ColumnType, options: &[&str]| ColumnDef {
         id: generate_id(COL_ID_PREFIX),
@@ -1404,6 +1408,7 @@ mod tests {
         assert_eq!(made.path, "Projects/Active/Desk");
         let page = fs::read_to_string(root.join("Projects/Active/Desk/.Desk.md")).unwrap();
         assert!(page.starts_with("---\nProject: Desk\nDate: 20"), "{page}");
+        assert_eq!(fs::read_to_string(root.join("Projects/Active/Desk/Log.md")).unwrap(), "# Desk log\n");
         let db = get_database(root, "Projects/Active/Desk/task").unwrap();
         let names: Vec<_> = db.schema.columns.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["Task", "Status", "Description", "Due Date"]);

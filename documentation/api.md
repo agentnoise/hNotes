@@ -444,7 +444,7 @@ Ticks a task-database row done from a task list (Today, folder pages): sets its 
 
 **POST** `/api/v1/mcp?workspace=<name or id>`
 
-Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row`, `create_database`, `add_database_column`, `add_select_options` (nothing deletes, moves or renames). See [mcp.md](mcp.md).
+Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row`, `create_database`, `add_database_column`, `add_select_options`, `log_to_project` (nothing deletes, moves or renames). See [mcp.md](mcp.md).
 
 ### System
 
@@ -1252,6 +1252,7 @@ All errors return JSON:
 | GET    | `/api/v1/daily-notes`           | Daily notes by date (§75, see daily_notes.md)                |
 | GET    | `/api/v1/daily-notes/tidy`      | Plan renaming daily notes to the date format (§75)           |
 | POST   | `/api/v1/daily-notes/tidy`      | Rename the ticked daily notes and update links (§75)         |
+| POST   | `/api/v1/project-log`           | Add a dated entry to a project's Log.md (§76, see project_log.md) |
 | DELETE | `/api/v1/templates/*path`       | Permanently delete a template                                |
 
 All template endpoints support `?root=` workspace scoping.

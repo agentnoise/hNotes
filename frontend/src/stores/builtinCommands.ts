@@ -13,6 +13,7 @@ import { openSwitcher } from './quickSwitcher.svelte';
 import { openGraph } from './globalGraph.svelte';
 import { openCreateItemModal } from './createItemModal.svelte';
 import { openNewProject } from './newProject.svelte';
+import { openLogToProject, canLogToProject } from './logToProject.svelte';
 import { getActions as getAiActions, isActionEnabled as isAiActionEnabled } from './aiActions.svelte';
 import { invokeAiAction } from '@utils/aiActionRunner';
 
@@ -55,6 +56,13 @@ export function registerBuiltinCommands(): void {
   registerCommand({ id: 'file.newNote', title: 'New Note', group: 'File', run: () => openCreateItemModal('note', null) });
   registerCommand({ id: 'file.newFolder', title: 'New Folder', group: 'File', run: () => openCreateItemModal('folder', null) });
   registerCommand({ id: 'file.newProject', title: 'New Project', group: 'File', run: openNewProject });
+  registerCommand({
+    id: 'edit.logToProject',
+    title: 'Log to Project…',
+    group: 'Edit',
+    when: canLogToProject,
+    run: openLogToProject,
+  });
 
   // §63 AI Actions — one command per built-in action, hidden when disabled.
   for (const action of getAiActions()) {

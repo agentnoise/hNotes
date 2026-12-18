@@ -1090,7 +1090,7 @@ mod tests {
         let (_, rw) = post(&f.app, Some(&f.rw_key), "/api/v1/mcp", list).await;
         assert_eq!(ro["result"]["tools"].as_array().unwrap().len(), 9);
         let rw_tools = rw["result"]["tools"].as_array().unwrap();
-        assert_eq!(rw_tools.len(), 19);
+        assert_eq!(rw_tools.len(), 20);
         assert!(rw_tools.iter().any(|t| t["name"] == "edit_note" && t["annotations"]["destructiveHint"] == true));
 
         let r = call(&f, "create_note", json!({ "path": "New.md", "content": "x" })).await;
@@ -1280,4 +1280,65 @@ mod tests {
         assert!(!f.root.join("y.hnotesdb").exists());
     }
 
+
+    #[tokio::test]
+    async fn log_to_project_writes_the_log_and_links_the_daily_note() {
+        let f = fixture();
+        std::fs::create_dir_all(f.root.join("Daily")).unwrap();
+        std::fs::write(f.root.join("Daily/2026-12-18.md"), "Shop day.\n").unwrap();
+        let r = write(&f, "log_to_project", json!({ "project": "lamp", "text": "Glued the base.", "date": "2026-12-18" })).await;
+        assert_eq!(r["log_path"], "Projects/Lamp/Log.md");
+        assert_eq!(r["link"], "Projects/Lamp/Log#2026-12-18");
+        assert_eq!(r["created"], true);
+        assert_eq!(r["daily_note"], "Daily/2026-12-18.md");
+        assert_eq!(
+            note(&f, "Projects/Lamp/Log.md"),
+            "# Lamp log\n\n## 2026-12-18\n\nGlued the base. (from [[Daily/2026-12-18|2026-12-18]])\n"
+        );
+        assert_eq!(
+            note(&f, "Daily/2026-12-18.md"),
+            "Shop day.\n\nLogged to [[Projects/Lamp/Log#2026-12-18|Lamp]]: Glued the base.\n"
+        );
+
+        // An earlier day, with no daily note: goes before, no link.
+        let r = write(&f, "log_to_project", json!({ "project": "Projects/Lamp", "text": "Cut parts.", "date": "2026-12-01" })).await;
+        assert_eq!(r["created"], false);
+        assert!(r["daily_note"].is_null());
+        assert_eq!(
+            note(&f, "Projects/Lamp/Log.md"),
+            "# Lamp log\n\n## 2026-12-01\n\nCut parts.\n\n## 2026-12-18\n\nGlued the base. (from [[Daily/2026-12-18|2026-12-18]])\n"
+        );
+
+        assert!(write_err(&f, "log_to_project", json!({ "project": "Kiln", "text": "x" })).await.contains("Lamp"));
+        assert!(write_err(&f, "log_to_project", json!({ "project": "Lamp", "text": "x", "date": "18/12" })).await.contains("YYYY-MM-DD"));
+        assert!(write_err(&f, "log_to_project", json!({ "project": "Nope/Kiln", "text": "x" })).await.contains("No project folder"));
+        let r = call(&f, "log_to_project", json!({ "project": "Lamp", "text": "x" })).await;
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("read-only"));
+
+        // The REST endpoint the editor uses.
+        let log_uri = format!(
+            "/api/v1/project-log?root={}",
+            percent_encoding::utf8_percent_encode(&f.root.to_string_lossy(), percent_encoding::NON_ALPHANUMERIC)
+        );
+        let (status, body) = post(
+            &f.app,
+            Some(&f.rw_key),
+            &log_uri,
+            json!({ "project": "Projects/Lamp", "text": "Wired it.", "date": "2026-12-18", "source": "Daily/2026-12-18.md" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["link"], "Projects/Lamp/Log#2026-12-18");
+        assert!(note(&f, "Projects/Lamp/Log.md").ends_with(
+            "Glued the base. (from [[Daily/2026-12-18|2026-12-18]])\n\nWired it. (from [[Daily/2026-12-18|2026-12-18]])\n"
+        ));
+        for bad in [
+            json!({ "project": "Projects/Lamp", "text": " " }),
+            json!({ "project": ".hnotes", "text": "x" }),
+            json!({ "project": "Projects/Lamp", "text": "x", "source": "../etc/passwd" }),
+        ] {
+            let (status, _) = post(&f.app, Some(&f.rw_key), &log_uri, bad).await;
+            assert!(status.is_client_error(), "{status}");
+        }
+    }
 }

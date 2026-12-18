@@ -73,6 +73,7 @@
   import { getIsOpen as getWikilinkCreateOpen, getTargetName as getWikilinkTargetName, resolveWikilinkClick, handleConfirmCreate as handleWikilinkConfirmCreate, handleCancelCreate as handleWikilinkCancelCreate } from '@stores/wikilinkCreate.svelte';
   import { getIsOpen as getAIPromptOpen, getTitle as getAIPromptTitle, getMessage as getAIPromptMessage, getPlaceholder as getAIPromptPlaceholder, getSubmitLabel as getAIPromptSubmitLabel, submitPromptModal, cancelPromptModal } from '@stores/aiPromptModal.svelte';
   import { createBannerModalHandlers } from '@hooks/useNoteBannerModals';
+  import { setLogEditor, clearLogEditor } from '@stores/logToProject.svelte';
   /** Scroll event listener reference for cleanup */
   let scrollListener: (() => void) | null = null;
 
@@ -313,6 +314,7 @@
 
     untrack(() => {
       if (editor) {
+        clearLogEditor(editor);
         editor.destroy();
         editor = null;
         clearEditorSelectionText();
@@ -359,6 +361,9 @@
           { placeholder: overviewFolderOf(path) !== null ? 'Notes about this folder' : undefined },
         ) as Editor;
         editor = newEditor;
+        // §76 "Log to project…" works on the last editor focused.
+        setLogEditor(newEditor, path);
+        newEditor.on('focus', () => setLogEditor(newEditor, path));
 
         // Focus the editor, restore cursor position, then restore scroll position.
         // Order matters: focus() → setTextSelection() → scrollTop
@@ -532,6 +537,7 @@
         scrollListener = null;
       }
       if (editor) {
+        clearLogEditor(editor);
         editor.destroy();
         clearEditorSelectionText();
       }

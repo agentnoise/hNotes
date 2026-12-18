@@ -64,6 +64,7 @@ For Claude Code: `claude mcp add --transport http hnotes "<address>" --header "A
 | `create_database` | A new database in a folder (created if missing), from `columns` (`name`, `type`: text, number, select, multi_select, date, checkbox, url, note_link; `options` for selects) and/or `preset: "tasks"` (Task, Status To Do / In Progress / Done, Description, Due Date: a task database for Today and `open_tasks`). The file is the lowercased name (`Task` → `task.hnotesdb`); refused if it exists. Column names must be unique. |
 | `add_database_column` | One column at the end; existing rows leave it empty. |
 | `add_select_options` | Options added after a select or multi-select column's own; ones it has (case aside) are skipped. |
+| `log_to_project` | A dated entry in a project's build log (`<project>/Log.md`, under `## YYYY-MM-DD`, created on first use). The project is a folder name in Today's projects folder, or a path. When that day has a daily note, the entry links to it and the daily note gets a line linking to the entry. See [project_log.md](project_log.md). |
 
 Changes go through the same code as the app, so search, tags, Today and folder pages pick them up straight away.
 

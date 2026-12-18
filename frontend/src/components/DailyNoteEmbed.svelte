@@ -22,6 +22,7 @@
   import { openTab } from '@stores/tabs.svelte';
   import { resolveWikilinkClick } from '@stores/wikilinkCreate.svelte';
   import { refreshTags } from '@stores/tags.svelte';
+  import { setLogEditor, clearLogEditor } from '@stores/logToProject.svelte';
 
   interface Props {
     /** Called after each save, so the page can refresh its lists. */
@@ -61,6 +62,8 @@
       undefined,
       { placeholder: "Write today's note…" },
     ) as Editor;
+    const ed = editor;
+    ed.on('focus', () => setLogEditor(ed, path));
     phase = 'ready';
   }
 
@@ -105,6 +108,7 @@
     destroyed = true;
     // Leaving Today (e.g. to open this note in a tab): save what's pending.
     void saver?.flush();
+    if (editor) clearLogEditor(editor);
     editor?.destroy();
   });
 

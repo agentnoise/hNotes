@@ -22,6 +22,7 @@ use super::{err_text, opt_str, req_str, tool, visible_path};
 use crate::api::helpers::WorkspaceQuery;
 use crate::api::state::{blocking, AppState};
 use crate::databases::task_rows;
+use crate::mdtext::append_text;
 use crate::databases::{ColumnDef, ColumnType, HnotesDatabase};
 
 pub const WRITE_TOOLS: &[&str] = &[
@@ -35,6 +36,7 @@ pub const WRITE_TOOLS: &[&str] = &[
     "create_database",
     "add_database_column",
     "add_select_options",
+    "log_to_project",
 ];
 
 /// Column types a tool may ask for.
@@ -256,6 +258,26 @@ pub fn tool_list() -> Vec<Value> {
             false,
             true,
         ),
+        annotated(
+            tool(
+                "log_to_project",
+                "Log to a project",
+                "Add a dated entry to a project's build log: the text goes under a '## YYYY-MM-DD' heading in \
+                 '<project>/Log.md' (created on first use, days kept in date order). When that day has a daily \
+                 note, the entry links to it and the daily note gets a line linking to the entry.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string", "description": "A project's folder name (e.g. 'Lamp', looked up in the Today page's projects folder) or its folder path" },
+                        "text": { "type": "string", "description": "Markdown to log" },
+                        "date": { "type": "string", "description": "YYYY-MM-DD; default today" },
+                    },
+                    "required": ["project", "text"],
+                }),
+            ),
+            false,
+            false,
+        ),
     ]
 }
 
@@ -440,6 +462,40 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
             let col = db.schema.columns.iter().find(|c| c.name.eq_ignore_ascii_case(&name)).expect("column kept");
             Ok(json!({ "changed": true, "column": col.name, "options": col.options }))
         }
+        "log_to_project" => {
+            let project = resolve_project(&root, &req_str(args, "project")?).await?;
+            let text = req_str(args, "text")?;
+            let date = opt_str(args, "date").filter(|d| !d.is_empty());
+            let day = match &date {
+                Some(d) => chrono::NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").map_err(|_| "The date must be YYYY-MM-DD".to_string())?,
+                None => chrono::Local::now().date_naive(),
+            };
+            let daily = daily_note_for(state, &root, day).await;
+            let log = crate::api::project_log::write_log(
+                state,
+                &root,
+                crate::api::project_log::LogRequest { project, text: text.clone(), date: Some(day.to_string()), source: daily.clone() },
+            )
+            .await
+            .map_err(err_text)?;
+            let mut linked = false;
+            if let Some(path) = &daily {
+                let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+                let mut gist: String = first.chars().take(80).collect();
+                if gist.len() < first.len() {
+                    gist.push('…');
+                }
+                let line = format!("Logged to [[{}|{}]]: {gist}", log.link, log.project_name);
+                linked = edit(state, &root, path, |c| append_text(c, &line, None)).await.is_ok();
+            }
+            Ok(json!({
+                "log_path": log.log_path,
+                "date": log.date,
+                "link": log.link,
+                "created": log.created,
+                "daily_note": if linked { json!(daily) } else { Value::Null },
+            }))
+        }
         other => Err(format!("Unknown tool: {other}")),
     }
 }
@@ -599,109 +655,70 @@ async fn edit(
     Ok(json!({ "path": resp.path, "changed": true, "modified": resp.modified }))
 }
 
+/// The project folder for `log_to_project`: a path as given, or a folder
+/// name looked up in the Today page's projects folder (default
+/// `Projects/Active`, then `Projects`).
+async fn resolve_project(root: &Option<String>, project: &str) -> Result<String, String> {
+    let project = project.trim().trim_matches('/');
+    if project.contains('/') {
+        return visible_path(project);
+    }
+    visible_path(project)?;
+    let dir = root_dir(root);
+    let wanted = project.to_string();
+    blocking(move || -> std::io::Result<Result<String, String>> {
+        let docs = crate::storage::workspace_config::read_all(&dir)?;
+        let setting = docs
+            .get("today")
+            .and_then(|t| t.get("projectsFolder"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().trim_matches('/').to_string())
+            .filter(|s| !s.is_empty());
+        let folders = match setting {
+            Some(s) => vec![s],
+            None => vec!["Projects/Active".to_string(), "Projects".to_string()],
+        };
+        let mut seen = Vec::new();
+        for folder in folders {
+            let Ok(entries) = std::fs::read_dir(dir.join(&folder)) else { continue };
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') || !e.path().is_dir() {
+                    continue;
+                }
+                if name.eq_ignore_ascii_case(&wanted) {
+                    return Ok(Ok(format!("{folder}/{name}")));
+                }
+                seen.push(name);
+            }
+            seen.sort();
+            let list = if seen.is_empty() { "none".to_string() } else { seen.join(", ") };
+            return Ok(Err(format!("No project named \"{wanted}\" in {folder}. Projects: {list}")));
+        }
+        Ok(Err(format!("No projects folder found; give the project's folder path instead of \"{wanted}\"")))
+    })
+    .await
+    .map_err(err_text)?
+    .map_err(|e| e.to_string())?
+}
+
+/// The workspace's daily note for `day`, if there is one.
+async fn daily_note_for(state: &AppState, root: &Option<String>, day: chrono::NaiveDate) -> Option<String> {
+    let root = root.clone()?;
+    let config = state.workspace_manager.config().await;
+    let folder = config
+        .workspaces
+        .iter()
+        .find(|w| w.root_path == root)
+        .and_then(|w| w.settings.get(crate::workspaces::starter::DAILY_NOTE_FOLDER_KEY).cloned())
+        .unwrap_or_else(|| "Daily".to_string());
+    let want = day.format("%Y-%m-%d").to_string();
+    let (notes, _) = blocking(move || crate::daily::scan(std::path::Path::new(&root), &folder)).await.ok()?.ok()?;
+    notes.into_iter().find(|n| n.date == want).map(|n| n.path)
+}
+
 fn single_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn is_list_item(line: &str) -> bool {
-    let t = line.trim_start();
-    t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") || {
-        let digits = t.chars().take_while(char::is_ascii_digit).count();
-        digits > 0 && (t[digits..].starts_with(". ") || t[digits..].starts_with(") "))
-    }
-}
-
-/// `(level, text)` of an ATX heading line.
-fn heading_of(line: &str) -> Option<(usize, &str)> {
-    let t = line.trim_start();
-    let level = t.chars().take_while(|c| *c == '#').count();
-    if !(1..=6).contains(&level) {
-        return None;
-    }
-    let rest = &t[level..];
-    if !rest.is_empty() && !rest.starts_with(' ') && !rest.starts_with('\t') {
-        return None;
-    }
-    Some((level, rest.trim().trim_end_matches('#').trim()))
-}
-
-/// Indexes of lines that are real headings: not inside frontmatter or a
-/// fenced code block.
-fn heading_lines(lines: &[&str]) -> Vec<(usize, usize, String)> {
-    let mut out = Vec::new();
-    let mut in_fence = false;
-    let mut start = 0;
-    if lines.first().map(|l| l.trim_end()) == Some("---") {
-        if let Some(end) = lines.iter().skip(1).position(|l| l.trim_end() == "---") {
-            start = end + 2;
-        }
-    }
-    for (i, line) in lines.iter().enumerate().skip(start) {
-        let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            in_fence = !in_fence;
-            continue;
-        }
-        if !in_fence {
-            if let Some((level, text)) = heading_of(line) {
-                out.push((i, level, text.to_string()));
-            }
-        }
-    }
-    out
-}
-
-/// Add `text` at the end of the note, or of the section under `heading`.
-/// List items follow a list directly; anything else gets a blank line first.
-pub(crate) fn append_text(content: &str, text: &str, heading: Option<&str>) -> Result<String, String> {
-    let text = text.trim_matches('\n');
-    if text.trim().is_empty() {
-        return Err("Nothing to add: text is empty".into());
-    }
-    let lines: Vec<&str> = content.lines().collect();
-    let (insert_after, section_end) = match heading {
-        None => (lines.len(), lines.len()),
-        Some(h) => {
-            let heads = heading_lines(&lines);
-            let want = h.trim().trim_start_matches('#').trim();
-            let (idx, level, _) = heads
-                .iter()
-                .find(|(_, _, t)| t.eq_ignore_ascii_case(want))
-                .ok_or_else(|| {
-                    let names: Vec<&str> = heads.iter().map(|(_, _, t)| t.as_str()).collect();
-                    if names.is_empty() {
-                        format!("No heading \"{want}\" in this note (it has no headings)")
-                    } else {
-                        format!("No heading \"{want}\". Headings: {}", names.join(", "))
-                    }
-                })?;
-            let end = heads
-                .iter()
-                .find(|(i, l, _)| i > idx && l <= level)
-                .map_or(lines.len(), |(i, _, _)| *i);
-            (end, end)
-        }
-    };
-    // Last non-blank line before the insertion point (but not above the heading).
-    let mut last = insert_after;
-    while last > 0 && lines[last - 1].trim().is_empty() {
-        last -= 1;
-    }
-    let mut out: Vec<String> = lines[..last].iter().map(|s| s.to_string()).collect();
-    let first_new = text.lines().next().unwrap_or("");
-    let joins_list = last > 0 && is_list_item(lines[last - 1]) && is_list_item(first_new);
-    let after_heading = last > 0 && heading_of(lines[last - 1]).is_some();
-    if last > 0 && !joins_list && !(after_heading && heading.is_some()) {
-        out.push(String::new());
-    }
-    out.extend(text.lines().map(str::to_string));
-    if section_end < lines.len() {
-        out.push(String::new());
-        out.extend(lines[section_end..].iter().map(|s| s.to_string()));
-    }
-    let mut s = out.join("\n");
-    s.push('\n');
-    Ok(s)
 }
 
 pub(crate) fn replace_once(content: &str, old: &str, new: &str) -> Result<String, String> {
