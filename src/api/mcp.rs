@@ -1,0 +1,960 @@
+//! §72 — read-only MCP server.
+//!
+//! `POST /api/v1/mcp` speaks the Model Context Protocol over Streamable HTTP
+//! (stateless: every request is a single JSON-RPC message, every reply a
+//! single `application/json` body, no SSE stream and no session id), so any
+//! MCP client — Claude Desktop/Code, or any other vendor's — can search and
+//! read a workspace.
+//!
+//! **Auth.** A `Authorization: Bearer <api key>` header is required (§35
+//! keys); a session cookie alone is refused, which also closes the
+//! DNS-rebinding / cross-site route the MCP spec warns about. Every tool is
+//! read-only and needs the key's `read` permission. `permission_guard` maps
+//! this POST to `Read` instead of `Write` (see `middleware.rs`).
+//!
+//! **Workspace.** `?workspace=<name or id>` on the endpoint URL picks the
+//! workspace; without it the app's active workspace is used.
+//!
+//! **Tools are thin adapters over the HTTP handlers** (search, notes, tags,
+//! §67 query, databases, folder overview, §51 related notes), so behaviour
+//! stays identical to the app's. Paths with a hidden segment (`.hnotes/…`,
+//! `.ai-config.json`, overview notes) are refused: the tools only reach the
+//! user's own notes and databases.
+
+use axum::body::Bytes;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use super::auth::AuthInfo;
+use super::error::AppError;
+use super::helpers::WorkspaceQuery;
+use super::state::AppState;
+use crate::auth::Permission;
+
+/// Protocol revisions this server speaks. A client asking for one of these
+/// gets it back; any other request is answered with the newest.
+const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// Rows returned by `read_database` unless the caller asks for more.
+const DEFAULT_DB_ROWS: usize = 200;
+const MAX_DB_ROWS: usize = 1000;
+/// Entries returned by `list_folder`.
+const MAX_LIST_ENTRIES: usize = 500;
+
+const INSTRUCTIONS: &str = "hnotes is a markdown notebook. Notes are .md files in folders; \
+databases are .hnotesdb tables (projects keep their tasks in one). Paths are relative to the \
+workspace root and use '/'. Start with search_notes or list_folder, then read_note. Use \
+open_tasks for what is outstanding and query for questions over many notes. This server \
+is read-only.";
+
+#[derive(Debug, Deserialize, Default)]
+pub struct McpQuery {
+    /// Workspace name or id. Defaults to the active workspace.
+    pub workspace: Option<String>,
+}
+
+/// GET is for a server-to-client SSE stream, which this stateless server
+/// doesn't offer; the spec says answer 405.
+pub async fn mcp_get() -> Response {
+    (StatusCode::METHOD_NOT_ALLOWED, "This MCP endpoint takes POST only").into_response()
+}
+
+pub async fn mcp_post(
+    State(state): State<AppState>,
+    Query(q): Query<McpQuery>,
+    auth: Option<Extension<AuthInfo>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let bearer = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.len() > 7 && v[..7].eq_ignore_ascii_case("bearer "));
+    if !bearer {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "MCP needs an API key: send Authorization: Bearer <key>" })),
+        )
+            .into_response();
+    }
+    let can_read = auth
+        .map(|Extension(info)| super::auth::require_permission(&info.permissions, Permission::Read))
+        .unwrap_or(false);
+    if !can_read {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "This API key lacks the read permission" })),
+        )
+            .into_response();
+    }
+
+    let msg: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => return rpc_reply(rpc_error(Value::Null, -32700, "Parse error")),
+    };
+    if msg.is_array() {
+        return rpc_reply(rpc_error(Value::Null, -32600, "Batched requests are not supported"));
+    }
+    let Some(method) = msg.get("method").and_then(Value::as_str) else {
+        // A JSON-RPC response from the client (we never send requests) or junk.
+        return match msg.get("id") {
+            Some(id) if msg.get("result").is_none() && msg.get("error").is_none() => {
+                rpc_reply(rpc_error(id.clone(), -32600, "Invalid request"))
+            }
+            _ => StatusCode::ACCEPTED.into_response(),
+        };
+    };
+    // Notifications (no id) get 202 and no body.
+    let Some(id) = msg.get("id").cloned() else {
+        return StatusCode::ACCEPTED.into_response();
+    };
+    let params = msg.get("params").cloned().unwrap_or(Value::Null);
+
+    let reply = match method {
+        "initialize" => rpc_result(id, initialize(&params)),
+        "ping" => rpc_result(id, json!({})),
+        "tools/list" => rpc_result(id, json!({ "tools": tool_list() })),
+        "tools/call" => match resolve_root(&state, q.workspace.as_deref()).await {
+            Ok(root) => {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                if !tool_list().iter().any(|t| t["name"] == name) {
+                    rpc_error(id, -32602, &format!("Unknown tool: {name}"))
+                } else {
+                    rpc_result(id, tool_result(call_tool(&state, &root, name, &args).await))
+                }
+            }
+            Err(e) => rpc_result(id, tool_result(Err(e))),
+        },
+        other => rpc_error(id, -32601, &format!("Method not found: {other}")),
+    };
+    rpc_reply(reply)
+}
+
+fn initialize(params: &Value) -> Value {
+    let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
+    let version = PROTOCOL_VERSIONS
+        .iter()
+        .find(|v| **v == asked)
+        .copied()
+        .unwrap_or(PROTOCOL_VERSIONS[0]);
+    json!({
+        "protocolVersion": version,
+        "capabilities": { "tools": { "listChanged": false } },
+        "serverInfo": { "name": "hnotes", "title": "hnotes", "version": env!("CARGO_PKG_VERSION") },
+        "instructions": INSTRUCTIONS,
+    })
+}
+
+fn rpc_result(id: Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn rpc_error(id: Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+fn rpc_reply(v: Value) -> Response {
+    (StatusCode::OK, Json(v)).into_response()
+}
+
+/// A tool outcome as MCP `CallToolResult`: JSON text for every client, plus
+/// `structuredContent` for clients that read it. Failures are tool errors
+/// (`isError`), which the model sees and can correct, not protocol errors.
+fn tool_result(r: Result<Value, String>) -> Value {
+    match r {
+        Ok(v) => {
+            let text = serde_json::to_string_pretty(&v).unwrap_or_default();
+            let mut out = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
+            if v.is_object() {
+                out["structuredContent"] = v;
+            }
+            out
+        }
+        Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
+    }
+}
+
+// ---- workspace ------------------------------------------------------------
+
+async fn resolve_root(state: &AppState, wanted: Option<&str>) -> Result<String, String> {
+    let config = state.workspace_manager.config().await;
+    let names = || {
+        config
+            .workspaces
+            .iter()
+            .map(|w| w.name.clone())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let ws = match wanted.map(str::trim).filter(|w| !w.is_empty()) {
+        Some(w) => config
+            .workspaces
+            .iter()
+            .find(|ws| ws.id == w || ws.name.eq_ignore_ascii_case(w))
+            .ok_or_else(|| format!("No workspace named \"{w}\". Workspaces: {}", names()))?,
+        None => config
+            .active_workspace_id
+            .as_deref()
+            .and_then(|id| config.workspaces.iter().find(|ws| ws.id == id))
+            .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
+            .ok_or_else(|| {
+                format!(
+                    "No active workspace. Add ?workspace=<name> to the MCP URL. Workspaces: {}",
+                    names()
+                )
+            })?,
+    };
+    Ok(ws.root_path.clone())
+}
+
+// ---- tools ----------------------------------------------------------------
+
+fn tool(name: &str, title: &str, description: &str, schema: Value) -> Value {
+    json!({
+        "name": name,
+        "title": title,
+        "description": description,
+        "inputSchema": schema,
+        "annotations": { "title": title, "readOnlyHint": true, "openWorldHint": false },
+    })
+}
+
+fn path_schema(description: &str) -> Value {
+    json!({
+        "type": "object",
+        "properties": { "path": { "type": "string", "description": description } },
+        "required": ["path"],
+    })
+}
+
+pub fn tool_list() -> Vec<Value> {
+    vec![
+        tool(
+            "search_notes",
+            "Search notes",
+            "Search the notebook. Returns matching notes with path, title, a snippet and why each matched. \
+             'hybrid' (default) combines matching words with similar meaning; 'semantic' finds notes about \
+             the same idea in other words; 'keyword' only matches the words given. Semantic modes fall back \
+             to keyword when semantic search is off for the workspace.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "What to look for" },
+                    "mode": { "type": "string", "enum": ["hybrid", "semantic", "keyword"] },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Default 10" },
+                },
+                "required": ["query"],
+            }),
+        ),
+        tool(
+            "read_note",
+            "Read a note",
+            "Read a markdown note's full text, including its YAML frontmatter (tags and attributes).",
+            path_schema("Note path, e.g. 'Projects/Lamp/Notes.md'"),
+        ),
+        tool(
+            "list_folder",
+            "List a folder",
+            "List the notes, databases, whiteboards and subfolders in a folder. Use '' for the top level. \
+             'recursive' lists everything below the folder.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Folder path; '' for the top level" },
+                    "recursive": { "type": "boolean", "description": "Default false" },
+                },
+            }),
+        ),
+        tool(
+            "list_tags",
+            "List tags",
+            "List every tag in the notebook with how many notes carry it.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "notes_with_tag",
+            "Notes with a tag",
+            "List the notes that carry a tag.",
+            json!({
+                "type": "object",
+                "properties": { "tag": { "type": "string", "description": "Tag, without '#'" } },
+                "required": ["tag"],
+            }),
+        ),
+        tool(
+            "open_tasks",
+            "Open tasks",
+            "Counts of open and done tasks in a folder (or the whole notebook), with the most pressing open \
+             ones: database tasks overdue or due within a week first, then the most recently changed. Covers \
+             markdown checkboxes and task databases; archived folders are skipped. For every task use query \
+             with from='$tasks'.",
+            json!({
+                "type": "object",
+                "properties": { "folder": { "type": "string", "description": "Folder path; omit for everything" } },
+            }),
+        ),
+        tool(
+            "read_database",
+            "Read a database",
+            "Read a database (.hnotesdb): its columns and rows, each row keyed by column name.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Database path, with or without .hnotesdb" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_DB_ROWS, "description": "Rows to return, default 200" },
+                },
+                "required": ["path"],
+            }),
+        ),
+        tool(
+            "query",
+            "Query notes or a database",
+            "Run one read-only SQL SELECT (SQLite). from='notes': table `notes` with columns path, name, \
+             folder, created, modified (unix seconds), word_count, tags (JSON array) and fm (frontmatter as \
+             JSON; use json_extract(fm, '$.status')). from='$tasks': table `tasks` of markdown checkbox tasks \
+             with path, line_number, text, done (0/1), tags, note_modified (unix seconds). \
+             from='<database path>': table `data`, columns written in square brackets by name, e.g. \
+             SELECT [Task], [Due Date] FROM data WHERE [Status] != 'Done' (read_database shows the names).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "from": { "type": "string", "description": "'notes', '$tasks' or a database path" },
+                    "sql": { "type": "string", "description": "A single SELECT statement" },
+                },
+                "required": ["from", "sql"],
+            }),
+        ),
+        tool(
+            "related_notes",
+            "Related notes",
+            "Notes most similar in meaning to a given note. Empty when semantic search is off for the workspace.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Note path" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Default 5" },
+                },
+                "required": ["path"],
+            }),
+        ),
+    ]
+}
+
+async fn call_tool(state: &AppState, root: &str, name: &str, args: &Value) -> Result<Value, String> {
+    let root = Some(root.to_string());
+    match name {
+        "search_notes" => {
+            let query = req_str(args, "query")?;
+            let mode = match opt_str(args, "mode").as_deref() {
+                Some("semantic") => "semantic",
+                Some("keyword") | Some("lexical") => "lexical",
+                _ => "hybrid",
+            };
+            let limit = opt_usize(args, "limit").unwrap_or(10).clamp(1, 50);
+            let (_, Json(resp)) = super::search::search_notes(
+                State(state.clone()),
+                Query(super::search::SearchQuery {
+                    q: Some(query),
+                    root,
+                    mode: Some(mode.to_string()),
+                    limit: Some(limit),
+                }),
+            )
+            .await
+            .map_err(err_text)?;
+            to_value(resp)
+        }
+        "read_note" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let resp = super::notes::get_note(
+                State(state.clone()),
+                Path(path.clone()),
+                Query(WorkspaceQuery { root }),
+            )
+            .await
+            .map_err(err_text)?;
+            let modified = resp
+                .headers()
+                .get("X-Modified-Time")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok());
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .map_err(|_| "Could not read the note".to_string())?;
+            Ok(json!({
+                "path": path,
+                "modified": modified,
+                "content": String::from_utf8_lossy(&bytes),
+            }))
+        }
+        "list_folder" => {
+            let folder = opt_str(args, "path").unwrap_or_default();
+            let folder = folder.trim_matches('/').to_string();
+            if !folder.is_empty() {
+                visible_path(&folder)?;
+            }
+            let recursive = args.get("recursive").and_then(Value::as_bool).unwrap_or(false);
+            let Json(tree) = super::files::get_file_tree(
+                State(state.clone()),
+                Query(WorkspaceQuery { root }),
+            )
+            .await
+            .map_err(err_text)?;
+            list_folder(&tree, &folder, recursive)
+        }
+        "list_tags" => {
+            let Json(tags) = super::tags::list_tags(State(state.clone()), Query(WorkspaceQuery { root }))
+                .await
+                .map_err(err_text)?;
+            Ok(json!({ "tags": tags }))
+        }
+        "notes_with_tag" => {
+            let tag = req_str(args, "tag")?;
+            let tag = tag.trim_start_matches('#').to_string();
+            let (_, Json(notes)) = super::tags::get_notes_for_tag(
+                State(state.clone()),
+                Path(tag.clone()),
+                Query(WorkspaceQuery { root }),
+            )
+            .await
+            .map_err(err_text)?;
+            Ok(json!({ "tag": tag, "notes": notes }))
+        }
+        "open_tasks" => {
+            let folder = opt_str(args, "folder").unwrap_or_default();
+            let folder = folder.trim_matches('/').to_string();
+            if !folder.is_empty() {
+                visible_path(&folder)?;
+            }
+            let Json(overview) = super::folder_overview::get_folder_overview(
+                State(state.clone()),
+                Query(super::folder_overview::FolderOverviewQuery {
+                    path: Some(folder.clone()),
+                    root,
+                    skip_archived_tasks: true,
+                    task_folders: None,
+                    skip_task_folders: None,
+                }),
+            )
+            .await
+            .map_err(err_text)?;
+            Ok(json!({ "folder": folder, "tasks": overview.tasks }))
+        }
+        "read_database" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let path = path.strip_suffix(".hnotesdb").unwrap_or(&path).to_string();
+            let limit = opt_usize(args, "limit").unwrap_or(DEFAULT_DB_ROWS).clamp(1, MAX_DB_ROWS);
+            let Json(db) = super::databases::get_database(
+                State(state.clone()),
+                Path(path.clone()),
+                Query(WorkspaceQuery { root }),
+            )
+            .await
+            .map_err(err_text)?;
+            Ok(database_json(&path, &db, limit))
+        }
+        "query" => {
+            let from = req_str(args, "from")?;
+            if from != "notes" && from != "$tasks" {
+                visible_path(&from)?;
+            }
+            let from = from.strip_suffix(".hnotesdb").unwrap_or(&from).to_string();
+            let sql = req_str(args, "sql")?;
+            let (_, Json(result)) = super::notequery::post_query(
+                State(state.clone()),
+                Query(WorkspaceQuery { root }),
+                Json(super::notequery::UnifiedQueryRequest { from, sql }),
+            )
+            .await
+            .map_err(err_text)?;
+            Ok(query_json(&result))
+        }
+        "related_notes" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let limit = opt_usize(args, "limit").unwrap_or(5).clamp(1, 20);
+            let (_, Json(resp)) = super::embeddings::embeddings_related(
+                State(state.clone()),
+                Query(super::embeddings::RelatedQuery { root, path: Some(path), limit: Some(limit) }),
+            )
+            .await
+            .map_err(err_text)?;
+            to_value(resp)
+        }
+        other => Err(format!("Unknown tool: {other}")),
+    }
+}
+
+// ---- helpers --------------------------------------------------------------
+
+fn req_str(args: &Value, key: &str) -> Result<String, String> {
+    match args.get(key).and_then(Value::as_str) {
+        Some(s) if !s.trim().is_empty() => Ok(s.trim().to_string()),
+        _ => Err(format!("Missing required argument: {key}")),
+    }
+}
+
+fn opt_str(args: &Value, key: &str) -> Option<String> {
+    args.get(key).and_then(Value::as_str).map(|s| s.trim().to_string())
+}
+
+fn opt_usize(args: &Value, key: &str) -> Option<usize> {
+    args.get(key).and_then(Value::as_u64).map(|n| n as usize)
+}
+
+fn to_value<T: serde::Serialize>(v: T) -> Result<Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+/// Refuse paths with a hidden segment: app internals and secrets live in
+/// dot-files and dot-folders (`.hnotes/`, `.ai-config.json`, `.sessions.json`).
+fn visible_path(path: &str) -> Result<String, String> {
+    let p = path.trim().trim_start_matches('/');
+    if p.split('/').any(|seg| seg.starts_with('.')) {
+        return Err(format!("Not available over MCP: {p}"));
+    }
+    Ok(p.to_string())
+}
+
+/// The user-facing message of an `AppError`: its own message for 4xx errors,
+/// a generic line for internal ones (never leak internals to a client).
+fn err_text(e: AppError) -> String {
+    match e.message {
+        Some(m) => m,
+        None if e.error.kind() == std::io::ErrorKind::NotFound => "Not found".to_string(),
+        None => "Something went wrong reading the notebook".to_string(),
+    }
+}
+
+fn kind_of(node: &crate::storage::FileNode) -> &'static str {
+    if node.is_dir {
+        return "folder";
+    }
+    let name = node.name.to_ascii_lowercase();
+    match name.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("md") => "note",
+        Some("hnotesdb") => "database",
+        Some("whiteboard") => "whiteboard",
+        Some("wnote") => "handwritten note",
+        Some("pdf") => "pdf",
+        _ => "file",
+    }
+}
+
+fn list_folder(
+    tree: &[crate::storage::FileNode],
+    folder: &str,
+    recursive: bool,
+) -> Result<Value, String> {
+    let mut children: &[crate::storage::FileNode] = tree;
+    if !folder.is_empty() {
+        for seg in folder.split('/') {
+            let next = children
+                .iter()
+                .find(|n| n.is_dir && n.name == seg)
+                .ok_or_else(|| format!("No folder \"{folder}\""))?;
+            children = next.children.as_deref().unwrap_or(&[]);
+        }
+    }
+    let mut entries = Vec::new();
+    let mut truncated = false;
+    fn walk(
+        nodes: &[crate::storage::FileNode],
+        recursive: bool,
+        out: &mut Vec<Value>,
+        truncated: &mut bool,
+    ) {
+        for n in nodes {
+            if n.name.starts_with('.') {
+                continue;
+            }
+            if out.len() >= MAX_LIST_ENTRIES {
+                *truncated = true;
+                return;
+            }
+            let mut e = Map::new();
+            e.insert("path".into(), json!(n.path));
+            e.insert("kind".into(), json!(kind_of(n)));
+            if let Some(m) = n.modified {
+                e.insert("modified".into(), json!(m));
+            }
+            out.push(Value::Object(e));
+            if recursive && n.is_dir {
+                walk(n.children.as_deref().unwrap_or(&[]), recursive, out, truncated);
+            }
+        }
+    }
+    walk(children, recursive, &mut entries, &mut truncated);
+    Ok(json!({ "folder": folder, "entries": entries, "truncated": truncated }))
+}
+
+/// Reshape a §67 query result (UI-oriented: column descriptors + row
+/// arrays + editing flags) into rows keyed by column name. The `_row_id`
+/// the engine injects for in-app editing is dropped.
+fn query_json(result: &Value) -> Value {
+    const MAX_ROWS: usize = 500;
+    let injected = result["injected_row_id"].as_bool().unwrap_or(false);
+    let names: Vec<String> = result["columns"]
+        .as_array()
+        .map(|cols| {
+            cols.iter()
+                .map(|c| c["name"].as_str().unwrap_or("").to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let skip = usize::from(injected && names.first().is_some_and(|n| n == "_row_id"));
+    let all = result["rows"].as_array().cloned().unwrap_or_default();
+    let rows: Vec<Value> = all
+        .iter()
+        .take(MAX_ROWS)
+        .map(|row| {
+            let mut obj = Map::new();
+            if let Some(cells) = row.as_array() {
+                for (name, cell) in names.iter().zip(cells).skip(skip) {
+                    obj.insert(name.clone(), cell.clone());
+                }
+            }
+            Value::Object(obj)
+        })
+        .collect();
+    json!({
+        "columns": names.iter().skip(skip).collect::<Vec<_>>(),
+        "rows": rows,
+        "row_count": all.len(),
+        "truncated": all.len() > MAX_ROWS,
+    })
+}
+
+fn database_json(path: &str, db: &crate::databases::HnotesDatabase, limit: usize) -> Value {
+    let names: std::collections::HashMap<&str, &str> = db
+        .schema
+        .columns
+        .iter()
+        .map(|c| (c.id.as_str(), c.name.as_str()))
+        .collect();
+    let columns: Vec<Value> = db
+        .schema
+        .columns
+        .iter()
+        .map(|c| {
+            let mut col = json!({ "name": c.name, "type": c.column_type });
+            if !c.options.is_empty() {
+                col["options"] = json!(c.options);
+            }
+            col
+        })
+        .collect();
+    let rows: Vec<Value> = db
+        .rows
+        .iter()
+        .take(limit)
+        .map(|r| {
+            let mut obj = Map::new();
+            for c in &db.schema.columns {
+                if let Some(v) = r.fields.get(&c.id) {
+                    if !v.is_null() {
+                        obj.insert(names[c.id.as_str()].to_string(), v.clone());
+                    }
+                }
+            }
+            Value::Object(obj)
+        })
+        .collect();
+    json!({
+        "path": format!("{path}.hnotesdb"),
+        "name": db.schema.name,
+        "columns": columns,
+        "row_count": db.rows.len(),
+        "rows": rows,
+        "truncated": db.rows.len() > limit,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::AiManager;
+    use crate::auth::{self, ApiKey};
+    use crate::databases::{ColumnDef, ColumnType};
+    use crate::plugins::PluginRuntime;
+    use crate::search::SearchIndex;
+    use crate::storage::StorageEngine;
+    use crate::tags::TagIndex;
+    use crate::themes::ThemeManager;
+    use crate::workspaces::{Workspace, WorkspaceManager, WorkspacesConfig};
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+    use tower::util::ServiceExt;
+
+    struct Fixture {
+        app: axum::Router,
+        read_key: String,
+        write_key: String,
+        _data: tempfile::TempDir,
+        _ws: tempfile::TempDir,
+    }
+
+    fn add_key(root: &std::path::Path, perms: Vec<Permission>) -> String {
+        let mut config = auth::load_api_keys(root).unwrap_or_default();
+        let (raw, key_hash, key_prefix) = auth::generate_api_key();
+        config.keys.push(ApiKey {
+            id: uuid::Uuid::new_v4().to_string(),
+            label: "mcp test".into(),
+            key_hash,
+            key_prefix,
+            permissions: perms,
+            created_at: chrono::Utc::now(),
+            expires_at: None,
+        });
+        auth::save_api_keys(root, &config).unwrap();
+        raw
+    }
+
+    fn fixture() -> Fixture {
+        let data = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        let root = ws.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("Projects/Lamp")).unwrap();
+        std::fs::create_dir_all(root.join(".hnotes")).unwrap();
+        std::fs::write(
+            root.join("Projects/Lamp/Notes.md"),
+            "---\ntags: [lamp]\nstatus: active\n---\n# Lamp\n\nBrass shade.\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("Inbox.md"), "# Inbox\n").unwrap();
+        std::fs::write(root.join(".ai-config.json"), "{\"key\":\"secret\"}").unwrap();
+        let cols = vec![
+            ColumnDef { id: "col_task".into(), name: "Task".into(), column_type: ColumnType::Text, options: vec![] },
+            ColumnDef {
+                id: "col_status".into(),
+                name: "Status".into(),
+                column_type: ColumnType::Select,
+                options: vec!["To Do".into(), "Done".into()],
+            },
+        ];
+        let (_, db_path) =
+            crate::databases::storage::create_database_with_columns(&root, "Tasks", Some("Projects/Lamp"), Some(cols))
+                .unwrap();
+        for (t, s) in [("Wire socket", "To Do"), ("Buy shade", "Done")] {
+            let mut f = serde_json::Map::new();
+            f.insert("col_task".into(), json!(t));
+            f.insert("col_status".into(), json!(s));
+            crate::databases::storage::create_row(&root, &db_path, Some(f)).unwrap();
+        }
+
+        let workspaces = WorkspacesConfig {
+            workspaces: vec![Workspace {
+                id: "ws1".into(),
+                name: "Workshop".into(),
+                root_path: root.to_string_lossy().into_owned(),
+                settings: Default::default(),
+                created_at: 0,
+                open_tabs: None,
+                active_tab: None,
+            }],
+            active_workspace_id: Some("ws1".into()),
+        };
+        let dir = data.path().to_path_buf();
+        let state = AppState::new(
+            Arc::new(StorageEngine::new(dir.clone())),
+            Arc::new(RwLock::new(TagIndex::new())),
+            Arc::new(SearchIndex::new()),
+            ThemeManager::from_config(dir.clone(), Default::default(), Default::default()),
+            WorkspaceManager::from_config(dir.clone(), workspaces),
+            AiManager::from_config(dir.clone(), Default::default()),
+            crate::git::GitCredStore::for_test(),
+            Arc::new(PluginRuntime::new().unwrap()),
+            720,
+            5,
+            30,
+            vec![],
+        );
+        Fixture {
+            app: crate::api::router(state),
+            read_key: add_key(&dir, vec![Permission::Read]),
+            write_key: add_key(&dir, vec![Permission::Write]),
+            _data: data,
+            _ws: ws,
+        }
+    }
+
+    async fn post(app: &axum::Router, key: Option<&str>, uri: &str, body: Value) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json");
+        if let Some(k) = key {
+            req = req.header("authorization", format!("Bearer {k}"));
+        }
+        let resp = app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn call(f: &Fixture, name: &str, args: Value) -> Value {
+        let (status, body) = post(
+            &f.app,
+            Some(&f.read_key),
+            "/api/v1/mcp",
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        body["result"].clone()
+    }
+
+    #[tokio::test]
+    async fn initialize_negotiates_the_protocol_version() {
+        let f = fixture();
+        let init = |v: &str| json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": v } });
+        let (_, body) = post(&f.app, Some(&f.read_key), "/api/v1/mcp", init("2025-06-18")).await;
+        assert_eq!(body["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(body["result"]["serverInfo"]["name"], "hnotes");
+        assert!(body["result"]["capabilities"]["tools"].is_object());
+        let (_, body) = post(&f.app, Some(&f.read_key), "/api/v1/mcp", init("1999-01-01")).await;
+        assert_eq!(body["result"]["protocolVersion"], PROTOCOL_VERSIONS[0]);
+    }
+
+    #[tokio::test]
+    async fn notifications_get_202_and_unknown_methods_an_error() {
+        let f = fixture();
+        let (status, _) = post(
+            &f.app,
+            Some(&f.read_key),
+            "/api/v1/mcp",
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let (_, body) =
+            post(&f.app, Some(&f.read_key), "/api/v1/mcp", json!({ "jsonrpc": "2.0", "id": 4, "method": "nope" })).await;
+        assert_eq!(body["error"]["code"], -32601);
+        assert_eq!(body["id"], 4);
+    }
+
+    #[tokio::test]
+    async fn every_tool_is_read_only() {
+        let f = fixture();
+        let (_, body) =
+            post(&f.app, Some(&f.read_key), "/api/v1/mcp", json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await;
+        let tools = body["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 9);
+        assert!(tools.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
+    }
+
+    #[tokio::test]
+    async fn needs_a_read_key() {
+        let f = fixture();
+        let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+        let (status, _) = post(&f.app, None, "/api/v1/mcp", list.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = post(&f.app, Some(&f.write_key), "/api/v1/mcp", list).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn read_note_returns_markdown_and_refuses_hidden_files() {
+        let f = fixture();
+        let r = call(&f, "read_note", json!({ "path": "Projects/Lamp/Notes.md" })).await;
+        assert_eq!(r["isError"], false);
+        assert!(r["structuredContent"]["content"].as_str().unwrap().contains("Brass shade."));
+        for path in [".ai-config.json", "Projects/../.ai-config.json", ".hnotes/tasks.hnotesdb"] {
+            let r = call(&f, "read_note", json!({ "path": path })).await;
+            assert_eq!(r["isError"], true, "{path}");
+            assert!(!r["content"][0]["text"].as_str().unwrap().contains("secret"));
+        }
+        let r = call(&f, "read_note", json!({ "path": "Missing.md" })).await;
+        assert_eq!(r["isError"], true);
+    }
+
+    #[tokio::test]
+    async fn list_folder_hides_dot_entries() {
+        let f = fixture();
+        let r = call(&f, "list_folder", json!({ "path": "", "recursive": true })).await;
+        let paths: Vec<&str> = r["structuredContent"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["path"].as_str().unwrap())
+            .collect();
+        assert!(paths.contains(&"Inbox.md"));
+        assert!(paths.contains(&"Projects/Lamp/Notes.md"));
+        assert!(paths.contains(&"Projects/Lamp/tasks.hnotesdb"));
+        assert!(paths.iter().all(|p| !p.split('/').any(|s| s.starts_with('.'))), "{paths:?}");
+        let r = call(&f, "list_folder", json!({ "path": "Nope" })).await;
+        assert_eq!(r["isError"], true);
+    }
+
+    #[tokio::test]
+    async fn database_rows_are_keyed_by_column_name() {
+        let f = fixture();
+        let r = call(&f, "read_database", json!({ "path": "Projects/Lamp/tasks.hnotesdb" })).await;
+        let db = &r["structuredContent"];
+        assert_eq!(db["row_count"], 2);
+        assert_eq!(db["columns"][1]["options"], json!(["To Do", "Done"]));
+        assert!(db["rows"].as_array().unwrap().contains(&json!({ "Task": "Wire socket", "Status": "To Do" })));
+
+        let r = call(
+            &f,
+            "query",
+            json!({ "from": "Projects/Lamp/tasks", "sql": "SELECT [Task] FROM data WHERE [Status] != 'Done'" }),
+        )
+        .await;
+        assert_eq!(r["structuredContent"]["columns"], json!(["Task"]));
+        assert_eq!(r["structuredContent"]["rows"], json!([{ "Task": "Wire socket" }]));
+    }
+
+    #[tokio::test]
+    async fn query_over_notes_and_refusing_writes() {
+        let f = fixture();
+        let r = call(
+            &f,
+            "query",
+            json!({ "from": "notes", "sql": "SELECT name FROM notes WHERE json_extract(fm, '$.status') = 'active'" }),
+        )
+        .await;
+        assert_eq!(r["structuredContent"]["rows"], json!([{ "name": "Notes" }]));
+        let r = call(&f, "query", json!({ "from": "notes", "sql": "DELETE FROM notes" })).await;
+        assert_eq!(r["isError"], true);
+    }
+
+    #[tokio::test]
+    async fn open_tasks_include_database_tasks() {
+        let f = fixture();
+        let r = call(&f, "open_tasks", json!({ "folder": "Projects" })).await;
+        let tasks = &r["structuredContent"]["tasks"];
+        assert_eq!(tasks["open"], 1);
+        assert_eq!(tasks["open_items"][0]["text"], "Wire socket");
+    }
+
+    #[tokio::test]
+    async fn workspace_is_picked_by_name_from_the_url() {
+        let f = fixture();
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "list_tags", "arguments": {} } });
+        let (_, ok) = post(&f.app, Some(&f.read_key), "/api/v1/mcp?workspace=workshop", body.clone()).await;
+        assert_eq!(ok["result"]["isError"], false);
+        let (_, bad) = post(&f.app, Some(&f.read_key), "/api/v1/mcp?workspace=Other", body).await;
+        assert_eq!(bad["result"]["isError"], true);
+        assert!(bad["result"]["content"][0]["text"].as_str().unwrap().contains("Workshop"));
+    }
+
+    #[test]
+    fn visible_path_rejects_hidden_segments() {
+        assert_eq!(visible_path("/Projects/a.md").unwrap(), "Projects/a.md");
+        assert!(visible_path(".hnotes/config/x.json").is_err());
+        assert!(visible_path("a/../.sessions.json").is_err());
+        assert!(visible_path("Projects/.projects.md").is_err());
+    }
+}

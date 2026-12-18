@@ -18,6 +18,7 @@ pub mod folder_overview;
 pub mod helpers;
 pub mod icons;
 pub mod import;
+pub mod mcp;
 pub mod notequery;
 pub mod notes;
 pub mod pdf_annotations;
@@ -90,6 +91,8 @@ pub fn router(state: AppState) -> Router {
         .route("/embeddings/reindex", post(embeddings::embeddings_reindex))
         .route("/embeddings/related", get(embeddings::embeddings_related))
         .route("/query", post(notequery::post_query))
+        // §72 read-only MCP server (Streamable HTTP, stateless).
+        .route("/mcp", post(mcp::mcp_post).get(mcp::mcp_get))
         .route("/notes/*path", get(notes::get_note))
         .route("/notes/*path", put(notes::update_note))
         .route("/notes/*path", delete(notes::delete_note))

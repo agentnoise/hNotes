@@ -115,7 +115,7 @@ pub async fn permission_guard(req: Request, next: Next) -> Response {
     let auth_info = req.extensions().get::<AuthInfo>().cloned();
     if let Some(info) = auth_info {
         let method = req.method().clone();
-        let required = method_to_permission(&method);
+        let required = required_permission(&method, req.uri().path());
         if !require_permission(&info.permissions, required) {
             return forbidden_response(&format!(
                 "Insufficient permissions: {} requires {:?}",
@@ -124,6 +124,16 @@ pub async fn permission_guard(req: Request, next: Next) -> Response {
         }
     }
     next.run(req).await
+}
+
+/// The permission a request needs. `/mcp` is a POST that only reads (§72;
+/// its handler checks `Read` itself and holds no write tools), so it needs
+/// `Read` like a GET.
+fn required_permission(method: &Method, path: &str) -> Permission {
+    if path == "/mcp" {
+        return Permission::Read;
+    }
+    method_to_permission(method)
 }
 
 fn method_to_permission(method: &Method) -> Permission {

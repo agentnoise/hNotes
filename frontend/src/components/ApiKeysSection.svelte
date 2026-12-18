@@ -5,8 +5,27 @@
   import { safeSetItem } from '@utils/storage';
   import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
   import Check from 'lucide-svelte/icons/check';
+  import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
+  import { mcpUrl, mcpClientConfig } from '@utils/mcpConfig';
 
   const keys = $derived(getApiKeys());
+
+  /** §72 — where an AI app reaches this workspace over MCP. */
+  const mcpEndpoint = $derived(mcpUrl(window.location.origin, getActiveWorkspace()?.name));
+  let mcpCopied = $state<'url' | 'config' | 'key-config' | null>(null);
+
+  async function copyMcp(what: 'url' | 'config' | 'key-config') {
+    const text =
+      what === 'url'
+        ? mcpEndpoint
+        : mcpClientConfig(mcpEndpoint, what === 'key-config' ? revealKeyValue : undefined);
+    try {
+      await navigator.clipboard.writeText(text);
+      mcpCopied = what;
+    } catch {
+      showToast('Failed to copy to clipboard');
+    }
+  }
 
   $effect(() => {
     loadApiKeys();
@@ -140,10 +159,33 @@
             {#if revealCopied}<Check size={13} strokeWidth={2} /> Copied{:else}Copy{/if}
           </button>
         </div>
-        <button class="btn-cancel" onclick={closeReveal}>Close</button>
+        <div class="reveal-actions">
+          <button class="btn-cancel" onclick={() => copyMcp('key-config')}>
+            {#if mcpCopied === 'key-config'}<Check size={13} strokeWidth={2} /> Copied{:else}Copy MCP config with this key{/if}
+          </button>
+          <button class="btn-cancel" onclick={closeReveal}>Close</button>
+        </div>
       </div>
     </div>
   {/if}
+
+  <div class="mcp-box">
+    <h3 class="mcp-title">Connect an AI app (MCP)</h3>
+    <p class="mcp-desc">
+      AI apps that support MCP (Claude, ChatGPT, Cursor and others) can search and read this
+      workspace, and can't change anything. Create a key with <strong>Read</strong> permission,
+      then give the app this address and the key as a Bearer token.
+    </p>
+    <div class="mcp-row">
+      <code class="mcp-url">{mcpEndpoint}</code>
+      <button class="btn-cancel" onclick={() => copyMcp('url')}>
+        {#if mcpCopied === 'url'}<Check size={13} strokeWidth={2} /> Copied{:else}Copy address{/if}
+      </button>
+      <button class="btn-cancel" onclick={() => copyMcp('config')}>
+        {#if mcpCopied === 'config'}<Check size={13} strokeWidth={2} /> Copied{:else}Copy config{/if}
+      </button>
+    </div>
+  </div>
 
   {#if showRevokeConfirm}
     <ConfirmModal
@@ -362,6 +404,50 @@
   .perm-admin {
     background: color-mix(in srgb, var(--color-danger) 15%, transparent);
     color: var(--color-danger);
+  }
+
+  .mcp-box {
+    margin: 0 0 1.25rem;
+    padding: 12px 14px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 8px;
+    background: var(--color-surface-secondary);
+  }
+
+  .mcp-title {
+    margin: 0 0 4px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-text-primary);
+  }
+
+  .mcp-desc {
+    margin: 0 0 10px;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--color-text-secondary);
+  }
+
+  .mcp-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mcp-url {
+    flex: 1 1 260px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--color-text-primary);
+  }
+
+  .reveal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .empty-message {
