@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.42.0
+- **Package**: `hnotes-backend` v0.43.0
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -198,6 +198,7 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 | GET    | `/api/v1/templates`                    | `templates::list_templates`                                                                             |
 | POST   | `/api/v1/templates`                    | `templates::create_template`                                                                            |
 | POST   | `/api/v1/templates/instantiate`        | `templates::instantiate_template`                                                                       |
+| POST   | `/api/v1/projects`                     | `templates::create_project`                                                                             |
 | DELETE | `/api/v1/templates/*path`              | `templates::delete_template`                                                                            |
 | GET    | `/api/v1/icons`                        | `icons::get_all_icons`                                                                                  |
 | PUT    | `/api/v1/icons/*path`                  | `icons::set_icon`                                                                                       |

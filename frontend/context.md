@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.69.0
+**Current Version**: v0.70.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -211,6 +211,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | `@stores/slashMenu.svelte` | Re-exports `floatingMenu`'s `createFloatingMenuStore` surface: `getIsOpen`, `getItems`, `getSelectedIndex`, `getDecorationNode`, `openMenu`, `updateItems`, `updateCommand`, `closeMenu`, `selectUp`, `selectDown`, `executeSelected`, `executeByIndex` |
 | `@stores/tabs.svelte` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `tabKind`, `tabForRoute`, `RouteState`/`RouteTab` (types), `persistTabs`, `restoreTabs`, `MAX_TABS`, `TAB_TRASH`, `TAB_TODAY`, `isVirtualTab`, `getPreviewTab`, `isPreviewTab`, `keepTab`, `OpenTabOptions` (type), `resetStore` |
 | `@stores/tags.svelte` | `setWorkspaceRoot`, `getWorkspaceRoot`, `getTagsList`, `getSelectedTag`, `getTagNotesList`, `isTagsLoading`, `getTagsError`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
+| `@stores/newProject.svelte` | `isNewProjectOpen`, `openNewProject`, `closeNewProject`, `newProjectFolder`, `submitNewProject` — §74 New project modal (Today button, palette "New Project"; `NewProjectModal.svelte` mounted in App) |
 | `@stores/templates.svelte` | `getTemplates`, `getNoteTemplates`, `getDatabaseTemplates`, `getFolderTemplates`, `getWorkspaceRoot`, `setWorkspaceRoot`, `isLoading`, `getError`, `fetchTemplates`, `createTemplateFromItem`, `instantiateTemplate` |
 | `@stores/theme.svelte` | `getCurrentMode`, `getScope`, `setScope`, `getCurrentThemeId`, `getCustomThemes`, `isLoadingThemes`, `loadThemes`, `restoreWorkspaceTheme`, `selectTheme`, `saveCustomTheme`, `updateCustomTheme`, `deleteCustomTheme`, `initTheme`, `toggleMode`, `setMode`, `isDarkMode`, `DARK_MODES`, `selectThemeMode`, `getPreferredLightMode`, `getPreferredDarkMode`, `setPreferredLightMode`, `setPreferredDarkMode` |
 | `@stores/todayPrefs.svelte` | `getProjectsFolderSetting`, `getReadingFolderSetting`, `setProjectsFolder`, `setReadingFolder`, `resolveProjectsFolder`, `resolveReadingFolder`, `DEFAULT_PROJECTS_FOLDERS`, `DEFAULT_READING_FOLDERS`, `getTaskFolders`/`setTaskFolders`, `getSkipTaskFolders`/`setSkipTaskFolders`, `getSkipArchivedTasks`/`setSkipArchivedTasks` (default true), `todayTaskOptions()`, `resetStore` — Today page folders and Open-tasks filters; workspace config doc `today`; empty section folder = first default that exists |
@@ -244,7 +245,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@api/databases` | `listDatabases`, `createDatabase`, `getDatabase`, `updateDatabase`, `deleteDatabase`, `createRow`, `updateRow`, `deleteRow`, `reorderRows`, `queryDatabase` |
 | `@api/whiteboards` | `createWhiteboard`, `getWhiteboard`, `updateWhiteboard` |
 | `@api/writtenNotes` | `createWrittenNote`, `getWrittenNote`, `updateWrittenNote` |
-| `@api/templates` | `listTemplates`, `createTemplate`, `deleteTemplate`, `instantiateTemplate` |
+| `@api/templates` | `listTemplates`, `createTemplate`, `deleteTemplate`, `instantiateTemplate`, `createProject` |
 | `@api/icons` | `getIcons`, `setIcon`, `removeIcon` |
 | `@api/apiKeys` | `listApiKeys`, `createApiKey`, `deleteApiKey` |
 | `@api/authClient` | `getAuthStatus`, `setupPincode`, `login`, `logout`, `changePincode` |

@@ -1244,6 +1244,7 @@ All errors return JSON:
 | GET    | `/api/v1/templates`             | List all templates, categorized by type                      |
 | POST   | `/api/v1/templates`             | Create a template from an existing note, database, or folder |
 | POST   | `/api/v1/templates/instantiate` | Create a new item from a template                            |
+| POST   | `/api/v1/projects`              | New project from the "Project" folder template (§74)         |
 | DELETE | `/api/v1/templates/*path`       | Permanently delete a template                                |
 
 All template endpoints support `?root=` workspace scoping.
@@ -1341,7 +1342,9 @@ Per-type behavior:
 
 - **Note template**: Creates a new `.md` file with the template's content. The `.md` extension is appended automatically.
 - **Database template**: Creates a new `.hnotesdb` file with the template's schema (zero rows).
-- **Folder template**: Clones the template directory tree — notes copied verbatim, databases recreated as schema-only copies. An overview note (`.FolderName.md`) is created if the template folder doesn't have one.
+- **Folder template**: Clones the template directory tree — notes copied, databases recreated as schema-only copies. The template folder's own page (`.Template.md`, kept when the template is made from a folder) becomes the new folder's page `.FolderName.md`; without one an empty page is created.
+
+**Placeholders** (§74): in note and folder templates, `{{title}}` (the note's name; a folder page's is its folder's name), `{{project}}` (the new folder's name for a folder template, the containing folder's for a note template) and `{{date}}` (YYYY-MM-DD, server's local date) are filled in.
 
 **Response**: `201 Created`
 
@@ -1356,7 +1359,19 @@ Per-type behavior:
 - `400 Bad Request` — Invalid name (empty, path traversal, path separators, null bytes) or template not found
 - `409 Conflict` — An item with the target name already exists
 
----
+#### POST /api/v1/projects
+
+§74 "New project". Creates `parent_path/name` from the workspace's folder template named `Project` (any case). When there is none, a built-in one is first saved at `.assets/templates/folders/Project`: a page with `Project: {{project}}` / `Date: {{date}}` frontmatter and a `task` database (Task, Status To Do / In Progress / Done, Description, Due Date). Edit that template to change what new projects start with. The new notes are indexed (tags, search, tasks).
+
+**Request body**: `{ "name": "Kiln build", "parent_path": "Projects/Active" }` (`parent_path` optional, created if missing; the frontend sends Today's projects folder, else `Projects/Active`).
+
+**Response**: `201 Created`
+
+```json
+{ "path": "Projects/Active/Kiln build", "page": "Projects/Active/Kiln build/.Kiln build.md", "template_created": true }
+```
+
+**Errors**: `400` invalid name or parent path; `409` a folder with that name already exists there.
 
 ## Changelog
 

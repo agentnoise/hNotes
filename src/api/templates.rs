@@ -1,6 +1,6 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, WorkspaceQuery};
+use super::helpers::{resolve_effective_root, tag_index_path, validate_path, WorkspaceQuery};
 use super::state::AppState;
 use crate::templates::storage;
 use crate::templates::{
@@ -67,53 +67,93 @@ pub async fn instantiate_template(
     })
     .await??;
 
-    let created_path = result.path.clone();
-
-    // Post-instantiation index updates: these are synchronous filesystem reads
-    // that must run on the blocking thread pool to avoid stalling the async runtime.
-    if created_path.ends_with(".md") {
-        let root_clone = root_for_index.clone();
-        let path_clone = created_path.clone();
-        let content = blocking(move || {
-            std::fs::read_to_string(root_clone.join(&path_clone))
-        }).await?.ok();
-
-        if let Some(content) = content {
-            let mut index = state.tag_index.write().await;
-            index.update_note(&created_path, &content);
-            drop(index);
-            state.search_index.update_note(&created_path, &content);
-        }
-    } else {
-        let root_clone = root_for_index.clone();
-        let path_clone = created_path.clone();
-        let is_dir = blocking(move || {
-            std::fs::metadata(root_clone.join(&path_clone))
-                .map(|m| m.is_dir())
-                .unwrap_or(false)
-        }).await?;
-
-        if is_dir {
-            // scan_dir_for_tags and scan_dir_for_search do synchronous
-            // read_dir/read_to_string calls, so they must run in blocking().
-            let root_clone = root_for_index.clone();
-            let path_clone = created_path.clone();
-            let tag_results = blocking(move || {
-                let mut results = Vec::new();
-                collect_md_entries(&root_clone, &path_clone, &mut results);
-                results
-            }).await?;
-
-            for (rel_path, content) in &tag_results {
-                state.tag_index.write().await.update_note(rel_path, content);
-            }
-            for (rel_path, content) in &tag_results {
-                state.search_index.update_note(rel_path, content);
-            }
-        }
-    }
+    index_created(&state, &query.root, &root_for_index, &result.path).await?;
 
     Ok((StatusCode::CREATED, Json(result)))
+}
+
+/// Bring the indexes up to date for a note or folder just made from a
+/// template: tags and search (under the same workspace-prefixed paths every
+/// other write uses) and the §53 task index.
+async fn index_created(
+    state: &AppState,
+    query_root: &Option<String>,
+    root: &std::path::Path,
+    created_path: &str,
+) -> Result<(), AppError> {
+    let (root_c, path_c) = (root.to_path_buf(), created_path.to_string());
+    let notes = blocking(move || {
+        let full = root_c.join(&path_c);
+        let mut results = Vec::new();
+        if full.is_dir() {
+            collect_md_entries(&root_c, &path_c, &mut results);
+        } else if path_c.ends_with(".md") {
+            if let Ok(content) = std::fs::read_to_string(&full) {
+                results.push((path_c.clone(), content));
+            }
+        }
+        results
+    })
+    .await?;
+    let now = super::notes::now_epoch_secs();
+    for (rel, content) in &notes {
+        let key = tag_index_path(query_root, rel);
+        state.tag_index.write().await.update_note(&key, content);
+        state.search_index.update_note(&key, content);
+        super::notes::reindex_note_tasks(root, rel, content, now).await;
+    }
+    Ok(())
+}
+
+/// POST /api/v1/projects — §74 "New project": make `parent_path/name` from
+/// the workspace's "Project" folder template, creating the built-in one first
+/// when there is none.
+pub async fn create_project(
+    State(state): State<AppState>,
+    Query(query): Query<WorkspaceQuery>,
+    Json(body): Json<CreateProjectRequest>,
+) -> Result<(StatusCode, Json<CreateProjectResponse>), AppError> {
+    let parent = body.parent_path.unwrap_or_default().trim().trim_matches('/').to_string();
+    if !parent.is_empty() {
+        validate_path(&parent)?;
+    }
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let (root_c, name, parent_c) = (root.clone(), body.name.clone(), parent.clone());
+    let (made, template_created) = blocking(move || {
+        storage::create_project(&root_c, name.trim(), (!parent_c.is_empty()).then_some(parent_c.as_str()))
+    })
+    .await?
+    .map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => AppError::user(e, "A folder with that name already exists here".to_string()),
+        std::io::ErrorKind::InvalidInput => {
+            let msg = e.to_string();
+            AppError::user(e, msg)
+        }
+        _ => AppError::new(e),
+    })?;
+    index_created(&state, &query.root, &root, &made.path).await?;
+    let name = made.path.rsplit('/').next().unwrap_or(&made.path).to_string();
+    let page = format!("{}/{}", made.path, crate::storage::helpers::overview_note_name(&name));
+    Ok((
+        StatusCode::CREATED,
+        Json(CreateProjectResponse { path: made.path, page, template_created }),
+    ))
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct CreateProjectRequest {
+    pub name: String,
+    pub parent_path: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct CreateProjectResponse {
+    /// The new project folder.
+    pub path: String,
+    /// Its folder page (overview note), to open.
+    pub page: String,
+    /// True when the built-in Project template was created for this call.
+    pub template_created: bool,
 }
 
 /// Recursively collect `.md` file entries (relative_path, content) under a directory.

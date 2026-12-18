@@ -6,6 +6,7 @@
    * read-only folder-overview endpoint; nothing here writes a file except
    * real edits in the daily note.
    */
+  import { openNewProject } from '@stores/newProject.svelte';
   import DailyNoteEmbed from '@components/DailyNoteEmbed.svelte';
   import { getFolderOverview, type FolderOverview, type FolderSubfolder } from '@api/folderOverview';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
@@ -150,6 +151,7 @@
           {#if projectsFolder}
             <button class="today__folder-link" type="button" onclick={() => openFolder(projectsFolder!, pathExists(overviewNotePath(projectsFolder!)) ? overviewNotePath(projectsFolder!) : null)}>{projectsFolder}</button>
           {/if}
+          <button class="today__action" type="button" onclick={openNewProject}>+ New project</button>
         </h2>
         {#if projectsFolder === null}
           <p class="today__hint">
@@ -296,6 +298,22 @@
   }
   .today__recent li {
     break-inside: avoid;
+  }
+
+  .today__action {
+    float: right;
+    padding: 0 4px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--color-interactive);
+    font: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+  }
+
+  .today__action:hover {
+    background: var(--color-interactive-light);
   }
 
   .today__folder-link {

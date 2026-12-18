@@ -9974,3 +9974,39 @@ async fn test_git_commit_without_repo_is_rejected() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
+
+// ---- §74 New project ----
+
+#[tokio::test]
+async fn test_create_project_endpoint() {
+    let (app, _tmp) = test_app();
+    let post = |body: serde_json::Value| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/projects")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let resp = app.clone().oneshot(post(serde_json::json!({ "name": "Kiln", "parent_path": "Projects/Active" }))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let body: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(body["path"], "Projects/Active/Kiln");
+    assert_eq!(body["page"], "Projects/Active/Kiln/.Kiln.md");
+    assert_eq!(body["template_created"], true);
+
+    // The project's database shows up as a task database on the folder page.
+    let req = Request::builder()
+        .uri("/api/v1/folder-overview?path=Projects/Active")
+        .body(Body::empty())
+        .unwrap();
+    let ov: serde_json::Value = body_json(app.clone().oneshot(req).await.unwrap().into_body()).await;
+    assert_eq!(ov["databases"][0]["path"], "Projects/Active/Kiln/task.hnotesdb");
+
+    let resp = app.clone().oneshot(post(serde_json::json!({ "name": "Kiln", "parent_path": "Projects/Active" }))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let resp = app.clone().oneshot(post(serde_json::json!({ "name": "a/b" }))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let resp = app.oneshot(post(serde_json::json!({ "name": "x", "parent_path": "../out" }))).await.unwrap();
+    assert!(resp.status().is_client_error());
+}

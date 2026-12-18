@@ -1038,3 +1038,13 @@ export interface ChangePincodeRequest {
 export interface AuthResponse {
   ok: boolean;
 }
+
+/** §74 — POST /projects response. */
+export interface CreateProjectResponse {
+  /** The new project folder. */
+  path: string;
+  /** Its folder page (overview note). */
+  page: string;
+  /** True when the built-in Project template was created for this call. */
+  template_created: boolean;
+}

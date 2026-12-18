@@ -504,7 +504,49 @@ fn clone_folder_as_template(root: &Path, src: &Path, dst: &Path) -> io::Result<(
             }
         }
     }
+    // Keep the folder's own page (its hidden overview note), renamed to the
+    // template folder's name, so a template can carry a description.
+    if let (Some(src_page), Some(dst_name)) = (own_overview(src), dst.file_name().and_then(|n| n.to_str())) {
+        fs::copy(src_page, dst.join(crate::storage::helpers::overview_note_name(dst_name)))?;
+    }
     Ok(())
+}
+
+/// A folder's own overview note (`dir/.dir.md`), if it has one.
+fn own_overview(dir: &Path) -> Option<PathBuf> {
+    let name = dir.file_name()?.to_str()?;
+    let page = dir.join(crate::storage::helpers::overview_note_name(name));
+    page.is_file().then_some(page)
+}
+
+/// Values for the `{{…}}` placeholders in template notes, the same tokens
+/// Auto Attributes use: `{{title}}` (the note's own name; a folder page's
+/// is its folder's name), `{{project}}` (the new folder's name for a folder
+/// template, the containing folder's for a note template) and `{{date}}`
+/// (YYYY-MM-DD, server date).
+pub(crate) struct Fill {
+    pub project: String,
+    pub date: String,
+}
+
+impl Fill {
+    pub(crate) fn new(project: &str) -> Self {
+        Self { project: project.to_string(), date: chrono::Local::now().format("%Y-%m-%d").to_string() }
+    }
+
+    pub(crate) fn apply(&self, text: &str, title: &str) -> String {
+        text.replace("{{title}}", title)
+            .replace("{{project}}", &self.project)
+            .replace("{{date}}", &self.date)
+    }
+
+    /// Fill a note's bytes; non-UTF-8 content is left as it is.
+    fn apply_bytes(&self, bytes: Vec<u8>, title: &str) -> Vec<u8> {
+        match String::from_utf8(bytes) {
+            Ok(s) => self.apply(&s, title).into_bytes(),
+            Err(e) => e.into_bytes(),
+        }
+    }
 }
 
 /// Write a database schema (columns, metadata) to a new `.hnotesdb` file with zero rows.
@@ -693,7 +735,8 @@ fn instantiate_note_template(
     name: &str,
     dest_dir: &Path,
 ) -> io::Result<InstantiateTemplateResponse> {
-    let content = fs::read(template_path)?;
+    let project = dest_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let content = Fill::new(project).apply_bytes(fs::read(template_path)?, name);
     let filename = format!("{}.md", name);
     let target_path = dest_dir.join(&filename);
 
@@ -784,7 +827,7 @@ fn instantiate_folder_template(
         Err(e) => return Err(e),
     }
 
-    clone_folder_as_instance(root, template_path, &target_dir)?;
+    clone_folder_as_instance(root, template_path, &target_dir, &Fill::new(name))?;
 
     let relative = target_dir
         .strip_prefix(root)
@@ -798,7 +841,7 @@ fn instantiate_folder_template(
 /// Clone a template folder into a destination, creating real note/database files.
 /// Unlike `clone_folder_as_template`, this creates usable notes (with full content)
 /// and databases (schema-only, no rows).
-fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
+fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path, fill: &Fill) -> io::Result<()> {
     let entries = fs::read_dir(src)?;
 
     for entry in entries {
@@ -821,7 +864,7 @@ fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<(
 
         if file_type.is_dir() {
             fs::create_dir_all(&dst_path)?;
-            clone_folder_as_instance(root, &src_path, &dst_path)?;
+            clone_folder_as_instance(root, &src_path, &dst_path, fill)?;
         } else if file_name_str.ends_with(HNOTESDB_EXT) {
             let relative_src = src_path
                 .strip_prefix(root)
@@ -831,7 +874,10 @@ fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<(
                 write_schema_only_db(&dst_path, &db)?;
             }
         } else {
-            let content = fs::read(&src_path)?;
+            let mut content = fs::read(&src_path)?;
+            if let Some(title) = file_name_str.strip_suffix(".md") {
+                content = fill.apply_bytes(content, title);
+            }
             let temp_path = dst_path.with_extension("md.tmp");
             {
                 let mut file = fs::OpenOptions::new()
@@ -845,10 +891,14 @@ fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<(
         }
     }
 
-    // Create overview note for the new folder if it doesn't exist
+    // The new folder's page: the template folder's own page (filled in) if
+    // it has one, else an empty overview note.
     if let Some(dir_name) = dst.file_name().and_then(|n| n.to_str()) {
         let overview_name = crate::storage::helpers::overview_note_name(dir_name);
         let overview_path = dst.join(&overview_name);
+        if let Some(page) = own_overview(src).filter(|_| !overview_path.exists()) {
+            fs::write(&overview_path, fill.apply_bytes(fs::read(page)?, dir_name))?;
+        }
         if !overview_path.exists() {
             if let Err(e) = fs::File::create(&overview_path) {
                 tracing::warn!(
@@ -861,6 +911,70 @@ fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path) -> io::Result<(
     }
 
     Ok(())
+}
+
+// ---- §74 projects ------------------------------------------------------------
+
+/// Name of the folder template "New project" uses.
+pub const PROJECT_TEMPLATE_NAME: &str = "Project";
+
+/// The built-in Project template's page.
+const DEFAULT_PROJECT_PAGE: &str = "---\nProject: {{project}}\nDate: {{date}}\n---\nWhat this project is, and what done looks like.\n";
+
+/// The folder template named "Project" (any case), creating the built-in one
+/// first if the workspace has none: a page plus a `task` database (Task,
+/// Status To Do / In Progress / Done, Description, Due Date), saved as a
+/// kanban view. Returns the template's path and whether it was just made.
+pub fn ensure_project_template(root: &Path) -> io::Result<(String, bool)> {
+    if let Some(t) = list_templates(root)?
+        .folders
+        .into_iter()
+        .find(|t| t.name.eq_ignore_ascii_case(PROJECT_TEMPLATE_NAME))
+    {
+        return Ok((t.path, false));
+    }
+    let rel = format!("{}/{}/{}", super::TEMPLATES_DIR, super::FOLDER_TEMPLATES_SUBDIR, PROJECT_TEMPLATE_NAME);
+    let dir = root.join(&rel);
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join(crate::storage::helpers::overview_note_name(PROJECT_TEMPLATE_NAME)), DEFAULT_PROJECT_PAGE)?;
+    use crate::databases::{generate_id, ColumnDef, ColumnType, DatabaseSchema, COL_ID_PREFIX};
+    let col = |name: &str, column_type: ColumnType, options: &[&str]| ColumnDef {
+        id: generate_id(COL_ID_PREFIX),
+        name: name.to_string(),
+        column_type,
+        options: options.iter().map(|o| o.to_string()).collect(),
+    };
+    let now = chrono::Utc::now().to_rfc3339();
+    let db = HnotesDatabase {
+        schema: DatabaseSchema {
+            name: "Task".to_string(),
+            columns: vec![
+                col("Task", ColumnType::Text, &[]),
+                col("Status", ColumnType::Select, &["To Do", "In Progress", "Done"]),
+                col("Description", ColumnType::Text, &[]),
+                col("Due Date", ColumnType::Date, &[]),
+            ],
+            default_view: "kanban".to_string(),
+            sort: None,
+            filters: vec![],
+        },
+        rows: vec![],
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    write_schema_only_db(&dir.join(format!("task{}", HNOTESDB_EXT)), &db)?;
+    Ok((rel, true))
+}
+
+/// Create a project folder `parent/name` from the Project template.
+pub fn create_project(
+    root: &Path,
+    name: &str,
+    parent_path: Option<&str>,
+) -> io::Result<(InstantiateTemplateResponse, bool)> {
+    let (template, created) = ensure_project_template(root)?;
+    let made = instantiate_template(root, &template, name, parent_path)?;
+    Ok((made, created))
 }
 
 #[cfg(test)]
@@ -998,15 +1112,15 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("README.md"), "content").unwrap();
         fs::write(folder.join(".My Folder.md"), "overview content").unwrap();
+        fs::write(folder.join(".hidden"), "x").unwrap();
 
         let _result = create_template(root, "My Folder", &TemplateType::Folder).unwrap();
         let template_dir = root.join(".assets/templates/folders/My Folder");
 
         assert!(template_dir.join("README.md").exists());
-        assert!(
-            !template_dir.join(".My Folder.md").exists(),
-            "Overview notes (dot-prefixed files) should be skipped in folder templates"
-        );
+        assert!(!template_dir.join(".hidden").exists(), "other dot-files are skipped");
+        // §74: the folder's own page is kept, so a template can carry it.
+        assert_eq!(fs::read_to_string(template_dir.join(".My Folder.md")).unwrap(), "overview content");
     }
 
     #[test]
@@ -1246,4 +1360,75 @@ mod tests {
         assert!(result.template.name.contains("Source"));
         assert!(root.join(".assets/templates/folders/Source").is_dir());
     }
+
+    // ---- §74 project templates and placeholders ----
+
+    #[test]
+    fn folder_template_keeps_and_fills_the_folder_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let src = root.join("Work/Kit");
+        fs::create_dir_all(src.join("Docs")).unwrap();
+        fs::write(src.join(".Kit.md"), "Project: {{project}}\n").unwrap();
+        fs::write(src.join("Notes.md"), "# {{title}} for {{project}} on {{date}}\n").unwrap();
+        fs::write(src.join("Docs/.Docs.md"), "Docs of {{project}}\n").unwrap();
+        let t = create_template(root, "Work/Kit", &TemplateType::Folder).unwrap();
+        assert!(root.join(&t.template.path).join(".Kit.md").is_file(), "template keeps the page");
+
+        let made = instantiate_template(root, &t.template.path, "Lamp", Some("Projects")).unwrap();
+        assert_eq!(made.path, "Projects/Lamp");
+        let p = root.join("Projects/Lamp");
+        assert_eq!(fs::read_to_string(p.join(".Lamp.md")).unwrap(), "Project: Lamp\n");
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        assert_eq!(fs::read_to_string(p.join("Notes.md")).unwrap(), format!("# Notes for Lamp on {today}\n"));
+        assert_eq!(fs::read_to_string(p.join("Docs/.Docs.md")).unwrap(), "Docs of Lamp\n");
+        assert!(!p.join(".Kit.md").exists());
+    }
+
+    #[test]
+    fn note_template_fills_placeholders() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("Meeting.md"), "# {{title}} ({{project}})\n").unwrap();
+        let t = create_template(root, "Meeting.md", &TemplateType::Note).unwrap();
+        let made = instantiate_template(root, &t.template.path, "Kickoff", Some("Projects/Lamp")).unwrap();
+        assert_eq!(fs::read_to_string(root.join(made.path)).unwrap(), "# Kickoff (Lamp)\n");
+    }
+
+    #[test]
+    fn new_project_seeds_the_built_in_template_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (made, created) = create_project(root, "Desk", Some("Projects/Active")).unwrap();
+        assert!(created);
+        assert_eq!(made.path, "Projects/Active/Desk");
+        let page = fs::read_to_string(root.join("Projects/Active/Desk/.Desk.md")).unwrap();
+        assert!(page.starts_with("---\nProject: Desk\nDate: 20"), "{page}");
+        let db = get_database(root, "Projects/Active/Desk/task").unwrap();
+        let names: Vec<_> = db.schema.columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Task", "Status", "Description", "Due Date"]);
+        assert_eq!(db.schema.default_view, "kanban");
+        assert!(crate::databases::task_rows::detect(&db.schema.columns).is_some(), "Today sees it as a task database");
+
+        let (_, created) = create_project(root, "Shelf", Some("Projects/Active")).unwrap();
+        assert!(!created);
+        assert_eq!(create_project(root, "Desk", Some("Projects/Active")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[test]
+    fn new_project_uses_the_workspaces_own_template() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("Mine")).unwrap();
+        fs::write(root.join("Mine/Resources.md"), "Resources for {{project}}\n").unwrap();
+        let t = create_template(root, "Mine", &TemplateType::Folder).unwrap();
+        // Templates are found by name; rename the template folder to "project".
+        let tdir = root.join(&t.template.path);
+        fs::rename(&tdir, tdir.with_file_name("project")).unwrap();
+        let (made, created) = create_project(root, "Kiln", None).unwrap();
+        assert!(!created);
+        assert_eq!(fs::read_to_string(root.join(made.path).join("Resources.md")).unwrap(), "Resources for Kiln\n");
+        assert!(!root.join("Kiln/task.hnotesdb").exists());
+    }
+
 }

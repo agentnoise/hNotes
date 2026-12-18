@@ -196,7 +196,7 @@ pub async fn get_note(
     Ok(response)
 }
 
-fn now_epoch_secs() -> i64 {
+pub(crate) fn now_epoch_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -206,7 +206,7 @@ fn now_epoch_secs() -> i64 {
 /// §53 — re-index a note's `- [ ]` tasks into the per-workspace sidecar.
 /// Best-effort: failures are logged, never propagated to the note operation.
 /// `rel_path` is relative to the workspace root.
-async fn reindex_note_tasks(root_dir: &std::path::Path, rel_path: &str, content: &str, modified: i64) {
+pub(crate) async fn reindex_note_tasks(root_dir: &std::path::Path, rel_path: &str, content: &str, modified: i64) {
     let sidecar = crate::tasks::sidecar_path_for_root(root_dir);
     let rel = rel_path.to_string();
     let log = rel.clone();

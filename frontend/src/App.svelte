@@ -23,6 +23,7 @@
   import QuickSwitcher from '@components/QuickSwitcher.svelte';
   import { isSwitcherOpen } from '@stores/quickSwitcher.svelte';
   import { registerBuiltinCommands } from '@stores/builtinCommands';
+  import NewProjectModal from '@components/NewProjectModal.svelte';
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
   import AiActionProposalModal from '@components/AiActionProposalModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
@@ -318,6 +319,7 @@
 {#if isPaletteOpen()}<CommandPalette />{/if}
 {#if isSwitcherOpen()}<QuickSwitcher />{/if}
 <CreateDatabaseModal />
+<NewProjectModal />
 <AiActionProposalModal />
 <PdfPickerModal />
 <GitHistoryModal />

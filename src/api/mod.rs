@@ -157,6 +157,7 @@ pub fn router(state: AppState) -> Router {
         .route("/templates", get(templates::list_templates))
         .route("/templates", post(templates::create_template))
         .route("/templates/instantiate", post(templates::instantiate_template))
+        .route("/projects", post(templates::create_project))
         .route("/templates/*path", delete(templates::delete_template))
         .route("/icons", get(icons::get_all_icons))
         .route("/icons/*path", put(icons::set_icon))

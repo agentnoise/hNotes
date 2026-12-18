@@ -8,6 +8,7 @@ import type {
   CreateTemplateResponse,
   InstantiateTemplateRequest,
   InstantiateTemplateResponse,
+  CreateProjectResponse,
 } from '@app-types/index';
 
 /** List all templates, optionally scoped to a workspace root. */
@@ -50,5 +51,18 @@ export async function instantiateTemplate(
   return request<InstantiateTemplateResponse>(url, {
     method: 'POST',
     body: JSON.stringify(data),
+  });
+}
+
+/** §74 — make `parentPath/name` from the workspace's "Project" folder
+ *  template (the backend creates a built-in one when there is none). */
+export async function createProject(
+  name: string,
+  parentPath: string,
+  root?: string,
+): Promise<CreateProjectResponse> {
+  return request<CreateProjectResponse>(`/projects${rootQuery(root)}`, {
+    method: 'POST',
+    body: JSON.stringify({ name, parent_path: parentPath }),
   });
 }
