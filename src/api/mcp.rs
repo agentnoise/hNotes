@@ -317,11 +317,16 @@ pub fn tool_list() -> Vec<Value> {
             "Open tasks",
             "Counts of open and done tasks in a folder (or the whole notebook), with the most pressing open \
              ones: database tasks overdue or due within a week first, then the most recently changed. Covers \
-             markdown checkboxes and task databases; archived folders are skipped. For every task use query \
-             with from='$tasks'.",
+             markdown checkboxes and task databases. Follows the user's Today page settings (which folders \
+             tasks come from or are left out, and whether archived folders are skipped), so it matches what \
+             they see; 'filters' in the result says what was applied. Set use_today_settings=false to see \
+             every task except archived ones. For every task use query with from='$tasks'.",
             json!({
                 "type": "object",
-                "properties": { "folder": { "type": "string", "description": "Folder path; omit for everything" } },
+                "properties": {
+                    "folder": { "type": "string", "description": "Folder path; omit for everything" },
+                    "use_today_settings": { "type": "boolean", "description": "Default true" },
+                },
             }),
         ),
         tool(
@@ -457,19 +462,30 @@ async fn call_tool(state: &AppState, root: &str, name: &str, args: &Value) -> Re
             if !folder.is_empty() {
                 visible_path(&folder)?;
             }
+            let filters = if args.get("use_today_settings").and_then(Value::as_bool).unwrap_or(true) {
+                let dir = std::path::PathBuf::from(root.clone().unwrap_or_default());
+                let docs = super::blocking(move || crate::storage::workspace_config::read_all(&dir))
+                    .await
+                    .map_err(err_text)?
+                    .unwrap_or_default();
+                TaskFilters::from_today(docs.get("today"))
+            } else {
+                TaskFilters::default()
+            };
+            let list = |v: &[String]| (!v.is_empty()).then(|| v.join("\n"));
             let Json(overview) = super::folder_overview::get_folder_overview(
                 State(state.clone()),
                 Query(super::folder_overview::FolderOverviewQuery {
                     path: Some(folder.clone()),
                     root,
-                    skip_archived_tasks: true,
-                    task_folders: None,
-                    skip_task_folders: None,
+                    skip_archived_tasks: filters.skip_archived,
+                    task_folders: list(&filters.only_from),
+                    skip_task_folders: list(&filters.leave_out),
                 }),
             )
             .await
             .map_err(err_text)?;
-            Ok(json!({ "folder": folder, "tasks": overview.tasks }))
+            Ok(json!({ "folder": folder, "filters": filters.to_json(), "tasks": overview.tasks }))
         }
         "read_database" => {
             let path = visible_path(&req_str(args, "path")?)?;
@@ -516,6 +532,61 @@ async fn call_tool(state: &AppState, root: &str, name: &str, args: &Value) -> Re
 }
 
 // ---- helpers --------------------------------------------------------------
+
+/// Which tasks `open_tasks` counts: the Today page's settings
+/// (`.hnotes/config/today.json`, written by `todayPrefs.svelte.ts`), or the
+/// plain default (everything but archived folders).
+#[derive(Debug, PartialEq)]
+struct TaskFilters {
+    only_from: Vec<String>,
+    leave_out: Vec<String>,
+    skip_archived: bool,
+    from_today: bool,
+}
+
+impl Default for TaskFilters {
+    fn default() -> Self {
+        Self { only_from: vec![], leave_out: vec![], skip_archived: true, from_today: false }
+    }
+}
+
+impl TaskFilters {
+    /// Read the Today settings; a missing or malformed document, or a
+    /// malformed entry, falls back to the frontend's defaults. Hidden
+    /// folders are dropped, as everywhere in MCP.
+    fn from_today(doc: Option<&Value>) -> Self {
+        let Some(doc) = doc.filter(|d| d.is_object()) else {
+            return Self::default();
+        };
+        let folders = |key: &str| -> Vec<String> {
+            doc.get(key)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(|s| s.trim().trim_matches('/').to_string())
+                        .filter(|s| !s.is_empty() && visible_path(s).is_ok())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Self {
+            only_from: folders("taskFolders"),
+            leave_out: folders("skipTaskFolders"),
+            skip_archived: doc.get("skipArchivedTasks").and_then(Value::as_bool).unwrap_or(true),
+            from_today: true,
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "source": if self.from_today { "Today settings" } else { "default" },
+            "only_from": self.only_from,
+            "leave_out": self.leave_out,
+            "skip_archived": self.skip_archived,
+        })
+    }
+}
 
 fn req_str(args: &Value, key: &str) -> Result<String, String> {
     match args.get(key).and_then(Value::as_str) {
@@ -1091,6 +1162,50 @@ mod tests {
         assert_eq!(r["fields"]["Task"], "Sand base");
         let all = call(&f, "read_database", json!({ "path": db })).await;
         assert_eq!(all["structuredContent"]["row_count"], 4);
+    }
+
+    #[tokio::test]
+    async fn open_tasks_follow_the_today_settings() {
+        let f = fixture();
+        write(&f, "create_note", json!({ "path": "Ideas/Later.md", "content": "- [ ] Someday\n" })).await;
+        let open = |r: &Value| r["structuredContent"]["tasks"]["open"].clone();
+
+        // No today.json yet: everything but archived folders.
+        let r = call(&f, "open_tasks", json!({})).await;
+        assert_eq!(open(&r), 2);
+        assert_eq!(r["structuredContent"]["filters"]["source"], "default");
+
+        std::fs::create_dir_all(f.root.join(".hnotes/config")).unwrap();
+        std::fs::write(
+            f.root.join(".hnotes/config/today.json"),
+            r#"{"taskFolders":[],"skipTaskFolders":["Ideas/"],"skipArchivedTasks":true}"#,
+        )
+        .unwrap();
+        let r = call(&f, "open_tasks", json!({})).await;
+        assert_eq!(open(&r), 1);
+        assert_eq!(r["structuredContent"]["filters"]["leave_out"], json!(["Ideas"]));
+        assert_eq!(r["structuredContent"]["tasks"]["open_items"][0]["text"], "Wire socket");
+
+        let r = call(&f, "open_tasks", json!({ "use_today_settings": false })).await;
+        assert_eq!(open(&r), 2);
+
+        std::fs::write(f.root.join(".hnotes/config/today.json"), r#"{"taskFolders":["Ideas"]}"#).unwrap();
+        let r = call(&f, "open_tasks", json!({})).await;
+        assert_eq!(open(&r), 1);
+        assert_eq!(r["structuredContent"]["tasks"]["open_items"][0]["text"], "Someday");
+    }
+
+    #[test]
+    fn today_filters_fall_back_to_defaults() {
+        assert_eq!(TaskFilters::from_today(None), TaskFilters::default());
+        assert_eq!(TaskFilters::from_today(Some(&json!("junk"))), TaskFilters::default());
+        let f = TaskFilters::from_today(Some(&json!({
+            "taskFolders": ["/Projects/Active/", "", 3, ".hnotes"],
+            "skipArchivedTasks": false
+        })));
+        assert_eq!(f.only_from, vec!["Projects/Active"]);
+        assert!(f.leave_out.is_empty());
+        assert!(!f.skip_archived && f.from_today);
     }
 
     #[test]

@@ -46,7 +46,7 @@ For Claude Code: `claude mcp add --transport http hnotes "<address>" --header "A
 | `read_note` | A note's full markdown, frontmatter included. |
 | `list_folder` | Notes, databases, whiteboards and folders in a folder; optionally everything below it. |
 | `list_tags` / `notes_with_tag` | Tags with counts; the notes carrying a tag. |
-| `open_tasks` | Open/done counts and the most pressing open tasks in a folder (checkboxes and task databases; archived folders skipped), as on the Today page. |
+| `open_tasks` | Open/done counts and the most pressing open tasks in a folder (checkboxes and task databases). Uses your **Today** settings (Settings → Today → Open tasks: *Only from*, *Leave out*, archived folders), so it lists what the Today page does; the AI can ask for everything except archived folders instead. |
 | `read_database` | A database's columns and rows, keyed by column name. |
 | `query` | One read-only SQL `SELECT` over notes (`from: notes`), all checkbox tasks (`from: $tasks`) or a database (`from: <path>`, columns as `[Column Name]`). Same engine as [query blocks](query.md). |
 | `related_notes` | Notes closest in meaning to a note (needs semantic search). |
