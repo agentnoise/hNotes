@@ -19,6 +19,9 @@
     saveDailyNoteSetting,
   } from '@stores/dailyNote.svelte';
   import { formatDailyNoteName } from '@utils/format';
+  import { getTidyPlan, applyTidy, type TidyPlan } from '@api/dailyNotes';
+  import { refreshTree } from '@stores/fileTree.svelte';
+  import { showToast } from '@stores/toast.svelte';
   import type { TemplateEntry } from '@app-types/index';
 
   const ws = $derived(getActiveWorkspace());
@@ -87,6 +90,50 @@
   function handleTemplateClick(t: TemplateEntry | null): void {
     saveTemplate(t ? t.path : 'none');
   }
+
+  // ---- §75 tidy: rename old daily notes to the date format ----
+  let plan = $state<TidyPlan | null>(null);
+  let ticked = $state<Record<string, boolean>>({});
+  let tidyBusy = $state(false);
+  let tidyError = $state<string | null>(null);
+  const tickedCount = $derived(plan ? plan.moves.filter((m) => ticked[m.from]).length : 0);
+
+  async function checkNames(): Promise<void> {
+    tidyBusy = true;
+    tidyError = null;
+    try {
+      const p = await getTidyPlan(folder, format, ws?.root_path);
+      // Flagged dates (a typo'd year, say) start unticked: the user decides.
+      ticked = Object.fromEntries(p.moves.map((m) => [m.from, !m.flag]));
+      plan = p;
+    } catch (e) {
+      plan = null;
+      tidyError = e instanceof Error ? e.message : 'Could not check the names';
+    } finally {
+      tidyBusy = false;
+    }
+  }
+
+  async function rename(): Promise<void> {
+    if (!plan) return;
+    tidyBusy = true;
+    tidyError = null;
+    try {
+      const chosen = plan.moves.filter((m) => ticked[m.from]).map((m) => m.from);
+      const r = await applyTidy(folder, format, chosen, ws?.root_path);
+      await refreshTree();
+      const links = r.links_updated.length ? `, links updated in ${r.links_updated.length} ${r.links_updated.length === 1 ? 'note' : 'notes'}` : '';
+      const failed = r.failed.length ? `; ${r.failed.length} couldn't be renamed` : '';
+      showToast(`Renamed ${r.moved.length} daily ${r.moved.length === 1 ? 'note' : 'notes'}${links}${failed}`);
+      await checkNames();
+    } catch (e) {
+      tidyError = e instanceof Error ? e.message : 'Could not rename';
+    } finally {
+      tidyBusy = false;
+    }
+  }
+
+  const tail = (p: string): string => p.split('/').slice(-2).join('/');
 </script>
 
 <h2 class="modal-title">Daily Notes</h2>
@@ -156,9 +203,106 @@
       The template's content becomes the new daily note's body. Its frontmatter (if any) lands verbatim.
     </span>
   </div>
+
+  <div class="dn-field">
+    <span class="form-label">Tidy names</span>
+    <span class="form-hint">
+      Rename the daily notes already in this folder (named 6-2-2025, 06-02-2025 and the like) to the date
+      format. You see the list first; nothing changes until you press Rename. Links to them are updated.
+    </span>
+    <div class="dn-actions">
+      <button class="btn-cancel" type="button" onclick={checkNames} disabled={tidyBusy || !!formatError}>
+        {plan ? 'Check again' : 'Check names'}
+      </button>
+      {#if plan && plan.moves.length}
+        <button class="btn-confirm" type="button" onclick={rename} disabled={tidyBusy || tickedCount === 0}>
+          {tidyBusy ? 'Renaming…' : `Rename ${tickedCount}`}
+        </button>
+      {/if}
+    </div>
+    {#if tidyError}<span class="form-error">{tidyError}</span>{/if}
+    {#if plan}
+      <p class="form-hint">
+        {plan.moves.length} to rename · {plan.tidy} already named this way{plan.skipped.length ? ` · ${plan.skipped.length} left alone` : ''}
+      </p>
+      {#if plan.moves.length}
+        <ul class="dn-list" aria-label="Renames">
+          {#each plan.moves as m (m.from)}
+            <li>
+              <label>
+                <input type="checkbox" bind:checked={ticked[m.from]} />
+                <span class="dn-from" title={m.from}>{tail(m.from)}</span>
+                <span class="dn-arrow">→</span>
+                <span title={m.to}>{tail(m.to)}</span>
+              </label>
+              {#if m.flag}<span class="dn-flag">{m.flag}</span>{/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if plan.skipped.length}
+        <details class="dn-skipped">
+          <summary>Left alone ({plan.skipped.length})</summary>
+          <ul class="dn-list">
+            {#each plan.skipped as s (s.path)}
+              <li><span title={s.path}>{tail(s.path)}</span> <span class="dn-flag">{s.reason}</span></li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
+    {/if}
+  </div>
 {/if}
 
 <style>
+  .dn-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .dn-list {
+    max-height: 280px;
+    overflow-y: auto;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .dn-list li {
+    padding: 3px 0;
+  }
+
+  .dn-list label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .dn-from {
+    color: var(--color-text-secondary);
+  }
+
+  .dn-arrow {
+    color: var(--color-text-tertiary);
+  }
+
+  .dn-flag {
+    display: block;
+    margin-left: 22px;
+    font-family: var(--font-sans);
+    color: var(--color-text-tertiary);
+  }
+
+  .dn-skipped summary {
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--color-text-secondary);
+  }
+
   .modal-title {
     font-size: 18px;
     font-weight: 600;
@@ -187,6 +331,7 @@
 
   .form-input {
     width: 100%;
+    box-sizing: border-box;
     padding: 8px 12px;
     font-size: 14px;
     border: 1px solid var(--color-border-primary);

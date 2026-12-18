@@ -1249,6 +1249,9 @@ All errors return JSON:
 | POST   | `/api/v1/templates`             | Create a template from an existing note, database, or folder |
 | POST   | `/api/v1/templates/instantiate` | Create a new item from a template                            |
 | POST   | `/api/v1/projects`              | New project from the "Project" folder template (§74)         |
+| GET    | `/api/v1/daily-notes`           | Daily notes by date (§75, see daily_notes.md)                |
+| GET    | `/api/v1/daily-notes/tidy`      | Plan renaming daily notes to the date format (§75)           |
+| POST   | `/api/v1/daily-notes/tidy`      | Rename the ticked daily notes and update links (§75)         |
 | DELETE | `/api/v1/templates/*path`       | Permanently delete a template                                |
 
 All template endpoints support `?root=` workspace scoping.

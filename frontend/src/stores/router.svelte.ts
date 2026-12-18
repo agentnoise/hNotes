@@ -13,7 +13,7 @@
  */
 
 /** Current view type */
-export type AppView = 'notes' | 'trash' | 'today' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf';
+export type AppView = 'notes' | 'trash' | 'today' | 'journal' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf';
 
 import { clearSelection } from '@stores/selectedNote.svelte';
 import { encodePathSegments } from '@api/url';
@@ -101,6 +101,7 @@ function parseUrlView(): AppView {
   const pathname = window.location.pathname;
   if (pathname === '/trash') return 'trash';
   if (pathname === '/today') return 'today';
+  if (pathname === '/journal') return 'journal';
   if (pathname.startsWith('/databases/')) return 'database';
   if (pathname.startsWith('/whiteboards/')) return 'whiteboard';
   if (pathname.startsWith('/written-notes/')) return 'writtenNote';
@@ -225,6 +226,17 @@ export function navigateToToday(replace = false): void {
   else window.history.pushState({}, '', '/today');
   currentPath = null;
   currentView = 'today';
+  currentDatabasePath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
+  clearSelection();
+}
+
+/** Navigate to the Journal view (§75). */
+export function navigateToJournal(): void {
+  if (currentView === 'journal') return;
+  window.history.pushState({}, '', '/journal');
+  currentPath = null;
+  currentView = 'journal';
   currentDatabasePath = null;
   currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
   clearSelection();

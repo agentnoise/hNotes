@@ -10062,3 +10062,95 @@ async fn test_tick_database_task_done_and_undo() {
     let resp = app.oneshot(post(json!({ "path": "../x", "row_id": row.id }))).await.unwrap();
     assert!(resp.status().is_client_error());
 }
+
+// ---- §75 daily notes keyed by date ----
+
+#[tokio::test]
+async fn test_daily_notes_list_and_tidy() {
+    use serde_json::json;
+    let (app, tmp) = test_app();
+    let j = tmp.path().join("Journal/daily note");
+    for (p, text) in [
+        ("2025/04/4-3-2025.md", "- [ ] call the yard\n"),
+        ("2025/06/6-9-205/6-9-205.md", "day folder"),
+        ("2025/06/2025-06-18.md", "already tidy"),
+        ("2025/04/04.md", "month page"),
+    ] {
+        let f = j.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, text).unwrap();
+    }
+    std::fs::write(j.join("2025/06/6-9-205/Task.hnotesdb"), "db").unwrap();
+    std::fs::write(tmp.path().join("Plans.md"), "See [[4-3-2025]] and [[Journal/daily note/2025/06/6-9-205/6-9-205|that day]].\n").unwrap();
+    // Notes written straight to disk: index their tasks, as the startup walk does.
+    crate::tasks::storage::build_from_workspace_root(tmp.path()).unwrap();
+
+    let get = |uri: &str| Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let list: serde_json::Value =
+        body_json(app.clone().oneshot(get("/api/v1/daily-notes?folder=Journal/daily%20note")).await.unwrap().into_body()).await;
+    let dates: Vec<&str> = list["notes"].as_array().unwrap().iter().map(|n| n["date"].as_str().unwrap()).collect();
+    assert_eq!(dates, ["2025-06-18", "2025-06-09", "2025-04-03"]);
+
+    let plan: serde_json::Value = body_json(
+        app.clone()
+            .oneshot(get("/api/v1/daily-notes/tidy?folder=Journal/daily%20note&format=YYYY/MM/YYYY-MM-DD"))
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    assert_eq!(plan["tidy"], 1);
+    let moves = plan["moves"].as_array().unwrap();
+    assert_eq!(moves.len(), 2);
+    let flagged = moves.iter().find(|m| m["date"] == "2025-06-09").unwrap();
+    assert!(flagged["flag"].is_string());
+
+    // Nothing changed by the plan; now apply both.
+    assert!(j.join("2025/04/4-3-2025.md").exists());
+    let froms: Vec<&str> = moves.iter().map(|m| m["from"].as_str().unwrap()).collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/daily-notes/tidy")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "folder": "Journal/daily note", "format": "YYYY/MM/YYYY-MM-DD", "moves": froms }).to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let done: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(done["moved"].as_array().unwrap().len(), 2, "{done}");
+    assert_eq!(done["links_updated"], json!(["Plans.md"]));
+
+    assert!(j.join("2025/04/2025-04-03.md").exists());
+    assert!(!j.join("2025/04/4-3-2025.md").exists());
+    assert!(j.join("2025/06/2025-06-09/2025-06-09.md").exists());
+    assert!(j.join("2025/06/2025-06-09/Task.hnotesdb").exists(), "the day's database moves with its folder");
+    assert!(j.join("2025/04/04.md").exists(), "month pages are left alone");
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join("Plans.md")).unwrap(),
+        "See [[2025-04-03]] and [[Journal/daily note/2025/06/2025-06-09/2025-06-09|that day]].\n"
+    );
+
+    // The renamed note's task follows it in the task index.
+    let tasks = post_query_json(&app, "$tasks", "SELECT path FROM tasks WHERE done = 0").await;
+    assert_eq!(tasks["rows"], json!([["Journal/daily note/2025/04/2025-04-03.md"]]));
+
+    // A second plan finds nothing left to do; bad input is refused.
+    let again: serde_json::Value = body_json(
+        app.clone()
+            .oneshot(get("/api/v1/daily-notes/tidy?folder=Journal/daily%20note&format=YYYY/MM/YYYY-MM-DD"))
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    assert_eq!(again["moves"], json!([]));
+    for uri in [
+        "/api/v1/daily-notes/tidy?folder=Journal&format=YYYY-MM",
+        "/api/v1/daily-notes/tidy?folder=Journal&format=../YYYY-MM-DD",
+        "/api/v1/daily-notes?folder=../x",
+        "/api/v1/daily-notes?folder=.hnotes",
+    ] {
+        let resp = app.clone().oneshot(get(uri)).await.unwrap();
+        assert!(resp.status().is_client_error(), "{uri}: {}", resp.status());
+    }
+}

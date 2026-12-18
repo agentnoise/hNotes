@@ -16,6 +16,7 @@
    * load" message with no recovery. The global graph overlay is also
    * lazy-loaded and gets the same boundary.
    */
+  import JournalView from '@components/JournalView.svelte';
   import NoteEditor from '@components/NoteEditor.svelte';
   import TrashView from '@components/TrashView.svelte';
   import TodayView from '@components/TodayView.svelte';
@@ -57,6 +58,10 @@
        everything; AppRouter only handles the active-tab dispatch. -->
 {:else if activeTabKind === 'trash'}
   <TrashView />
+{:else if activeTabKind === 'journal'}
+  {#key getActiveWorkspaceId()}
+    <JournalView />
+  {/key}
 {:else if activeTabKind === 'today'}
   <!-- Re-mount per workspace: the daily note and lists belong to it. -->
   {#key getActiveWorkspaceId()}

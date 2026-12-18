@@ -54,6 +54,7 @@
     navigateToPdf,
     navigateToTrash,
     navigateToToday,
+    navigateToJournal,
     replacePath,
     isRouterInitialized,
     getCurrentView as getRouterView,
@@ -223,6 +224,9 @@
         break;
       case 'today':
         navigateToToday(replace);
+        break;
+      case 'journal':
+        navigateToJournal();
         break;
     }
   }

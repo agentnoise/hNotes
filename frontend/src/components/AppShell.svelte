@@ -24,6 +24,7 @@
   import AppRouter from '@components/AppRouter.svelte';
   import Waypoints from 'lucide-svelte/icons/waypoints';
   import Sun from 'lucide-svelte/icons/sun';
+  import BookOpen from 'lucide-svelte/icons/book-open';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import FileText from 'lucide-svelte/icons/file-text';
   import Settings from 'lucide-svelte/icons/settings';
@@ -58,6 +59,7 @@
     tabKind,
     TAB_TRASH,
     TAB_TODAY,
+    TAB_JOURNAL,
   } from '@stores/tabs.svelte';
   import { openGraph } from '@stores/globalGraph.svelte';
   import { getWorkspaces } from '@stores/workspaceStore.svelte';
@@ -242,6 +244,16 @@
           aria-label="Open Today"
         >
           <Sun size={15} strokeWidth={1.75} /> Today
+        </button>
+        <button
+          class="app-nav-btn"
+          class:active={activeTabKind === 'journal'}
+          onclick={fromDrawer(() => openTab(TAB_JOURNAL))}
+          disabled={getWorkspaces().length === 0}
+          title="Open the journal: daily notes by date"
+          aria-label="Open Journal"
+        >
+          <BookOpen size={15} strokeWidth={1.75} /> Journal
         </button>
         <button
           class="app-nav-btn"

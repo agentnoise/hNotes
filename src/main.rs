@@ -2,6 +2,7 @@ mod ai;
 mod api;
 mod auth;
 mod config;
+mod daily;
 mod databases;
 mod embeddings;
 mod git;

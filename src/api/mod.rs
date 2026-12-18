@@ -18,6 +18,7 @@ pub mod folder_overview;
 pub mod helpers;
 pub mod icons;
 pub mod import;
+pub mod daily;
 pub mod mcp;
 pub mod notequery;
 pub mod notes;
@@ -159,6 +160,8 @@ pub fn router(state: AppState) -> Router {
         .route("/templates", post(templates::create_template))
         .route("/templates/instantiate", post(templates::instantiate_template))
         .route("/projects", post(templates::create_project))
+        .route("/daily-notes", get(daily::list_daily_notes))
+        .route("/daily-notes/tidy", get(daily::tidy_plan).post(daily::tidy_apply))
         .route("/templates/*path", delete(templates::delete_template))
         .route("/icons", get(icons::get_all_icons))
         .route("/icons/*path", put(icons::set_icon))

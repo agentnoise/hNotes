@@ -89,3 +89,29 @@ The daily-note feature is entirely frontend. The config lives in `Workspace.sett
 - Fresh `created:` frontmatter stamping on templated notes — template content lands verbatim.
 - Keyboard shortcut (e.g. `Cmd/Ctrl+D`) — could be added later via `useKeyboardShortcuts`.
 - Global (localStorage) config — config is per-workspace only.
+
+## Daily notes keyed by date (§75)
+
+Daily notes are read by date, whatever their name, so older notes in other naming styles still count.
+
+### How a date is read
+
+- Names: `YYYY-M-D`, or `M-D-YYYY` (US order; `D-M-YYYY` only when the first number can't be a month). `-`, `_` and `.` all separate. Leading zeros are optional.
+- A day folder holding a note of the same name (`6-12-2025/6-12-2025.md`, often with that day's Task database) is one daily note.
+- A `YYYY` folder segment, and a month segment after it, are a hint. When the name's year disagrees with the folder's (a typo like `6-9-205`, or `10-28-2026` filed under `2025/10`), the folder's year is used and the note is **flagged** with the reason.
+- Month and year pages (`04.md`, `2025.md`) and names that aren't date-shaped are not daily notes. Date-shaped names that aren't real dates (`2-30-2026`) are listed as unreadable.
+- Only the configured daily-note folder is scanned; hidden entries are skipped.
+
+Backend: `src/daily/mod.rs` (`parse_day`, `scan`, `plan`, `format_day`, `rewrite_links`, unit-tested).
+
+### Journal page
+
+**Journal** in the sidebar (route `/journal`, tab `__journal__`) shows the daily notes newest first: month headings, a heading per day (click to open the note), the day's text rendered under it, a flagged day's reason, and a Jump-to-month menu. Text loads 10 days at a time as the page scrolls. `GET /api/v1/daily-notes?folder=` → `{ notes: [{date, path, folder?, flag?}], unreadable: [{path, reason}] }`, newest first. Frontend: `JournalView.svelte`, `@api/dailyNotes`, `@utils/journal`.
+
+### Tidy names
+
+Settings → Daily Notes → **Tidy names** renames the folder's daily notes to the date format (e.g. `YYYY/MM/YYYY-MM-DD`):
+
+1. **Check names** calls `GET /api/v1/daily-notes/tidy?folder=&format=` → `{ moves: [{date, from, to, note_from, note_to, flag?}], tidy, skipped: [{path, reason}] }`. Nothing changes. A day folder moves as a whole (its database goes with it) and its note is renamed to match. A new name that's taken (a file, or an earlier note of the same day) is skipped, never overwritten. The format must contain `YYYY`, `MM` and `DD` and no time.
+2. The list shows each rename with a checkbox; flagged dates start **unticked**.
+3. **Rename N** calls `POST /api/v1/daily-notes/tidy {folder, format, moves: [from…]}`. The server works the plan out again and applies only ticked moves still in it, each through `notes::move_note` (indexes, icons, plugin events follow). Then `[[links]]` to renamed notes are updated in every note through `notes::update_note`, keeping each link's style: by path, or by bare name (only when no other note shares the old name); `.md`, `|alias` and `#section` are kept. Response: `{ moved, failed, links_updated }`.
