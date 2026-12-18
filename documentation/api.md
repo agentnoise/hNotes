@@ -436,11 +436,11 @@ Live statistics for a folder's overview page. Computed on each request; nothing 
 - Times are Unix milliseconds. `rows` is `null` when a database file can't be read.
 - Errors: `404` when the folder doesn't exist or is a file; `400`/`403` for a path outside the workspace.
 
-### MCP (read-only)
+### MCP
 
 **POST** `/api/v1/mcp?workspace=<name or id>`
 
-Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`, all read-only. See [mcp.md](mcp.md).
+Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row` (nothing deletes, moves or renames). See [mcp.md](mcp.md).
 
 ### System
 

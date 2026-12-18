@@ -1,4 +1,5 @@
-//! §72 — read-only MCP server.
+//! §72 — MCP server. Read tools for any key with `read`; write tools
+//! (`mcp/write.rs`) only for keys with `write`.
 //!
 //! `POST /api/v1/mcp` speaks the Model Context Protocol over Streamable HTTP
 //! (stateless: every request is a single JSON-RPC message, every reply a
@@ -8,9 +9,10 @@
 //!
 //! **Auth.** A `Authorization: Bearer <api key>` header is required (§35
 //! keys); a session cookie alone is refused, which also closes the
-//! DNS-rebinding / cross-site route the MCP spec warns about. Every tool is
-//! read-only and needs the key's `read` permission. `permission_guard` maps
-//! this POST to `Read` instead of `Write` (see `middleware.rs`).
+//! DNS-rebinding / cross-site route the MCP spec warns about. The endpoint
+//! needs the key's `read` permission (`permission_guard` maps this POST to
+//! `Read`, see `middleware.rs`); the write tools are listed and callable only
+//! when the key also has `write`, checked here per call.
 //!
 //! **Workspace.** `?workspace=<name or id>` on the endpoint URL picks the
 //! workspace; without it the app's active workspace is used.
@@ -35,6 +37,8 @@ use super::helpers::WorkspaceQuery;
 use super::state::AppState;
 use crate::auth::Permission;
 
+mod write;
+
 /// Protocol revisions this server speaks. A client asking for one of these
 /// gets it back; any other request is answered with the newest.
 const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -49,7 +53,9 @@ const INSTRUCTIONS: &str = "hnotes is a markdown notebook. Notes are .md files i
 databases are .hnotesdb tables (projects keep their tasks in one). Paths are relative to the \
 workspace root and use '/'. Start with search_notes or list_folder, then read_note. Use \
 open_tasks for what is outstanding and query for questions over many notes. This server \
-is read-only.";
+is read-only unless the API key has write permission; then it can also create notes, \
+append to and edit them, add and tick off tasks, and add or change database rows. It never \
+deletes, moves or renames anything. Read a note before editing it.";
 
 #[derive(Debug, Deserialize, Default)]
 pub struct McpQuery {
@@ -81,9 +87,9 @@ pub async fn mcp_post(
         )
             .into_response();
     }
-    let can_read = auth
-        .map(|Extension(info)| super::auth::require_permission(&info.permissions, Permission::Read))
-        .unwrap_or(false);
+    let perms = auth.map(|Extension(info)| info.permissions).unwrap_or_default();
+    let can_read = super::auth::require_permission(&perms, Permission::Read);
+    let can_write = super::auth::require_permission(&perms, Permission::Write);
     if !can_read {
         return (
             StatusCode::FORBIDDEN,
@@ -117,12 +123,21 @@ pub async fn mcp_post(
     let reply = match method {
         "initialize" => rpc_result(id, initialize(&params)),
         "ping" => rpc_result(id, json!({})),
-        "tools/list" => rpc_result(id, json!({ "tools": tool_list() })),
+        "tools/list" => rpc_result(id, json!({ "tools": tools_for(can_write) })),
         "tools/call" => match resolve_root(&state, q.workspace.as_deref()).await {
             Ok(root) => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                if !tool_list().iter().any(|t| t["name"] == name) {
+                if write::WRITE_TOOLS.contains(&name) {
+                    let r = if can_write {
+                        write::call(&state, &root, name, &args).await
+                    } else {
+                        Err("This API key is read-only. Create a key with Write permission in \
+                             hnotes (Settings → API Keys) to let an AI change notes."
+                            .to_string())
+                    };
+                    rpc_result(id, tool_result(r))
+                } else if !tool_list().iter().any(|t| t["name"] == name) {
                     rpc_error(id, -32602, &format!("Unknown tool: {name}"))
                 } else {
                     rpc_result(id, tool_result(call_tool(&state, &root, name, &args).await))
@@ -232,6 +247,17 @@ fn path_schema(description: &str) -> Value {
     })
 }
 
+/// The tools a key may use: the read tools, plus the write tools for a key
+/// with `write`.
+fn tools_for(can_write: bool) -> Vec<Value> {
+    let mut tools = tool_list();
+    if can_write {
+        tools.extend(write::tool_list());
+    }
+    tools
+}
+
+/// The read-only tools.
 pub fn tool_list() -> Vec<Value> {
     vec![
         tool(
@@ -526,6 +552,16 @@ fn err_text(e: AppError) -> String {
     match e.message {
         Some(m) => m,
         None if e.error.kind() == std::io::ErrorKind::NotFound => "Not found".to_string(),
+        None if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            "That already exists".to_string()
+        }
+        None if crate::storage::is_write_conflict(&e.error) => {
+            "The note changed while this edit was being made (probably in the app). Read it again and retry."
+                .to_string()
+        }
+        None if matches!(e.error.kind(), std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData) => {
+            "Invalid request".to_string()
+        }
         None => "Something went wrong reading the notebook".to_string(),
     }
 }
@@ -697,6 +733,8 @@ mod tests {
         app: axum::Router,
         read_key: String,
         write_key: String,
+        rw_key: String,
+        root: std::path::PathBuf,
         _data: tempfile::TempDir,
         _ws: tempfile::TempDir,
     }
@@ -780,6 +818,8 @@ mod tests {
             app: crate::api::router(state),
             read_key: add_key(&dir, vec![Permission::Read]),
             write_key: add_key(&dir, vec![Permission::Write]),
+            rw_key: add_key(&dir, vec![Permission::Read, Permission::Write]),
+            root,
             _data: data,
             _ws: ws,
         }
@@ -804,9 +844,13 @@ mod tests {
     }
 
     async fn call(f: &Fixture, name: &str, args: Value) -> Value {
+        call_with(f, &f.read_key, name, args).await
+    }
+
+    async fn call_with(f: &Fixture, key: &str, name: &str, args: Value) -> Value {
         let (status, body) = post(
             &f.app,
-            Some(&f.read_key),
+            Some(key),
             "/api/v1/mcp",
             json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } }),
         )
@@ -948,6 +992,105 @@ mod tests {
         let (_, bad) = post(&f.app, Some(&f.read_key), "/api/v1/mcp?workspace=Other", body).await;
         assert_eq!(bad["result"]["isError"], true);
         assert!(bad["result"]["content"][0]["text"].as_str().unwrap().contains("Workshop"));
+    }
+
+    async fn write(f: &Fixture, name: &str, args: Value) -> Value {
+        let r = call_with(f, &f.rw_key, name, args).await;
+        assert_eq!(r["isError"], false, "{name}: {}", r["content"][0]["text"]);
+        r["structuredContent"].clone()
+    }
+
+    async fn write_err(f: &Fixture, name: &str, args: Value) -> String {
+        let r = call_with(f, &f.rw_key, name, args).await;
+        assert_eq!(r["isError"], true, "{name} should fail");
+        r["content"][0]["text"].as_str().unwrap().to_string()
+    }
+
+    fn note(f: &Fixture, rel: &str) -> String {
+        std::fs::read_to_string(f.root.join(rel)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn write_tools_only_for_write_keys() {
+        let f = fixture();
+        let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+        let (_, ro) = post(&f.app, Some(&f.read_key), "/api/v1/mcp", list.clone()).await;
+        let (_, rw) = post(&f.app, Some(&f.rw_key), "/api/v1/mcp", list).await;
+        assert_eq!(ro["result"]["tools"].as_array().unwrap().len(), 9);
+        let rw_tools = rw["result"]["tools"].as_array().unwrap();
+        assert_eq!(rw_tools.len(), 16);
+        assert!(rw_tools.iter().any(|t| t["name"] == "edit_note" && t["annotations"]["destructiveHint"] == true));
+
+        let r = call(&f, "create_note", json!({ "path": "New.md", "content": "x" })).await;
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("read-only"));
+        assert!(!f.root.join("New.md").exists());
+    }
+
+    #[tokio::test]
+    async fn create_note_indexes_it_and_refuses_overwrites() {
+        let f = fixture();
+        let r = write(&f, "create_note", json!({ "path": "Ideas/Kiln", "content": "# Kiln\n\n- [ ] Find a kiln\n" })).await;
+        assert_eq!(r["path"], "Ideas/Kiln.md");
+        assert!(note(&f, "Ideas/Kiln.md").contains("Find a kiln"));
+        // Task index followed the write.
+        let t = call(&f, "open_tasks", json!({ "folder": "Ideas" })).await;
+        assert_eq!(t["structuredContent"]["tasks"]["open"], 1);
+        assert!(write_err(&f, "create_note", json!({ "path": "Ideas/Kiln.md", "content": "y" })).await.len() > 0);
+        assert!(note(&f, "Ideas/Kiln.md").contains("Find a kiln"));
+        write_err(&f, "create_note", json!({ "path": ".hnotes/x.md", "content": "y" })).await;
+    }
+
+    #[tokio::test]
+    async fn append_edit_and_tasks_in_a_note() {
+        let f = fixture();
+        let p = "Projects/Lamp/Notes.md";
+        write(&f, "append_to_note", json!({ "path": p, "text": "## Log\nWired it." })).await;
+        write(&f, "add_task", json!({ "path": p, "text": "Test the  dimmer", "under_heading": "Log" })).await;
+        assert!(note(&f, p).ends_with("## Log\nWired it.\n\n- [ ] Test the dimmer\n"), "{}", note(&f, p));
+        let e = write_err(&f, "append_to_note", json!({ "path": p, "text": "x", "under_heading": "Nope" })).await;
+        assert!(e.contains("Headings: Lamp, Log"), "{e}");
+
+        write(&f, "edit_note", json!({ "path": p, "old_text": "Brass shade.", "new_text": "Copper shade." })).await;
+        assert!(note(&f, p).contains("Copper shade.") && !note(&f, p).contains("Brass"));
+        write_err(&f, "edit_note", json!({ "path": p, "old_text": "Brass", "new_text": "x" })).await;
+
+        let line = note(&f, p).lines().position(|l| l.contains("dimmer")).unwrap() + 1;
+        let r = write(&f, "set_task_done", json!({ "path": p, "line_number": line })).await;
+        assert_eq!(r["changed"], true);
+        assert!(note(&f, p).contains("- [x] Test the dimmer"));
+        let r = write(&f, "set_task_done", json!({ "path": p, "line_number": line })).await;
+        assert_eq!(r["changed"], false);
+        write_err(&f, "set_task_done", json!({ "path": p, "line_number": 1 })).await;
+    }
+
+    #[tokio::test]
+    async fn tasks_and_rows_in_a_database() {
+        let f = fixture();
+        let db = "Projects/Lamp/tasks.hnotesdb";
+        let r = write(&f, "add_task", json!({ "path": db, "text": "Fit bulb" })).await;
+        assert_eq!(r["fields"], json!({ "Task": "Fit bulb", "Status": "To Do" }));
+        let row = r["row_id"].as_str().unwrap().to_string();
+
+        let r = write(&f, "set_task_done", json!({ "path": db, "row_id": row })).await;
+        assert_eq!(r["fields"]["Status"], "Done");
+        let r = write(&f, "set_task_done", json!({ "path": db, "row_id": row, "done": false })).await;
+        assert_eq!(r["fields"]["Status"], "To Do");
+
+        let r = write(&f, "update_database_row", json!({ "path": db, "row_id": row, "fields": { "status": "done" } })).await;
+        assert_eq!(r["fields"]["Status"], "Done");
+        let e = write_err(&f, "update_database_row", json!({ "path": db, "row_id": row, "fields": { "Status": "Later" } })).await;
+        assert!(e.contains("Options: To Do, Done"), "{e}");
+        let e = write_err(&f, "add_database_row", json!({ "path": db, "fields": { "Owner": "me" } })).await;
+        assert!(e.contains("Columns: Task, Status"), "{e}");
+        write_err(&f, "update_database_row", json!({ "path": db, "row_id": "row_missing", "fields": { "Task": "x" } })).await;
+        // The database has no date column.
+        write_err(&f, "add_task", json!({ "path": db, "text": "x", "due": "2026-12-20" })).await;
+
+        let r = write(&f, "add_database_row", json!({ "path": db, "fields": { "Task": "Sand base", "Status": "To Do" } })).await;
+        assert_eq!(r["fields"]["Task"], "Sand base");
+        let all = call(&f, "read_database", json!({ "path": db })).await;
+        assert_eq!(all["structuredContent"]["row_count"], 4);
     }
 
     #[test]

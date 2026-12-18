@@ -173,8 +173,9 @@
     <h3 class="mcp-title">Connect an AI app (MCP)</h3>
     <p class="mcp-desc">
       AI apps that support MCP (Claude, ChatGPT, Cursor and others) can search and read this
-      workspace, and can't change anything. Create a key with <strong>Read</strong> permission,
-      then give the app this address and the key as a Bearer token.
+      workspace with a <strong>Read</strong> key. Tick <strong>Write</strong> too to let them add
+      notes and tasks, edit notes and tick tasks off; they can never delete, move or rename.
+      Give the app this address and the key as a Bearer token.
     </p>
     <div class="mcp-row">
       <code class="mcp-url">{mcpEndpoint}</code>

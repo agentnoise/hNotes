@@ -1,0 +1,736 @@
+//! §72 phase 2 — MCP write tools.
+//!
+//! Only listed and callable when the API key has `write` (or `admin`). They
+//! add and change; nothing here deletes, moves or renames, and database
+//! schemas are left alone.
+//!
+//! Notes are written through the same `notes::create_note` /
+//! `notes::update_note` handlers as the app, so the tag, search, task and
+//! embedding indexes and plugin events all follow. Every edit of an existing
+//! note reads it, changes the text, and writes back with `expected_modified`:
+//! a note that changed in between (the user typing in the app) is refused
+//! instead of overwritten, and the app's own next save of a note an AI changed
+//! gets its usual conflict prompt. Database rows go through the same storage
+//! functions as the row endpoints.
+
+use axum::extract::{Path, Query, State};
+use axum::Json;
+use serde_json::{json, Map, Value};
+
+use super::{err_text, opt_str, req_str, tool, visible_path};
+use crate::api::helpers::WorkspaceQuery;
+use crate::api::state::{blocking, AppState};
+use crate::databases::task_rows;
+use crate::databases::{ColumnDef, ColumnType, HnotesDatabase};
+
+pub const WRITE_TOOLS: &[&str] = &[
+    "create_note",
+    "append_to_note",
+    "edit_note",
+    "add_task",
+    "set_task_done",
+    "add_database_row",
+    "update_database_row",
+];
+
+fn annotated(mut t: Value, destructive: bool, idempotent: bool) -> Value {
+    t["annotations"]["readOnlyHint"] = json!(false);
+    t["annotations"]["destructiveHint"] = json!(destructive);
+    t["annotations"]["idempotentHint"] = json!(idempotent);
+    t
+}
+
+const HEADING_DESC: &str = "Optional. Add at the end of the section under this heading (text of the heading, without '#') instead of the end of the note.";
+
+pub fn tool_list() -> Vec<Value> {
+    vec![
+        annotated(
+            tool(
+                "create_note",
+                "Create a note",
+                "Create a new markdown note. Folders in the path are created as needed. Fails if the note exists \
+                 (use append_to_note or edit_note to change it). '.md' is added when the path has no extension.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "e.g. 'Projects/Lamp/Wiring.md'" },
+                        "content": { "type": "string", "description": "Markdown; may start with YAML frontmatter" },
+                    },
+                    "required": ["path", "content"],
+                }),
+            ),
+            false,
+            false,
+        ),
+        annotated(
+            tool(
+                "append_to_note",
+                "Append to a note",
+                "Add markdown to the end of an existing note, or to the end of one of its sections.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "text": { "type": "string", "description": "Markdown to add" },
+                        "under_heading": { "type": "string", "description": HEADING_DESC },
+                    },
+                    "required": ["path", "text"],
+                }),
+            ),
+            false,
+            false,
+        ),
+        annotated(
+            tool(
+                "edit_note",
+                "Edit a note",
+                "Replace one exact piece of a note's text (frontmatter included) with new text. old_text must occur \
+                 exactly once; read the note first and copy it exactly. An empty new_text deletes old_text.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "old_text": { "type": "string" },
+                        "new_text": { "type": "string" },
+                    },
+                    "required": ["path", "old_text", "new_text"],
+                }),
+            ),
+            true,
+            false,
+        ),
+        annotated(
+            tool(
+                "add_task",
+                "Add a task",
+                "Add an open task. For a note, adds a '- [ ]' checkbox line. For a task database (.hnotesdb with a \
+                 Status column), adds a row with the first not-done status, or 'status' if given, and an optional \
+                 due date.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "A note or a task database" },
+                        "text": { "type": "string", "description": "The task, one line" },
+                        "under_heading": { "type": "string", "description": format!("Notes only. {HEADING_DESC}") },
+                        "due": { "type": "string", "description": "Databases only. YYYY-MM-DD" },
+                        "status": { "type": "string", "description": "Databases only. One of the Status options" },
+                    },
+                    "required": ["path", "text"],
+                }),
+            ),
+            false,
+            false,
+        ),
+        annotated(
+            tool(
+                "set_task_done",
+                "Mark a task done",
+                "Tick a task done (or, with done=false, open it again). For a note give line_number; for a task \
+                 database give row_id. Both come from open_tasks and query.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "line_number": { "type": "integer", "minimum": 1, "description": "Notes: 1-based line of the checkbox" },
+                        "row_id": { "type": "string", "description": "Task databases: the row's id" },
+                        "done": { "type": "boolean", "description": "Default true" },
+                    },
+                    "required": ["path"],
+                }),
+            ),
+            false,
+            true,
+        ),
+        annotated(
+            tool(
+                "add_database_row",
+                "Add a database row",
+                "Add a row to a database. 'fields' maps column names to values: text, number, true/false for \
+                 checkboxes, YYYY-MM-DD for dates, one option for select, a list of options for multi-select. \
+                 read_database lists the columns and options.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "fields": { "type": "object", "description": "Column name → value" },
+                    },
+                    "required": ["path", "fields"],
+                }),
+            ),
+            false,
+            false,
+        ),
+        annotated(
+            tool(
+                "update_database_row",
+                "Update a database row",
+                "Change cells in one database row. 'fields' maps column names to new values (null clears a cell); \
+                 other cells are left as they are.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "row_id": { "type": "string" },
+                        "fields": { "type": "object", "description": "Column name → value" },
+                    },
+                    "required": ["path", "row_id", "fields"],
+                }),
+            ),
+            true,
+            true,
+        ),
+    ]
+}
+
+pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Result<Value, String> {
+    let root = Some(root.to_string());
+    match name {
+        "create_note" => {
+            let path = note_path(&req_str(args, "path")?, true)?;
+            let content = args.get("content").and_then(Value::as_str).unwrap_or("").to_string();
+            let (_, Json(resp)) = crate::api::notes::create_note(
+                State(state.clone()),
+                Query(WorkspaceQuery { root }),
+                Json(crate::api::notes::CreateNoteRequest { path, content: Some(content), is_folder: false }),
+            )
+            .await
+            .map_err(err_text)?;
+            Ok(json!({ "path": resp.path, "created": true }))
+        }
+        "append_to_note" => {
+            let path = note_path(&req_str(args, "path")?, false)?;
+            let text = req_str(args, "text")?;
+            let heading = opt_str(args, "under_heading").filter(|h| !h.is_empty());
+            edit(state, &root, &path, |c| append_text(c, &text, heading.as_deref())).await
+        }
+        "edit_note" => {
+            let path = note_path(&req_str(args, "path")?, false)?;
+            let old = args.get("old_text").and_then(Value::as_str).unwrap_or("");
+            let new = args.get("new_text").and_then(Value::as_str).unwrap_or("");
+            if old.is_empty() {
+                return Err("Missing required argument: old_text".into());
+            }
+            edit(state, &root, &path, |c| replace_once(c, old, new)).await
+        }
+        "add_task" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let text = single_line(&req_str(args, "text")?);
+            if is_database(&path) {
+                let db = load_db(state, &root, &path).await?;
+                let cols = task_columns(&db, &path)?;
+                let title = cols
+                    .title
+                    .ok_or_else(|| format!("{path} has no text column for the task"))?;
+                let status = match opt_str(args, "status").filter(|s| !s.is_empty()) {
+                    Some(s) => encode_value(column(&db, &cols.status), &json!(s))?,
+                    None => json!(first_open_option(column(&db, &cols.status))
+                        .ok_or("The Status column has no open option")?),
+                };
+                let mut fields = Map::new();
+                fields.insert(title, json!(text));
+                fields.insert(cols.status, status);
+                if let Some(due) = opt_str(args, "due").filter(|d| !d.is_empty()) {
+                    let col = cols.due.ok_or_else(|| format!("{path} has no date column for a due date"))?;
+                    fields.insert(col.clone(), encode_value(column(&db, &col), &json!(due))?);
+                }
+                create_row(&root_dir(&root), &path, fields, &db).await
+            } else {
+                let path = note_path(&path, false)?;
+                let heading = opt_str(args, "under_heading").filter(|h| !h.is_empty());
+                let line = format!("- [ ] {text}");
+                edit(state, &root, &path, |c| append_text(c, &line, heading.as_deref())).await
+            }
+        }
+        "set_task_done" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let done = args.get("done").and_then(Value::as_bool).unwrap_or(true);
+            if is_database(&path) {
+                let row_id = req_str(args, "row_id")?;
+                let db = load_db(state, &root, &path).await?;
+                let cols = task_columns(&db, &path)?;
+                let status_col = column(&db, &cols.status);
+                let value = if done { done_option(status_col) } else { first_open_option(status_col) }
+                    .ok_or("The Status column has no matching option")?;
+                let mut fields = Map::new();
+                fields.insert(cols.status, json!(value));
+                update_row(&root_dir(&root), &path, &row_id, fields, &db).await
+            } else {
+                let path = note_path(&path, false)?;
+                let line = args
+                    .get("line_number")
+                    .and_then(Value::as_u64)
+                    .ok_or("Missing required argument: line_number (or row_id for a database)")?
+                    as usize;
+                edit(state, &root, &path, |c| set_checkbox(c, line, done)).await
+            }
+        }
+        "add_database_row" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let db = load_db(state, &root, &path).await?;
+            let fields = encode_fields(&db, args.get("fields"))?;
+            create_row(&root_dir(&root), &path, fields, &db).await
+        }
+        "update_database_row" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let row_id = req_str(args, "row_id")?;
+            let db = load_db(state, &root, &path).await?;
+            let fields = encode_fields(&db, args.get("fields"))?;
+            if fields.is_empty() {
+                return Err("'fields' is empty".into());
+            }
+            update_row(&root_dir(&root), &path, &row_id, fields, &db).await
+        }
+        other => Err(format!("Unknown tool: {other}")),
+    }
+}
+
+// ---- notes ----------------------------------------------------------------
+
+/// A note path: visible, and `.md` (added on create when there's no extension).
+fn note_path(path: &str, creating: bool) -> Result<String, String> {
+    let p = visible_path(path)?;
+    let file = p.rsplit('/').next().unwrap_or(&p);
+    if file.to_ascii_lowercase().ends_with(".md") {
+        Ok(p)
+    } else if creating && !file.contains('.') {
+        Ok(format!("{p}.md"))
+    } else {
+        Err(format!("Only markdown notes (.md) can be written: {p}"))
+    }
+}
+
+/// Read a note, change its text, write it back only if nobody changed it
+/// meanwhile. An unchanged result writes nothing.
+async fn edit(
+    state: &AppState,
+    root: &Option<String>,
+    path: &str,
+    change: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<Value, String> {
+    let resp = crate::api::notes::get_note(
+        State(state.clone()),
+        Path(path.to_string()),
+        Query(WorkspaceQuery { root: root.clone() }),
+    )
+    .await
+    .map_err(err_text)?;
+    let modified = resp
+        .headers()
+        .get("X-Modified-Time")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .map_err(|_| "Could not read the note".to_string())?;
+    let before = String::from_utf8(bytes.to_vec())
+        .map_err(|_| "This note isn't valid UTF-8 text, so it can't be edited here".to_string())?;
+    let after = change(&before)?;
+    if after == before {
+        return Ok(json!({ "path": path, "changed": false }));
+    }
+    let Json(resp) = crate::api::notes::update_note(
+        State(state.clone()),
+        Path(path.to_string()),
+        Query(WorkspaceQuery { root: root.clone() }),
+        Json(crate::api::notes::UpdateNoteRequest { content: after, expected_modified: modified }),
+    )
+    .await
+    .map_err(err_text)?;
+    Ok(json!({ "path": resp.path, "changed": true, "modified": resp.modified }))
+}
+
+fn single_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_list_item(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") || {
+        let digits = t.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && (t[digits..].starts_with(". ") || t[digits..].starts_with(") "))
+    }
+}
+
+/// `(level, text)` of an ATX heading line.
+fn heading_of(line: &str) -> Option<(usize, &str)> {
+    let t = line.trim_start();
+    let level = t.chars().take_while(|c| *c == '#').count();
+    if !(1..=6).contains(&level) {
+        return None;
+    }
+    let rest = &t[level..];
+    if !rest.is_empty() && !rest.starts_with(' ') && !rest.starts_with('\t') {
+        return None;
+    }
+    Some((level, rest.trim().trim_end_matches('#').trim()))
+}
+
+/// Indexes of lines that are real headings: not inside frontmatter or a
+/// fenced code block.
+fn heading_lines(lines: &[&str]) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let mut in_fence = false;
+    let mut start = 0;
+    if lines.first().map(|l| l.trim_end()) == Some("---") {
+        if let Some(end) = lines.iter().skip(1).position(|l| l.trim_end() == "---") {
+            start = end + 2;
+        }
+    }
+    for (i, line) in lines.iter().enumerate().skip(start) {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if !in_fence {
+            if let Some((level, text)) = heading_of(line) {
+                out.push((i, level, text.to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// Add `text` at the end of the note, or of the section under `heading`.
+/// List items follow a list directly; anything else gets a blank line first.
+pub(crate) fn append_text(content: &str, text: &str, heading: Option<&str>) -> Result<String, String> {
+    let text = text.trim_matches('\n');
+    if text.trim().is_empty() {
+        return Err("Nothing to add: text is empty".into());
+    }
+    let lines: Vec<&str> = content.lines().collect();
+    let (insert_after, section_end) = match heading {
+        None => (lines.len(), lines.len()),
+        Some(h) => {
+            let heads = heading_lines(&lines);
+            let want = h.trim().trim_start_matches('#').trim();
+            let (idx, level, _) = heads
+                .iter()
+                .find(|(_, _, t)| t.eq_ignore_ascii_case(want))
+                .ok_or_else(|| {
+                    let names: Vec<&str> = heads.iter().map(|(_, _, t)| t.as_str()).collect();
+                    if names.is_empty() {
+                        format!("No heading \"{want}\" in this note (it has no headings)")
+                    } else {
+                        format!("No heading \"{want}\". Headings: {}", names.join(", "))
+                    }
+                })?;
+            let end = heads
+                .iter()
+                .find(|(i, l, _)| i > idx && l <= level)
+                .map_or(lines.len(), |(i, _, _)| *i);
+            (end, end)
+        }
+    };
+    // Last non-blank line before the insertion point (but not above the heading).
+    let mut last = insert_after;
+    while last > 0 && lines[last - 1].trim().is_empty() {
+        last -= 1;
+    }
+    let mut out: Vec<String> = lines[..last].iter().map(|s| s.to_string()).collect();
+    let first_new = text.lines().next().unwrap_or("");
+    let joins_list = last > 0 && is_list_item(lines[last - 1]) && is_list_item(first_new);
+    let after_heading = last > 0 && heading_of(lines[last - 1]).is_some();
+    if last > 0 && !joins_list && !(after_heading && heading.is_some()) {
+        out.push(String::new());
+    }
+    out.extend(text.lines().map(str::to_string));
+    if section_end < lines.len() {
+        out.push(String::new());
+        out.extend(lines[section_end..].iter().map(|s| s.to_string()));
+    }
+    let mut s = out.join("\n");
+    s.push('\n');
+    Ok(s)
+}
+
+pub(crate) fn replace_once(content: &str, old: &str, new: &str) -> Result<String, String> {
+    match content.matches(old).count() {
+        0 => Err("old_text was not found in the note. Read the note again and copy the text exactly.".into()),
+        1 => Ok(content.replacen(old, new, 1)),
+        n => Err(format!("old_text occurs {n} times; include more of the surrounding text so it occurs once")),
+    }
+}
+
+/// Tick (or untick) the checkbox on 1-based `line`.
+pub(crate) fn set_checkbox(content: &str, line: usize, done: bool) -> Result<String, String> {
+    let mut parts: Vec<&str> = content.split_inclusive('\n').collect();
+    let Some(target) = line.checked_sub(1).and_then(|i| parts.get(i)) else {
+        return Err(format!("The note has no line {line}"));
+    };
+    let body = target.trim_end_matches(['\n', '\r']);
+    let ending = &target[body.len()..];
+    let t = body.trim_start();
+    let indent = &body[..body.len() - t.len()];
+    let bullet_len = if t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") { 2 } else { 0 };
+    let rest = &t[bullet_len..];
+    let box_ok = bullet_len > 0
+        && rest.len() >= 4
+        && rest.starts_with('[')
+        && matches!(&rest[1..2], " " | "x" | "X")
+        && rest[2..].starts_with("] ");
+    if !box_ok {
+        return Err(format!("Line {line} isn't a checkbox task: \"{}\"", body.trim()));
+    }
+    let mark = if done { "x" } else { " " };
+    let new_line = format!("{indent}{}[{mark}]{}{ending}", &t[..bullet_len], &rest[3..]);
+    parts[line - 1] = &new_line;
+    Ok(parts.concat())
+}
+
+// ---- databases ------------------------------------------------------------
+
+fn is_database(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".hnotesdb")
+}
+
+fn db_rel(path: &str) -> String {
+    path.strip_suffix(".hnotesdb").unwrap_or(path).to_string()
+}
+
+fn root_dir(root: &Option<String>) -> std::path::PathBuf {
+    std::path::PathBuf::from(root.clone().unwrap_or_default())
+}
+
+async fn load_db(state: &AppState, root: &Option<String>, path: &str) -> Result<HnotesDatabase, String> {
+    let Json(db) = crate::api::databases::get_database(
+        State(state.clone()),
+        Path(db_rel(path)),
+        Query(WorkspaceQuery { root: root.clone() }),
+    )
+    .await
+    .map_err(err_text)?;
+    Ok(db)
+}
+
+fn column<'a>(db: &'a HnotesDatabase, id: &str) -> &'a ColumnDef {
+    db.schema.columns.iter().find(|c| c.id == id).expect("detected column exists")
+}
+
+fn task_columns(db: &HnotesDatabase, path: &str) -> Result<task_rows::TaskColumns, String> {
+    task_rows::detect(&db.schema.columns).ok_or_else(|| {
+        format!("{path} isn't a task database (it needs a Status select column with a Done option); use add_database_row / update_database_row")
+    })
+}
+
+fn done_option(col: &ColumnDef) -> Option<String> {
+    col.options
+        .iter()
+        .find(|o| o.trim().eq_ignore_ascii_case("done"))
+        .or_else(|| col.options.iter().find(|o| task_rows::is_done_option(o)))
+        .cloned()
+}
+
+fn first_open_option(col: &ColumnDef) -> Option<String> {
+    col.options.iter().find(|o| !task_rows::is_done_option(o)).cloned()
+}
+
+/// Check a value against a column's type and turn it into what the store keeps.
+pub(crate) fn encode_value(col: &ColumnDef, v: &Value) -> Result<Value, String> {
+    let bad = |want: &str| format!("Column \"{}\" takes {want}", col.name);
+    if v.is_null() {
+        return Ok(Value::Null);
+    }
+    let pick = |s: &str| -> Result<String, String> {
+        col.options
+            .iter()
+            .find(|o| o.eq_ignore_ascii_case(s.trim()))
+            .cloned()
+            .ok_or_else(|| format!("\"{s}\" isn't an option of \"{}\". Options: {}", col.name, col.options.join(", ")))
+    };
+    Ok(match col.column_type {
+        ColumnType::Text | ColumnType::Url | ColumnType::NoteLink => match v {
+            Value::String(s) => json!(s),
+            Value::Number(n) => json!(n.to_string()),
+            _ => return Err(bad("text")),
+        },
+        ColumnType::Number => match v {
+            Value::Number(_) => v.clone(),
+            Value::String(s) => s
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .and_then(serde_json::Number::from_f64)
+                .map(Value::Number)
+                .ok_or_else(|| bad("a number"))?,
+            _ => return Err(bad("a number")),
+        },
+        ColumnType::Checkbox => match v {
+            Value::Bool(_) => v.clone(),
+            Value::String(s) if s.eq_ignore_ascii_case("true") => json!(true),
+            Value::String(s) if s.eq_ignore_ascii_case("false") => json!(false),
+            _ => return Err(bad("true or false")),
+        },
+        ColumnType::Date => match v {
+            Value::String(s) if s.trim().is_empty() => Value::Null,
+            Value::String(s) => {
+                chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| bad("a date as YYYY-MM-DD"))?;
+                json!(s.trim())
+            }
+            _ => return Err(bad("a date as YYYY-MM-DD")),
+        },
+        ColumnType::Select => match v {
+            Value::String(s) if s.trim().is_empty() => Value::Null,
+            Value::String(s) => json!(pick(s)?),
+            _ => return Err(bad("one of its options")),
+        },
+        ColumnType::MultiSelect => {
+            let items: Vec<&str> = match v {
+                Value::String(s) => vec![s.as_str()],
+                Value::Array(a) => a.iter().map(|x| x.as_str().ok_or_else(|| bad("a list of its options"))).collect::<Result<_, _>>()?,
+                _ => return Err(bad("a list of its options")),
+            };
+            json!(items.into_iter().map(pick).collect::<Result<Vec<_>, _>>()?)
+        }
+    })
+}
+
+/// `{column name: value}` → `{column id: stored value}`, every name and value checked.
+fn encode_fields(db: &HnotesDatabase, fields: Option<&Value>) -> Result<Map<String, Value>, String> {
+    let Some(obj) = fields.and_then(Value::as_object) else {
+        return Err("'fields' must be an object of column name → value".into());
+    };
+    let mut out = Map::new();
+    for (name, v) in obj {
+        let col = db
+            .schema
+            .columns
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(name.trim()))
+            .ok_or_else(|| {
+                let names: Vec<&str> = db.schema.columns.iter().map(|c| c.name.as_str()).collect();
+                format!("No column \"{name}\". Columns: {}", names.join(", "))
+            })?;
+        out.insert(col.id.clone(), encode_value(col, v)?);
+    }
+    Ok(out)
+}
+
+fn row_json(db: &HnotesDatabase, path: &str, row: &crate::databases::DatabaseRow) -> Value {
+    let mut cells = Map::new();
+    for c in &db.schema.columns {
+        if let Some(v) = row.fields.get(&c.id).filter(|v| !v.is_null()) {
+            cells.insert(c.name.clone(), v.clone());
+        }
+    }
+    json!({ "path": format!("{}.hnotesdb", db_rel(path)), "row_id": row.id, "fields": cells })
+}
+
+async fn create_row(
+    root: &std::path::Path,
+    path: &str,
+    fields: Map<String, Value>,
+    db: &HnotesDatabase,
+) -> Result<Value, String> {
+    let (root, rel) = (root.to_path_buf(), db_rel(path));
+    let row = blocking(move || crate::databases::storage::create_row(&root, &rel, Some(fields)))
+        .await
+        .map_err(err_text)?
+        .map_err(|e| err_text(e.into()))?;
+    Ok(row_json(db, path, &row))
+}
+
+async fn update_row(
+    root: &std::path::Path,
+    path: &str,
+    row_id: &str,
+    fields: Map<String, Value>,
+    db: &HnotesDatabase,
+) -> Result<Value, String> {
+    let (root, rel, id) = (root.to_path_buf(), db_rel(path), row_id.to_string());
+    let row = blocking(move || crate::databases::storage::update_row(&root, &rel, &id, fields))
+        .await
+        .map_err(err_text)?
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                format!("No row {row_id} in {path}")
+            } else {
+                err_text(e.into())
+            }
+        })?;
+    Ok(row_json(db, path, &row))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appends_at_the_end_with_a_blank_line() {
+        assert_eq!(append_text("# A\n\nText.\n", "More.", None).unwrap(), "# A\n\nText.\n\nMore.\n");
+        assert_eq!(append_text("", "First.", None).unwrap(), "First.\n");
+    }
+
+    #[test]
+    fn list_items_join_a_list() {
+        assert_eq!(
+            append_text("# Todo\n- [ ] a\n\n", "- [ ] b", None).unwrap(),
+            "# Todo\n- [ ] a\n- [ ] b\n"
+        );
+    }
+
+    #[test]
+    fn appends_under_a_heading() {
+        let md = "# Log\n\n## Monday\n- a\n\n## Tuesday\n- c\n";
+        assert_eq!(
+            append_text(md, "- b", Some("monday")).unwrap(),
+            "# Log\n\n## Monday\n- a\n- b\n\n## Tuesday\n- c\n"
+        );
+        // A section that runs to the end of the note.
+        assert_eq!(append_text(md, "- d", Some("## Tuesday")).unwrap(), "# Log\n\n## Monday\n- a\n\n## Tuesday\n- c\n- d\n");
+        // A heading with nothing under it yet.
+        assert_eq!(append_text("## Empty\n## Next\n", "x", Some("Empty")).unwrap(), "## Empty\nx\n\n## Next\n");
+    }
+
+    #[test]
+    fn heading_search_skips_code_and_frontmatter() {
+        let md = "---\ntitle: x\n---\n```\n# Fake\n```\n## Real\n";
+        let err = append_text(md, "y", Some("Fake")).unwrap_err();
+        assert!(err.contains("Headings: Real"), "{err}");
+    }
+
+    #[test]
+    fn replace_once_needs_a_unique_match() {
+        assert_eq!(replace_once("a b c", "b", "B").unwrap(), "a B c");
+        assert!(replace_once("a a", "a", "b").unwrap_err().contains("2 times"));
+        assert!(replace_once("a", "z", "b").is_err());
+    }
+
+    #[test]
+    fn ticks_and_unticks_a_checkbox() {
+        let md = "# T\r\n  - [ ] one\r\n- [x] two\n";
+        assert_eq!(set_checkbox(md, 2, true).unwrap(), "# T\r\n  - [x] one\r\n- [x] two\n");
+        assert_eq!(set_checkbox(md, 3, false).unwrap(), "# T\r\n  - [ ] one\r\n- [ ] two\n");
+        assert!(set_checkbox(md, 1, true).unwrap_err().contains("isn't a checkbox"));
+        assert!(set_checkbox(md, 9, true).is_err());
+    }
+
+    #[test]
+    fn note_paths() {
+        assert_eq!(note_path("Ideas/Lamp", true).unwrap(), "Ideas/Lamp.md");
+        assert!(note_path("Ideas/Lamp", false).is_err());
+        assert!(note_path("a.whiteboard", true).is_err());
+        assert!(note_path(".hnotes/x.md", true).is_err());
+    }
+
+    #[test]
+    fn values_are_checked_against_the_column() {
+        let col = |t: ColumnType, opts: &[&str]| ColumnDef {
+            id: "c".into(),
+            name: "C".into(),
+            column_type: t,
+            options: opts.iter().map(|s| s.to_string()).collect(),
+        };
+        let sel = col(ColumnType::Select, &["To Do", "Done"]);
+        assert_eq!(encode_value(&sel, &json!("done")).unwrap(), json!("Done"));
+        assert!(encode_value(&sel, &json!("Later")).unwrap_err().contains("Options: To Do, Done"));
+        let multi = col(ColumnType::MultiSelect, &["a", "b"]);
+        assert_eq!(encode_value(&multi, &json!(["A", "b"])).unwrap(), json!(["a", "b"]));
+        let date = col(ColumnType::Date, &[]);
+        assert_eq!(encode_value(&date, &json!("2026-12-20")).unwrap(), json!("2026-12-20"));
+        assert!(encode_value(&date, &json!("tomorrow")).is_err());
+        assert_eq!(encode_value(&col(ColumnType::Number, &[]), &json!("2.5")).unwrap(), json!(2.5));
+        assert_eq!(encode_value(&col(ColumnType::Checkbox, &[]), &json!("TRUE")).unwrap(), json!(true));
+        assert_eq!(encode_value(&sel, &Value::Null).unwrap(), Value::Null);
+    }
+}
