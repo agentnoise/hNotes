@@ -4,16 +4,22 @@
 //! `export_db_to_sql` produces a stable text representation (schema objects
 //! ordered by name, rows ordered by rowid, canonical value literals) — the
 //! same DB always dumps to the same bytes, so git diffs are meaningful.
-//! `import_sql_to_db` rebuilds the binary from a dump. The binary `.hnotesdb`
-//! is git-ignored; the `<name>.hnotesdb.sql` dump beside it is tracked.
+//! `import_sql_to_db` rebuilds the binary from a dump.
+//!
+//! Superseded by §78 text twins (`databases::twin`): hnotes no longer writes
+//! dumps, but still reads them from older repos (`repo::sync_databases`). The
+//! export half is kept for the round-trip tests.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::OpenFlags;
 
 use crate::databases::sqlite::rusqlite_to_io;
 
+#[cfg(test)]
 /// Dump-file path for a database file: `<db>.sql`.
 pub fn dump_path_for(db_path: &Path) -> PathBuf {
     let mut s = db_path.as_os_str().to_os_string();
@@ -21,6 +27,7 @@ pub fn dump_path_for(db_path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+#[cfg(test)]
 /// Export a SQLite database to a deterministic SQL script.
 pub fn export_db_to_sql(db_path: &Path) -> io::Result<String> {
     let conn = Connection::open_with_flags(
@@ -77,6 +84,7 @@ pub fn import_sql_to_db(sql: &str, db_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 /// `(name, create_sql)` for every schema object of `kind`, ordered by name,
 /// skipping objects with no stored SQL (e.g. autoindexes).
 fn schema_objects(conn: &Connection, kind: &str) -> io::Result<Vec<(String, String)>> {
@@ -93,6 +101,7 @@ fn schema_objects(conn: &Connection, kind: &str) -> io::Result<Vec<(String, Stri
     Ok(out)
 }
 
+#[cfg(test)]
 /// Append `INSERT` statements for every row of `table`, ordered by rowid for
 /// determinism (falls back to unordered for WITHOUT ROWID tables).
 fn append_table_rows(conn: &Connection, table: &str, out: &mut String) -> io::Result<()> {
@@ -122,6 +131,7 @@ fn append_table_rows(conn: &Connection, table: &str, out: &mut String) -> io::Re
     Ok(())
 }
 
+#[cfg(test)]
 /// Canonical SQL literal for a SQLite value.
 fn value_literal(v: rusqlite::types::ValueRef<'_>) -> String {
     use rusqlite::types::ValueRef;
@@ -158,6 +168,7 @@ fn value_literal(v: rusqlite::types::ValueRef<'_>) -> String {
     }
 }
 
+#[cfg(test)]
 /// Double-quote a SQL identifier, escaping embedded quotes.
 fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))

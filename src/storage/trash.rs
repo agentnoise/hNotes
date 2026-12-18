@@ -13,7 +13,9 @@ use super::StorageEngine;
 /// `with_extension("hnotesdb-wal")` on `foo.hnotesdb` produces
 /// `foo.hnotesdb-wal`, which matches what SQLite writes alongside the main
 /// database file.
-const SIDECAR_EXTS: &[&str] = &["hnotesdb-wal", "hnotesdb-shm"];
+/// Plus the §78 text twin (`foo.hnotesdb.jsonl`), so trashing a database
+/// doesn't leave its text behind to be rebuilt from.
+const SIDECAR_EXTS: &[&str] = &["hnotesdb-wal", "hnotesdb-shm", "hnotesdb.jsonl"];
 
 /// Yields the WAL/SHM sidecar paths a `.hnotesdb` file could have, whether
 /// or not they currently exist. Callers filter on `.exists()` and decide

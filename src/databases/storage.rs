@@ -206,6 +206,9 @@ pub fn create_database_with_columns(
         return Err(rusqlite_to_io(e));
     }
 
+    drop(conn);
+    super::twin::after_write(root, &file_path);
+
     let base_name = filename
         .strip_suffix(HNOTESDB_EXT)
         .unwrap_or(&filename)
@@ -511,6 +514,8 @@ pub fn write_database_atomic(root: &Path, db_path: &str, db: &HnotesDatabase) ->
     })();
 
     result.map_err(rusqlite_to_io)?;
+    drop(conn);
+    super::twin::after_write(root, &file_path);
     Ok(())
 }
 
@@ -597,6 +602,8 @@ pub fn create_row(
         tx.commit()
     })();
     result.map_err(rusqlite_to_io)?;
+    drop(conn);
+    super::twin::after_write(root, &file_path);
 
     Ok(row)
 }
@@ -646,7 +653,10 @@ pub fn update_row(
     result.map_err(rusqlite_to_io)?;
 
     // Re-read the updated row to return the canonical state.
-    read_single_row(&conn, row_id, &col_type_map)
+    let row = read_single_row(&conn, row_id, &col_type_map)?;
+    drop(conn);
+    super::twin::after_write(root, &file_path);
+    Ok(row)
 }
 
 fn read_single_row(
@@ -694,7 +704,11 @@ pub fn delete_row(root: &Path, db_path: &str, row_id: &str) -> io::Result<()> {
     })();
 
     match result {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            drop(conn);
+            super::twin::after_write(root, &file_path);
+            Ok(())
+        }
         Err(rusqlite::Error::QueryReturnedNoRows) => {
             Err(io::Error::new(io::ErrorKind::NotFound, "Row not found"))
         }
@@ -1035,6 +1049,8 @@ pub fn reorder_rows(root: &Path, db_path: &str, row_ids: &[String]) -> io::Resul
         tx.commit()
     })();
     result.map_err(rusqlite_to_io)?;
+    drop(conn);
+    super::twin::after_write(root, &file_path);
     Ok(())
 }
 

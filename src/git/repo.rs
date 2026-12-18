@@ -1,10 +1,12 @@
 //! §62 — git operations over a workspace root, via libgit2 (the `git2` crate).
 //!
 //! Each workspace root is its own repository. v1 supports: init (with a
-//! sensible `.gitignore`), status, and a manual "commit everything" that first
-//! dual-writes a deterministic `.sql` dump beside each user `.hnotesdb` so
-//! databases get diffable history (the binaries are git-ignored). Push/pull and
-//! history/restore land in later phases.
+//! sensible `.gitignore`), status, and a manual "commit everything". Databases
+//! are versioned through their §78 text twins (`<db>.hnotesdb.jsonl`, see
+//! `databases::twin`); the SQLite binaries are git-ignored and rebuilt from the
+//! twins after a pull, a restore, or on startup. Older repos carried `.sql`
+//! dumps (`dump.rs`): they're still read when no twin exists, and the next
+//! commit replaces them with twins.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,7 +20,7 @@ use git2::{
 use super::dump;
 
 /// `.gitignore` hnotes writes on init: derived indexes and binary databases are
-/// excluded; databases are versioned through their `.sql` dumps instead.
+/// excluded; databases are versioned through their `.jsonl` text twins instead.
 /// Inside `.hnotes/`, user-authored data stays tracked: workspace config
 /// (`config/`) and PDF annotations (`pdf-annotations/`).
 const GITIGNORE: &str = "\
@@ -30,7 +32,7 @@ const GITIGNORE: &str = "\
 .hnotes_embeddings.db-wal
 .hnotes_embeddings.db-shm
 
-# Binary SQLite databases — versioned via their .sql dumps (tracked) instead
+# Binary SQLite databases — versioned via their .jsonl text twins (tracked) instead
 *.hnotesdb
 *.hnotesdb-wal
 *.hnotesdb-shm
@@ -134,48 +136,6 @@ fn signature(repo: &Repository) -> Result<Signature<'static>, git2::Error> {
         .or_else(|_| Signature::now("hnotes", "hnotes@localhost"))
 }
 
-/// Recursively collect user `.hnotesdb` files under `root`, skipping dot-dirs
-/// (`.git`, `.hnotes`, …) — those are derived/internal and never dumped.
-fn collect_user_dbs(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with('.') {
-            continue;
-        }
-        if path.is_dir() {
-            collect_user_dbs(&path, out);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("hnotesdb") {
-            out.push(path);
-        }
-    }
-}
-
-/// Export a `.sql` dump beside every user database (dual-write). Best-effort
-/// per file: a failed export is logged and skipped rather than aborting the
-/// whole commit.
-fn export_all_dumps(root: &Path) -> io::Result<()> {
-    let mut dbs = Vec::new();
-    collect_user_dbs(root, &mut dbs);
-    for db in dbs {
-        match dump::export_db_to_sql(&db) {
-            Ok(sql) => {
-                let dump_path = dump::dump_path_for(&db);
-                crate::storage::helpers::atomic_write_bytes(&dump_path, sql.as_bytes())?;
-            }
-            Err(e) => {
-                tracing::warn!(db = %db.display(), error = %e, "§62 db dump export failed; skipping");
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Current status of the workspace repo.
 pub fn status(root: &Path) -> io::Result<RepoStatus> {
     let repo = match Repository::open(root) {
@@ -236,17 +196,21 @@ fn ahead_behind(repo: &Repository) -> Option<(usize, usize)> {
     repo.graph_ahead_behind(local, upstream).ok()
 }
 
-/// Dual-write DB dumps, stage everything (honoring `.gitignore`), and commit.
+/// Refresh database text twins, stage everything (honoring `.gitignore`), and commit.
 /// Returns the new commit's short id, or `None` when there was nothing to
 /// commit.
 pub fn commit_all(root: &Path, message: &str) -> io::Result<Option<String>> {
     ensure_gitignore(root)?;
-    export_all_dumps(root)?;
+    // Legacy `.sql` dumps with no twin yet: make sure their database exists
+    // before exporting it (a clone of an older repo).
+    rebuild_dbs_from_dumps(root, true)?;
+    crate::databases::twin::export_all(root)?;
     let repo = Repository::open(root).map_err(io_err)?;
 
     let mut index = repo.index().map_err(io_err)?;
     // add_all honors .gitignore (no FORCE), so binary .hnotesdb are skipped
-    // while their .sql dumps and notes/canvases are staged. It also records
+    // while their .jsonl twins and notes/canvases are staged (and removed .sql
+    // dumps are recorded as deletions). It also records
     // deletions of tracked files.
     index
         .add_all(["*"].iter(), IndexAddOption::DEFAULT, None)
@@ -381,8 +345,8 @@ pub fn diff_for(root: &Path, rev: &str, path: &str) -> io::Result<String> {
 }
 
 /// Restore `path` to its content at commit `rev`, writing it into the working
-/// tree. When restoring a database's `.sql` dump, also rebuild the binary DB
-/// from it so the change is live.
+/// tree. When restoring a database's text twin (or an older `.sql` dump), also
+/// rebuild the binary DB from it so the change is live.
 pub fn restore(root: &Path, rev: &str, path: &str) -> io::Result<()> {
     let repo = Repository::open(root).map_err(io_err)?;
     let commit = repo
@@ -401,11 +365,15 @@ pub fn restore(root: &Path, rev: &str, path: &str) -> io::Result<()> {
     let dest = root.join(path);
     crate::storage::helpers::atomic_write_bytes(&dest, blob.content())?;
 
-    // Restoring a DB dump rebuilds the binary so the workspace stays consistent.
-    if path.ends_with(".hnotesdb.sql") {
+    // Restoring a database's text rebuilds the binary so the change is live.
+    if path.ends_with(".hnotesdb.jsonl") {
+        crate::databases::twin::sync_one(&dest)?;
+    } else if path.ends_with(".hnotesdb.sql") {
         let db_path = root.join(path.trim_end_matches(".sql"));
         if let Ok(sql) = std::str::from_utf8(blob.content()) {
             dump::import_sql_to_db(sql, &db_path)?;
+            // Keep the twin in step with what was restored.
+            crate::databases::twin::export(&db_path)?;
         }
     }
     Ok(())
@@ -513,7 +481,7 @@ pub struct PullOutcome {
 /// local content wins every conflict, and the remote's conflicting version is
 /// written alongside as `<path>.conflict` so nothing is lost. The merge is
 /// recorded as a normal two-parent commit. Binary databases are rebuilt from
-/// their `.sql` dumps afterward.
+/// their text twins afterward.
 pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome> {
     fetch(root, username, token)?;
     let repo = Repository::open(root).map_err(io_err)?;
@@ -544,7 +512,7 @@ pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome>
 
     if analysis.is_fast_forward() || analysis.is_unborn() {
         // Move the branch ref to the fetched commit, sync the working tree, and
-        // rebuild databases from their dumps.
+        // rebuild databases from their text.
         match repo.find_reference(&refname) {
             Ok(mut r) => {
                 r.set_target(fetch_oid, "pull: fast-forward").map_err(io_err)?;
@@ -558,7 +526,7 @@ pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome>
         repo.set_head(&refname).map_err(io_err)?;
         repo.checkout_head(Some(CheckoutBuilder::new().force()))
             .map_err(io_err)?;
-        rebuild_dbs_from_dumps(root)?;
+        sync_databases(root, false)?;
         return Ok(PullOutcome {
             branch,
             changed: true,
@@ -625,7 +593,7 @@ pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome>
         conflicts.push(path);
     }
 
-    rebuild_dbs_from_dumps(root)?;
+    sync_databases(root, false)?;
     Ok(PullOutcome {
         branch,
         changed: true,
@@ -641,6 +609,17 @@ pub fn remove_remote(root: &Path) -> io::Result<()> {
         repo.remote_delete("origin").map_err(io_err)?;
     }
     Ok(())
+}
+
+/// Bring every binary database in line with the text in the working tree:
+/// older `.sql` dumps that have no twin yet, then the §78 twins. After a pull,
+/// and on startup for a git workspace (a fresh clone has no binaries).
+/// `dumps_only_when_missing`: on startup a `.sql` dump is older than the
+/// database beside it, so it only fills in a missing one; after a pull it
+/// may be newer (pulled from an older hnotes), so it replaces it.
+pub fn sync_databases(root: &Path, dumps_only_when_missing: bool) -> io::Result<usize> {
+    rebuild_dbs_from_dumps(root, dumps_only_when_missing)?;
+    Ok(crate::databases::twin::sync_from_text(root))
 }
 
 /// Collect `*.hnotesdb.sql` dump files under `root`, skipping dot-dirs.
@@ -664,14 +643,17 @@ fn collect_sql_dumps(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Rebuild each binary `.hnotesdb` from its tracked `.sql` dump. Called after a
-/// pull so the (git-ignored) databases match the notes that were synced.
+/// Rebuild each binary `.hnotesdb` from an older `.sql` dump, for dumps with
+/// no text twin beside them yet (a twin, once there, is what's read).
 /// Best-effort per file: a failure is logged and skipped.
-fn rebuild_dbs_from_dumps(root: &Path) -> io::Result<()> {
+fn rebuild_dbs_from_dumps(root: &Path, only_when_missing: bool) -> io::Result<()> {
     let mut dumps = Vec::new();
     collect_sql_dumps(root, &mut dumps);
     for dump_path in dumps {
         let db_path = dump_path.with_extension(""); // drop trailing ".sql"
+        if crate::databases::twin::twin_path(&db_path).exists() || (only_when_missing && db_path.exists()) {
+            continue;
+        }
         match std::fs::read_to_string(&dump_path) {
             Ok(sql) => {
                 if let Err(e) = dump::import_sql_to_db(&sql, &db_path) {
@@ -936,33 +918,74 @@ mod tests {
     }
 
     #[test]
-    fn commit_versions_notes_and_dumps_dbs_but_ignores_binaries() {
+    fn commit_versions_notes_and_db_text_but_ignores_binaries() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         init(root).unwrap();
         write(root, "note.md", "# hello");
-        // A user database with one row.
-        let db = root.join("projects/tracker.hnotesdb");
-        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
-        let conn = rusqlite::Connection::open(&db).unwrap();
-        conn.execute_batch("CREATE TABLE t(id INTEGER); INSERT INTO t VALUES(1);").unwrap();
-        drop(conn);
+        let p = tracker_db(root);
+        // An older dump beside it is replaced by the text twin.
+        write(root, "projects/tracker.hnotesdb.sql", "-- old dump");
+        let db = root.join(format!("{p}.hnotesdb"));
 
         let oid = commit_all(root, "first").unwrap();
         assert!(oid.is_some());
 
-        // The .sql dump was written and tracked; the binary is ignored.
-        assert!(db.with_extension("hnotesdb.sql").exists());
         let repo = Repository::open(root).unwrap();
         let head = repo.head().unwrap().peel_to_tree().unwrap();
         assert!(head.get_path(Path::new("note.md")).is_ok());
-        assert!(head.get_path(Path::new("projects/tracker.hnotesdb.sql")).is_ok());
+        assert!(head.get_path(Path::new("projects/tracker.hnotesdb.jsonl")).is_ok());
+        assert!(head.get_path(Path::new("projects/tracker.hnotesdb.sql")).is_err());
+        assert!(!db.with_extension("hnotesdb.sql").exists());
         assert!(head.get_path(Path::new("projects/tracker.hnotesdb")).is_err()); // ignored
 
         // Clean tree right after commit.
         assert!(!status(root).unwrap().dirty);
         // Second commit with no changes is a no-op.
         assert!(commit_all(root, "again").unwrap().is_none());
+    }
+
+    /// A `projects/tracker` database with one row; returns its db path.
+    fn tracker_db(root: &Path) -> String {
+        use crate::databases::{storage, ColumnDef, ColumnType};
+        let cols = vec![ColumnDef { id: "col_t".into(), name: "Task".into(), column_type: ColumnType::Text, options: vec![] }];
+        let (_, p) = storage::create_database_with_columns(root, "Tracker", Some("projects"), Some(cols)).unwrap();
+        let mut f = serde_json::Map::new();
+        f.insert("col_t".into(), serde_json::json!("Sand the top"));
+        storage::create_row(root, &p, Some(f)).unwrap();
+        p
+    }
+
+    fn tasks_in(root: &Path, p: &str) -> Vec<String> {
+        crate::databases::storage::get_database(root, p)
+            .unwrap()
+            .rows
+            .iter()
+            .map(|r| r.fields["col_t"].as_str().unwrap_or("").to_string())
+            .collect()
+    }
+
+    #[test]
+    fn restoring_db_text_rebuilds_the_database_and_a_clone_gets_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        init(root).unwrap();
+        let p = tracker_db(root);
+        let first = commit_all(root, "v1").unwrap().unwrap();
+        let mut f = serde_json::Map::new();
+        f.insert("col_t".into(), serde_json::json!("Oil it"));
+        crate::databases::storage::create_row(root, &p, Some(f)).unwrap();
+        commit_all(root, "v2").unwrap();
+        assert_eq!(tasks_in(root, &p).len(), 2);
+
+        restore(root, &first, "projects/tracker.hnotesdb.jsonl").unwrap();
+        assert_eq!(tasks_in(root, &p), vec!["Sand the top"]);
+
+        // A fresh clone has only the text; startup sync builds the database.
+        std::fs::remove_file(root.join(format!("{p}.hnotesdb"))).unwrap();
+        assert_eq!(sync_databases(root, true).unwrap(), 1);
+        assert_eq!(tasks_in(root, &p), vec!["Sand the top"]);
+        assert_eq!(sync_databases(root, true).unwrap(), 0);
     }
 
     #[test]

@@ -251,6 +251,18 @@ async fn main() {
     }
     let search_index = Arc::new(search_index);
 
+    // §78 — in a git workspace, rebuild any database whose text twin changed
+    // while we were down (or that a fresh clone doesn't have yet).
+    for (_, root) in &roots_refs {
+        if databases::twin::is_git_workspace(root) {
+            match git::repo::sync_databases(root, true) {
+                Ok(0) => {}
+                Ok(n) => info!("Rebuilt {} database(s) from their text in {}", n, root.display()),
+                Err(e) => warn!("§78 database rebuild failed for {}: {}", root.display(), e),
+            }
+        }
+    }
+
     // §53 — build/refresh each workspace's task-aggregation sidecar
     // (`.hnotes/tasks.hnotesdb`) if it's missing or its last full walk is stale.
     for (_, root) in &roots_refs {

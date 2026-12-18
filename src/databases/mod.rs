@@ -10,6 +10,7 @@ pub mod query;
 pub mod sqlite;
 pub mod storage;
 pub mod task_rows;
+pub mod twin;
 
 pub use query::analyze_select;
 

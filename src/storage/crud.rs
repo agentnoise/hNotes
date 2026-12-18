@@ -149,6 +149,20 @@ impl StorageEngine {
         }
         rename_exclusive(&old_safe_path, &new_safe_path)?;
 
+        // §78 a database's text twin moves with it, or it would be rebuilt
+        // at the old path.
+        if new_safe_path.extension().and_then(|e| e.to_str()) == Some(HNOTESDB_EXT_BARE) {
+            let (old_twin, new_twin) = (
+                crate::databases::twin::twin_path(&old_safe_path),
+                crate::databases::twin::twin_path(&new_safe_path),
+            );
+            if old_twin.exists() && !new_twin.exists() {
+                if let Err(e) = fs::rename(&old_twin, &new_twin) {
+                    tracing::warn!(error = %e, "Failed to move a database's text twin");
+                }
+            }
+        }
+
         if new_safe_path.is_dir() {
             let old_dir_name = old_safe_path
                 .file_name()
