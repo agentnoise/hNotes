@@ -1,5 +1,5 @@
 use crate::api::error::AppError;
-use crate::api::state::AppState;
+use crate::api::state::{blocking, AppState};
 use crate::workspaces::{marker, Workspace};
 use axum::{
     extract::{Path, State},
@@ -53,6 +53,11 @@ pub struct CreateWorkspaceRequest {
     pub settings: Option<HashMap<String, String>>,
     #[serde(default)]
     pub initialize: bool,
+    /// §73 — start an empty folder with Inbox / Projects / Journal /
+    /// Learning (see `workspaces::starter`). Ignored when the folder already
+    /// holds anything visible.
+    #[serde(default)]
+    pub starter_folders: bool,
 }
 
 /// Request body for updating an existing workspace (partial).
@@ -96,6 +101,10 @@ pub struct WorkspaceResponse {
     pub created_at: u64,
     pub open_tabs: Option<Vec<String>>,
     pub active_tab: Option<String>,
+    /// Only on create with `starter_folders: true`: whether the starter
+    /// folders were added (`false` when the folder wasn't empty).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub starter_folders: Option<bool>,
 }
 
 /// Active workspace response.
@@ -295,6 +304,7 @@ fn workspace_to_response(w: &Workspace) -> WorkspaceResponse {
         created_at: w.created_at,
         open_tabs: w.open_tabs.clone(),
         active_tab: w.active_tab.clone(),
+        starter_folders: None,
     }
 }
 
@@ -352,11 +362,26 @@ pub async fn create_workspace(
         .unwrap_or_default()
         .as_secs();
 
+    // §73 — decide on starter folders before persisting, so the daily-note
+    // setting can be saved with the workspace. Only an empty folder gets them.
+    let starter = if body.starter_folders {
+        let root = std::path::PathBuf::from(body.root_path.trim());
+        blocking(move || super::starter::is_empty_vault(&root)).await??
+    } else {
+        false
+    };
+    let mut settings = body.settings.unwrap_or_default();
+    if starter {
+        settings
+            .entry(super::starter::DAILY_NOTE_FOLDER_KEY.to_string())
+            .or_insert_with(|| super::starter::DAILY_FOLDER.to_string());
+    }
+
     let workspace = Workspace {
         id: uuid::Uuid::new_v4().to_string(),
         name: body.name.trim().to_string(),
         root_path: body.root_path.trim().to_string(),
-        settings: body.settings.unwrap_or_default(),
+        settings,
         created_at: now,
         open_tabs: None,
         active_tab: None,
@@ -379,7 +404,24 @@ pub async fn create_workspace(
             _ => AppError::new(e),
         })?;
 
-    Ok((StatusCode::CREATED, Json(workspace_to_response(&workspace))))
+    let mut response = workspace_to_response(&workspace);
+    if body.starter_folders {
+        let mut added = false;
+        if starter {
+            let storage = state.storage.clone();
+            let root = std::path::PathBuf::from(&workspace.root_path);
+            // The workspace exists by now; a failure here only costs the
+            // starter layout, so it's logged and reported, not an error.
+            match blocking(move || super::starter::create(&storage, &root)).await {
+                Ok(Ok(())) => added = true,
+                Ok(Err(e)) => tracing::warn!(error = %e, "§73 starter folders failed"),
+                Err(e) => tracing::warn!(error = ?e.error, "§73 starter folders failed"),
+            }
+        }
+        response.starter_folders = Some(added);
+    }
+
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 /// PUT /api/v1/workspaces/:id — Update an existing workspace (partial update).

@@ -199,6 +199,25 @@ The `open_tabs` and `active_tab` fields are optional in the persisted JSON. Work
 
 `data/.workspaces.json` lives in the server's data directory, outside every workspace, so git never sees it.
 
+### Starter Folders (v0.42.0)
+
+`POST /api/v1/workspaces` takes `"starter_folders": true` (both create forms send it when **Start with folders: Inbox, Projects, Journal, Learning** is ticked, which it is by default). If the chosen folder holds nothing but hidden entries (`.hnotes-workspace`, `.hnotes/`, `.git`…), the new workspace starts with:
+
+```
+Inbox/
+Projects/Active/   Projects/Archived/
+Journal/Daily/
+Learning/Reading/Current/   Learning/Reading/Completed/
+```
+
+- Each folder's page (its overview note) gets one line saying what the folder is for.
+- The daily-note folder setting (`daily_note_folder`) is set to `Journal/Daily`, unless the request already sets it.
+- `today.json` is written with Projects → `Projects/Active`, Reading → `Learning/Reading/Current` and archived tasks skipped, unless it already exists.
+- A folder with any visible file or folder is left alone. The response then carries `"starter_folders": false`, and the app says "The folder wasn't empty, so no starter folders were added." When the folders are added it's `true`; without the flag the field is absent.
+- The workspace is created either way; if making the folders fails, that's logged and reported as `false`.
+
+Code: `src/workspaces/starter.rs` (`STARTER_FOLDERS`, `is_empty_vault`, `create`); frontend wording in `@utils/starterFolders`.
+
 ### Per-Workspace Config (`.hnotes/config/`)
 
 The user's own settings live **inside the workspace**, one JSON document per setting group at `<root>/.hnotes/config/<name>.json`. They travel with the vault and are versioned by git (the hnotes `.gitignore` tracks `.hnotes/config/` and `.hnotes/pdf-annotations/`, and ignores the rest of `.hnotes/`, which is rebuildable cache or plugin storage).

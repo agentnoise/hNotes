@@ -297,6 +297,8 @@ export async function createWorkspace(
      *  the consent ceremony. Pass `false` only in tests or programmatic
      *  flows where a missing marker should fail loudly. */
     initialize?: boolean;
+    /** §73 — ask for starter folders (added only if the folder is empty). */
+    starterFolders?: boolean;
   },
 ): Promise<Workspace> {
   const shouldSetActive = options?.setActive ?? true;
@@ -304,6 +306,7 @@ export async function createWorkspace(
   const workspace = await apiCreateWorkspace(name, rootPath, {
     settings: options?.settings,
     initialize,
+    starterFolders: options?.starterFolders,
   });
   // Refresh the full list from the backend
   workspaces = await fetchWorkspaces();

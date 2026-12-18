@@ -19,6 +19,11 @@
     deleteWorkspace,
   } from '@stores/workspaceStore.svelte';
   import { showToast } from '@stores/toast.svelte';
+  import {
+    STARTER_FOLDERS_HINT,
+    STARTER_FOLDERS_LABEL,
+    starterFoldersMessage,
+  } from '@utils/starterFolders';
   import { isWorkspaceCreateRequested, consumeWorkspaceCreateRequest } from '@stores/settings.svelte';
   import { isAbsolutePath } from '@utils/pathUtils';
   import ConfirmModal from './ConfirmModal.svelte';
@@ -36,6 +41,8 @@
   let creatingNew = $state(false);
   let formName = $state('');
   let formRootPath = $state('');
+  /** §73 — new workspaces start with Inbox / Projects / Journal / Learning. */
+  let starterFolders = $state(true);
   let formError = $state<string | null>(null);
   let saving = $state(false);
 
@@ -61,6 +68,7 @@
     formName = '';
     formRootPath = '';
     formError = null;
+    starterFolders = true;
     requestAnimationFrame(() => {
       document.getElementById('workspace-name-input')?.focus();
     });
@@ -146,8 +154,14 @@
         });
         showToast(`Workspace "${trimmedName}" updated`);
       } else {
-        await createWorkspace(trimmedName, trimmedRootPath, { setActive: false });
-        showToast(`Workspace "${trimmedName}" created`);
+        const ws = await createWorkspace(trimmedName, trimmedRootPath, {
+          setActive: false,
+          starterFolders,
+        });
+        showToast(
+          starterFoldersMessage(starterFolders, ws.starter_folders) ??
+            `Workspace "${trimmedName}" created`,
+        );
       }
       cancelForm();
     } catch (err) {
@@ -270,6 +284,16 @@
         </div>
         <span class="form-hint">Type the absolute path or use "Browse" to navigate the server's filesystem.</span>
       </div>
+
+      {#if !editingWorkspace}
+        <div class="form-group">
+          <label class="starter-check">
+            <input type="checkbox" bind:checked={starterFolders} />
+            {STARTER_FOLDERS_LABEL}
+          </label>
+          <span class="form-hint">{STARTER_FOLDERS_HINT}</span>
+        </div>
+      {/if}
 
       {#if formError}
         <p class="error-text" role="alert">{formError}</p>
@@ -566,5 +590,14 @@
 
   .choose-folder-btn:hover {
     background: var(--color-surface-hover);
+  }
+
+  .starter-check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--color-text-primary);
+    cursor: pointer;
   }
 </style>

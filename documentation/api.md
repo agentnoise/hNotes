@@ -688,7 +688,7 @@ See `documentation/theme_system.md` for full details.
 | Method | Path                        | Description              |
 | ------ | --------------------------- | ------------------------ |
 | GET    | `/api/v1/workspaces`        | List all workspaces      |
-| POST   | `/api/v1/workspaces`        | Create a new workspace   |
+| POST   | `/api/v1/workspaces`        | Create a new workspace (`starter_folders: true` adds Inbox / Projects / Journal / Learning to an empty folder) |
 | GET    | `/api/v1/workspaces/active` | Get the active workspace |
 | PUT    | `/api/v1/workspaces/active` | Set the active workspace |
 | PUT    | `/api/v1/workspaces/:id`    | Update a workspace       |

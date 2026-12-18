@@ -179,6 +179,9 @@ export interface Workspace {
   open_tabs?: string[] | null;
   active_tab?: string | null;
   created_at: number;
+  /** Only on a create response that asked for starter folders: whether they
+   *  were added (`false` when the folder wasn't empty). */
+  starter_folders?: boolean;
 }
 
 /** Request body for creating a workspace.
@@ -194,6 +197,8 @@ export interface CreateWorkspaceRequest {
   root_path: string;
   settings?: Record<string, string>;
   initialize?: boolean;
+  /** §73 — start an empty folder with Inbox / Projects / Journal / Learning. */
+  starter_folders?: boolean;
 }
 
 /** Request body for updating a workspace (partial). `initialize` has the

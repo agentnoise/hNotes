@@ -1559,6 +1559,65 @@ async fn test_create_workspace() {
     assert_eq!(list[0]["name"], "My Workspace");
 }
 
+async fn create_ws(app: &axum::Router, body: serde_json::Value) -> serde_json::Value {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/workspaces")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&body).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    body_json(resp.into_body()).await
+}
+
+#[tokio::test]
+async fn test_create_workspace_with_starter_folders() {
+    let (app, tmp) = test_app();
+    let root = workspace_root(&tmp, "Fresh");
+    let created = create_ws(
+        &app,
+        serde_json::json!({ "name": "Fresh", "root_path": root, "initialize": true, "starter_folders": true }),
+    )
+    .await;
+    assert_eq!(created["starter_folders"], true);
+    assert_eq!(created["settings"]["daily_note_folder"], "Journal/Daily");
+    let root = std::path::Path::new(created["root_path"].as_str().unwrap());
+    for folder in ["Inbox", "Projects/Active", "Projects/Archived", "Journal/Daily", "Learning/Reading/Current"] {
+        assert!(root.join(folder).is_dir(), "{folder}");
+    }
+    assert!(fs::read_to_string(root.join("Inbox/.Inbox.md")).unwrap().contains("Quick captures"));
+    let today: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join(".hnotes/config/today.json")).unwrap()).unwrap();
+    assert_eq!(today["projectsFolder"], "Projects/Active");
+}
+
+#[tokio::test]
+async fn test_starter_folders_skip_a_folder_with_notes() {
+    let (app, tmp) = test_app();
+    let root = workspace_root(&tmp, "Vault");
+    fs::write(std::path::Path::new(&root).join("Existing.md"), "# Mine\n").unwrap();
+    let created = create_ws(
+        &app,
+        serde_json::json!({
+            "name": "Vault", "root_path": root, "initialize": true, "starter_folders": true,
+            "settings": { "daily_note_folder": "Diary" }
+        }),
+    )
+    .await;
+    assert_eq!(created["starter_folders"], false);
+    assert_eq!(created["settings"]["daily_note_folder"], "Diary");
+    assert!(!std::path::Path::new(&root).join("Inbox").exists());
+
+    // Without the flag the response has no starter_folders field.
+    let plain = create_ws(
+        &app,
+        serde_json::json!({ "name": "Plain", "root_path": workspace_root(&tmp, "Plain"), "initialize": true }),
+    )
+    .await;
+    assert!(plain.get("starter_folders").is_none());
+}
+
 #[tokio::test]
 async fn test_create_workspace_with_settings() {
     let (app, _tmp) = test_app();

@@ -32,7 +32,7 @@ export async function setActiveWorkspace(workspaceId: string): Promise<void> {
 export async function createWorkspace(
   name: string,
   rootPath: string,
-  opts?: { settings?: Record<string, string>; initialize?: boolean },
+  opts?: { settings?: Record<string, string>; initialize?: boolean; starterFolders?: boolean },
 ): Promise<Workspace> {
   const body: CreateWorkspaceRequest = { name, root_path: rootPath };
   if (opts?.settings !== undefined) {
@@ -40,6 +40,9 @@ export async function createWorkspace(
   }
   if (opts?.initialize) {
     body.initialize = true;
+  }
+  if (opts?.starterFolders) {
+    body.starter_folders = true;
   }
   return request<Workspace>('/workspaces', {
     method: 'POST',

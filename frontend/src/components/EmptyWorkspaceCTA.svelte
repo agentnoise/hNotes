@@ -3,6 +3,12 @@
   import { createWorkspace, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { basename } from '@utils/pathUtils';
   import DirectoryBrowserModal from './DirectoryBrowserModal.svelte';
+  import { showToast } from '@stores/toast.svelte';
+  import {
+    STARTER_FOLDERS_HINT,
+    STARTER_FOLDERS_LABEL,
+    starterFoldersMessage,
+  } from '@utils/starterFolders';
 
   interface Props {
     class?: string;
@@ -22,6 +28,8 @@
   let showNameInput = $state(false);
   /** Whether the directory browser modal is open */
   let showDirectoryBrowser = $state(false);
+  /** §73 — start the new workspace with Inbox / Projects / Journal / Learning. */
+  let starterFolders = $state(true);
 
   function handleChooseFolder(): void {
     // Guard: only allow if workspaces are still empty. Prevents the dialog
@@ -55,7 +63,9 @@
     phase = 'creating';
     errorMessage = '';
     try {
-      await createWorkspace(workspaceName.trim(), selectedPath);
+      const ws = await createWorkspace(workspaceName.trim(), selectedPath, { starterFolders });
+      const note = starterFoldersMessage(starterFolders, ws.starter_folders);
+      if (note) showToast(note);
       // On success, the CTA disappears because getWorkspaces().length is now > 0.
       // No need to manually reset state — the component will be unmounted.
     } catch (err) {
@@ -147,6 +157,10 @@
             {/if}
           </button>
         </div>
+        <label class="cta-starter" title={STARTER_FOLDERS_HINT}>
+          <input type="checkbox" bind:checked={starterFolders} disabled={phase === 'creating'} />
+          {STARTER_FOLDERS_LABEL}
+        </label>
       </div>
     {/if}
   </div>
@@ -368,5 +382,16 @@
     to {
       transform: rotate(360deg);
     }
+  }
+
+  .cta-starter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--color-text-secondary);
+    cursor: pointer;
   }
 </style>
