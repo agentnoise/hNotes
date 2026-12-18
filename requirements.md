@@ -553,7 +553,7 @@ Decision deferred to Phase 2. v1 stores only the four columns above (text/done/p
     - `/tasks-done-this-week` — `... WHERE done = 1 AND note_modified >= strftime('%s','now','-7 days')` (note: `note_modified` is the *source note's* mtime, a proxy for completion time — call this out; true completion timestamps need Phase 3).
     - `/tasks-by-tag` — `SELECT text, path, tags FROM tasks WHERE done = 0 ORDER BY tags` (tags is a JSON-string column; filter example: `tags LIKE '%"project-x"%'`).
     - **Chart example** — a `view: chart` query proving the §67 chart path works over the sidecar, e.g. open-vs-done counts: `from: $tasks` / `view: chart` / `chart: pie` / `x: done` / `y: count`. The §67 chart builder emits bracket-quoted logical columns (`[done]`), which SQLite reads as the literal `done` column on the fixed-schema sidecar — verify this renders.
-  - Optionally add a `documentation/tasks.md` "starter queries" section.
+  - Optionally add a "starter queries" section to the Tasks note in hnotes Docs.
 
 - **Phase 3** — inline metadata (due dates, inline `#tags`, priority, assignee) per the *Inline metadata* section above: extend `src/tasks/extractor.rs` to parse `📅 YYYY-MM-DD`/`due:`, `#tag`, `!low|!medium|!high`, `@user` and add `due_date`/`priority`/`assignee` columns to the `tasks` schema in `src/tasks/storage.rs` (bump `SCHEMA_VERSION`; on a version mismatch, drop+rebuild the sidecar via `build_from_workspace_root`). Then a calendar view of upcoming due dates via a `view: chart`/timeline query, and an optional overdue-notification surface.
 
@@ -846,7 +846,7 @@ Notably small backend footprint — the heavy lifting is frontend (PDF.js + anno
 
 Ship a web clipper as a hnotes plugin plus a companion browser extension. User clicks the extension icon (or right-clicks a page selection); the extension converts the page to clean Markdown, POSTs it to the hnotes backend with the user's API key; a plugin endpoint receives the payload and writes a note in a configured folder. No new file kind, no new core feature — just a small consumer of the existing plugin runtime and API-key auth.
 
-**Phase 1 status**: shipped as of v0.28.3. See `documentation/web_clipper.md` for the user guide and `goals/archived/56-web-clipper.md` for the implementation summary. Phase 2 (duplicate detection, image handling) and Phase 3 (store distribution, clip-with-preview) remain in the "Out of Scope" list below.
+**Phase 1 status**: shipped as of v0.28.3. See "Web clipper" in hnotes Docs for the user guide and `goals/archived/56-web-clipper.md` for the implementation summary. Phase 2 (duplicate detection, image handling) and Phase 3 (store distribution, clip-with-preview) remain in the "Out of Scope" list below.
 
 #### Guiding principle: this is a plugin, not a core feature
 
@@ -966,7 +966,7 @@ If the key is revoked from hnotes, the next clip attempt 401s and the extension 
   - Extension: popup with all three modes (article / selection / full page), context menu for selection, settings page with workspace dropdown + subfolder field, build pipeline. Sideloaded distribution only.
   - Core: `cors_extension_ids` config field + auto CORS origin construction.
   - Categorized `ClipError` for the popup (network / config / server / unknown) with persistent multi-line messages and "Open Options" link.
-  - Docs: `documentation/web_clipper.md` getting-started page covering API-key + extension-install dance + CORS + workspace routing.
+  - Docs: "Web clipper" note in hnotes Docs, a getting-started page covering API-key + extension-install dance + CORS + workspace routing.
 - **Phase 2 — Polish + duplicate detection.**
   - Plugin: duplicate detection (URL match against existing notes' frontmatter), 409 response shape, settings for default conflict behavior.
   - Extension: shows toast on success/failure, retries on transient errors, surfaces the duplicate-detected dialog with the user's chosen options.

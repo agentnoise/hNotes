@@ -444,7 +444,7 @@ Ticks a task-database row done from a task list (Today, folder pages): sets its 
 
 **POST** `/api/v1/mcp?workspace=<name or id>`
 
-Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row`, `create_database`, `add_database_column`, `add_select_options`, `log_to_project` (nothing deletes, moves or renames). See [mcp.md](mcp.md).
+Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row`, `create_database`, `add_database_column`, `add_select_options`, `log_to_project` (nothing deletes, moves or renames). See "Connecting AI apps (MCP)" in hnotes Docs.
 
 ### System
 
@@ -685,7 +685,7 @@ Assets are stored in `.assets/images/` under the workspace root. Valid image typ
 | PUT    | `/api/v1/themes/:id`    | Update a theme            |
 | DELETE | `/api/v1/themes/:id`    | Delete a theme            |
 
-See `documentation/theme_system.md` for full details.
+See "Themes" in hnotes Docs for full details.
 
 ### Workspaces
 
@@ -698,7 +698,7 @@ See `documentation/theme_system.md` for full details.
 | PUT    | `/api/v1/workspaces/:id`    | Update a workspace       |
 | DELETE | `/api/v1/workspaces/:id`    | Delete a workspace       |
 
-See `documentation/workspace_system.md` for full details.
+See "Workspaces" in hnotes Docs for full details.
 
 ### Plugin Endpoints
 
@@ -742,7 +742,7 @@ Content-Type: application/json
 
 Returns `200` with body `{"path": "Clippings/2026-06-20-article-title.md"}`. Errors come back as `4xx`/`5xx` with `{"error": "..."}` and optionally a `path` field if the plugin attempted the write.
 
-See `documentation/web_clipper.md` for the full user guide and `backend/context.md#built-in-plugins` for the plugin dispatch contract.
+See "Web clipper" in hnotes Docs for the full user guide and `backend/context.md#built-in-plugins` for the plugin dispatch contract.
 
 ### Databases
 
@@ -768,7 +768,7 @@ See `documentation/databases_api.md` for full details.
 
 All endpoints support `?root=` for workspace scoping. The `*path` parameter includes the `.whiteboard` extension (e.g., `Projects/ideas.whiteboard`). Whiteboards are freeform Fabric.js canvases stored as JSON with a `{"kind":"whiteboard"}` marker; the backend validates the file parses and carries that marker but not the internal Fabric schema. `POST` accepts `{ name?, parent_path? }` and returns `{ path }`; `PUT` accepts `{ data }` (the full document as a JSON string). Rename, move, trash, and delete reuse the Note CRUD endpoints. Whiteboard files appear in the file tree with `is_whiteboard: true` and are skipped by the markdown search/tag indexer.
 
-> **Removed:** the earlier `/api/v1/diagrams` (`.diagram`, Svelte Flow) endpoints were deleted wholesale in §52 when the diagram editor was replaced by Mermaid. See `documentation/mermaid.md`.
+> **Removed:** the earlier `/api/v1/diagrams` (`.diagram`, Svelte Flow) endpoints were deleted wholesale in §52 when the diagram editor was replaced by Mermaid. See "Mermaid diagrams" in hnotes Docs.
 
 ### Written Notes
 
@@ -1249,11 +1249,11 @@ All errors return JSON:
 | POST   | `/api/v1/templates`             | Create a template from an existing note, database, or folder |
 | POST   | `/api/v1/templates/instantiate` | Create a new item from a template                            |
 | POST   | `/api/v1/projects`              | New project from the "Project" folder template (§74)         |
-| GET    | `/api/v1/daily-notes`           | Daily notes by date (§75, see daily_notes.md)                |
+| GET    | `/api/v1/daily-notes`           | Daily notes by date (§75, see "Daily notes")                |
 | GET    | `/api/v1/daily-notes/tidy`      | Plan renaming daily notes to the date format (§75)           |
 | POST   | `/api/v1/daily-notes/tidy`      | Rename the ticked daily notes and update links (§75)         |
-| POST   | `/api/v1/project-log`           | Add a dated entry to a project's Log.md (§76, see project_log.md) |
-| GET    | `/api/v1/sources`               | The Sources database's rows (§77, see sources.md)            |
+| POST   | `/api/v1/project-log`           | Add a dated entry to a project's Log.md (§76, see "Log to project") |
+| GET    | `/api/v1/sources`               | The Sources database's rows (§77, see "Sources")            |
 | POST   | `/api/v1/sources`               | New source: note from the Source template + a row (§77)      |
 | GET    | `/api/v1/sources/existing`      | Notes that could be added to Sources (§77)                   |
 | POST   | `/api/v1/sources/existing`      | Add ticked notes to Sources (§77)                            |
@@ -1649,5 +1649,5 @@ All storage engine operations are synchronous (blocking I/O). API handlers use `
 ## See Also
 
 - [rate_limiting.md](rate_limiting.md) — per-IP rate limiting and the auth endpoint reference (`/auth/status`, `/auth/setup`, `/auth/login`, `/auth/logout`, `/auth/change-pincode`), including the 429 / `Retry-After` response shape and `trusted_proxies` config.
-- [web_clipper.md](web_clipper.md) — the Web Clipper plugin + browser extension. Covers the §56 plugin's `POST /clip` endpoint, workspace routing via `?workspace=<uuid>`, the `cors_extension_ids` config field, sideload instructions for Chrome + Firefox, and the extension's options panel.
-- [workspace_system.md](workspace_system.md) — workspace CRUD and the `?root=` query parameter used by headless plugin dispatch.
+- "Web clipper" (in hnotes Docs) — the Web Clipper plugin + browser extension. Covers the §56 plugin's `POST /clip` endpoint, workspace routing via `?workspace=<uuid>`, the `cors_extension_ids` config field, sideload instructions for Chrome + Firefox, and the extension's options panel.
+- "Workspaces" (in hnotes Docs) — workspace CRUD and the `?root=` query parameter used by headless plugin dispatch.

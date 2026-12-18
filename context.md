@@ -47,7 +47,8 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 │   ├── data/             # Test fixture data (empty)
 │   └── public/           # Static assets
 ├── data/                 # Runtime data directory (gitignored, volume-mounted)
-├── documentation/        # Feature/API docs (shipped features)
+├── documentation/        # Developer docs: API references, deployment, builds, modules, security
+│                         #   (feature guides live in the hnotes workspace, folder "hnotes Docs")
 ├── goals/                # Development goal files per phase (active + archived/)
 ├── critique/             # Code review outputs (active + archived/)
 ├── moonraker-sync-plugin/ # Bundled hnotes plugin (§40): Moonraker → .hnotesdb sync

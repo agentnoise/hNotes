@@ -16,6 +16,14 @@ The project keeps three hand-maintained context files that are meant to be the *
 
 Before editing files under `frontend/src/`, `src/` (backend), or `documentation/`, **read the relevant context.md first.** Quote-or-paraphrase the section that applies in your first user-facing message so the user knows you grounded yourself. If the user's request contradicts something in the doc, surface the contradiction *before* coding — the doc might be stale, or the request might miss prior context.
 
+### Feature Guides Live In hnotes
+
+User-facing feature guides (how Today, Sources, query blocks, callouts… work) are notes in the live hnotes workspace, folder **`hnotes Docs/`**, with `hnotes Docs/Index.md` listing them by group. They moved there from `documentation/` on 2026-12-18; the repo no longer has copies.
+
+- When a feature ships or changes, write or update its guide in `hnotes Docs/` **through the hnotes MCP tools** (`create_note`, `edit_note`, `append_to_note`), and add new guides to the Index. Read a note before editing it.
+- `documentation/` keeps the developer docs only: API references (`api.md`, `databases_api.md`, `search_api.md`, `batch_operations_api.md`, `import_api.md`), deployment and builds, `modules.md`, `rate_limiting.md`, `security_utilities.md`, and frontend internals (`settings_modal.md`, `in_app_modals.md`, `url_routing.md`). New endpoints still go in `api.md`.
+- Refer to a guide from code docs by its note name, e.g. "Sources" in hnotes Docs, not by a file path.
+
 ### Update On The Same Commit
 
 If your change invalidates a claim in a context.md (renamed/removed/added export, new directory, dropped feature, changed signature, new API endpoint, schema change), **update the doc in the same commit as the code change.** Triggers — non-exhaustive:

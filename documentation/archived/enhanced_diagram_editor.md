@@ -3,7 +3,7 @@
 > **⚠️ REMOVED (§52).** The Svelte Flow `.diagram` editor described below was removed
 > wholesale — the frontend `components/diagram/` surface, the `@xyflow/svelte`
 > dependency, the `/api/v1/diagrams` endpoints, and the `.diagram` file kind are all
-> gone. Text-based **Mermaid** fences (see `documentation/mermaid.md`) replaced it.
+> gone. Text-based **Mermaid** fences (see "Mermaid diagrams" in hnotes Docs) replaced it.
 > This document is retained for historical reference only.
 
 ## Overview
