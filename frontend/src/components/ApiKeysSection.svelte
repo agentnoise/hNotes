@@ -174,7 +174,7 @@
     <p class="mcp-desc">
       AI apps that support MCP (Claude, ChatGPT, Cursor and others) can search and read this
       workspace with a <strong>Read</strong> key. Tick <strong>Write</strong> too to let them add
-      notes and tasks, edit notes and tick tasks off; they can never delete, move or rename.
+      notes, tasks and databases, edit notes and tick tasks off; they can never delete, move or rename.
       Give the app this address and the key as a Bearer token.
     </p>
     <div class="mcp-row">

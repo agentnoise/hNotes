@@ -36,3 +36,4 @@ mod update;
 pub use crud::{create_database, delete_database, get_database};
 pub use subpath::post_database_subpath;
 pub use update::update_database;
+pub use types::{CreateDatabaseRequest, UpdateDatabaseRequest};

@@ -17,7 +17,7 @@ services:
       context: .
       dockerfile: Containerfile
       args:
-        VERSION: "0.43.0"
+        VERSION: "0.44.0"
     image: hnotes-backend:latest
     container_name: hnotes-backend
     restart: unless-stopped

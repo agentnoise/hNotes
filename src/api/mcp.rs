@@ -54,8 +54,9 @@ databases are .hnotesdb tables (projects keep their tasks in one). Paths are rel
 workspace root and use '/'. Start with search_notes or list_folder, then read_note. Use \
 open_tasks for what is outstanding and query for questions over many notes. This server \
 is read-only unless the API key has write permission; then it can also create notes, \
-append to and edit them, add and tick off tasks, and add or change database rows. It never \
-deletes, moves or renames anything. Read a note before editing it.";
+append to and edit them, add and tick off tasks, add or change database rows, and create \
+databases and add columns and select options to them. It never deletes, moves or renames \
+anything. Read a note before editing it.";
 
 #[derive(Debug, Deserialize, Default)]
 pub struct McpQuery {
@@ -1089,7 +1090,7 @@ mod tests {
         let (_, rw) = post(&f.app, Some(&f.rw_key), "/api/v1/mcp", list).await;
         assert_eq!(ro["result"]["tools"].as_array().unwrap().len(), 9);
         let rw_tools = rw["result"]["tools"].as_array().unwrap();
-        assert_eq!(rw_tools.len(), 16);
+        assert_eq!(rw_tools.len(), 19);
         assert!(rw_tools.iter().any(|t| t["name"] == "edit_note" && t["annotations"]["destructiveHint"] == true));
 
         let r = call(&f, "create_note", json!({ "path": "New.md", "content": "x" })).await;
@@ -1215,4 +1216,68 @@ mod tests {
         assert!(visible_path("a/../.sessions.json").is_err());
         assert!(visible_path("Projects/.projects.md").is_err());
     }
+
+    #[tokio::test]
+    async fn create_a_task_database_and_grow_its_schema() {
+        let f = fixture();
+        let r = write(&f, "create_database", json!({ "folder": "Projects/Kiln", "name": "Task", "preset": "tasks" })).await;
+        assert_eq!(r["path"], "Projects/Kiln/task.hnotesdb");
+        assert_eq!(r["task_database"], true);
+        assert_eq!(r["columns"][1], json!({ "name": "Status", "type": "select", "options": ["To Do", "In Progress", "Done"] }));
+        let db = "Projects/Kiln/task.hnotesdb";
+        // It works with the task tools and shows up in open_tasks.
+        write(&f, "add_task", json!({ "path": db, "text": "Order bricks", "due": "2026-12-30" })).await;
+        let open = call(&f, "open_tasks", json!({ "use_today_settings": false })).await;
+        assert!(open["content"][0]["text"].as_str().unwrap().contains("Order bricks"));
+
+        let e = write_err(&f, "create_database", json!({ "folder": "Projects/Kiln", "name": "task", "preset": "tasks" })).await;
+        assert!(e.contains("already exists"), "{e}");
+
+        let r = write(&f, "add_database_column", json!({ "path": db, "name": "Cost", "type": "number" })).await;
+        assert_eq!(r["columns"][4], json!({ "name": "Cost", "type": "number" }));
+        let e = write_err(&f, "add_database_column", json!({ "path": db, "name": "status", "type": "text" })).await;
+        assert!(e.contains("already a column"), "{e}");
+        let e = write_err(&f, "add_database_column", json!({ "path": db, "name": "Size", "type": "number", "options": ["a"] })).await;
+        assert!(e.contains("only select"), "{e}");
+
+        let r = write(&f, "add_select_options", json!({ "path": db, "column": "status", "options": ["Stalled", "done"] })).await;
+        assert_eq!(r, json!({ "changed": true, "column": "Status", "options": ["To Do", "In Progress", "Done", "Stalled"] }));
+        let r = write(&f, "add_select_options", json!({ "path": db, "column": "Status", "options": ["Stalled"] })).await;
+        assert_eq!(r["changed"], false);
+        write_err(&f, "add_select_options", json!({ "path": db, "column": "Cost", "options": ["x"] })).await;
+        // The row survives the schema changes.
+        let all = call(&f, "read_database", json!({ "path": db })).await;
+        assert_eq!(all["structuredContent"]["rows"][0]["Task"], "Order bricks");
+    }
+
+    #[tokio::test]
+    async fn create_database_with_columns_and_refusals() {
+        let f = fixture();
+        let r = write(&f, "create_database", json!({ "name": "Parts", "columns": [
+            { "name": "Part", "type": "text" },
+            { "name": "Kind", "type": "multi_select", "options": ["Wood", "Metal"] },
+            { "name": "Bought", "type": "checkbox" },
+        ] })).await;
+        assert_eq!(r["path"], "parts.hnotesdb");
+        assert_eq!(r["task_database"], false);
+        write(&f, "add_database_row", json!({ "path": "parts.hnotesdb", "fields": { "Part": "Hinge", "Kind": ["metal"], "Bought": true } })).await;
+
+        for (args, want) in [
+            (json!({ "name": "X" }), "Give 'columns'"),
+            (json!({ "name": "X", "preset": "crm" }), "Unknown preset"),
+            (json!({ "name": "X", "columns": [{ "name": "A", "type": "colour" }] }), "type must be"),
+            (json!({ "name": "X", "columns": [{ "name": "A", "type": "text" }, { "name": "a", "type": "date" }] }), "already a column"),
+            (json!({ "name": "X", "columns": [{ "name": "A", "type": "select", "options": ["P", "p"] }] }), "listed twice"),
+            (json!({ "name": "X", "folder": ".hnotes", "columns": [{ "name": "A", "type": "text" }] }), "Not available"),
+        ] {
+            let e = write_err(&f, "create_database", args).await;
+            assert!(e.contains(want), "{e} / {want}");
+        }
+        assert!(!f.root.join(".hnotes/x.hnotesdb").exists());
+        // Read-only keys can't.
+        let r = call(&f, "create_database", json!({ "name": "Y", "preset": "tasks" })).await;
+        assert_eq!(r["isError"], true);
+        assert!(!f.root.join("y.hnotesdb").exists());
+    }
+
 }

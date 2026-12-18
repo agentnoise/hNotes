@@ -3,7 +3,7 @@
 hnotes runs an **MCP server**, so AI apps that speak the [Model Context Protocol](https://modelcontextprotocol.io) can work with your notebook: Claude (Desktop, Code, claude.ai), ChatGPT, Cursor, and others. What an app may do depends on its API key:
 
 - **Read** key: search and read only.
-- **Read + Write** key: also add notes and tasks, append to and edit notes, tick tasks off, and add or change database rows. It can never delete, move or rename anything, or change a database's columns.
+- **Read + Write** key: also add notes and tasks, append to and edit notes, tick tasks off, add or change database rows, and create databases and add columns and select options to them. It can never delete, move or rename anything, or remove or rename a database's columns or options.
 
 ## Setting it up
 
@@ -61,6 +61,9 @@ For Claude Code: `claude mcp add --transport http hnotes "<address>" --header "A
 | `add_task` | In a note: a `- [ ]` checkbox line (optionally under a heading). In a task database: a row with the first not-done status and an optional due date. |
 | `set_task_done` | Ticks a task done, or opens it again: a checkbox by its line number, a database task by its row id. |
 | `add_database_row` / `update_database_row` | Rows by column name. Values are checked: select options must exist, dates are `YYYY-MM-DD`. |
+| `create_database` | A new database in a folder (created if missing), from `columns` (`name`, `type`: text, number, select, multi_select, date, checkbox, url, note_link; `options` for selects) and/or `preset: "tasks"` (Task, Status To Do / In Progress / Done, Description, Due Date: a task database for Today and `open_tasks`). The file is the lowercased name (`Task` → `task.hnotesdb`); refused if it exists. Column names must be unique. |
+| `add_database_column` | One column at the end; existing rows leave it empty. |
+| `add_select_options` | Options added after a select or multi-select column's own; ones it has (case aside) are skipped. |
 
 Changes go through the same code as the app, so search, tags, Today and folder pages pick them up straight away.
 
@@ -76,4 +79,4 @@ App files are never served: any path with a hidden part (`.hnotes/…`, `.ai-con
 - Methods: `initialize` (protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`; others get the newest), `ping`, `tools/list`, `tools/call`. Capabilities: `tools` only.
 - Auth: an API key in `Authorization: Bearer`, with `read` (or `admin`) permission. `tools/list` includes the write tools only when the key also has `write`; calling one without it returns a tool error. A session cookie alone is refused (`401`), which also keeps web pages from reaching the endpoint through a logged-in browser. A key without read gets `403`.
 - Tool results carry the JSON as `text` content, plus `structuredContent`. Failures (missing note, bad SQL, unknown workspace) come back as tool results with `isError: true`, so the model can correct itself; unknown tools and methods are JSON-RPC errors.
-- The tools call the same handlers as the HTTP API (`api/mcp.rs`, `api/mcp/write.rs`), so results match the app's. Tool annotations: read tools `readOnlyHint`; `edit_note` and `update_database_row` `destructiveHint`; `set_task_done` and `update_database_row` `idempotentHint`.
+- The tools call the same handlers as the HTTP API (`api/mcp.rs`, `api/mcp/write.rs`), so results match the app's. Tool annotations: read tools `readOnlyHint`; `edit_note` and `update_database_row` `destructiveHint`; `set_task_done`, `update_database_row` and `add_select_options` `idempotentHint`. Schema tools go through `databases::create_database` / `update_database` (adds only).

@@ -1,8 +1,9 @@
 //! §72 phase 2 — MCP write tools.
 //!
 //! Only listed and callable when the API key has `write` (or `admin`). They
-//! add and change; nothing here deletes, moves or renames, and database
-//! schemas are left alone.
+//! add and change; nothing here deletes, moves or renames. Database tools
+//! create databases and add columns and select options, never remove or
+//! rename them.
 //!
 //! Notes are written through the same `notes::create_note` /
 //! `notes::update_note` handlers as the app, so the tag, search, task and
@@ -31,7 +32,13 @@ pub const WRITE_TOOLS: &[&str] = &[
     "set_task_done",
     "add_database_row",
     "update_database_row",
+    "create_database",
+    "add_database_column",
+    "add_select_options",
 ];
+
+/// Column types a tool may ask for.
+const COLUMN_TYPES: &[&str] = &["text", "number", "select", "multi_select", "date", "checkbox", "url", "note_link"];
 
 fn annotated(mut t: Value, destructive: bool, idempotent: bool) -> Value {
     t["annotations"]["readOnlyHint"] = json!(false);
@@ -179,6 +186,76 @@ pub fn tool_list() -> Vec<Value> {
             true,
             true,
         ),
+        annotated(
+            tool(
+                "create_database",
+                "Create a database",
+                "Create a database (.hnotesdb table) in a folder. Give its columns, or preset 'tasks' for a project \
+                 task database (Task, Status To Do / In Progress / Done, Description, Due Date) that Today and \
+                 open_tasks pick up; columns given with the preset are added after its own. The file name is the \
+                 name in lowercase ('Task' → task.hnotesdb). Fails if that file exists.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "folder": { "type": "string", "description": "Folder for the database, e.g. 'Projects/Active/Lamp'; empty for the top level. Created if missing." },
+                        "name": { "type": "string", "description": "Database name, e.g. 'Task' or 'Parts'" },
+                        "preset": { "type": "string", "enum": ["tasks"] },
+                        "columns": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": { "type": "string" },
+                                    "type": { "type": "string", "enum": COLUMN_TYPES },
+                                    "options": { "type": "array", "items": { "type": "string" }, "description": "For select and multi_select" },
+                                },
+                                "required": ["name", "type"],
+                            },
+                        },
+                    },
+                    "required": ["name"],
+                }),
+            ),
+            false,
+            false,
+        ),
+        annotated(
+            tool(
+                "add_database_column",
+                "Add a database column",
+                "Add a column to the end of a database. Existing rows leave it empty.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "e.g. 'Projects/Active/Lamp/task.hnotesdb'" },
+                        "name": { "type": "string" },
+                        "type": { "type": "string", "enum": COLUMN_TYPES },
+                        "options": { "type": "array", "items": { "type": "string" }, "description": "For select and multi_select" },
+                    },
+                    "required": ["path", "name", "type"],
+                }),
+            ),
+            false,
+            false,
+        ),
+        annotated(
+            tool(
+                "add_select_options",
+                "Add select options",
+                "Add options to a select or multi-select column, after its existing ones. Options it already has are skipped.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "column": { "type": "string", "description": "Column name" },
+                        "options": { "type": "array", "items": { "type": "string" } },
+                    },
+                    "required": ["path", "column", "options"],
+                }),
+            ),
+            false,
+            true,
+        ),
     ]
 }
 
@@ -280,8 +357,191 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
             }
             update_row(&root_dir(&root), &path, &row_id, fields, &db).await
         }
+        "create_database" => {
+            let name = req_str(args, "name")?;
+            let folder = match opt_str(args, "folder").map(|f| f.trim_matches('/').to_string()) {
+                Some(f) if !f.is_empty() => Some(visible_path(&f)?),
+                _ => None,
+            };
+            let mut columns = match opt_str(args, "preset").filter(|p| !p.is_empty()).as_deref() {
+                None => vec![],
+                Some("tasks") => task_preset(),
+                Some(other) => return Err(format!("Unknown preset \"{other}\". Presets: tasks")),
+            };
+            if let Some(cols) = args.get("columns").filter(|c| !c.is_null()) {
+                let cols = cols.as_array().ok_or("'columns' must be a list")?;
+                for c in cols {
+                    columns.push(column_spec(c)?);
+                }
+            }
+            if columns.is_empty() {
+                return Err("Give 'columns' or preset 'tasks'".into());
+            }
+            check_new_columns(&[], &columns)?;
+            let slug = crate::databases::slug_from_name(&name);
+            let file = match &folder {
+                Some(f) => format!("{f}/{slug}.hnotesdb"),
+                None => format!("{slug}.hnotesdb"),
+            };
+            if !slug.is_empty() && root_dir(&root).join(&file).exists() {
+                return Err(format!("{file} already exists; use add_database_row or add_database_column"));
+            }
+            let body: crate::api::databases::CreateDatabaseRequest = serde_json::from_value(json!({
+                "name": name,
+                "path": folder,
+                "columns": columns,
+            }))
+            .map_err(|e| e.to_string())?;
+            let (_, Json(made)) = crate::api::databases::create_database(
+                State(state.clone()),
+                Query(WorkspaceQuery { root: root.clone() }),
+                Json(body),
+            )
+            .await
+            .map_err(err_text)?;
+            Ok(schema_json(&made.database, &format!("{}.hnotesdb", made.path)))
+        }
+        "add_database_column" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let db = load_db(state, &root, &path).await?;
+            let col = column_spec(args)?;
+            check_new_columns(&db.schema.columns, std::slice::from_ref(&col))?;
+            let db = update_schema(state, &root, &path, json!({ "add_columns": [col] })).await?;
+            Ok(schema_json(&db, &path))
+        }
+        "add_select_options" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let name = req_str(args, "column")?;
+            let db = load_db(state, &root, &path).await?;
+            let col = db
+                .schema
+                .columns
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(&name))
+                .ok_or_else(|| format!("No column \"{name}\". Columns: {}", column_names(&db)))?;
+            if !matches!(col.column_type, ColumnType::Select | ColumnType::MultiSelect) {
+                return Err(format!("\"{}\" isn't a select or multi-select column", col.name));
+            }
+            let new = string_list(args.get("options"), "options")?;
+            if new.is_empty() {
+                return Err("'options' is empty".into());
+            }
+            let mut options = col.options.clone();
+            for o in new {
+                if !options.iter().any(|x| x.eq_ignore_ascii_case(&o)) {
+                    options.push(o);
+                }
+            }
+            if options.len() == col.options.len() {
+                return Ok(json!({ "changed": false, "column": col.name, "options": options }));
+            }
+            let id = col.id.clone();
+            let db = update_schema(state, &root, &path, json!({ "update_columns": { id: { "options": options } } })).await?;
+            let col = db.schema.columns.iter().find(|c| c.name.eq_ignore_ascii_case(&name)).expect("column kept");
+            Ok(json!({ "changed": true, "column": col.name, "options": col.options }))
+        }
         other => Err(format!("Unknown tool: {other}")),
     }
+}
+
+// ---- database schemas -------------------------------------------------------
+
+/// The `tasks` preset: the columns `task_rows::detect` recognises.
+fn task_preset() -> Vec<Value> {
+    vec![
+        json!({ "name": "Task", "type": "text", "options": [] }),
+        json!({ "name": "Status", "type": "select", "options": ["To Do", "In Progress", "Done"] }),
+        json!({ "name": "Description", "type": "text", "options": [] }),
+        json!({ "name": "Due Date", "type": "date", "options": [] }),
+    ]
+}
+
+/// A `{name, type, options}` column from the tool's arguments, checked.
+pub(crate) fn column_spec(v: &Value) -> Result<Value, String> {
+    let name = v.get("name").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if name.is_empty() {
+        return Err("Every column needs a name".into());
+    }
+    let ty = v.get("type").and_then(Value::as_str).map(|t| t.trim().to_ascii_lowercase()).unwrap_or_default();
+    if !COLUMN_TYPES.contains(&ty.as_str()) {
+        return Err(format!("Column \"{name}\": type must be one of {}", COLUMN_TYPES.join(", ")));
+    }
+    let options = string_list(v.get("options"), "options")?;
+    if !options.is_empty() && ty != "select" && ty != "multi_select" {
+        return Err(format!("Column \"{name}\": only select and multi_select columns have options"));
+    }
+    let mut seen: Vec<String> = vec![];
+    for o in &options {
+        if seen.iter().any(|s| s.eq_ignore_ascii_case(o)) {
+            return Err(format!("Column \"{name}\": option \"{o}\" is listed twice"));
+        }
+        seen.push(o.clone());
+    }
+    Ok(json!({ "name": name, "type": ty, "options": options }))
+}
+
+/// Column names must be unique (case aside), among the new ones and against the database's.
+pub(crate) fn check_new_columns(existing: &[ColumnDef], new: &[Value]) -> Result<(), String> {
+    let mut names: Vec<String> = existing.iter().map(|c| c.name.to_lowercase()).collect();
+    for c in new {
+        let n = c["name"].as_str().unwrap_or("");
+        if names.contains(&n.to_lowercase()) {
+            return Err(format!("There's already a column \"{n}\""));
+        }
+        names.push(n.to_lowercase());
+    }
+    Ok(())
+}
+
+/// A list of non-empty, trimmed strings (missing → empty).
+fn string_list(v: Option<&Value>, key: &str) -> Result<Vec<String>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(vec![]),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|x| x.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| format!("'{key}' must be a list of text")))
+            .collect(),
+        _ => Err(format!("'{key}' must be a list of text")),
+    }
+}
+
+fn column_names(db: &HnotesDatabase) -> String {
+    db.schema.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")
+}
+
+fn schema_json(db: &HnotesDatabase, path: &str) -> Value {
+    let cols: Vec<Value> = db
+        .schema
+        .columns
+        .iter()
+        .map(|c| {
+            let mut v = json!({ "name": c.name, "type": c.column_type });
+            if !c.options.is_empty() {
+                v["options"] = json!(c.options);
+            }
+            v
+        })
+        .collect();
+    json!({
+        "path": format!("{}.hnotesdb", db_rel(path)),
+        "name": db.schema.name,
+        "columns": cols,
+        "task_database": task_rows::detect(&db.schema.columns).is_some(),
+    })
+}
+
+/// Change a database's schema through the app's own PUT handler.
+async fn update_schema(state: &AppState, root: &Option<String>, path: &str, body: Value) -> Result<HnotesDatabase, String> {
+    let body: crate::api::databases::UpdateDatabaseRequest = serde_json::from_value(body).map_err(|e| e.to_string())?;
+    let Json(v) = crate::api::databases::update_database(
+        State(state.clone()),
+        Path(db_rel(path)),
+        Query(WorkspaceQuery { root: root.clone() }),
+        Json(body),
+    )
+    .await
+    .map_err(err_text)?;
+    serde_json::from_value(v).map_err(|e| e.to_string())
 }
 
 // ---- notes ----------------------------------------------------------------
