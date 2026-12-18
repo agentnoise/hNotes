@@ -160,12 +160,17 @@ pub fn run(root: &Path, sql: &str) -> Result<Value, String> {
     let validated = crate::databases::query::analyze_select_no_inject(sql)?;
 
     let conn = project_notes(root).map_err(|e| format!("Failed to index notes: {e}"))?;
+    execute(&conn, &validated)
+}
+
+/// Run a validated SELECT over a freshly projected in-memory table, read-only.
+fn execute(conn: &Connection, validated: &str) -> Result<Value, String> {
     // Lock the connection read-only (also whitelists json_extract) for the
     // user-supplied SELECT — applied AFTER the projection writes.
-    crate::databases::sqlite::install_readonly_authorizer(&conn)
+    crate::databases::sqlite::install_readonly_authorizer(conn)
         .map_err(|e| format!("Failed to secure query: {e}"))?;
 
-    let mut stmt = conn.prepare(&validated).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare(validated).map_err(|e| e.to_string())?;
     let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
     let col_count = names.len();
     // Notes carry no per-column DB metadata (no col_id / type / options).
@@ -199,6 +204,128 @@ pub fn run(root: &Path, sql: &str) -> Result<Value, String> {
     }))
 }
 
+// ---- `$tasks`: every task, from notes and task databases -------------------
+
+const CREATE_TASKS: &str = "CREATE TABLE tasks (\
+    id INTEGER PRIMARY KEY, text TEXT, done INTEGER, path TEXT, line_number INTEGER, tags TEXT, \
+    note_modified INTEGER, source TEXT, status TEXT, due TEXT, row_id TEXT, folder TEXT)";
+
+/// One task for the `$tasks` table.
+struct TaskRecord {
+    text: String,
+    done: bool,
+    path: String,
+    line_number: Option<i64>,
+    tags: String,
+    modified: i64,
+    database: bool,
+    status: Option<String>,
+    due: Option<String>,
+    row_id: Option<String>,
+}
+
+/// The `$tasks` table: the §53 index's checkbox tasks (`source = 'markdown'`)
+/// and every row of every task database (§71, `source = 'database'`: `done`
+/// from its status, `note_modified` = the row's last change, `line_number`
+/// and `tags` empty). `folder` is the containing folder of either.
+fn project_tasks(root: &Path) -> io::Result<Connection> {
+    use crate::databases::sqlite::{open_db_readonly, rusqlite_to_io};
+    let mut records: Vec<TaskRecord> = Vec::new();
+
+    let sidecar = crate::tasks::storage::sidecar_path_for_root(root);
+    if sidecar.is_file() {
+        let conn = open_db_readonly(&sidecar)?;
+        let mut stmt = conn
+            .prepare("SELECT text, done, path, line_number, tags, note_modified FROM tasks")
+            .map_err(rusqlite_to_io)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(TaskRecord {
+                    text: r.get(0)?,
+                    done: r.get::<_, i64>(1)? != 0,
+                    path: r.get(2)?,
+                    line_number: Some(r.get(3)?),
+                    tags: r.get(4)?,
+                    modified: r.get(5)?,
+                    database: false,
+                    status: None,
+                    due: None,
+                    row_id: None,
+                })
+            })
+            .map_err(rusqlite_to_io)?;
+        for r in rows {
+            records.push(r.map_err(rusqlite_to_io)?);
+        }
+    }
+
+    let canonical = root.canonicalize()?;
+    let mut db_files: Vec<(std::path::PathBuf, String)> = Vec::new();
+    let _ = crate::storage::helpers::walk_workspace(&canonical, &canonical, |abs, rel, _| {
+        if abs.extension().and_then(|e| e.to_str()) == Some(crate::databases::HNOTESDB_EXT_BARE) {
+            let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+            db_files.push((abs.to_path_buf(), rel));
+        }
+        std::ops::ControlFlow::Continue(())
+    })?;
+    for (abs, rel) in db_files {
+        // Unreadable databases are skipped, like everywhere else tasks are listed.
+        let Ok(conn) = open_db_readonly(&abs) else { continue };
+        let Ok(Some(rows)) = crate::databases::task_rows::read_task_rows(&conn) else { continue };
+        for t in rows {
+            let modified = chrono::DateTime::parse_from_rfc3339(&t.updated_at).map(|d| d.timestamp()).unwrap_or(0);
+            records.push(TaskRecord {
+                text: t.title,
+                done: t.done,
+                path: rel.clone(),
+                line_number: None,
+                tags: "[]".into(),
+                modified,
+                database: true,
+                status: t.status,
+                due: t.due,
+                row_id: Some(t.row_id),
+            });
+        }
+    }
+
+    let conn = Connection::open_in_memory().map_err(rusqlite_to_io)?;
+    conn.execute_batch(CREATE_TASKS).map_err(rusqlite_to_io)?;
+    {
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO tasks (text, done, path, line_number, tags, note_modified, source, status, due, row_id, folder) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )
+            .map_err(rusqlite_to_io)?;
+        for r in &records {
+            let folder = r.path.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
+            stmt.execute(rusqlite::params![
+                r.text,
+                r.done as i64,
+                r.path,
+                r.line_number,
+                r.tags,
+                r.modified,
+                if r.database { "database" } else { "markdown" },
+                r.status,
+                r.due,
+                r.row_id,
+                folder,
+            ])
+            .map_err(rusqlite_to_io)?;
+        }
+    }
+    Ok(conn)
+}
+
+/// Run a `from: $tasks` query over [`project_tasks`]'s `tasks` table.
+pub fn run_tasks(root: &Path, sql: &str) -> Result<Value, String> {
+    let validated = crate::databases::query::analyze_select_no_inject(sql)?;
+    let conn = project_tasks(root).map_err(|e| format!("Failed to collect tasks: {e}"))?;
+    execute(&conn, &validated)
+}
+
 /// §67 unified query, routed by `from`: `notes` projects the note vault,
 /// `$tasks` aliases the task sidecar, anything else is a database path. Returns
 /// the shared `{ columns, rows, editable, source, ... }` shape with `source`
@@ -206,19 +333,13 @@ pub fn run(root: &Path, sql: &str) -> Result<Value, String> {
 /// host function so they can't drift. Synchronous.
 pub fn run_unified(root: &Path, from: &str, sql: &str) -> Result<Value, String> {
     let is_notes = from == "notes";
-    let db_path = if from == "$tasks" {
-        crate::tasks::storage::SIDECAR_REL_PATH
-            .trim_end_matches(".hnotesdb")
-            .to_string()
-    } else {
-        from.to_string()
-    };
-
     let mut result = if is_notes {
         run(root, sql)?
+    } else if from == "$tasks" {
+        run_tasks(root, sql)?
     } else {
         let analysis = crate::databases::query::analyze_select(sql)?;
-        crate::databases::storage::query_database(root, &db_path, &analysis)
+        crate::databases::storage::query_database(root, from, &analysis)
             .map_err(|e| e.to_string())?
     };
 
@@ -311,4 +432,76 @@ mod tests {
         let vault = temp_vault();
         assert!(run(vault.path(), "DELETE FROM notes").is_err());
     }
+
+    /// A vault with a note of checkboxes (indexed into the §53 sidecar) and a
+    /// task database with an open and a done row.
+    fn task_vault() -> tempfile::TempDir {
+        use crate::databases::{generate_id, ColumnDef, ColumnType, COL_ID_PREFIX};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "Projects/Lamp/Notes.md", "- [ ] buy bulb\n- [x] pick shade\n");
+        crate::tasks::storage::build_from_workspace_root(root).unwrap();
+        let col = |name: &str, t: ColumnType, o: &[&str]| ColumnDef {
+            id: generate_id(COL_ID_PREFIX),
+            name: name.into(),
+            column_type: t,
+            options: o.iter().map(|s| s.to_string()).collect(),
+        };
+        let cols = vec![
+            col("Task", ColumnType::Text, &[]),
+            col("Status", ColumnType::Select, &["To Do", "Done"]),
+            col("Due Date", ColumnType::Date, &[]),
+        ];
+        let ids: Vec<String> = cols.iter().map(|c| c.id.clone()).collect();
+        crate::databases::storage::create_database_with_columns(root, "Task", Some("Projects/Lamp"), Some(cols)).unwrap();
+        for (task, status, due) in [("Wire socket", "To Do", Some("2026-12-20")), ("Sand base", "Done", None)] {
+            let mut f = serde_json::Map::new();
+            f.insert(ids[0].clone(), serde_json::json!(task));
+            f.insert(ids[1].clone(), serde_json::json!(status));
+            if let Some(d) = due {
+                f.insert(ids[2].clone(), serde_json::json!(d));
+            }
+            crate::databases::storage::create_row(root, "Projects/Lamp/task", Some(f)).unwrap();
+        }
+        // A database that isn't a task database adds nothing.
+        crate::databases::storage::create_database_with_columns(root, "Parts", Some("Projects/Lamp"), None).unwrap();
+        dir
+    }
+
+    #[test]
+    fn tasks_include_database_rows() {
+        let vault = task_vault();
+        let res = run_unified(
+            vault.path(),
+            "$tasks",
+            "SELECT text, source, status, due, folder, line_number FROM tasks WHERE done = 0 ORDER BY text",
+        )
+        .unwrap();
+        assert_eq!(
+            res["rows"],
+            serde_json::json!([
+                ["Wire socket", "database", "To Do", "2026-12-20", "Projects/Lamp", null],
+                ["buy bulb", "markdown", null, null, "Projects/Lamp", 1],
+            ])
+        );
+        assert_eq!(res["editable"], serde_json::json!(false));
+
+        let done = run_unified(vault.path(), "$tasks", "SELECT text, path, row_id IS NOT NULL FROM tasks WHERE done = 1 ORDER BY text").unwrap();
+        assert_eq!(
+            done["rows"],
+            serde_json::json!([["Sand base", "Projects/Lamp/task.hnotesdb", 1], ["pick shade", "Projects/Lamp/Notes.md", 0]])
+        );
+        // Recent changes sort across both kinds.
+        let n = run_unified(vault.path(), "$tasks", "SELECT COUNT(*) FROM tasks WHERE note_modified > 0").unwrap();
+        assert_eq!(n["rows"][0][0], 4);
+    }
+
+    #[test]
+    fn tasks_without_a_sidecar_or_databases_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let res = run_unified(dir.path(), "$tasks", "SELECT text FROM tasks").unwrap();
+        assert_eq!(res["rows"], serde_json::json!([]));
+        assert!(run_unified(dir.path(), "$tasks", "DELETE FROM tasks").is_err());
+    }
+
 }

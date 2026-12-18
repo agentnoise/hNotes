@@ -16,7 +16,9 @@
 //! - Rows with an empty title are not tasks (blank rows left in the table or
 //!   kanban) and are skipped. A database with no title column has no tasks.
 //!
-//! Read-only: callers pass a connection from `open_db_readonly`.
+//! Reading: callers pass a connection from `open_db_readonly`.
+//! Ticking: [`set_row_done`] sets a row's status to the done option (or back
+//! to an open one), for Today's checkboxes and the MCP `set_task_done` tool.
 
 use std::io;
 
@@ -75,6 +77,70 @@ pub fn detect(columns: &[ColumnDef]) -> Option<TaskColumns> {
         .map(|c| c.id.clone());
     let due = columns.iter().find(|c| c.column_type == ColumnType::Date).map(|c| c.id.clone());
     Some(TaskColumns { status: status.id.clone(), title, due })
+}
+
+/// The option a ticked task gets: `Done` if there is one, else the first done option.
+pub fn done_option(col: &ColumnDef) -> Option<String> {
+    col.options
+        .iter()
+        .find(|o| o.trim().eq_ignore_ascii_case("done"))
+        .or_else(|| col.options.iter().find(|o| is_done_option(o)))
+        .cloned()
+}
+
+/// The option an un-ticked task gets: the first one that isn't done.
+pub fn first_open_option(col: &ColumnDef) -> Option<String> {
+    col.options.iter().find(|o| !is_done_option(o)).cloned()
+}
+
+/// What [`set_row_done`] changed.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct StatusChange {
+    pub status: String,
+    /// The status before, `None` when the cell was empty.
+    pub previous: Option<String>,
+}
+
+/// Tick a task-database row done (`done`), or open it again. `status`, when
+/// given, is set instead (any option of the status column, e.g. to undo a
+/// tick back to "In Progress").
+///
+/// # Errors
+/// `InvalidInput` when the database isn't a task database, the status column
+/// has no fitting option or `status` isn't one; `NotFound` for a missing row
+/// or database.
+pub fn set_row_done(
+    root: &std::path::Path,
+    db_path: &str,
+    row_id: &str,
+    done: bool,
+    status: Option<&str>,
+) -> io::Result<StatusChange> {
+    let invalid = |m: String| io::Error::new(io::ErrorKind::InvalidInput, m);
+    let db = super::storage::get_database(root, db_path)?;
+    let cols = detect(&db.schema.columns)
+        .ok_or_else(|| invalid("Not a task database (it needs a Status column with a Done option)".into()))?;
+    let col = db.schema.columns.iter().find(|c| c.id == cols.status).expect("detected column exists");
+    let row = db
+        .rows
+        .iter()
+        .find(|r| r.id == row_id)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No such row"))?;
+    let previous = row.fields.get(&col.id).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
+    let value = match status {
+        Some(s) => col
+            .options
+            .iter()
+            .find(|o| o.eq_ignore_ascii_case(s.trim()))
+            .cloned()
+            .ok_or_else(|| invalid(format!("\"{s}\" isn't an option of {}", col.name)))?,
+        None if done => done_option(col).ok_or_else(|| invalid("The status column has no done option".into()))?,
+        None => first_open_option(col).ok_or_else(|| invalid("The status column has no open option".into()))?,
+    };
+    let mut fields = serde_json::Map::new();
+    fields.insert(col.id.clone(), serde_json::Value::String(value.clone()));
+    super::storage::update_row(root, db_path, row_id, fields)?;
+    Ok(StatusChange { status: value, previous })
 }
 
 /// Every titled row of `conn`'s database as a task, or `None` when it is not a

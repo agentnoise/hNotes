@@ -300,7 +300,7 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
                     .ok_or_else(|| format!("{path} has no text column for the task"))?;
                 let status = match opt_str(args, "status").filter(|s| !s.is_empty()) {
                     Some(s) => encode_value(column(&db, &cols.status), &json!(s))?,
-                    None => json!(first_open_option(column(&db, &cols.status))
+                    None => json!(task_rows::first_open_option(column(&db, &cols.status))
                         .ok_or("The Status column has no open option")?),
                 };
                 let mut fields = Map::new();
@@ -326,7 +326,7 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
                 let db = load_db(state, &root, &path).await?;
                 let cols = task_columns(&db, &path)?;
                 let status_col = column(&db, &cols.status);
-                let value = if done { done_option(status_col) } else { first_open_option(status_col) }
+                let value = if done { task_rows::done_option(status_col) } else { task_rows::first_open_option(status_col) }
                     .ok_or("The Status column has no matching option")?;
                 let mut fields = Map::new();
                 fields.insert(cols.status, json!(value));
@@ -771,18 +771,6 @@ fn task_columns(db: &HnotesDatabase, path: &str) -> Result<task_rows::TaskColumn
     task_rows::detect(&db.schema.columns).ok_or_else(|| {
         format!("{path} isn't a task database (it needs a Status select column with a Done option); use add_database_row / update_database_row")
     })
-}
-
-fn done_option(col: &ColumnDef) -> Option<String> {
-    col.options
-        .iter()
-        .find(|o| o.trim().eq_ignore_ascii_case("done"))
-        .or_else(|| col.options.iter().find(|o| task_rows::is_done_option(o)))
-        .cloned()
-}
-
-fn first_open_option(col: &ColumnDef) -> Option<String> {
-    col.options.iter().find(|o| !task_rows::is_done_option(o)).cloned()
 }
 
 /// Check a value against a column's type and turn it into what the store keeps.

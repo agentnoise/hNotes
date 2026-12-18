@@ -30,10 +30,12 @@
 mod crud;
 mod path;
 mod subpath;
+mod tasks;
 mod types;
 mod update;
 
 pub use crud::{create_database, delete_database, get_database};
 pub use subpath::post_database_subpath;
+pub use tasks::set_task_done;
 pub use update::update_database;
 pub use types::{CreateDatabaseRequest, UpdateDatabaseRequest};

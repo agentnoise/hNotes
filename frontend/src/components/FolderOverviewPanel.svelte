@@ -11,7 +11,8 @@
   import { openTab } from '@stores/tabs.svelte';
   import { findNodeByPath, ensureOverviewNote, getTree } from '@stores/fileTree.svelte';
   import { formatRelativeTime } from '@utils/format';
-  import { openTaskKey, openTaskMeta, dueState, isoDate } from '@utils/openTask';
+  import OpenTaskRow from '@components/OpenTaskRow.svelte';
+  import { openTaskKey, isoDate } from '@utils/openTask';
 
   interface Props {
     /** Workspace-relative folder path. */
@@ -23,12 +24,14 @@
   const today = isoDate(new Date());
   let failed = $state(false);
   let requestId = 0;
+  let reloadTick = $state(0);
 
   // Reload when the folder changes, and when the file tree changes (a note
   // was added, moved or saved elsewhere), so the numbers stay live.
   $effect(() => {
     const current = folder;
     void getTree();
+    void reloadTick;
     const id = ++requestId;
     const root = getActiveWorkspace()?.root_path;
     void getFolderOverview(current, root)
@@ -149,12 +152,7 @@
             </h2>
             <ul class="stat-list">
               {#each overview.tasks.open_items as task (openTaskKey(task))}
-                <li>
-                  <button class="stat-item" onclick={() => openTab(task.path, { preview: true })} title={task.path}>
-                    <span class="stat-name stat-task">{task.text}</span>
-                    <span class="stat-meta" class:overdue={dueState(task, today) === 'overdue'}>{openTaskMeta(task, today, task.source === 'database')}</span>
-                  </button>
-                </li>
+                <OpenTaskRow {task} {today} withLocation={task.source === 'database'} onChanged={() => reloadTick++} />
               {/each}
             </ul>
           </div>

@@ -364,12 +364,12 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   },
   {
     label: 'Open Task',
-    description: 'All open tasks, newest first',
+    description: 'All open tasks from notes and task databases, soonest due first',
     icon: '☐',
     id: 'tasks-open',
     action: ({ editor, range }) => {
       const template =
-        'from: $tasks\nsql: SELECT text, path, line_number FROM tasks WHERE done = 0 ORDER BY note_modified DESC LIMIT 50\nview: table';
+        'from: $tasks\nsql: SELECT text, status, due, path, line_number FROM tasks WHERE done = 0 ORDER BY due IS NULL, due, note_modified DESC LIMIT 50\nview: table';
       editor
         .chain()
         .focus()

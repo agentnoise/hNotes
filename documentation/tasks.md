@@ -2,7 +2,9 @@
 
 Every `- [ ]` / `- [x]` checkbox across your notes is indexed into a
 per-workspace sidecar database, so you can pull "all open tasks" (filtered by
-note tags, folder, etc.) into one note with a `query` fence (§53).
+note tags, folder, etc.) into one note with a `query` fence (§53). Rows of task
+databases (§71: a Status select column with a Done option) are in the same
+`tasks` table, so one query lists both.
 
 **Markdown stays the source of truth.** The index is a read-only, derived
 projection — rebuilt whenever a note is saved. You complete a task by toggling
@@ -31,8 +33,9 @@ sql: SELECT text, path, line_number
 ```
 ````
 
-- **`from: $tasks`** is a system alias for the sidecar; **`from: .hnotes/tasks`**
-  is the equivalent explicit path. Either works.
+- **`from: $tasks`** is every task: the sidecar's checkboxes plus every task
+  database's rows, gathered when the query runs. **`from: .hnotes/tasks`** is
+  the sidecar alone (checkboxes only, no `source`/`status`/`due`/`row_id`/`folder`).
 - Results are **read-only** (the query is over the `tasks` table, not an editable
   database), so there are no inline cell editors.
 
@@ -42,7 +45,7 @@ A family of slash commands insert ready-made queries over `$tasks`:
 
 | Command                 | Query                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/tasks-open`           | Open tasks, newest first (`ORDER BY note_modified DESC`)                                                                                                                                                                                                                                                                                                                  |
+| `/tasks-open`           | Open tasks with status and due date, soonest due first, then newest                                                                                                                                                                                                                                                                                                              |
 | `/tasks-done-this-week` | Tasks completed in the last 7 days. **Note:** `note_modified` is the _source note's_ mtime — a proxy for completion time, not a true completion timestamp (true timestamps are Phase 3).                                                                                                                                                                                  |
 | `/tasks-by-tag`         | Open tasks ordered by the source note's frontmatter tags. `tags` is a JSON-string column — filter with `tags LIKE '%"project-x"%'`.                                                                                                                                                                                                                                       |
 | `/tasks-chart`          | A `view: chart` pie of open vs done counts. Uses a `sql:` escape hatch (`SELECT done, COUNT(*) AS count FROM tasks GROUP BY done`) because the tasks sidecar is a fixed-schema system table whose `_hnotesdb_columns` is empty — the default chart builder's bracket-quoted `[done]` can't resolve against it. The `x: done` / `y: count` lines still drive the renderer. |
@@ -52,14 +55,18 @@ Each inserts a `query` codeBlock with `from: $tasks` + the appropriate `sql:` /
 
 ## The `tasks` table
 
-| Column          | Meaning                                              |
-| --------------- | ---------------------------------------------------- |
-| `text`          | Task text after the `- [ ] ` / `- [x] ` marker       |
-| `done`          | `0` = open, `1` = completed                          |
-| `path`          | Source note path (relative to the workspace root)    |
-| `line_number`   | 1-based line in the source note                      |
-| `tags`          | JSON array of the **source note's** frontmatter tags |
-| `note_modified` | Source note's modified time (epoch seconds)          |
+| Column          | Meaning                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `text`          | Task text after the `- [ ] ` / `- [x] ` marker; a database task's title (Task/Name/Title)      |
+| `done`          | `0` = open, `1` = completed (database: the status is a done option)                            |
+| `path`          | Source note, or the database file (`…/task.hnotesdb`)                                          |
+| `line_number`   | 1-based line in the source note; empty for database tasks                                      |
+| `tags`          | JSON array of the **source note's** frontmatter tags; `[]` for database tasks                  |
+| `note_modified` | Source note's modified time; a database task's last change (epoch seconds)                     |
+| `source`        | `markdown` or `database` (`$tasks` only)                                                       |
+| `status`, `due` | A database task's status and due date (`YYYY-MM-DD`); empty for checkboxes (`$tasks` only)     |
+| `row_id`        | A database task's row id (`$tasks` only)                                                       |
+| `folder`        | The folder holding the note or database, e.g. `Projects/Active/Lamp` (`$tasks` only)           |
 
 Example queries:
 
@@ -72,7 +79,13 @@ SELECT text, path FROM tasks WHERE done = 0 AND path LIKE 'work/%'
 
 -- Completion count by note
 SELECT path, SUM(done) AS done, COUNT(*) AS total FROM tasks GROUP BY path
+
+-- Overdue database tasks across every project
+SELECT text, status, due, folder FROM tasks
+WHERE source = 'database' AND done = 0 AND due < date('now') ORDER BY due
 ```
+
+Clicking a database task's row opens its database.
 
 ## How it stays in sync
 
@@ -121,8 +134,11 @@ the new selection.
   and is queryable as a normal database); a fixed `tasks` table sits on top.
 - Hooks: `src/api/notes.rs` (`reindex_note_tasks` / `remove_note_tasks` /
   `rename_note_tasks`) on create/update/delete/move; startup walk in `main.rs`.
-- Query routing: `$tasks` → `.hnotes/tasks` in `src/api/notequery.rs`
-  (`post_query`); the rest reuses the unified `/query` → `query_database` path.
+- Query routing: `notequery::run_unified` sends `$tasks` to `run_tasks`, which
+  builds an in-memory `tasks` table from the sidecar plus every task database
+  (`databases::task_rows::read_task_rows`, walked like the file tree, so hidden
+  folders are skipped) and runs the read-only SELECT over it; `.hnotes/tasks`
+  goes to `query_database` on the sidecar.
 - Frontend: the `/tasks-*` slash commands (`@utils/slashCommandItems.ts`);
   go-to-source affordance in `@components/QueryEmbed.svelte`; line→ProseMirror
   mapping in `@utils/lineScroll.ts`; one-shot pending-scroll store in

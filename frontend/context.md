@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.71.0
+**Current Version**: v0.73.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -253,7 +253,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@api/themes` | `listThemes`, `getTheme`, `createTheme`, `updateTheme`, `deleteTheme`, `getActiveTheme`, `setActiveTheme`, `setActiveThemeScope` |
 | `@api/workspace` | `getWorkspaces`, `getActiveWorkspace`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
 | `@api/workspaceConfig` | `getWorkspaceConfig(root?)`, `putWorkspaceConfig(name, value, root?)` — `GET`/`PUT /api/v1/workspace-config`; used only by `@stores/workspaceConfig.svelte`. |
-| `@api/folderOverview` | `getFolderOverview(folder, root?, { skipArchivedTasks?, taskFolders?, skipTaskFolders? })`, `FolderOverview` + part types — `GET /api/v1/folder-overview`; used by `FolderOverviewPanel.svelte` and `TodayView.svelte`. |
+| `@api/folderOverview` | `getFolderOverview(folder, root?, { skipArchivedTasks?, taskFolders?, skipTaskFolders? })`, `FolderOverview` + part types — `GET /api/v1/folder-overview`; used by `FolderOverviewPanel.svelte` and `TodayView.svelte`. `setDatabaseTaskDone(path, rowId, { done?, status? }, root?)` → `POST /database-tasks/done`. |
 | `@api/ai` | `getAiConfig`, `updateAiConfig`, `listModels`, `listConversations`, `createConversation`, `getConversation`, `deleteConversation`, `updateConversation`, `streamChat` (SSE async generator), `complete` |
 
 ### Utilities (`@utils/*`)
@@ -284,6 +284,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@utils/globalGraph.ts` | `buildGraphData`, `stepForces`, `seedLayout`, `localSubgraph`, `nHopNeighborhood`, `buildAdjacency`, `folderOf`, `isOrphan`, `collectNotePaths`, `DEFAULT_FORCE_PARAMS`, `GraphNode`, `GraphEdge`, `GraphData`, `ForceParams` — pure data + velocity-Verlet force-sim engine for the §66 Global Graph. |
 | `@utils/mcpConfig.ts` | `mcpUrl(origin, workspaceName?)`, `mcpClientConfig(url, key?)`, `MCP_KEY_PLACEHOLDER` — the §72 MCP address and `mcpServers` JSON shown in Settings → API Keys (`ApiKeysSection`: "Connect an AI app (MCP)" box + "Copy MCP config with this key" on a new key). |
 | `@utils/starterFolders.ts` | `STARTER_FOLDER_NAMES`, `STARTER_FOLDERS_LABEL`, `STARTER_FOLDERS_HINT`, `starterFoldersMessage(requested, added)` — the §73 "Start with folders" checkbox in `EmptyWorkspaceCTA` and `WorkspaceSection` (ticked by default; `createWorkspace(..., { starterFolders })`). |
+| `@utils/tickTask.ts` | `tickDatabaseTask(task, onChange)` — tick a database task done from a task list, Undo toast restores the previous status. Used by `OpenTaskRow.svelte` (one task row for Today and `FolderOverviewPanel`; database tasks get a checkbox, markdown tasks a dotted box and open their note). |
 | `@utils/openTask.ts` | `openTaskKey`, `openTaskMeta(task, today, withLocation?)`, `dueState`, `dueLabel`, `taskLocation`, `isoDate` — display helpers for `folder-overview` open tasks (markdown + task-database rows): status · due · project, overdue detection. |
 | `@utils/overviewNote.ts` | `overviewNotePath(folder)`, `overviewFolderOf(path)` (folder or null), `isOverviewNotePath(path)`, `overviewDisplayName(path)` — folder overview notes (`a/b/.b.md`, mirrors Rust `overview_note_name`). Used by the tab label, the masthead title and `pathExists`. |
 | `@utils/pincodeInput.ts` | `isPinComplete`. |

@@ -436,6 +436,10 @@ Live statistics for a folder's overview page. Computed on each request; nothing 
 - Times are Unix milliseconds. `rows` is `null` when a database file can't be read.
 - Errors: `404` when the folder doesn't exist or is a file; `400`/`403` for a path outside the workspace.
 
+#### POST /api/v1/database-tasks/done
+
+Ticks a task-database row done from a task list (Today, folder pages): sets its status column to the done option (`Done` if there is one, else the first done option). `{ "path": "Projects/Lamp/task.hnotesdb", "row_id": "row_…" }`, plus optional `"done": false` (the first open option instead) or `"status": "In Progress"` (that option exactly, e.g. to undo). Responds `{ "status": "Done", "previous": "In Progress" }` (`previous` is `null` when the cell was empty). Errors: `400` not a task database or not an option; `404` no such row or database.
+
 ### MCP
 
 **POST** `/api/v1/mcp?workspace=<name or id>`

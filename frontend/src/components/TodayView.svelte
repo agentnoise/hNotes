@@ -6,6 +6,7 @@
    * read-only folder-overview endpoint; nothing here writes a file except
    * real edits in the daily note.
    */
+  import OpenTaskRow from '@components/OpenTaskRow.svelte';
   import { openNewProject } from '@stores/newProject.svelte';
   import DailyNoteEmbed from '@components/DailyNoteEmbed.svelte';
   import { getFolderOverview, type FolderOverview, type FolderSubfolder } from '@api/folderOverview';
@@ -17,7 +18,7 @@
   import { requestOpenSettings } from '@stores/settings.svelte';
   import { overviewDisplayName, overviewNotePath } from '@utils/overviewNote';
   import { formatRelativeTime } from '@utils/format';
-  import { openTaskKey, openTaskMeta, dueState, isoDate } from '@utils/openTask';
+  import { openTaskKey, isoDate } from '@utils/openTask';
 
   const now = new Date();
   const weekday = now.toLocaleDateString(undefined, { weekday: 'long' });
@@ -180,12 +181,7 @@
         {#if workspace?.tasks.open_items.length}
           <ul class="stat-list">
             {#each workspace.tasks.open_items as task (openTaskKey(task))}
-              <li>
-                <button class="stat-item" onclick={() => openTab(task.path, { preview: true })} title={task.path}>
-                  <span class="stat-name stat-task">{task.text}</span>
-                  <span class="stat-meta" class:overdue={dueState(task, today) === 'overdue'}>{openTaskMeta(task, today)}</span>
-                </button>
-              </li>
+              <OpenTaskRow {task} {today} onChanged={() => reloadTick++} />
             {/each}
           </ul>
         {:else if workspace}

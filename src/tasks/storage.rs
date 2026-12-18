@@ -17,8 +17,6 @@ use rusqlite::{params, Connection};
 
 use crate::databases::sqlite::{open_db, rusqlite_to_io};
 
-/// Sidecar path relative to a workspace root.
-pub const SIDECAR_REL_PATH: &str = ".hnotes/tasks.hnotesdb";
 const SCHEMA_VERSION: &str = "1";
 /// Re-walk the whole workspace if the last full walk is older than this.
 const FULL_WALK_MAX_AGE_SECS: i64 = 7 * 24 * 60 * 60;

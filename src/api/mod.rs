@@ -141,6 +141,7 @@ pub fn router(state: AppState) -> Router {
         .route("/git/fetch", post(git::git_fetch))
         .route("/git/pull", post(git::git_pull))
         .route("/databases", post(databases::create_database))
+        .route("/database-tasks/done", post(databases::set_task_done))
         // Database CRUD uses wildcard path — row/reorder actions are parsed
         // from the path inside the handlers since Axum doesn't support
         // /databases/*path/rows/:row_id style routes with wildcards.

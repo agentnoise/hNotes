@@ -10010,3 +10010,55 @@ async fn test_create_project_endpoint() {
     let resp = app.oneshot(post(serde_json::json!({ "name": "x", "parent_path": "../out" }))).await.unwrap();
     assert!(resp.status().is_client_error());
 }
+
+// ---- §71 tick database tasks from Today ----
+
+#[tokio::test]
+async fn test_tick_database_task_done_and_undo() {
+    use serde_json::json;
+    use crate::databases::{generate_id, ColumnDef, ColumnType, COL_ID_PREFIX};
+    let (app, tmp) = test_app();
+    let col = |name: &str, t: ColumnType, o: &[&str]| ColumnDef {
+        id: generate_id(COL_ID_PREFIX),
+        name: name.into(),
+        column_type: t,
+        options: o.iter().map(|s| s.to_string()).collect(),
+    };
+    let cols = vec![col("Task", ColumnType::Text, &[]), col("Status", ColumnType::Select, &["To Do", "In Progress", "Done"])];
+    let (status_id, task_id) = (cols[1].id.clone(), cols[0].id.clone());
+    crate::databases::storage::create_database_with_columns(tmp.path(), "Task", Some("Lamp"), Some(cols)).unwrap();
+    let mut f = serde_json::Map::new();
+    f.insert(task_id, json!("Wire it"));
+    f.insert(status_id.clone(), json!("In Progress"));
+    let row = crate::databases::storage::create_row(tmp.path(), "Lamp/task", Some(f)).unwrap();
+
+    let post = |body: serde_json::Value| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/database-tasks/done")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let resp = app.clone().oneshot(post(json!({ "path": "Lamp/task.hnotesdb", "row_id": row.id }))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(body, json!({ "status": "Done", "previous": "In Progress" }));
+
+    // Today no longer lists it.
+    let req = Request::builder().uri("/api/v1/folder-overview?path=").body(Body::empty()).unwrap();
+    let ov: serde_json::Value = body_json(app.clone().oneshot(req).await.unwrap().into_body()).await;
+    assert_eq!(ov["tasks"]["open"], 0);
+
+    // Undo puts the previous status back.
+    let resp = app.clone().oneshot(post(json!({ "path": "Lamp/task", "row_id": row.id, "status": "in progress" }))).await.unwrap();
+    let body: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(body["status"], "In Progress");
+
+    let resp = app.clone().oneshot(post(json!({ "path": "Lamp/task", "row_id": row.id, "status": "Later" }))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let resp = app.clone().oneshot(post(json!({ "path": "Lamp/task", "row_id": "row_missing" }))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = app.oneshot(post(json!({ "path": "../x", "row_id": row.id }))).await.unwrap();
+    assert!(resp.status().is_client_error());
+}

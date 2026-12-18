@@ -2,6 +2,7 @@
 // `GET /api/v1/folder-overview?path=&root=`. Read-only on the backend.
 
 import { request } from './http';
+import { rootQuery } from './url';
 
 export interface FolderFileCounts {
   notes: number;
@@ -92,4 +93,25 @@ export async function getFolderOverview(
   if (options.taskFolders?.length) params.set('task_folders', options.taskFolders.join('\n'));
   if (options.skipTaskFolders?.length) params.set('skip_task_folders', options.skipTaskFolders.join('\n'));
   return request<FolderOverview>(`/folder-overview?${params.toString()}`);
+}
+
+/** What `POST /database-tasks/done` changed. */
+export interface TaskStatusChange {
+  status: string;
+  /** The status before; null when the cell was empty. */
+  previous: string | null;
+}
+
+/** Tick a task-database row done (or open it again with `done: false`, or
+ *  set `status` exactly, e.g. to undo). */
+export async function setDatabaseTaskDone(
+  path: string,
+  rowId: string,
+  opts: { done?: boolean; status?: string } = {},
+  root?: string,
+): Promise<TaskStatusChange> {
+  return request<TaskStatusChange>(`/database-tasks/done${rootQuery(root)}`, {
+    method: 'POST',
+    body: JSON.stringify({ path, row_id: rowId, done: opts.done ?? true, status: opts.status }),
+  });
 }

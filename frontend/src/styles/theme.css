@@ -2743,11 +2743,6 @@
   white-space: nowrap;
 }
 
-.stat-task::before {
-  content: '☐ ';
-  color: var(--color-text-tertiary);
-}
-
 .stat-meta {
   flex-shrink: 0;
   font-family: var(--font-mono);
