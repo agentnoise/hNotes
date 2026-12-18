@@ -75,7 +75,7 @@ pub async fn instantiate_template(
 /// Bring the indexes up to date for a note or folder just made from a
 /// template: tags and search (under the same workspace-prefixed paths every
 /// other write uses) and the §53 task index.
-async fn index_created(
+pub(crate) async fn index_created(
     state: &AppState,
     query_root: &Option<String>,
     root: &std::path::Path,

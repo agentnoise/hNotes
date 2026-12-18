@@ -27,7 +27,7 @@ folder, name format and template from **Settings → Daily Notes**.
 | Pinned | Notes and folders you pinned. Pin from a note's page with the bookmark button next to its title; unpin there or with × on Today. A pin whose note was deleted shows as *missing*. Moving or renaming a pinned note keeps the pin. |
 | Active projects | Each folder inside your projects folder, newest change first, with its note count and open tasks (checkboxes and task-database rows). |
 | Open tasks | Unchecked checkboxes (`- [ ]`) and open rows of task databases (see below), from the folders chosen in Settings (by default the whole workspace except folders named `Archived`). Database tasks due within a week or overdue come first; then the most recently changed. Database tasks show their status, due date and project folder; clicking one opens the database. |
-| Currently reading | The most recently changed notes in your reading folder. |
+| Currently reading | With a Sources database (§77, see sources.md) in the reading folder: the sources marked Reading, the number to read and a link to all sources; **+ New source**. Without one: the most recently changed notes in your reading folder. |
 | Recently changed | The notes changed most recently in the workspace. |
 
 ## Task databases

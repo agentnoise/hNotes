@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.75.0
+**Current Version**: v0.76.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -212,6 +212,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | `@stores/tabs.svelte` | `getOpenTabs`, `getActiveTab`, `isOpen`, `openTab`, `closeTab`, `switchTab`, `tabName`, `tabKind`, `tabForRoute`, `RouteState`/`RouteTab` (types), `persistTabs`, `restoreTabs`, `MAX_TABS`, `TAB_TRASH`, `TAB_TODAY`, `isVirtualTab`, `getPreviewTab`, `isPreviewTab`, `keepTab`, `OpenTabOptions` (type), `resetStore` |
 | `@stores/tags.svelte` | `setWorkspaceRoot`, `getWorkspaceRoot`, `getTagsList`, `getSelectedTag`, `getTagNotesList`, `isTagsLoading`, `getTagsError`, `fetchTags`, `selectTag`, `clearTagSelection`, `refreshTags` |
 | `@stores/logToProject.svelte` | `setLogEditor`, `clearLogEditor`, `canLogToProject`, `openLogToProject`, `isLogToProjectOpen`, `getLogDraft`, `closeLogToProject`, `textToLog`, `submitLogToProject`, `resetStore` — §76 Log to project: NoteEditor and DailyNoteEmbed register their editor on create/focus; palette "Log to Project…" and the toolbar ⋯ menu open `LogToProjectModal.svelte` (mounted in App); inserts ` → [[<project>/Log#date|Name]]` after the logged text. |
+| `@stores/sources.svelte` | `getSourcesDialog`, `openNewSource`, `openAddExistingSources`, `closeSourcesDialog`, `getSourcesVersion`, `sourcesFolder`, `sourceNotesFolder`, `submitNewSource`, `loadSourceCandidates`, `submitExistingSources`, `resetStore` — §77 New source / Add existing notes dialog (`SourcesModal.svelte`, mounted in App; Today's Currently reading and palette "New Source" / "Add Existing Notes to Sources"). |
 | `@stores/newProject.svelte` | `isNewProjectOpen`, `openNewProject`, `closeNewProject`, `newProjectFolder`, `submitNewProject` — §74 New project modal (Today button, palette "New Project"; `NewProjectModal.svelte` mounted in App) |
 | `@stores/templates.svelte` | `getTemplates`, `getNoteTemplates`, `getDatabaseTemplates`, `getFolderTemplates`, `getWorkspaceRoot`, `setWorkspaceRoot`, `isLoading`, `getError`, `fetchTemplates`, `createTemplateFromItem`, `instantiateTemplate` |
 | `@stores/theme.svelte` | `getCurrentMode`, `getScope`, `setScope`, `getCurrentThemeId`, `getCustomThemes`, `isLoadingThemes`, `loadThemes`, `restoreWorkspaceTheme`, `selectTheme`, `saveCustomTheme`, `updateCustomTheme`, `deleteCustomTheme`, `initTheme`, `toggleMode`, `setMode`, `isDarkMode`, `DARK_MODES`, `selectThemeMode`, `getPreferredLightMode`, `getPreferredDarkMode`, `setPreferredLightMode`, `setPreferredDarkMode` |
@@ -254,6 +255,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@api/themes` | `listThemes`, `getTheme`, `createTheme`, `updateTheme`, `deleteTheme`, `getActiveTheme`, `setActiveTheme`, `setActiveThemeScope` |
 | `@api/workspace` | `getWorkspaces`, `getActiveWorkspace`, `setActiveWorkspace`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
 | `@api/workspaceConfig` | `getWorkspaceConfig(root?)`, `putWorkspaceConfig(name, value, root?)` — `GET`/`PUT /api/v1/workspace-config`; used only by `@stores/workspaceConfig.svelte`. |
+| `@api/sources` | `listSources`, `addSource`, `listSourceCandidates`, `addExistingSources`, `SOURCE_STATUSES`, `SOURCE_TYPES` + types — §77 `/sources`, `/sources/existing`. |
 | `@api/projectLog` | `logToProject(entry, root?)` + `LogEntryRequest` / `LogEntryResult` — §76 `POST /project-log`. |
 | `@api/dailyNotes` | `listDailyNotes(folder, root?)`, `getTidyPlan(folder, format, root?)`, `applyTidy(folder, format, moves, root?)` + types — §75 `GET /daily-notes`, `GET`/`POST /daily-notes/tidy`; used by `JournalView.svelte` and `DailyNotesSection.svelte` (Tidy names). |
 | `@api/folderOverview` | `getFolderOverview(folder, root?, { skipArchivedTasks?, taskFolders?, skipTaskFolders? })`, `FolderOverview` + part types — `GET /api/v1/folder-overview`; used by `FolderOverviewPanel.svelte` and `TodayView.svelte`. `setDatabaseTaskDone(path, rowId, { done?, status? }, root?)` → `POST /database-tasks/done`. |
@@ -288,6 +290,7 @@ Extension priority (`priority: 200`) on `SlashCommandExtension` and `WikilinkExt
 | `@utils/mcpConfig.ts` | `mcpUrl(origin, workspaceName?)`, `mcpClientConfig(url, key?)`, `MCP_KEY_PLACEHOLDER` — the §72 MCP address and `mcpServers` JSON shown in Settings → API Keys (`ApiKeysSection`: "Connect an AI app (MCP)" box + "Copy MCP config with this key" on a new key). |
 | `@utils/starterFolders.ts` | `STARTER_FOLDER_NAMES`, `STARTER_FOLDERS_LABEL`, `STARTER_FOLDERS_HINT`, `starterFoldersMessage(requested, added)` — the §73 "Start with folders" checkbox in `EmptyWorkspaceCTA` and `WorkspaceSection` (ticked by default; `createWorkspace(..., { starterFolders })`). |
 | `@utils/tickTask.ts` | `tickDatabaseTask(task, onChange)` — tick a database task done from a task list, Undo toast restores the previous status. Used by `OpenTaskRow.svelte` (one task row for Today and `FolderOverviewPanel`; database tasks get a checkbox, markdown tasks a dotted box and open their note). |
+| `@utils/sources.ts` | `readingNow`, `toReadCount`, `sourceMeta` — §77 Today's Currently reading from the Sources database. |
 | `@utils/projectLog.ts` | `logDateFor`, `projectChoices`, `filterProjects`, `withoutLogLinks` — §76 Log to project dialog helpers. |
 | `@utils/journal.ts` | `journalMonths`, `dayHeading`, `monthHeading` — §75 Journal page (`JournalView.svelte`, the `__journal__` tab / `/journal` route, sidebar Journal button). |
 | `@utils/openTask.ts` | `openTaskKey`, `openTaskMeta(task, today, withLocation?)`, `dueState`, `dueLabel`, `taskLocation`, `isoDate` — display helpers for `folder-overview` open tasks (markdown + task-database rows): status · due · project, overdue detection. |

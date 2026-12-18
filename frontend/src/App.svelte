@@ -25,6 +25,7 @@
   import { registerBuiltinCommands } from '@stores/builtinCommands';
   import NewProjectModal from '@components/NewProjectModal.svelte';
   import LogToProjectModal from '@components/LogToProjectModal.svelte';
+  import SourcesModal from '@components/SourcesModal.svelte';
   import CreateDatabaseModal from '@components/database/CreateDatabaseModal.svelte';
   import AiActionProposalModal from '@components/AiActionProposalModal.svelte';
   import CreateWhiteboardModal from '@components/CreateWhiteboardModal.svelte';
@@ -326,6 +327,7 @@
 <CreateDatabaseModal />
 <NewProjectModal />
 <LogToProjectModal />
+<SourcesModal />
 <AiActionProposalModal />
 <PdfPickerModal />
 <GitHistoryModal />

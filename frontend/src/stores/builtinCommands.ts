@@ -14,6 +14,7 @@ import { openGraph } from './globalGraph.svelte';
 import { openCreateItemModal } from './createItemModal.svelte';
 import { openNewProject } from './newProject.svelte';
 import { openLogToProject, canLogToProject } from './logToProject.svelte';
+import { openNewSource, openAddExistingSources } from './sources.svelte';
 import { getActions as getAiActions, isActionEnabled as isAiActionEnabled } from './aiActions.svelte';
 import { invokeAiAction } from '@utils/aiActionRunner';
 
@@ -56,6 +57,8 @@ export function registerBuiltinCommands(): void {
   registerCommand({ id: 'file.newNote', title: 'New Note', group: 'File', run: () => openCreateItemModal('note', null) });
   registerCommand({ id: 'file.newFolder', title: 'New Folder', group: 'File', run: () => openCreateItemModal('folder', null) });
   registerCommand({ id: 'file.newProject', title: 'New Project', group: 'File', run: openNewProject });
+  registerCommand({ id: 'file.newSource', title: 'New Source', group: 'File', run: openNewSource });
+  registerCommand({ id: 'file.addExistingSources', title: 'Add Existing Notes to Sources', group: 'File', run: openAddExistingSources });
   registerCommand({
     id: 'edit.logToProject',
     title: 'Log to Project…',

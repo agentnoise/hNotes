@@ -4,6 +4,7 @@ mod auth;
 mod config;
 mod daily;
 mod mdtext;
+mod sources;
 mod databases;
 mod embeddings;
 mod git;

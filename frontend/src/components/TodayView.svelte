@@ -8,6 +8,9 @@
    */
   import OpenTaskRow from '@components/OpenTaskRow.svelte';
   import { openNewProject } from '@stores/newProject.svelte';
+  import { openNewSource, openAddExistingSources, getSourcesVersion } from '@stores/sources.svelte';
+  import { listSources, type SourcesList } from '@api/sources';
+  import { readingNow, toReadCount, sourceMeta } from '@utils/sources';
   import DailyNoteEmbed from '@components/DailyNoteEmbed.svelte';
   import { getFolderOverview, type FolderOverview, type FolderSubfolder } from '@api/folderOverview';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
@@ -28,6 +31,7 @@
   let workspace = $state<FolderOverview | null>(null);
   let projects = $state<FolderOverview | null>(null);
   let reading = $state<FolderOverview | null>(null);
+  let sources = $state<SourcesList | null>(null);
   let reloadTick = $state(0);
   let requestId = 0;
 
@@ -51,11 +55,14 @@
     const get = (folder: string | null) =>
       folder === null ? Promise.resolve(null) : getFolderOverview(folder, root).catch(() => null);
     const root$ = getFolderOverview('', root, todayTaskOptions()).catch(() => null);
-    void Promise.all([root$, get(pf), get(rf)]).then(([w, p, r]) => {
+    void getSourcesVersion();
+    const src$ = rf === null ? Promise.resolve(null) : listSources(rf, root).catch(() => null);
+    void Promise.all([root$, get(pf), get(rf), src$]).then(([w, p, r, s]) => {
       if (id !== requestId) return;
       workspace = w;
       projects = p;
       reading = r;
+      sources = s;
     });
   });
 
@@ -107,6 +114,10 @@
       return { path, label: folder ?? tabName(path), kind, missing: !pathExists(path) };
     });
   });
+
+  /** §77 What the Sources database says is being read. */
+  const readingRows = $derived(sources?.db_path ? readingNow(sources.sources) : []);
+  const toRead = $derived(sources?.db_path ? toReadCount(sources.sources) : 0);
 
   /** Drop the folder prefix from a note path for display. */
   function inside(folder: string, path: string, name: string): string {
@@ -195,10 +206,29 @@
           {#if readingFolder}
             <button class="today__folder-link" type="button" onclick={() => openFolder(readingFolder!, pathExists(overviewNotePath(readingFolder!)) ? overviewNotePath(readingFolder!) : null)}>{readingFolder}</button>
           {/if}
+          <button class="today__action" type="button" onclick={openNewSource}>+ New source</button>
         </h2>
         {#if readingFolder === null}
           <p class="today__hint">
             No reading folder found. <button class="today__link" type="button" onclick={() => requestOpenSettings('today')}>Choose one in Settings</button>.
+          </p>
+        {:else if sources?.db_path}
+          {#if readingRows.length}
+            <ul class="stat-list">
+              {#each readingRows.slice(0, 5) as s (s.row_id)}
+                <li>
+                  <button class="stat-item" onclick={() => openTab(s.note || sources!.db_path!, { preview: true })} title={s.note || s.title}>
+                    <span class="stat-name">{s.title || s.note}</span>
+                    <span class="stat-meta">{sourceMeta(s)}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="today__hint">Nothing marked Reading in Sources.</p>
+          {/if}
+          <p class="today__hint">
+            {toRead ? `${toRead} to read · ` : ''}<button class="today__link" type="button" onclick={() => openTab(sources!.db_path!, { preview: true })}>All sources</button>
           </p>
         {:else if reading?.recent.length}
           <ul class="stat-list">
@@ -211,6 +241,10 @@
               </li>
             {/each}
           </ul>
+          <p class="today__hint">
+            Keep a list of what you read: <button class="today__link" type="button" onclick={openNewSource}>New source</button> or
+            <button class="today__link" type="button" onclick={openAddExistingSources}>add existing notes</button>.
+          </p>
         {:else if reading}
           <p class="today__hint">No notes in {readingFolder} yet.</p>
         {/if}

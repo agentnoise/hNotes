@@ -20,6 +20,7 @@ pub mod icons;
 pub mod import;
 pub mod daily;
 pub mod project_log;
+pub mod sources;
 pub mod mcp;
 pub mod notequery;
 pub mod notes;
@@ -164,6 +165,8 @@ pub fn router(state: AppState) -> Router {
         .route("/daily-notes", get(daily::list_daily_notes))
         .route("/daily-notes/tidy", get(daily::tidy_plan).post(daily::tidy_apply))
         .route("/project-log", post(project_log::log_to_project))
+        .route("/sources", get(sources::list_sources).post(sources::add_source))
+        .route("/sources/existing", get(sources::existing_candidates).post(sources::add_existing))
         .route("/templates/*path", delete(templates::delete_template))
         .route("/icons", get(icons::get_all_icons))
         .route("/icons/*path", put(icons::set_icon))

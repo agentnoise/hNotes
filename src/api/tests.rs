@@ -10154,3 +10154,84 @@ async fn test_daily_notes_list_and_tidy() {
         assert!(resp.status().is_client_error(), "{uri}: {}", resp.status());
     }
 }
+
+#[tokio::test]
+async fn test_sources_add_list_and_existing() {
+    use serde_json::json;
+    let (app, tmp) = test_app();
+    let r = tmp.path();
+    std::fs::create_dir_all(r.join("Learning/Reading/Completed")).unwrap();
+    std::fs::write(r.join("Learning/Reading/Completed/Subterranean Fire.md"), "# Part 1\n").unwrap();
+
+    let get = |uri: &str| Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let post = |uri: &str, body: serde_json::Value| {
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+
+    let none: serde_json::Value =
+        body_json(app.clone().oneshot(get("/api/v1/sources?folder=Learning")).await.unwrap().into_body()).await;
+    assert!(none["db_path"].is_null());
+
+    let resp = app
+        .clone()
+        .oneshot(post(
+            "/api/v1/sources",
+            json!({ "folder": "Learning", "notes_folder": "Learning/Reading", "title": "Debt", "type": "Book", "author": "David Graeber" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let made: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(made["note_path"], "Learning/Reading/Debt.md");
+    // The new note is indexed for search.
+    let found: serde_json::Value =
+        body_json(app.clone().oneshot(get("/api/v1/search?q=summary")).await.unwrap().into_body()).await;
+    assert!(found.to_string().contains("Learning/Reading/Debt.md"), "{found}");
+
+    let again = app
+        .clone()
+        .oneshot(post("/api/v1/sources", json!({ "folder": "Learning", "notes_folder": "Learning/Reading", "title": "Debt" })))
+        .await
+        .unwrap();
+    assert!(again.status().is_client_error());
+
+    let cands: serde_json::Value = body_json(
+        app.clone()
+            .oneshot(get("/api/v1/sources/existing?folder=Learning&notes_folder=Learning/Reading"))
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    assert_eq!(
+        cands["candidates"],
+        json!([{ "path": "Learning/Reading/Completed/Subterranean Fire.md", "title": "Subterranean Fire", "status": "Read" }])
+    );
+    let added: serde_json::Value = body_json(
+        app.clone()
+            .oneshot(post(
+                "/api/v1/sources/existing",
+                json!({ "folder": "Learning", "notes": [{ "path": "Learning/Reading/Completed/Subterranean Fire.md", "status": "Read" }] }),
+            ))
+            .await
+            .unwrap()
+            .into_body(),
+    )
+    .await;
+    assert_eq!(added["added"], 1);
+
+    let list: serde_json::Value =
+        body_json(app.clone().oneshot(get("/api/v1/sources?folder=Learning")).await.unwrap().into_body()).await;
+    assert_eq!(list["db_path"], "Learning/sources.hnotesdb");
+    let titles: Vec<&str> = list["sources"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Debt", "Subterranean Fire"]);
+    assert_eq!(list["sources"][0]["type"], "Book");
+
+    let bad = app.clone().oneshot(get("/api/v1/sources?folder=../x")).await.unwrap();
+    assert!(bad.status().is_client_error());
+}

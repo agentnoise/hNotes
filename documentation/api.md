@@ -1253,6 +1253,10 @@ All errors return JSON:
 | GET    | `/api/v1/daily-notes/tidy`      | Plan renaming daily notes to the date format (§75)           |
 | POST   | `/api/v1/daily-notes/tidy`      | Rename the ticked daily notes and update links (§75)         |
 | POST   | `/api/v1/project-log`           | Add a dated entry to a project's Log.md (§76, see project_log.md) |
+| GET    | `/api/v1/sources`               | The Sources database's rows (§77, see sources.md)            |
+| POST   | `/api/v1/sources`               | New source: note from the Source template + a row (§77)      |
+| GET    | `/api/v1/sources/existing`      | Notes that could be added to Sources (§77)                   |
+| POST   | `/api/v1/sources/existing`      | Add ticked notes to Sources (§77)                            |
 | DELETE | `/api/v1/templates/*path`       | Permanently delete a template                                |
 
 All template endpoints support `?root=` workspace scoping.
