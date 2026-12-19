@@ -332,7 +332,7 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
                     let col = cols.due.ok_or_else(|| format!("{path} has no date column for a due date"))?;
                     fields.insert(col.clone(), encode_value(column(&db, &col), &json!(due))?);
                 }
-                create_row(&root_dir(&root), &path, fields, &db).await
+                create_row(state, &root_dir(&root), &path, fields, &db).await
             } else {
                 let path = note_path(&path, false)?;
                 let heading = opt_str(args, "under_heading").filter(|h| !h.is_empty());
@@ -352,7 +352,7 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
                     .ok_or("The Status column has no matching option")?;
                 let mut fields = Map::new();
                 fields.insert(cols.status, json!(value));
-                update_row(&root_dir(&root), &path, &row_id, fields, &db).await
+                update_row(state, &root_dir(&root), &path, &row_id, fields, &db).await
             } else {
                 let path = note_path(&path, false)?;
                 let line = args
@@ -367,7 +367,7 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
             let path = visible_path(&req_str(args, "path")?)?;
             let db = load_db(state, &root, &path).await?;
             let fields = encode_fields(&db, args.get("fields"))?;
-            create_row(&root_dir(&root), &path, fields, &db).await
+            create_row(state, &root_dir(&root), &path, fields, &db).await
         }
         "update_database_row" => {
             let path = visible_path(&req_str(args, "path")?)?;
@@ -377,7 +377,7 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
             if fields.is_empty() {
                 return Err("'fields' is empty".into());
             }
-            update_row(&root_dir(&root), &path, &row_id, fields, &db).await
+            update_row(state, &root_dir(&root), &path, &row_id, fields, &db).await
         }
         "create_database" => {
             let name = req_str(args, "name")?;
@@ -882,28 +882,36 @@ fn row_json(db: &HnotesDatabase, path: &str, row: &crate::databases::DatabaseRow
 }
 
 async fn create_row(
+    state: &AppState,
     root: &std::path::Path,
     path: &str,
     fields: Map<String, Value>,
     db: &HnotesDatabase,
 ) -> Result<Value, String> {
-    let (root, rel) = (root.to_path_buf(), db_rel(path));
-    let row = blocking(move || crate::databases::storage::create_row(&root, &rel, Some(fields)))
+    let (root_c, rel) = (root.to_path_buf(), db_rel(path));
+    let row = blocking(move || crate::databases::storage::create_row(&root_c, &rel, Some(fields)))
         .await
         .map_err(err_text)?
         .map_err(|e| err_text(e.into()))?;
+    state.plugin_runtime.dispatch_event(
+        crate::plugins::runtime::PluginEvent::row("database.row_created", &crate::databases::storage::ensure_hnotesdb_ext(&db_rel(path)), &row.id)
+            .with_row(&row)
+            .by("mcp"),
+        Some(root.to_path_buf()),
+    );
     Ok(row_json(db, path, &row))
 }
 
 async fn update_row(
+    state: &AppState,
     root: &std::path::Path,
     path: &str,
     row_id: &str,
     fields: Map<String, Value>,
     db: &HnotesDatabase,
 ) -> Result<Value, String> {
-    let (root, rel, id) = (root.to_path_buf(), db_rel(path), row_id.to_string());
-    let row = blocking(move || crate::databases::storage::update_row(&root, &rel, &id, fields))
+    let (root_c, rel, id) = (root.to_path_buf(), db_rel(path), row_id.to_string());
+    let row = blocking(move || crate::databases::storage::update_row(&root_c, &rel, &id, fields))
         .await
         .map_err(err_text)?
         .map_err(|e| {
@@ -913,6 +921,12 @@ async fn update_row(
                 err_text(e.into())
             }
         })?;
+    state.plugin_runtime.dispatch_event(
+        crate::plugins::runtime::PluginEvent::row("database.row_updated", &crate::databases::storage::ensure_hnotesdb_ext(&db_rel(path)), row_id)
+            .with_row(&row)
+            .by("mcp"),
+        Some(root.to_path_buf()),
+    );
     Ok(row_json(db, path, &row))
 }
 

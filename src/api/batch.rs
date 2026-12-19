@@ -104,11 +104,15 @@ pub async fn batch_trash(
         let tag_index = state.tag_index.clone();
         let path_for_tags = tag_index_path(&query.root, &path);
         let root_clone = root_dir.clone();
+        let rel_path = path.clone();
 
         let result = blocking(move || storage.move_to_trash_at(&root_clone, &path)).await?;
 
         match result {
             Ok(entry) => {
+                state
+                    .plugin_runtime
+                    .dispatch_event(crate::plugins::runtime::PluginEvent::note("note.deleted", &rel_path), Some(root_dir.clone()));
                 let mut index = tag_index.write().await;
                 if entry.is_dir {
                     index.remove_prefix(&path_for_tags);
@@ -256,6 +260,12 @@ pub async fn batch_move(
     for (original_path, result) in move_results {
         match result {
             Ok(new_abs_path) => {
+                if let Some((_, _, dst)) = move_jobs.iter().find(|(o, _, _)| *o == original_path) {
+                    state.plugin_runtime.dispatch_event(
+                        crate::plugins::runtime::PluginEvent { old_path: Some(original_path.clone()), ..crate::plugins::runtime::PluginEvent::note("note.renamed", dst) },
+                        Some(root_dir.clone()),
+                    );
+                }
                 let is_dir = new_abs_path.is_dir();
                 tag_updates_needed.push((original_path.clone(), new_abs_path, is_dir));
                 succeeded.push(original_path);

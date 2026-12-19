@@ -167,11 +167,23 @@ pub async fn import_notes(
         let root = root_dir.clone();
         let tp = target_path.clone();
         let op = original_path.clone();
+        // §80: an imported markdown file is a new note.
+        let note_text = original_path
+            .to_lowercase()
+            .ends_with(".md")
+            .then(|| String::from_utf8(data.clone()).ok())
+            .flatten();
 
         match blocking(move || {
             import_single_file(&root, &tp, &op, &data)
         }).await {
             Ok(Ok(actual_path)) => {
+                if let Some(text) = note_text {
+                    state.plugin_runtime.dispatch_event(
+                        crate::plugins::runtime::PluginEvent::note("note.created", &actual_path.replace('\\', "/")).with_content(text),
+                        Some(root_dir.clone()),
+                    );
+                }
                 imported.push(ImportEntry {
                     original: original_path,
                     actual: actual_path.replace('\\', "/"),

@@ -106,6 +106,11 @@ pub async fn restore_trash(
         if let Some(content) = content {
             let indexed_path = tag_index_path(&index_root, &path_str);
             index.update_note(&indexed_path, &content);
+            // §80: a restored note is back in the workspace.
+            state.plugin_runtime.dispatch_event(
+                crate::plugins::runtime::PluginEvent::note("note.created", &path_str).with_content(content),
+                Some(restore_base.clone()),
+            );
         }
     } else {
         let full_restored_path = restore_base.join(&path_str);

@@ -38,7 +38,7 @@ pub async fn update_database(
             handle_update_database(root_dir, db_path, body).await
         }
         DatabasePathAction::Row { db_path, row_id } => {
-            handle_update_row(root_dir, db_path, row_id, body).await
+            handle_update_row(&state, root_dir, db_path, row_id, body).await
         }
         _ => Err(AppError::user(
             std::io::Error::new(
@@ -228,6 +228,7 @@ fn apply_row_updates(db: &mut HnotesDatabase, row_updates: Option<Vec<RowUpdate>
 }
 
 async fn handle_update_row(
+    state: &AppState,
     root_dir: std::path::PathBuf,
     db_path: String,
     row_id: String,
@@ -259,10 +260,16 @@ async fn handle_update_row(
         ));
     };
 
+    let (root_c, db_c, id_c) = (root_dir.clone(), db_path.clone(), row_id.clone());
     let updated_row = blocking(move || {
-        crate::databases::storage::update_row(&root_dir, &db_path, &row_id, fields)
+        crate::databases::storage::update_row(&root_c, &db_c, &id_c, fields)
     })
     .await??;
+    state.plugin_runtime.dispatch_event(
+        crate::plugins::runtime::PluginEvent::row("database.row_updated", &crate::databases::storage::ensure_hnotesdb_ext(&db_path), &row_id)
+            .with_row(&updated_row),
+        Some(root_dir),
+    );
 
     Ok(Json(serde_json::to_value(&updated_row).map_err(|e| {
         AppError::new(std::io::Error::other(format!("Serialization error: {}", e)))

@@ -248,7 +248,13 @@ fn row_fields(db: &HnotesDatabase, title: &str, note: &str, status: &str) -> Map
 /// Make a source: its note (from the Source template) in `notes_folder`,
 /// and a row in the Sources database in `folder`. Returns the note's and
 /// the database's paths.
-pub fn add(root: &Path, folder: &str, notes_folder: &str, new: &NewSource) -> io::Result<(String, String)> {
+/// Returns the note's path, the database's path and the new row.
+pub fn add(
+    root: &Path,
+    folder: &str,
+    notes_folder: &str,
+    new: &NewSource,
+) -> io::Result<(String, String, crate::databases::DatabaseRow)> {
     let title = new.title.trim();
     if title.is_empty() {
         return Err(bad("Give the source a title"));
@@ -289,8 +295,8 @@ pub fn add(root: &Path, folder: &str, notes_folder: &str, new: &NewSource) -> io
     if status == "Read" {
         cols.set(&mut f, "Finished", json!(today));
     }
-    crate::databases::storage::create_row(root, &db_path, Some(f))?;
-    Ok((made.path, db_path))
+    let row = crate::databases::storage::create_row(root, &db_path, Some(f))?;
+    Ok((made.path, db_path, row))
 }
 
 /// The status a note's folders suggest: `Completed` → Read, `Current` →
@@ -337,7 +343,12 @@ pub fn candidates(root: &Path, folder: &str, notes_folder: &str) -> io::Result<V
 /// Add existing notes as sources (title = the note's name). Notes already
 /// in the database, missing, hidden or not markdown are skipped. Returns
 /// the database's path and how many rows were added.
-pub fn add_existing(root: &Path, folder: &str, notes: &[(String, String)]) -> io::Result<(String, usize)> {
+/// Returns the database's path and the rows added.
+pub fn add_existing(
+    root: &Path,
+    folder: &str,
+    notes: &[(String, String)],
+) -> io::Result<(String, Vec<crate::databases::DatabaseRow>)> {
     let mut checked = Vec::new();
     for (path, status) in notes {
         let p = path.trim().trim_matches('/').to_string();
@@ -352,14 +363,13 @@ pub fn add_existing(root: &Path, folder: &str, notes: &[(String, String)]) -> io
     let (db_path, _) = ensure_db(root, folder)?;
     let mut linked: HashSet<String> = list(root, folder)?.sources.into_iter().map(|s| s.note).collect();
     let db = crate::databases::storage::get_database(root, &db_path)?;
-    let mut added = 0;
+    let mut added = Vec::new();
     for (path, status) in checked {
         if !linked.insert(path.clone()) {
             continue;
         }
         let title = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md").to_string();
-        crate::databases::storage::create_row(root, &db_path, Some(row_fields(&db, &title, &path, &status)))?;
-        added += 1;
+        added.push(crate::databases::storage::create_row(root, &db_path, Some(row_fields(&db, &title, &path, &status)))?);
     }
     Ok((db_path, added))
 }
@@ -401,7 +411,7 @@ mod tests {
             link: String::new(),
             status: String::new(),
         };
-        let (note, db) = add(r, "Learning", "Learning/Reading", &new).unwrap();
+        let (note, db, _) = add(r, "Learning", "Learning/Reading", &new).unwrap();
         assert_eq!(note, "Learning/Reading/Debt.md");
         assert_eq!(db, "Learning/sources.hnotesdb");
         assert!(fs::read_to_string(r.join(&note)).unwrap().starts_with("> [!summary]"));
@@ -440,10 +450,10 @@ mod tests {
             ("Learning/Nope.md".to_string(), "Read".to_string()),
         ];
         let (db, added) = add_existing(r, "Learning", &pick).unwrap();
-        assert_eq!((db.as_str(), added), ("Learning/sources.hnotesdb", 2));
+        assert_eq!((db.as_str(), added.len()), ("Learning/sources.hnotesdb", 2));
         // Added notes are no longer offered, and aren't added twice.
         assert_eq!(candidates(r, "Learning", "Learning/Reading").unwrap().len(), 1);
-        assert_eq!(add_existing(r, "Learning", &pick).unwrap().1, 0);
+        assert!(add_existing(r, "Learning", &pick).unwrap().1.is_empty());
         let all = list(r, "Learning").unwrap().sources;
         assert_eq!(all.iter().map(|s| s.status.as_str()).collect::<Vec<_>>(), ["Read", "To read"]);
     }

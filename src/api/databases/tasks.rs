@@ -40,8 +40,9 @@ pub async fn set_task_done(
     super::path::validate_database_path(&path)?;
     super::path::validate_row_id(&body.row_id)?;
     let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let (root_c, path_c, row_id) = (root.clone(), path.clone(), body.row_id.clone());
     let change = blocking(move || {
-        task_rows::set_row_done(&root, &path, &body.row_id, body.done, body.status.as_deref())
+        task_rows::set_row_done(&root_c, &path_c, &body.row_id, body.done, body.status.as_deref())
     })
     .await?
     .map_err(|e| match e.kind() {
@@ -52,5 +53,26 @@ pub async fn set_task_done(
         std::io::ErrorKind::NotFound => AppError::user(e, "That task no longer exists".to_string()),
         _ => AppError::new(e),
     })?;
+    emit_row_updated(&state, &root, &path, &row_id).await;
     Ok(Json(change))
+}
+
+/// §80 — raise `database.row_updated` for a row just changed, with the row as
+/// it is now (best effort: a row that can't be read is reported without it).
+pub(crate) async fn emit_row_updated(state: &AppState, root: &std::path::Path, db_path: &str, row_id: &str) {
+    let db_path = crate::databases::storage::ensure_hnotesdb_ext(db_path);
+    let (r, p, id) = (root.to_path_buf(), db_path.clone(), row_id.to_string());
+    let row = blocking(move || {
+        crate::databases::storage::get_database(&r, &p)
+            .ok()
+            .and_then(|db| db.rows.into_iter().find(|row| row.id == id))
+    })
+    .await
+    .ok()
+    .flatten();
+    let mut event = crate::plugins::runtime::PluginEvent::row("database.row_updated", &db_path, row_id);
+    if let Some(row) = row {
+        event = event.with_row(&row);
+    }
+    state.plugin_runtime.dispatch_event(event, Some(root.to_path_buf()));
 }

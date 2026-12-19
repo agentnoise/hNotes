@@ -71,6 +71,44 @@ pub struct ToolLoopContext {
     pub model: String,
     pub tool_defs: Vec<serde_json::Value>,
     pub options: Option<serde_json::Value>,
+    /// §80 — raises plugin events for notes the AI's tools write (`None`
+    /// in tests).
+    pub events: Option<crate::plugins::runtime::EventBus>,
+}
+
+/// §80 — the notes a successful AI tool call wrote, with whether each is new.
+fn written_notes(result: &ToolResult) -> Vec<(String, bool)> {
+    if !result.success {
+        return Vec::new();
+    }
+    let path = || result.result.get("path").and_then(|p| p.as_str()).map(str::to_string);
+    match result.name.as_str() {
+        "create_note" => path().map(|p| vec![(p, true)]).unwrap_or_default(),
+        "update_note" | "update_note_tags" | "update_note_attributes" => {
+            path().map(|p| vec![(p, false)]).unwrap_or_default()
+        }
+        "batch_update_tags" => result
+            .result
+            .get("updated")
+            .and_then(|u| u.as_array())
+            .map(|a| a.iter().filter_map(|p| p.as_str()).map(|p| (p.to_string(), false)).collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// §80 — raise `note.created` / `note.saved` (`source: "ai"`) for what a
+/// tool call wrote.
+async fn emit_written(ctx: &ToolLoopContext, result: &ToolResult) {
+    let Some(bus) = &ctx.events else { return };
+    for (path, created) in written_notes(result) {
+        let full = ctx.root_dir.join(&path);
+        let content = tokio::fs::read_to_string(&full).await.ok();
+        let kind = if created { "note.created" } else { "note.saved" };
+        let mut event = crate::plugins::runtime::PluginEvent::note(kind, &path).by("ai");
+        event.content = content;
+        bus.emit(event, &ctx.root_dir);
+    }
 }
 
 /// Drive the tool loop. Returns a Stream that yields zero or more
@@ -219,16 +257,16 @@ pub fn run_tool_loop(
             // so the model can read them and adapt next iteration.
             let mut tool_results: Vec<ToolResult> = Vec::with_capacity(tool_calls_with_ids.len());
             for tc in &tool_calls_with_ids {
-                tool_results.push(
-                    tools::execute_tool(
-                        tc,
-                        &ctx.storage,
-                        &ctx.search_index,
-                        &ctx.tag_index,
-                        Some(&ctx.root_dir),
-                    )
-                    .await,
-                );
+                let result = tools::execute_tool(
+                    tc,
+                    &ctx.storage,
+                    &ctx.search_index,
+                    &ctx.tag_index,
+                    Some(&ctx.root_dir),
+                )
+                .await;
+                emit_written(&ctx, &result).await;
+                tool_results.push(result);
             }
 
             yield LoopOutput::Event(serde_json::json!({
@@ -448,6 +486,7 @@ mod tests {
             model: "test-model".to_string(),
             tool_defs: tools::tool_definitions(),
             options: None,
+            events: None,
         };
         (tmp, ctx)
     }
@@ -679,5 +718,18 @@ mod tests {
         let idx = 0usize;
         let synth = format!("{}_{}_{}", name, iter, idx);
         assert_eq!(synth, "create_note_3_0");
+    }
+
+    #[test]
+    fn written_notes_reads_each_write_tools_result() {
+        let r = |name: &str, success: bool, result: serde_json::Value| ToolResult { name: name.into(), success, result };
+        assert_eq!(written_notes(&r("create_note", true, serde_json::json!({"path": "a.md"}))), vec![("a.md".to_string(), true)]);
+        assert_eq!(written_notes(&r("update_note_tags", true, serde_json::json!({"path": "b.md"}))), vec![("b.md".to_string(), false)]);
+        assert_eq!(
+            written_notes(&r("batch_update_tags", true, serde_json::json!({"updated": ["c.md", "d.md"], "failed": [], "skipped": ["e.md"]}))),
+            vec![("c.md".to_string(), false), ("d.md".to_string(), false)]
+        );
+        assert!(written_notes(&r("create_note", false, serde_json::json!({"error": "x"}))).is_empty());
+        assert!(written_notes(&r("search_workspace", true, serde_json::json!({"path": "a.md"}))).is_empty());
     }
 }

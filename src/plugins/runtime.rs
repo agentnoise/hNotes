@@ -56,11 +56,12 @@
 //! the request body) on note create/save/delete/rename — see `dispatch_event`.
 //! Delivery is fire-and-forget and observe-only (the return value is ignored).
 
+use super::http::PluginHttp;
 use super::manifest::{PluginPermission, PluginScheduleConfig, SCHEDULE_MIN_SECONDS};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
 use wasmtime::{Caller, Memory};
@@ -123,9 +124,9 @@ pub struct HostState {
     /// NOT the global data dir — so plugin writes land where the user's
     /// notes live and show up in the tree. `None` disables file ops.
     pub root: Option<PathBuf>,
-    /// Blocking HTTP client for `hnotes_http_fetch`. Constructed once at
-    /// AppState init.
-    pub http: Option<Arc<reqwest::blocking::Client>>,
+    /// The shared plugin HTTP clients for `hnotes_http_fetch` (§80: the
+    /// one matching the plugin's permissions is used). `None` = no HTTP.
+    pub http: Option<Arc<PluginHttp>>,
     /// Request body bytes — accessible to the plugin via
     /// `hnotes_get_request_body`. Empty for plugins that don't need to read
     /// per-call input. The scheduler passes the plugin's current settings
@@ -135,6 +136,85 @@ pub struct HostState {
     /// §79 — the plugin's settings for this call's workspace (JSON object),
     /// read by `hnotes_get_settings`.
     pub settings: String,
+    /// §80 — caps on the plugin's linear memory and tables for this call.
+    pub limits: wasmtime::StoreLimits,
+    /// §80 — host calls, HTTP requests and wall-clock time this call has used.
+    pub budget: CallBudget,
+    /// §80 — raises events for the plugin's note/file/row writes. `None` while
+    /// handling an event (no chains) and in tests.
+    pub events: Option<EventBus>,
+}
+
+/// §80 — most linear memory one plugin call may grow to.
+pub const MAX_PLUGIN_MEMORY_BYTES: usize = 256 * 1024 * 1024;
+/// §80 — most host-function calls in one plugin call.
+pub const MAX_HOST_CALLS: u32 = 10_000;
+/// §80 — most `hnotes_http_fetch` requests in one plugin call.
+pub const MAX_HTTP_CALLS: u32 = 64;
+/// §80 — wall-clock time after which a plugin call's host functions refuse.
+/// Fuel bounds the plugin's own instructions; this bounds time spent waiting
+/// on the host (HTTP, AI, disk).
+pub const MAX_CALL_DURATION: Duration = Duration::from_secs(120);
+
+/// §80 — what one plugin call has used. Checked at the top of every host
+/// function; once over, host functions return [`RC_ERR_BUDGET`].
+#[derive(Debug, Clone)]
+pub struct CallBudget {
+    started: Instant,
+    host_calls: u32,
+    http_calls: u32,
+}
+
+impl CallBudget {
+    pub fn new() -> Self {
+        Self { started: Instant::now(), host_calls: 0, http_calls: 0 }
+    }
+
+    /// Count one host call (and one HTTP request when `http`); false when
+    /// the call is over any limit.
+    fn charge(&mut self, http: bool) -> bool {
+        self.host_calls = self.host_calls.saturating_add(1);
+        if http {
+            self.http_calls = self.http_calls.saturating_add(1);
+        }
+        self.host_calls <= MAX_HOST_CALLS
+            && self.http_calls <= MAX_HTTP_CALLS
+            && self.started.elapsed() <= MAX_CALL_DURATION
+    }
+}
+
+impl Default for CallBudget {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// §80 — raise an event for a write the plugin made, marked as its own
+/// (`source: "plugin:<id>"`, so it isn't sent back to it). No-op while
+/// handling an event, when the call has no workspace, and in tests.
+fn emit_from_plugin(caller: &Caller<'_, HostState>, event: PluginEvent) {
+    let data = caller.data();
+    if let (Some(bus), Some(root)) = (&data.events, &data.root) {
+        let source = format!("plugin:{}", data.plugin_id.as_deref().unwrap_or("unknown"));
+        bus.emit(event.by(source), root);
+    }
+}
+
+/// A plugin-given path as events report it: workspace-relative, `/`-separated.
+fn event_path(path: &str) -> String {
+    path.replace('\\', "/").trim_start_matches('/').to_string()
+}
+
+/// §80 — charge the call's budget; logs once when it first runs out.
+fn charge(caller: &mut Caller<'_, HostState>, http: bool) -> bool {
+    let ok = caller.data_mut().budget.charge(http);
+    if !ok && caller.data().budget.host_calls == MAX_HOST_CALLS + 1 {
+        tracing::warn!(
+            plugin = ?caller.data().plugin_id,
+            "plugin call ran out of its host-call budget"
+        );
+    }
+    ok
 }
 
 #[derive(Debug)]
@@ -163,6 +243,8 @@ const RC_OK_WRITE: i32 = 0;
 const RC_ERR_GENERIC: i32 = -1;
 const RC_ERR_BUFFER_TOO_SMALL: i32 = -2;
 const RC_ERR_PERMISSION_DENIED: i32 = -3;
+/// §80 — the call has used up its host-call, HTTP or time budget.
+pub const RC_ERR_BUDGET: i32 = -4;
 
 impl PluginRuntime {
     pub fn new() -> Result<Self, RuntimeError> {
@@ -235,6 +317,7 @@ impl PluginRuntime {
                 schedule,
                 self.min_interval,
                 self.roots.clone(),
+                self.events(),
             )
         });
 
@@ -351,7 +434,7 @@ impl PluginRuntime {
         path: &str,
         body: &str,
         root: Option<PathBuf>,
-        http: Option<Arc<reqwest::blocking::Client>>,
+        http: Option<Arc<PluginHttp>>,
         ai: Option<Arc<dyn PluginAi>>,
     ) -> Result<String, RuntimeError> {
         let (instance_pre, permissions, data_dir) = {
@@ -372,6 +455,7 @@ impl PluginRuntime {
         let path = path.to_string();
         let body = body.to_string();
         let pid = plugin_id.to_string();
+        let events = self.events();
         tokio::task::spawn_blocking(move || {
             let settings = settings_json_for(&data_dir, &pid, root.as_deref());
             execute_handle_request(
@@ -386,6 +470,7 @@ impl PluginRuntime {
                 http,
                 ai,
                 settings,
+                Some(events),
             )
         })
         .await
@@ -393,47 +478,18 @@ impl PluginRuntime {
     }
 
     /// §69 `subscribe_events` — fan an observe-only event out to every loaded
-    /// plugin that holds the permission. Fully fire-and-forget: it spawns
-    /// detached tasks and returns immediately, so a slow or erroring handler
-    /// can never block or fail the note operation that triggered the event.
-    /// Each handler is CPU-bounded by the wasm fuel limit and gets no HTTP or
-    /// AI bridge (observe-only). Best-effort — failures are logged at debug.
+    /// plugin that holds the permission and is enabled in `root`'s workspace.
+    /// Fire-and-forget; see [`EventBus::emit`].
     pub fn dispatch_event(&self, event: PluginEvent, root: Option<PathBuf>) {
-        let instances = self.instances.clone();
-        let engine = self.engine.clone();
-        tokio::spawn(async move {
-            let payload = match serde_json::to_string(&event) {
-                Ok(p) => p,
-                Err(_) => return,
-            };
-            // §79: only plugins enabled in the event's workspace hear it.
-            let Some(root) = root else { return };
-            type Target = (String, wasmtime::InstancePre<HostState>, Vec<PluginPermission>, PathBuf);
-            let targets: Vec<Target> = {
-                let guard = instances.read().await;
-                guard
-                    .iter()
-                    .filter(|(_, l)| l.permissions.contains(&PluginPermission::SubscribeEvents))
-                    .map(|(id, l)| (id.clone(), l.instance_pre.clone(), l.permissions.clone(), l.data_dir.clone()))
-                    .collect()
-            };
-            for (pid, pre, perms, data_dir) in targets {
-                let engine = engine.clone();
-                let root = root.clone();
-                let payload = payload.clone();
-                tokio::task::spawn_blocking(move || {
-                    if !crate::plugins::workspace::is_enabled(&root, &pid) {
-                        return;
-                    }
-                    let settings = settings_json_for(&data_dir, &pid, Some(&root));
-                    if let Err(e) = execute_handle_request(
-                        &engine, &pre, &perms, &pid, "EVENT", "event", &payload, Some(root), None, None, settings,
-                    ) {
-                        tracing::debug!(plugin = %pid, error = %e, "§69 event handler failed (ignored)");
-                    }
-                });
-            }
-        });
+        if let Some(root) = root {
+            self.events().emit(event, &root);
+        }
+    }
+
+    /// §80 — a handle that raises plugin events, for write paths outside the
+    /// API layer (the AI tool loop, plugin host functions).
+    pub fn events(&self) -> EventBus {
+        EventBus { engine: self.engine.clone(), instances: self.instances.clone() }
     }
 
     pub async fn is_loaded(&self, plugin_id: &str) -> bool {
@@ -446,12 +502,20 @@ impl PluginRuntime {
 /// `handle_request` export with method `"EVENT"` and path `"event"`; the JSON
 /// is readable via `hnotes_get_request_body`. Observe-only in v1 — the plugin's
 /// return value is ignored, so it cannot mutate the note.
-#[derive(Debug, Clone, serde::Serialize)]
+///
+/// §80 — raised by every write path (app, MCP, AI chat, batch actions, trash
+/// restore, templates, import, git, plugins), not just the note API.
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct PluginEvent {
-    /// `note.created` | `note.saved` | `note.deleted` | `note.renamed`.
+    /// `note.created` | `note.saved` | `note.deleted` | `note.renamed` |
+    /// `database.row_created` | `database.row_updated` |
+    /// `database.row_deleted` | `workspace.changed` (many files changed at
+    /// once, e.g. a git pull or restore: rescan what you track).
     #[serde(rename = "type")]
     pub kind: String,
-    /// Workspace-relative path of the affected note (the new path on rename).
+    /// Workspace-relative path of the affected note or database (the new
+    /// path on rename). Empty (and left out) for `workspace.changed`.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub path: String,
     /// Previous path, present only on `note.renamed`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -459,6 +523,109 @@ pub struct PluginEvent {
     /// Note body, present on create/save (absent on delete/rename).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// Database events: the row's id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_id: Option<String>,
+    /// `database.row_created` / `row_updated`: the row (id + cells).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row: Option<serde_json::Value>,
+    /// Who made the change, when it wasn't the person in the app: `mcp`,
+    /// `ai`, `git` or `plugin:<id>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+impl PluginEvent {
+    /// A note event: `kind` is `note.created`, `note.saved`, … .
+    pub fn note(kind: &str, path: &str) -> Self {
+        Self { kind: kind.to_string(), path: path.to_string(), ..Default::default() }
+    }
+
+    /// A database row event: `kind` is `database.row_created`, … .
+    pub fn row(kind: &str, db_path: &str, row_id: &str) -> Self {
+        Self { kind: kind.to_string(), path: db_path.to_string(), row_id: Some(row_id.to_string()), ..Default::default() }
+    }
+
+    pub fn with_content(mut self, content: impl Into<String>) -> Self {
+        self.content = Some(content.into());
+        self
+    }
+
+    pub fn with_row(mut self, row: &impl serde::Serialize) -> Self {
+        self.row = serde_json::to_value(row).ok();
+        self
+    }
+
+    pub fn by(mut self, source: impl Into<String>) -> Self {
+        self.source = Some(source.into());
+        self
+    }
+}
+
+/// §80 — raises plugin events. Cheap to clone; held by `PluginRuntime`, the
+/// AI tool loop and the host state of plugin calls that may write.
+#[derive(Clone)]
+pub struct EventBus {
+    engine: wasmtime::Engine,
+    instances: Arc<RwLock<HashMap<String, LoadedInstance>>>,
+}
+
+impl EventBus {
+    /// Deliver `event` (in the workspace at `root`) to every loaded plugin
+    /// with `subscribe_events` that's enabled there. Fully fire-and-forget:
+    /// spawns detached tasks and returns at once, so a slow or failing
+    /// handler never holds up or fails the write that raised the event.
+    /// Handlers are bounded by fuel and the call budget, and get no HTTP, AI
+    /// or event bus: events raised while handling an event are dropped, so
+    /// plugins can't set off chains of events. An event a plugin raised
+    /// (`source: "plugin:<id>"`) is not sent back to that plugin.
+    ///
+    /// Callable from async code and from blocking threads inside the Tokio
+    /// runtime; does nothing outside a runtime.
+    pub fn emit(&self, event: PluginEvent, root: &Path) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let instances = self.instances.clone();
+        let engine = self.engine.clone();
+        let root = root.to_path_buf();
+        handle.spawn(async move {
+            type Target = (String, wasmtime::InstancePre<HostState>, Vec<PluginPermission>, PathBuf);
+            let skip = event.source.as_deref().and_then(|s| s.strip_prefix("plugin:")).map(str::to_string);
+            let targets: Vec<Target> = {
+                let guard = instances.read().await;
+                guard
+                    .iter()
+                    .filter(|(id, l)| {
+                        l.permissions.contains(&PluginPermission::SubscribeEvents) && Some(id.as_str()) != skip.as_deref()
+                    })
+                    .map(|(id, l)| (id.clone(), l.instance_pre.clone(), l.permissions.clone(), l.data_dir.clone()))
+                    .collect()
+            };
+            if targets.is_empty() {
+                return;
+            }
+            let payload = match serde_json::to_string(&event) {
+                Ok(p) => p,
+                Err(_) => return,
+            };
+            for (pid, pre, perms, data_dir) in targets {
+                let engine = engine.clone();
+                let root = root.clone();
+                let payload = payload.clone();
+                tokio::task::spawn_blocking(move || {
+                    // §79: only plugins enabled in the event's workspace hear it.
+                    if !crate::plugins::workspace::is_enabled(&root, &pid) {
+                        return;
+                    }
+                    let settings = settings_json_for(&data_dir, &pid, Some(&root));
+                    if let Err(e) = execute_handle_request(
+                        &engine, &pre, &perms, &pid, "EVENT", "event", &payload, Some(root), None, None, settings, None,
+                    ) {
+                        tracing::debug!(plugin = %pid, error = %e, "§69 event handler failed (ignored)");
+                    }
+                });
+            }
+        });
+    }
 }
 
 fn build_request_args(
@@ -518,6 +685,26 @@ fn read_bytes(caller: &mut Caller<'_, HostState>, ptr: i32, len: i32) -> Option<
     Some(data[start..end].to_vec())
 }
 
+/// §80 — read a file for a plugin without loading more than it can take:
+/// a file larger than `cap` is refused with `RC_ERR_BUFFER_TOO_SMALL`
+/// before it's read (so a huge file never lands in host memory).
+fn read_file_capped(path: &Path, cap: i32) -> Result<Vec<u8>, i32> {
+    use std::io::Read;
+    let cap = cap.max(0) as u64;
+    let file = std::fs::File::open(path).map_err(|_| RC_ERR_GENERIC)?;
+    let len = file.metadata().map_err(|_| RC_ERR_GENERIC)?.len();
+    if len > cap {
+        return Err(RC_ERR_BUFFER_TOO_SMALL);
+    }
+    let mut out = Vec::with_capacity(len as usize);
+    // `take` too: the file may grow between the size check and the read.
+    file.take(cap + 1).read_to_end(&mut out).map_err(|_| RC_ERR_GENERIC)?;
+    if out.len() as u64 > cap {
+        return Err(RC_ERR_BUFFER_TOO_SMALL);
+    }
+    Ok(out)
+}
+
 /// Write `bytes` into the plugin's linear memory at `ptr`, capped at `cap`.
 /// Returns the number of bytes written, or `RC_ERR_BUFFER_TOO_SMALL` if
 /// `bytes.len() > cap`, or `RC_ERR_GENERIC` if memory access fails.
@@ -563,6 +750,7 @@ fn spawn_scheduler(
     schedule: PluginScheduleConfig,
     min_interval: Duration,
     roots: Arc<std::sync::RwLock<Option<RootsProvider>>>,
+    events: EventBus,
 ) -> JoinHandle<()> {
     let interval = Duration::from_secs(schedule.every_seconds).max(min_interval);
     tokio::spawn(async move {
@@ -574,35 +762,13 @@ fn spawn_scheduler(
         // disable a misconfigured plugin before its first run).
         ticker.tick().await;
 
-        // The plugin's blocking HTTP client is owned by the scheduler task.
-        // Construction must happen on a blocking thread because
-        // `reqwest::blocking::Client` spins up its own current-thread tokio
-        // runtime internally; building (and later dropping) that nested
-        // runtime from inside an async context panics with "Cannot drop a
-        // runtime in a context where blocking is not allowed."
-        let http: Arc<reqwest::blocking::Client> = match tokio::task::spawn_blocking(|| {
-            reqwest::blocking::Client::builder()
-                .timeout(Duration::from_secs(15))
-                .build()
-        })
-        .await
-        {
-            Ok(Ok(c)) => Arc::new(c),
-            Ok(Err(e)) => {
-                tracing::warn!(
-                    "Scheduler {}: failed to build HTTP client ({}); falling back to default",
-                    plugin_id, e,
-                );
-                match tokio::task::spawn_blocking(reqwest::blocking::Client::new).await {
-                    Ok(c) => Arc::new(c),
-                    Err(_) => return,
-                }
-            }
+        // §80: the shared plugin HTTP clients (redirects and DNS answers
+        // re-checked). Fetched on a blocking thread: the first call builds
+        // reqwest blocking clients, which own a runtime of their own.
+        let http: Arc<PluginHttp> = match tokio::task::spawn_blocking(crate::plugins::http::clients).await {
+            Ok(c) => c,
             Err(e) => {
-                tracing::warn!(
-                    "Scheduler {}: HTTP client build task failed ({}); scheduler exiting",
-                    plugin_id, e,
-                );
+                tracing::warn!("Scheduler {}: HTTP client task failed ({}); scheduler exiting", plugin_id, e);
                 return;
             }
         };
@@ -638,6 +804,7 @@ fn spawn_scheduler(
                 let perms_c = permissions.clone();
                 let endpoint_c = schedule.endpoint.clone();
                 let http_c = http.clone();
+                let events_c = events.clone();
                 let pid_c = plugin_id.clone();
                 let root_for_call = root.clone();
                 let result = tokio::task::spawn_blocking(move || {
@@ -655,6 +822,7 @@ fn spawn_scheduler(
                         Some(http_c),
                         None, // scheduler ticks have no AI bridge in v1
                         settings,
+                        Some(events_c),
                     )
                 })
                 .await;
@@ -686,11 +854,13 @@ fn execute_handle_request(
     path: &str,
     body: &str,
     root: Option<PathBuf>,
-    http: Option<Arc<reqwest::blocking::Client>>,
+    http: Option<Arc<PluginHttp>>,
     ai: Option<Arc<dyn PluginAi>>,
     settings: String,
+    events: Option<EventBus>,
 ) -> Result<String, RuntimeError> {
     let host_state = HostState {
+        events,
         permissions: permissions.to_vec(),
         plugin_id: Some(plugin_id.to_string()),
         root,
@@ -698,9 +868,18 @@ fn execute_handle_request(
         ai,
         body: body.as_bytes().to_vec(),
         settings,
+        limits: wasmtime::StoreLimitsBuilder::new()
+            .memory_size(MAX_PLUGIN_MEMORY_BYTES)
+            .table_elements(100_000)
+            .instances(1)
+            .tables(4)
+            .memories(1)
+            .build(),
+        budget: CallBudget::new(),
     };
 
     let mut store = wasmtime::Store::new(engine, host_state);
+    store.limiter(|s| &mut s.limits);
     // Fuel guards against runaway loops, not from production workload sizing.
     // 1 billion units comfortably covers a Moonraker sync tick: JSON parse +
     // HTTP fetch + 50 SQLite INSERTs is on the order of tens of millions of
@@ -803,6 +982,9 @@ fn register_query(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Runtim
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::Query) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -858,6 +1040,9 @@ fn register_read_file(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Ru
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::ReadFiles) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -873,9 +1058,9 @@ fn register_read_file(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Ru
                     Ok(p) => p,
                     Err(_) => return RC_ERR_GENERIC,
                 };
-                let content = match std::fs::read(&safe) {
+                let content = match read_file_capped(&safe, out_cap) {
                     Ok(c) => c,
-                    Err(_) => return RC_ERR_GENERIC,
+                    Err(rc) => return rc,
                 };
                 write_bytes(&mut caller, out_ptr, out_cap, &content)
             },
@@ -895,6 +1080,9 @@ fn register_write_file(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
              content_ptr: i32,
              content_len: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::WriteFiles) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -920,8 +1108,16 @@ fn register_write_file(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                         return RC_ERR_GENERIC;
                     }
                 }
+                let existed = safe.exists();
                 if crate::storage::atomic_write_bytes(&safe, &content).is_err() {
                     return RC_ERR_GENERIC;
+                }
+                // A markdown file is a note: raise a note event for it.
+                if path.ends_with(".md") {
+                    if let Ok(text) = String::from_utf8(content) {
+                        let kind = if existed { "note.saved" } else { "note.created" };
+                        emit_from_plugin(&caller, PluginEvent::note(kind, &event_path(&path)).with_content(text));
+                    }
                 }
                 RC_OK_WRITE
             },
@@ -945,6 +1141,9 @@ fn register_ai_complete(linker: &mut wasmtime::Linker<HostState>) -> Result<(), 
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::UseAi) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1017,6 +1216,9 @@ fn register_file_read(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Ru
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1032,9 +1234,9 @@ fn register_file_read(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Ru
                     Some(p) => p,
                     None => return RC_ERR_GENERIC,
                 };
-                let content = match std::fs::read(&safe) {
+                let content = match read_file_capped(&safe, out_cap) {
                     Ok(c) => c,
-                    Err(_) => return RC_ERR_GENERIC,
+                    Err(rc) => return rc,
                 };
                 write_bytes(&mut caller, out_ptr, out_cap, &content)
             },
@@ -1054,6 +1256,9 @@ fn register_file_write(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
              content_ptr: i32,
              content_len: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1094,6 +1299,9 @@ fn register_file_list(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Ru
             "hnotes",
             "hnotes_file_list",
             |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1122,6 +1330,9 @@ fn register_file_delete(linker: &mut wasmtime::Linker<HostState>) -> Result<(), 
             "hnotes",
             "hnotes_file_delete",
             |mut caller: Caller<'_, HostState>, path_ptr: i32, path_len: i32| -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1169,6 +1380,9 @@ fn register_get_settings(linker: &mut wasmtime::Linker<HostState>) -> Result<(),
             "hnotes",
             "hnotes_get_settings",
             |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 let settings = caller.data().settings.clone().into_bytes();
                 write_bytes(&mut caller, out_ptr, out_cap, &settings)
             },
@@ -1183,6 +1397,9 @@ fn register_get_request_body(linker: &mut wasmtime::Linker<HostState>) -> Result
             "hnotes",
             "hnotes_get_request_body",
             |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 let body = caller.data().body.clone();
                 write_bytes(&mut caller, out_ptr, out_cap, &body)
             },
@@ -1202,6 +1419,9 @@ fn register_read_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Ru
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::ReadNotes) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1217,9 +1437,9 @@ fn register_read_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), Ru
                     Ok(p) => p,
                     Err(_) => return RC_ERR_GENERIC,
                 };
-                let content = match std::fs::read(&safe) {
+                let content = match read_file_capped(&safe, out_cap) {
                     Ok(c) => c,
-                    Err(_) => return RC_ERR_GENERIC,
+                    Err(rc) => return rc,
                 };
                 write_bytes(&mut caller, out_ptr, out_cap, &content)
             },
@@ -1239,6 +1459,9 @@ fn register_write_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
              content_ptr: i32,
              content_len: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::WriteNotes) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1263,9 +1486,12 @@ fn register_write_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                         return RC_ERR_GENERIC;
                     }
                 }
+                let existed = safe.exists();
                 if crate::storage::atomic_write_bytes(&safe, content.as_bytes()).is_err() {
                     return RC_ERR_GENERIC;
                 }
+                let kind = if existed { "note.saved" } else { "note.created" };
+                emit_from_plugin(&caller, PluginEvent::note(kind, &event_path(&path)).with_content(content));
                 RC_OK_WRITE
             },
         )
@@ -1284,6 +1510,9 @@ fn register_list_files(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::ReadNotes) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1353,6 +1582,9 @@ fn register_query_database(linker: &mut wasmtime::Linker<HostState>) -> Result<(
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::ReadDatabases) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1396,6 +1628,9 @@ fn register_database_exists(linker: &mut wasmtime::Linker<HostState>) -> Result<
              path_ptr: i32,
              path_len: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1430,6 +1665,9 @@ fn register_database_create(linker: &mut wasmtime::Linker<HostState>) -> Result<
              schema_ptr: i32,
              schema_len: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1514,6 +1752,9 @@ fn register_database_create_row(linker: &mut wasmtime::Linker<HostState>) -> Res
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, false) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1538,6 +1779,11 @@ fn register_database_create_row(linker: &mut wasmtime::Linker<HostState>) -> Res
                     Ok(r) => r,
                     Err(_) => return RC_ERR_GENERIC,
                 };
+                emit_from_plugin(
+                    &caller,
+                    PluginEvent::row("database.row_created", &crate::databases::storage::ensure_hnotesdb_ext(event_path(&path).as_str()), &row.id)
+                        .with_row(&row),
+                );
                 write_bytes(&mut caller, out_ptr, out_cap, row.id.as_bytes())
             },
         )
@@ -1562,6 +1808,9 @@ fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
              out_ptr: i32,
              out_cap: i32|
              -> i32 {
+                if !charge(&mut caller, true) {
+                    return RC_ERR_BUDGET;
+                }
                 if !caller.data().permissions.contains(&PluginPermission::HttpFetch) {
                     return RC_ERR_PERMISSION_DENIED;
                 }
@@ -1601,6 +1850,7 @@ fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                     String::new()
                 };
 
+                let http = http.for_permissions(&caller.data().permissions).clone();
                 let mut req_builder = match method.as_str() {
                     "GET" => http.get(&url),
                     "POST" => http.post(&url),
@@ -1622,8 +1872,10 @@ fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
                     Ok(r) => r,
                     Err(_) => return RC_ERR_GENERIC,
                 };
-                let bytes = match resp.bytes() {
-                    Ok(b) => b,
+                // §80: never buffer more than the plugin can take.
+                let bytes = match crate::plugins::http::read_capped(resp, out_cap.max(0) as usize) {
+                    Ok(Some(b)) => b,
+                    Ok(None) => return RC_ERR_BUFFER_TOO_SMALL,
                     Err(_) => return RC_ERR_GENERIC,
                 };
                 write_bytes(&mut caller, out_ptr, out_cap, &bytes)
@@ -2155,17 +2407,25 @@ mod tests {
 
     #[test]
     fn plugin_event_serializes_with_type_and_optional_fields() {
-        let renamed = PluginEvent {
-            kind: "note.renamed".into(),
-            path: "new.md".into(),
-            old_path: Some("old.md".into()),
-            content: None,
-        };
+        let renamed = PluginEvent { old_path: Some("old.md".into()), ..PluginEvent::note("note.renamed", "new.md") };
         let v = serde_json::to_value(&renamed).unwrap();
         assert_eq!(v["type"], "note.renamed");
         assert_eq!(v["path"], "new.md");
         assert_eq!(v["old_path"], "old.md");
         assert!(v.get("content").is_none(), "content omitted when None");
+        assert!(v.get("source").is_none() && v.get("row_id").is_none() && v.get("row").is_none());
+
+        let row = PluginEvent::row("database.row_updated", "Tasks.hnotesdb", "r1")
+            .with_row(&serde_json::json!({"id": "r1", "fields": {"c1": "Done"}}))
+            .by("mcp");
+        let v = serde_json::to_value(&row).unwrap();
+        assert_eq!(v["row_id"], "r1");
+        assert_eq!(v["row"]["fields"]["c1"], "Done");
+        assert_eq!(v["source"], "mcp");
+
+        let changed = PluginEvent { kind: "workspace.changed".into(), ..Default::default() }.by("git");
+        let v = serde_json::to_value(&changed).unwrap();
+        assert!(v.get("path").is_none(), "no path on workspace.changed");
     }
 
     /// A guest that persists the event payload it receives to its private
@@ -2238,12 +2498,7 @@ mod tests {
         crate::plugins::workspace::set_enabled(&root, "evt-nosub", true).unwrap();
 
         runtime.dispatch_event(
-            PluginEvent {
-                kind: "note.saved".into(),
-                path: "a.md".into(),
-                old_path: None,
-                content: Some("hello world".into()),
-            },
+            PluginEvent::note("note.saved", "a.md").with_content("hello world"),
             Some(root.clone()),
         );
 
@@ -2271,6 +2526,78 @@ mod tests {
         assert!(
             !root.join(".hnotes/plugins/evt-elsewhere/event.json").exists(),
             "a plugin not enabled in the workspace must not receive its events"
+        );
+    }
+
+    /// §80 — a note a plugin writes raises an event for the other plugins,
+    /// marked `source: "plugin:<id>"`, and isn't sent back to the writer.
+    #[tokio::test]
+    async fn test_plugin_writes_raise_events_for_other_plugins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
+        // Records an event's body; on a plain call (empty body) writes a note.
+        let writer = wat::parse_str(
+            r#"
+            (module
+              (import "hnotes" "hnotes_get_request_body" (func $body (param i32 i32) (result i32)))
+              (import "hnotes" "hnotes_file_write" (func $fw (param i32 i32 i32 i32) (result i32)))
+              (import "hnotes" "hnotes_write_note" (func $wn (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "event.json")
+              (data (i32.const 32) "from-plugin.md")
+              (data (i32.const 64) "plugin text")
+              (data (i32.const 600) "ok")
+              (func (export "handle_request") (result i32)
+                (local $len i32)
+                (local.set $len (call $body (i32.const 1024) (i32.const 2000)))
+                (if (i32.gt_s (local.get $len) (i32.const 0))
+                  (then (drop (call $fw (i32.const 0) (i32.const 10) (i32.const 1024) (local.get $len))))
+                  (else (drop (call $wn (i32.const 32) (i32.const 14) (i32.const 64) (i32.const 11)))))
+                i32.const 600
+              )
+            )
+        "#,
+        )
+        .unwrap();
+        let runtime = PluginRuntime::new().unwrap();
+        let perms = [PluginPermission::WriteNotes, PluginPermission::SubscribeEvents, PluginPermission::PluginStorage];
+        runtime.load_plugin("evt-writer", &writer, &["go".to_string()], None, &perms, tmp.path()).await.unwrap();
+        runtime
+            .load_plugin(
+                "evt-sub",
+                &event_recorder_wasm(),
+                &["go".to_string()],
+                None,
+                &[PluginPermission::SubscribeEvents, PluginPermission::PluginStorage],
+                tmp.path(),
+            )
+            .await
+            .unwrap();
+        crate::plugins::workspace::set_enabled(&root, "evt-writer", true).unwrap();
+        crate::plugins::workspace::set_enabled(&root, "evt-sub", true).unwrap();
+
+        runtime.call_handle_request("evt-writer", "POST", "go", "", Some(root.clone()), None, None).await.unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("from-plugin.md")).unwrap(), "plugin text");
+
+        let sub_file = root.join(".hnotes/plugins/evt-sub/event.json");
+        let mut recorded = None;
+        for _ in 0..40 {
+            if let Ok(s) = std::fs::read_to_string(&sub_file) {
+                recorded = Some(s);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let recorded: serde_json::Value = serde_json::from_str(&recorded.expect("the other plugin heard the write")).unwrap();
+        assert_eq!(recorded["type"], "note.created");
+        assert_eq!(recorded["path"], "from-plugin.md");
+        assert_eq!(recorded["content"], "plugin text");
+        assert_eq!(recorded["source"], "plugin:evt-writer");
+
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(
+            !root.join(".hnotes/plugins/evt-writer/event.json").exists(),
+            "a plugin doesn't hear its own writes"
         );
     }
 
@@ -2337,6 +2664,101 @@ mod tests {
             .await
             .expect("call_handle_request");
         assert_eq!(result, "asset-bytes");
+    }
+
+    /// §80 — a file bigger than the plugin's buffer is refused (-2) without
+    /// being read.
+    #[tokio::test]
+    async fn test_read_file_larger_than_buffer_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("big.txt"), "x".repeat(100)).unwrap();
+        let wat_src = r#"
+            (module
+              (import "hnotes" "hnotes_read_file"
+                (func $rf (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "big.txt")
+              (data (i32.const 16) "refused")
+              (data (i32.const 32) "read")
+              (func (export "handle_request") (result i32)
+                (if (result i32)
+                  (i32.eq (call $rf (i32.const 0) (i32.const 7) (i32.const 512) (i32.const 10)) (i32.const -2))
+                  (then (i32.const 16)) (else (i32.const 32)))
+              )
+            )
+        "#;
+        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
+        let runtime = PluginRuntime::new().unwrap();
+        runtime
+            .load_plugin("big-test", &wasm, &["go".to_string()], None, &[PluginPermission::ReadFiles], tmp.path())
+            .await
+            .unwrap();
+        let result = runtime
+            .call_handle_request("big-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
+            .await
+            .unwrap();
+        assert_eq!(result, "refused");
+    }
+
+    /// §80 — after MAX_HOST_CALLS host calls, host functions refuse (-4).
+    #[tokio::test]
+    async fn test_host_call_budget_runs_out() {
+        let wat_src = format!(
+            r#"
+            (module
+              (import "hnotes" "hnotes_get_settings"
+                (func $gs (param i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 0) "budget")
+              (data (i32.const 16) "under")
+              (data (i32.const 32) "early")
+              (func (export "handle_request") (result i32)
+                (local $i i32)
+                (block $done
+                  (loop $l
+                    (if (i32.eq (call $gs (i32.const 1024) (i32.const 0)) (i32.const -4))
+                      (then (return (i32.const 32))))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br_if $l (i32.lt_u (local.get $i) (i32.const {max})))))
+                (if (result i32) (i32.eq (call $gs (i32.const 1024) (i32.const 0)) (i32.const -4))
+                  (then (i32.const 0)) (else (i32.const 16)))
+              )
+            )
+        "#,
+            max = MAX_HOST_CALLS
+        );
+        let wasm = wat::parse_str(&wat_src).expect("WAT should compile");
+        let runtime = PluginRuntime::new().unwrap();
+        runtime.load_plugin("budget-test", &wasm, &["go".to_string()], None, &[], Path::new("/nonexistent")).await.unwrap();
+        let result = runtime.call_handle_request("budget-test", "GET", "go", "", None, None, None).await.unwrap();
+        assert_eq!(result, "budget", "the first {MAX_HOST_CALLS} calls succeed, the next is refused");
+    }
+
+    /// §80 — linear memory can't grow past MAX_PLUGIN_MEMORY_BYTES.
+    #[tokio::test]
+    async fn test_plugin_memory_is_capped() {
+        let pages_over = (MAX_PLUGIN_MEMORY_BYTES / 65536) as i32; // 1 + this > cap
+        let wat_src = format!(
+            r#"
+            (module
+              (memory (export "memory") 1)
+              (data (i32.const 0) "capped")
+              (data (i32.const 16) "grew")
+              (func (export "handle_request") (result i32)
+                (if (result i32)
+                  (i32.and
+                    (i32.eq (memory.grow (i32.const {pages_over})) (i32.const -1))
+                    (i32.ne (memory.grow (i32.const 16)) (i32.const -1)))
+                  (then (i32.const 0)) (else (i32.const 16)))
+              )
+            )
+        "#
+        );
+        let wasm = wat::parse_str(&wat_src).expect("WAT should compile");
+        let runtime = PluginRuntime::new().unwrap();
+        runtime.load_plugin("mem-test", &wasm, &["go".to_string()], None, &[], Path::new("/nonexistent")).await.unwrap();
+        let result = runtime.call_handle_request("mem-test", "GET", "go", "", None, None, None).await.unwrap();
+        assert_eq!(result, "capped");
     }
 
     #[tokio::test]

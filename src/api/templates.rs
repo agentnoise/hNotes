@@ -74,7 +74,8 @@ pub async fn instantiate_template(
 
 /// Bring the indexes up to date for a note or folder just made from a
 /// template: tags and search (under the same workspace-prefixed paths every
-/// other write uses) and the §53 task index.
+/// other write uses) and the §53 task index; and raise a `note.created`
+/// plugin event for each note (§80).
 pub(crate) async fn index_created(
     state: &AppState,
     query_root: &Option<String>,
@@ -101,6 +102,10 @@ pub(crate) async fn index_created(
         state.tag_index.write().await.update_note(&key, content);
         state.search_index.update_note(&key, content);
         super::notes::reindex_note_tasks(root, rel, content, now).await;
+        state.plugin_runtime.dispatch_event(
+            crate::plugins::runtime::PluginEvent::note("note.created", rel).with_content(content.clone()),
+            Some(root.to_path_buf()),
+        );
     }
     Ok(())
 }

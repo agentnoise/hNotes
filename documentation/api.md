@@ -728,6 +728,29 @@ The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare 
 
 A string sets a secret, `null` clears it. A secret key sent inside `settings` is stored as a secret (an empty value keeps the saved one). Naming a non-secret setting in `secrets` is `400`. The plugin reads its settings, secrets included, with the `hnotes_get_settings` host function.
 
+**Limits (§80).** Each plugin call (endpoint, scheduled tick or event) runs with:
+
+- 1 billion units of fuel for its own instructions;
+- 256 MiB of linear memory;
+- at most 10,000 host-function calls, 64 HTTP requests and 120 seconds of wall-clock time. After that, host functions return `-4`.
+
+A file larger than the buffer the plugin passes is refused with `-2` before it is read; an HTTP response larger than the buffer gets `-2` too.
+
+`hnotes_http_fetch` re-checks every redirect (at most 5) against the plugin's permissions. Without `local_http_fetch`, a host name that resolves to a loopback, private or link-local address is refused, as is an IPv4 address written in IPv6 form (`[::ffff:127.0.0.1]`).
+
+**Events (§80).** A plugin with `subscribe_events` gets an `EVENT` call (body: the event JSON) for writes in each workspace it is enabled in, whatever made the change: the app, MCP, AI chat, batch actions, trash restore, templates, import, git, or another plugin.
+
+| `type` | Fields |
+|---|---|
+| `note.created`, `note.saved` | `path`, `content` |
+| `note.deleted` | `path` |
+| `note.renamed` | `path`, `old_path` |
+| `database.row_created`, `database.row_updated` | `path` (the `.hnotesdb`), `row_id`, `row` |
+| `database.row_deleted` | `path`, `row_id` |
+| `workspace.changed` | none: many files changed at once (git pull or restore), so rescan |
+
+`source` is set when the change didn't come from the app: `mcp`, `ai`, `git` or `plugin:<id>`. A plugin is not sent events for its own writes, and writes made while handling an event raise no events.
+
 The plugin dispatch route is the only one that does not have a fixed shape — `endpoint_path` is anything the plugin declared in its manifest. The plugin's response body is returned verbatim as `application/json`.
 
 **Workspace resolution** for the dispatched call: the handler accepts EITHER `?root=<absolute-workspace-path>` (headless callers — CLI, scripts) OR `?workspace=<uuid>` (the browser-extension flow; the backend resolves the UUID to its `root_path` via `WorkspaceManager`). `root` wins if both are present. Falling back to no query param writes into the global data dir (almost never what callers want — the web clipper extension always sends `?workspace=`). The plugin must be enabled in that workspace, else `409` with `{"error": "Plugin is not enabled in this workspace"}`.

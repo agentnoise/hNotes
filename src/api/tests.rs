@@ -10324,3 +10324,71 @@ async fn test_plugins_are_per_workspace_with_server_side_secrets() {
     let (_, detail_a) = send(Method::GET, format!("/api/v1/plugins/printer-sync?root={}", q(&ws_a)), None).await;
     assert_eq!(detail_a["secrets_set"], serde_json::json!([]));
 }
+
+/// §80 — writes outside the note API raise plugin events too: a database row
+/// added through the app reaches a subscribed plugin enabled in the workspace.
+#[tokio::test]
+async fn test_database_row_writes_raise_plugin_events() {
+    let (app, tmp) = test_app();
+    // Records each event body into its private storage as event.json.
+    let wasm = wat::parse_str(
+        r#"
+        (module
+          (import "hnotes" "hnotes_get_request_body" (func $body (param i32 i32) (result i32)))
+          (import "hnotes" "hnotes_file_write" (func $fw (param i32 i32 i32 i32) (result i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "event.json")
+          (data (i32.const 600) "ok")
+          (func (export "handle_request") (result i32)
+            (local $len i32)
+            (local.set $len (call $body (i32.const 1024) (i32.const 8192)))
+            (if (i32.gt_s (local.get $len) (i32.const 0))
+              (then (drop (call $fw (i32.const 0) (i32.const 10) (i32.const 1024) (local.get $len)))))
+            i32.const 600))
+    "#,
+    )
+    .unwrap();
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "row-listener", "name": "Row listener", "version": "1.0.0",
+            "permissions": ["subscribe_events", "plugin_storage"],
+            "server": { "wasm": "server/index.wasm", "endpoints": ["go"] }
+        }),
+        &[("server/index.wasm", wasm.as_slice())],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+    let req = Request::builder().method(Method::PUT).uri("/api/v1/plugins/row-listener/enable").body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+
+    let req = Request::builder()
+        .uri("/api/v1/databases")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"name":"Prints"}"#))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::CREATED);
+    let req = Request::builder()
+        .uri("/api/v1/databases/prints/rows")
+        .method(Method::POST)
+        .header("Content-Type", "application/json")
+        .body(Body::from(r#"{"fields":{}}"#))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let row: serde_json::Value = body_json(resp.into_body()).await;
+
+    let recorded = tmp.path().join(".hnotes/plugins/row-listener/event.json");
+    let mut event = None;
+    for _ in 0..40 {
+        if let Ok(s) = std::fs::read_to_string(&recorded) {
+            event = Some(s);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let event: serde_json::Value = serde_json::from_str(&event.expect("the plugin heard the row write")).unwrap();
+    assert_eq!(event["type"], "database.row_created");
+    assert_eq!(event["path"], "prints.hnotesdb");
+    assert_eq!(event["row_id"], row["id"]);
+    assert_eq!(event["row"]["id"], row["id"]);
+}

@@ -130,12 +130,25 @@ pub async fn git_restore(
 ) -> Result<Json<git::RepoStatus>, AppError> {
     let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     super::helpers::validate_path(&body.path)?;
-    let (rev, path) = (body.rev.clone(), body.path.clone());
+    let (rev, path, root_c) = (body.rev.clone(), body.path.clone(), root.clone());
     let status = blocking(move || -> std::io::Result<git::RepoStatus> {
-        git::restore(&root, &rev, &path)?;
-        git::status(&root)
+        git::restore(&root_c, &rev, &path)?;
+        git::status(&root_c)
     })
     .await??;
+    // §80: a restored note is a saved note; anything else (a database, a
+    // folder) is reported as a workspace change.
+    let rel = body.path.trim_start_matches('/').to_string();
+    let event = if rel.ends_with(".md") {
+        let full = root.join(&rel);
+        let text = blocking(move || std::fs::read_to_string(full)).await?.ok();
+        let mut e = crate::plugins::runtime::PluginEvent::note("note.saved", &rel);
+        e.content = text;
+        e
+    } else {
+        crate::plugins::runtime::PluginEvent { kind: "workspace.changed".into(), ..Default::default() }
+    };
+    state.plugin_runtime.dispatch_event(event.by("git"), Some(root));
     Ok(Json(status))
 }
 
@@ -333,14 +346,22 @@ pub async fn git_pull(
     let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
     require_repo(&root)?;
     let (username, token) = require_credentials(&state, &root).await?;
+    let root_c = root.clone();
     let (outcome, status) = blocking(
         move || -> std::io::Result<(git::PullOutcome, git::RepoStatus)> {
-            let outcome = git::pull(&root, &username, &token)?;
-            Ok((outcome, git::status(&root)?))
+            let outcome = git::pull(&root_c, &username, &token)?;
+            Ok((outcome, git::status(&root_c)?))
         },
     )
     .await?
     .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), format!("Pull failed: {}", e)))?;
+    if outcome.changed {
+        // §80: a pull can change any number of files: plugins rescan.
+        state.plugin_runtime.dispatch_event(
+            crate::plugins::runtime::PluginEvent { kind: "workspace.changed".into(), ..Default::default() }.by("git"),
+            Some(root),
+        );
+    }
     Ok(Json(PullResponse {
         branch: outcome.branch,
         changed: outcome.changed,

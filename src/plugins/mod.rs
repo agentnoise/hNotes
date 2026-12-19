@@ -1,3 +1,4 @@
+pub mod http;
 pub mod manifest;
 pub mod registry;
 pub mod runtime;

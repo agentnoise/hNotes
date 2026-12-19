@@ -251,10 +251,22 @@ fn classify_host_static(host: &::url::Host<&str>, policy: &OutboundPolicy) -> Re
     Ok(())
 }
 
+/// Whether `ip` passes the policy's IP-class checks. Used by the plugin
+/// HTTP client's DNS resolver to drop blocked addresses before connecting.
+pub fn ip_allowed(ip: IpAddr, policy: &OutboundPolicy) -> bool {
+    ip_violation(ip, policy).is_none()
+}
+
 /// Return a short reason string when the IP violates the policy, or
 /// None when it passes. The reason is safe for API consumption (no
 /// addresses or stack traces).
 fn ip_violation(ip: IpAddr, policy: &OutboundPolicy) -> Option<&'static str> {
+    // `::ffff:127.0.0.1` is 127.0.0.1: judge IPv4-mapped addresses as IPv4.
+    if let IpAddr::V6(v6) = ip {
+        if let Some(v4) = v6.to_ipv4_mapped() {
+            return ip_violation(IpAddr::V4(v4), policy);
+        }
+    }
     match ip {
         IpAddr::V4(v4) => {
             if v4.is_loopback() && !policy.allow_loopback {
@@ -303,6 +315,16 @@ fn ip_violation(ip: IpAddr, policy: &OutboundPolicy) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipv4_mapped_ipv6_is_judged_as_ipv4() {
+        let p = OutboundPolicy::plugin_default();
+        assert!(check_url_static("http://[::ffff:127.0.0.1]/", &p).is_err());
+        assert!(check_url_static("http://[::ffff:192.168.1.10]/", &p).is_err());
+        assert!(check_url_static("http://[::ffff:8.8.8.8]/", &p).is_ok());
+        assert!(!ip_allowed("::ffff:10.0.0.1".parse().unwrap(), &p));
+        assert!(ip_allowed("::ffff:127.0.0.1".parse().unwrap(), &OutboundPolicy::ai_endpoint()));
+    }
 
     #[test]
     fn ai_policy_allows_loopback_literals() {

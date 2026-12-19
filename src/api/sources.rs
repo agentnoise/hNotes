@@ -82,9 +82,12 @@ pub async fn add_source(
     let notes_folder = checked(&req.notes_folder)?;
     let root = resolve_effective_root(&state.storage.root_dir, &q.root)?;
     let r = root.clone();
-    let (note_path, db_path) =
+    let (note_path, db_path, row) =
         blocking(move || sources::add(&r, &folder, &notes_folder, &req.source)).await?.map_err(io_err)?;
     super::templates::index_created(&state, &q.root, &root, &note_path).await?;
+    state
+        .plugin_runtime
+        .dispatch_event(crate::plugins::runtime::PluginEvent::row("database.row_created", &db_path, &row.id).with_row(&row), Some(root));
     Ok((StatusCode::CREATED, Json(AddSourceResponse { note_path, db_path })))
 }
 
@@ -132,6 +135,12 @@ pub async fn add_existing(
     let folder = checked(&req.folder)?;
     let root = resolve_effective_root(&state.storage.root_dir, &q.root)?;
     let notes: Vec<(String, String)> = req.notes.into_iter().map(|n| (n.path, n.status)).collect();
-    let (db_path, added) = blocking(move || sources::add_existing(&root, &folder, &notes)).await?.map_err(io_err)?;
-    Ok(Json(AddExistingResponse { db_path, added }))
+    let r = root.clone();
+    let (db_path, rows) = blocking(move || sources::add_existing(&r, &folder, &notes)).await?.map_err(io_err)?;
+    for row in &rows {
+        state
+            .plugin_runtime
+            .dispatch_event(crate::plugins::runtime::PluginEvent::row("database.row_created", &db_path, &row.id).with_row(row), Some(root.clone()));
+    }
+    Ok(Json(AddExistingResponse { db_path, added: rows.len() }))
 }

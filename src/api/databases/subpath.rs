@@ -38,7 +38,7 @@ pub async fn post_database_subpath(
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
 
     match action {
-        DatabasePathAction::Rows { db_path } => handle_create_row(root_dir, db_path, body).await,
+        DatabasePathAction::Rows { db_path } => handle_create_row(&state, root_dir, db_path, body).await,
         DatabasePathAction::Reorder { db_path } => handle_reorder(root_dir, db_path, body).await,
         DatabasePathAction::Query { db_path } => handle_query(root_dir, db_path, body).await,
         _ => Err(AppError::user(
@@ -67,14 +67,20 @@ async fn read_body_as<T: serde::de::DeserializeOwned>(
 }
 
 async fn handle_create_row(
+    state: &AppState,
     root_dir: std::path::PathBuf,
     db_path: String,
     body: axum::body::Body,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let req: CreateRowRequest = read_body_as(body, "create row").await?;
     let fields = req.fields;
-    let row = blocking(move || crate::databases::storage::create_row(&root_dir, &db_path, fields))
+    let (root_c, db_c) = (root_dir.clone(), db_path.clone());
+    let row = blocking(move || crate::databases::storage::create_row(&root_c, &db_c, fields))
         .await??;
+    state.plugin_runtime.dispatch_event(
+        crate::plugins::runtime::PluginEvent::row("database.row_created", &crate::databases::storage::ensure_hnotesdb_ext(&db_path), &row.id).with_row(&row),
+        Some(root_dir),
+    );
 
     Ok((
         StatusCode::CREATED,

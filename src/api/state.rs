@@ -12,38 +12,6 @@ use tokio::sync::RwLock;
 
 use super::error::AppError;
 
-/// Process-wide blocking HTTP client for plugin `hnotes_http_fetch`.
-///
-/// reqwest's blocking client owns a private Tokio runtime; constructing a new
-/// one per AppState and then dropping it inside an async test context panics
-/// ("Cannot drop a runtime in a context where blocking is not allowed").
-/// A `OnceLock` initialized on first use sidesteps that — the runtime lives
-/// for the lifetime of the process and is never dropped.
-fn plugin_http_client() -> Arc<reqwest::blocking::Client> {
-    static CLIENT: std::sync::OnceLock<Arc<reqwest::blocking::Client>> = std::sync::OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            // Build on a fresh OS thread so the Client's internal Tokio
-            // runtime isn't created from inside an async context — otherwise
-            // dropping it (or even constructing it under #[tokio::test])
-            // panics with "Cannot drop a runtime in a context where blocking
-            // is not allowed". Joined synchronously; the OnceLock keeps the
-            // Arc alive for the lifetime of the process.
-            std::thread::spawn(|| {
-                Arc::new(
-                    reqwest::blocking::Client::builder()
-                        .timeout(std::time::Duration::from_secs(10))
-                        .user_agent("hnotes-plugin/0.24")
-                        .build()
-                        .expect("reqwest blocking client should build with defaults"),
-                )
-            })
-            .join()
-            .expect("plugin HTTP client builder thread should not panic")
-        })
-        .clone()
-}
-
 #[derive(Clone)]
 pub struct AppState {
     pub storage: Arc<StorageEngine>,
@@ -57,10 +25,11 @@ pub struct AppState {
     pub plugin_runtime: Arc<PluginRuntime>,
     pub session_max_age_hours: u64,
     pub rate_limiter: crate::api::auth::RateLimiter,
-    /// Blocking HTTP client passed to plugin host functions so
-    /// `hnotes_http_fetch` can issue outbound requests. Process-wide
-    /// singleton (see `plugin_http_client()` above).
-    pub plugin_http_client: Arc<reqwest::blocking::Client>,
+    /// The shared plugin HTTP clients for `hnotes_http_fetch`
+    /// (`plugins::http::clients()`, a process-wide singleton: reqwest's
+    /// blocking client owns a runtime that must never be dropped inside an
+    /// async context).
+    pub plugin_http_client: Arc<crate::plugins::http::PluginHttp>,
     /// Trusted reverse-proxy CIDRs for client-IP extraction.
     /// When the TCP peer matches one of these, the rate limiter reads
     /// `X-Forwarded-For` / `X-Real-IP` to identify the real client.
@@ -84,7 +53,7 @@ impl AppState {
         rate_limit_lockout_seconds: u64,
         trusted_proxies: Vec<String>,
     ) -> Self {
-        let plugin_http_client = plugin_http_client();
+        let plugin_http_client = crate::plugins::http::clients();
         let trusted_proxies = Arc::new(parse_trusted_proxies(&trusted_proxies));
         Self {
             storage,

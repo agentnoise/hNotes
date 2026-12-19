@@ -352,6 +352,7 @@ pub async fn chat(
         model: model.clone(),
         tool_defs,
         options: config.options.clone(),
+        events: Some(state.plugin_runtime.events()),
     };
 
     let sse_stream = async_stream::stream! {

@@ -129,8 +129,13 @@ pub async fn delete_database(
                 .into_response())
         }
         DatabasePathAction::Row { db_path, row_id } => {
-            blocking(move || crate::databases::storage::delete_row(&root_dir, &db_path, &row_id))
+            let (root_c, db_c, id_c) = (root_dir.clone(), db_path.clone(), row_id.clone());
+            blocking(move || crate::databases::storage::delete_row(&root_c, &db_c, &id_c))
                 .await??;
+            state.plugin_runtime.dispatch_event(
+                crate::plugins::runtime::PluginEvent::row("database.row_deleted", &crate::databases::storage::ensure_hnotesdb_ext(&db_path), &row_id),
+                Some(root_dir),
+            );
 
             Ok(StatusCode::NO_CONTENT.into_response())
         }
