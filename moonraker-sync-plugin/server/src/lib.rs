@@ -7,7 +7,8 @@
 //! Algorithm per call:
 //!   1. Read this workspace's settings via `hnotes_get_settings` (hnotes
 //!      §79; falls back to the request body, the older contract).
-//!   2. Parse `printers_json` setting into a list of printers. Each printer's
+//!   2. Read the `printers` list setting (hnotes §81 fills in each item's secret
+//!      `api_key`); older configs: parse `printers_json`. Each printer's
 //!      API key is the secret setting `printer_key:<printer id>` (kept on the
 //!      server, never in the workspace); a key still inside `printers_json`
 //!      (older configs) is used when there's no secret.
@@ -94,6 +95,7 @@ fn write_response(s: &str) -> i32 {
 #[derive(Debug)]
 struct Settings {
     db_path: Option<String>,
+    printers: Option<String>,
     printers_json: Option<String>,
     first_run_limit: Option<String>,
 }
@@ -472,6 +474,7 @@ pub extern "C" fn handle_request() -> i32 {
     };
     let settings = Settings {
         db_path: all.get("db_path").cloned(),
+        printers: all.get("printers").cloned(),
         printers_json: all.get("printers_json").cloned(),
         first_run_limit: all.get("first_run_limit").cloned(),
     };
@@ -480,10 +483,9 @@ pub extern "C" fn handle_request() -> i32 {
     if db_path.is_empty() {
         return write_response("error: db_path setting missing");
     }
-    let printers_raw = settings.printers_json.unwrap_or_else(|| "[]".to_string());
-    let printers: Vec<Printer> = match serde_json::from_str::<Vec<Printer>>(&printers_raw) {
-        Ok(p) => with_secret_keys(p, &all),
-        Err(_) => return write_response("error: printers_json invalid"),
+    let printers = match parse_printers(settings.printers.as_deref(), settings.printers_json.as_deref(), &all) {
+        Ok(p) => p,
+        Err(e) => return write_response(&e),
     };
     if printers.is_empty() {
         return write_response("no printers configured");
@@ -629,6 +631,28 @@ pub extern "C" fn handle_request() -> i32 {
         }
     }
     write_response(&parts.join(" "))
+}
+
+/// The printers to poll. hnotes 0.53+ (§81) gives the `printers` list setting
+/// with each item's secret `api_key` already filled in. Older configs kept a
+/// `printers_json` string and `printer_key:<id>` secrets; those are still read
+/// when `printers` is empty.
+fn parse_printers(
+    printers: Option<&str>,
+    printers_json: Option<&str>,
+    settings: &std::collections::BTreeMap<String, String>,
+) -> Result<Vec<Printer>, String> {
+    let list: Vec<Printer> = match printers.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => serde_json::from_str(raw).map_err(|_| "error: printers setting invalid".to_string())?,
+        None => Vec::new(),
+    };
+    let list = if list.is_empty() {
+        let raw = printers_json.unwrap_or("[]");
+        serde_json::from_str(raw).map_err(|_| "error: printers_json invalid".to_string())?
+    } else {
+        list
+    };
+    Ok(with_secret_keys(list, settings))
 }
 
 /// Fill each printer's API key from the secret setting
@@ -839,5 +863,19 @@ mod tests {
         assert_eq!(out[0].api_key.as_deref(), Some("old"));
         assert_eq!(out[1].api_key.as_deref(), Some("kb"));
         assert_eq!(out[2].api_key, None);
+    }
+
+    #[test]
+    fn printers_list_setting_wins_over_the_older_json() {
+        let settings = std::collections::BTreeMap::new();
+        let list = r#"[{"id":"p1","name":"Voron","url":"http://v","api_key":"k1"}]"#;
+        let old = r#"[{"id":"x","name":"Old","url":"http://o"}]"#;
+        let out = parse_printers(Some(list), Some(old), &settings).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].api_key.as_deref(), Some("k1"));
+        let out = parse_printers(Some("[]"), Some(old), &settings).unwrap();
+        assert_eq!(out[0].name, "Old");
+        assert!(parse_printers(Some("{"), None, &settings).is_err());
+        assert!(parse_printers(None, None, &settings).unwrap().is_empty());
     }
 }

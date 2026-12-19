@@ -1,7 +1,7 @@
 // Plugin surface: list/get/upload + enable/disable/delete + per-plugin settings.
 // §79: enabled state and settings are per workspace (the `root` argument).
 
-import { rootQuery } from './url';
+import { rootQuery, encodePathSegments } from './url';
 import { request, fetchWithTimeout, handleErrorResponse, API_BASE } from './http';
 import type {
   ListPluginsResponse,
@@ -108,4 +108,29 @@ export async function installFromRegistry(
     method: 'POST',
     body: JSON.stringify({ id, version }),
   });
+}
+
+/** A plugin call may run up to the server's 120 s per-call limit (§80). */
+const PLUGIN_CALL_TIMEOUT_MS = 125_000;
+
+/** §81 — call one of a plugin's declared server endpoints for the workspace
+ *  (POST, JSON body) and return its reply as text. Used by plugin commands,
+ *  endpoint fences and the sandboxed-view broker. */
+export async function callPluginEndpoint(
+  pluginId: string,
+  endpoint: string,
+  body: unknown,
+  root?: string,
+): Promise<string> {
+  const url = `${API_BASE}/plugins/${encodeURIComponent(pluginId)}/${encodePathSegments(endpoint)}${rootQuery(root)}`;
+  const response = await fetchWithTimeout(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  }, PLUGIN_CALL_TIMEOUT_MS);
+  if (!response.ok) {
+    return handleErrorResponse(response, url);
+  }
+  return response.text();
 }

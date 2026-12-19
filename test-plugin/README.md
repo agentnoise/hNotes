@@ -9,12 +9,19 @@ end-to-end.
 
 | Surface                       | What's in the manifest                                                                           |
 | ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| All 4 permissions             | `read_notes`, `write_notes`, `read_databases`, `http_fetch`                                      |
-| Server WASM                   | `server/index.wasm` — minimal valid module exporting `memory` + `handle_request`                 |
-| Server endpoints              | `ping`, `echo` (declared so they appear in the loaded manifest; see "What doesn't work yet")     |
-| Client JS                     | `client/index.js` — implements `registerSlashCommands`, `registerSettingsPanel`, `cleanup`       |
-| 3 slash commands              | `stamp` (insert ISO timestamp), `uuid` (insert random UUID), `duck` (insert a 🦆-family emoji)  |
-| Settings of every type        | `string` (greeting), `number` (count), `boolean` (enabled), `select` (mode: plain/bold/italic)   |
+| 4 permissions                 | `read_notes`, `write_notes`, `read_databases`, `http_fetch`                                      |
+| Server WASM                   | `server/index.wasm` (from `server/index.wat`), exporting `memory` + `handle_request`              |
+| Server endpoints              | `ping`, `echo` (the marker/list exercise below), `command`, `fence`, `view` (§81 replies)         |
+| Slash command                 | 🧪 **Test: stamp** → `command`                                                                    |
+| Palette command               | **Test plugin: stamp** → `command`                                                               |
+| Endpoint fence                | ```` ```testfence ```` → `fence`, which replies with an SVG badge                                |
+| View fence                    | ```` ```testview ```` → `views/fence.html` in a sandboxed frame                                  |
+| Settings view                 | `views/settings.html` in a sandboxed frame, below the form                                       |
+| Settings of every type        | `string`, `number`, `boolean`, `select`, and a `list` (Tokens) with a secret field               |
+
+Plugins don't run JavaScript in the hnotes page (§81, client model A): the
+manifest declares what the plugin adds, hnotes runs it, and views are
+single HTML files in a locked-down frame. See "Plugins" in hnotes Docs.
 
 ## Build
 
@@ -34,29 +41,34 @@ does on the server side, edit `test-plugin/server/index.wat` and rerun
 
 1. Open hnotes → Settings → Plugins.
 2. Click **Install Plugin** and pick `hnotes-test-plugin.zip`.
-3. The plugin appears as **Disabled**. Confirm: name `hnotes Test
-   Plugin`, version `1.0.0`, description visible, 4 permission badges.
-4. Click **Enable**. Backend logs
-   `Plugin 'hnotes-test-plugin' WASM loaded with 2 permitted endpoints`.
-   Status flips to **Enabled**.
-5. Reload the app so `syncPluginClients()` runs on mount.
+3. The plugin appears as **Disabled**, version `2.0.0`, 4 permission badges.
+4. Click **Enable**. Its commands and fences are registered straight away.
 
-### Slash commands (client JS hooks)
+### Commands
 
-Open any note, type `/`. Three new entries should appear with the
-`plugin:hnotes-test-plugin:*` id prefix:
+The WAT server can't parse JSON, so it tells requests apart by the body:
+hnotes sends `{"kind":"…", …}` with `kind` first, and the letter after it
+picks a fixed reply (`c`/`s` command, `f` fence, `v` view). Bodies over
+4 KB fall through to the marker exercise.
 
-- 🧪 **Test: stamp** — inserts `[hnotes-test-plugin <ISO timestamp>]`
-- 🆔 **Test: UUID** — inserts a random UUID
-- 🦆 **Test: duck** — inserts a 🦆 / 🐤 / 🐣 / 🐥 emoji
+- Type `/` in a note and pick 🧪 **Test: stamp**: `[hnotes-test-plugin stamp]`
+  is inserted and a "Test plugin: stamped" toast shows.
+- ⌘/ → **Test plugin: stamp** does the same in the note focused last.
 
-### Settings panel (custom UI hook)
+### Fences
 
-Click the ⚙️ gear on the plugin card. The custom
-`registerSettingsPanel(container)` UI renders: Greeting (string),
-Stamp count (number), Use exclamation marks (boolean), Output mode
-(select). Edit + Save → `PUT /api/v1/plugins/hnotes-test-plugin/settings`.
-Click "Reload from server" → values round-trip from disk.
+- A ```` ```testfence ```` block shows a blue "hnotes test fence" SVG badge
+  (from the `fence` endpoint, cleaned by hnotes).
+- A ```` ```testview ```` block shows the sandboxed view: the fence text, a
+  word count that follows your typing, and **Ping the plugin's server**
+  (a `call` to `view` → `{"pong":true,…}`).
+
+### Settings
+
+Click the ⚙️ gear: the form (all five types, including the Tokens list
+with a secret Token field per item), and below it the sandboxed settings
+view, which reads the settings (secret values never reach it) and can
+save a new greeting.
 
 ### Server host functions (WASM I/O)
 
@@ -143,8 +155,8 @@ deleted.
 ## What works end-to-end vs. what's a stub
 
 As of backend v0.24.9, **every part of §36 is wired** end-to-end:
-install / list / enable / disable / delete, settings GET+PUT, client-JS
-serving, WASM endpoint dispatch via `handle_request`, and all five host
+install / list / enable / disable / delete, settings GET+PUT, view
+serving (§81), WASM endpoint dispatch via `handle_request`, and all five host
 functions under the `hnotes` namespace.
 
 ### Host function ABI
@@ -181,8 +193,9 @@ hnotes_http_fetch    (url_ptr, url_len, method_ptr, method_len,
 
 ```
 manifest.json
-client/index.js
 server/index.wasm
+views/fence.html
+views/settings.html
 ```
 
 The installer enforces `manifest.json` at the archive root (or inside a

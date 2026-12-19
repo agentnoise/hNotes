@@ -43,6 +43,12 @@ export function clearLogEditor(editor: Editor): void {
   if (source?.editor === editor) source = null;
 }
 
+/** The note editor focused last, and its note (§81 plugin palette commands
+ *  insert there). Null when none, or it was destroyed. */
+export function getLastFocusedEditor(): { editor: Editor; path: string } | null {
+  return source && !source.editor.isDestroyed ? { editor: source.editor, path: source.path } : null;
+}
+
 /** Whether there is an editor to log from. */
 export function canLogToProject(): boolean {
   return !!source && !source.editor.isDestroyed;

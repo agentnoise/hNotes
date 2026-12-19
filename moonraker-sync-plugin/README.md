@@ -22,25 +22,30 @@ hnotes plugin running inside the same backend container.
 Install the plugin once (Settings → Plugins → Install plugin → pick
 `moonraker-sync.zip`). It is then enabled and set up **per workspace**:
 open the workspace the prints should go to, click **Enable**, then the
-⚙️ gear on the plugin card to open the **Configure** panel. Settings
-are saved in that workspace (`.hnotes/config/plugins.json`).
+⚙️ gear on the plugin card to open its settings. hnotes draws the form
+from the manifest (the plugin ships no app code, §81). Settings are saved
+in that workspace (`.hnotes/config/plugins.json`).
 
 1. **Database path** — relative to the workspace, no extension. Default
    `print-history` → produces `<workspace>/print-history.hnotesdb`.
-2. **Printers** — click *Add printer* and fill in:
+2. **Printers** — click *+ Add* and fill in:
    - **Name** — e.g. `Voron 2.4`.
    - **Moonraker URL** — `http://192.168.1.50:7125`.
    - **API key** — optional, only needed if Moonraker's
      `[authorization]` module is enabled. Kept on the hnotes server
-     (encrypted), never in the workspace or git; the panel shows
-     "Saved" once one is set.
-   - Click **Test connection** to verify the URL is reachable from
-     your browser.
+     (encrypted), never in the workspace or git; the field shows
+     "Saved" once one is set. Removing a printer drops its key.
 3. Click **Save**.
 
 The scheduler polls every 60 seconds, for each workspace that has the
-plugin enabled. Click **Sync now** in the panel to poll right away with
-the saved settings.
+plugin enabled. To poll right away, run **Moonraker: sync printers now**
+from the command palette (⌘/).
+
+Upgrading from 1.x: the printer list moved from the `printers_json`
+setting (edited by the old Configure panel) to the `printers` list
+setting. The plugin still reads `printers_json` and the old
+`printer_key:<id>` keys while `printers` is empty, so syncing keeps
+working; re-enter the printers in the form to move them over.
 
 ## What gets synced
 

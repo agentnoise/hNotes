@@ -1,0 +1,74 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- hnotes test plugin: a sandboxed settings view (§81). It reads and saves
+     the plugin's settings through hnotes; secret values never reach it. -->
+<style>
+  body { margin: 0; padding: 10px 12px; font: 13px/1.5 var(--font-sans, system-ui, sans-serif);
+         color: var(--color-text-primary, #222); background: var(--color-surface-primary, #fff); }
+  label { display: flex; flex-direction: column; gap: 4px; max-width: 320px; }
+  input, button { font: inherit; padding: 4px 8px; border-radius: 6px; color: inherit;
+                  border: 1px solid var(--color-border-primary, #ddd); background: var(--color-surface-secondary, #fafafa); }
+  button { cursor: pointer; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  pre { margin: 8px 0 0; padding: 8px; border-radius: 6px; font-size: 11px;
+        background: var(--color-code-background, #f4f4f5); color: var(--color-code-text, #222); }
+  .muted { color: var(--color-text-secondary, #666); }
+</style>
+</head>
+<body>
+  <div class="muted">Settings view (sandboxed) — reads and saves through hnotes.</div>
+  <label class="row">Greeting <input id="greeting" type="text"></label>
+  <div class="row"><button id="save" type="button">Save greeting</button><span id="status" class="muted"></span></div>
+  <pre id="dump"></pre>
+<script>
+  let next = 1;
+  let current = {};
+  const pending = new Map();
+  function send(msg) {
+    return new Promise((resolve, reject) => {
+      const id = next++;
+      pending.set(id, { resolve, reject });
+      parent.postMessage(Object.assign({ hnotes: 1, id }, msg), '*');
+    });
+  }
+  function resize() {
+    parent.postMessage({ hnotes: 1, type: 'resize', height: document.body.scrollHeight }, '*');
+  }
+  async function load() {
+    const res = await send({ type: 'getSettings' });
+    current = res.settings || {};
+    document.getElementById('greeting').value = current.greeting || '';
+    document.getElementById('dump').textContent = JSON.stringify(res, null, 2);
+    resize();
+  }
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (!m || m.hnotes !== 1) return;
+    if (m.type === 'init') {
+      for (const [k, v] of Object.entries(m.context.theme || {})) {
+        if (k.startsWith('--')) document.documentElement.style.setProperty(k, v);
+      }
+      load().catch((err) => { document.getElementById('status').textContent = err.message; });
+    } else if (m.type === 'reply' && pending.has(m.id)) {
+      const p = pending.get(m.id);
+      pending.delete(m.id);
+      m.ok ? p.resolve(m.result) : p.reject(new Error(m.error));
+    }
+  });
+  document.getElementById('save').addEventListener('click', async () => {
+    const status = document.getElementById('status');
+    try {
+      const settings = Object.assign({}, current, { greeting: document.getElementById('greeting').value });
+      await send({ type: 'saveSettings', settings, secrets: {} });
+      status.textContent = 'Saved';
+      await load();
+    } catch (err) {
+      status.textContent = 'error: ' + err.message;
+    }
+  });
+  parent.postMessage({ hnotes: 1, type: 'ready' }, '*');
+</script>
+</body>
+</html>

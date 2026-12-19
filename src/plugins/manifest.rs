@@ -93,19 +93,90 @@ pub struct PluginScheduleConfig {
     pub endpoint: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// §81 client model A: what a plugin adds to the app is *declared* here and
+/// run by hnotes. A plugin ships no JavaScript into the app page: commands and
+/// fences call the plugin's own server endpoints, and rich views are single
+/// HTML files hnotes shows in a sandboxed frame.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PluginClientConfig {
-    pub js: String,
-    #[serde(default)]
+    /// Before §81: a JS module the app imported into its own page. No longer
+    /// run; a manifest that still declares it is refused at install, and an
+    /// older install that has it is reported as needing an update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub js: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slash_commands: Vec<SlashCommandDef>,
+    /// Command-palette commands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<CommandDef>,
+    /// Fenced code-block languages the plugin renders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fences: Vec<FenceDef>,
+    /// A single HTML file shown (sandboxed) on the plugin's settings page,
+    /// below the form drawn from `settings`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_view: Option<String>,
 }
 
+/// A `/` command. Choosing it calls `endpoint` (POST) with the open note and
+/// the selection; the reply may insert Markdown, show a message or open a note.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SlashCommandDef {
     pub id: String,
     pub label: String,
     #[serde(default)]
     pub description: String,
+    /// One emoji or short symbol shown in the menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub endpoint: String,
+}
+
+/// A command-palette command. Same call and reply as a slash command.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CommandDef {
+    pub id: String,
+    pub title: String,
+    pub endpoint: String,
+}
+
+/// A fenced code-block language. Either `endpoint` (the server returns HTML
+/// or SVG, which hnotes cleans) or `view` (a sandboxed HTML view is given the
+/// fence text), not both.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FenceDef {
+    pub language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+}
+
+/// Fence languages hnotes renders itself; a plugin can't take them over.
+pub const BUILTIN_FENCE_LANGUAGES: &[&str] = &["query", "mermaid"];
+
+/// Settings page names a plugin endpoint can't use, because the app's own
+/// plugin routes sit at those paths.
+const RESERVED_ENDPOINTS: &[&str] = &["settings", "client", "enable", "disable"];
+
+impl PluginClientConfig {
+    /// Every HTML view the manifest declares (served by
+    /// `GET /api/v1/plugins/:id/client/*path`, nothing else is).
+    pub fn view_paths(&self) -> Vec<&str> {
+        self.settings_view
+            .iter()
+            .map(String::as_str)
+            .chain(self.fences.iter().filter_map(|f| f.view.as_deref()))
+            .collect()
+    }
+}
+
+impl PluginManifest {
+    /// True for an install from before §81 that still relies on client JS.
+    pub fn has_legacy_client_js(&self) -> bool {
+        self.client.as_ref().is_some_and(|c| c.js.is_some())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -115,6 +186,12 @@ pub enum PluginSettingType {
     Number,
     Boolean,
     Select,
+    /// §81 — a list of items, each with the `fields` declared on the setting
+    /// (scalar types only). Stored as a JSON array string; every item carries
+    /// an `id` (set by hnotes). A secret field is kept per item on the server
+    /// under `<key>.<field>:<item id>` and merged back into the item in what
+    /// the plugin sees.
+    List,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,6 +212,9 @@ pub struct PluginSettingDef {
     /// list, e.g. per printer).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret: bool,
+    /// §81 — the fields of each item of a `list` setting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<PluginSettingDef>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -162,7 +242,22 @@ pub struct InstalledPlugin {
     pub status: PluginStatus,
 }
 
+/// Validate a manifest being installed. Refuses anything that isn't allowed
+/// for new plugins, including pre-§81 `client.js`.
 pub fn validate_manifest(json: &serde_json::Value) -> Result<PluginManifest, String> {
+    check_manifest(json, true)
+}
+
+/// Read the manifest of a plugin that is already installed. Same core checks,
+/// but an install from before §81 (client JS, older setting keys) still loads
+/// so its server side keeps running and it can be updated or removed; its
+/// client part is ignored (see [`PluginManifest::has_legacy_client_js`]).
+pub fn load_installed_manifest(json: &serde_json::Value) -> Result<PluginManifest, String> {
+    let strict = json.pointer("/client/js").is_none();
+    check_manifest(json, strict)
+}
+
+fn check_manifest(json: &serde_json::Value, strict: bool) -> Result<PluginManifest, String> {
     let id = json
         .get("id")
         .and_then(|v| v.as_str())
@@ -231,9 +326,28 @@ pub fn validate_manifest(json: &serde_json::Value) -> Result<PluginManifest, Str
         );
     }
 
+    if !strict {
+        return Ok(manifest);
+    }
+
+    let endpoints: &[String] = manifest.server.as_ref().map_or(&[], |s| &s.endpoints);
+    if let Some(e) = endpoints.iter().find(|e| RESERVED_ENDPOINTS.contains(&e.as_str())) {
+        return Err(format!("'server.endpoints' can't use the reserved name '{e}'"));
+    }
+    let declared = |what: &str, endpoint: &str| -> Result<(), String> {
+        if endpoints.iter().any(|e| e == endpoint) {
+            Ok(())
+        } else {
+            Err(format!("{what} calls endpoint '{endpoint}', which isn't in 'server.endpoints'"))
+        }
+    };
+
     if let Some(ref client) = manifest.client {
-        if client.js.trim().is_empty() {
-            return Err("'client.js' cannot be empty".to_string());
+        if client.js.is_some() {
+            return Err("'client.js' is no longer supported: plugins don't run JavaScript in \
+                the app. Declare slash_commands, commands, fences and views in the manifest \
+                instead (see \"Plugins\" in hnotes Docs)"
+                .to_string());
         }
         for cmd in &client.slash_commands {
             if cmd.id.trim().is_empty() {
@@ -242,10 +356,82 @@ pub fn validate_manifest(json: &serde_json::Value) -> Result<PluginManifest, Str
             if cmd.label.trim().is_empty() {
                 return Err("'client.slash_commands[].label' cannot be empty".to_string());
             }
+            declared(&format!("slash command '{}'", cmd.id), &cmd.endpoint)?;
+        }
+        for cmd in &client.commands {
+            if cmd.id.trim().is_empty() || cmd.title.trim().is_empty() {
+                return Err("'client.commands[]' needs an 'id' and a 'title'".to_string());
+            }
+            declared(&format!("command '{}'", cmd.id), &cmd.endpoint)?;
+        }
+        let mut languages = std::collections::HashSet::new();
+        for fence in &client.fences {
+            let lang = fence.language.trim().to_ascii_lowercase();
+            if lang.is_empty() || !lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                return Err(format!("fence language '{}' must be letters, digits, '-' or '_'", fence.language));
+            }
+            if BUILTIN_FENCE_LANGUAGES.contains(&lang.as_str()) {
+                return Err(format!("fence language '{lang}' is built into hnotes"));
+            }
+            if !languages.insert(lang.clone()) {
+                return Err(format!("fence language '{lang}' is declared twice"));
+            }
+            match (&fence.endpoint, &fence.view) {
+                (Some(e), None) => declared(&format!("fence '{lang}'"), e)?,
+                (None, Some(_)) => {}
+                _ => return Err(format!("fence '{lang}' needs exactly one of 'endpoint' or 'view'")),
+            }
+        }
+        for view in client.view_paths() {
+            validate_view_path(view)?;
         }
     }
 
+    validate_settings(&manifest.settings, false)?;
+
     Ok(manifest)
+}
+
+/// A view is one self-contained HTML file inside the plugin.
+fn validate_view_path(path: &str) -> Result<(), String> {
+    if crate::storage::path_util::validate_user_path(path, false).is_err() {
+        return Err(format!("view '{path}' is not a valid relative path"));
+    }
+    if !path.to_ascii_lowercase().ends_with(".html") {
+        return Err(format!("view '{path}' must be an .html file"));
+    }
+    Ok(())
+}
+
+fn validate_settings(defs: &[PluginSettingDef], in_list: bool) -> Result<(), String> {
+    let mut keys = std::collections::HashSet::new();
+    for d in defs {
+        let key = d.key.trim();
+        if key.is_empty() || key.contains(':') || key.contains('.') {
+            return Err(format!("setting key '{}' can't be empty or contain ':' or '.'", d.key));
+        }
+        if !keys.insert(key) {
+            return Err(format!("setting '{key}' is declared twice"));
+        }
+        if d.setting_type == PluginSettingType::List {
+            if in_list {
+                return Err(format!("list field '{key}' can't itself be a list"));
+            }
+            if d.secret {
+                return Err(format!("list setting '{key}' can't be secret; mark its fields secret"));
+            }
+            if d.fields.is_empty() {
+                return Err(format!("list setting '{key}' needs 'fields'"));
+            }
+            if d.fields.iter().any(|f| f.key == "id") {
+                return Err(format!("list setting '{key}': 'id' is set by hnotes, not a field"));
+            }
+            validate_settings(&d.fields, true)?;
+        } else if !d.fields.is_empty() {
+            return Err(format!("setting '{key}' has 'fields' but isn't a list"));
+        }
+    }
+    Ok(())
 }
 
 pub fn validate_plugin_id(id: &str) -> Result<(), String> {
@@ -287,9 +473,8 @@ mod tests {
                 "endpoints": ["/hello"]
             },
             "client": {
-                "js": "client.js",
                 "slash_commands": [
-                    {"id": "hello", "label": "Hello", "description": "Say hello"}
+                    {"id": "hello", "label": "Hello", "description": "Say hello", "endpoint": "/hello"}
                 ]
             },
             "settings": [
@@ -380,10 +565,87 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_manifest_empty_client_js() {
+    fn test_validate_manifest_refuses_client_js_but_loads_old_installs() {
         let mut json = valid_manifest_json();
-        json["client"]["js"] = serde_json::Value::String("  ".to_string());
+        json["client"]["js"] = serde_json::json!("client.js");
+        let err = validate_manifest(&json).unwrap_err();
+        assert!(err.contains("no longer supported"), "{err}");
+        let m = load_installed_manifest(&json).expect("an old install still loads");
+        assert!(m.has_legacy_client_js());
+        assert!(!validate_manifest(&valid_manifest_json()).unwrap().has_legacy_client_js());
+    }
+
+    #[test]
+    fn test_client_declarations_must_name_declared_endpoints() {
+        let mut json = valid_manifest_json();
+        json["client"]["slash_commands"][0]["endpoint"] = serde_json::json!("/nope");
+        assert!(validate_manifest(&json).unwrap_err().contains("isn't in 'server.endpoints'"));
+
+        let mut json = valid_manifest_json();
+        json["client"]["commands"] = serde_json::json!([{ "id": "go", "title": "Go", "endpoint": "/hello" }]);
+        assert!(validate_manifest(&json).is_ok());
+        json["client"]["commands"][0]["endpoint"] = serde_json::json!("/other");
         assert!(validate_manifest(&json).is_err());
+
+        let mut json = valid_manifest_json();
+        json["server"]["endpoints"] = serde_json::json!(["settings"]);
+        json["client"] = serde_json::json!({});
+        assert!(validate_manifest(&json).unwrap_err().contains("reserved"));
+    }
+
+    #[test]
+    fn test_fences_and_views() {
+        let with_fences = |fences: serde_json::Value| {
+            let mut json = valid_manifest_json();
+            json["client"]["fences"] = fences;
+            validate_manifest(&json)
+        };
+        assert!(with_fences(serde_json::json!([{ "language": "chart2", "endpoint": "/hello" }])).is_ok());
+        assert!(with_fences(serde_json::json!([{ "language": "cut-list", "view": "views/cut.html" }])).is_ok());
+        // Built-in languages, both or neither of endpoint/view, duplicates, odd names.
+        assert!(with_fences(serde_json::json!([{ "language": "Mermaid", "endpoint": "/hello" }])).is_err());
+        assert!(with_fences(serde_json::json!([{ "language": "x", "endpoint": "/hello", "view": "a.html" }])).is_err());
+        assert!(with_fences(serde_json::json!([{ "language": "x" }])).is_err());
+        assert!(with_fences(serde_json::json!([
+            { "language": "x", "view": "a.html" }, { "language": "X", "view": "b.html" }
+        ])).is_err());
+        assert!(with_fences(serde_json::json!([{ "language": "a b", "view": "a.html" }])).is_err());
+        // A view is a relative .html path.
+        assert!(with_fences(serde_json::json!([{ "language": "x", "view": "../a.html" }])).is_err());
+        assert!(with_fences(serde_json::json!([{ "language": "x", "view": "a.js" }])).is_err());
+
+        let mut json = valid_manifest_json();
+        json["client"]["settings_view"] = serde_json::json!("settings.html");
+        json["client"]["fences"] = serde_json::json!([{ "language": "x", "view": "x.html" }]);
+        let m = validate_manifest(&json).unwrap();
+        assert_eq!(m.client.unwrap().view_paths(), vec!["settings.html", "x.html"]);
+    }
+
+    #[test]
+    fn test_list_settings() {
+        let with_settings = |settings: serde_json::Value| {
+            let mut json = valid_manifest_json();
+            json["settings"] = settings;
+            validate_manifest(&json)
+        };
+        let printers = serde_json::json!([{ "key": "printers", "label": "Printers", "type": "list", "fields": [
+            { "key": "name", "label": "Name", "type": "string", "required": true },
+            { "key": "api_key", "label": "API key", "type": "string", "secret": true }
+        ]}]);
+        let m = with_settings(printers).unwrap();
+        assert_eq!(m.settings[0].setting_type, PluginSettingType::List);
+        assert_eq!(m.settings[0].fields.len(), 2);
+        // No fields, nested lists, an `id` field, a secret list, fields on a non-list,
+        // dotted or duplicate keys.
+        let field = serde_json::json!({ "key": "a", "label": "A", "type": "string" });
+        let list = |fields: serde_json::Value| serde_json::json!([{ "key": "l", "label": "L", "type": "list", "fields": fields }]);
+        assert!(with_settings(list(serde_json::json!([]))).is_err());
+        assert!(with_settings(list(serde_json::json!([{ "key": "n", "label": "N", "type": "list", "fields": [field] }]))).is_err());
+        assert!(with_settings(list(serde_json::json!([{ "key": "id", "label": "Id", "type": "string" }]))).is_err());
+        assert!(with_settings(serde_json::json!([{ "key": "l", "label": "L", "type": "list", "secret": true, "fields": [field] }])).is_err());
+        assert!(with_settings(serde_json::json!([{ "key": "s", "label": "S", "type": "string", "fields": [field] }])).is_err());
+        assert!(with_settings(serde_json::json!([{ "key": "a.b", "label": "S", "type": "string" }])).is_err());
+        assert!(with_settings(serde_json::json!([field, field])).is_err());
     }
 
     #[test]
@@ -538,7 +800,7 @@ mod tests {
     #[test]
     fn test_schedule_validation_ok() {
         let mut json = valid_manifest_json();
-        json["server"]["endpoints"] = serde_json::json!(["poll"]);
+        json["server"]["endpoints"] = serde_json::json!(["poll", "/hello"]);
         json["server"]["schedule"] =
             serde_json::json!({ "every_seconds": 60, "endpoint": "poll" });
         let m = validate_manifest(&json).expect("ok");

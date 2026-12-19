@@ -105,6 +105,10 @@ pub struct PluginSummary {
     pub status: String,
     pub has_server: bool,
     pub has_client: bool,
+    /// §81 — installed before client model A and still relies on client JS,
+    /// which is no longer run: the plugin needs an update.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_client: bool,
 }
 
 impl From<&InstalledPlugin> for PluginSummary {
@@ -118,6 +122,7 @@ impl From<&InstalledPlugin> for PluginSummary {
             status: p.status.to_string(),
             has_server: p.manifest.server.is_some(),
             has_client: p.manifest.client.is_some(),
+            legacy_client: p.manifest.has_legacy_client_js(),
         }
     }
 }
@@ -153,6 +158,9 @@ pub struct PluginDetailResponse {
     pub status: String,
     pub has_server: bool,
     pub has_client: bool,
+    /// §81 — see [`PluginSummary::legacy_client`].
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_client: bool,
     /// The workspace's (non-secret) settings.
     pub settings: HashMap<String, String>,
     /// §79 — names of the secret settings set for this workspace. Secret
@@ -163,15 +171,14 @@ pub struct PluginDetailResponse {
     /// use this, but it's served alongside `client` for symmetry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server: Option<PluginServerConfig>,
-    /// Client-side config (JS module path + slash commands). The frontend's
-    /// `pluginLoader.syncPluginClients()` reads `client.js` to know which
-    /// file to import — without this field the loader can't find the
-    /// module and the plugin's slash commands never register.
+    /// §81 client config: the slash commands, palette commands, fences and
+    /// settings view the plugin declares. The frontend's
+    /// `pluginLoader.syncPluginClients()` registers them from this.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client: Option<PluginClientConfig>,
     /// Setting *definitions* from the manifest (key, label, type, required,
     /// default, options[]). The Settings UI reads this to render an auto-
-    /// form when the plugin doesn't provide a custom `registerSettingsPanel`.
+    /// form (§81: including `list` settings and their `fields`).
     /// Distinct from `settings` above, which is the current key→value bag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub setting_defs: Vec<PluginSettingDef>,
@@ -211,6 +218,7 @@ pub async fn get_plugin_detail(
         status: plugin.status.to_string(),
         has_server: plugin.manifest.server.is_some(),
         has_client: plugin.manifest.client.is_some(),
+        legacy_client: plugin.manifest.has_legacy_client_js(),
         settings,
         secrets_set,
         server: plugin.manifest.server.clone(),
@@ -419,6 +427,10 @@ pub async fn update_plugin_settings(
         for (k, v) in &secret_updates {
             store.set(&ws, &plugin_id, k, v.as_deref())?;
         }
+        // §81: drop the secrets of list items that were removed.
+        for k in pws::orphaned_list_secrets(m, &plain, &store.keys_set(&ws, &plugin_id)) {
+            store.set(&ws, &plugin_id, &k, None)?;
+        }
         Ok(())
     })
     .await??;
@@ -426,12 +438,22 @@ pub async fn update_plugin_settings(
     Ok((StatusCode::OK, Json(serde_json::json!({ "status": "ok" }))))
 }
 
+/// §81 — Content-Security-Policy for a plugin view. `sandbox allow-scripts`
+/// gives the view an opaque origin (no hnotes cookies, storage or DOM, even if
+/// opened directly), and `default-src 'none'` stops it loading or sending
+/// anything: its only way out is `postMessage` to the hnotes page, which
+/// checks each request against the plugin's manifest.
+pub const PLUGIN_VIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; \
+    script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; \
+    font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; \
+    frame-ancestors 'self'";
+
 /// GET /api/v1/plugins/:id/client/*filename
 ///
-/// Serves the plugin's client JS module so the frontend's pluginLoader
-/// can `import()` it. Only the file declared by `manifest.client.js` is
-/// served — anything else is 404. Path is canonicalized under the
-/// plugin's directory to defeat traversal (`..`, absolute paths).
+/// §81 — serves one of the plugin's declared HTML views (`client.settings_view`
+/// or a fence's `view`) for the sandboxed frame. Anything not declared is 404,
+/// and an install from before §81 serves nothing (its client JS isn't run).
+/// Path is canonicalized under the plugin's directory to defeat traversal.
 pub async fn serve_plugin_client(
     State(state): State<AppState>,
     axum::extract::Path((plugin_id, filename)): axum::extract::Path<(String, String)>,
@@ -442,31 +464,19 @@ pub async fn serve_plugin_client(
     let storage = state.storage.clone();
     let bytes = blocking(move || -> io::Result<Option<Vec<u8>>> {
         let root = storage.root_dir();
-        let plugin = match plugins::get_plugin(root, &pid)? {
-            Some(p) => p,
-            None => return Ok(None),
-        };
-        let declared = match plugin.manifest.client.as_ref() {
-            Some(c) => c.js.clone(),
-            None => {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "Plugin has no client",
-                ));
-            }
-        };
-        // Only the manifest's declared client file may be fetched. Plugins
-        // can't expose arbitrary in-zip files this way.
-        if declared != filename {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "File is not the declared client module",
-            ));
+        let Some(plugin) = plugins::get_plugin(root, &pid)? else { return Ok(None) };
+        let declared = !plugin.manifest.has_legacy_client_js()
+            && plugin
+                .manifest
+                .client
+                .as_ref()
+                .is_some_and(|c| c.view_paths().contains(&filename.as_str()));
+        if !declared {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "Not a declared plugin view"));
         }
         let plugin_dir = root.join(plugins::PLUGINS_DIR).join(&pid);
         let safe = crate::storage::PathUtil::sanitize_path(&plugin_dir, &filename)?;
-        let bytes = std::fs::read(&safe)?;
-        Ok(Some(bytes))
+        Ok(Some(std::fs::read(&safe)?))
     })
     .await??
     .ok_or_else(|| not_found("Plugin not found"))?;
@@ -474,11 +484,11 @@ pub async fn serve_plugin_client(
     Ok((
         StatusCode::OK,
         [
-            (
-                axum::http::header::CONTENT_TYPE,
-                "text/javascript; charset=utf-8",
-            ),
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8"),
             (axum::http::header::CACHE_CONTROL, "no-store"),
+            (axum::http::header::CONTENT_SECURITY_POLICY, PLUGIN_VIEW_CSP),
+            (axum::http::header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
         bytes,
     )

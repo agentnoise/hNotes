@@ -134,4 +134,5 @@ export {
   getPluginRegistry,
   refreshPluginRegistry,
   installFromRegistry,
+  callPluginEndpoint,
 } from './plugins';

@@ -706,7 +706,7 @@ The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare 
 
 | Method | Path                                   | Description                                                           |
 | ------ | -------------------------------------- | --------------------------------------------------------------------- |
-| POST   | `/api/v1/plugins`                      | Upload a plugin `.zip` (manifest + WASM + client)                     |
+| POST   | `/api/v1/plugins`                      | Upload a plugin `.zip` (manifest + WASM + HTML views)                 |
 | GET    | `/api/v1/plugins`                      | List installed plugins (`enabled` = in this workspace)                |
 | GET    | `/api/v1/plugins/:id`                  | Get plugin detail (this workspace's settings + `secrets_set`)         |
 | PUT    | `/api/v1/plugins/:id/enable`           | Enable a plugin in this workspace                                     |
@@ -714,7 +714,7 @@ The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare 
 | DELETE | `/api/v1/plugins/:id`                  | Delete a plugin (from the server, with its saved secrets)             |
 | GET    | `/api/v1/plugins/:id/settings`         | Read this workspace's settings (JSON object, secrets left out)        |
 | PUT    | `/api/v1/plugins/:id/settings`         | Update this workspace's settings and secrets                          |
-| GET    | `/api/v1/plugins/:id/client/*filename` | Serve the plugin's client bundle (if `client` block present)          |
+| GET    | `/api/v1/plugins/:id/client/*filename` | Serve one of the plugin's declared HTML views, sandboxed (§81)        |
 | ANY    | `/api/v1/plugins/:id/*endpoint_path`   | Dispatch an HTTP request to the plugin's `handle_request` WASM export |
 
 **Per workspace (§79).** A plugin is installed once for the server, but enabled and configured per workspace. Every route above takes `?root=<absolute-workspace-path>` (default: the data root). Enabled state and settings are stored in the workspace at `.hnotes/config/plugins.json` (git-tracked).
@@ -727,6 +727,44 @@ The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare 
 ```
 
 A string sets a secret, `null` clears it. A secret key sent inside `settings` is stored as a secret (an empty value keeps the saved one). Naming a non-secret setting in `secrets` is `400`. The plugin reads its settings, secrets included, with the `hnotes_get_settings` host function.
+
+**List settings (§81).** A setting of `"type": "list"` has `fields` (string, number, boolean or select; any may be `secret`). Its value is a JSON array string of items, each with an `id` chosen by the client (no `:`), e.g. `"[{\"id\":\"p1\",\"name\":\"Voron\"}]"`. A secret field of an item is the secret `<list>.<field>:<item id>` (`"secrets": { "printers.api_key:p1": "…" }`); putting it inside the list is `400`. When a list is saved, the secrets of items no longer in it are deleted. The plugin sees each item with its secret fields filled in.
+
+**Client model A (§81).** Plugins don't run JavaScript in the hnotes page. The manifest's `client` block declares what the plugin adds, and hnotes runs it:
+
+```json
+"client": {
+  "slash_commands": [{ "id": "stamp", "label": "Stamp", "description": "…", "icon": "🧪", "endpoint": "command" }],
+  "commands":       [{ "id": "sync", "title": "Printers: sync now", "endpoint": "poll" }],
+  "fences":         [{ "language": "chart2", "endpoint": "render" },
+                     { "language": "cutlist", "view": "views/cutlist.html" }],
+  "settings_view":  "views/settings.html"
+}
+```
+
+Every `endpoint` must be listed in `server.endpoints` (which can't use `settings`, `client`, `enable` or `disable`). A fence has exactly one of `endpoint` or `view`, and can't be `query` or `mermaid`. Views are `.html` files in the zip. A manifest with the old `client.js` is refused at install; a plugin installed before §81 still loads (its server part runs) but its client part is ignored and it is reported with `legacy_client: true`.
+
+The app POSTs JSON to the declared endpoint, with `kind` first:
+
+| `kind` | Body | Reply |
+|---|---|---|
+| `slash`, `command` | `command`, `note_path`, `selection` | `{ "insert": "markdown", "message": "…", "open": "path/note.md" }`, any of them; plain text is shown as a message |
+| `fence` | `language`, `source`, `note_path` | `{ "html": "…" }`, `{ "svg": "…" }` or `{ "error": "…" }`; the markup is cleaned (no scripts, handlers, style sheets, frames, forms, or outside sources except `data:` images) |
+| `view` | `view`, `data` (and `language`, `note_path` for a fence view) | anything; handed back to the view (parsed if JSON) |
+
+**Views (§81).** `GET /plugins/:id/client/<view path>` serves only declared views, as `text/html` with `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; …; frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`. The app shows a view in `<iframe sandbox="allow-scripts">`, so it has no cookies, storage or access to the page, and can't load or fetch anything: a view is one self-contained HTML file. It talks to hnotes with `parent.postMessage({ hnotes: 1, type, id?, … }, '*')`; requests with an `id` are answered with `{ hnotes: 1, type: "reply", id, ok, result | error }`.
+
+| `type` | Fields | Notes |
+|---|---|---|
+| `ready` | | hnotes replies `{ type: "init", context }`: `kind` (`fence`/`settings`), `plugin`, `theme` (CSS custom properties), and for a fence `language`, `source`, `note_path` |
+| `resize` | `height` | 40–2000 px |
+| `call` | `endpoint`, `data` | one of the plugin's declared endpoints; ≤ 256 KB; ≤ 4 at once |
+| `getSettings` | | settings view only: `{ settings, secrets_set }` (saved values or defaults; never secret values) |
+| `saveSettings` | `settings`, `secrets` | settings view only; same rules as `PUT /settings` |
+| `openNote` | `path` | a workspace-relative note path |
+| `notify` | `message` | a short toast |
+
+A fence view is sent `{ type: "update", source }` when the fence text changes. If a view navigates its frame away, hnotes closes it.
 
 **Limits (§80).** Each plugin call (endpoint, scheduled tick or event) runs with:
 

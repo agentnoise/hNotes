@@ -8,7 +8,7 @@
     savePluginSettings,
   } from '@stores/plugins.svelte';
   import { showToast } from '@stores/toast.svelte';
-  import { syncPluginClients, getPluginHooks } from '@utils/pluginLoader';
+  import { syncPluginClients } from '@utils/pluginLoader';
   import { initialFormValues, splitForSave, missingRequired } from '@utils/pluginSettings';
   import {
     getPluginDetail,
@@ -22,6 +22,8 @@
     RegistryPlugin,
   } from '@app-types/index';
   import ConfirmModal from './ConfirmModal.svelte';
+  import PluginListSetting from './PluginListSetting.svelte';
+  import PluginView from './PluginView.svelte';
   import Settings from 'lucide-svelte/icons/settings';
   import Check from 'lucide-svelte/icons/check';
 
@@ -32,9 +34,8 @@
     void syncPluginClients();
   });
 
-  /** Toggle a plugin enabled/disabled and re-sync the client JS loader so
-   *  slash commands / settings panels are added (enable) or removed
-   *  (disable) without requiring a page reload. */
+  /** Toggle a plugin enabled/disabled and re-sync the declared commands and
+   *  fences (§81) so they are added or removed without a page reload. */
   async function handleToggle(id: string, enabled: boolean): Promise<void> {
     try {
       await togglePlugin(id, enabled);
@@ -122,8 +123,6 @@
   let settingsLoading = $state(false);
   /** Saving flag for the Save button. */
   let settingsSaving = $state(false);
-  /** Container element for a plugin-supplied custom panel. */
-  let customPanelEl: HTMLDivElement | null = $state(null);
 
   async function handleFileSelect() {
     const file = fileInput?.files?.[0];
@@ -194,30 +193,23 @@
     }
   }
 
-  /** Mount the plugin's custom settings panel into the container. Plugins
-   *  that ship `registerSettingsPanel(container)` get full control over the
-   *  rendered UI — we just hand them the div. Cleared on collapse so a
-   *  re-open re-renders from scratch. */
-  $effect(() => {
-    const id = expandedPluginId;
-    const el = customPanelEl;
-    if (!id || !el) return;
-    const hooks = getPluginHooks(id);
-    if (!hooks?.settingsPanel) return;
-    el.innerHTML = '';
-    try {
-      // §79: the panel configures the current workspace.
-      hooks.settingsPanel(el, { root: getCurrentRootPath() || '' });
-    } catch (err) {
-      el.textContent = `Settings panel error: ${err instanceof Error ? err.message : 'unknown error'}`;
-    }
-    return () => {
-      el.innerHTML = '';
-    };
-  });
+  function setFormValue(key: string, value: string | undefined): void {
+    const next = { ...formValues };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    formValues = next;
+  }
 
-  function setFormValue(key: string, value: string): void {
-    formValues = { ...formValues, [key]: value };
+  /** §81: after the plugin's settings view saved, re-read the form. */
+  async function reloadExpanded(): Promise<void> {
+    if (!expandedPluginId) return;
+    try {
+      const fresh = await getPluginDetail(expandedPluginId, getCurrentRootPath() || undefined);
+      formValues = initialFormValues(fresh.setting_defs ?? [], fresh.settings);
+      expandedDetail = fresh;
+    } catch {
+      /* the form keeps what it had */
+    }
   }
 
   async function saveSettings(): Promise<void> {
@@ -281,26 +273,14 @@
     }
   }
 
-  /** Whether the expanded plugin has a custom settings panel hook. */
-  const expandedHasCustomPanel = $derived(
-    expandedPluginId !== null && Boolean(getPluginHooks(expandedPluginId)?.settingsPanel),
-  );
-
-  // To decide whether to render the gear icon, we need to know whether
-  // the plugin declares settings. The summary doesn't carry setting_defs,
-  // but the manifest declared `has_client`/`has_server` flags and we can
-  // optimistically show gear icons for plugins that are enabled with a
-  // client (because they may have a custom panel) OR show on any row and
-  // rely on the expand handler to display "no settings" if neither
-  // setting_defs nor a custom panel are available. The simpler approach
-  // is to show gear on every plugin and report nothing-to-configure inline.
 </script>
 
 <div class="plugins-section">
   <h2 class="modal-title">Plugins</h2>
   <p class="section-desc">
     Extend hnotes with community plugins. Upload a ZIP file containing a
-    <code>manifest.json</code> and optional WASM/JS modules. A plugin is
+    <code>manifest.json</code>, its server WASM and any HTML views. Plugins
+    don't run code in this page: views run in a locked-down frame. A plugin is
     installed once for the server, then enabled and set up separately in
     each workspace; this list shows the current workspace.
   </p>
@@ -372,6 +352,12 @@
           <span class="col-version">{plugin.version}</span>
           <span class="col-status">
             <span class="status-badge status-{plugin.status}">{formatStatus(plugin.status)}</span>
+            {#if plugin.legacy_client}
+              <span
+                class="status-badge status-legacy"
+                title="Built for an older hnotes: its app code no longer runs. Its server part still works. Install an update."
+              >Needs update</span>
+            {/if}
           </span>
           <span class="col-server">{#if plugin.has_server}<Check size={13} strokeWidth={2} />{:else}—{/if}</span>
           <span class="col-client">{#if plugin.has_client}<Check size={13} strokeWidth={2} />{:else}—{/if}</span>
@@ -402,7 +388,7 @@
             {#if expandedDetail && (expandedDetail.permissions ?? []).length > 0}
               <div class="permissions-list" role="group" aria-label="Granted permissions">
                 <span class="permissions-label">Granted permissions:</span>
-                {#each expandedDetail.permissions as perm}
+                {#each expandedDetail.permissions as perm (perm)}
                   <span
                     class="perm-badge"
                     class:perm-badge--warning={perm === 'local_http_fetch' || perm === 'write_databases' || perm === 'write_files'}
@@ -413,14 +399,17 @@
             {/if}
             {#if settingsLoading}
               <p class="settings-info">Loading settings…</p>
-            {:else if expandedHasCustomPanel}
-              <p class="settings-info settings-info--muted">
-                Settings rendered by the plugin's <code>registerSettingsPanel</code>.
-              </p>
-              <div bind:this={customPanelEl} class="settings-custom-panel"></div>
             {:else if expandedDetail && (expandedDetail.setting_defs ?? []).length > 0}
               <form class="settings-form" onsubmit={(e) => { e.preventDefault(); void saveSettings(); }}>
                 {#each expandedDetail.setting_defs ?? [] as def (def.key)}
+                  {#if def.type === 'list'}
+                    <PluginListSetting
+                      {def}
+                      values={formValues}
+                      secretsSet={expandedDetail.secrets_set ?? []}
+                      onset={setFormValue}
+                    />
+                  {:else}
                   <label class="settings-field">
                     <span class="settings-field-label">
                       {def.label}
@@ -437,7 +426,7 @@
                         value={formValues[def.key] ?? ''}
                         onchange={(e) => setFormValue(def.key, (e.currentTarget as HTMLSelectElement).value)}
                       >
-                        {#each def.options ?? [] as opt}
+                        {#each def.options ?? [] as opt (opt)}
                           <option value={opt}>{opt}</option>
                         {/each}
                       </select>
@@ -464,6 +453,7 @@
                       />
                     {/if}
                   </label>
+                  {/if}
                 {/each}
                 <div class="settings-form-actions">
                   <button class="btn-confirm btn-sm" type="submit" disabled={settingsSaving}>
@@ -474,8 +464,19 @@
                   </button>
                 </div>
               </form>
-            {:else}
+            {:else if !expandedDetail?.client?.settings_view}
               <p class="settings-info">This plugin has no settings.</p>
+            {/if}
+            {#if !settingsLoading && expandedDetail?.client?.settings_view && !expandedDetail.legacy_client}
+              <PluginView
+                pluginId={expandedDetail.id}
+                view={expandedDetail.client.settings_view}
+                kind="settings"
+                endpoints={expandedDetail.server?.endpoints ?? []}
+                initialHeight={220}
+                title="{expandedDetail.name} settings"
+                onSaved={reloadExpanded}
+              />
             {/if}
           </div>
         {/if}
@@ -515,7 +516,7 @@
             {#if entry.description}<p class="store-card-desc">{entry.description}</p>{/if}
             {#if entry.permissions.length > 0}
               <div class="permissions-list" role="group" aria-label="Requested permissions">
-                {#each entry.permissions as perm}
+                {#each entry.permissions as perm (perm)}
                   <span
                     class="perm-badge"
                     class:perm-badge--warning={perm === 'local_http_fetch' || perm === 'write_databases' || perm === 'write_files'}
@@ -767,6 +768,12 @@
     color: var(--color-danger);
   }
 
+  .status-legacy {
+    margin-left: 0.25rem;
+    background: color-mix(in srgb, var(--color-warning) 18%, transparent);
+    color: var(--color-warning);
+  }
+
   .error-message {
     color: var(--color-danger);
     font-size: 0.8125rem;
@@ -827,25 +834,6 @@
     margin: 0;
     font-size: 0.8125rem;
     color: var(--color-text-secondary);
-  }
-  .settings-info--muted {
-    margin: 0 0 0.5rem 0;
-    font-size: 0.75rem;
-    color: var(--color-text-tertiary);
-  }
-  .settings-info code {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    background: var(--color-surface-tertiary);
-    padding: 0.0625rem 0.25rem;
-    border-radius: 3px;
-  }
-
-  .settings-custom-panel {
-    background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: 6px;
-    padding: 0.875rem;
   }
 
   .settings-form {

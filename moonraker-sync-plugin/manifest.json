@@ -1,7 +1,7 @@
 {
   "id": "moonraker-sync",
   "name": "Moonraker Print Sync",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Polls one or more Moonraker (Klipper) servers and syncs completed prints into a hnotes database.",
   "permissions": [
     "http_fetch",
@@ -21,7 +21,13 @@
     }
   },
   "client": {
-    "js": "client/index.js"
+    "commands": [
+      {
+        "id": "sync",
+        "title": "Moonraker: sync printers now",
+        "endpoint": "poll"
+      }
+    ]
   },
   "settings": [
     {
@@ -32,22 +38,35 @@
       "default": "print-history"
     },
     {
-      "key": "printers_json",
-      "label": "Printers (managed via Configure)",
-      "type": "string",
-      "default": "[]"
+      "key": "printers",
+      "label": "Printers",
+      "type": "list",
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "key": "url",
+          "label": "Moonraker URL (e.g. http://voron.local:7125)",
+          "type": "string",
+          "required": true
+        },
+        {
+          "key": "api_key",
+          "label": "API key (if the printer needs one)",
+          "type": "string",
+          "secret": true
+        }
+      ]
     },
     {
       "key": "first_run_limit",
       "label": "First-run historical import (0 = bookmark only)",
       "type": "string",
       "default": "0"
-    },
-    {
-      "key": "printer_key",
-      "label": "Printer API keys (one per printer, managed via Configure)",
-      "type": "string",
-      "secret": true
     }
   ]
 }

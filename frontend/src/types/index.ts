@@ -937,6 +937,9 @@ export interface PluginSummary {
   status: 'enabled' | 'disabled' | string;
   has_server: boolean;
   has_client: boolean;
+  /** §81 — installed before client model A and relies on client JS, which
+   *  is no longer run: the plugin needs an update. */
+  legacy_client?: boolean;
 }
 
 export interface ListPluginsResponse {
@@ -982,24 +985,55 @@ export interface PluginDetailResponse {
   status: string;
   has_server: boolean;
   has_client: boolean;
+  /** §81 — see PluginSummary.legacy_client. */
+  legacy_client?: boolean;
   /** The current workspace's (non-secret) settings. */
   settings: Record<string, string>;
   /** §79 — names of the secret settings saved for this workspace. */
   secrets_set?: string[];
   /** Server-side config — present when the plugin has a WASM module. */
   server?: { wasm: string; endpoints?: string[] };
-  /** Client-side config — present when the plugin has a client JS module.
-   *  pluginLoader reads `client.js` to know which module to import(). */
-  client?: {
-    js: string;
-    slash_commands?: Array<{ id: string; label: string; description?: string }>;
-  };
+  /** §81 — what the plugin adds to the app, declared in its manifest. */
+  client?: PluginClientConfig;
   /** Setting *definitions* from the manifest. The Settings UI uses this to
    *  render an auto-form when the plugin doesn't ship a custom panel. */
   setting_defs?: PluginSettingDef[];
 }
 
-export type PluginSettingType = 'string' | 'number' | 'boolean' | 'select';
+/** §81 client model A: declared in the manifest, run by hnotes. Commands and
+ *  endpoint fences call the plugin's server; views are HTML files shown in a
+ *  sandboxed frame. */
+export interface PluginClientConfig {
+  /** Before §81: client JS (no longer run). */
+  js?: string;
+  slash_commands?: PluginSlashCommandDef[];
+  commands?: PluginCommandDef[];
+  fences?: PluginFenceDef[];
+  settings_view?: string;
+}
+
+export interface PluginSlashCommandDef {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: string;
+  endpoint: string;
+}
+
+export interface PluginCommandDef {
+  id: string;
+  title: string;
+  endpoint: string;
+}
+
+/** Exactly one of `endpoint` / `view`. */
+export interface PluginFenceDef {
+  language: string;
+  endpoint?: string;
+  view?: string;
+}
+
+export type PluginSettingType = 'string' | 'number' | 'boolean' | 'select' | 'list';
 
 export interface PluginSettingDef {
   key: string;
@@ -1013,6 +1047,10 @@ export interface PluginSettingDef {
   /** §79 — kept on the server, never sent back (tokens, API keys). Keys
    *  `<key>:<suffix>` are items of it (one secret per list item). */
   secret?: boolean;
+  /** §81 — the fields of each item of a `list` setting. The value is a JSON
+   *  array of items with an `id`; a secret field of an item is the secret
+   *  `<list>.<field>:<item id>`. */
+  fields?: PluginSettingDef[];
 }
 
 // ── Auth (pincode + session) ──

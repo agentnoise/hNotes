@@ -3,7 +3,7 @@
 
 Runs `cargo build --release --target wasm32-unknown-unknown` in the
 `server/` crate, copies the produced `.wasm` file into `server/index.wasm`,
-then zips manifest.json + server/index.wasm + client/index.js into
+then zips manifest.json + server/index.wasm into
 `moonraker-sync.zip` at the plugin root.
 
 Prerequisite (one-time on the build host):
@@ -54,7 +54,6 @@ def build_zip() -> None:
     with zipfile.ZipFile(ZIP_OUT, 'w', zipfile.ZIP_DEFLATED) as zf:
         for name, src in [
             ('manifest.json',     ROOT / 'manifest.json'),
-            ('client/index.js',   ROOT / 'client' / 'index.js'),
             ('server/index.wasm', WASM_DST),
         ]:
             if not src.exists():

@@ -1,8 +1,8 @@
 {
   "id": "hnotes-test-plugin",
   "name": "hnotes Test Plugin",
-  "version": "1.0.0",
-  "description": "Exercises every part of the plugin system — server WASM, client JS hooks, slash commands, settings of every supported type, and all four permissions.",
+  "version": "2.0.0",
+  "description": "Exercises every part of the plugin system: server WASM, declared slash and palette commands, an endpoint fence, a sandboxed fence view, a sandboxed settings view, and settings of every type.",
   "permissions": [
     "read_notes",
     "write_notes",
@@ -13,28 +13,40 @@
     "wasm": "server/index.wasm",
     "endpoints": [
       "ping",
-      "echo"
+      "echo",
+      "command",
+      "fence",
+      "view"
     ]
   },
   "client": {
-    "js": "client/index.js",
     "slash_commands": [
       {
         "id": "stamp",
         "label": "Test: stamp",
-        "description": "Insert a hnotes-test-plugin marker"
-      },
-      {
-        "id": "uuid",
-        "label": "Test: UUID",
-        "description": "Insert a random UUID"
-      },
-      {
-        "id": "duck",
-        "label": "Test: duck",
-        "description": "Insert a duck of the day"
+        "description": "Insert a hnotes-test-plugin marker",
+        "icon": "🧪",
+        "endpoint": "command"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "id": "stamp",
+        "title": "Test plugin: stamp",
+        "endpoint": "command"
+      }
+    ],
+    "fences": [
+      {
+        "language": "testfence",
+        "endpoint": "fence"
+      },
+      {
+        "language": "testview",
+        "view": "views/fence.html"
+      }
+    ],
+    "settings_view": "views/settings.html"
   },
   "settings": [
     {
@@ -66,6 +78,35 @@
         "italic"
       ],
       "default": "plain"
+    },
+    {
+      "key": "tokens",
+      "label": "Tokens",
+      "type": "list",
+      "fields": [
+        {
+          "key": "label",
+          "label": "Label",
+          "type": "string",
+          "required": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            "read",
+            "write"
+          ],
+          "default": "read"
+        },
+        {
+          "key": "token",
+          "label": "Token",
+          "type": "string",
+          "secret": true
+        }
+      ]
     }
   ]
 }

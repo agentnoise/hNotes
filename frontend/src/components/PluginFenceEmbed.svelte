@@ -1,61 +1,131 @@
 <script lang="ts">
   /**
-   * PluginFenceEmbed (§69) — renders a plugin-registered fence renderer's
-   * output into a host-owned container. The plugin only ever sees the code
-   * string and this `<div>`; it cannot reach the editor document. A throwing
-   * renderer is caught and shown as an inline error, never crashing the editor.
+   * PluginFenceEmbed (§81) — renders a plugin's fence below the code block.
+   *
+   * - `endpoint` fences: the fence text is POSTed to the plugin's server code
+   *   (`{ kind: "fence", language, source, note_path }`), which replies
+   *   `{ "html": … }` or `{ "svg": … }` (or `{ "error": … }`). The markup is
+   *   cleaned (`sanitizePluginHtml`) before it is shown. Calls are debounced
+   *   while typing and the last results are cached.
+   * - `view` fences: the plugin's HTML view in a sandboxed frame
+   *   (`PluginView`), given the fence text over the message broker.
+   *
+   * Either way the plugin can't reach the editor document.
    */
-  import { getPluginFenceRenderer } from '@utils/pluginFenceRenderers';
+  import { untrack } from 'svelte';
+  import { callPluginEndpoint } from '@api/client';
+  import { getCurrentRootPath } from '@stores/fileTree.svelte';
+  import { getSelectedPath } from '@stores/selectedNote.svelte';
+  import {
+    sanitizePluginHtml,
+    getRenderedFence,
+    rememberRenderedFence,
+    type PluginFence,
+  } from '@utils/pluginFenceRenderers';
+  import PluginView from './PluginView.svelte';
 
-  const { language, source }: { language: string; source: string } = $props();
+  const { fence, source }: { fence: PluginFence; source: string } = $props();
 
-  let container = $state<HTMLElement | null>(null);
+  const DEBOUNCE_MS = 400;
+
+  let html = $state('');
   let error = $state<string | null>(null);
+  let loading = $state(false);
+
+  /** Read the reply: `{ html }` / `{ svg }` / `{ error }`, or plain text. */
+  function readReply(text: string): { markup?: string; error?: string } {
+    try {
+      const r = JSON.parse(text) as Record<string, unknown>;
+      if (r && typeof r === 'object') {
+        if (typeof r.error === 'string') return { error: r.error };
+        if (typeof r.html === 'string') return { markup: r.html };
+        if (typeof r.svg === 'string') return { markup: r.svg };
+      }
+    } catch {
+      /* plain text */
+    }
+    return { error: 'the plugin sent no html or svg' };
+  }
 
   $effect(() => {
-    const el = container;
-    // Read `language`/`source` so the effect re-runs (and re-renders) on change.
-    const lang = language;
-    const code = source;
-    if (!el) return;
-
-    error = null;
-    el.innerHTML = '';
-
-    const render = getPluginFenceRenderer(lang);
-    if (!render) return;
-
-    let pluginCleanup: (() => void) | undefined;
-    try {
-      const ret = render(code, el);
-      if (typeof ret === 'function') pluginCleanup = ret;
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+    const f = fence;
+    const endpoint = f.endpoint;
+    if (!endpoint) return;
+    const { pluginId, language } = f;
+    const text = source;
+    const hit = getRenderedFence(f, text);
+    if (hit !== undefined) {
+      html = hit;
+      error = null;
+      return;
     }
-
-    return () => {
-      if (pluginCleanup) {
-        try {
-          pluginCleanup();
-        } catch {
-          /* a plugin's cleanup throwing must not break teardown */
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      loading = true;
+      try {
+        const reply = readReply(
+          await callPluginEndpoint(
+            pluginId,
+            endpoint,
+            { kind: 'fence', language, source: text, note_path: untrack(getSelectedPath) },
+            getCurrentRootPath() || undefined,
+          ),
+        );
+        if (cancelled) return;
+        if (reply.error !== undefined) {
+          error = reply.error;
+        } else {
+          const clean = sanitizePluginHtml(reply.markup ?? '');
+          rememberRenderedFence(f, text, clean);
+          html = clean;
+          error = null;
         }
+      } catch (e) {
+        if (!cancelled) error = e instanceof Error ? e.message : String(e);
+      } finally {
+        if (!cancelled) loading = false;
       }
-      el.innerHTML = '';
+    }, DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
     };
   });
 </script>
 
-<div class="plugin-fence" bind:this={container}></div>
-{#if error}
-  <div class="plugin-fence__error" role="alert">
-    <strong>{language} error:</strong> {error}
+{#if fence.view}
+  <div class="plugin-fence">
+    <PluginView
+      pluginId={fence.pluginId}
+      view={fence.view}
+      kind="fence"
+      endpoints={fence.endpoints}
+      language={fence.language}
+      {source}
+      notePath={getSelectedPath()}
+      title="{fence.language} (plugin view)"
+    />
   </div>
+{:else}
+  <!-- Cleaned by sanitizePluginHtml: no scripts, handlers, styles sheets,
+       frames, forms or outside resources. -->
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+  <div class="plugin-fence" class:plugin-fence--loading={loading} aria-busy={loading}>{@html html}</div>
+  {#if error}
+    <div class="plugin-fence__error" role="alert">
+      <strong>{fence.language} error:</strong> {error}
+    </div>
+  {/if}
 {/if}
 
 <style>
   .plugin-fence {
     margin: 0.5em 0;
+    overflow-x: auto;
+  }
+
+  .plugin-fence--loading {
+    opacity: 0.6;
   }
 
   .plugin-fence__error {

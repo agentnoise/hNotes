@@ -1,5 +1,5 @@
 use super::manifest::{
-    validate_manifest, validate_plugin_id, InstalledPlugin, PluginManifest, PluginStatus,
+    load_installed_manifest, validate_manifest, validate_plugin_id, InstalledPlugin, PluginManifest, PluginStatus,
 };
 use crate::storage::helpers::load_or_default_lossy;
 use std::fs;
@@ -64,7 +64,7 @@ pub fn list_plugins(root: &Path) -> io::Result<Vec<InstalledPlugin>> {
         let manifest_value: serde_json::Value = serde_json::from_str(&manifest_data)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
-        let manifest = match validate_manifest(&manifest_value) {
+        let manifest = match load_installed_manifest(&manifest_value) {
             Ok(m) => m,
             Err(e) => {
                 tracing::warn!("Skipping plugin with invalid manifest: {}", e);
@@ -105,7 +105,7 @@ pub fn get_plugin(root: &Path, plugin_id: &str) -> io::Result<Option<InstalledPl
     let manifest_value: serde_json::Value = serde_json::from_str(&manifest_data)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
-    let manifest = validate_manifest(&manifest_value)
+    let manifest = load_installed_manifest(&manifest_value)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     let state = load_plugin_state(&plugin_dir);
@@ -141,6 +141,7 @@ pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlug
 
     let mut manifest_json: Option<serde_json::Value> = None;
     let mut plugin_id: Option<String> = None;
+    let mut views: Vec<String> = Vec::new();
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).map_err(|e| {
@@ -160,6 +161,9 @@ pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlug
             let m = validate_manifest(&value)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             plugin_id = Some(m.id.clone());
+            views = m.client.as_ref().map_or_else(Vec::new, |c| {
+                c.view_paths().into_iter().map(str::to_string).collect()
+            });
             manifest_json = Some(value);
             break;
         }
@@ -192,7 +196,16 @@ pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlug
     // Drop guard: if staging_or_extract closure returns Err, remove the
     // staging dir before propagating. On Ok the rename consumes the dir
     // so cleanup is a no-op (the rename already moved it).
-    let result = install_into_staging(&staging_dir, zip_bytes);
+    // §81: every view the manifest declares must be in the zip.
+    let result = install_into_staging(&staging_dir, zip_bytes).and_then(|()| {
+        match views.iter().find(|v| !staging_dir.join(v.as_str()).is_file()) {
+            Some(v) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("view '{v}' is declared in the manifest but not in the zip"),
+            )),
+            None => Ok(()),
+        }
+    });
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&staging_dir);
         return Err(e);

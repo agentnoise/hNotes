@@ -24,7 +24,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use super::manifest::PluginManifest;
+use super::manifest::{PluginManifest, PluginSettingType};
 use crate::security::secret::{self, EncryptedSecret};
 
 /// Workspace config document name (`<root>/.hnotes/config/plugins.json`).
@@ -83,11 +83,84 @@ pub fn settings(root: &Path, plugin_id: &str) -> BTreeMap<String, String> {
     load(root).remove(plugin_id).map(|p| p.settings).unwrap_or_default()
 }
 
-/// Whether `key` belongs to a secret setting of `manifest` (the key itself or
-/// a `<key>:<suffix>` item of it).
+/// Whether `key` belongs to a secret setting of `manifest`: the key itself,
+/// a `<key>:<suffix>` item of it, or (§81) `<list>.<field>:<item id>` for a
+/// secret field of a list setting.
 pub fn is_secret_key(manifest: &PluginManifest, key: &str) -> bool {
     let base = key.split_once(':').map_or(key, |(b, _)| b);
+    if let Some((list, field)) = base.split_once('.') {
+        return key.contains(':') && list_secret_fields(manifest, list).any(|f| f == field);
+    }
     manifest.settings.iter().any(|d| d.secret && d.key == base)
+}
+
+/// The secret field names of the list setting `list` (none if it isn't one).
+fn list_secret_fields<'a>(manifest: &'a PluginManifest, list: &'a str) -> impl Iterator<Item = &'a str> {
+    manifest
+        .settings
+        .iter()
+        .filter(move |d| d.setting_type == PluginSettingType::List && d.key == list)
+        .flat_map(|d| d.fields.iter().filter(|f| f.secret).map(|f| f.key.as_str()))
+}
+
+/// The items of a list setting's stored value (a JSON array of objects).
+fn list_items(value: &str) -> Option<Vec<serde_json::Map<String, serde_json::Value>>> {
+    let items: Vec<serde_json::Value> = serde_json::from_str(value).ok()?;
+    items
+        .into_iter()
+        .map(|v| match v {
+            serde_json::Value::Object(m) => Some(m),
+            _ => None,
+        })
+        .collect()
+}
+
+fn item_id(item: &serde_json::Map<String, serde_json::Value>) -> Option<&str> {
+    item.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+}
+
+/// Check the value of each list setting: a JSON array of objects, each with a
+/// unique `id`, and no secret field in it (secret fields go to the store).
+fn check_lists(manifest: &PluginManifest, values: &HashMap<String, String>) -> io::Result<()> {
+    let bad = |msg: String| io::Error::new(io::ErrorKind::InvalidInput, msg);
+    for d in manifest.settings.iter().filter(|d| d.setting_type == PluginSettingType::List) {
+        let Some(v) = values.get(&d.key) else { continue };
+        let items = list_items(v).ok_or_else(|| bad(format!("'{}' must be a JSON list of items", d.key)))?;
+        let mut ids = std::collections::HashSet::new();
+        for item in &items {
+            let id = item_id(item).ok_or_else(|| bad(format!("every item of '{}' needs an 'id'", d.key)))?;
+            if id.contains(':') || !ids.insert(id) {
+                return Err(bad(format!("item ids of '{}' must be unique and contain no ':'", d.key)));
+            }
+            if let Some(f) = d.fields.iter().find(|f| f.secret && item.contains_key(&f.key)) {
+                return Err(bad(format!("'{}.{}' is secret; send it under `secrets`", d.key, f.key)));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Secrets of list items that are no longer in the list (after `values` is
+/// saved): `<list>.<field>:<id>` keys whose `<id>` is gone. Removed by the
+/// settings handler so a deleted printer's key doesn't linger.
+pub fn orphaned_list_secrets(
+    manifest: &PluginManifest,
+    values: &HashMap<String, String>,
+    secret_keys: &[String],
+) -> Vec<String> {
+    secret_keys
+        .iter()
+        .filter(|k| {
+            let Some((base, id)) = k.split_once(':') else { return false };
+            let Some((list, _)) = base.split_once('.') else { return false };
+            if !is_secret_key(manifest, k) {
+                return false;
+            }
+            let ids = values.get(list).and_then(|v| list_items(v)).unwrap_or_default();
+            !ids.iter().any(|item| item_id(item) == Some(id))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Replace a plugin's workspace settings. Secret keys are refused here; they
@@ -103,6 +176,7 @@ pub fn save_settings(
             format!("'{k}' is a secret setting; send it under `secrets`"),
         ));
     }
+    check_lists(manifest, values)?;
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = load(root);
     let entry = all.entry(manifest.id.clone()).or_default();
@@ -274,7 +348,22 @@ pub fn effective_settings(
         }
     }
     out.extend(settings(root, &manifest.id));
-    out.extend(secrets.get_all(root, &manifest.id));
+    let mut secret_values = secrets.get_all(root, &manifest.id);
+    // §81: a list item's secret fields are merged into the item.
+    for d in manifest.settings.iter().filter(|d| d.setting_type == PluginSettingType::List) {
+        let Some(mut items) = out.get(&d.key).and_then(|v| list_items(v)) else { continue };
+        for item in &mut items {
+            let Some(id) = item_id(item).map(str::to_string) else { continue };
+            for f in d.fields.iter().filter(|f| f.secret) {
+                if let Some(v) = secret_values.remove(&format!("{}.{}:{id}", d.key, f.key)) {
+                    item.insert(f.key.clone(), serde_json::Value::String(v));
+                }
+            }
+        }
+        out.insert(d.key.clone(), serde_json::Value::from(items).to_string());
+    }
+    secret_values.retain(|k, _| !k.split_once(':').is_some_and(|(b, _)| b.contains('.')));
+    out.extend(secret_values);
     out
 }
 
@@ -358,6 +447,7 @@ mod tests {
             default: default.map(|d| serde_json::json!(d)),
             options: vec![],
             secret,
+            fields: vec![],
         };
         m.settings = vec![def("db_path", false, Some("prints")), def("api_key", true, None)];
         m
@@ -407,6 +497,47 @@ mod tests {
         assert_eq!(s.keys_set(ws.path(), &m.id), vec!["api_key:printer-2"]);
         s.remove_plugin(&m.id).unwrap();
         assert!(s.keys_set(ws.path(), &m.id).is_empty());
+    }
+
+    #[test]
+    fn list_settings_keep_item_secrets_on_the_server_and_merge_them_back() {
+        let (data, ws) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut m = manifest();
+        m.settings.push(
+            serde_json::from_value(serde_json::json!({
+                "key": "printers", "label": "Printers", "type": "list",
+                "fields": [
+                    { "key": "name", "label": "Name", "type": "string" },
+                    { "key": "api_key", "label": "API key", "type": "string", "secret": true }
+                ]
+            }))
+            .unwrap(),
+        );
+        let s = SecretStore::new(data.path());
+        assert!(is_secret_key(&m, "printers.api_key:p1"));
+        assert!(!is_secret_key(&m, "printers.name:p1"));
+        assert!(!is_secret_key(&m, "printers.api_key"));
+
+        let list = |v: serde_json::Value| HashMap::from([("printers".to_string(), v.to_string())]);
+        // A secret field inside the stored list, a missing id, or a non-list is refused.
+        assert!(save_settings(ws.path(), &m, &list(serde_json::json!([{ "id": "p1", "api_key": "x" }]))).is_err());
+        assert!(save_settings(ws.path(), &m, &list(serde_json::json!([{ "name": "Voron" }]))).is_err());
+        assert!(save_settings(ws.path(), &m, &list(serde_json::json!({ "id": "p1" }))).is_err());
+
+        let two = list(serde_json::json!([{ "id": "p1", "name": "Voron" }, { "id": "p2", "name": "Prusa" }]));
+        save_settings(ws.path(), &m, &two).unwrap();
+        s.set(ws.path(), &m.id, "printers.api_key:p1", Some("key-1")).unwrap();
+        let eff = effective_settings(&s, ws.path(), &m);
+        let items: serde_json::Value = serde_json::from_str(&eff["printers"]).unwrap();
+        assert_eq!(items[0]["api_key"], "key-1");
+        assert!(items[1].get("api_key").is_none());
+        assert!(!eff.contains_key("printers.api_key:p1"));
+        assert!(!std::fs::read_to_string(ws.path().join(".hnotes/config/plugins.json")).unwrap().contains("key-1"));
+
+        // Removing p1 from the list orphans its key.
+        let one = list(serde_json::json!([{ "id": "p2", "name": "Prusa" }]));
+        assert_eq!(orphaned_list_secrets(&m, &one, &s.keys_set(ws.path(), &m.id)), vec!["printers.api_key:p1"]);
+        assert!(orphaned_list_secrets(&m, &two, &s.keys_set(ws.path(), &m.id)).is_empty());
     }
 
     fn install_legacy(data: &Path, settings: &str, enabled: bool) {

@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- hnotes test plugin: a sandboxed fence view (§81). One self-contained file:
+     it can't load or fetch anything; it talks to hnotes with postMessage. -->
+<style>
+  body { margin: 0; padding: 10px 12px; font: 13px/1.5 var(--font-sans, system-ui, sans-serif);
+         color: var(--color-text-primary, #222); background: var(--color-surface-primary, #fff); }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  pre { margin: 0; padding: 8px; border-radius: 6px; white-space: pre-wrap;
+        background: var(--color-code-background, #f4f4f5); color: var(--color-code-text, #222); }
+  button { font: inherit; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+           border: 1px solid var(--color-border-primary, #ddd); background: var(--color-surface-secondary, #fafafa);
+           color: inherit; }
+  .muted { color: var(--color-text-secondary, #666); }
+</style>
+</head>
+<body>
+  <div class="muted">hnotes test plugin · fence view · <span id="count">0</span> words</div>
+  <pre id="source"></pre>
+  <div class="row">
+    <button id="ping" type="button">Ping the plugin's server</button>
+    <span id="reply" class="muted"></span>
+  </div>
+<script>
+  let next = 1;
+  const pending = new Map();
+  function send(msg) {
+    return new Promise((resolve, reject) => {
+      const id = next++;
+      pending.set(id, { resolve, reject });
+      parent.postMessage(Object.assign({ hnotes: 1, id }, msg), '*');
+    });
+  }
+  function show(source) {
+    document.getElementById('source').textContent = source;
+    document.getElementById('count').textContent = String((source.match(/\S+/g) || []).length);
+    parent.postMessage({ hnotes: 1, type: 'resize', height: document.body.scrollHeight }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (!m || m.hnotes !== 1) return;
+    if (m.type === 'init') {
+      for (const [k, v] of Object.entries(m.context.theme || {})) {
+        if (k.startsWith('--')) document.documentElement.style.setProperty(k, v);
+      }
+      show(m.context.source || '');
+    } else if (m.type === 'update') {
+      show(m.source || '');
+    } else if (m.type === 'reply' && pending.has(m.id)) {
+      const p = pending.get(m.id);
+      pending.delete(m.id);
+      m.ok ? p.resolve(m.result) : p.reject(new Error(m.error));
+    }
+  });
+  document.getElementById('ping').addEventListener('click', async () => {
+    const out = document.getElementById('reply');
+    try {
+      out.textContent = JSON.stringify(await send({ type: 'call', endpoint: 'view', data: { ping: true } }));
+    } catch (err) {
+      out.textContent = 'error: ' + err.message;
+    }
+  });
+  parent.postMessage({ hnotes: 1, type: 'ready' }, '*');
+</script>
+</body>
+</html>

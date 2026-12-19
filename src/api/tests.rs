@@ -9088,92 +9088,101 @@ async fn upload_plugin(app: &axum::Router, zip_bytes: Vec<u8>) -> StatusCode {
 }
 
 #[tokio::test]
-async fn test_serve_plugin_client_returns_js_when_declared() {
+async fn test_serve_plugin_view_is_sandboxed_and_only_declared_views() {
     let (app, _tmp) = test_app();
-    let client_src = b"export function registerSlashCommands() { return []; }";
+    let view = b"<!doctype html><script>parent.postMessage({hnotes:1},'*')</script>";
     let zip = build_plugin_zip(
         serde_json::json!({
-            "id": "client-test",
-            "name": "Client Test",
+            "id": "view-test",
+            "name": "View Test",
             "version": "1.0.0",
-            "client": { "js": "client/index.js", "slash_commands": [] }
-        }),
-        &[("client/index.js", client_src)],
-    );
-    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
-
-    let req = Request::builder()
-        .uri("/api/v1/plugins/client-test/client/client/index.js")
-        .body(Body::empty())
-        .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    let ct = resp
-        .headers()
-        .get(axum::http::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    assert!(
-        ct.contains("javascript"),
-        "expected javascript content-type, got {}",
-        ct
-    );
-    let body = body_bytes(resp.into_body()).await;
-    assert_eq!(body, client_src);
-}
-
-#[tokio::test]
-async fn test_serve_plugin_client_404_for_undeclared_file() {
-    let (app, _tmp) = test_app();
-    let zip = build_plugin_zip(
-        serde_json::json!({
-            "id": "client-test-2",
-            "name": "Client Test",
-            "version": "1.0.0",
-            "client": { "js": "client/index.js", "slash_commands": [] }
+            "client": {
+                "settings_view": "views/settings.html",
+                "fences": [{ "language": "cutlist", "view": "views/cut.html" }]
+            }
         }),
         &[
-            ("client/index.js", b"export const x = 1;"),
-            ("client/extra.js", b"export const y = 2;"),
+            ("views/settings.html", view),
+            ("views/cut.html", view),
+            ("views/extra.html", view),
         ],
     );
     assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
 
-    // extra.js is in the zip but not declared in manifest — must 404.
-    let req = Request::builder()
-        .uri("/api/v1/plugins/client-test-2/client/client/extra.js")
-        .body(Body::empty())
-        .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let get = |uri: &str| Request::builder().uri(uri).body(Body::empty()).unwrap();
+    for path in ["views/settings.html", "views/cut.html"] {
+        let resp = app.clone().oneshot(get(&format!("/api/v1/plugins/view-test/client/{path}"))).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        let h = resp.headers();
+        assert!(h["content-type"].to_str().unwrap().starts_with("text/html"));
+        let csp = h["content-security-policy"].to_str().unwrap();
+        assert!(csp.starts_with("sandbox allow-scripts;"), "{csp}");
+        assert!(csp.contains("default-src 'none'"), "{csp}");
+        assert!(!csp.contains("allow-same-origin"), "{csp}");
+        assert_eq!(h["x-frame-options"], "SAMEORIGIN");
+        assert_eq!(body_bytes(resp.into_body()).await, view);
+    }
+
+    // In the zip but not declared, the manifest itself, and traversal: all refused.
+    for uri in [
+        "/api/v1/plugins/view-test/client/views/extra.html",
+        "/api/v1/plugins/view-test/client/manifest.json",
+        "/api/v1/plugins/view-test/client/..%2F..%2Fetc%2Fpasswd",
+    ] {
+        let status = app.clone().oneshot(get(uri)).await.unwrap().status();
+        assert!(status == StatusCode::NOT_FOUND || status == StatusCode::BAD_REQUEST, "{uri}: {status}");
+    }
 }
 
 #[tokio::test]
-async fn test_serve_plugin_client_rejects_path_traversal() {
+async fn test_plugin_install_refuses_client_js_and_missing_views() {
     let (app, _tmp) = test_app();
-    let zip = build_plugin_zip(
+    let old = build_plugin_zip(
         serde_json::json!({
-            "id": "client-test-3",
-            "name": "Client Test",
-            "version": "1.0.0",
-            "client": { "js": "client/index.js", "slash_commands": [] }
+            "id": "old-client", "name": "Old", "version": "1.0.0",
+            "client": { "js": "client/index.js" }
         }),
         &[("client/index.js", b"export const x = 1;")],
     );
-    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+    assert_eq!(upload_plugin(&app, old).await, StatusCode::BAD_REQUEST);
 
-    // Traversal — even if the manifest comparison fails first, this verifies
-    // the route rejects on either layer.
-    let req = Request::builder()
-        .uri("/api/v1/plugins/client-test-3/client/..%2F..%2Fetc%2Fpasswd")
-        .body(Body::empty())
-        .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
-    assert!(
-        resp.status() == StatusCode::NOT_FOUND || resp.status() == StatusCode::BAD_REQUEST,
-        "got {}",
-        resp.status()
+    let missing = build_plugin_zip(
+        serde_json::json!({
+            "id": "no-view", "name": "No view", "version": "1.0.0",
+            "client": { "settings_view": "settings.html" }
+        }),
+        &[],
     );
+    assert_eq!(upload_plugin(&app, missing).await, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn test_legacy_client_js_install_still_lists_and_serves_nothing() {
+    let (app, tmp) = test_app();
+    // An install from before §81, written straight to disk.
+    let dir = tmp.path().join(crate::plugins::PLUGINS_DIR).join("legacy");
+    std::fs::create_dir_all(dir.join("client")).unwrap();
+    std::fs::write(
+        dir.join("manifest.json"),
+        serde_json::json!({
+            "id": "legacy", "name": "Legacy", "version": "1.0.0",
+            "client": { "js": "client/index.js", "slash_commands": [{ "id": "a", "label": "A" }] }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(dir.join("client/index.js"), "export const x = 1;").unwrap();
+
+    let resp = app.clone().oneshot(Request::builder().uri("/api/v1/plugins").body(Body::empty()).unwrap()).await.unwrap();
+    let list: serde_json::Value = serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
+    let legacy = list["plugins"].as_array().unwrap().iter().find(|p| p["id"] == "legacy").unwrap();
+    assert_eq!(legacy["legacy_client"], true);
+
+    let resp = app
+        .oneshot(Request::builder().uri("/api/v1/plugins/legacy/client/client/index.js").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -9284,9 +9293,9 @@ async fn test_dispatch_endpoint_specific_routes_take_precedence() {
             "id": "precedence-test",
             "name": "Precedence",
             "version": "1.0.0",
-            "client": { "js": "client/index.js", "slash_commands": [] }
+            "client": { "settings_view": "settings.html" }
         }),
-        &[("client/index.js", b"export {};")],
+        &[("settings.html", b"<p>x</p>")],
     );
     assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
 
@@ -9301,23 +9310,23 @@ async fn test_dispatch_endpoint_specific_routes_take_precedence() {
 }
 
 #[tokio::test]
-async fn test_get_plugin_detail_exposes_client_path() {
-    // Regression: PluginDetailResponse used to report only `has_client: bool`,
-    // so the frontend's pluginLoader couldn't learn the actual JS path and
-    // never imported the client module → slash commands never registered.
+async fn test_get_plugin_detail_exposes_client_declarations() {
+    // The frontend registers a plugin's slash commands, palette commands and
+    // fences from `client` in the detail response (§81).
     let (app, _tmp) = test_app();
     let zip = build_plugin_zip(
         serde_json::json!({
             "id": "detail-test",
             "name": "Detail Test",
             "version": "1.0.0",
-            "client": { "js": "client/index.js", "slash_commands": [
-                { "id": "hello", "label": "Hello", "description": "" }
-            ]},
+            "client": {
+                "slash_commands": [{ "id": "hello", "label": "Hello", "description": "", "endpoint": "ping" }],
+                "commands": [{ "id": "go", "title": "Go", "endpoint": "ping" }],
+                "fences": [{ "language": "pong", "endpoint": "ping" }]
+            },
             "server": { "wasm": "server/index.wasm", "endpoints": ["ping"] }
         }),
         &[
-            ("client/index.js", b"export {};"),
             ("server/index.wasm", include_bytes!("../../test-plugin/server/index.wasm").as_slice()),
         ],
     );
@@ -9332,7 +9341,11 @@ async fn test_get_plugin_detail_exposes_client_path() {
     let body: serde_json::Value =
         serde_json::from_slice(&body_bytes(resp.into_body()).await).unwrap();
     assert_eq!(body["has_client"], true);
-    assert_eq!(body["client"]["js"], "client/index.js");
+    assert!(body["client"].get("js").is_none());
+    assert!(body.get("legacy_client").is_none());
+    assert_eq!(body["client"]["slash_commands"][0]["endpoint"], "ping");
+    assert_eq!(body["client"]["commands"][0]["title"], "Go");
+    assert_eq!(body["client"]["fences"][0]["language"], "pong");
     assert_eq!(body["server"]["wasm"], "server/index.wasm");
     assert_eq!(body["server"]["endpoints"][0], "ping");
 }
@@ -9353,9 +9366,9 @@ async fn test_get_plugin_detail_permissions_use_snake_case() {
             "name": "Perms Test",
             "version": "1.0.0",
             "permissions": ["read_notes", "write_notes", "http_fetch"],
-            "client": { "js": "client/index.js" }
+            "client": {}
         }),
-        &[("client/index.js", b"export {};")],
+        &[],
     );
     assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
 
@@ -9391,9 +9404,9 @@ async fn test_upload_plugin_returns_full_plugin_summary() {
             "name": "Summary Test",
             "version": "1.0.0",
             "description": "A plugin to verify the upload wire shape.",
-            "client": { "js": "client/index.js" }
+            "client": {}
         }),
-        &[("client/index.js", b"export {};")],
+        &[],
     );
     let boundary = "----TestBoundary";
     let mut body = Vec::new();

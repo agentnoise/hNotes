@@ -25,7 +25,8 @@ if not WASM_PATH.exists():
 with zipfile.ZipFile(ZIP_OUT, 'w', zipfile.ZIP_DEFLATED) as zf:
     for name, src in [
         ('manifest.json',     ROOT / 'manifest.json'),
-        ('client/index.js',   ROOT / 'client' / 'index.js'),
+        ('views/fence.html',    ROOT / 'views' / 'fence.html'),
+        ('views/settings.html', ROOT / 'views' / 'settings.html'),
         ('server/index.wasm', WASM_PATH),
     ]:
         zf.write(src, name)
