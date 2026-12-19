@@ -37,6 +37,20 @@ mod response;
 pub mod settings;
 pub mod ui;
 
+/// Standard base64 (with `=` padding), for sending binary data as JSON:
+/// to a view, in an HTTP body, or in your data files.
+pub mod base64 {
+    /// Encode bytes as base64.
+    pub fn encode(bytes: &[u8]) -> String {
+        crate::http::b64_encode(bytes)
+    }
+
+    /// Decode base64 (whitespace ignored); `None` if it isn't base64.
+    pub fn decode(text: &str) -> Option<Vec<u8>> {
+        crate::http::b64_decode(text)
+    }
+}
+
 pub use error::{Error, Result};
 pub use request::{Event, Request, Trigger};
 pub use response::Response;

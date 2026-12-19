@@ -60,7 +60,7 @@ pub struct View {
     pub data: Value,
 }
 
-/// A command's answer: any of insert Markdown after the cursor (never
+/// A command's answer: any of insert Markdown after the selection (never
 /// replacing the selection), show a short message, open a note.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandReply {

@@ -119,6 +119,14 @@
     };
   });
 
+  // Views get the new theme when the app's theme changes (it's set as
+  // `data-theme` and, for custom themes, inline styles on <html>).
+  $effect(() => {
+    const observer = new MutationObserver(() => broker?.themeChanged());
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
+    return () => observer.disconnect();
+  });
+
   // Fence views get the new text when the fence changes.
   $effect(() => {
     const s = source;

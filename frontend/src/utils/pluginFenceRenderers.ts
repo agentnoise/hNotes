@@ -118,6 +118,20 @@ export function rememberRenderedFence(
   }
 }
 
+/** Event sent on `window` when a plugin's drawings are stale (its settings
+ *  changed): its blocks on screen draw again. `detail` is the plugin id. */
+export const FENCES_STALE_EVENT = 'hnotes:plugin-fences-stale';
+
+/** Forget a plugin's drawings and tell its blocks on screen to draw again. */
+export function forgetRenderedFences(pluginId: string): void {
+  for (const key of [...renderCache.keys()]) {
+    if (key.startsWith(`${pluginId}\u0000`)) renderCache.delete(key);
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(FENCES_STALE_EVENT, { detail: pluginId }));
+  }
+}
+
 /** The plugin fence for a language, or null (always null for built-ins). */
 export function getPluginFence(language: string): PluginFence | null {
   const lang = normalize(language);

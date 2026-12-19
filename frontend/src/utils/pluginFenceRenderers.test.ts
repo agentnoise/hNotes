@@ -8,6 +8,8 @@ import {
   getRenderedFence,
   rememberRenderedFence,
   RENDER_CACHE_TTL_MS,
+  FENCES_STALE_EVENT,
+  forgetRenderedFences,
 } from './pluginFenceRenderers';
 
 describe('§81 plugin fences', () => {
@@ -45,6 +47,23 @@ describe('§81 plugin fences', () => {
     expect(getPluginFence('a')).toBeNull();
     expect(getPluginFence('b')?.pluginId).toBe('p2');
     expect(getRenderedFence(a, 'src', null)).toBeUndefined();
+  });
+
+  it("forgets one plugin's drawings and announces it", () => {
+    registerPluginFences('p1', [{ language: 'a', endpoint: 'x' }]);
+    registerPluginFences('p2', [{ language: 'b', endpoint: 'y' }]);
+    const a = getPluginFence('a')!;
+    const b = getPluginFence('b')!;
+    rememberRenderedFence(a, 's', null, 'A');
+    rememberRenderedFence(b, 's', null, 'B');
+    const heard: string[] = [];
+    const on = (e: Event) => heard.push((e as CustomEvent<string>).detail);
+    window.addEventListener(FENCES_STALE_EVENT, on);
+    forgetRenderedFences('p1');
+    window.removeEventListener(FENCES_STALE_EVENT, on);
+    expect(getRenderedFence(a, 's', null)).toBeUndefined();
+    expect(getRenderedFence(b, 's', null)).toBe('B');
+    expect(heard).toEqual(['p1']);
   });
 
   it('keeps a drawing per note and only for a while', () => {

@@ -9,6 +9,7 @@
   } from '@stores/plugins.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { syncPluginClients } from '@utils/pluginLoader';
+  import { forgetRenderedFences } from '@utils/pluginFenceRenderers';
   import { initialFormValues, splitForSave, missingRequired } from '@utils/pluginSettings';
   import {
     getPluginDetail,
@@ -230,6 +231,7 @@
     try {
       const { settings, secrets } = splitForSave(defs, formValues);
       await savePluginSettings(expandedPluginId, settings, secrets);
+      forgetRenderedFences(expandedPluginId);
       // Re-fetch so the form mirrors what the backend stored (and which
       // secrets are now saved).
       const root = getCurrentRootPath() || undefined;

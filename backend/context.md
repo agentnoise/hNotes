@@ -278,7 +278,7 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 
 ## Built-in Plugins
 
-The backend ships with three first-party plugins in-tree as siblings of `frontend/` (Moonraker, Feeds, Calendar), plus `test-plugin/`. All use host interface v1 (§82); the three are built on `plugin-sdk/` (crate `hnotes-plugin`: `entry!(handler)`, `Request`/`Response`/`Error`, `settings`, `files`, `data`, `db`, `http`, `ai`, `log`, `ui` reply builders; host calls fail off-WASM so plain logic is `cargo test`-able):
+The backend ships with five first-party plugins in-tree as siblings of `frontend/` (Moonraker, Feeds, Calendar, Cut list, 3D model viewer), plus `test-plugin/`. All use host interface v1 (§82); the five are built on `plugin-sdk/` (crate `hnotes-plugin`: `entry!(handler)`, `Request`/`Response`/`Error`, `settings`, `files`, `data`, `db`, `http`, `ai`, `log`, `ui` reply builders; host calls fail off-WASM so plain logic is `cargo test`-able):
 
 ### `moonraker-sync-plugin/` — Moonraker (3D printer) sync
 
@@ -295,6 +295,14 @@ Server WASM only (v1.0.0, on `plugin-sdk`, `quick-xml`). Every 30 min (and palet
 ### `calendar-plugin/` — Calendar (default plugin, §84)
 
 Server WASM only (v1.0.0, on `plugin-sdk`, `chrono` + `chrono-tz`; its own ICS/RRULE parser). A `calendar` code block (endpoint `render`, HTML) shows one day's events from ICS subscription links: the block's date, `today`/`tomorrow`/`yesterday`, else the `YYYY-MM-DD` in the note's path (daily notes), else today (from the envelope's `now_ms`). Slash + palette "Insert today's events" (endpoint `insert`) insert a Markdown list. Settings: `calendars` list (`name`, secret `url`, `color`), `timezone` (IANA), `time_format`, `refresh_minutes` (downloads cached in its data `cache/<hash>.json` with ETag). Handles TZID/UTC/floating/all-day, multi-day, RRULE (DAILY…YEARLY, INTERVAL, COUNT, UNTIL, BYDAY incl. ordinals, BYMONTHDAY, BYMONTH), EXDATE, RECURRENCE-ID, CANCELLED. Permissions: `http_fetch`, `plugin_storage` (public addresses only). Build: `python3 calendar-plugin/build.py`. Written by a fresh agent from the plugin guide alone.
+
+### `cutlist-plugin/` — Cut list (default plugin, §84)
+
+Server WASM only (v1.0.0, on `plugin-sdk`, no other crates). A `cutlist` code block (endpoint `render`, HTML with inline SVG): `stock:` and `part:` lines (fractions, `in`/`mm`/`cm`, thickness, counts, `grain`, `from <stock>`, `#` comments; line-numbered errors). Sheets are packed with a guillotine packer (12 heuristic variants, best kept; rotation unless `grain`), boards with best-fit decreasing, kerf included. Draws each stock piece with labelled parts and hatched offcuts, then a stock/waste summary and the parts that didn't fit. Slash + palette "Insert cut list" (endpoint `insert`). Settings: `default_units`, `default_kerf`. No permissions. `cargo test` rewrites `sample.svg`/`sample.html`. Build: `python3 cutlist-plugin/build.py`.
+
+### `model-viewer-plugin/` — 3D model viewer (default plugin, §84)
+
+A `model` code block shown as a **view** (`views/model.html`, one self-contained file: hand-written WebGL 1, parser in JS) of an `.stl` (binary/ASCII) or `.3mf` workspace file. A bare name is beside the note, `Folder/x.stl` or `/x.stl` from the root, `./`/`../` from the note's folder; options `color:`, `height:`, `up:`. The server part (endpoint `file`, `read_files`) checks the path, sniffs the format and returns the raw file in 12 MiB base64 chunks with a fingerprint; the view parses (3MF unzip via `DecompressionStream` with a JS inflater fallback, components, build transforms, units) and draws with orbit/zoom/pan and the size in mm. Slash "Insert 3D model" (endpoint `insert`). Sources in `views/src/`, `build.py` inlines them; `node --test tests/` for the parser; samples in `samples/`.
 
 ### `test-plugin/` — hnotes Test Plugin
 

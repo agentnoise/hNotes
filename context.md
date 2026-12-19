@@ -57,6 +57,8 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 ├── plugin-sdk/           # `hnotes-plugin` Rust crate: helper library for plugins (host interface v1, §82)
 ├── feeds-plugin/         # Default plugin (§84): RSS/Atom feeds → Sources database
 ├── calendar-plugin/      # Default plugin (§84): `calendar` code block from ICS subscription links
+├── cutlist-plugin/       # Default plugin (§84): `cutlist` code block, cutting layouts as SVG
+├── model-viewer-plugin/  # Default plugin (§84): `model` code block, STL/3MF in a WebGL view
 ├── screenshots/          # UI screenshots for review
 ├── config.yaml           # Backend runtime config
 ├── Cargo.toml            # Backend manifest

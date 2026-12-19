@@ -99,6 +99,8 @@ export interface PluginViewBroker {
   handle(data: unknown): Promise<void>;
   /** Send the new fence text to a fence view. */
   update(source: string): void;
+  /** Send the current theme tokens (after the app's theme changed). */
+  themeChanged(): void;
 }
 
 export function createViewBroker(
@@ -226,6 +228,9 @@ export function createViewBroker(
     handle,
     update(source: string): void {
       if (ctx.kind === 'fence') post({ hnotes: 1, type: 'update', source });
+    },
+    themeChanged(): void {
+      post({ hnotes: 1, type: 'theme', theme: deps.theme() });
     },
   };
 }

@@ -20,6 +20,7 @@
     sanitizePluginHtml,
     getRenderedFence,
     rememberRenderedFence,
+    FENCES_STALE_EVENT,
     type PluginFence,
   } from '@utils/pluginFenceRenderers';
   import PluginView from './PluginView.svelte';
@@ -31,6 +32,17 @@
   let html = $state('');
   let error = $state<string | null>(null);
   let loading = $state(false);
+  /** Bumped when the plugin's settings change, to draw again. */
+  let stale = $state(0);
+
+  $effect(() => {
+    const id = fence.pluginId;
+    const onStale = (e: Event): void => {
+      if ((e as CustomEvent<string>).detail === id) stale += 1;
+    };
+    window.addEventListener(FENCES_STALE_EVENT, onStale);
+    return () => window.removeEventListener(FENCES_STALE_EVENT, onStale);
+  });
 
   /** Read the reply: `{ html }` / `{ svg }` / `{ error }`, or plain text. */
   function readReply(text: string): { markup?: string; error?: string } {
@@ -53,6 +65,7 @@
     if (!endpoint) return;
     const { pluginId, language } = f;
     const text = source;
+    void stale;
     const notePath = untrack(getSelectedPath);
     const hit = getRenderedFence(f, text, notePath);
     if (hit !== undefined) {
@@ -130,6 +143,7 @@
   }
 
   .plugin-fence__error {
+    white-space: pre-wrap;
     margin: 1em 0;
     padding: 0.75rem 1rem;
     border: 1px solid var(--color-danger);

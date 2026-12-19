@@ -3,6 +3,8 @@
 This guide is everything you need to write a plugin for hnotes, whether you are a person or an AI agent. It covers host interface **v1**. The Rust helper library is `plugin-sdk/` (crate `hnotes-plugin`). Its API reference is in its doc comments: run `cargo doc --open` in `plugin-sdk/`.
 
 This guide and the SDK's doc comments are meant to be enough on their own. For more, there are working examples in the hnotes repo (outside the SDK):
+- `cutlist-plugin/`: a code block drawn as HTML with inline SVG, with settings and line-numbered errors.
+- `model-viewer-plugin/`: a code block shown as a view (WebGL), reading binary workspace files in chunks.
 - `feeds-plugin/`: a scheduled job that reads RSS/Atom feeds into a database, with list settings, its own state and a palette command.
 - `calendar-plugin/`: a code block drawn as HTML from calendar links (secret list fields, caching downloads, time zones).
 - `moonraker-sync-plugin/`: a scheduled job with HTTP on the local network, a database, its own state and list settings.
@@ -172,7 +174,7 @@ curl -X POST "$URL/render?$ROOT" -H "Authorization: Bearer hn_…" \
 | `server.endpoints` | no | The endpoints the plugin answers; anything else is a 404. Can't be `settings`, `client`, `enable` or `disable`. Every endpoint reaches the same `handle`; `req.path` says which was called. One endpoint can serve several commands and fences (the request's `kind` tells them apart). |
 | `server.schedule` | no | `{ "every_seconds": 60, "endpoint": "poll" }`: calls `endpoint` on that interval (30 seconds minimum) in each workspace that has the plugin enabled. The endpoint must be listed in `endpoints`. |
 | `client.slash_commands` | no | `[{ "id", "label", "description", "icon"?, "endpoint" }]`: `/` commands in the editor. `id` is passed back to you as `command`; `icon` is an emoji or short text shown beside the label. |
-| `client.commands` | no | `[{ "id", "title", "endpoint" }]`: commands in the ⌘/ palette. |
+| `client.commands` | no | `[{ "id", "title", "endpoint" }]`: commands in the ⌘/ palette. A palette command may share its `id` with a slash command. |
 | `client.fences` | no | `[{ "language", "endpoint" }]` or `[{ "language", "view" }]`: code-block languages the plugin draws. A language can't be `query` or `mermaid` and must be unique. |
 | `client.settings_view` | no | Path of an HTML view shown under the settings form. |
 | `settings` | no | The settings form (see Settings). |
@@ -265,6 +267,7 @@ The manifest's `settings` array becomes the settings form, which is saved per wo
 
 - **Values.** Defaults apply until the person saves something. Every value arrives as a string, defaults included (`"default": 200` arrives as `"200"`). `number` is any number, integer or not; there's no min or max, so check the value yourself (`settings::number` returns `None` for a missing or non-numeric value).
 - **Keys** can't contain `.` or `:`.
+- **Labels** are all the form shows: there's no help text or placeholder, so put a short hint in the label if it needs one. A value that isn't a plain number (`1/8 in`) needs a `string` setting.
 - **Secret settings** (`"secret": true`) are kept encrypted on the server, never in the workspace or git, and never sent back to the browser. Your plugin sees them like any other setting.
 - **Required.** `"required": true` is checked by the settings form (list fields too) before it saves. Values can still reach you empty (an old save, a script), so check them.
 - **A `select` that isn't required** offers a blank choice, which arrives as `""`.
@@ -285,7 +288,9 @@ Functions that call hnotes return `Result<…>` (the `settings::get`/`bool`/`num
 **Workspace files** (`files`):
 - `files::read(path)` / `files::read_string(path)`
 - `files::write(path, bytes_or_str)`: creates folders as needed.
-- `files::list(folder)`: `""` lists the whole workspace, at most 5,000 entries. With only `read_notes`, it lists notes only.
+- `files::list(folder)`: every file under `folder`, recursively (not folders), as sorted workspace-relative paths; `""` lists the whole workspace. At most 5,000 entries; a missing folder gives an empty list. With only `read_notes`, it lists notes only.
+
+There's no ranged read and no file size or date: `files::read` returns the whole file (up to 32 MiB) each time.
 
 Writing a note tells other plugins (a `note.created` or `note.saved` event).
 
@@ -366,7 +371,7 @@ Some(Ok(UiRequest::Slash(cmd))) | Some(Ok(UiRequest::Command(cmd))) => { … }
 - `selection`: the selected text, as plain text (no Markdown symbols), possibly empty.
 
 Answer with a `CommandReply`, which can do any of three things:
-- `.insert(markdown)`: inserts Markdown after the selection. It never replaces the selection. At most 100,000 characters.
+- `.insert(markdown)`: inserts Markdown after the selection. It never replaces the selection. At most 100,000 characters. Start a code block with a blank line (`"\n```model\n…"`) so it doesn't run into the paragraph.
 - `.message(text)`: shows a short message (longer than 500 characters is cut short).
 - `.open(path)`: opens a note.
 
@@ -374,20 +379,23 @@ A plain-text answer is shown as the message. An `Err` is shown as a message too:
 
 ### Code blocks
 
-A fence with an `endpoint` gets `UiRequest::Fence(f)` (`language`, `source`, `note_path`) when the block is shown, and again shortly after each edit to it. hnotes reuses an answer for the same text in the same note for 5 minutes, so the drawing may depend on the text, the note, settings and outside data (a calendar, a feed), and is redrawn when those may have changed. Drawing can be called often: keep it quick and safe to repeat, and cache downloads in `data::` rather than fetching on every call. Answer with `FenceReply::Svg`, `FenceReply::Html` or `FenceReply::Error`. An error (or an `Err` from `handle`) is shown under the block as "<language> error: …".
+A fence with an `endpoint` gets `UiRequest::Fence(f)` (`language`, `source`, `note_path`) when the block is shown, and again shortly after each edit to it. hnotes reuses an answer for the same text in the same note for 5 minutes, so the drawing may depend on the text, the note, settings and outside data (a calendar, a feed), and is redrawn when those may have changed. Drawing can be called often: keep it quick and safe to repeat, and cache downloads in `data::` rather than fetching on every call. Answer with `FenceReply::Svg`, `FenceReply::Html` or `FenceReply::Error`. `Html` may hold inline `<svg>`s alongside tables and text. An error (or an `Err` from `handle`) is shown under the block as plain text, "<language> error: …", with its line breaks kept; errors aren't cached. `source` is the text inside the block, so its first line is line 1. Saving the plugin's settings redraws its blocks. Keep answers to a few MB: they're placed in the note.
 
-The markup is placed inline in the note, so `fill="currentColor"` and the app's CSS variables follow the light or dark theme: `--color-text-primary`, `--color-text-secondary`, `--color-border-primary`, `--color-danger`, `--color-warning`, `--color-success`, `--font-sans` and `--font-mono`. Give each a fallback (`var(--color-text-secondary, currentColor)`). Give an SVG a `width`/`height` or a `viewBox`; wide content scrolls sideways. Put any text from the note through `ui::escape` before adding it to markup.
+The markup is placed inline in the note, so `fill="currentColor"` and the app's CSS variables follow the light or dark theme: `--color-text-primary`, `--color-text-secondary`, `--color-border-primary`, `--color-danger`, `--color-warning`, `--color-success`, `--font-sans` and `--font-mono`. Give each a fallback (`var(--color-text-secondary, currentColor)`). In SVG, put `var()` in a `style` attribute (`style="fill:var(--color-success)"`): presentation attributes like `fill="var(…)"` don't take variables. For a tint, use one of these colours with `fill-opacity`. Give an SVG a `width`/`height` or a `viewBox`; wide content scrolls sideways. Put any text from the note through `ui::escape` before adding it to markup.
 
-hnotes cleans the markup before showing it. Scripts, event handlers, `<style>` elements, frames, forms and outside images are removed. Inline `style="…"` attributes stay, unless they could load something (`url(…)`, `@import`, a backslash escape). `data:` images stay, and `http(s)` links open in a new tab. For anything interactive, use a view.
+hnotes cleans the markup before showing it. Ordinary HTML (headings, tables, lists, `<details>`) and SVG (shapes, paths, text, `transform`, `<g>`, `<defs>`, gradients and patterns used as `fill="url(#id)"`, `<title>`), with `id`, `class`, `role` and `aria-*`, are kept (`<use>` isn't). Ids are shared by the whole page, so make yours unique per drawing (add a hash of the source). Scripts, event handlers, `<style>` elements, frames, forms and outside images are removed. Inline `style="…"` attributes stay, unless they could load something (`url(…)`, `@import`, a backslash escape). `data:` images stay, and `http(s)` links open in a new tab. For anything interactive, use a view.
 
 ### Views
 
 A view is one self-contained `.html` file in your zip. It can be a code block (`{ "language": "cutlist", "view": "views/cutlist.html" }`) or `client.settings_view`.
 
-hnotes shows a view in `<iframe sandbox="allow-scripts">`, with a policy that blocks all network access. Inside the frame:
+hnotes shows a view in `<iframe sandbox="allow-scripts">`, with the policy `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:`. Inside the frame:
 - There are no cookies, no storage and no access to the page around it.
 - Nothing can be loaded or fetched: inline your CSS and JS, and use `data:` URLs for images and fonts.
+- No workers (the policy has no `worker-src`). WebGL, canvas, `DecompressionStream` and other in-page APIs work.
 - The view talks to hnotes only with `postMessage`.
+- The frame is made when the block scrolls into view and thrown away when the note closes or the block is redrawn, so don't count on it living long. A view has no storage, so it fetches its data again each time: keep that to a few calls.
+- A view that takes the wheel (`preventDefault`, to zoom say) stops the note scrolling while the pointer is over it. Consider taking it only after a click, so people can scroll past the block.
 
 Requests that carry an `id` get a reply:
 
@@ -416,13 +424,15 @@ parent.postMessage({ hnotes: 1, type: 'ready' }, '*'); // ask for init
 
 | Message | Fields | What it does |
 |---|---|---|
-| `ready` | | hnotes answers `init` with `context`: `kind` (`fence` or `settings`), `plugin` and `theme` (CSS custom properties: set them on `:root` to match the app's look). A code-block view also gets `language`, `source` and `note_path`. |
-| `resize` | `height` | Sets the frame's height, 40–2000 px. Send `document.body.scrollHeight` after drawing. |
-| `call` | `endpoint`, `data` | Calls one of your endpoints. Your plugin gets `UiRequest::View(v)` (`view`, `data`, and `language` and `note_path` in a code block). Whatever it answers comes back as `result`, parsed if it's JSON. At most 256 KB, and at most 4 calls at once. |
+| `ready` | | hnotes answers `init` with `context`: `kind` (`fence` or `settings`), `plugin` and `theme`. A code-block view also gets `language`, `source` and `note_path`. `theme` is an object of CSS custom properties (`{"--color-text-primary": "#1f2328", …}`): `--color-text-primary`/`-secondary`/`-tertiary`, `--color-text-link`, `--color-surface-primary` (the note background) and `-secondary`, `--color-surface-hover`, `--color-border-primary`/`-secondary`, `--color-primary`, `--color-primary-light`, `--color-danger`, `--color-success`, `--color-warning`, `--color-code-background`, `--color-code-text`, `--font-sans`, `--font-mono`, plus `color-scheme` (`light` or `dark`). Set the properties on `:root` and set `color-scheme` too (Chromium paints a frame whose scheme differs from the page's with an opaque backdrop). The theme is sent only with `init`. |
+| `resize` | `height` | Sets the frame's height, 40–2000 px. Send `document.documentElement.getBoundingClientRect().height` after drawing (it includes margins and lets the frame shrink). |
+| `call` | `endpoint`, `data` | Calls one of your endpoints (it must be in `server.endpoints`). Your plugin gets `UiRequest::View(v)` (`view`, `data`, and `language` and `note_path` in a code block; those two come from hnotes, not the view). Whatever it answers comes back as `result`, parsed if it's JSON; an `Err` comes back as `ok: false` with your error message. `data` may be at most 256 KiB of JSON; the answer can be up to the 32 MiB response limit (send binary as base64, `hnotes_plugin::base64`). At most 4 calls at once. |
 | `getSettings` | | Settings view only. Returns `{ settings, secrets_set }`: the saved values or the defaults, and the names of saved secrets, never their values. |
 | `saveSettings` | `settings`, `secrets` | Settings view only. Values must be strings. In `secrets`, a string sets a secret and `null` clears it. |
 | `openNote` | `path` | Opens a workspace note. |
 | `notify` | `message` | Shows a short toast. |
+
+`update` carries only the new `source`; the rest of the context stays as `init` gave it.
 
 If a view navigates its frame away, hnotes closes it.
 

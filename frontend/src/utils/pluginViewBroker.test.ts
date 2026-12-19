@@ -57,6 +57,11 @@ describe('§81 plugin view broker', () => {
     expect(s.last()).toEqual({ hnotes: 1, type: 'update', source: 'a 2' });
   });
 
+  it('sends the theme again when it changes', () => {
+    s.broker.themeChanged();
+    expect(s.last()).toEqual({ hnotes: 1, type: 'theme', theme: { '--color-text-primary': '#111' } });
+  });
+
   it('calls only declared endpoints, wrapping the data', async () => {
     await s.broker.handle({ hnotes: 1, type: 'call', id: 1, endpoint: 'render', data: { x: 1 } });
     expect(s.deps.call).toHaveBeenCalledWith('render', {
