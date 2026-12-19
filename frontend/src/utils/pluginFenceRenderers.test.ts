@@ -7,6 +7,7 @@ import {
   sanitizePluginHtml,
   getRenderedFence,
   rememberRenderedFence,
+  RENDER_CACHE_TTL_MS,
 } from './pluginFenceRenderers';
 
 describe('§81 plugin fences', () => {
@@ -38,16 +39,37 @@ describe('§81 plugin fences', () => {
     registerPluginFences('p1', [{ language: 'a', endpoint: 'x' }]);
     registerPluginFences('p2', [{ language: 'b', endpoint: 'y' }]);
     const a = getPluginFence('a')!;
-    rememberRenderedFence(a, 'src', '<b>ok</b>');
-    expect(getRenderedFence(a, 'src')).toBe('<b>ok</b>');
+    rememberRenderedFence(a, 'src', null, '<b>ok</b>');
+    expect(getRenderedFence(a, 'src', null)).toBe('<b>ok</b>');
     unregisterPluginFences('p1');
     expect(getPluginFence('a')).toBeNull();
     expect(getPluginFence('b')?.pluginId).toBe('p2');
-    expect(getRenderedFence(a, 'src')).toBeUndefined();
+    expect(getRenderedFence(a, 'src', null)).toBeUndefined();
+  });
+
+  it('keeps a drawing per note and only for a while', () => {
+    registerPluginFences('cal', [{ language: 'calendar', endpoint: 'render' }]);
+    const f = getPluginFence('calendar')!;
+    rememberRenderedFence(f, '', 'Journal/2026-12-19.md', '<p>19th</p>', 1000);
+    expect(getRenderedFence(f, '', 'Journal/2026-12-19.md', 1000)).toBe('<p>19th</p>');
+    expect(getRenderedFence(f, '', 'Journal/2026-12-20.md', 1000)).toBeUndefined();
+    expect(getRenderedFence(f, '', 'Journal/2026-12-19.md', 1000 + RENDER_CACHE_TTL_MS)).toBe('<p>19th</p>');
+    expect(getRenderedFence(f, '', 'Journal/2026-12-19.md', 1001 + RENDER_CACHE_TTL_MS)).toBeUndefined();
   });
 });
 
 describe('sanitizePluginHtml', () => {
+  it('keeps inline styles unless they could load something', () => {
+    const out = sanitizePluginHtml(
+      '<div style="color:var(--color-text-primary, currentColor);opacity:0.6">a</div>'
+      + '<div style="background:url(https://evil/x.png)">b</div>'
+      + '<div style="background:u\\72l(https://evil)">c</div>',
+    );
+    expect(out).toBe(
+      '<div style="color:var(--color-text-primary, currentColor);opacity:0.6">a</div><div>b</div><div>c</div>',
+    );
+  });
+
   it('removes scripts, handlers, style sheets, frames and forms', () => {
     const out = sanitizePluginHtml(
       '<p onclick="x()">hi</p><script>alert(1)</script><style>body{display:none}</style>'

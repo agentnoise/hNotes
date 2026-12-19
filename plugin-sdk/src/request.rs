@@ -28,6 +28,12 @@ pub struct Request {
     /// The request body (empty for scheduled calls; the event JSON for
     /// events).
     pub body: String,
+    /// The time of the call, in milliseconds since 1970-01-01 UTC. A WASM
+    /// plugin has no clock of its own (`SystemTime::now()` panics on
+    /// `wasm32-unknown-unknown`), so use this. 0 from a host older than
+    /// hnotes 0.56.
+    #[serde(default)]
+    pub now_ms: i64,
 }
 
 impl Request {

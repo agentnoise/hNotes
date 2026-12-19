@@ -689,6 +689,16 @@ fn spawn_scheduler(
                 .await;
 
                 match result {
+                    Ok(Ok(resp)) if resp.status >= 400 => {
+                        // An `Err` from the plugin's handler: nobody sees the
+                        // answer of a tick, so the log is where it goes.
+                        let body = String::from_utf8_lossy(&resp.body);
+                        let msg = serde_json::from_str::<serde_json::Value>(&body)
+                            .ok()
+                            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+                            .unwrap_or_else(|| body.chars().take(300).collect());
+                        tracing::warn!("Scheduler {} tick in {} answered {}: {}", plugin_id, root.display(), resp.status, msg);
+                    }
                     Ok(Ok(_)) => {}
                     Ok(Err(e)) => {
                         tracing::warn!("Scheduler {} tick failed in {}: {}", plugin_id, root.display(), e);
@@ -1077,7 +1087,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status, 200);
-        let env: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+        let mut env: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+        let now = env.as_object_mut().unwrap().remove("now_ms").and_then(|v| v.as_i64()).unwrap();
+        assert!((now - chrono::Utc::now().timestamp_millis()).abs() < 60_000, "now_ms is the time of the call");
         assert_eq!(
             env,
             serde_json::json!({

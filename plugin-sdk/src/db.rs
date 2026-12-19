@@ -42,7 +42,7 @@ pub fn query(path: &str, sql: &str) -> Result<Value> {
 /// `schema` is `{ "name": "Print History", "columns": [{ "id": "col_file",
 /// "name": "File", "type": "text" }, { "id": "col_status", "name": "Status",
 /// "type": "select", "options": ["Success", "Failed"] }] }`. Column types:
-/// `text`, `number`, `select`, `multi_select`, `date`, `checkbox`, `url`.
+/// `text`, `number`, `select`, `multi_select`, `date`, `checkbox`, `url`, `note_link`.
 pub fn create(path: &str, schema: &Value) -> Result<()> {
     let s = schema.to_string();
     // SAFETY: pointers to live, correctly sized buffers.

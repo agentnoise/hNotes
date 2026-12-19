@@ -109,7 +109,8 @@ impl Trigger {
     }
 }
 
-/// The JSON a plugin's `hnotes_handle` receives.
+/// The JSON a plugin's `hnotes_handle` receives. `now_ms` is the time of
+/// the call (milliseconds since 1970, UTC): a WASM module has no clock.
 pub fn envelope(plugin_id: &str, trigger: Trigger, method: &str, path: &str, body: &str) -> String {
     serde_json::json!({
         "interface": INTERFACE_VERSION,
@@ -118,6 +119,7 @@ pub fn envelope(plugin_id: &str, trigger: Trigger, method: &str, path: &str, bod
         "method": method,
         "path": path,
         "body": body,
+        "now_ms": chrono::Utc::now().timestamp_millis(),
     })
     .to_string()
 }

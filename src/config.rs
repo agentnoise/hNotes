@@ -82,6 +82,10 @@ fn default_rate_limit_lockout_seconds() -> u64 {
 
 impl Settings {
     pub fn load() -> Result<Self, ConfigError> {
+        Self::load_with(environment())
+    }
+
+    fn load_with(env: Environment) -> Result<Self, ConfigError> {
         let s = Config::builder()
             .set_default("port", 9080)?
             .set_default("data_dir", default_data_dir())?
@@ -96,14 +100,7 @@ impl Settings {
             .set_default("registry_url", "")?
             .set_default("registry_public_key", "")?
             .add_source(config::File::with_name("config").required(false))
-            .add_source(
-                Environment::with_prefix("HNOTES")
-                    .try_parsing(true)
-                    .separator("__")
-                    .list_separator(",")
-                    .with_list_parse_key("trusted_proxies")
-                    .with_list_parse_key("cors_extension_ids"),
-            )
+            .add_source(env)
             .build()?
             .try_deserialize()?;
 
@@ -138,9 +135,42 @@ impl Settings {
     }
 }
 
+/// `HNOTES_<KEY>` environment variables (`HNOTES_DATA_DIR`, `HNOTES_PORT`,
+/// …). The prefix separator must be set: with only `separator("__")`, the
+/// config crate expects `HNOTES__DATA_DIR` and ignored every documented
+/// variable.
+fn environment() -> Environment {
+    Environment::with_prefix("HNOTES")
+        .prefix_separator("_")
+        .try_parsing(true)
+        .separator("__")
+        .list_separator(",")
+        .with_list_parse_key("trusted_proxies")
+        .with_list_parse_key("cors_extension_ids")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn environment_variables_apply() {
+        let vars: std::collections::HashMap<String, String> = [
+            ("HNOTES_DATA_DIR", "/srv/notes"),
+            ("HNOTES_PORT", "9123"),
+            ("HNOTES_LOG_FORMAT", "json"),
+            ("HNOTES_CORS_EXTENSION_IDS", "abc,def"),
+            ("HNOTES_LISTENING_ON", "x"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let s = Settings::load_with(environment().source(Some(vars))).unwrap();
+        assert_eq!(s.data_dir, PathBuf::from("/srv/notes"));
+        assert_eq!(s.port, 9123);
+        assert_eq!(s.log_format, "json");
+        assert_eq!(s.cors_extension_ids, vec!["abc", "def"]);
+    }
 
     #[test]
     fn test_default_trusted_proxies_is_empty() {

@@ -73,22 +73,46 @@ export function unregisterPluginFences(pluginId: string): void {
 // ── Rendered endpoint fences, shared by every code block ─────────────────
 
 const RENDER_CACHE_SIZE = 50;
-const renderCache = new Map<string, string>();
+/** How long a drawing is reused. A plugin may draw from data that changes
+ *  (a calendar, a feed), so after this the block asks again. */
+export const RENDER_CACHE_TTL_MS = 5 * 60 * 1000;
+const renderCache = new Map<string, { markup: string; at: number }>();
 
-function renderKey(fence: PluginFence, source: string): string {
-  return `${fence.pluginId}\u0000${fence.language}\u0000${source}`;
+/** The note path is part of the key: a plugin may draw from it (a `calendar`
+ *  block with no date shows the daily note's day). */
+function renderKey(fence: PluginFence, source: string, notePath: string | null): string {
+  return `${fence.pluginId}\u0000${fence.language}\u0000${notePath ?? ''}\u0000${source}`;
 }
 
-/** Cleaned markup already rendered for this fence text, if any. */
-export function getRenderedFence(fence: PluginFence, source: string): string | undefined {
-  return renderCache.get(renderKey(fence, source));
+/** Cleaned markup already rendered for this fence text in this note, if
+ *  it is still fresh. */
+export function getRenderedFence(
+  fence: PluginFence,
+  source: string,
+  notePath: string | null,
+  now = Date.now(),
+): string | undefined {
+  const key = renderKey(fence, source, notePath);
+  const hit = renderCache.get(key);
+  if (!hit) return undefined;
+  if (now - hit.at > RENDER_CACHE_TTL_MS) {
+    renderCache.delete(key);
+    return undefined;
+  }
+  return hit.markup;
 }
 
 /** Keep cleaned markup for this fence text (least recently added dropped first). */
-export function rememberRenderedFence(fence: PluginFence, source: string, markup: string): void {
-  const key = renderKey(fence, source);
+export function rememberRenderedFence(
+  fence: PluginFence,
+  source: string,
+  notePath: string | null,
+  markup: string,
+  now = Date.now(),
+): void {
+  const key = renderKey(fence, source, notePath);
   renderCache.delete(key);
-  renderCache.set(key, markup);
+  renderCache.set(key, { markup, at: now });
   if (renderCache.size > RENDER_CACHE_SIZE) {
     renderCache.delete(renderCache.keys().next().value as string);
   }
@@ -137,6 +161,12 @@ function getPurifier(): ReturnType<typeof DOMPurify> {
     for (const attr of ['src', 'xlink:href']) {
       const v = el.getAttribute(attr);
       if (v !== null && !isInlineImage(v)) el.removeAttribute(attr);
+    }
+    // Inline styles are kept (layout, theme variables), but not ones that
+    // could load something: url(), image-set(), @import, expression().
+    const style = el.getAttribute('style');
+    if (style !== null && /url\s*\(|image-set|@import|expression\s*\(|\\/i.test(style)) {
+      el.removeAttribute('style');
     }
     const href = el.getAttribute('href');
     if (href !== null) {

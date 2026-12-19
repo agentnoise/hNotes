@@ -55,6 +55,8 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 ├── moonraker-sync-plugin/ # Bundled hnotes plugin (§40): Moonraker → .hnotesdb sync
 ├── test-plugin/          # Hand-written WAT plugin exercising every plugin surface (API tests use its wasm)
 ├── plugin-sdk/           # `hnotes-plugin` Rust crate: helper library for plugins (host interface v1, §82)
+├── feeds-plugin/         # Default plugin (§84): RSS/Atom feeds → Sources database
+├── calendar-plugin/      # Default plugin (§84): `calendar` code block from ICS subscription links
 ├── screenshots/          # UI screenshots for review
 ├── config.yaml           # Backend runtime config
 ├── Cargo.toml            # Backend manifest

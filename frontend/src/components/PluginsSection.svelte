@@ -434,6 +434,7 @@
                         value={formValues[def.key] ?? ''}
                         onchange={(e) => setFormValue(def.key, (e.currentTarget as HTMLSelectElement).value)}
                       >
+                        {#if !def.required}<option value="">—</option>{/if}
                         {#each def.options ?? [] as opt (opt)}
                           <option value={opt}>{opt}</option>
                         {/each}

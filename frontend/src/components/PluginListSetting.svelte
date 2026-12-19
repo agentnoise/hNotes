@@ -79,6 +79,7 @@
               value={item[f.key] ?? ''}
               onchange={(e) => setField(index, f.key, (e.currentTarget as HTMLSelectElement).value)}
             >
+              {#if !f.required}<option value="">—</option>{/if}
               {#each f.options ?? [] as opt (opt)}
                 <option value={opt}>{opt}</option>
               {/each}

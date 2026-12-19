@@ -131,7 +131,7 @@ async fn main() {
     }
 
     // Load configuration first (before logging init, so config values drive logging)
-    let settings = match config::Settings::load() {
+    let mut settings = match config::Settings::load() {
         Ok(s) => s,
         Err(e) => {
             eprintln!("Failed to load configuration: {}", e);
@@ -165,6 +165,13 @@ async fn main() {
     } else if !data_path.is_dir() {
         error!("Data path {:?} exists but is not a directory", data_path);
         std::process::exit(1);
+    }
+    // Work with the absolute path: path checks compare against canonical
+    // paths, so a relative data dir (`./data`) made some of them refuse
+    // valid paths.
+    match data_path.canonicalize() {
+        Ok(abs) => settings.data_dir = abs,
+        Err(e) => warn!("Couldn't resolve the data directory {:?}: {}", data_path, e),
     }
 
     // Create shared StorageEngine state

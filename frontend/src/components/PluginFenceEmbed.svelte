@@ -53,7 +53,8 @@
     if (!endpoint) return;
     const { pluginId, language } = f;
     const text = source;
-    const hit = getRenderedFence(f, text);
+    const notePath = untrack(getSelectedPath);
+    const hit = getRenderedFence(f, text, notePath);
     if (hit !== undefined) {
       html = hit;
       error = null;
@@ -67,7 +68,7 @@
           await callPluginEndpoint(
             pluginId,
             endpoint,
-            { kind: 'fence', language, source: text, note_path: untrack(getSelectedPath) },
+            { kind: 'fence', language, source: text, note_path: notePath },
             getCurrentRootPath() || undefined,
           ),
         );
@@ -76,7 +77,7 @@
           error = reply.error;
         } else {
           const clean = sanitizePluginHtml(reply.markup ?? '');
-          rememberRenderedFence(f, text, clean);
+          rememberRenderedFence(f, text, notePath, clean);
           html = clean;
           error = null;
         }
