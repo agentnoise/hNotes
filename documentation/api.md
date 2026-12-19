@@ -793,30 +793,42 @@ Files, HTTP bodies and plugin answers are limited to 32 MiB each (`-6` past that
 
 The plugin dispatch route is the only one that does not have a fixed shape — `endpoint_path` is anything the plugin declared in its manifest. The plugin is given an envelope `{ "interface": 1, "plugin", "trigger": "http", "method", "path", "body" }` (`path` is the endpoint, `body` the request body as text). Its answer is returned verbatim as `application/json`, with the status it set (`200` by default); a plugin that fails or traps is `500` `{"error": "…"}`.
 
-**Workspace resolution** for the dispatched call: the handler accepts EITHER `?root=<absolute-workspace-path>` (headless callers — CLI, scripts) OR `?workspace=<uuid>` (the browser-extension flow; the backend resolves the UUID to its `root_path` via `WorkspaceManager`). `root` wins if both are present. Falling back to no query param writes into the global data dir (almost never what callers want — the web clipper extension always sends `?workspace=`). The plugin must be enabled in that workspace, else `409` with `{"error": "Plugin is not enabled in this workspace"}`.
+**Workspace resolution** for the dispatched call: the handler accepts EITHER `?root=<absolute-workspace-path>` (headless callers — CLI, scripts) OR `?workspace=<uuid>` (browser extensions; the backend resolves the UUID to its `root_path` via `WorkspaceManager`). `root` wins if both are present; neither means the default data root. The plugin must be enabled in that workspace, else `409` with `{"error": "Plugin is not enabled in this workspace"}`.
 
-**Example — Web Clipper §56**:
+`POST /plugins/web-clipper/clip` (older web clipper extension builds) is handled by the built-in clipper below unless a current web-clipper plugin is installed and enabled in that workspace.
+
+### Web Clipper
+
+| Method | Path           | Description                                        |
+| ------ | -------------- | -------------------------------------------------- |
+| POST   | `/api/v1/clip` | Save a web page (converted to Markdown) as a note  |
+
+§83, built in (it was a plugin, §56). Used by the browser extension with an API key that has Write access. The workspace is `?workspace=<uuid>` or `?root=<absolute path>` (default: the data root); an unknown workspace id is `404`.
 
 ```http
-POST /api/v1/plugins/web-clipper/clip?workspace=<uuid>
+POST /api/v1/clip?workspace=<uuid>
 Authorization: Bearer hn_...
 Content-Type: application/json
 
 {
-  "settings": { ...plugin settings... },
   "title": "Article title",
   "url": "https://example.com/article",
   "markdown": "...",
   "selection": null,
   "clipped_at": "2026-06-20T15:30:00Z",
-  "tags": [],
+  "tags": ["later"],
   "workspace": "Clippings"
 }
 ```
 
-Returns `200` with body `{"path": "Clippings/2026-06-20-article-title.md"}`. Errors come back as `4xx`/`5xx` with `{"error": "..."}` and optionally a `path` field if the plugin attempted the write.
+- `title` and `markdown` are required (`400 {"error": "title is required"}`).
+- `workspace` is a subfolder from the extension's options; when empty, the workspace's Web Clipper folder is used.
+- `clipped_at` (ISO 8601) defaults to now; `selection` is quoted above the page when the setting is on.
+- A `settings` object sent by older extension builds is ignored.
 
-See "Web clipper" in hnotes Docs for the full user guide and `backend/context.md#built-in-plugins` for the plugin dispatch contract.
+How the note is named and what frontmatter it gets come from the workspace's Web Clipper settings (`.hnotes/config/web-clipper.json`: `folder`, `filenameTemplate` with `{date}` `{datetime}` `{slug}` `{domain}`, `defaultTags`, `addUrl`, `addClippedAt`, `quoteSelection`). The note is written like any new note (indexed, plugin events raised). If the name is taken, `-2`, `-3`, … is added. Returns `201` with `{"path": "Clippings/2026-06-20-article-title.md"}`.
+
+See "Web clipper" in hnotes Docs for the user guide.
 
 ### Databases
 
@@ -1723,5 +1735,5 @@ All storage engine operations are synchronous (blocking I/O). API handlers use `
 ## See Also
 
 - [rate_limiting.md](rate_limiting.md) — per-IP rate limiting and the auth endpoint reference (`/auth/status`, `/auth/setup`, `/auth/login`, `/auth/logout`, `/auth/change-pincode`), including the 429 / `Retry-After` response shape and `trusted_proxies` config.
-- "Web clipper" (in hnotes Docs) — the Web Clipper plugin + browser extension. Covers the §56 plugin's `POST /clip` endpoint, workspace routing via `?workspace=<uuid>`, the `cors_extension_ids` config field, sideload instructions for Chrome + Firefox, and the extension's options panel.
+- "Web clipper" (in hnotes Docs) — the built-in web clipper (§83) and its browser extension: `POST /clip`, Settings → Web Clipper, workspace routing via `?workspace=<uuid>`, the `cors_extension_ids` config field, sideload instructions for Chrome + Firefox, and the extension's options panel.
 - "Workspaces" (in hnotes Docs) — workspace CRUD and the `?root=` query parameter used by headless plugin dispatch.

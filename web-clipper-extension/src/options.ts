@@ -12,8 +12,8 @@
  * the absolute filesystem path. The server resolves the UUID on each
  * clip request.
  *
- * Default tags are NOT in this form — they live in the plugin's
- * settings (hnotes Settings → Plugins → web-clipper).
+ * Default tags, folder and file names are NOT in this form — they live
+ * in hnotes, per workspace (Settings → Web Clipper).
  */
 
 import { loadSettings, saveSettings, Settings, Workspace } from "./types";
@@ -82,7 +82,7 @@ async function refreshWorkspaces(
     appendOption(
       workspaceEl,
       "",
-      "(none — clip into plugin's default folder)",
+      "(none — use the workspace's Web Clipper folder)",
       false,
     );
     for (const ws of workspaces) {
@@ -151,7 +151,7 @@ formEl.addEventListener("submit", async (e) => {
     settings.workspaceSubfolder.includes("\\")
   ) {
     setStatus(
-      "Subfolder must be a single folder name (no slashes — the plugin's target_folder is the next segment).",
+      "Subfolder must be a single folder name (no slashes).",
       "error",
     );
     return;

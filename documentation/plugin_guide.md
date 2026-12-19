@@ -207,7 +207,7 @@ Calls can run at the same time (two people, a command during a scheduled run), e
 
 `Request` has these fields:
 - `trigger`:
-  - `Trigger::Http`: a request to one of your endpoints, from hnotes' UI, the web clipper, a script…
+  - `Trigger::Http`: a request to one of your endpoints, from hnotes' UI, a browser extension, a script…
   - `Trigger::Schedule`: your `server.schedule`.
   - `Trigger::Event`: a workspace change.
 - `method`: `POST`, `GET`… (`EVENT` for events).

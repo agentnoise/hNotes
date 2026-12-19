@@ -67,7 +67,7 @@ export function convertArticle(doc: Document): ConvertedArticle {
 /**
  * Convert only the user's selected text to Markdown. The selection is
  * serialized as a blockquote (e.g. `> the chosen phrase`) by the
- * plugin, but the input here is plain Markdown.
+ * server, but the input here is plain Markdown.
  *
  * `selectedHtml` is the raw HTML representation of the selection;
  * `selectedText` is the plaintext fallback for sites where `range`

@@ -12,7 +12,7 @@
  * Error handling:
  *   Errors are categorized as `network` (fetch failed, CORS, DNS),
  *   `config` (4xx, bad settings, missing workspace), or `server` (5xx,
- *   plugin crash). Each kind gets a tailored message + a "Fix" action
+ *   server error). Each kind gets a tailored message + a "Fix" action
  *   where appropriate. Errors persist until the next clip attempt —
  *   the previous 5-second auto-dismiss was too short for users to read
  *   a multi-line error.
@@ -30,7 +30,6 @@
 import {
   ClipMode,
   ClipRequest,
-  DEFAULT_PLUGIN_SETTINGS,
   loadSettings,
 } from "./types";
 import { ClipError, sendClip } from "./api";
@@ -121,7 +120,6 @@ async function runClip(mode: ClipMode): Promise<void> {
       return;
     }
     const body: ClipRequest = {
-      settings: DEFAULT_PLUGIN_SETTINGS,
       title: conversion.title,
       url: tab.url ?? "",
       markdown: conversion.markdown,
@@ -279,7 +277,7 @@ function renderClipError(err: ClipError): string {
         );
       } else if (err.status === 404) {
         lines.push(
-          "Either the plugin isn't enabled, the workspace doesn't exist, or the endpoint path is wrong. Verify in hnotes Settings → Plugins.",
+          "The workspace wasn't found, or the server is an hnotes older than 0.55. Pick the workspace again in the extension options, and check the server address.",
         );
       } else if (err.status === 400) {
         lines.push("The request was malformed — check the extension options.");

@@ -81,6 +81,21 @@ pub fn read_all(root: &Path) -> io::Result<BTreeMap<String, Value>> {
     Ok(out)
 }
 
+/// Read one config document: `None` when it doesn't exist; an error when it
+/// isn't valid JSON.
+pub fn read(root: &Path, name: &str) -> io::Result<Option<Value>> {
+    if !is_valid_name(name) {
+        return Err(invalid_name(name));
+    }
+    match fs::read(config_dir(root).join(format!("{}.json", name))) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Replace one config document (atomic write; creates the directory).
 pub fn write(root: &Path, name: &str, value: &Value) -> io::Result<()> {
     if !is_valid_name(name) {

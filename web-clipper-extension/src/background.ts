@@ -14,7 +14,7 @@
  * a content-script migration (Phase 3).
  */
 
-import { ClipRequest, DEFAULT_PLUGIN_SETTINGS, loadSettings } from "./types";
+import { ClipRequest, loadSettings } from "./types";
 import { ClipError, sendClip } from "./api";
 
 const CONTEXT_MENU_ID = "clip-selection-to-hnotes";
@@ -52,11 +52,11 @@ async function clipFromBackground(
   }
   const markdown = `# ${tab.title || "Clipped selection"}\n\n> ${selection}\n`;
   const body: ClipRequest = {
-    settings: DEFAULT_PLUGIN_SETTINGS,
     title: tab.title || "Clipped selection",
     url: tab.url ?? "",
     markdown,
-    selection,
+    // Already quoted in `markdown`.
+    selection: null,
     clipped_at: new Date().toISOString(),
     tags: [],
     workspace: settings.workspaceSubfolder,

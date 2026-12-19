@@ -1,6 +1,7 @@
 mod ai;
 mod api;
 mod auth;
+mod clipper;
 mod config;
 mod daily;
 mod mdtext;
@@ -319,9 +320,17 @@ async fn main() {
     {
         let roots = plugin_workspace_roots(&workspace_manager, &plugin_data_dir).await;
         let dir = plugin_data_dir.clone();
-        let migrated = tokio::task::spawn_blocking(move || crate::plugins::workspace::migrate_legacy(&dir, &roots))
-            .await
-            .unwrap_or(0);
+        let migrated = tokio::task::spawn_blocking(move || {
+            let n = crate::plugins::workspace::migrate_legacy(&dir, &roots);
+            // §83: the web clipper's plugin settings become its core settings.
+            let clipper = roots.iter().filter(|r| crate::clipper::migrate_plugin_settings(r)).count();
+            if clipper > 0 {
+                info!("Moved web clipper settings out of the plugin in {} workspace(s).", clipper);
+            }
+            n
+        })
+        .await
+        .unwrap_or(0);
         if migrated > 0 {
             info!("Moved settings of {} plugin(s) into their workspaces.", migrated);
         }

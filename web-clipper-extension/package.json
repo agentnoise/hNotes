@@ -1,7 +1,7 @@
 {
   "name": "web-clipper-extension",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "hnotes Web Clipper — browser extension that converts pages to Markdown and POSTs to a hnotes backend via the web-clipper plugin.",
   "scripts": {

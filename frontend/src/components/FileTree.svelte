@@ -83,6 +83,7 @@
   import Download from 'lucide-svelte/icons/download';
   import AlertCircle from 'lucide-svelte/icons/alert-circle';
   import CalendarPlus from 'lucide-svelte/icons/calendar-plus';
+  import Scissors from 'lucide-svelte/icons/scissors';
   import Calendar from 'lucide-svelte/icons/calendar';
   import Search from 'lucide-svelte/icons/search';
 
@@ -242,6 +243,12 @@
       label: 'Daily Notes',
       icon: CalendarPlus,
       component: () => import('@components/DailyNotesSection.svelte'),
+    });
+    registerSection({
+      id: 'web-clipper',
+      label: 'Web Clipper',
+      icon: Scissors,
+      component: () => import('@components/WebClipperSection.svelte'),
     });
     registerSection({
       id: 'about',

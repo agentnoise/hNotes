@@ -258,6 +258,32 @@ pub fn extract_client_ip(headers: &HeaderMap, peer: SocketAddr, trusted: &[IpNet
     peer_ip
 }
 
+/// The workspace root for a call that names it by `?root=<absolute path>`
+/// (headless callers) or `?workspace=<uuid>` (the browser extension; looked
+/// up in the workspace list). `root` wins when both are given; neither means
+/// the default data root. An unknown workspace id is a 404.
+pub async fn resolve_root_or_workspace(
+    state: &super::state::AppState,
+    root: Option<&str>,
+    workspace: Option<&str>,
+) -> Result<PathBuf, AppError> {
+    if let Some(root) = root.map(str::trim).filter(|s| !s.is_empty()) {
+        return resolve_effective_root(&state.storage.root_dir, &Some(root.to_string()));
+    }
+    if let Some(id) = workspace.map(str::trim).filter(|s| !s.is_empty()) {
+        let config = state.workspace_manager.config().await;
+        return match config.workspaces.iter().find(|w| w.id == id) {
+            Some(w) => resolve_effective_root(&state.storage.root_dir, &Some(w.root_path.clone())),
+            None => {
+                let msg = format!("Workspace '{}' not found", id);
+                Err(AppError::user(std::io::Error::new(std::io::ErrorKind::NotFound, msg.clone()), msg))
+            }
+        };
+    }
+    Ok(state.storage.root_dir.clone())
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

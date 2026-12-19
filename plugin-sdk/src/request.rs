@@ -6,7 +6,7 @@ use serde::Deserialize;
 #[serde(rename_all = "lowercase")]
 pub enum Trigger {
     /// A request to one of your endpoints: from hnotes' UI (commands, code
-    /// blocks, your views), the web clipper, a script…
+    /// blocks, your views), a browser extension, a script…
     Http,
     /// Your manifest's `server.schedule`.
     Schedule,

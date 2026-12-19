@@ -1,14 +1,14 @@
 /**
  * API client — sends a `ClipRequest` to the hnotes backend.
  *
- * Wire format per the web-clipper plugin:
- *   POST {endpoint}/api/v1/plugins/web-clipper/clip?workspace=<uuid>
+ * Wire format (hnotes 0.55+, the clipper is built in):
+ *   POST {endpoint}/api/v1/clip?workspace=<uuid>
  *   Authorization: Bearer {apiKey}
  *   Content-Type: application/json
  *   Body: ClipRequest
  *
  * The `?workspace=<uuid>` query parameter tells the server to dispatch
- * the plugin call against the named workspace's root_path. This is
+ * the clip against the named workspace's root_path. This is
  * what makes the note actually land in the user's workspace folder —
  * without it the server falls back to the global data dir and the
  * clip silently writes to the wrong place.
@@ -25,7 +25,7 @@ import type { ClipRequest, ClipResponse } from "./types";
 export type ClipErrorKind =
   | "network" // fetch() threw — server unreachable, DNS, CORS
   | "config" // 4xx: bad request, unauthenticated, missing workspace
-  | "server" // 5xx: server bug, plugin crashed
+  | "server" // 5xx: server bug
   | "unknown"; // anything else
 
 export class ClipError extends Error {
@@ -50,8 +50,8 @@ export async function sendClip(
 ): Promise<ClipResponse> {
   const base = endpoint.replace(/\/+$/, "");
   const url = workspaceId
-    ? `${base}/api/v1/plugins/web-clipper/clip?workspace=${encodeURIComponent(workspaceId)}`
-    : `${base}/api/v1/plugins/web-clipper/clip`;
+    ? `${base}/api/v1/clip?workspace=${encodeURIComponent(workspaceId)}`
+    : `${base}/api/v1/clip`;
 
   let response: Response;
   try {
@@ -85,13 +85,12 @@ export async function sendClip(
     }
   }
 
-  // Server returned success but no `path` field. The plugin's
-  // handle_request exported an empty string or invalid response —
-  // bug or a misbehaving plugin.
+  // Server returned success but no `path` field: not an hnotes clip
+  // endpoint (wrong server address?) or a server bug.
   if (response.ok && !parsed.path) {
     throw new ClipError(
-      "Server returned 200 but no clip path in the response. " +
-        "The web-clipper plugin may be misconfigured.",
+      "The server answered but didn't say where the note was saved. " +
+        "Check the server address in the extension options.",
       response.status,
       "server",
     );

@@ -8,6 +8,7 @@ use axum::{
 pub mod assets;
 pub mod batch;
 pub mod canvas_files;
+pub mod clip;
 pub mod databases;
 pub mod embeddings;
 pub mod git;
@@ -100,6 +101,8 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/*path", put(notes::update_note))
         .route("/notes/*path", delete(notes::delete_note))
         .route("/notes", post(notes::create_note))
+        // §83 web clipper (browser extension).
+        .route("/clip", post(clip::clip))
         .route("/themes", get(themes::list_themes))
         .route("/themes", post(themes::create_theme))
         .route("/themes/active", get(themes::get_active_theme))

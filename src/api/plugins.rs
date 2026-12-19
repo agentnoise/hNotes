@@ -517,39 +517,7 @@ async fn resolve_plugin_root(
     state: &AppState,
     query: &PluginDispatchQuery,
 ) -> Result<std::path::PathBuf, AppError> {
-    if let Some(root) = query.root.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        return super::helpers::resolve_effective_root(
-            &state.storage.root_dir,
-            &Some(root.to_string()),
-        );
-    }
-    if let Some(workspace_id) = query
-        .workspace
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let config = state.workspace_manager.config().await;
-        let workspace = config.workspaces.iter().find(|w| w.id == workspace_id);
-        match workspace {
-            Some(w) => {
-                return super::helpers::resolve_effective_root(
-                    &state.storage.root_dir,
-                    &Some(w.root_path.clone()),
-                );
-            }
-            None => {
-                return Err(AppError::user(
-                    io::Error::new(
-                        io::ErrorKind::NotFound,
-                        format!("Workspace '{}' not found", workspace_id),
-                    ),
-                    format!("Workspace '{}' not found", workspace_id),
-                ));
-            }
-        }
-    }
-    Ok(state.storage.root_dir.clone())
+    super::helpers::resolve_root_or_workspace(state, query.root.as_deref(), query.workspace.as_deref()).await
 }
 
 /// ANY /api/v1/plugins/:id/*endpoint_path
@@ -598,11 +566,26 @@ pub async fn dispatch_plugin_endpoint(
         let root = storage.root_dir();
         plugins::get_plugin(root, &pid)
     })
-    .await??
-    .ok_or_else(|| not_found("Plugin not found"))?;
-
+    .await??;
     let (ws_check, pid_check) = (workspace_root.clone(), plugin_id.clone());
-    if !blocking(move || pws::is_enabled(&ws_check, &pid_check)).await? {
+    let enabled = blocking(move || pws::is_enabled(&ws_check, &pid_check)).await?;
+
+    // §83: the web clipper is in core. Extension builds from before then
+    // still post here: clip in core unless a current web-clipper plugin is
+    // installed and enabled in this workspace.
+    if plugin_id == "web-clipper"
+        && endpoint_path == "clip"
+        && method == Method::POST
+        && plugin.as_ref().is_none_or(|p| p.manifest.has_legacy_server() || !enabled)
+    {
+        let req: crate::clipper::ClipRequest = serde_json::from_slice(&body).map_err(|e| {
+            AppError::user(io::Error::new(io::ErrorKind::InvalidInput, e.to_string()), format!("invalid JSON: {e}"))
+        })?;
+        return Ok(super::clip::clip_into(&state, workspace_root, req).await?.into_response());
+    }
+    let plugin = plugin.ok_or_else(|| not_found("Plugin not found"))?;
+
+    if !enabled {
         return Err(AppError::user(
             io::Error::new(io::ErrorKind::AlreadyExists, "plugin disabled"),
             "Plugin is not enabled in this workspace".to_string(),
