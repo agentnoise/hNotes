@@ -11,8 +11,9 @@
  *     view (`@utils/pluginFenceRenderers`, `PluginFenceEmbed`).
  *
  * The settings view (`client.settings_view`) is shown by `PluginsSection`.
- * An install from before §81 that relies on client JS (`legacy_client`)
- * registers nothing: it needs an update.
+ * An install from before §81 that relies on client JS (`legacy_client`),
+ * or whose server was built for the pre-v1 host interface (`legacy_server`,
+ * §82: its endpoints don't answer), registers nothing: it needs an update.
  */
 
 import { getPlugins, loadPlugins } from '@stores/plugins.svelte';
@@ -50,7 +51,7 @@ export function isPluginLoaded(pluginId: string): boolean {
  *  there's nothing to register (no client part, or a pre-§81 install). */
 export function registerPluginClient(detail: PluginDetailResponse): boolean {
   const client = detail.client;
-  if (!client || detail.legacy_client || client.js) return false;
+  if (!client || detail.legacy_client || detail.legacy_server || client.js) return false;
   const pluginId = detail.id;
   unloadPluginClient(pluginId);
 
@@ -114,7 +115,7 @@ export async function syncPluginClients(): Promise<void> {
   const active = new Set<string>();
 
   for (const plugin of getPlugins()) {
-    if (!plugin.enabled || plugin.status !== 'enabled' || !plugin.has_client || plugin.legacy_client) {
+    if (!plugin.enabled || plugin.status !== 'enabled' || !plugin.has_client || plugin.legacy_client || plugin.legacy_server) {
       continue;
     }
     try {

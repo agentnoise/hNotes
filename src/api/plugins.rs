@@ -109,6 +109,10 @@ pub struct PluginSummary {
     /// which is no longer run: the plugin needs an update.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub legacy_client: bool,
+    /// §82 — its server WASM was built for the host interface before v1 and
+    /// isn't run: the plugin needs an update.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_server: bool,
 }
 
 impl From<&InstalledPlugin> for PluginSummary {
@@ -123,6 +127,7 @@ impl From<&InstalledPlugin> for PluginSummary {
             has_server: p.manifest.server.is_some(),
             has_client: p.manifest.client.is_some(),
             legacy_client: p.manifest.has_legacy_client_js(),
+            legacy_server: p.manifest.has_legacy_server(),
         }
     }
 }
@@ -161,6 +166,9 @@ pub struct PluginDetailResponse {
     /// §81 — see [`PluginSummary::legacy_client`].
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub legacy_client: bool,
+    /// §82 — see [`PluginSummary::legacy_server`].
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_server: bool,
     /// The workspace's (non-secret) settings.
     pub settings: HashMap<String, String>,
     /// §79 — names of the secret settings set for this workspace. Secret
@@ -219,6 +227,7 @@ pub async fn get_plugin_detail(
         has_server: plugin.manifest.server.is_some(),
         has_client: plugin.manifest.client.is_some(),
         legacy_client: plugin.manifest.has_legacy_client_js(),
+        legacy_server: plugin.manifest.has_legacy_server(),
         settings,
         secrets_set,
         server: plugin.manifest.server.clone(),
@@ -253,19 +262,23 @@ pub async fn upload_plugin(
         )
     })?;
 
-    // install_plugin's io::ErrorKind already encodes AlreadyExists → 409
-    // and InvalidData → 400, which match the previous hand-written mapping.
+    // §82: uploading a plugin that's already installed updates it (its
+    // workspace settings and secrets stay). InvalidData → 400.
     let st = state.clone();
-    let plugin = blocking(move || -> io::Result<InstalledPlugin> {
+    let (plugin, replaced) = blocking(move || {
         let root = st.storage.root_dir();
-        plugins::install_plugin(root, &zip_bytes)
+        plugins::storage::install_or_replace_plugin(root, &zip_bytes)
     })
     .await??;
-    // Installed plugins are loaded right away; they run only in workspaces
-    // that enable them (§79).
+    // Installed plugins are loaded right away (replacing the old version in
+    // the runtime); they run only in workspaces that enable them (§79).
+    if replaced {
+        let _ = state.plugin_runtime.unload_plugin(&plugin.manifest.id).await;
+    }
     load_into_runtime(&state, &plugin).await;
 
-    Ok((StatusCode::CREATED, Json(PluginSummary::from(&plugin))))
+    let status = if replaced { StatusCode::OK } else { StatusCode::CREATED };
+    Ok((status, Json(PluginSummary::from(&plugin))))
 }
 
 pub async fn enable_plugin(
@@ -317,6 +330,9 @@ pub(crate) async fn set_enabled_in(
 pub(crate) async fn load_into_runtime(state: &AppState, plugin: &InstalledPlugin) {
     let Some(server_config) = plugin.manifest.server.clone() else { return };
     let pid = plugin.manifest.id.clone();
+    if plugin.manifest.has_legacy_server() {
+        return tracing::info!("Plugin '{}' was built for the pre-v1 host interface; not loaded", pid);
+    }
     let data_dir = state.storage.root_dir().to_path_buf();
     let (dir, id) = (data_dir.clone(), pid.clone());
     let bytes = match blocking(move || plugins::get_plugin_wasm_bytes(&dir, &id)).await {
@@ -592,6 +608,12 @@ pub async fn dispatch_plugin_endpoint(
             "Plugin is not enabled in this workspace".to_string(),
         ));
     }
+    if plugin.manifest.has_legacy_server() {
+        return Err(AppError::user(
+            io::Error::new(io::ErrorKind::AlreadyExists, "pre-v1 plugin"),
+            "This plugin was built for an older hnotes and needs an update".to_string(),
+        ));
+    }
     let server: &PluginServerConfig = plugin
         .manifest
         .server
@@ -604,9 +626,8 @@ pub async fn dispatch_plugin_endpoint(
         )));
     }
 
-    // Body is passed to the WASM as a UTF-8 string. Binary bodies are
-    // lossily decoded — plugins that need binary I/O will need a richer
-    // ABI than the current ptr-to-null-terminated-string return shape.
+    // §82: the body reaches the plugin as a string inside the JSON request
+    // envelope; a binary body is lossily decoded.
     let body_str = String::from_utf8_lossy(&body).to_string();
     let runtime = state.plugin_runtime.clone();
     let http = Some(state.plugin_http_client.clone());
@@ -636,13 +657,15 @@ pub async fn dispatch_plugin_endpoint(
             AppError::new(io::Error::other(format!("Plugin call failed: {}", e)))
         })?;
 
+    // §82: the plugin may set the status (`set_status`); default 200.
+    let status = StatusCode::from_u16(payload.status).unwrap_or(StatusCode::OK);
     Ok((
-        StatusCode::OK,
+        status,
         [(
             axum::http::header::CONTENT_TYPE,
             "application/json; charset=utf-8",
         )],
-        payload,
+        payload.body,
     )
         .into_response())
 }

@@ -940,6 +940,9 @@ export interface PluginSummary {
   /** §81 — installed before client model A and relies on client JS, which
    *  is no longer run: the plugin needs an update. */
   legacy_client?: boolean;
+  /** §82 — its server WASM was built for the host interface before v1 and
+   *  isn't run: the plugin needs an update. */
+  legacy_server?: boolean;
 }
 
 export interface ListPluginsResponse {
@@ -987,6 +990,8 @@ export interface PluginDetailResponse {
   has_client: boolean;
   /** §81 — see PluginSummary.legacy_client. */
   legacy_client?: boolean;
+  /** §82 — see PluginSummary.legacy_server. */
+  legacy_server?: boolean;
   /** The current workspace's (non-secret) settings. */
   settings: Record<string, string>;
   /** §79 — names of the secret settings saved for this workspace. */

@@ -706,7 +706,7 @@ The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare 
 
 | Method | Path                                   | Description                                                           |
 | ------ | -------------------------------------- | --------------------------------------------------------------------- |
-| POST   | `/api/v1/plugins`                      | Upload a plugin `.zip` (manifest + WASM + HTML views)                 |
+| POST   | `/api/v1/plugins`                      | Upload a plugin `.zip` (manifest + WASM + HTML views); updates it if installed |
 | GET    | `/api/v1/plugins`                      | List installed plugins (`enabled` = in this workspace)                |
 | GET    | `/api/v1/plugins/:id`                  | Get plugin detail (this workspace's settings + `secrets_set`)         |
 | PUT    | `/api/v1/plugins/:id/enable`           | Enable a plugin in this workspace                                     |
@@ -715,7 +715,9 @@ The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare 
 | GET    | `/api/v1/plugins/:id/settings`         | Read this workspace's settings (JSON object, secrets left out)        |
 | PUT    | `/api/v1/plugins/:id/settings`         | Update this workspace's settings and secrets                          |
 | GET    | `/api/v1/plugins/:id/client/*filename` | Serve one of the plugin's declared HTML views, sandboxed (§81)        |
-| ANY    | `/api/v1/plugins/:id/*endpoint_path`   | Dispatch an HTTP request to the plugin's `handle_request` WASM export |
+| ANY    | `/api/v1/plugins/:id/*endpoint_path`   | Call the plugin's WASM (`hnotes_handle`) for a declared endpoint      |
+
+**Install and update (§82).** Upload answers `201` with the plugin summary for a new plugin and `200` when a plugin with that `id` was installed: it is replaced in place, keeping its settings, secrets and data (if the new version fails any check, the installed one is kept). A plugin with a server part must declare host interface 1 (`"server": { "wasm": …, "interface": 1, … }`) and its WASM must import only `hnotes_v1` host functions this server has and export `memory`, `hnotes_alloc` and `hnotes_handle`; otherwise `400` with the reason. A plugin installed before §82 is still listed, with `legacy_server: true`, but isn't run: calling it is `409` ("needs an update"). The host interface itself is in `plugin_guide.md`.
 
 **Per workspace (§79).** A plugin is installed once for the server, but enabled and configured per workspace. Every route above takes `?root=<absolute-workspace-path>` (default: the data root). Enabled state and settings are stored in the workspace at `.hnotes/config/plugins.json` (git-tracked).
 
@@ -726,7 +728,7 @@ The hnotes backend dispatches HTTP requests to enabled plugins. Plugins declare 
   "secrets": { "api_key": "new value", "printer_key:p2": null } }
 ```
 
-A string sets a secret, `null` clears it. A secret key sent inside `settings` is stored as a secret (an empty value keeps the saved one). Naming a non-secret setting in `secrets` is `400`. The plugin reads its settings, secrets included, with the `hnotes_get_settings` host function.
+A string sets a secret, `null` clears it. A secret key sent inside `settings` is stored as a secret (an empty value keeps the saved one). Naming a non-secret setting in `secrets` is `400`. The plugin reads its settings, secrets included, with the `settings` host function.
 
 **List settings (§81).** A setting of `"type": "list"` has `fields` (string, number, boolean or select; any may be `secret`). Its value is a JSON array string of items, each with an `id` chosen by the client (no `:`), e.g. `"[{\"id\":\"p1\",\"name\":\"Voron\"}]"`. A secret field of an item is the secret `<list>.<field>:<item id>` (`"secrets": { "printers.api_key:p1": "…" }`); putting it inside the list is `400`. When a list is saved, the secrets of items no longer in it are deleted. The plugin sees each item with its secret fields filled in.
 
@@ -772,11 +774,11 @@ A fence view is sent `{ type: "update", source }` when the fence text changes. I
 - 256 MiB of linear memory;
 - at most 10,000 host-function calls, 64 HTTP requests and 120 seconds of wall-clock time. After that, host functions return `-4`.
 
-A file larger than the buffer the plugin passes is refused with `-2` before it is read; an HTTP response larger than the buffer gets `-2` too.
+Files, HTTP bodies and plugin answers are limited to 32 MiB each (`-6` past that).
 
-`hnotes_http_fetch` re-checks every redirect (at most 5) against the plugin's permissions. Without `local_http_fetch`, a host name that resolves to a loopback, private or link-local address is refused, as is an IPv4 address written in IPv6 form (`[::ffff:127.0.0.1]`).
+`http_fetch` re-checks every redirect (at most 5) against the plugin's permissions. Without `local_http_fetch`, a host name that resolves to a loopback, private or link-local address is refused, as is an IPv4 address written in IPv6 form (`[::ffff:127.0.0.1]`).
 
-**Events (§80).** A plugin with `subscribe_events` gets an `EVENT` call (body: the event JSON) for writes in each workspace it is enabled in, whatever made the change: the app, MCP, AI chat, batch actions, trash restore, templates, import, git, or another plugin.
+**Events (§80).** A plugin with `subscribe_events` is called with trigger `event` (method `EVENT`, the event JSON as the body) for writes in each workspace it is enabled in, whatever made the change: the app, MCP, AI chat, batch actions, trash restore, templates, import, git, or another plugin.
 
 | `type` | Fields |
 |---|---|
@@ -789,7 +791,7 @@ A file larger than the buffer the plugin passes is refused with `-2` before it i
 
 `source` is set when the change didn't come from the app: `mcp`, `ai`, `git` or `plugin:<id>`. A plugin is not sent events for its own writes, and writes made while handling an event raise no events.
 
-The plugin dispatch route is the only one that does not have a fixed shape — `endpoint_path` is anything the plugin declared in its manifest. The plugin's response body is returned verbatim as `application/json`.
+The plugin dispatch route is the only one that does not have a fixed shape — `endpoint_path` is anything the plugin declared in its manifest. The plugin is given an envelope `{ "interface": 1, "plugin", "trigger": "http", "method", "path", "body" }` (`path` is the endpoint, `body` the request body as text). Its answer is returned verbatim as `application/json`, with the status it set (`200` by default); a plugin that fails or traps is `500` `{"error": "…"}`.
 
 **Workspace resolution** for the dispatched call: the handler accepts EITHER `?root=<absolute-workspace-path>` (headless callers — CLI, scripts) OR `?workspace=<uuid>` (the browser-extension flow; the backend resolves the UUID to its `root_path` via `WorkspaceManager`). `root` wins if both are present. Falling back to no query param writes into the global data dir (almost never what callers want — the web clipper extension always sends `?workspace=`). The plugin must be enabled in that workspace, else `409` with `{"error": "Plugin is not enabled in this workspace"}`.
 

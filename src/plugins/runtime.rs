@@ -3,46 +3,13 @@
 //! Loads plugin modules into Wasmtime, exposes host functions under the
 //! `hnotes` namespace, and dispatches `handle_request` calls.
 //!
-//! ## Host ABI
+//! ## Host interface
 //!
-//! Every host function reads/writes UTF-8 byte slices in the plugin's
-//! linear memory. The plugin is responsible for allocating buffers; the
-//! host never calls back into a plugin-exported `alloc`.
-//!
-//! Return-code convention:
-//!   - **Write ops** (`hnotes_write_note`): `0` on success, `-1` on error,
-//!     `-3` if permission denied.
-//!   - **Read ops** (`hnotes_read_note`, `hnotes_list_files`,
-//!     `hnotes_query_database`, `hnotes_http_fetch`): number of bytes
-//!     written to the result buffer (`>= 0`); `-1` on error; `-2` if the
-//!     buffer was too small; `-3` if permission denied.
-//!
-//! Signatures (all params `i32`, all results `i32`):
-//!   - `hnotes_read_note(path_ptr, path_len, out_ptr, out_cap)`
-//!   - `hnotes_write_note(path_ptr, path_len, content_ptr, content_len)`
-//!   - `hnotes_list_files(prefix_ptr, prefix_len, out_ptr, out_cap)`
-//!   - `hnotes_query_database(path_ptr, path_len, sql_ptr, sql_len, out_ptr, out_cap)`
-//!   - `hnotes_http_fetch(url_ptr, url_len, method_ptr, method_len, headers_ptr, headers_len, body_ptr, body_len, out_ptr, out_cap)`
-//!   - §69 plugin-private storage (gated by `plugin_storage`, rooted at
-//!     `<workspace>/.hnotes/plugins/<id>/`, escape-guarded):
-//!     `hnotes_file_read(path_ptr, path_len, out_ptr, out_cap)`,
-//!     `hnotes_file_write(path_ptr, path_len, content_ptr, content_len)`,
-//!     `hnotes_file_list(out_ptr, out_cap)`,
-//!     `hnotes_file_delete(path_ptr, path_len)`
-//!   - §69 mediated AI (gated by `use_ai`):
-//!     `hnotes_ai_complete(prompt_ptr, prompt_len, out_ptr, out_cap)`
-//!   - §69 scoped workspace files (binary-safe, path-guarded to root):
-//!     `hnotes_read_file(path_ptr, path_len, out_ptr, out_cap)` (gated by
-//!     `read_files`), `hnotes_write_file(path_ptr, path_len, content_ptr,
-//!     content_len)` (gated by `write_files`)
-//!   - §69 unified query (gated by `query`):
-//!     `hnotes_query(req_ptr, req_len, out_ptr, out_cap)` — req is JSON
-//!     `{from, sql}`, result is the §67 query JSON
-//!
-//!   - §79 settings (no permission needed): `hnotes_get_settings(out_ptr,
-//!     out_cap)` — the plugin's settings for the workspace of this call, as a
-//!     JSON object of strings (manifest defaults, the workspace's settings,
-//!     then its secrets). Scheduled calls also get them as the request body.
+//! §82: plugins are built against host interface v1 (`plugins::host_v1`):
+//! the plugin exports `hnotes_alloc` and `hnotes_handle`, gets a JSON request
+//! envelope (trigger, method, path, body) and imports its host functions from
+//! the `hnotes_v1` module. A module built for the pre-v1 interface (imports
+//! from `hnotes`, exports `handle_request`) is refused at load.
 //!
 //! §79 per-workspace: every installed plugin is loaded (compiled) once, but
 //! it only *runs* for a workspace that has it enabled
@@ -51,9 +18,9 @@
 //! here. A scheduled plugin ticks once per enabled workspace, with that
 //! workspace as its root (the roots come from [`PluginRuntime::set_roots_provider`]).
 //!
-//! §69 `subscribe_events`: a plugin holding the permission has its
-//! `handle_request` invoked (method `"EVENT"`, path `"event"`, JSON payload in
-//! the request body) on note create/save/delete/rename — see `dispatch_event`.
+//! §69 `subscribe_events`: a plugin holding the permission is called with
+//! trigger `event` (method `"EVENT"`, path `"event"`, the event JSON as the
+//! body) on workspace changes — see `dispatch_event`.
 //! Delivery is fire-and-forget and observe-only (the return value is ignored).
 
 use super::http::PluginHttp;
@@ -64,7 +31,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
-use wasmtime::{Caller, Memory};
+use wasmtime::Caller;
+use super::host_v1::{self, PluginResponse, Trigger};
 
 /// §79 — the workspace roots a scheduled plugin may tick in (filtered by
 /// each workspace's own enabled flag). Set once by `main` over the
@@ -113,10 +81,10 @@ pub trait PluginAi: Send + Sync {
 pub struct HostState {
     pub permissions: Vec<PluginPermission>,
     /// The plugin's id — roots its private scoped storage at
-    /// `<root>/.hnotes/plugins/<id>/` for the `hnotes_file_*` host fns (§69).
+    /// `<root>/.hnotes/plugins/<id>/` for the `file_*` host functions, space 1 (§69).
     /// `None` disables plugin storage.
     pub plugin_id: Option<String>,
-    /// §69 — mediated AI bridge for `hnotes_ai_complete`. `None` disables AI
+    /// §69 — mediated AI bridge for `ai_complete`. `None` disables AI
     /// (e.g. scheduler ticks, or when the host wires no bridge).
     pub ai: Option<Arc<dyn PluginAi>>,
     /// Workspace root the plugin's note/file/database ops resolve against.
@@ -124,17 +92,11 @@ pub struct HostState {
     /// NOT the global data dir — so plugin writes land where the user's
     /// notes live and show up in the tree. `None` disables file ops.
     pub root: Option<PathBuf>,
-    /// The shared plugin HTTP clients for `hnotes_http_fetch` (§80: the
+    /// The shared plugin HTTP clients for `http_fetch` (§80: the
     /// one matching the plugin's permissions is used). `None` = no HTTP.
     pub http: Option<Arc<PluginHttp>>,
-    /// Request body bytes — accessible to the plugin via
-    /// `hnotes_get_request_body`. Empty for plugins that don't need to read
-    /// per-call input. The scheduler passes the plugin's current settings
-    /// JSON here on every tick so the plugin sees live config without
-    /// needing a separate `get_setting` host fn.
-    pub body: Vec<u8>,
     /// §79 — the plugin's settings for this call's workspace (JSON object),
-    /// read by `hnotes_get_settings`.
+    /// read by the `settings` host function.
     pub settings: String,
     /// §80 — caps on the plugin's linear memory and tables for this call.
     pub limits: wasmtime::StoreLimits,
@@ -143,13 +105,17 @@ pub struct HostState {
     /// §80 — raises events for the plugin's note/file/row writes. `None` while
     /// handling an event (no chains) and in tests.
     pub events: Option<EventBus>,
+    /// §82 — the HTTP status the plugin set with `set_status` (default 200).
+    pub status: Option<u16>,
+    /// §82 — the message of the last host call that failed (`last_error`).
+    pub last_error: String,
 }
 
 /// §80 — most linear memory one plugin call may grow to.
 pub const MAX_PLUGIN_MEMORY_BYTES: usize = 256 * 1024 * 1024;
 /// §80 — most host-function calls in one plugin call.
 pub const MAX_HOST_CALLS: u32 = 10_000;
-/// §80 — most `hnotes_http_fetch` requests in one plugin call.
+/// §80 — most `http_fetch` requests in one plugin call.
 pub const MAX_HTTP_CALLS: u32 = 64;
 /// §80 — wall-clock time after which a plugin call's host functions refuse.
 /// Fuel bounds the plugin's own instructions; this bounds time spent waiting
@@ -192,7 +158,7 @@ impl Default for CallBudget {
 /// §80 — raise an event for a write the plugin made, marked as its own
 /// (`source: "plugin:<id>"`, so it isn't sent back to it). No-op while
 /// handling an event, when the call has no workspace, and in tests.
-fn emit_from_plugin(caller: &Caller<'_, HostState>, event: PluginEvent) {
+pub(crate) fn emit_from_plugin(caller: &Caller<'_, HostState>, event: PluginEvent) {
     let data = caller.data();
     if let (Some(bus), Some(root)) = (&data.events, &data.root) {
         let source = format!("plugin:{}", data.plugin_id.as_deref().unwrap_or("unknown"));
@@ -201,12 +167,12 @@ fn emit_from_plugin(caller: &Caller<'_, HostState>, event: PluginEvent) {
 }
 
 /// A plugin-given path as events report it: workspace-relative, `/`-separated.
-fn event_path(path: &str) -> String {
+pub(crate) fn event_path(path: &str) -> String {
     path.replace('\\', "/").trim_start_matches('/').to_string()
 }
 
 /// §80 — charge the call's budget; logs once when it first runs out.
-fn charge(caller: &mut Caller<'_, HostState>, http: bool) -> bool {
+pub(crate) fn charge(caller: &mut Caller<'_, HostState>, http: bool) -> bool {
     let ok = caller.data_mut().budget.charge(http);
     if !ok && caller.data().budget.host_calls == MAX_HOST_CALLS + 1 {
         tracing::warn!(
@@ -237,14 +203,6 @@ impl std::fmt::Display for RuntimeError {
 }
 
 impl std::error::Error for RuntimeError {}
-
-// Host-function return codes.
-const RC_OK_WRITE: i32 = 0;
-const RC_ERR_GENERIC: i32 = -1;
-const RC_ERR_BUFFER_TOO_SMALL: i32 = -2;
-const RC_ERR_PERMISSION_DENIED: i32 = -3;
-/// §80 — the call has used up its host-call, HTTP or time budget.
-pub const RC_ERR_BUDGET: i32 = -4;
 
 impl PluginRuntime {
     pub fn new() -> Result<Self, RuntimeError> {
@@ -294,8 +252,10 @@ impl PluginRuntime {
         let module = wasmtime::Module::from_binary(&self.engine, wasm_bytes)
             .map_err(|e| RuntimeError::LoadError(format!("Failed to compile WASM: {}", e)))?;
 
+        // §82: only host interface v1 plugins run.
+        host_v1::check_module(&module).map_err(RuntimeError::LoadError)?;
         let mut linker = wasmtime::Linker::new(&self.engine);
-        register_host_functions(&mut linker)?;
+        host_v1::register(&mut linker)?;
 
         linker
             .define_unknown_imports_as_traps(&module)
@@ -369,6 +329,10 @@ impl PluginRuntime {
                 continue;
             };
             let plugin_id = plugin.manifest.id.clone();
+            if plugin.manifest.has_legacy_server() {
+                tracing::info!(plugin_id = %plugin_id, "Plugin built for the pre-v1 host interface; not loaded (needs an update)");
+                continue;
+            }
             let wasm_bytes = match crate::plugins::storage::get_plugin_wasm_bytes(root, &plugin_id) {
                 Ok(b) => b,
                 Err(e) => {
@@ -436,7 +400,7 @@ impl PluginRuntime {
         root: Option<PathBuf>,
         http: Option<Arc<PluginHttp>>,
         ai: Option<Arc<dyn PluginAi>>,
-    ) -> Result<String, RuntimeError> {
+    ) -> Result<PluginResponse, RuntimeError> {
         let (instance_pre, permissions, data_dir) = {
             let instances = self.instances.read().await;
             let loaded = instances.get(plugin_id).ok_or_else(|| {
@@ -463,6 +427,7 @@ impl PluginRuntime {
                 &instance_pre,
                 &permissions,
                 &pid,
+                Trigger::Http,
                 &method,
                 &path,
                 &body,
@@ -498,10 +463,10 @@ impl PluginRuntime {
     }
 }
 
-/// §69 `subscribe_events` payload. Delivered to a subscribing plugin's
-/// `handle_request` export with method `"EVENT"` and path `"event"`; the JSON
-/// is readable via `hnotes_get_request_body`. Observe-only in v1 — the plugin's
-/// return value is ignored, so it cannot mutate the note.
+/// §69 `subscribe_events` payload. Delivered to a subscribing plugin with
+/// trigger `event` (method `"EVENT"`, path `"event"`), this JSON as the
+/// request body. Observe-only — the plugin's answer is ignored, so it cannot
+/// change the note.
 ///
 /// §80 — raised by every write path (app, MCP, AI chat, batch actions, trash
 /// restore, templates, import, git, plugins), not just the note API.
@@ -618,7 +583,7 @@ impl EventBus {
                     }
                     let settings = settings_json_for(&data_dir, &pid, Some(&root));
                     if let Err(e) = execute_handle_request(
-                        &engine, &pre, &perms, &pid, "EVENT", "event", &payload, Some(root), None, None, settings, None,
+                        &engine, &pre, &perms, &pid, Trigger::Event, "EVENT", "event", &payload, Some(root), None, None, settings, None,
                     ) {
                         tracing::debug!(plugin = %pid, error = %e, "§69 event handler failed (ignored)");
                     }
@@ -626,109 +591,6 @@ impl EventBus {
             }
         });
     }
-}
-
-fn build_request_args(
-    func_ty: &wasmtime::FuncType,
-    method: &str,
-    path: &str,
-    body: &str,
-) -> Vec<wasmtime::Val> {
-    let param_count = func_ty.params().len();
-    if param_count == 6 {
-        vec![
-            wasmtime::Val::I32(method.len() as i32),
-            wasmtime::Val::I32(path.len() as i32),
-            wasmtime::Val::I32(body.len() as i32),
-            wasmtime::Val::I32(0),
-            wasmtime::Val::I32(0),
-            wasmtime::Val::I32(0),
-        ]
-    } else {
-        vec![wasmtime::Val::I32(0)]
-    }
-}
-
-// ── Memory helpers ───────────────────────────────────────────────────────
-
-/// Fetch the plugin's `memory` export. Plugins compiled with default toolchains
-/// always export `memory`; the runtime relies on this and returns generic
-/// errors otherwise.
-fn get_memory(caller: &mut Caller<'_, HostState>) -> Option<Memory> {
-    caller
-        .get_export("memory")
-        .and_then(|e| e.into_memory())
-}
-
-/// Read a UTF-8 slice from the plugin's linear memory at `(ptr, len)`.
-fn read_str(caller: &mut Caller<'_, HostState>, ptr: i32, len: i32) -> Option<String> {
-    let memory = get_memory(caller)?;
-    let data = memory.data(&*caller);
-    let start = ptr as usize;
-    let end = start.checked_add(len as usize)?;
-    if end > data.len() {
-        return None;
-    }
-    std::str::from_utf8(&data[start..end]).ok().map(str::to_string)
-}
-
-/// Read a raw byte slice (not required to be UTF-8) from the plugin's linear
-/// memory at `(ptr, len)`. Used for binary file writes (`hnotes_write_file`).
-fn read_bytes(caller: &mut Caller<'_, HostState>, ptr: i32, len: i32) -> Option<Vec<u8>> {
-    let memory = get_memory(caller)?;
-    let data = memory.data(&*caller);
-    let start = ptr as usize;
-    let end = start.checked_add(len as usize)?;
-    if end > data.len() {
-        return None;
-    }
-    Some(data[start..end].to_vec())
-}
-
-/// §80 — read a file for a plugin without loading more than it can take:
-/// a file larger than `cap` is refused with `RC_ERR_BUFFER_TOO_SMALL`
-/// before it's read (so a huge file never lands in host memory).
-fn read_file_capped(path: &Path, cap: i32) -> Result<Vec<u8>, i32> {
-    use std::io::Read;
-    let cap = cap.max(0) as u64;
-    let file = std::fs::File::open(path).map_err(|_| RC_ERR_GENERIC)?;
-    let len = file.metadata().map_err(|_| RC_ERR_GENERIC)?.len();
-    if len > cap {
-        return Err(RC_ERR_BUFFER_TOO_SMALL);
-    }
-    let mut out = Vec::with_capacity(len as usize);
-    // `take` too: the file may grow between the size check and the read.
-    file.take(cap + 1).read_to_end(&mut out).map_err(|_| RC_ERR_GENERIC)?;
-    if out.len() as u64 > cap {
-        return Err(RC_ERR_BUFFER_TOO_SMALL);
-    }
-    Ok(out)
-}
-
-/// Write `bytes` into the plugin's linear memory at `ptr`, capped at `cap`.
-/// Returns the number of bytes written, or `RC_ERR_BUFFER_TOO_SMALL` if
-/// `bytes.len() > cap`, or `RC_ERR_GENERIC` if memory access fails.
-fn write_bytes(
-    caller: &mut Caller<'_, HostState>,
-    ptr: i32,
-    cap: i32,
-    bytes: &[u8],
-) -> i32 {
-    if bytes.len() > cap as usize {
-        return RC_ERR_BUFFER_TOO_SMALL;
-    }
-    let memory = match get_memory(caller) {
-        Some(m) => m,
-        None => return RC_ERR_GENERIC,
-    };
-    let data = memory.data_mut(&mut *caller);
-    let start = ptr as usize;
-    let end = match start.checked_add(bytes.len()) {
-        Some(v) if v <= data.len() => v,
-        _ => return RC_ERR_GENERIC,
-    };
-    data[start..end].copy_from_slice(bytes);
-    bytes.len() as i32
 }
 
 // ── Scheduler ────────────────────────────────────────────────────────────
@@ -808,16 +670,15 @@ fn spawn_scheduler(
                 let pid_c = plugin_id.clone();
                 let root_for_call = root.clone();
                 let result = tokio::task::spawn_blocking(move || {
-                    // Scheduled calls also get the settings as the request
-                    // body (the pre-§79 contract).
                     execute_handle_request(
                         &engine_c,
                         &pre_c,
                         &perms_c,
                         &pid_c,
+                        Trigger::Schedule,
                         "POST",
                         &endpoint_c,
-                        &settings.clone(),
+                        "",
                         Some(root_for_call),
                         Some(http_c),
                         None, // scheduler ticks have no AI bridge in v1
@@ -841,15 +702,16 @@ fn spawn_scheduler(
     })
 }
 
-/// Run one invocation of the plugin's `handle_request` export. Extracted from
-/// [`PluginRuntime::call_handle_request`] so the scheduler can call it
-/// without needing a handle to the runtime.
+/// Run one plugin call: a fresh instance, the v1 request envelope in, the
+/// plugin's response out. Shared by endpoint calls, scheduler ticks and
+/// events.
 #[allow(clippy::too_many_arguments)]
 fn execute_handle_request(
     engine: &wasmtime::Engine,
     instance_pre: &wasmtime::InstancePre<HostState>,
     permissions: &[PluginPermission],
     plugin_id: &str,
+    trigger: Trigger,
     method: &str,
     path: &str,
     body: &str,
@@ -858,7 +720,7 @@ fn execute_handle_request(
     ai: Option<Arc<dyn PluginAi>>,
     settings: String,
     events: Option<EventBus>,
-) -> Result<String, RuntimeError> {
+) -> Result<PluginResponse, RuntimeError> {
     let host_state = HostState {
         events,
         permissions: permissions.to_vec(),
@@ -866,7 +728,6 @@ fn execute_handle_request(
         root,
         http,
         ai,
-        body: body.as_bytes().to_vec(),
         settings,
         limits: wasmtime::StoreLimitsBuilder::new()
             .memory_size(MAX_PLUGIN_MEMORY_BYTES)
@@ -876,6 +737,8 @@ fn execute_handle_request(
             .memories(1)
             .build(),
         budget: CallBudget::new(),
+        status: None,
+        last_error: String::new(),
     };
 
     let mut store = wasmtime::Store::new(engine, host_state);
@@ -883,8 +746,7 @@ fn execute_handle_request(
     // Fuel guards against runaway loops, not from production workload sizing.
     // 1 billion units comfortably covers a Moonraker sync tick: JSON parse +
     // HTTP fetch + 50 SQLite INSERTs is on the order of tens of millions of
-    // wasm instructions. Lower limits surfaced as a trap with no useful
-    // diagnostic for the plugin author.
+    // wasm instructions.
     store
         .set_fuel(1_000_000_000)
         .map_err(|e| RuntimeError::CallError(format!("Failed to set fuel: {}", e)))?;
@@ -892,472 +754,25 @@ fn execute_handle_request(
     let instance = instance_pre
         .instantiate(&mut store)
         .map_err(|e| RuntimeError::InstantiateError(format!("Failed to instantiate: {}", e)))?;
-
-    let func = instance
-        .get_func(&mut store, "handle_request")
-        .ok_or_else(|| RuntimeError::CallError("Plugin has no handle_request export".to_string()))?;
-
-    let func_ty = func.ty(&store);
-    let param_tys = func_ty.params().collect::<Vec<_>>();
-    let result_tys = func_ty.results().collect::<Vec<_>>();
-
-    let result_offset = if param_tys.is_empty()
-        && result_tys.len() == 1
-        && matches!(result_tys[0], wasmtime::ValType::I32)
-    {
-        let mut results = vec![wasmtime::Val::I32(0)];
-        func.call(&mut store, &[], &mut results)
-            .map_err(|e| RuntimeError::CallError(format!("handle_request call failed: {:#}", e)))?;
-        match results[0] {
-            wasmtime::Val::I32(offset) => offset as usize,
-            _ => return Err(RuntimeError::CallError("Unexpected return type".to_string())),
-        }
-    } else {
-        let args = build_request_args(&func_ty, method, path, body);
-        let mut results = vec![wasmtime::Val::I32(0)];
-        func.call(&mut store, &args, &mut results)
-            .map_err(|e| RuntimeError::CallError(format!("handle_request call failed: {:#}", e)))?;
-        match results[0] {
-            wasmtime::Val::I32(offset) => offset as usize,
-            _ => return Err(RuntimeError::CallError("Unexpected return type".to_string())),
-        }
-    };
-
-    let memory = instance
-        .get_memory(&mut store, "memory")
-        .ok_or_else(|| RuntimeError::CallError("No memory export".to_string()))?;
-
-    let data = memory.data(&store);
-    if result_offset < data.len() {
-        let mut end = result_offset;
-        while end < data.len() && data[end] != 0 {
-            end += 1;
-        }
-        Ok(String::from_utf8_lossy(&data[result_offset..end]).to_string())
-    } else {
-        Err(RuntimeError::CallError("Response pointer out of bounds".to_string()))
-    }
+    let request = host_v1::envelope(plugin_id, trigger, method, path, body);
+    host_v1::call_handle(&mut store, &instance, request.as_bytes())
 }
 
-// ── Host functions ───────────────────────────────────────────────────────
-
-fn register_host_functions(
-    linker: &mut wasmtime::Linker<HostState>,
-) -> Result<(), RuntimeError> {
-    register_get_request_body(linker)?;
-    register_get_settings(linker)?;
-    register_read_note(linker)?;
-    register_write_note(linker)?;
-    register_list_files(linker)?;
-    register_query_database(linker)?;
-    register_database_exists(linker)?;
-    register_database_create(linker)?;
-    register_database_create_row(linker)?;
-    register_http_fetch(linker)?;
-    register_plugin_storage(linker)?;
-    register_ai_complete(linker)?;
-    register_workspace_files(linker)?;
-    register_query(linker)?;
-    Ok(())
-}
-
-/// §69 `hnotes_query(req_ptr, req_len, out_ptr, out_cap)` — run a §67 unified
-/// query. Gated by `query`. The request is a JSON object `{ "from": "...",
-/// "sql": "SELECT ..." }` (same shape as the `/query` endpoint); the result is
-/// the query JSON written to the out buffer. Returns bytes written, `-2` if the
-/// buffer is too small, `-3` if the permission is missing, or `-1` on error.
-fn register_query(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    #[derive(serde::Deserialize)]
-    struct QueryReq {
-        from: String,
-        sql: String,
-    }
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_query",
-            |mut caller: Caller<'_, HostState>,
-             req_ptr: i32,
-             req_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::Query) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let req_json = match read_str(&mut caller, req_ptr, req_len) {
-                    Some(s) => s,
-                    None => return RC_ERR_GENERIC,
-                };
-                let req: QueryReq = match serde_json::from_str(&req_json) {
-                    Ok(r) => r,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                let result = match crate::notequery::run_unified(&root, &req.from, &req.sql) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        tracing::debug!("hnotes_query failed: {}", e);
-                        return RC_ERR_GENERIC;
-                    }
-                };
-                let out = match serde_json::to_string(&result) {
-                    Ok(s) => s,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                write_bytes(&mut caller, out_ptr, out_cap, out.as_bytes())
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_query: {}", e)))?;
-    Ok(())
-}
-
-/// §69 scoped workspace file access: `hnotes_read_file` (gated by `read_files`)
-/// and `hnotes_write_file` (gated by `write_files`). Both are path-guarded to
-/// the workspace root via the centralized escape guard and are binary-safe
-/// (raw bytes), so plugins can process PDFs/images/assets. Distinct from the
-/// note host fns so a manifest can request asset access without notes access.
-fn register_workspace_files(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    register_read_file(linker)?;
-    register_write_file(linker)?;
-    Ok(())
-}
-
-fn register_read_file(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_read_file",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::ReadFiles) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let path = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let safe = match crate::storage::PathUtil::sanitize_path(&root, &path) {
-                    Ok(p) => p,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                let content = match read_file_capped(&safe, out_cap) {
-                    Ok(c) => c,
-                    Err(rc) => return rc,
-                };
-                write_bytes(&mut caller, out_ptr, out_cap, &content)
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_read_file: {}", e)))?;
-    Ok(())
-}
-
-fn register_write_file(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_write_file",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             content_ptr: i32,
-             content_len: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::WriteFiles) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let path = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                // Binary-safe: content is raw bytes, not required to be UTF-8.
-                let content = match read_bytes(&mut caller, content_ptr, content_len) {
-                    Some(c) => c,
-                    None => return RC_ERR_GENERIC,
-                };
-                let safe = match crate::storage::PathUtil::sanitize_path(&root, &path) {
-                    Ok(p) => p,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                if let Some(parent) = safe.parent() {
-                    if std::fs::create_dir_all(parent).is_err() {
-                        return RC_ERR_GENERIC;
-                    }
-                }
-                let existed = safe.exists();
-                if crate::storage::atomic_write_bytes(&safe, &content).is_err() {
-                    return RC_ERR_GENERIC;
-                }
-                // A markdown file is a note: raise a note event for it.
-                if path.ends_with(".md") {
-                    if let Ok(text) = String::from_utf8(content) {
-                        let kind = if existed { "note.saved" } else { "note.created" };
-                        emit_from_plugin(&caller, PluginEvent::note(kind, &event_path(&path)).with_content(text));
-                    }
-                }
-                RC_OK_WRITE
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_write_file: {}", e)))?;
-    Ok(())
-}
-
-/// §69 mediated AI: `hnotes_ai_complete(prompt_ptr, prompt_len, out_ptr, out_cap)`.
-/// Gated by `use_ai`. Returns bytes written (`>= 0`), `-2` if the buffer is too
-/// small, `-3` if the permission is missing, or `-1` on any error — including
-/// AI not being configured (fails cleanly, never traps).
-fn register_ai_complete(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_ai_complete",
-            |mut caller: Caller<'_, HostState>,
-             prompt_ptr: i32,
-             prompt_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::UseAi) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let ai = match caller.data().ai.clone() {
-                    Some(a) => a,
-                    None => return RC_ERR_GENERIC, // AI unavailable → clean error
-                };
-                let prompt = match read_str(&mut caller, prompt_ptr, prompt_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let completion = match ai.complete(&prompt) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        tracing::warn!("hnotes_ai_complete failed: {}", e);
-                        return RC_ERR_GENERIC;
-                    }
-                };
-                write_bytes(&mut caller, out_ptr, out_cap, completion.as_bytes())
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_ai_complete: {}", e)))?;
-    Ok(())
-}
-
-/// §69 plugin-private storage: the four `hnotes_file_*` host functions, each
-/// gated by `PluginPermission::PluginStorage`. All paths are rooted at
-/// `<workspace>/.hnotes/plugins/<plugin-id>/` and re-run through the centralized
-/// escape guard, so a plugin can never name another plugin's directory or reach
-/// outside the workspace.
-fn register_plugin_storage(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    register_file_read(linker)?;
-    register_file_write(linker)?;
-    register_file_list(linker)?;
-    register_file_delete(linker)?;
-    Ok(())
-}
-
-/// `<root>/.hnotes/plugins/<plugin-id>/` — a plugin's private storage root.
-fn plugin_storage_root(root: &Path, plugin_id: &str) -> PathBuf {
-    root.join(".hnotes").join("plugins").join(plugin_id)
-}
-
-/// Resolve a plugin-supplied relative path to an absolute path inside the
-/// plugin's storage root, creating the root if needed (so the escape guard,
-/// which canonicalizes the base, has something to resolve against). Returns
-/// `None` on a traversal/escape attempt or any I/O error.
-fn resolve_plugin_file(root: &Path, plugin_id: &str, rel: &str) -> Option<PathBuf> {
-    let base = plugin_storage_root(root, plugin_id);
-    std::fs::create_dir_all(&base).ok()?;
-    crate::storage::PathUtil::sanitize_path(&base, rel).ok()
-}
-
-/// Pull `(root, plugin_id)` out of the host state, or `None` when either is
-/// absent (plugin storage disabled).
-fn storage_ctx(caller: &Caller<'_, HostState>) -> Option<(PathBuf, String)> {
-    let root = caller.data().root.clone()?;
-    let plugin_id = caller.data().plugin_id.clone()?;
-    Some((root, plugin_id))
-}
-
-fn register_file_read(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_file_read",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let (root, pid) = match storage_ctx(&caller) {
-                    Some(v) => v,
-                    None => return RC_ERR_GENERIC,
-                };
-                let rel = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let safe = match resolve_plugin_file(&root, &pid, &rel) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let content = match read_file_capped(&safe, out_cap) {
-                    Ok(c) => c,
-                    Err(rc) => return rc,
-                };
-                write_bytes(&mut caller, out_ptr, out_cap, &content)
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_read: {}", e)))?;
-    Ok(())
-}
-
-fn register_file_write(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_file_write",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             content_ptr: i32,
-             content_len: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let (root, pid) = match storage_ctx(&caller) {
-                    Some(v) => v,
-                    None => return RC_ERR_GENERIC,
-                };
-                let rel = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let content = match read_str(&mut caller, content_ptr, content_len) {
-                    Some(c) => c,
-                    None => return RC_ERR_GENERIC,
-                };
-                let safe = match resolve_plugin_file(&root, &pid, &rel) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                if let Some(parent) = safe.parent() {
-                    if std::fs::create_dir_all(parent).is_err() {
-                        return RC_ERR_GENERIC;
-                    }
-                }
-                if crate::storage::atomic_write_bytes(&safe, content.as_bytes()).is_err() {
-                    return RC_ERR_GENERIC;
-                }
-                RC_OK_WRITE
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_write: {}", e)))?;
-    Ok(())
-}
-
-fn register_file_list(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_file_list",
-            |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let (root, pid) = match storage_ctx(&caller) {
-                    Some(v) => v,
-                    None => return RC_ERR_GENERIC,
-                };
-                let base = plugin_storage_root(&root, &pid);
-                // Missing store → empty listing (0 bytes), not an error.
-                let mut paths: Vec<String> = Vec::new();
-                if base.exists() {
-                    paths.extend(walk_dir(&base, &base));
-                }
-                paths.sort();
-                let joined = paths.join("\n");
-                write_bytes(&mut caller, out_ptr, out_cap, joined.as_bytes())
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_list: {}", e)))?;
-    Ok(())
-}
-
-fn register_file_delete(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_file_delete",
-            |mut caller: Caller<'_, HostState>, path_ptr: i32, path_len: i32| -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::PluginStorage) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let (root, pid) = match storage_ctx(&caller) {
-                    Some(v) => v,
-                    None => return RC_ERR_GENERIC,
-                };
-                let rel = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let safe = match resolve_plugin_file(&root, &pid, &rel) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                // Deleting a non-existent file is a no-op success (idempotent).
-                match std::fs::remove_file(&safe) {
-                    Ok(_) => RC_OK_WRITE,
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => RC_OK_WRITE,
-                    Err(_) => RC_ERR_GENERIC,
-                }
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_file_delete: {}", e)))?;
-    Ok(())
+/// §82 — check `wasm` is a host interface v1 module hnotes can run (used at
+/// install, before anything is written). The error is for the person
+/// installing it.
+pub fn validate_wasm(wasm: &[u8]) -> Result<(), String> {
+    static ENGINE: std::sync::OnceLock<Option<wasmtime::Engine>> = std::sync::OnceLock::new();
+    let engine = ENGINE
+        .get_or_init(|| {
+            let mut config = wasmtime::Config::new();
+            config.consume_fuel(true);
+            wasmtime::Engine::new(&config).ok()
+        })
+        .as_ref()
+        .ok_or("the plugin runtime isn't available")?;
+    let module = wasmtime::Module::from_binary(engine, wasm).map_err(|e| format!("its WASM doesn't load ({e})"))?;
+    host_v1::check_module(&module)
 }
 
 /// §79 — the plugin's effective settings for `root` as a JSON object (`{}`
@@ -1371,521 +786,7 @@ fn settings_json_for(data_dir: &Path, plugin_id: &str, root: Option<&Path>) -> S
     serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string())
 }
 
-/// §79 `hnotes_get_settings(out_ptr, out_cap)` — the plugin's settings for
-/// this call's workspace (JSON object of strings). Bytes written, or `-2` if
-/// the buffer is too small. No permission needed: it's the plugin's own config.
-fn register_get_settings(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_get_settings",
-            |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                let settings = caller.data().settings.clone().into_bytes();
-                write_bytes(&mut caller, out_ptr, out_cap, &settings)
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_get_settings: {}", e)))?;
-    Ok(())
-}
-
-fn register_get_request_body(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_get_request_body",
-            |mut caller: Caller<'_, HostState>, out_ptr: i32, out_cap: i32| -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                let body = caller.data().body.clone();
-                write_bytes(&mut caller, out_ptr, out_cap, &body)
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_get_request_body: {}", e)))?;
-    Ok(())
-}
-
-fn register_read_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_read_note",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::ReadNotes) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let path = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let safe = match crate::storage::PathUtil::sanitize_path(&root, &path) {
-                    Ok(p) => p,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                let content = match read_file_capped(&safe, out_cap) {
-                    Ok(c) => c,
-                    Err(rc) => return rc,
-                };
-                write_bytes(&mut caller, out_ptr, out_cap, &content)
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_read_note: {}", e)))?;
-    Ok(())
-}
-
-fn register_write_note(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_write_note",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             content_ptr: i32,
-             content_len: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::WriteNotes) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let path = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let content = match read_str(&mut caller, content_ptr, content_len) {
-                    Some(c) => c,
-                    None => return RC_ERR_GENERIC,
-                };
-                let safe = match crate::storage::PathUtil::sanitize_path(&root, &path) {
-                    Ok(p) => p,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                if let Some(parent) = safe.parent() {
-                    if std::fs::create_dir_all(parent).is_err() {
-                        return RC_ERR_GENERIC;
-                    }
-                }
-                let existed = safe.exists();
-                if crate::storage::atomic_write_bytes(&safe, content.as_bytes()).is_err() {
-                    return RC_ERR_GENERIC;
-                }
-                let kind = if existed { "note.saved" } else { "note.created" };
-                emit_from_plugin(&caller, PluginEvent::note(kind, &event_path(&path)).with_content(content));
-                RC_OK_WRITE
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_write_note: {}", e)))?;
-    Ok(())
-}
-
-fn register_list_files(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_list_files",
-            |mut caller: Caller<'_, HostState>,
-             prefix_ptr: i32,
-             prefix_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::ReadNotes) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let prefix = match read_str(&mut caller, prefix_ptr, prefix_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let base = if prefix.is_empty() {
-                    root.clone()
-                } else {
-                    match crate::storage::PathUtil::sanitize_path(&root, &prefix) {
-                        Ok(p) => p,
-                        Err(_) => return RC_ERR_GENERIC,
-                    }
-                };
-                let mut paths: Vec<String> = Vec::new();
-                if base.exists() {
-                    let walker = walk_dir(&base, &root);
-                    paths.extend(walker);
-                }
-                paths.sort();
-                let joined = paths.join("\n");
-                write_bytes(&mut caller, out_ptr, out_cap, joined.as_bytes())
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_list_files: {}", e)))?;
-    Ok(())
-}
-
-/// Recursively list files under `base`, returning each as a path relative to
-/// `root` (workspace root). Hidden entries (`.git`, `.plugins`, `.trash`,
-/// etc.) are skipped to keep plugin output tidy and avoid leaking internal
-/// paths. The walk stops at 5000 entries to bound runtime for huge trees.
-///
-/// `read_dir` failures are intentionally swallowed (the original walker
-/// returned the partial result rather than fail-closing) so a single
-/// permission-denied subdirectory doesn't break the whole listing for
-/// the plugin caller.
-fn walk_dir(base: &Path, root: &Path) -> Vec<String> {
-    const MAX_ENTRIES: usize = 5000;
-    let mut out: Vec<String> = Vec::new();
-    let _ = crate::storage::walk_workspace(base, root, |_abs, rel, _entry| {
-        out.push(rel.to_string_lossy().replace('\\', "/"));
-        if out.len() >= MAX_ENTRIES {
-            std::ops::ControlFlow::Break(())
-        } else {
-            std::ops::ControlFlow::Continue(())
-        }
-    });
-    out
-}
-
-fn register_query_database(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_query_database",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             sql_ptr: i32,
-             sql_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::ReadDatabases) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let db_path = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let sql = match read_str(&mut caller, sql_ptr, sql_len) {
-                    Some(s) => s,
-                    None => return RC_ERR_GENERIC,
-                };
-                let analyzed = match crate::databases::analyze_select(&sql) {
-                    Ok(a) => a,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                let rows = match crate::databases::storage::query_database(&root, &db_path, &analyzed) {
-                    Ok(r) => r,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                let json = match serde_json::to_string(&rows) {
-                    Ok(s) => s,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                write_bytes(&mut caller, out_ptr, out_cap, json.as_bytes())
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_query_database: {}", e)))?;
-    Ok(())
-}
-
-fn register_database_exists(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_database_exists",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let path = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let with_ext = crate::databases::storage::ensure_hnotesdb_ext(&path);
-                let safe = match crate::storage::PathUtil::sanitize_path(&root, &with_ext) {
-                    Ok(p) => p,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                if safe.is_file() { 1 } else { 0 }
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_database_exists: {}", e)))?;
-    Ok(())
-}
-
-fn register_database_create(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_database_create",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             schema_ptr: i32,
-             schema_len: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let path = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let schema_json = match read_str(&mut caller, schema_ptr, schema_len) {
-                    Some(s) => s,
-                    None => return RC_ERR_GENERIC,
-                };
-                create_database_impl(&root, &path, &schema_json)
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_database_create: {}", e)))?;
-    Ok(())
-}
-
-/// Parse the schema JSON, split the requested path into (folder, name), refuse
-/// if the database already exists, then delegate to the storage layer's
-/// `create_database_with_columns`. We deliberately reject collisions instead of
-/// letting the storage layer silently rename to `-2`, `-3`, etc. — plugins
-/// expect deterministic paths and should call `database_exists` first.
-fn create_database_impl(root: &Path, path: &str, schema_json: &str) -> i32 {
-    use crate::databases::ColumnDef;
-
-    #[derive(serde::Deserialize)]
-    struct SchemaIn {
-        name: String,
-        columns: Vec<ColumnDef>,
-    }
-
-    let schema: SchemaIn = match serde_json::from_str(schema_json) {
-        Ok(s) => s,
-        Err(_) => return RC_ERR_GENERIC,
-    };
-
-    let path_no_ext = path
-        .strip_suffix(crate::databases::HNOTESDB_EXT)
-        .unwrap_or(path);
-    let (folder, file_name) = match path_no_ext.rsplit_once('/') {
-        Some((f, n)) => (Some(f), n),
-        None => (None, path_no_ext),
-    };
-    if file_name.is_empty() {
-        return RC_ERR_GENERIC;
-    }
-
-    // Refuse if the database is already on disk.
-    let with_ext = crate::databases::storage::ensure_hnotesdb_ext(path);
-    if let Ok(safe) = crate::storage::PathUtil::sanitize_path(root, &with_ext) {
-        if safe.exists() {
-            return RC_ERR_GENERIC;
-        }
-    }
-
-    match crate::databases::storage::create_database_with_columns(
-        root,
-        &schema.name,
-        folder,
-        Some(schema.columns),
-    ) {
-        Ok(_) => RC_OK_WRITE,
-        Err(_) => RC_ERR_GENERIC,
-    }
-}
-
-fn register_database_create_row(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_database_create_row",
-            |mut caller: Caller<'_, HostState>,
-             path_ptr: i32,
-             path_len: i32,
-             row_ptr: i32,
-             row_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, false) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::WriteDatabases) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let root = match caller.data().root.clone() {
-                    Some(r) => r,
-                    None => return RC_ERR_GENERIC,
-                };
-                let path = match read_str(&mut caller, path_ptr, path_len) {
-                    Some(p) => p,
-                    None => return RC_ERR_GENERIC,
-                };
-                let row_json = match read_str(&mut caller, row_ptr, row_len) {
-                    Some(s) => s,
-                    None => return RC_ERR_GENERIC,
-                };
-                let fields: serde_json::Map<String, serde_json::Value> =
-                    match serde_json::from_str(&row_json) {
-                        Ok(v) => v,
-                        Err(_) => return RC_ERR_GENERIC,
-                    };
-                let row = match crate::databases::storage::create_row(&root, &path, Some(fields)) {
-                    Ok(r) => r,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                emit_from_plugin(
-                    &caller,
-                    PluginEvent::row("database.row_created", &crate::databases::storage::ensure_hnotesdb_ext(event_path(&path).as_str()), &row.id)
-                        .with_row(&row),
-                );
-                write_bytes(&mut caller, out_ptr, out_cap, row.id.as_bytes())
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_database_create_row: {}", e)))?;
-    Ok(())
-}
-
-fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), RuntimeError> {
-    linker
-        .func_wrap(
-            "hnotes",
-            "hnotes_http_fetch",
-            |mut caller: Caller<'_, HostState>,
-             url_ptr: i32,
-             url_len: i32,
-             method_ptr: i32,
-             method_len: i32,
-             headers_ptr: i32,
-             headers_len: i32,
-             body_ptr: i32,
-             body_len: i32,
-             out_ptr: i32,
-             out_cap: i32|
-             -> i32 {
-                if !charge(&mut caller, true) {
-                    return RC_ERR_BUDGET;
-                }
-                if !caller.data().permissions.contains(&PluginPermission::HttpFetch) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let http = match caller.data().http.clone() {
-                    Some(h) => h,
-                    None => return RC_ERR_GENERIC,
-                };
-                let url = match read_str(&mut caller, url_ptr, url_len) {
-                    Some(s) => s,
-                    None => return RC_ERR_GENERIC,
-                };
-                if !is_url_allowed_with_perms(&url, &caller.data().permissions) {
-                    return RC_ERR_PERMISSION_DENIED;
-                }
-                let method = if method_len > 0 {
-                    match read_str(&mut caller, method_ptr, method_len) {
-                        Some(s) => s.to_uppercase(),
-                        None => return RC_ERR_GENERIC,
-                    }
-                } else {
-                    "GET".to_string()
-                };
-                let headers_text = if headers_len > 0 {
-                    match read_str(&mut caller, headers_ptr, headers_len) {
-                        Some(s) => s,
-                        None => return RC_ERR_GENERIC,
-                    }
-                } else {
-                    String::new()
-                };
-                let body = if body_len > 0 {
-                    match read_str(&mut caller, body_ptr, body_len) {
-                        Some(s) => s,
-                        None => return RC_ERR_GENERIC,
-                    }
-                } else {
-                    String::new()
-                };
-
-                let http = http.for_permissions(&caller.data().permissions).clone();
-                let mut req_builder = match method.as_str() {
-                    "GET" => http.get(&url),
-                    "POST" => http.post(&url),
-                    "PUT" => http.put(&url),
-                    "DELETE" => http.delete(&url),
-                    "PATCH" => http.patch(&url),
-                    "HEAD" => http.head(&url),
-                    _ => return RC_ERR_GENERIC,
-                };
-                for line in headers_text.lines() {
-                    if let Some((name, value)) = line.split_once(':') {
-                        req_builder = req_builder.header(name.trim(), value.trim());
-                    }
-                }
-                if !body.is_empty() {
-                    req_builder = req_builder.body(body);
-                }
-                let resp = match req_builder.send() {
-                    Ok(r) => r,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                // §80: never buffer more than the plugin can take.
-                let bytes = match crate::plugins::http::read_capped(resp, out_cap.max(0) as usize) {
-                    Ok(Some(b)) => b,
-                    Ok(None) => return RC_ERR_BUFFER_TOO_SMALL,
-                    Err(_) => return RC_ERR_GENERIC,
-                };
-                write_bytes(&mut caller, out_ptr, out_cap, &bytes)
-            },
-        )
-        .map_err(|e| RuntimeError::LoadError(format!("Failed to register hnotes_http_fetch: {}", e)))?;
-    Ok(())
-}
-
-/// SSRF guard for `hnotes_http_fetch`. Thin wrapper over the shared
+/// SSRF guard for `http_fetch`. Thin wrapper over the shared
 /// `security::url` module — the policy choice encodes the permission
 /// model: `LocalHttpFetch` flips to a permissive policy that only
 /// checks scheme + host presence; otherwise the strict default rejects
@@ -1896,7 +797,7 @@ fn register_http_fetch(linker: &mut wasmtime::Linker<HostState>) -> Result<(), R
 /// wasmtime host function). Hostnames that resolve to LAN addresses
 /// still slip through — a known TOCTOU window that's separate from
 /// the host-literal checks this guard covers.
-fn is_url_allowed_with_perms(url: &str, permissions: &[PluginPermission]) -> bool {
+pub(crate) fn is_url_allowed_with_perms(url: &str, permissions: &[PluginPermission]) -> bool {
     let policy = if permissions.contains(&PluginPermission::LocalHttpFetch) {
         crate::security::url::OutboundPolicy::plugin_local_http_fetch()
     } else {
@@ -1944,18 +845,102 @@ mod tests {
         assert!(result.is_err());
     }
 
+    // ── v1 guests ────────────────────────────────────────────────────────
+
+    /// Every v1 import, memory (page 0 for data segments, a bump heap from
+    /// page 1), `hnotes_alloc`, and `$pack` / `$ptr` / `$len` helpers. A test
+    /// adds its data segments and an `hnotes_handle`.
+    const PRELUDE: &str = r#"
+      (import "hnotes_v1" "last_error" (func $last_error (result i64)))
+      (import "hnotes_v1" "log" (func $log (param i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "settings" (func $settings (result i64)))
+      (import "hnotes_v1" "set_status" (func $set_status (param i32) (result i64)))
+      (import "hnotes_v1" "file_read" (func $file_read (param i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "file_write" (func $file_write (param i32 i32 i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "file_list" (func $file_list (param i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "file_delete" (func $file_delete (param i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "db_schema" (func $db_schema (param i32 i32) (result i64)))
+      (import "hnotes_v1" "db_query" (func $db_query (param i32 i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "db_create" (func $db_create (param i32 i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "db_insert" (func $db_insert (param i32 i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "db_update" (func $db_update (param i32 i32 i32 i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "query" (func $query (param i32 i32) (result i64)))
+      (import "hnotes_v1" "http_fetch" (func $http_fetch (param i32 i32) (result i64)))
+      (import "hnotes_v1" "ai_complete" (func $ai_complete (param i32 i32) (result i64)))
+      (memory (export "memory") 2)
+      (global $heap (mut i32) (i32.const 65536))
+      (func (export "hnotes_alloc") (param $n i32) (result i32)
+        (local $p i32) (local $need i32)
+        (local.set $p (global.get $heap))
+        (global.set $heap (i32.add (local.get $p) (local.get $n)))
+        (local.set $need
+          (i32.sub (i32.div_u (i32.add (global.get $heap) (i32.const 65535)) (i32.const 65536)) (memory.size)))
+        (if (i32.gt_s (local.get $need) (i32.const 0))
+          (then (if (i32.eq (memory.grow (local.get $need)) (i32.const -1)) (then (return (i32.const 0))))))
+        (local.get $p))
+      (func $pack (param $p i32) (param $l i32) (result i64)
+        (i64.or (i64.shl (i64.extend_i32_u (local.get $p)) (i64.const 32)) (i64.extend_i32_u (local.get $l))))
+      (func $ptr (param $v i64) (result i32) (i32.wrap_i64 (i64.shr_u (local.get $v) (i64.const 32))))
+      (func $len (param $v i64) (result i32) (i32.wrap_i64 (local.get $v)))
+    "#;
+
+    /// A v1 guest: the prelude plus `body`.
+    fn guest(body: &str) -> Vec<u8> {
+        wat::parse_str(format!("(module {PRELUDE} {body})")).expect("WAT should compile")
+    }
+
+    /// A data segment holding `s` at `off`.
+    fn data(off: u32, s: &str) -> String {
+        format!("(data (i32.const {off}) {s:?})")
+    }
+
+    /// A guest whose `hnotes_handle` returns the result of `expr` (an i64).
+    fn returning(segments: &[(u32, &str)], expr: &str) -> Vec<u8> {
+        let segs: String = segments.iter().map(|(o, s)| data(*o, s)).collect();
+        guest(&format!(
+            r#"{segs}
+            (func (export "hnotes_handle") (param $p i32) (param $l i32) (result i64) {expr})"#
+        ))
+    }
+
+    async fn loaded(id: &str, wasm: &[u8], perms: &[PluginPermission], data_dir: &Path) -> PluginRuntime {
+        let runtime = PluginRuntime::new().unwrap();
+        runtime.load_plugin(id, wasm, &["go".to_string()], None, perms, data_dir).await.expect("load_plugin");
+        runtime
+    }
+
+    async fn call(runtime: &PluginRuntime, id: &str, root: &Path) -> Result<PluginResponse, RuntimeError> {
+        runtime.call_handle_request(id, "POST", "go", "", Some(root.to_path_buf()), None, None).await
+    }
+
+    async fn call_text(runtime: &PluginRuntime, id: &str, root: &Path) -> String {
+        call(runtime, id, root).await.expect("call_handle_request").text()
+    }
+
+    /// The error a call failed with.
+    async fn call_err(runtime: &PluginRuntime, id: &str, root: &Path) -> String {
+        call(runtime, id, root).await.expect_err("the call should fail").to_string()
+    }
+
+    async fn wait_for_file(path: &Path) -> Option<String> {
+        for _ in 0..40 {
+            if let Ok(s) = std::fs::read_to_string(path) {
+                return Some(s);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        None
+    }
+
+    // ── Loading ──────────────────────────────────────────────────────────
+
     /// Stage a plugin on disk under `<root>/.plugins/<id>/` so the
-    /// reload-from-disk test doesn't need to round-trip through the
-    /// install_plugin (zip extraction) path. Returns the plugin id.
+    /// reload-from-disk tests don't need the zip install path.
     fn stage_plugin_on_disk(root: &Path, id: &str, enabled: bool, with_server: bool) {
         let plugin_dir = root.join(crate::plugins::PLUGINS_DIR).join(id);
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         let manifest = if with_server {
-            // Use the test-plugin's WASM blob so the runtime can actually
-            // compile it. Reading via include_bytes keeps the test self-
-            // contained (no build prereq beyond what test_load_test_plugin_wasm
-            // already requires).
             let wasm = include_bytes!("../../test-plugin/server/index.wasm");
             std::fs::write(plugin_dir.join("index.wasm"), wasm).unwrap();
             serde_json::json!({
@@ -1964,20 +949,16 @@ mod tests {
                 "version": "1.0.0",
                 "description": "reload test",
                 "permissions": [],
-                "server": {
-                    "wasm": "index.wasm",
-                    "endpoints": ["handle_request"]
-                }
+                "server": { "wasm": "index.wasm", "interface": 1, "endpoints": ["go"] }
             })
         } else {
-            // Client-only plugin — the reload loop should skip it.
             serde_json::json!({
                 "id": id,
                 "name": format!("Test {}", id),
                 "version": "1.0.0",
                 "description": "client-only reload test",
                 "permissions": [],
-                "client": { "js": "client.js", "slash_commands": [] }
+                "client": { "settings_view": "settings.html" }
             })
         };
         std::fs::write(
@@ -1985,74 +966,54 @@ mod tests {
             serde_json::to_string_pretty(&manifest).unwrap(),
         )
         .unwrap();
-
         let state = serde_json::json!({ "enabled": enabled });
-        std::fs::write(
-            plugin_dir.join("state.json"),
-            serde_json::to_string(&state).unwrap(),
-        )
-        .unwrap();
+        std::fs::write(plugin_dir.join("state.json"), serde_json::to_string(&state).unwrap()).unwrap();
     }
 
     #[tokio::test]
     async fn test_load_installed_plugins_loads_server_plugins() {
         let tmp = tempfile::tempdir().unwrap();
         stage_plugin_on_disk(tmp.path(), "reload-target", true, true);
-
         let runtime = PluginRuntime::new().unwrap();
         assert!(!runtime.is_loaded("reload-target").await);
-
-        let loaded = runtime.load_installed_plugins(tmp.path()).await;
-        assert_eq!(loaded, 1);
+        assert_eq!(runtime.load_installed_plugins(tmp.path()).await, 1);
         assert!(runtime.is_loaded("reload-target").await);
     }
 
     #[tokio::test]
     async fn test_load_installed_plugins_ignores_the_old_enabled_flag() {
-        // §79: whether a plugin runs is decided per workspace at call time,
-        // so an installed plugin loads whatever its old state.json says.
+        // §79: whether a plugin runs is decided per workspace at call time.
         let tmp = tempfile::tempdir().unwrap();
         stage_plugin_on_disk(tmp.path(), "disabled-plugin", false, true);
-
         let runtime = PluginRuntime::new().unwrap();
         assert_eq!(runtime.load_installed_plugins(tmp.path()).await, 1);
         assert!(runtime.is_loaded("disabled-plugin").await);
     }
 
     #[tokio::test]
-    async fn test_load_installed_plugins_skips_client_only() {
+    async fn test_load_installed_plugins_skips_client_only_and_old_interface() {
         let tmp = tempfile::tempdir().unwrap();
         stage_plugin_on_disk(tmp.path(), "client-only", true, false);
+        stage_plugin_on_disk(tmp.path(), "yes-server", true, true);
+        stage_plugin_on_disk(tmp.path(), "old-server", true, true);
+        // §82: a manifest without `server.interface` is a pre-v1 install.
+        let m = tmp.path().join(crate::plugins::PLUGINS_DIR).join("old-server/manifest.json");
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&m).unwrap()).unwrap();
+        v["server"].as_object_mut().unwrap().remove("interface");
+        std::fs::write(&m, v.to_string()).unwrap();
 
         let runtime = PluginRuntime::new().unwrap();
-        let loaded = runtime.load_installed_plugins(tmp.path()).await;
-        // No server section → nothing to load into the WASM runtime.
-        assert_eq!(loaded, 0);
+        assert_eq!(runtime.load_installed_plugins(tmp.path()).await, 1);
+        assert!(runtime.is_loaded("yes-server").await);
         assert!(!runtime.is_loaded("client-only").await);
-    }
-
-    #[tokio::test]
-    async fn test_load_installed_plugins_handles_mixed_set() {
-        let tmp = tempfile::tempdir().unwrap();
-        stage_plugin_on_disk(tmp.path(), "yes-server-enabled", true, true);
-        stage_plugin_on_disk(tmp.path(), "yes-server-disabled", false, true);
-        stage_plugin_on_disk(tmp.path(), "client-enabled", true, false);
-
-        let runtime = PluginRuntime::new().unwrap();
-        let loaded = runtime.load_installed_plugins(tmp.path()).await;
-        assert_eq!(loaded, 2);
-        assert!(runtime.is_loaded("yes-server-enabled").await);
-        assert!(runtime.is_loaded("yes-server-disabled").await);
-        assert!(!runtime.is_loaded("client-enabled").await);
+        assert!(!runtime.is_loaded("old-server").await);
     }
 
     #[tokio::test]
     async fn test_load_installed_plugins_empty_dir() {
         let tmp = tempfile::tempdir().unwrap();
-        // No .plugins/ directory at all — should return 0 without erroring.
         let runtime = PluginRuntime::new().unwrap();
-        let loaded = runtime.load_installed_plugins(tmp.path()).await;
-        assert_eq!(loaded, 0);
+        assert_eq!(runtime.load_installed_plugins(tmp.path()).await, 0);
     }
 
     #[tokio::test]
@@ -2062,239 +1023,337 @@ mod tests {
     }
 
     #[test]
-    fn test_load_test_plugin_wasm() {
-        // One-shot: verify the hand-rolled WASM that ships with
-        // test-plugin/server/index.wasm passes wasmtime's binary validator
-        // and exposes the symbols the runtime expects.
+    fn test_test_plugin_is_a_v1_module() {
         let wasm = include_bytes!("../../test-plugin/server/index.wasm");
-        let mut config = wasmtime::Config::new();
-        config.consume_fuel(true);
-        let engine = wasmtime::Engine::new(&config).unwrap();
-        let module = wasmtime::Module::from_binary(&engine, wasm).expect("test plugin wasm should validate");
-        let exports: Vec<String> = module.exports().map(|e| e.name().to_string()).collect();
-        assert!(exports.contains(&"memory".to_string()));
-        assert!(exports.contains(&"handle_request".to_string()));
+        validate_wasm(wasm).expect("the test plugin should be a valid v1 module");
     }
 
-    /// End-to-end: build a WASM module that imports a host function and
-    /// exercises it via `call_handle_request`. The host function reads a
-    /// note path from memory, fetches its content via the storage layer,
-    /// and writes the content back into the plugin's memory. We then read
-    /// it back through the existing handle_request return path.
+    /// §82: a module built for the old interface, one that imports a host
+    /// function this hnotes doesn't have, and one missing an export are all
+    /// refused with a sentence saying why.
     #[tokio::test]
-    async fn test_host_fn_read_and_write_note_round_trip() {
+    async fn test_modules_that_are_not_v1_are_refused() {
+        let old = wat::parse_str(
+            r#"(module
+                (import "hnotes" "hnotes_read_note" (func (param i32 i32 i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (func (export "handle_request") (result i32) i32.const 0))"#,
+        )
+        .unwrap();
+        let err = validate_wasm(&old).unwrap_err();
+        assert!(err.contains("older hnotes"), "{err}");
+        let runtime = PluginRuntime::new().unwrap();
+        let load = runtime.load_plugin("old", &old, &[], None, &[], Path::new("/nonexistent")).await;
+        assert!(matches!(load, Err(RuntimeError::LoadError(ref m)) if m.contains("older hnotes")));
+
+        let future = wat::parse_str(format!(
+            r#"(module
+                (import "hnotes_v1" "teleport" (func (result i64)))
+                {PRELUDE}
+                (func (export "hnotes_handle") (param i32 i32) (result i64) i64.const 0))"#
+        ))
+        .unwrap();
+        let err = validate_wasm(&future).unwrap_err();
+        assert!(err.contains("'teleport'"), "{err}");
+
+        let no_alloc = wat::parse_str(
+            r#"(module (memory (export "memory") 1)
+                (func (export "hnotes_handle") (param i32 i32) (result i64) i64.const 0))"#,
+        )
+        .unwrap();
+        assert!(validate_wasm(&no_alloc).unwrap_err().contains("hnotes_alloc"));
+    }
+
+    // ── The request envelope and the response ────────────────────────────
+
+    #[tokio::test]
+    async fn test_plugin_gets_the_request_envelope() {
         let tmp = tempfile::tempdir().unwrap();
-        // Seed a note on disk so hnotes_read_note has something to fetch.
+        // Answers with its own input.
+        let wasm = returning(&[], "(call $pack (local.get $p) (local.get $l))");
+        let runtime = loaded("echo-env", &wasm, &[], tmp.path()).await;
+        let resp = runtime
+            .call_handle_request("echo-env", "PUT", "stamp", r#"{"kind":"slash"}"#, Some(tmp.path().into()), None, None)
+            .await
+            .unwrap();
+        assert_eq!(resp.status, 200);
+        let env: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+        assert_eq!(
+            env,
+            serde_json::json!({
+                "interface": 1, "plugin": "echo-env", "trigger": "http",
+                "method": "PUT", "path": "stamp", "body": r#"{"kind":"slash"}"#
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn test_plugin_sets_the_status_and_logs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wasm = returning(
+            &[(0, "teapot"), (32, "brewing")],
+            "(drop (call $log (i32.const 1) (i32.const 32) (i32.const 7)))
+             (drop (call $set_status (i32.const 418)))
+             (call $pack (i32.const 0) (i32.const 6))",
+        );
+        let runtime = loaded("teapot", &wasm, &[], tmp.path()).await;
+        let resp = call(&runtime, "teapot", tmp.path()).await.unwrap();
+        assert_eq!((resp.status, resp.text().as_str()), (418, "teapot"));
+    }
+
+    #[tokio::test]
+    async fn test_a_failed_host_call_says_why() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Without read_notes: returns file_read's error code as its own.
+        let wasm = returning(&[(0, "a.md")], "(call $file_read (i32.const 0) (i32.const 0) (i32.const 4))");
+        let runtime = loaded("no-perms", &wasm, &[], tmp.path()).await;
+        let err = call_err(&runtime, "no-perms", tmp.path()).await;
+        assert!(err.contains("error -3") && err.contains("read_notes"), "{err}");
+    }
+
+    // ── Workspace files ──────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_read_and_write_notes() {
+        let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("hello.md"), "Hello plugin!").unwrap();
-
-        // WASM module:
-        // - Pre-loads "hello.md" at offset 0 and a placeholder for write content at offset 256
-        // - handle_request:
-        //    1. read_note("hello.md", out=128, cap=64)  → expects 13 bytes
-        //    2. write_note("plugin-wrote.md", content="WrittenByPlugin")
-        //    3. returns the offset of a status string ("ok") at offset 512
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_read_note"
-                (func $read (param i32 i32 i32 i32) (result i32)))
-              (import "hnotes" "hnotes_write_note"
-                (func $write (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              ;; path "hello.md" at offset 0
-              (data (i32.const 0) "hello.md")
-              ;; write path "plugin-wrote.md" at offset 32
-              (data (i32.const 32) "plugin-wrote.md")
-              ;; write content "WrittenByPlugin" at offset 64
-              (data (i32.const 64) "WrittenByPlugin")
-              ;; status response "ok\0" at offset 512
-              (data (i32.const 512) "ok")
-              (func (export "handle_request") (result i32)
-                ;; read_note(ptr=0, len=8, out=128, cap=64) — drop result
-                (drop (call $read (i32.const 0) (i32.const 8) (i32.const 128) (i32.const 64)))
-                ;; write_note(path_ptr=32, path_len=15, content_ptr=64, content_len=15)
-                (drop (call $write (i32.const 32) (i32.const 15) (i32.const 64) (i32.const 15)))
-                i32.const 512
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
-
-        // Boot the runtime and load the plugin with both note permissions.
-        let runtime = PluginRuntime::new().unwrap();
-        let endpoints = vec!["go".to_string()];
-        let perms = vec![PluginPermission::ReadNotes, PluginPermission::WriteNotes];
-        runtime
-            .load_plugin("read-write-test", &wasm, &endpoints, None, &perms, tmp.path())
-            .await
-            .expect("load_plugin");
-
-        let result = runtime
-            .call_handle_request(
-                "read-write-test",
-                "GET",
-                "go",
-                "",
-                Some(tmp.path().to_path_buf()),
-                None,
-                None,
-            )
-            .await
-            .expect("call_handle_request");
-        // handle_request returns offset 512 → "ok"
-        assert_eq!(result, "ok");
-
-        // hnotes_write_note actually wrote the file.
-        let written = std::fs::read_to_string(tmp.path().join("plugin-wrote.md")).unwrap();
-        assert_eq!(written, "WrittenByPlugin");
-
-        // hnotes_read_note also wrote the source bytes into memory at offset 128.
-        // We can't easily inspect the plugin's memory after the call, but the
-        // round-trip above proves both imports were reachable + the storage
-        // path was correctly resolved.
+        let wasm = returning(
+            &[(0, "hello.md"), (32, "Notes/plugin-wrote.md"), (64, "WrittenByPlugin")],
+            "(drop (call $file_write (i32.const 0) (i32.const 32) (i32.const 21) (i32.const 64) (i32.const 15)))
+             (call $file_read (i32.const 0) (i32.const 0) (i32.const 8))",
+        );
+        let runtime = loaded("rw", &wasm, &[PluginPermission::ReadNotes, PluginPermission::WriteNotes], tmp.path()).await;
+        assert_eq!(call_text(&runtime, "rw", tmp.path()).await, "Hello plugin!");
+        assert_eq!(std::fs::read_to_string(tmp.path().join("Notes/plugin-wrote.md")).unwrap(), "WrittenByPlugin");
     }
 
     #[tokio::test]
-    async fn test_host_fn_read_note_rejected_without_permission() {
+    async fn test_notes_permissions_cover_only_notes() {
         let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("a.md"), "x").unwrap();
+        std::fs::write(tmp.path().join("data.json"), "{}").unwrap();
+        let read = returning(&[(0, "data.json")], "(call $file_read (i32.const 0) (i32.const 0) (i32.const 9))");
+        let runtime = loaded("notes-only", &read, &[PluginPermission::ReadNotes], tmp.path()).await;
+        let err = call_err(&runtime, "notes-only", tmp.path()).await;
+        assert!(err.contains("error -3") && err.contains("read_files"), "{err}");
 
-        // The WASM stores the read-note return code at memory offset 256 and
-        // returns 256. handle_request → string at 256 is the result of the
-        // host call; we just need the call to NOT trap.
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_read_note"
-                (func $read (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "a.md")
-              ;; "denied\0" at 256 for the response — we don't actually use the
-              ;; rc value, we just check that the host fn returned (and didn't
-              ;; do filesystem I/O, since the test asserts the file isn't
-              ;; written to / read here is moot — perm denial doesn't write).
-              (data (i32.const 256) "denied")
-              (func (export "handle_request") (result i32)
-                (drop (call $read (i32.const 0) (i32.const 4) (i32.const 64) (i32.const 64)))
-                i32.const 256
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).unwrap();
-
-        let runtime = PluginRuntime::new().unwrap();
-        let endpoints = vec!["go".to_string()];
-        // Load with NO permissions — hnotes_read_note must return -3 and not
-        // touch the filesystem. The WASM doesn't trap and we get the literal
-        // "denied" string back proving the host call completed cleanly.
-        let perms: Vec<PluginPermission> = vec![];
-        runtime
-            .load_plugin("no-perms", &wasm, &endpoints, None, &perms, tmp.path())
-            .await
-            .unwrap();
-
-        let result = runtime
-            .call_handle_request("no-perms", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "denied");
-    }
-
-    #[test]
-    fn plugin_storage_path_isolated_and_escape_guarded() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-
-        // A normal relative path resolves inside the plugin's own dir.
-        let p = resolve_plugin_file(root, "plugin-a", "sub/state.json").expect("ok");
-        assert!(p.starts_with(plugin_storage_root(root, "plugin-a")));
-
-        // Traversal into another plugin's dir is rejected.
-        assert!(resolve_plugin_file(root, "plugin-a", "../plugin-b/secret.json").is_none());
-        // Absolute paths can't escape the store.
-        assert!(resolve_plugin_file(root, "plugin-a", "/etc/passwd").is_none());
-        // Deep traversal out of the workspace is rejected.
-        assert!(resolve_plugin_file(root, "plugin-a", "../../../../etc/passwd").is_none());
+        let write = returning(&[(0, "x.json"), (16, "{}")], "(call $file_write (i32.const 0) (i32.const 0) (i32.const 6) (i32.const 16) (i32.const 2))");
+        let runtime = loaded("notes-only-w", &write, &[PluginPermission::WriteNotes], tmp.path()).await;
+        assert!(call_err(&runtime, "notes-only-w", tmp.path()).await.contains("write_files"));
+        assert!(!tmp.path().join("x.json").exists());
     }
 
     #[tokio::test]
-    async fn test_host_fn_plugin_storage_write_read_roundtrip() {
+    async fn test_listing_shows_notes_or_all_files_and_never_hidden_ones() {
         let tmp = tempfile::tempdir().unwrap();
-        // Guest writes "hello" to "s.txt" in its private store, then reads it
-        // back into memory at 128 and returns that offset.
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_file_write"
-                (func $w (param i32 i32 i32 i32) (result i32)))
-              (import "hnotes" "hnotes_file_read"
-                (func $r (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "s.txt")
-              (data (i32.const 16) "hello")
-              (func (export "handle_request") (result i32)
-                (drop (call $w (i32.const 0) (i32.const 5) (i32.const 16) (i32.const 5)))
-                (drop (call $r (i32.const 0) (i32.const 5) (i32.const 128) (i32.const 64)))
-                i32.const 128
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
+        std::fs::create_dir_all(tmp.path().join("Projects")).unwrap();
+        std::fs::create_dir_all(tmp.path().join(".hnotes/config")).unwrap();
+        std::fs::write(tmp.path().join("Projects/Plan.md"), "x").unwrap();
+        std::fs::write(tmp.path().join("Projects/photo.png"), "x").unwrap();
+        std::fs::write(tmp.path().join("Inbox.md"), "x").unwrap();
+        std::fs::write(tmp.path().join(".hnotes/config/plugins.json"), "{}").unwrap();
+        let list_all = returning(&[], "(call $file_list (i32.const 0) (i32.const 0) (i32.const 0))");
+        let list_projects = returning(&[(0, "Projects/")], "(call $file_list (i32.const 0) (i32.const 0) (i32.const 9))");
 
-        let runtime = PluginRuntime::new().unwrap();
-        let perms = vec![PluginPermission::PluginStorage];
-        runtime
-            .load_plugin("store-test", &wasm, &["go".to_string()], None, &perms, tmp.path())
-            .await
-            .expect("load_plugin");
+        let runtime = loaded("ls-notes", &list_all, &[PluginPermission::ReadNotes], tmp.path()).await;
+        let got: Vec<String> = serde_json::from_str(&call_text(&runtime, "ls-notes", tmp.path()).await).unwrap();
+        assert_eq!(got, vec!["Inbox.md", "Projects/Plan.md"]);
 
-        let result = runtime
-            .call_handle_request("store-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "hello");
+        let runtime = loaded("ls-files", &list_projects, &[PluginPermission::ReadFiles], tmp.path()).await;
+        let got: Vec<String> = serde_json::from_str(&call_text(&runtime, "ls-files", tmp.path()).await).unwrap();
+        assert_eq!(got, vec!["Projects/Plan.md", "Projects/photo.png"]);
+    }
 
-        // Persisted under the plugin's private dir.
-        let on_disk = tmp
-            .path()
-            .join(".hnotes/plugins/store-test/s.txt");
-        assert_eq!(std::fs::read_to_string(&on_disk).unwrap(), "hello");
+    /// §82: plugins can't reach hidden folders (`.hnotes` holds plugin
+    /// settings and other plugins' data), escape the workspace, write a
+    /// database file directly, or delete workspace files.
+    #[tokio::test]
+    async fn test_workspace_paths_are_guarded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let perms = [PluginPermission::ReadFiles, PluginPermission::WriteFiles, PluginPermission::PluginStorage];
+        for (i, (path, expect)) in [
+            (".hnotes/config/plugins.json", "error -5"),
+            ("Notes/.git/config", "error -5"),
+            ("../escape.md", "error -5"),
+            ("/etc/x.md", "error -5"),
+            ("Tasks.hnotesdb", "error -5"),
+            ("Tasks.hnotesdb.jsonl", "error -5"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let wasm = returning(
+                &[(0, path), (128, "x")],
+                &format!("(call $file_write (i32.const 0) (i32.const 0) (i32.const {}) (i32.const 128) (i32.const 1))", path.len()),
+            );
+            let id = format!("guard-{i}");
+            let runtime = loaded(&id, &wasm, &perms, tmp.path()).await;
+            let err = call_err(&runtime, &id, &ws).await;
+            assert!(err.contains(expect), "{path}: {err}");
+        }
+        assert!(!tmp.path().join("escape.md").exists());
+        assert!(!ws.join(".hnotes/config/plugins.json").exists());
+
+        std::fs::write(ws.join("keep.md"), "x").unwrap();
+        let wasm = returning(&[(0, "keep.md")], "(call $file_delete (i32.const 0) (i32.const 0) (i32.const 7))");
+        let runtime = loaded("no-delete", &wasm, &perms, tmp.path()).await;
+        assert!(call_err(&runtime, "no-delete", &ws).await.contains("error -3"));
+        assert!(ws.join("keep.md").exists());
     }
 
     #[tokio::test]
-    async fn test_host_fn_plugin_storage_denied_without_permission() {
+    async fn test_binary_files_round_trip() {
         let tmp = tempfile::tempdir().unwrap();
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_file_write"
-                (func $w (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "s.txt")
-              (data (i32.const 16) "hello")
-              (data (i32.const 256) "done")
-              (func (export "handle_request") (result i32)
-                (drop (call $w (i32.const 0) (i32.const 5) (i32.const 16) (i32.const 5)))
-                i32.const 256
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).unwrap();
-
-        let runtime = PluginRuntime::new().unwrap();
-        let perms: Vec<PluginPermission> = vec![]; // no plugin_storage
-        runtime
-            .load_plugin("no-store", &wasm, &["go".to_string()], None, &perms, tmp.path())
-            .await
-            .unwrap();
-
-        let result = runtime
-            .call_handle_request("no-store", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .expect("call_handle_request");
-        // Call completed cleanly (no trap); the write was denied (-3) so nothing
-        // landed on disk.
-        assert_eq!(result, "done");
-        assert!(!tmp.path().join(".hnotes/plugins/no-store/s.txt").exists());
+        // Writes 3 raw bytes (0xFF, NUL, 'A') to out.bin, then reads them back.
+        let wasm = returning(
+            &[(0, "assets/out.bin")],
+            r#"(i32.store8 (i32.const 32) (i32.const 255))
+               (i32.store8 (i32.const 33) (i32.const 0))
+               (i32.store8 (i32.const 34) (i32.const 65))
+               (drop (call $file_write (i32.const 0) (i32.const 0) (i32.const 14) (i32.const 32) (i32.const 3)))
+               (call $file_read (i32.const 0) (i32.const 0) (i32.const 14))"#,
+        );
+        let runtime = loaded("bin", &wasm, &[PluginPermission::ReadFiles, PluginPermission::WriteFiles], tmp.path()).await;
+        let resp = call(&runtime, "bin", tmp.path()).await.unwrap();
+        assert_eq!(resp.body, vec![0xff, 0x00, 0x41]);
+        assert_eq!(std::fs::read(tmp.path().join("assets/out.bin")).unwrap(), vec![0xff, 0x00, 0x41]);
     }
 
-    /// Canned AI bridge for tests — returns a fixed completion (or an error).
+    /// A file larger than the interface's limit is refused before it's read.
+    #[tokio::test]
+    async fn test_files_over_the_limit_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = std::fs::File::create(tmp.path().join("big.bin")).unwrap();
+        f.set_len(host_v1::MAX_IO_BYTES as u64 + 1).unwrap(); // sparse: nothing written
+        let wasm = returning(&[(0, "big.bin")], "(call $file_read (i32.const 0) (i32.const 0) (i32.const 7))");
+        let runtime = loaded("big", &wasm, &[PluginPermission::ReadFiles], tmp.path()).await;
+        assert!(call_err(&runtime, "big", tmp.path()).await.contains("error -6"));
+    }
+
+    // ── The plugin's own data ────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_plugin_data_round_trips_and_needs_its_permission() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wasm = returning(
+            &[(0, "cache/state.json"), (32, "{\"n\":1}"), (64, "gone.txt")],
+            "(drop (call $file_write (i32.const 1) (i32.const 0) (i32.const 16) (i32.const 32) (i32.const 7)))
+             (drop (call $file_write (i32.const 1) (i32.const 64) (i32.const 8) (i32.const 32) (i32.const 7)))
+             (drop (call $file_delete (i32.const 1) (i32.const 64) (i32.const 8)))
+             (call $file_list (i32.const 1) (i32.const 0) (i32.const 0))",
+        );
+        let runtime = loaded("store", &wasm, &[PluginPermission::PluginStorage], tmp.path()).await;
+        let listed: Vec<String> = serde_json::from_str(&call_text(&runtime, "store", tmp.path()).await).unwrap();
+        assert_eq!(listed, vec!["cache/state.json"]);
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join(".hnotes/plugins/store/cache/state.json")).unwrap(),
+            "{\"n\":1}"
+        );
+
+        let runtime = loaded("no-store", &wasm, &[], tmp.path()).await;
+        assert!(call_err(&runtime, "no-store", tmp.path()).await.contains("plugin_storage"));
+        assert!(!tmp.path().join(".hnotes/plugins/no-store").exists());
+    }
+
+    #[tokio::test]
+    async fn test_plugin_data_cannot_escape_its_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wasm = returning(
+            &[(0, "../other/x"), (32, "x")],
+            "(call $file_write (i32.const 1) (i32.const 0) (i32.const 10) (i32.const 32) (i32.const 1))",
+        );
+        let runtime = loaded("jail", &wasm, &[PluginPermission::PluginStorage], tmp.path()).await;
+        assert!(call_err(&runtime, "jail", tmp.path()).await.contains("error -5"));
+        assert!(!tmp.path().join(".hnotes/plugins/other").exists());
+    }
+
+    // ── Settings, budget, memory ─────────────────────────────────────────
+
+    /// The plugin's settings for the call's workspace: manifest defaults,
+    /// the workspace's settings, its secrets.
+    #[tokio::test]
+    async fn test_settings_are_per_workspace_and_include_secrets() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let dir = data_dir.path().join(".plugins/cfg-echo");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::json!({
+                "id": "cfg-echo", "name": "Echo", "version": "1.0.0", "description": "",
+                "permissions": [],
+                "server": { "wasm": "x.wasm", "interface": 1, "endpoints": ["go"] },
+                "settings": [
+                    { "key": "colour", "label": "Colour", "type": "string", "default": "red" },
+                    { "key": "token", "label": "Token", "type": "string", "secret": true }
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let manifest = crate::plugins::storage::get_plugin(data_dir.path(), "cfg-echo").unwrap().unwrap().manifest;
+        crate::plugins::workspace::save_settings(
+            a.path(),
+            &manifest,
+            &HashMap::from([("colour".to_string(), "blue".to_string())]),
+        )
+        .unwrap();
+        crate::plugins::workspace::SecretStore::new(data_dir.path()).set(a.path(), "cfg-echo", "token", Some("s3cret")).unwrap();
+
+        let wasm = returning(&[], "(call $settings)");
+        let runtime = loaded("cfg-echo", &wasm, &[], data_dir.path()).await;
+        let got = |s: String| serde_json::from_str::<serde_json::Value>(&s).unwrap();
+        assert_eq!(got(call_text(&runtime, "cfg-echo", a.path()).await), serde_json::json!({ "colour": "blue", "token": "s3cret" }));
+        assert_eq!(got(call_text(&runtime, "cfg-echo", b.path()).await), serde_json::json!({ "colour": "red" }));
+    }
+
+    /// §80 — after MAX_HOST_CALLS host calls, host functions refuse (-4).
+    #[tokio::test]
+    async fn test_host_call_budget_runs_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wasm = returning(
+            &[(0, "budget"), (16, "under"), (32, "early")],
+            &format!(
+                r#"(local $i i32)
+                (block $done
+                  (loop $l
+                    (if (i64.eq (call $settings) (i64.const -4))
+                      (then (return (call $pack (i32.const 32) (i32.const 5)))))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br_if $l (i32.lt_u (local.get $i) (i32.const {max})))))
+                (if (result i64) (i64.eq (call $settings) (i64.const -4))
+                  (then (call $pack (i32.const 0) (i32.const 6)))
+                  (else (call $pack (i32.const 16) (i32.const 5))))"#,
+                max = MAX_HOST_CALLS
+            ),
+        );
+        let runtime = loaded("budget", &wasm, &[], tmp.path()).await;
+        assert_eq!(call_text(&runtime, "budget", tmp.path()).await, "budget");
+    }
+
+    /// §80 — a plugin can't grow its memory past MAX_PLUGIN_MEMORY_BYTES.
+    #[tokio::test]
+    async fn test_plugin_memory_is_capped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pages_over = (MAX_PLUGIN_MEMORY_BYTES / 65536) as i32;
+        let wasm = returning(
+            &[(0, "capped"), (16, "grew")],
+            &format!(
+                r#"(if (result i64)
+                  (i32.and
+                    (i32.eq (memory.grow (i32.const {pages_over})) (i32.const -1))
+                    (i32.ne (memory.grow (i32.const 16)) (i32.const -1)))
+                  (then (call $pack (i32.const 0) (i32.const 6)))
+                  (else (call $pack (i32.const 16) (i32.const 4))))"#
+            ),
+        );
+        let runtime = loaded("mem", &wasm, &[], tmp.path()).await;
+        assert_eq!(call_text(&runtime, "mem", tmp.path()).await, "capped");
+    }
+
+    // ── AI, query, databases ─────────────────────────────────────────────
+
     struct MockAi(Result<String, String>);
     impl PluginAi for MockAi {
         fn complete(&self, _prompt: &str) -> Result<String, String> {
@@ -2302,108 +1361,158 @@ mod tests {
         }
     }
 
-    /// A WAT guest that calls `hnotes_ai_complete(prompt@0 len2, out=128 cap=64)`
-    /// and returns offset 128 (the completion, or empty when the call failed —
-    /// memory is zero-initialised so a null-terminated read yields "").
-    fn ai_guest_wasm() -> Vec<u8> {
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_ai_complete"
-                (func $ai (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "hi")
-              (func (export "handle_request") (result i32)
-                (drop (call $ai (i32.const 0) (i32.const 2) (i32.const 128) (i32.const 64)))
-                i32.const 128
-              )
-            )
-        "#;
-        wat::parse_str(wat_src).expect("WAT should compile")
+    #[tokio::test]
+    async fn test_ai_complete() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wasm = returning(&[(0, "Say hi")], "(call $ai_complete (i32.const 0) (i32.const 6))");
+        let ai = || -> Option<Arc<dyn PluginAi>> { Some(Arc::new(MockAi(Ok("mock-completion".into())))) };
+        let go = |rt: PluginRuntime, id: &'static str, ai: Option<Arc<dyn PluginAi>>, root: PathBuf| async move {
+            rt.call_handle_request(id, "POST", "go", "", Some(root), None, ai).await
+        };
+
+        let runtime = loaded("ai", &wasm, &[PluginPermission::UseAi], tmp.path()).await;
+        assert_eq!(go(runtime, "ai", ai(), tmp.path().into()).await.unwrap().text(), "mock-completion");
+
+        let runtime = loaded("ai-noperm", &wasm, &[], tmp.path()).await;
+        let err = go(runtime, "ai-noperm", ai(), tmp.path().into()).await.unwrap_err().to_string();
+        assert!(err.contains("use_ai"), "{err}");
+
+        let runtime = loaded("ai-nobridge", &wasm, &[PluginPermission::UseAi], tmp.path()).await;
+        let err = go(runtime, "ai-nobridge", None, tmp.path().into()).await.unwrap_err().to_string();
+        assert!(err.contains("AI isn't available"), "{err}");
     }
 
     #[tokio::test]
-    async fn test_host_fn_use_ai_completion_roundtrip() {
+    async fn test_query_notes() {
         let tmp = tempfile::tempdir().unwrap();
-        let wasm = ai_guest_wasm();
-        let runtime = PluginRuntime::new().unwrap();
-        let perms = vec![PluginPermission::UseAi];
-        runtime
-            .load_plugin("ai-test", &wasm, &["go".to_string()], None, &perms, tmp.path())
-            .await
-            .unwrap();
+        std::fs::write(tmp.path().join("a.md"), "---\nstatus: draft\n---\nAlpha").unwrap();
+        std::fs::write(tmp.path().join("b.md"), "---\nstatus: done\n---\nBeta").unwrap();
+        let q = r#"{"from":"notes","sql":"SELECT name FROM notes ORDER BY name"}"#;
+        let wasm = returning(&[(0, q)], &format!("(call $query (i32.const 0) (i32.const {}))", q.len()));
 
-        let ai: Arc<dyn PluginAi> = Arc::new(MockAi(Ok("mock-completion".to_string())));
-        let result = runtime
-            .call_handle_request(
-                "ai-test",
-                "GET",
-                "go",
-                "",
-                Some(tmp.path().to_path_buf()),
-                None,
-                Some(ai),
-            )
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "mock-completion");
+        let runtime = loaded("q", &wasm, &[PluginPermission::Query], tmp.path()).await;
+        let result = call_text(&runtime, "q", tmp.path()).await;
+        assert!(result.contains("\"columns\"") && result.contains("\"a\"") && result.contains("\"b\""), "{result}");
+
+        let runtime = loaded("q-noperm", &wasm, &[], tmp.path()).await;
+        assert!(call_err(&runtime, "q-noperm", tmp.path()).await.contains("'query'"));
+    }
+
+    /// A plugin creates a database at the exact path it names, adds a row,
+    /// updates it, reads the schema and queries it.
+    #[tokio::test]
+    async fn test_databases() {
+        let tmp = tempfile::tempdir().unwrap();
+        let schema = r#"{"name":"Print History","columns":[{"id":"col_file","name":"File","type":"text"},{"id":"col_dur","name":"Duration","type":"number"}]}"#;
+        let row = r#"{"col_file":"benchy.gcode","col_dur":42}"#;
+        let path = "Logs/prints";
+        let wasm = returning(
+            &[(0, path), (32, schema), (512, row)],
+            &format!(
+                "(drop (call $db_create (i32.const 0) (i32.const {pl}) (i32.const 32) (i32.const {sl})))
+                 (call $db_insert (i32.const 0) (i32.const {pl}) (i32.const 512) (i32.const {rl}))",
+                pl = path.len(),
+                sl = schema.len(),
+                rl = row.len()
+            ),
+        );
+        let runtime = loaded("db", &wasm, &[PluginPermission::WriteDatabases], tmp.path()).await;
+        let inserted: serde_json::Value = serde_json::from_str(&call_text(&runtime, "db", tmp.path()).await).unwrap();
+        assert!(inserted["id"].as_str().unwrap().starts_with("row_"));
+        assert_eq!(inserted["fields"]["col_file"], "benchy.gcode");
+        // The file is at the path the plugin named, not one made from the name.
+        assert!(tmp.path().join("Logs/prints.hnotesdb").is_file());
+        let db = crate::databases::storage::get_database(tmp.path(), "Logs/prints").unwrap();
+        assert_eq!(db.schema.name, "Print History");
+        assert_eq!(db.rows.len(), 1);
+
+        // Creating it again is refused; db_schema finds it; db_query reads it.
+        let row_id = inserted["id"].as_str().unwrap().to_string();
+        let fields = r#"{"col_dur":43}"#;
+        let sql = "SELECT [File], [Duration] FROM data";
+        let wasm = returning(
+            &[(0, path), (32, schema), (512, &row_id), (600, fields), (700, sql)],
+            &format!(
+                "(if (i64.ne (call $db_create (i32.const 0) (i32.const {pl}) (i32.const 32) (i32.const {sl})) (i64.const -5))
+                   (then (unreachable)))
+                 (if (i64.lt_s (call $db_schema (i32.const 0) (i32.const {pl})) (i64.const 1)) (then (unreachable)))
+                 (drop (call $db_update (i32.const 0) (i32.const {pl}) (i32.const 512) (i32.const {il}) (i32.const 600) (i32.const {fl})))
+                 (call $db_query (i32.const 0) (i32.const {pl}) (i32.const 700) (i32.const {ql}))",
+                pl = path.len(),
+                sl = schema.len(),
+                il = row_id.len(),
+                fl = fields.len(),
+                ql = sql.len()
+            ),
+        );
+        let perms = [PluginPermission::ReadDatabases, PluginPermission::WriteDatabases];
+        let runtime = loaded("db2", &wasm, &perms, tmp.path()).await;
+        let q: serde_json::Value = serde_json::from_str(&call_text(&runtime, "db2", tmp.path()).await).unwrap();
+        // (An editable single-database query also carries the row id first.)
+        let r = q["rows"][0].as_array().unwrap().clone();
+        assert_eq!(r[r.len() - 2], "benchy.gcode");
+        assert_eq!(r[r.len() - 1].as_f64(), Some(43.0));
     }
 
     #[tokio::test]
-    async fn test_host_fn_use_ai_denied_without_permission() {
+    async fn test_databases_need_their_permissions() {
         let tmp = tempfile::tempdir().unwrap();
-        let wasm = ai_guest_wasm();
-        let runtime = PluginRuntime::new().unwrap();
-        let perms: Vec<PluginPermission> = vec![]; // no use_ai
-        runtime
-            .load_plugin("ai-noperm", &wasm, &["go".to_string()], None, &perms, tmp.path())
-            .await
-            .unwrap();
+        let schema = r#"{"name":"P","columns":[]}"#;
+        let wasm = returning(
+            &[(0, "p"), (16, schema)],
+            &format!("(call $db_create (i32.const 0) (i32.const 1) (i32.const 16) (i32.const {}))", schema.len()),
+        );
+        let runtime = loaded("db-noperm", &wasm, &[PluginPermission::ReadDatabases], tmp.path()).await;
+        assert!(call_err(&runtime, "db-noperm", tmp.path()).await.contains("write_databases"));
+        assert!(!tmp.path().join("p.hnotesdb").exists());
+    }
 
-        // Even with a working bridge wired, the missing permission returns -3
-        // before the bridge is consulted, so nothing is written back.
-        let ai: Arc<dyn PluginAi> = Arc::new(MockAi(Ok("SHOULD-NOT-APPEAR".to_string())));
-        let result = runtime
-            .call_handle_request(
-                "ai-noperm",
-                "GET",
-                "go",
-                "",
-                Some(tmp.path().to_path_buf()),
-                None,
-                Some(ai),
-            )
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "", "permission denied → no completion written");
+    // ── HTTP ─────────────────────────────────────────────────────────────
+
+    /// A one-request HTTP server on 127.0.0.1; returns its base URL.
+    fn one_shot_server(response: &'static str) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Some(Ok(mut s)) = listener.incoming().next() {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(response.as_bytes());
+            }
+        });
+        format!("http://{addr}")
     }
 
     #[tokio::test]
-    async fn test_host_fn_use_ai_without_bridge_fails_cleanly() {
+    async fn test_http_fetch_returns_status_headers_and_body() {
         let tmp = tempfile::tempdir().unwrap();
-        let wasm = ai_guest_wasm();
-        let runtime = PluginRuntime::new().unwrap();
-        let perms = vec![PluginPermission::UseAi];
-        runtime
-            .load_plugin("ai-nobridge", &wasm, &["go".to_string()], None, &perms, tmp.path())
+        let base = one_shot_server("HTTP/1.1 201 Created\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+        let req = format!(r#"{{"url":"{base}/x","method":"POST","headers":{{"X-A":"1"}},"body":"ping"}}"#);
+        let wasm = returning(&[(0, &req)], &format!("(call $http_fetch (i32.const 0) (i32.const {}))", req.len()));
+        let http = tokio::task::spawn_blocking(crate::plugins::http::clients).await.unwrap();
+
+        let perms = [PluginPermission::HttpFetch, PluginPermission::LocalHttpFetch];
+        let runtime = loaded("http", &wasm, &perms, tmp.path()).await;
+        let resp = runtime
+            .call_handle_request("http", "POST", "go", "", Some(tmp.path().into()), Some(http.clone()), None)
             .await
             .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+        assert_eq!((v["status"].as_u64(), v["body"].as_str()), (Some(201), Some("hello")));
+        assert_eq!(v["headers"]["content-type"], "text/plain");
 
-        // Permission granted but no bridge (AI not configured / scheduler path):
-        // -1, no trap, empty result.
-        let result = runtime
-            .call_handle_request(
-                "ai-nobridge",
-                "GET",
-                "go",
-                "",
-                Some(tmp.path().to_path_buf()),
-                None,
-                None,
-            )
+        // Without local_http_fetch a local address is refused, and says so.
+        let runtime = loaded("http-nolocal", &wasm, &[PluginPermission::HttpFetch], tmp.path()).await;
+        let err = runtime
+            .call_handle_request("http-nolocal", "POST", "go", "", Some(tmp.path().into()), Some(http), None)
             .await
-            .expect("call_handle_request");
-        assert_eq!(result, "");
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("local_http_fetch"), "{err}");
     }
+
+    // ── Events ───────────────────────────────────────────────────────────
 
     #[test]
     fn plugin_event_serializes_with_type_and_optional_fields() {
@@ -2428,103 +1537,46 @@ mod tests {
         assert!(v.get("path").is_none(), "no path on workspace.changed");
     }
 
-    /// A guest that persists the event payload it receives to its private
-    /// storage — the observable side effect proving the event was delivered.
-    fn event_recorder_wasm() -> Vec<u8> {
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_get_request_body"
-                (func $body (param i32 i32) (result i32)))
-              (import "hnotes" "hnotes_file_write"
-                (func $fw (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "event.json")
-              (data (i32.const 600) "ok")
-              (func (export "handle_request") (result i32)
-                (local $len i32)
-                (local.set $len (call $body (i32.const 256) (i32.const 300)))
-                (drop (call $fw (i32.const 0) (i32.const 10) (i32.const 256) (local.get $len)))
-                i32.const 600
-              )
-            )
-        "#;
-        wat::parse_str(wat_src).expect("WAT should compile")
+    /// Records every request envelope it gets to its own data, as
+    /// `last.json`: the observable proof an event was delivered.
+    fn recorder_wasm() -> Vec<u8> {
+        returning(
+            &[(0, "last.json")],
+            "(call $file_write (i32.const 1) (i32.const 0) (i32.const 9) (local.get $p) (local.get $l))",
+        )
+    }
+
+    /// The envelope a recorder last got in `root`.
+    async fn recorded(root: &Path, id: &str) -> Option<serde_json::Value> {
+        let s = wait_for_file(&root.join(format!(".hnotes/plugins/{id}/last.json"))).await?;
+        serde_json::from_str(&s).ok()
     }
 
     #[tokio::test]
     async fn test_dispatch_event_reaches_subscribers_only() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().to_path_buf();
-        let wasm = event_recorder_wasm();
+        let wasm = recorder_wasm();
         let runtime = PluginRuntime::new().unwrap();
-
-        // Subscriber: has subscribe_events + plugin_storage (to record).
-        runtime
-            .load_plugin(
-                "evt-sub",
-                &wasm,
-                &["go".to_string()],
-                None,
-                &[PluginPermission::SubscribeEvents, PluginPermission::PluginStorage],
-                tmp.path(),
-            )
-            .await
-            .unwrap();
-        // Non-subscriber: has storage but NOT subscribe_events → must be skipped.
-        runtime
-            .load_plugin(
-                "evt-nosub",
-                &wasm,
-                &["go".to_string()],
-                None,
-                &[PluginPermission::PluginStorage],
-                tmp.path(),
-            )
-            .await
-            .unwrap();
-        // A third subscriber that isn't enabled in this workspace (§79).
-        runtime
-            .load_plugin(
-                "evt-elsewhere",
-                &wasm,
-                &["go".to_string()],
-                None,
-                &[PluginPermission::SubscribeEvents, PluginPermission::PluginStorage],
-                tmp.path(),
-            )
-            .await
-            .unwrap();
+        let sub = [PluginPermission::SubscribeEvents, PluginPermission::PluginStorage];
+        for (id, perms) in [("evt-sub", &sub[..]), ("evt-nosub", &sub[1..]), ("evt-elsewhere", &sub[..])] {
+            runtime.load_plugin(id, &wasm, &["go".to_string()], None, perms, tmp.path()).await.unwrap();
+        }
         crate::plugins::workspace::set_enabled(&root, "evt-sub", true).unwrap();
         crate::plugins::workspace::set_enabled(&root, "evt-nosub", true).unwrap();
 
-        runtime.dispatch_event(
-            PluginEvent::note("note.saved", "a.md").with_content("hello world"),
-            Some(root.clone()),
-        );
+        runtime.dispatch_event(PluginEvent::note("note.saved", "a.md").with_content("hello world"), Some(root.clone()));
 
-        // Fire-and-forget → poll for the subscriber's recorded event.
-        let sub_file = root.join(".hnotes/plugins/evt-sub/event.json");
-        let mut recorded = None;
-        for _ in 0..40 {
-            if let Ok(s) = std::fs::read_to_string(&sub_file) {
-                recorded = Some(s);
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        let recorded = recorded.expect("subscriber should have recorded the event");
-        assert!(recorded.contains("note.saved"), "payload: {recorded}");
-        assert!(recorded.contains("a.md"), "payload: {recorded}");
-        assert!(recorded.contains("hello world"), "payload: {recorded}");
-
-        // The non-subscriber was never invoked.
+        let env = recorded(&root, "evt-sub").await.expect("the subscriber should get the event");
+        assert_eq!((env["trigger"].as_str(), env["method"].as_str()), (Some("event"), Some("EVENT")));
+        let event: serde_json::Value = serde_json::from_str(env["body"].as_str().unwrap()).unwrap();
+        assert_eq!(event, serde_json::json!({ "type": "note.saved", "path": "a.md", "content": "hello world" }));
         assert!(
-            !root.join(".hnotes/plugins/evt-nosub/event.json").exists(),
+            !root.join(".hnotes/plugins/evt-nosub/last.json").exists(),
             "plugin without subscribe_events must not receive events"
         );
-        // Nor was the subscriber that isn't enabled in this workspace.
         assert!(
-            !root.join(".hnotes/plugins/evt-elsewhere/event.json").exists(),
+            !root.join(".hnotes/plugins/evt-elsewhere/last.json").exists(),
             "a plugin not enabled in the workspace must not receive its events"
         );
     }
@@ -2535,359 +1587,102 @@ mod tests {
     async fn test_plugin_writes_raise_events_for_other_plugins() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().to_path_buf();
-        // Records an event's body; on a plain call (empty body) writes a note.
-        let writer = wat::parse_str(
-            r#"
-            (module
-              (import "hnotes" "hnotes_get_request_body" (func $body (param i32 i32) (result i32)))
-              (import "hnotes" "hnotes_file_write" (func $fw (param i32 i32 i32 i32) (result i32)))
-              (import "hnotes" "hnotes_write_note" (func $wn (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "event.json")
-              (data (i32.const 32) "from-plugin.md")
-              (data (i32.const 64) "plugin text")
-              (data (i32.const 600) "ok")
-              (func (export "handle_request") (result i32)
-                (local $len i32)
-                (local.set $len (call $body (i32.const 1024) (i32.const 2000)))
-                (if (i32.gt_s (local.get $len) (i32.const 0))
-                  (then (drop (call $fw (i32.const 0) (i32.const 10) (i32.const 1024) (local.get $len))))
-                  (else (drop (call $wn (i32.const 32) (i32.const 14) (i32.const 64) (i32.const 11)))))
-                i32.const 600
-              )
-            )
-        "#,
-        )
-        .unwrap();
+        // Records what it gets, then writes a note.
+        let writer = returning(
+            &[(0, "last.json"), (32, "from-plugin.md"), (64, "plugin text")],
+            "(drop (call $file_write (i32.const 1) (i32.const 0) (i32.const 9) (local.get $p) (local.get $l)))
+             (call $file_write (i32.const 0) (i32.const 32) (i32.const 14) (i32.const 64) (i32.const 11))",
+        );
         let runtime = PluginRuntime::new().unwrap();
         let perms = [PluginPermission::WriteNotes, PluginPermission::SubscribeEvents, PluginPermission::PluginStorage];
         runtime.load_plugin("evt-writer", &writer, &["go".to_string()], None, &perms, tmp.path()).await.unwrap();
-        runtime
-            .load_plugin(
-                "evt-sub",
-                &event_recorder_wasm(),
-                &["go".to_string()],
-                None,
-                &[PluginPermission::SubscribeEvents, PluginPermission::PluginStorage],
-                tmp.path(),
-            )
-            .await
-            .unwrap();
+        runtime.load_plugin("evt-sub", &recorder_wasm(), &["go".to_string()], None, &perms[1..], tmp.path()).await.unwrap();
         crate::plugins::workspace::set_enabled(&root, "evt-writer", true).unwrap();
         crate::plugins::workspace::set_enabled(&root, "evt-sub", true).unwrap();
 
         runtime.call_handle_request("evt-writer", "POST", "go", "", Some(root.clone()), None, None).await.unwrap();
         assert_eq!(std::fs::read_to_string(root.join("from-plugin.md")).unwrap(), "plugin text");
 
-        let sub_file = root.join(".hnotes/plugins/evt-sub/event.json");
-        let mut recorded = None;
-        for _ in 0..40 {
-            if let Ok(s) = std::fs::read_to_string(&sub_file) {
-                recorded = Some(s);
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        let recorded: serde_json::Value = serde_json::from_str(&recorded.expect("the other plugin heard the write")).unwrap();
-        assert_eq!(recorded["type"], "note.created");
-        assert_eq!(recorded["path"], "from-plugin.md");
-        assert_eq!(recorded["content"], "plugin text");
-        assert_eq!(recorded["source"], "plugin:evt-writer");
+        let env = recorded(&root, "evt-sub").await.expect("the other plugin heard the write");
+        let event: serde_json::Value = serde_json::from_str(env["body"].as_str().unwrap()).unwrap();
+        assert_eq!(event["type"], "note.created");
+        assert_eq!(event["path"], "from-plugin.md");
+        assert_eq!(event["content"], "plugin text");
+        assert_eq!(event["source"], "plugin:evt-writer");
 
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        assert!(
-            !root.join(".hnotes/plugins/evt-writer/event.json").exists(),
-            "a plugin doesn't hear its own writes"
-        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let own = recorded(&root, "evt-writer").await.unwrap();
+        assert_eq!(own["trigger"], "http", "a plugin doesn't hear its own writes");
     }
 
-    #[tokio::test]
-    async fn test_host_fn_write_file_binary_roundtrip() {
+    // ── Scheduler ────────────────────────────────────────────────────────
+
+    fn provider_for(roots: Vec<PathBuf>) -> RootsProvider {
+        Arc::new(move || {
+            let roots = roots.clone();
+            Box::pin(async move { roots })
+        })
+    }
+
+    /// Writes its request envelope to `marker.md` on every call.
+    fn marker_wasm() -> Vec<u8> {
+        returning(
+            &[(0, "marker.md")],
+            "(call $file_write (i32.const 0) (i32.const 0) (i32.const 9) (local.get $p) (local.get $l))",
+        )
+    }
+
+    /// A plugin with a `schedule` is called periodically (trigger
+    /// `schedule`), once per workspace that has it enabled (§79), and stops
+    /// when unloaded.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test_scheduler_lifecycle() {
         let tmp = tempfile::tempdir().unwrap();
-        // Guest writes 3 raw bytes (incl. non-UTF-8 0xFF and a NUL) to out.bin.
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_write_file"
-                (func $wf (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "out.bin")
-              (data (i32.const 16) "\ff\00\41")
-              (data (i32.const 512) "ok")
-              (func (export "handle_request") (result i32)
-                (drop (call $wf (i32.const 0) (i32.const 7) (i32.const 16) (i32.const 3)))
-                i32.const 512
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
-        let runtime = PluginRuntime::new().unwrap();
-        runtime
-            .load_plugin("wf-test", &wasm, &["go".to_string()], None, &[PluginPermission::WriteFiles], tmp.path())
-            .await
-            .unwrap();
+        let plugins_root = tmp.path().to_path_buf();
+        let enabled_ws = tmp.path().join("enabled");
+        let other_ws = tmp.path().join("other");
+        std::fs::create_dir_all(&enabled_ws).unwrap();
+        std::fs::create_dir_all(&other_ws).unwrap();
+        crate::plugins::workspace::set_enabled(&enabled_ws, "sched-test", true).unwrap();
 
-        let result = runtime
-            .call_handle_request("wf-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
+        let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
+        runtime.set_roots_provider(provider_for(vec![enabled_ws.clone(), other_ws.clone()]));
+        let schedule = PluginScheduleConfig { every_seconds: 0, endpoint: "tick".to_string() };
+        runtime
+            .load_plugin("sched-test", &marker_wasm(), &["tick".to_string()], Some(&schedule), &[PluginPermission::WriteNotes], &plugins_root)
             .await
-            .expect("call_handle_request");
-        assert_eq!(result, "ok");
-        // Binary bytes landed verbatim (write_file is not UTF-8 constrained).
-        let bytes = std::fs::read(tmp.path().join("out.bin")).unwrap();
-        assert_eq!(bytes, vec![0xffu8, 0x00, 0x41]);
+            .expect("load_plugin");
+
+        let marker = enabled_ws.join("marker.md");
+        let env: serde_json::Value =
+            serde_json::from_str(&wait_for_file(&marker).await.expect("expected a tick within 2s")).unwrap();
+        assert_eq!((env["trigger"].as_str(), env["path"].as_str(), env["body"].as_str()), (Some("schedule"), Some("tick"), Some("")));
+        assert!(!other_ws.join("marker.md").exists(), "must not tick where the plugin isn't enabled");
+
+        runtime.unload_plugin("sched-test").await.expect("unload");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let _ = std::fs::remove_file(&marker);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!marker.exists(), "marker.md should not be re-created after unload");
     }
 
-    #[tokio::test]
-    async fn test_host_fn_read_file_roundtrip() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test_scheduler_skips_workspaces_without_the_plugin_enabled() {
         let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("asset.txt"), "asset-bytes").unwrap();
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_read_file"
-                (func $rf (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "asset.txt")
-              (func (export "handle_request") (result i32)
-                (drop (call $rf (i32.const 0) (i32.const 9) (i32.const 128) (i32.const 64)))
-                i32.const 128
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
-        let runtime = PluginRuntime::new().unwrap();
+        let plugins_root = tmp.path().to_path_buf();
+        let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
+        runtime.set_roots_provider(provider_for(vec![plugins_root.clone()]));
+        let schedule = PluginScheduleConfig { every_seconds: 0, endpoint: "tick".to_string() };
         runtime
-            .load_plugin("rf-test", &wasm, &["go".to_string()], None, &[PluginPermission::ReadFiles], tmp.path())
+            .load_plugin("no-settings", &marker_wasm(), &["tick".to_string()], Some(&schedule), &[PluginPermission::WriteNotes], &plugins_root)
             .await
             .unwrap();
-
-        let result = runtime
-            .call_handle_request("rf-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "asset-bytes");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!plugins_root.join("marker.md").exists(), "scheduler must not run where the plugin isn't enabled");
+        runtime.unload_plugin("no-settings").await.unwrap();
     }
 
-    /// §80 — a file bigger than the plugin's buffer is refused (-2) without
-    /// being read.
-    #[tokio::test]
-    async fn test_read_file_larger_than_buffer_is_refused() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("big.txt"), "x".repeat(100)).unwrap();
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_read_file"
-                (func $rf (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "big.txt")
-              (data (i32.const 16) "refused")
-              (data (i32.const 32) "read")
-              (func (export "handle_request") (result i32)
-                (if (result i32)
-                  (i32.eq (call $rf (i32.const 0) (i32.const 7) (i32.const 512) (i32.const 10)) (i32.const -2))
-                  (then (i32.const 16)) (else (i32.const 32)))
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
-        let runtime = PluginRuntime::new().unwrap();
-        runtime
-            .load_plugin("big-test", &wasm, &["go".to_string()], None, &[PluginPermission::ReadFiles], tmp.path())
-            .await
-            .unwrap();
-        let result = runtime
-            .call_handle_request("big-test", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .unwrap();
-        assert_eq!(result, "refused");
-    }
-
-    /// §80 — after MAX_HOST_CALLS host calls, host functions refuse (-4).
-    #[tokio::test]
-    async fn test_host_call_budget_runs_out() {
-        let wat_src = format!(
-            r#"
-            (module
-              (import "hnotes" "hnotes_get_settings"
-                (func $gs (param i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "budget")
-              (data (i32.const 16) "under")
-              (data (i32.const 32) "early")
-              (func (export "handle_request") (result i32)
-                (local $i i32)
-                (block $done
-                  (loop $l
-                    (if (i32.eq (call $gs (i32.const 1024) (i32.const 0)) (i32.const -4))
-                      (then (return (i32.const 32))))
-                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
-                    (br_if $l (i32.lt_u (local.get $i) (i32.const {max})))))
-                (if (result i32) (i32.eq (call $gs (i32.const 1024) (i32.const 0)) (i32.const -4))
-                  (then (i32.const 0)) (else (i32.const 16)))
-              )
-            )
-        "#,
-            max = MAX_HOST_CALLS
-        );
-        let wasm = wat::parse_str(&wat_src).expect("WAT should compile");
-        let runtime = PluginRuntime::new().unwrap();
-        runtime.load_plugin("budget-test", &wasm, &["go".to_string()], None, &[], Path::new("/nonexistent")).await.unwrap();
-        let result = runtime.call_handle_request("budget-test", "GET", "go", "", None, None, None).await.unwrap();
-        assert_eq!(result, "budget", "the first {MAX_HOST_CALLS} calls succeed, the next is refused");
-    }
-
-    /// §80 — linear memory can't grow past MAX_PLUGIN_MEMORY_BYTES.
-    #[tokio::test]
-    async fn test_plugin_memory_is_capped() {
-        let pages_over = (MAX_PLUGIN_MEMORY_BYTES / 65536) as i32; // 1 + this > cap
-        let wat_src = format!(
-            r#"
-            (module
-              (memory (export "memory") 1)
-              (data (i32.const 0) "capped")
-              (data (i32.const 16) "grew")
-              (func (export "handle_request") (result i32)
-                (if (result i32)
-                  (i32.and
-                    (i32.eq (memory.grow (i32.const {pages_over})) (i32.const -1))
-                    (i32.ne (memory.grow (i32.const 16)) (i32.const -1)))
-                  (then (i32.const 0)) (else (i32.const 16)))
-              )
-            )
-        "#
-        );
-        let wasm = wat::parse_str(&wat_src).expect("WAT should compile");
-        let runtime = PluginRuntime::new().unwrap();
-        runtime.load_plugin("mem-test", &wasm, &["go".to_string()], None, &[], Path::new("/nonexistent")).await.unwrap();
-        let result = runtime.call_handle_request("mem-test", "GET", "go", "", None, None, None).await.unwrap();
-        assert_eq!(result, "capped");
-    }
-
-    #[tokio::test]
-    async fn test_host_fn_read_file_denied_without_permission() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("secret.txt"), "top-secret").unwrap();
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_read_file"
-                (func $rf (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "secret.txt")
-              (func (export "handle_request") (result i32)
-                (drop (call $rf (i32.const 0) (i32.const 10) (i32.const 128) (i32.const 64)))
-                i32.const 128
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).unwrap();
-        let runtime = PluginRuntime::new().unwrap();
-        runtime
-            .load_plugin("rf-noperm", &wasm, &["go".to_string()], None, &[], tmp.path())
-            .await
-            .unwrap();
-
-        // No read_files → -3, nothing written into memory → empty response.
-        let result = runtime
-            .call_handle_request("rf-noperm", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "", "denied read must not leak file contents");
-    }
-
-    #[tokio::test]
-    async fn test_host_fn_write_file_escape_guarded() {
-        let tmp = tempfile::tempdir().unwrap();
-        // Guest (with write_files) tries to escape the workspace via "..".
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_write_file"
-                (func $wf (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "../escape.bin")
-              (data (i32.const 32) "x")
-              (data (i32.const 512) "done")
-              (func (export "handle_request") (result i32)
-                (drop (call $wf (i32.const 0) (i32.const 13) (i32.const 32) (i32.const 1)))
-                i32.const 512
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).unwrap();
-        let runtime = PluginRuntime::new().unwrap();
-        runtime
-            .load_plugin("wf-escape", &wasm, &["go".to_string()], None, &[PluginPermission::WriteFiles], tmp.path())
-            .await
-            .unwrap();
-
-        let result = runtime
-            .call_handle_request("wf-escape", "GET", "go", "", Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "done"); // no trap
-        // The escape guard rejected the path — nothing written outside root.
-        assert!(!tmp.path().parent().unwrap().join("escape.bin").exists());
-    }
-
-    /// A guest that reads a `{from, sql}` request from its body and runs it via
-    /// `hnotes_query`, returning the result JSON.
-    fn query_guest_wasm() -> Vec<u8> {
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_get_request_body"
-                (func $body (param i32 i32) (result i32)))
-              (import "hnotes" "hnotes_query"
-                (func $q (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (func (export "handle_request") (result i32)
-                (local $len i32)
-                (local.set $len (call $body (i32.const 0) (i32.const 256)))
-                (drop (call $q (i32.const 0) (local.get $len) (i32.const 256) (i32.const 8192)))
-                i32.const 256
-              )
-            )
-        "#;
-        wat::parse_str(wat_src).expect("WAT should compile")
-    }
-
-    #[tokio::test]
-    async fn test_host_fn_query_notes_roundtrip() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("a.md"), "---\nstatus: draft\n---\nAlpha").unwrap();
-        std::fs::write(tmp.path().join("b.md"), "---\nstatus: done\n---\nBeta").unwrap();
-
-        let runtime = PluginRuntime::new().unwrap();
-        runtime
-            .load_plugin("q-test", &query_guest_wasm(), &["go".to_string()], None, &[PluginPermission::Query], tmp.path())
-            .await
-            .unwrap();
-
-        let body = r#"{"from":"notes","sql":"SELECT name FROM notes ORDER BY name"}"#;
-        let result = runtime
-            .call_handle_request("q-test", "POST", "go", body, Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .expect("call_handle_request");
-        assert!(result.contains("\"columns\""), "result: {result}");
-        assert!(result.contains("\"source\":\"notes\""), "result: {result}");
-        assert!(result.contains("\"a\""), "should include note a: {result}");
-        assert!(result.contains("\"b\""), "should include note b: {result}");
-    }
-
-    #[tokio::test]
-    async fn test_host_fn_query_denied_without_permission() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("a.md"), "secret").unwrap();
-
-        let runtime = PluginRuntime::new().unwrap();
-        runtime
-            .load_plugin("q-noperm", &query_guest_wasm(), &["go".to_string()], None, &[], tmp.path())
-            .await
-            .unwrap();
-
-        let body = r#"{"from":"notes","sql":"SELECT name FROM notes"}"#;
-        let result = runtime
-            .call_handle_request("q-noperm", "POST", "go", body, Some(tmp.path().to_path_buf()), None, None)
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "", "denied query must return nothing");
-    }
+    // ── URL policy ───────────────────────────────────────────────────────
 
     #[test]
     fn test_url_allowed_with_local_http_fetch_permission() {
@@ -2940,357 +1735,5 @@ mod tests {
         // .local mDNS / *.localhost subdomains: refused (Chrome treats *.localhost as loopback)
         assert!(!is_url_allowed_with_perms("http://myhost.local/foo", no_perms));
         assert!(!is_url_allowed_with_perms("http://api.localhost/foo", no_perms));
-    }
-
-    /// End-to-end: a WASM module creates a database with two columns, then
-    /// inserts a row, then re-checks existence. We verify the database actually
-    /// landed on disk via the regular `databases::storage::get_database`.
-    #[tokio::test]
-    async fn test_host_fn_database_create_and_insert_row() {
-        let tmp = tempfile::tempdir().unwrap();
-
-        // Memory layout:
-        //   offset 0:    db path "prints"                     (6 bytes)
-        //   offset 16:   schema JSON                          (varies)
-        //   offset 256:  row JSON                             (varies)
-        //   offset 512:  out buffer for create_row result_id  (cap 64)
-        //   offset 700:  status string "ok\0"
-        let schema_json = r#"{"name":"Prints","columns":[{"id":"col_file","name":"File","type":"text"},{"id":"col_dur","name":"Duration","type":"number"}]}"#;
-        let row_json = r#"{"col_file":"benchy.gcode","col_dur":42}"#;
-
-        let wat_src = format!(
-            r#"
-            (module
-              (import "hnotes" "hnotes_database_exists"
-                (func $exists (param i32 i32) (result i32)))
-              (import "hnotes" "hnotes_database_create"
-                (func $create (param i32 i32 i32 i32) (result i32)))
-              (import "hnotes" "hnotes_database_create_row"
-                (func $create_row (param i32 i32 i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0)   "prints")
-              (data (i32.const 16)  {schema:?})
-              (data (i32.const 256) {row:?})
-              (data (i32.const 700) "ok")
-              (func (export "handle_request") (result i32)
-                ;; create the database
-                (drop (call $create
-                  (i32.const 0) (i32.const 6)
-                  (i32.const 16) (i32.const {schema_len})))
-                ;; insert a row
-                (drop (call $create_row
-                  (i32.const 0) (i32.const 6)
-                  (i32.const 256) (i32.const {row_len})
-                  (i32.const 512) (i32.const 64)))
-                i32.const 700
-              )
-            )
-            "#,
-            schema = schema_json,
-            row = row_json,
-            schema_len = schema_json.len(),
-            row_len = row_json.len(),
-        );
-        let wasm = wat::parse_str(&wat_src).expect("WAT should compile");
-
-        let runtime = PluginRuntime::new().unwrap();
-        let endpoints = vec!["go".to_string()];
-        let perms = vec![PluginPermission::WriteDatabases];
-        runtime
-            .load_plugin("db-write-test", &wasm, &endpoints, None, &perms, tmp.path())
-            .await
-            .expect("load_plugin");
-
-        let result = runtime
-            .call_handle_request(
-                "db-write-test",
-                "GET",
-                "go",
-                "",
-                Some(tmp.path().to_path_buf()),
-                None,
-                None,
-            )
-            .await
-            .expect("call_handle_request");
-        assert_eq!(result, "ok");
-
-        // Database file landed on disk.
-        let db_file = tmp.path().join("prints.hnotesdb");
-        assert!(db_file.is_file(), "expected prints.hnotesdb to be created");
-
-        // Schema + row visible via the storage layer's read path.
-        let db = crate::databases::storage::get_database(tmp.path(), "prints")
-            .expect("get_database");
-        assert_eq!(db.schema.name, "Prints");
-        assert_eq!(db.schema.columns.len(), 2);
-        assert_eq!(db.schema.columns[0].id, "col_file");
-        assert_eq!(db.schema.columns[1].id, "col_dur");
-        assert_eq!(db.rows.len(), 1);
-        assert!(db.rows[0].id.starts_with("row_"));
-        assert_eq!(
-            db.rows[0].fields.get("col_file").and_then(|v| v.as_str()),
-            Some("benchy.gcode"),
-        );
-    }
-
-    #[tokio::test]
-    async fn test_host_fn_database_create_rejects_without_permission() {
-        let tmp = tempfile::tempdir().unwrap();
-        let schema_json = r#"{"name":"X","columns":[{"id":"col_a","name":"A","type":"text"}]}"#;
-        let wat_src = format!(
-            r#"
-            (module
-              (import "hnotes" "hnotes_database_create"
-                (func $create (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0)  "noperm")
-              (data (i32.const 16) {schema:?})
-              (data (i32.const 700) "done")
-              (func (export "handle_request") (result i32)
-                (drop (call $create
-                  (i32.const 0) (i32.const 6)
-                  (i32.const 16) (i32.const {schema_len})))
-                i32.const 700
-              )
-            )
-            "#,
-            schema = schema_json,
-            schema_len = schema_json.len(),
-        );
-        let wasm = wat::parse_str(&wat_src).unwrap();
-
-        let runtime = PluginRuntime::new().unwrap();
-        let endpoints = vec!["go".to_string()];
-        // Empty permissions → create_database must return -3 and NOT create
-        // the file. The WASM still returns "done"; we verify the side-effect
-        // absence on disk.
-        let perms: Vec<PluginPermission> = vec![];
-        runtime
-            .load_plugin("no-db-perms", &wasm, &endpoints, None, &perms, tmp.path())
-            .await
-            .unwrap();
-        let result = runtime
-            .call_handle_request(
-                "no-db-perms",
-                "GET",
-                "go",
-                "",
-                Some(tmp.path().to_path_buf()),
-                None,
-                None,
-            )
-            .await
-            .expect("call");
-        assert_eq!(result, "done");
-        assert!(
-            !tmp.path().join("noperm.hnotesdb").exists(),
-            "create_database without permission must not create the file",
-        );
-    }
-
-    fn provider_for(roots: Vec<PathBuf>) -> RootsProvider {
-        Arc::new(move || {
-            let roots = roots.clone();
-            Box::pin(async move { roots })
-        })
-    }
-
-    /// Lifecycle test for the manifest-driven scheduler: a plugin with a
-    /// `schedule` config gets its `handle_request` called periodically, once
-    /// per workspace that has it enabled (§79). The plugin writes a marker
-    /// file on each tick; we observe the marker appear in the enabled
-    /// workspace only, then unload the plugin and verify no further ticks.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn test_scheduler_lifecycle() {
-        let tmp = tempfile::tempdir().unwrap();
-        let plugins_root = tmp.path().to_path_buf();
-        let enabled_ws = tmp.path().join("enabled");
-        let other_ws = tmp.path().join("other");
-        std::fs::create_dir_all(&enabled_ws).unwrap();
-        std::fs::create_dir_all(&other_ws).unwrap();
-        crate::plugins::workspace::set_enabled(&enabled_ws, "sched-test", true).unwrap();
-
-        // WASM module: on each handle_request, write "tick" to `marker.md`.
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_write_note"
-                (func $write (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0)  "marker.md")
-              (data (i32.const 32) "tick")
-              (data (i32.const 64) "ok")
-              (func (export "handle_request") (result i32)
-                (drop (call $write (i32.const 0) (i32.const 9) (i32.const 32) (i32.const 4)))
-                i32.const 64
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).expect("WAT should compile");
-
-        // Runtime with a 50ms floor — much shorter than the 30s production
-        // floor — so the test runs in ~200ms.
-        let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
-        runtime.set_roots_provider(provider_for(vec![enabled_ws.clone(), other_ws.clone()]));
-        let endpoints = vec!["tick".to_string()];
-        let schedule = PluginScheduleConfig {
-            every_seconds: 0, // every_seconds.max(min_interval) → 50ms
-            endpoint: "tick".to_string(),
-        };
-        let perms = vec![PluginPermission::WriteNotes];
-        runtime
-            .load_plugin(
-                "sched-test",
-                &wasm,
-                &endpoints,
-                Some(&schedule),
-                &perms,
-                &plugins_root,
-            )
-            .await
-            .expect("load_plugin");
-
-        // Wait for at least one tick to fire.
-        let marker = enabled_ws.join("marker.md");
-        let mut tick_observed = false;
-        for _ in 0..40 {
-            if marker.exists() {
-                tick_observed = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert!(tick_observed, "expected scheduler to write marker.md within 2s");
-        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "tick");
-        assert!(!other_ws.join("marker.md").exists(), "must not tick where the plugin isn't enabled");
-
-        // Unload — the scheduler must abort. Removing the marker and waiting
-        // a few intervals should leave it removed (no further ticks).
-        runtime.unload_plugin("sched-test").await.expect("unload");
-        std::fs::remove_file(&marker).unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(
-            !marker.exists(),
-            "marker.md should not be re-created after unload",
-        );
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn test_scheduler_skips_workspaces_without_the_plugin_enabled() {
-        let tmp = tempfile::tempdir().unwrap();
-        let plugins_root = tmp.path().to_path_buf();
-        // A workspace is known, but nothing enables the plugin in it.
-
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_write_note"
-                (func $write (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "x.md")
-              (data (i32.const 32) "y")
-              (data (i32.const 64) "ok")
-              (func (export "handle_request") (result i32)
-                (drop (call $write (i32.const 0) (i32.const 4) (i32.const 32) (i32.const 1)))
-                i32.const 64
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).unwrap();
-
-        let runtime = PluginRuntime::new_with_min_interval(Duration::from_millis(50)).unwrap();
-        runtime.set_roots_provider(provider_for(vec![plugins_root.clone()]));
-        let endpoints = vec!["tick".to_string()];
-        let schedule = PluginScheduleConfig {
-            every_seconds: 0,
-            endpoint: "tick".to_string(),
-        };
-        runtime
-            .load_plugin(
-                "no-settings",
-                &wasm,
-                &endpoints,
-                Some(&schedule),
-                &[PluginPermission::WriteNotes],
-                &plugins_root,
-            )
-            .await
-            .unwrap();
-
-        // Give the scheduler several intervals to (try and) tick.
-        tokio::time::sleep(Duration::from_millis(300)).await;
-
-        let stray = plugins_root.join("x.md");
-        assert!(!stray.exists(), "scheduler must not run where the plugin isn't enabled");
-
-        runtime.unload_plugin("no-settings").await.unwrap();
-    }
-
-    /// §79 `hnotes_get_settings` hands the plugin its settings for the
-    /// call's workspace: manifest defaults, the workspace's settings, its
-    /// secrets.
-    #[tokio::test]
-    async fn test_get_settings_is_per_workspace_and_includes_secrets() {
-        let data = tempfile::tempdir().unwrap();
-        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let dir = data.path().join(".plugins/cfg-echo");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("manifest.json"),
-            serde_json::json!({
-                "id": "cfg-echo", "name": "Echo", "version": "1.0.0", "description": "",
-                "permissions": ["write_notes"],
-                "server": { "wasm": "x.wasm", "endpoints": ["go"] },
-                "settings": [
-                    { "key": "colour", "label": "Colour", "type": "string", "default": "red" },
-                    { "key": "token", "label": "Token", "type": "string", "secret": true }
-                ]
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let manifest = crate::plugins::storage::get_plugin(data.path(), "cfg-echo").unwrap().unwrap().manifest;
-        crate::plugins::workspace::save_settings(
-            a.path(),
-            &manifest,
-            &HashMap::from([("colour".to_string(), "blue".to_string())]),
-        )
-        .unwrap();
-        crate::plugins::workspace::SecretStore::new(data.path())
-            .set(a.path(), "cfg-echo", "token", Some("s3cret"))
-            .unwrap();
-
-        // Writes its settings JSON to settings.md.
-        let wat_src = r#"
-            (module
-              (import "hnotes" "hnotes_get_settings" (func $get (param i32 i32) (result i32)))
-              (import "hnotes" "hnotes_write_note" (func $write (param i32 i32 i32 i32) (result i32)))
-              (memory (export "memory") 1)
-              (data (i32.const 0) "settings.md")
-              (data (i32.const 32) "ok")
-              (func (export "handle_request") (result i32) (local $n i32)
-                (local.set $n (call $get (i32.const 256) (i32.const 1024)))
-                (drop (call $write (i32.const 0) (i32.const 11) (i32.const 256) (local.get $n)))
-                i32.const 32
-              )
-            )
-        "#;
-        let wasm = wat::parse_str(wat_src).unwrap();
-        let runtime = PluginRuntime::new().unwrap();
-        runtime
-            .load_plugin("cfg-echo", &wasm, &["go".into()], None, &[PluginPermission::WriteNotes], data.path())
-            .await
-            .unwrap();
-        for ws in [a.path(), b.path()] {
-            runtime
-                .call_handle_request("cfg-echo", "POST", "go", "", Some(ws.to_path_buf()), None, None)
-                .await
-                .unwrap();
-        }
-        let got_a: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(a.path().join("settings.md")).unwrap()).unwrap();
-        assert_eq!(got_a, serde_json::json!({ "colour": "blue", "token": "s3cret" }));
-        let got_b: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(b.path().join("settings.md")).unwrap()).unwrap();
-        assert_eq!(got_b, serde_json::json!({ "colour": "red" }));
     }
 }

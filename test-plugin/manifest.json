@@ -1,7 +1,7 @@
 {
   "id": "hnotes-test-plugin",
   "name": "hnotes Test Plugin",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Exercises every part of the plugin system: server WASM, declared slash and palette commands, an endpoint fence, a sandboxed fence view, a sandboxed settings view, and settings of every type.",
   "permissions": [
     "read_notes",
@@ -11,6 +11,7 @@
   ],
   "server": {
     "wasm": "server/index.wasm",
+    "interface": 1,
     "endpoints": [
       "ping",
       "echo",

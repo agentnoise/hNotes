@@ -1,55 +1,60 @@
-;; hnotes Test Plugin — server-side WASM
+;; hnotes Test Plugin — server WASM, host interface v1, hand-written WAT.
 ;;
-;; Exercises three of the five host functions on every handle_request:
-;;   1. hnotes_write_note   — writes a marker file
-;;   2. hnotes_read_note    — reads the marker back, then writes the
-;;                            bytes to a second file (so we can verify
-;;                            read_note returned the right content)
-;;   3. hnotes_list_files   — lists the workspace, returns the listing
-;;                            as the HTTP response body
+;; Build: `cargo run --example build_test_plugin_wasm` (→ index.wasm), then
+;; `python3 test-plugin/build.py` (→ the zip). The backend's tests include
+;; index.wasm, so rebuild it after editing this file.
 ;;
-;; (hnotes_query_database and hnotes_http_fetch are demonstrated via the
-;; runtime's unit tests in src/plugins/runtime.rs; embedding them here
-;; would require the user to have a known database / public URL.)
+;; A v1 plugin exports `memory`, `hnotes_alloc(len) -> ptr` and
+;; `hnotes_handle(ptr, len) -> i64`. hnotes allocates the request envelope
+;; (JSON: interface, plugin, trigger, method, path, body) with hnotes_alloc
+;; and passes it to hnotes_handle, which answers with `(ptr << 32) | len` of
+;; the response body. Host functions come from the `hnotes_v1` module and
+;; return the same packed form (or a negative error code).
 ;;
-;; §81 client model A: a request whose body starts with `{"kind":"` is a
-;; command, fence or view request from hnotes (hnotes puts `kind` first);
-;; the reply is a fixed JSON string chosen by the letter after it:
-;;   c / s → slash or palette command: {"insert": …, "message": …}
-;;   f     → endpoint fence: {"svg": …}
-;;   v     → a call from a sandboxed view: {"pong": true, …}
-;; Anything else runs the original marker/list exercise below.
+;; This plugin answers by the endpoint called (the envelope's "path"):
+;;   command → a slash / palette command reply: {"insert": …, "message": …}
+;;   fence   → an endpoint fence:                {"svg": …}
+;;   view    → a call from a sandboxed view:     {"pong": true, …}
+;;   anything else (ping, echo) → the file exercise: write plugin-marker.md,
+;;   read it back into plugin-readback.md, answer with the workspace's notes
+;;   (file_list, a JSON array).
 ;;
-;; Memory layout (1 page = 65 536 B, easily enough):
-;;   0..16     "plugin-marker.md"           (UTF-8, 16 bytes)
-;;   32..50    "plugin-readback.md"         (UTF-8, 18 bytes)
-;;   64..89    "hnotes-test-plugin marker"  (marker content, 25 bytes)
-;;   256..768  read-note result buffer (cap 512)
-;;   2048..    list-files result buffer (cap 16384) — also the
-;;             handle_request return string (null-terminated by virtue
-;;             of memory being zero-initialized past the written bytes).
-;;   100..109  `{"kind":"` prefix
-;;   20000..   request body buffer (cap 4096)
-;;   30000..   command reply, 31000.. fence reply, 32000.. view reply
+;; Memory: page 0 holds the constants below; hnotes_alloc is a bump
+;; allocator from page 1 (each call gets a fresh instance, so nothing is
+;; ever freed).
 (module
-  (import "hnotes" "hnotes_read_note"
-    (func $read (param i32 i32 i32 i32) (result i32)))
-  (import "hnotes" "hnotes_write_note"
-    (func $write (param i32 i32 i32 i32) (result i32)))
-  (import "hnotes" "hnotes_list_files"
-    (func $list (param i32 i32 i32 i32) (result i32)))
-  (import "hnotes" "hnotes_get_request_body"
-    (func $body (param i32 i32) (result i32)))
+  (import "hnotes_v1" "file_read"  (func $file_read  (param i32 i32 i32) (result i64)))
+  (import "hnotes_v1" "file_write" (func $file_write (param i32 i32 i32 i32 i32) (result i64)))
+  (import "hnotes_v1" "file_list"  (func $file_list  (param i32 i32 i32) (result i64)))
 
   (memory (export "memory") 2)
+  (global $heap (mut i32) (i32.const 65536))
 
-  (data (i32.const 0)   "plugin-marker.md")
-  (data (i32.const 32)  "plugin-readback.md")
-  (data (i32.const 64)  "hnotes-test-plugin marker")
-  (data (i32.const 100) "{\"kind\":\"")
-  (data (i32.const 30000) "{\"insert\":\"[hnotes-test-plugin stamp]\",\"message\":\"Test plugin: stamped\"}")
-  (data (i32.const 31000) "{\"svg\":\"<svg xmlns='http://www.w3.org/2000/svg' width='220' height='40'><rect width='220' height='40' rx='6' fill='#dbeafe'/><text x='12' y='25' font-size='14' fill='#1e3a8a'>hnotes test fence</text></svg>\"}")
-  (data (i32.const 32000) "{\"pong\":true,\"from\":\"hnotes-test-plugin\"}")
+  (data (i32.const 0)   "plugin-marker.md")             ;; 16 bytes
+  (data (i32.const 32)  "plugin-readback.md")           ;; 18 bytes
+  (data (i32.const 64)  "hnotes-test-plugin marker")    ;; 25 bytes
+  (data (i32.const 100) "\"path\":\"")                       ;; 8 bytes
+  (data (i32.const 120) "command\"")                     ;; 8 bytes
+  (data (i32.const 130) "fence\"")                       ;; 6 bytes
+  (data (i32.const 140) "view\"")                        ;; 5 bytes
+  (data (i32.const 1000) "{\"insert\":\"[hnotes-test-plugin stamp]\",\"message\":\"Test plugin: stamped\"}")
+  (data (i32.const 2000) "{\"svg\":\"<svg xmlns='http://www.w3.org/2000/svg' width='220' height='40'><rect width='220' height='40' rx='6' fill='#dbeafe'/><text x='12' y='25' font-size='14' fill='#1e3a8a'>hnotes test fence</text></svg>\"}")
+  (data (i32.const 3000) "{\"pong\":true,\"from\":\"hnotes-test-plugin\"}")
+
+  ;; hnotes_alloc: bump allocator, growing memory as needed (0 = no memory).
+  (func (export "hnotes_alloc") (param $n i32) (result i32)
+    (local $p i32) (local $need i32)
+    (local.set $p (global.get $heap))
+    (global.set $heap (i32.add (local.get $p) (local.get $n)))
+    (local.set $need
+      (i32.sub (i32.div_u (i32.add (global.get $heap) (i32.const 65535)) (i32.const 65536)) (memory.size)))
+    (if (i32.gt_s (local.get $need) (i32.const 0))
+      (then (if (i32.eq (memory.grow (local.get $need)) (i32.const -1)) (then (return (i32.const 0))))))
+    (local.get $p))
+
+  ;; (ptr << 32) | len
+  (func $pack (param $p i32) (param $l i32) (result i64)
+    (i64.or (i64.shl (i64.extend_i32_u (local.get $p)) (i64.const 32)) (i64.extend_i32_u (local.get $l))))
 
   ;; 1 when the `len` bytes at $a equal those at $b.
   (func $same (param $a i32) (param $b i32) (param $len i32) (result i32)
@@ -65,54 +70,47 @@
       (br $next))
     (i32.const 0))
 
-  (func (export "handle_request") (result i32)
-    ;; WAT requires (local ...) declarations to precede any instructions.
-    (local $rd_rc i32)
-    (local $n i32)
-    (local $k i32)
+  ;; The address just after `"path":"` in the envelope, or 0.
+  (func $path_at (param $p i32) (param $l i32) (result i32)
+    (local $i i32)
+    (loop $next
+      (if (i32.gt_u (i32.add (local.get $i) (i32.const 8)) (local.get $l))
+        (then (return (i32.const 0))))
+      (if (call $same (i32.add (local.get $p) (local.get $i)) (i32.const 100) (i32.const 8))
+        (then (return (i32.add (i32.add (local.get $p) (local.get $i)) (i32.const 8)))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $next))
+    (i32.const 0))
 
-    ;; §81: a command / fence / view request?
-    (local.set $n (call $body (i32.const 20000) (i32.const 4096)))
-    (if (i32.gt_s (local.get $n) (i32.const 9))
+  (func (export "hnotes_handle") (param $p i32) (param $l i32) (result i64)
+    (local $at i32)
+    (local $read i64)
+
+    ;; §81 client model A: answer hnotes' UI by endpoint.
+    (local.set $at (call $path_at (local.get $p) (local.get $l)))
+    (if (local.get $at)
       (then
-        (if (call $same (i32.const 20000) (i32.const 100) (i32.const 9))
-          (then
-            (local.set $k (i32.load8_u (i32.const 20009)))
-            (if (i32.eq (local.get $k) (i32.const 102)) ;; 'f'
-              (then (return (i32.const 31000))))
-            (if (i32.eq (local.get $k) (i32.const 118)) ;; 'v'
-              (then (return (i32.const 32000))))
-            (return (i32.const 30000))))))
+        (if (call $same (local.get $at) (i32.const 120) (i32.const 8))
+          (then (return (call $pack (i32.const 1000) (i32.const 72)))))
+        (if (call $same (local.get $at) (i32.const 130) (i32.const 6))
+          (then (return (call $pack (i32.const 2000) (i32.const 207)))))
+        (if (call $same (local.get $at) (i32.const 140) (i32.const 5))
+          (then (return (call $pack (i32.const 3000) (i32.const 41)))))))
 
-    ;; 1. write_note("plugin-marker.md", "hnotes-test-plugin marker")
-    (drop (call $write
-      (i32.const 0)  (i32.const 16)   ;; path,    path_len
-      (i32.const 64) (i32.const 25))) ;; content, content_len
+    ;; 1. Write the marker note (space 0 = the workspace).
+    (drop (call $file_write (i32.const 0)
+      (i32.const 0) (i32.const 16)     ;; "plugin-marker.md"
+      (i32.const 64) (i32.const 25)))  ;; "hnotes-test-plugin marker"
 
-    ;; 2. read_note("plugin-marker.md", out=256, cap=512)
-    (call $read
-      (i32.const 0)   (i32.const 16)
-      (i32.const 256) (i32.const 512))
-    local.set $rd_rc
-
-    ;; 3. Only if read_note returned >0 bytes, write_note them to the
-    ;;    readback file so users can compare files on disk to confirm
-    ;;    read_note actually returned the right content.
-    (if (i32.gt_s (local.get $rd_rc) (i32.const 0))
+    ;; 2. Read it back; if that worked, write the bytes to the readback note.
+    (local.set $read (call $file_read (i32.const 0) (i32.const 0) (i32.const 16)))
+    (if (i64.gt_s (local.get $read) (i64.const 0))
       (then
-        (drop (call $write
-          (i32.const 32)  (i32.const 18)         ;; "plugin-readback.md"
-          (i32.const 256) (local.get $rd_rc))))) ;; bytes from read
+        (drop (call $file_write (i32.const 0)
+          (i32.const 32) (i32.const 18)                                          ;; "plugin-readback.md"
+          (i32.wrap_i64 (i64.shr_u (local.get $read) (i64.const 32)))           ;; ptr
+          (i32.wrap_i64 (local.get $read))))))                                   ;; len
 
-    ;; 4. list_files(prefix="", out=2048, cap=16384). Empty prefix means
-    ;;    "from workspace root". Result is newline-separated paths.
-    (drop (call $list
-      (i32.const 0)    (i32.const 0)    ;; empty prefix
-      (i32.const 2048) (i32.const 16384)))
-
-    ;; Return the listing buffer offset. The runtime reads bytes from
-    ;; this offset until a NUL byte — memory past the listed range is
-    ;; zero-initialized, so this naturally terminates.
-    i32.const 2048
-  )
+    ;; 3. Answer with the workspace's notes (a JSON array), or the error.
+    (call $file_list (i32.const 0) (i32.const 0) (i32.const 0)))
 )

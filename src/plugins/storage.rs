@@ -133,7 +133,20 @@ pub fn get_plugin(root: &Path, plugin_id: &str) -> io::Result<Option<InstalledPl
 ///
 /// Pre-rename existence check guards the common case of "plugin already
 /// installed" without leaving a stray staging directory.
+#[cfg(test)]
 pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlugin> {
+    install(root, zip_bytes, false).map(|(p, _)| p)
+}
+
+/// §82 install, or replace an installed plugin with the same id (an update):
+/// the new version is fully checked before the old one is touched. Its
+/// workspace settings and server secrets aren't in the plugin folder, so they
+/// stay. Returns the plugin and whether it replaced one.
+pub fn install_or_replace_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<(InstalledPlugin, bool)> {
+    install(root, zip_bytes, true)
+}
+
+fn install(root: &Path, zip_bytes: &[u8], replace: bool) -> io::Result<(InstalledPlugin, bool)> {
     // ---- First pass: read the manifest to learn the plugin id ----
     let reader = std::io::Cursor::new(zip_bytes);
     let mut archive = zip::ZipArchive::new(reader)
@@ -142,6 +155,7 @@ pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlug
     let mut manifest_json: Option<serde_json::Value> = None;
     let mut plugin_id: Option<String> = None;
     let mut views: Vec<String> = Vec::new();
+    let mut wasm: Option<String> = None;
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).map_err(|e| {
@@ -161,6 +175,7 @@ pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlug
             let m = validate_manifest(&value)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             plugin_id = Some(m.id.clone());
+            wasm = m.server.as_ref().map(|s| s.wasm.trim().to_string());
             views = m.client.as_ref().map_or_else(Vec::new, |c| {
                 c.view_paths().into_iter().map(str::to_string).collect()
             });
@@ -175,7 +190,8 @@ pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlug
 
     let plugins_dir = root.join(PLUGINS_DIR);
     let plugin_dir = plugins_dir.join(&id);
-    if plugin_dir.exists() {
+    let replacing = plugin_dir.exists();
+    if replacing && !replace {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             format!("Plugin '{}' is already installed", id),
@@ -205,19 +221,42 @@ pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlug
             )),
             None => Ok(()),
         }
+    })
+    // §82: the server WASM must be a host interface v1 module hnotes can run.
+    .and_then(|()| match &wasm {
+        Some(rel) => {
+            let bytes = fs::read(staging_dir.join(rel)).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, format!("'{rel}' is declared in the manifest but not in the zip"))
+            })?;
+            crate::plugins::runtime::validate_wasm(&bytes).map_err(|e| {
+                io::Error::new(io::ErrorKind::InvalidData, format!("This plugin can't run: {e}"))
+            })
+        }
+        None => Ok(()),
     });
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&staging_dir);
         return Err(e);
     }
 
-    // Final commit: atomic same-filesystem rename. If something raced
-    // and created plugin_dir between our pre-check and now, the rename
-    // would (on Linux) overwrite — keep the pre-check as the primary
-    // race guard since this is a single-process server.
+    // Final commit: atomic same-filesystem rename. When replacing, the old
+    // version is moved aside first and put back if the rename fails.
+    let old_dir = plugins_dir.join(format!(".old-{}", uuid::Uuid::new_v4()));
+    if replacing {
+        if let Err(e) = fs::rename(&plugin_dir, &old_dir) {
+            let _ = fs::remove_dir_all(&staging_dir);
+            return Err(e);
+        }
+    }
     if let Err(e) = fs::rename(&staging_dir, &plugin_dir) {
         let _ = fs::remove_dir_all(&staging_dir);
+        if replacing {
+            let _ = fs::rename(&old_dir, &plugin_dir);
+        }
         return Err(e);
+    }
+    if replacing {
+        let _ = fs::remove_dir_all(&old_dir);
     }
 
     let manifest = manifest_json.unwrap();
@@ -228,11 +267,14 @@ pub fn install_plugin(root: &Path, zip_bytes: &[u8]) -> io::Result<InstalledPlug
         )
     })?;
 
-    Ok(InstalledPlugin {
-        manifest: manifest_data,
-        enabled: false,
-        status: PluginStatus::Disabled,
-    })
+    Ok((
+        InstalledPlugin {
+            manifest: manifest_data,
+            enabled: false,
+            status: PluginStatus::Disabled,
+        },
+        replacing,
+    ))
 }
 
 /// Inner extraction: every fallible step happens inside `staging_dir`
@@ -324,19 +366,6 @@ mod tests {
     use super::*;
     use std::io::Write;
     use tempfile::TempDir;
-
-    fn create_test_manifest_json(id: &str, name: &str, version: &str) -> Vec<u8> {
-        format!(
-            r#"{{
-            "id": "{}",
-            "name": "{}",
-            "version": "{}",
-            "description": "Test plugin"
-        }}"#,
-            id, name, version
-        )
-        .into_bytes()
-    }
 
     fn create_test_zip(id: &str) -> Vec<u8> {
         let manifest = serde_json::json!({

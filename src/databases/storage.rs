@@ -125,6 +125,28 @@ pub fn create_database_with_columns(
     folder_path: Option<&str>,
     columns: Option<Vec<ColumnDef>>,
 ) -> io::Result<(HnotesDatabase, String)> {
+    create_database_named(root, name, folder_path, None, columns)
+}
+
+/// Create a database whose file is exactly `<folder>/<file_stem>.hnotesdb`
+/// (§82 plugins name the path they want); `AlreadyExists` if it's taken.
+pub fn create_database_at(
+    root: &Path,
+    name: &str,
+    folder_path: Option<&str>,
+    file_stem: &str,
+    columns: Option<Vec<ColumnDef>>,
+) -> io::Result<(HnotesDatabase, String)> {
+    create_database_named(root, name, folder_path, Some(file_stem), columns)
+}
+
+fn create_database_named(
+    root: &Path,
+    name: &str,
+    folder_path: Option<&str>,
+    file_stem: Option<&str>,
+    columns: Option<Vec<ColumnDef>>,
+) -> io::Result<(HnotesDatabase, String)> {
     validate_db_name(name)?;
 
     let target_dir = match folder_path {
@@ -145,7 +167,19 @@ pub fn create_database_with_columns(
         ));
     }
 
-    let filename = find_available_filename(&target_dir, &base_slug);
+    let filename = match file_stem {
+        Some(stem) => {
+            if stem.is_empty() || stem.contains(['/', '\\']) || stem.starts_with('.') {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid database file name"));
+            }
+            let f = format!("{stem}{HNOTESDB_EXT}");
+            if target_dir.join(&f).exists() {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{f} already exists")));
+            }
+            f
+        }
+        None => find_available_filename(&target_dir, &base_slug),
+    };
 
     let now = chrono::Utc::now().to_rfc3339();
     let columns = match columns {

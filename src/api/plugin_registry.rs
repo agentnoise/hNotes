@@ -146,16 +146,11 @@ async fn install_or_update(
     zip_bytes: Vec<u8>,
 ) -> Result<InstalledPlugin, AppError> {
     let root = state.storage.root_dir().to_path_buf();
-    let existing = {
-        let (root, pid) = (root.clone(), plugin_id.to_string());
-        blocking(move || plugins::get_plugin(&root, &pid)).await??
-    };
-    if existing.is_some() {
+    let (installed, replaced) =
+        blocking(move || plugins::storage::install_or_replace_plugin(&root, &zip_bytes)).await??;
+    if replaced {
         let _ = state.plugin_runtime.unload_plugin(plugin_id).await;
-        let (root, pid) = (root.clone(), plugin_id.to_string());
-        blocking(move || plugins::remove_plugin(&root, &pid)).await??;
     }
-    let installed = blocking(move || plugins::install_plugin(&root, &zip_bytes)).await??;
     load_into_runtime(state, &installed).await;
     Ok(installed)
 }

@@ -14,8 +14,8 @@ hnotes plugin running inside the same backend container.
 |---|---|
 | `http_fetch` | Talks to Moonraker over HTTP. |
 | `local_http_fetch` | Moonraker lives on the LAN (`192.168.x.x:7125`), which the default SSRF guard blocks. This permission whitelists the carve-out for the plugin. |
-| `write_databases` | Creates the print-history database on first run and inserts a row per finished print. |
-| `read_notes` + `write_notes` | Persists the per-printer "last seen job ID" cursor to a small JSON file alongside the database. |
+| `read_databases` + `write_databases` | Creates the print-history database on first run, inserts a row per finished print, and reads it back to avoid duplicates. |
+| `plugin_storage` | Keeps the per-printer "last seen job" cursor in the plugin's own data (not in your notes). |
 
 ## Configuration
 
@@ -65,11 +65,16 @@ with these typed cells:
 
 ## State file
 
-The plugin persists a cursor alongside the database at
-`<workspace>/<db_path>-state.json`. Delete it to force a re-bookmark
-from the newest Moonraker job (next poll cycle won't insert anything
-until a *new* print finishes). Keep it to resume from where the
-plugin last left off.
+The plugin keeps a cursor per printer in its own data, at
+`<workspace>/.hnotes/plugins/moonraker-sync/state/<db_path>.json`. If it's
+missing while the database exists, the next poll re-reads each printer's
+last 50 jobs and adds the finished ones the database doesn't have yet (same
+file, printer and dates count as the same print). A printer added later
+starts from its newest job, like a first run.
+
+Versions before 3.0 kept it at `<workspace>/<db_path>-state.json`. That file
+isn't used any more and can be deleted; 3.0 rebuilds its cursor from the
+database without adding duplicates.
 
 ## Known limitations (v1)
 
@@ -93,4 +98,6 @@ rustup target add wasm32-unknown-unknown   # one-time
 python3 build.py                            # produces moonraker-sync.zip
 ```
 
-See `build.py` for details.
+See `build.py` for details. The plugin is Rust on the `hnotes-plugin`
+helper library (`plugin-sdk/`, host interface 1); `cd server && cargo test`
+runs its unit tests.

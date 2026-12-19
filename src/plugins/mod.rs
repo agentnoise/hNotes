@@ -1,3 +1,4 @@
+pub mod host_v1;
 pub mod http;
 pub mod manifest;
 pub mod registry;
@@ -21,5 +22,5 @@ pub use manifest::{
 pub use manifest::PluginPermission;
 pub use runtime::PluginRuntime;
 pub use storage::{
-    get_plugin, get_plugin_wasm_bytes, install_plugin, list_plugins, remove_plugin, PLUGINS_DIR,
+    get_plugin, get_plugin_wasm_bytes, list_plugins, remove_plugin, PLUGINS_DIR,
 };

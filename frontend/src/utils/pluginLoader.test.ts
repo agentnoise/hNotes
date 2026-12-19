@@ -61,8 +61,9 @@ describe('§81 plugin loader', () => {
     expect(getPluginFence('demo')).toBeNull();
   });
 
-  it('registers nothing for a pre-§81 install that relies on client JS', () => {
+  it('registers nothing for a pre-§81 install or a pre-v1 server', () => {
     expect(registerPluginClient(detail({ legacy_client: true }))).toBe(false);
+    expect(registerPluginClient(detail({ legacy_server: true }))).toBe(false);
     expect(registerPluginClient(detail({ client: { js: 'client/index.js' } }))).toBe(false);
     expect(isPluginLoaded('demo')).toBe(false);
     expect(getPluginSlashCommands()).toEqual([]);
@@ -70,7 +71,11 @@ describe('§81 plugin loader', () => {
 
   it('sync loads enabled plugins and drops ones no longer enabled', async () => {
     const summary = { id: 'demo', enabled: true, status: 'enabled', has_client: true };
-    getPlugins.mockReturnValue([summary, { id: 'old', enabled: true, status: 'enabled', has_client: true, legacy_client: true }]);
+    getPlugins.mockReturnValue([
+      summary,
+      { id: 'old', enabled: true, status: 'enabled', has_client: true, legacy_client: true },
+      { id: 'old-server', enabled: true, status: 'enabled', has_client: true, legacy_server: true },
+    ]);
     getPluginDetail.mockResolvedValue(detail());
     await syncPluginClients();
     expect(getPluginDetail).toHaveBeenCalledTimes(1);

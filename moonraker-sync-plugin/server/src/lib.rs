@@ -1,104 +1,32 @@
-//! moonraker-sync-plugin server WASM module.
+//! moonraker-sync-plugin: syncs finished 3D prints from Moonraker (Klipper)
+//! servers into an hnotes database. Built on the `hnotes-plugin` helper
+//! library (host interface v1).
 //!
-//! Compiled to `wasm32-unknown-unknown` and loaded by the hnotes plugin
-//! runtime. `handle_request` runs once per scheduler tick (every 60s) or
-//! once per HTTP POST to `/api/v1/plugins/moonraker-sync/poll`.
+//! It runs every 60 s (`server.schedule`), and when the "Moonraker: sync
+//! printers now" palette command calls `poll`. Each call:
 //!
-//! Algorithm per call:
-//!   1. Read this workspace's settings via `hnotes_get_settings` (hnotes
-//!      §79; falls back to the request body, the older contract).
-//!   2. Read the `printers` list setting (hnotes §81 fills in each item's secret
-//!      `api_key`); older configs: parse `printers_json`. Each printer's
-//!      API key is the secret setting `printer_key:<printer id>` (kept on the
-//!      server, never in the workspace); a key still inside `printers_json`
-//!      (older configs) is used when there's no secret.
-//!   3. Ensure the database exists; create it on first run with the schema
-//!      defined in [`build_schema_json`].
-//!   4. Load the state file (`<db_path>-state.json`); maps printer id → last
-//!      seen Moonraker job id.
-//!   5. For each printer, GET its `/server/history/list?limit=50`, diff
-//!      against the state cursor, and insert a row per new finished job.
-//!   6. Write the updated state file.
-//!   7. Return a status pointer.
+//!   1. reads this workspace's settings: `db_path`, the `printers` list
+//!      (each printer's secret `api_key` filled in by hnotes) and
+//!      `first_run_limit`;
+//!   2. creates the database at `db_path` on the first run;
+//!   3. loads its state (printer id → last Moonraker job seen) from its own
+//!      data, `state/<db_path>.json`;
+//!   4. for each printer, fetches `/server/history/list` and adds a row per
+//!      newly finished job;
+//!   5. saves the state and answers with a short summary (shown as the
+//!      command's message).
+//!
+//! Without saved state (first run, or after the move from the 1.x/2.0 state
+//! file) and an existing database, jobs already in the database are skipped
+//! (matched on file, printer, start and end), so nothing is added twice.
 
-#![cfg_attr(target_arch = "wasm32", no_main)]
-
+use hnotes_plugin::{data, db, http, json, settings, Request, Response, Result, Value};
 use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
 
-// ── Host imports ─────────────────────────────────────────────────────────
-// Only declared when building for `wasm32-unknown-unknown`. On host targets
-// (used for unit tests) we never call these, and declaring them would either
-// fail to link or pull in `mock` symbols we don't want.
-
-#[cfg(target_arch = "wasm32")]
-#[link(wasm_import_module = "hnotes")]
-unsafe extern "C" {
-    fn hnotes_get_request_body(out_ptr: *mut u8, out_cap: i32) -> i32;
-    fn hnotes_get_settings(out_ptr: *mut u8, out_cap: i32) -> i32;
-    fn hnotes_read_note(p: *const u8, pl: i32, out: *mut u8, cap: i32) -> i32;
-    fn hnotes_write_note(p: *const u8, pl: i32, c: *const u8, cl: i32) -> i32;
-    fn hnotes_http_fetch(
-        url: *const u8,
-        ul: i32,
-        method: *const u8,
-        ml: i32,
-        headers: *const u8,
-        hl: i32,
-        body: *const u8,
-        bl: i32,
-        out: *mut u8,
-        cap: i32,
-    ) -> i32;
-    fn hnotes_database_exists(p: *const u8, pl: i32) -> i32;
-    fn hnotes_database_create(p: *const u8, pl: i32, s: *const u8, sl: i32) -> i32;
-    fn hnotes_database_create_row(
-        p: *const u8,
-        pl: i32,
-        r: *const u8,
-        rl: i32,
-        out: *mut u8,
-        cap: i32,
-    ) -> i32;
-}
-
-// ── Static response buffer ───────────────────────────────────────────────
-
-/// Backing storage for the response string returned to the host. The host
-/// reads bytes from this pointer until it encounters a null terminator, so
-/// we always reserve a trailing 0 byte. 1KB is plenty for status messages
-/// like "ok" or "12 rows added".
-#[cfg(target_arch = "wasm32")]
-const RESPONSE_CAP: usize = 1024;
-#[cfg(target_arch = "wasm32")]
-static mut RESPONSE: [u8; RESPONSE_CAP] = [0; RESPONSE_CAP];
-
-#[cfg(target_arch = "wasm32")]
-fn write_response(s: &str) -> i32 {
-    use std::ptr::addr_of_mut;
-    let bytes = s.as_bytes();
-    // SAFETY: `RESPONSE` is a static mutable buffer; this is the only
-    // writer. The plugin is single-threaded by construction (WASM has no
-    // shared memory in this runtime). We use `addr_of_mut!` to avoid the
-    // 2024-edition `static_mut_refs` lint.
-    unsafe {
-        let buf_ptr: *mut u8 = addr_of_mut!(RESPONSE) as *mut u8;
-        let n = bytes.len().min(RESPONSE_CAP - 1);
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf_ptr, n);
-        *buf_ptr.add(n) = 0;
-        buf_ptr as i32
-    }
-}
+hnotes_plugin::entry!(handle);
 
 // ── Settings & printer model ─────────────────────────────────────────────
-
-#[cfg(target_arch = "wasm32")]
-#[derive(Debug)]
-struct Settings {
-    db_path: Option<String>,
-    printers: Option<String>,
-    printers_json: Option<String>,
-    first_run_limit: Option<String>,
-}
 
 #[derive(Deserialize, Debug, Clone)]
 struct Printer {
@@ -163,7 +91,7 @@ fn map_status(raw: &str) -> (&'static str, &str) {
 /// Build the schema JSON for `hnotes_database_create`. Printer-name options
 /// come from the current printer list — see §40C in the goal file for the
 /// "static schema" trade-off.
-fn build_schema_json(printers: &[Printer]) -> String {
+fn build_schema_json(printers: &[Printer]) -> Value {
     let printer_options: Vec<String> = printers.iter().map(|p| p.name.clone()).collect();
     serde_json::json!({
         "name": "Print History",
@@ -180,7 +108,6 @@ fn build_schema_json(printers: &[Printer]) -> String {
             { "id": "col_filament_m", "name": "Filament (m)", "type": "number" },
         ],
     })
-    .to_string()
 }
 
 /// Project a Moonraker job into the row-JSON shape `hnotes_database_create_row`
@@ -310,139 +237,64 @@ fn days_to_ymd(mut days: i32) -> (i32, u32, u32) {
     (y, m, (days + 1) as u32)
 }
 
-// ── State file ───────────────────────────────────────────────────────────
 
-#[derive(Default)]
-struct PrinterState {
-    last_job_id: Option<String>,
+// ── State ────────────────────────────────────────────────────────────────
+
+/// Printer id → the newest Moonraker job id already handled.
+type State = BTreeMap<String, String>;
+
+fn state_path(db_path: &str) -> String {
+    format!("state/{}.json", db_path.trim_end_matches(".hnotesdb"))
 }
 
-fn state_file_path(db_path: &str) -> String {
-    format!("{}-state.json", db_path)
+#[derive(serde::Serialize, Deserialize, Default)]
+struct StateFile {
+    #[serde(default)]
+    printers: BTreeMap<String, String>,
 }
 
-#[cfg(target_arch = "wasm32")]
-fn load_state(db_path: &str) -> std::collections::BTreeMap<String, PrinterState> {
-    let path = state_file_path(db_path);
-    let mut buf = vec![0u8; 64 * 1024];
-    let n = unsafe {
-        hnotes_read_note(
-            path.as_ptr(),
-            path.len() as i32,
-            buf.as_mut_ptr(),
-            buf.len() as i32,
-        )
-    };
-    if n <= 0 {
-        return Default::default();
+/// The rows already in the database, as [`job_key`]s.
+fn existing_keys(db_path: &str) -> Result<BTreeSet<JobKey>> {
+    let q = db::query(
+        db_path,
+        "SELECT col_file, col_printer, col_start, col_end FROM data ORDER BY _position DESC LIMIT 500",
+    )?;
+    let mut keys = BTreeSet::new();
+    for row in q["rows"].as_array().into_iter().flatten() {
+        let Some(cells) = row.as_array() else { continue };
+        // An editable query carries the row id first: take the last four.
+        let c = &cells[cells.len().saturating_sub(4)..];
+        let s = |i: usize| c.get(i).and_then(Value::as_str).unwrap_or("").to_string();
+        keys.insert((s(0), s(1), s(2), s(3)));
     }
-    buf.truncate(n as usize);
-    let Ok(text) = String::from_utf8(buf) else {
-        return Default::default();
-    };
-    let Ok(parsed): Result<serde_json::Value, _> = serde_json::from_str(&text) else {
-        return Default::default();
-    };
-    let mut out: std::collections::BTreeMap<String, PrinterState> = Default::default();
-    if let Some(printers) = parsed.get("printers").and_then(|v| v.as_object()) {
-        for (id, val) in printers {
-            let last = val
-                .get("last_job_id")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            out.insert(
-                id.clone(),
-                PrinterState {
-                    last_job_id: last,
-                },
-            );
-        }
-    }
-    out
+    Ok(keys)
 }
 
-#[cfg(target_arch = "wasm32")]
-fn save_state(db_path: &str, state: &std::collections::BTreeMap<String, PrinterState>) {
-    let mut printers = serde_json::Map::new();
-    for (id, ps) in state {
-        let mut entry = serde_json::Map::new();
-        if let Some(ref last) = ps.last_job_id {
-            entry.insert("last_job_id".into(), serde_json::Value::String(last.clone()));
-        }
-        printers.insert(id.clone(), serde_json::Value::Object(entry));
-    }
-    let body = serde_json::json!({ "printers": printers }).to_string();
-    let path = state_file_path(db_path);
-    unsafe {
-        hnotes_write_note(
-            path.as_ptr(),
-            path.len() as i32,
-            body.as_ptr(),
-            body.len() as i32,
-        );
-    }
+/// (file, printer, start date, end date): what tells two print rows apart
+/// when there's no saved job id.
+type JobKey = (String, String, String, String);
+
+fn job_key(row: &Value) -> JobKey {
+    let s = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    (s("col_file"), s("col_printer"), s("col_start"), s("col_end"))
 }
 
-// ── Per-printer sync ─────────────────────────────────────────────────────
+// ── Moonraker ────────────────────────────────────────────────────────────
 
-/// Outcome of a single `fetch_history` call. Carries enough signal so the
-/// response string can explain *why* a printer was skipped. `ParseFailed`
-/// includes a head-of-body snippet so the operator can see whether
-/// Moonraker is returning HTML, an error envelope, or unexpected JSON.
-#[cfg(target_arch = "wasm32")]
-enum FetchOutcome {
-    Ok(Vec<MoonrakerJob>),
-    HttpFailed(i32),
-    DecodeFailed,
-    ParseFailed(String, String),
-}
-
-#[cfg(target_arch = "wasm32")]
-fn fetch_history(printer: &Printer, limit: usize) -> FetchOutcome {
-    let url = format!(
-        "{}/server/history/list?limit={}",
-        printer.url.trim_end_matches('/'),
-        limit,
-    );
-    let method = "GET";
-    let headers = match &printer.api_key {
-        Some(k) if !k.is_empty() => format!("Authorization: Token {}", k),
-        _ => String::new(),
-    };
-    // Scale the receive buffer to the request size: a single Moonraker job
-    // record runs ~1-2 KB, so `limit * 2KB` plus headroom keeps us out of
-    // `RC_ERR_BUFFER_TOO_SMALL` territory. Floor at 256 KB for the small case.
-    let buf_size = (limit.saturating_mul(2048)).max(256 * 1024);
-    let mut buf = vec![0u8; buf_size];
-    let n = unsafe {
-        hnotes_http_fetch(
-            url.as_ptr(),
-            url.len() as i32,
-            method.as_ptr(),
-            method.len() as i32,
-            headers.as_ptr(),
-            headers.len() as i32,
-            std::ptr::null(),
-            0,
-            buf.as_mut_ptr(),
-            buf.len() as i32,
-        )
-    };
-    if n <= 0 {
-        return FetchOutcome::HttpFailed(n);
+fn fetch_history(printer: &Printer, limit: usize) -> std::result::Result<Vec<MoonrakerJob>, String> {
+    let url = format!("{}/server/history/list?limit={}", printer.url.trim_end_matches('/'), limit);
+    let mut req = http::Request::get(url);
+    if let Some(k) = printer.api_key.as_deref().filter(|k| !k.is_empty()) {
+        req = req.header("Authorization", format!("Token {k}"));
     }
-    buf.truncate(n as usize);
-    let text = match String::from_utf8(buf) {
-        Ok(t) => t,
-        Err(_) => return FetchOutcome::DecodeFailed,
-    };
-    match serde_json::from_str::<MoonrakerHistoryResp>(&text) {
-        Ok(parsed) => FetchOutcome::Ok(parsed.result.jobs),
-        Err(e) => {
-            let snippet: String = text.chars().take(200).collect();
-            FetchOutcome::ParseFailed(snippet, e.to_string())
-        }
+    let resp = req.send().map_err(|e| e.to_string())?;
+    if !resp.is_success() {
+        return Err(format!("HTTP {}", resp.status));
     }
+    resp.json::<MoonrakerHistoryResp>().map(|r| r.result.jobs).map_err(|e| {
+        let head: String = resp.text().chars().take(120).collect();
+        format!("unexpected reply ({e}): {head:?}")
+    })
 }
 
 /// Pick the new finished jobs from the Moonraker response. Returns them in
@@ -464,173 +316,76 @@ fn pick_new_jobs<'a>(jobs: &'a [MoonrakerJob], last_seen: Option<&str>) -> Vec<&
 
 // ── Entry point ──────────────────────────────────────────────────────────
 
-#[cfg(target_arch = "wasm32")]
-#[no_mangle]
-pub extern "C" fn handle_request() -> i32 {
-    let raw = read_settings();
-    let all: std::collections::BTreeMap<String, String> = match serde_json::from_str(&raw) {
-        Ok(s) => s,
-        Err(_) => return write_response("error: invalid settings"),
-    };
-    let settings = Settings {
-        db_path: all.get("db_path").cloned(),
-        printers: all.get("printers").cloned(),
-        printers_json: all.get("printers_json").cloned(),
-        first_run_limit: all.get("first_run_limit").cloned(),
-    };
-
-    let db_path = settings.db_path.unwrap_or_default();
-    if db_path.is_empty() {
-        return write_response("error: db_path setting missing");
-    }
-    let printers = match parse_printers(settings.printers.as_deref(), settings.printers_json.as_deref(), &all) {
-        Ok(p) => p,
-        Err(e) => return write_response(&e),
-    };
+fn handle(_req: Request) -> Result<Response> {
+    let all = settings::all()?;
+    let db_path = settings::get("db_path").ok_or("Set the database path in the plugin's settings")?;
+    let printers = parse_printers(all.get("printers").map(String::as_str), all.get("printers_json").map(String::as_str), &all)?;
     if printers.is_empty() {
-        return write_response("no printers configured");
+        return Ok(json!({ "message": "Moonraker: no printers set up yet" }).into());
     }
-    let first_run_limit: usize = settings
-        .first_run_limit
-        .as_deref()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0);
+    let first_run_limit: usize = settings::number("first_run_limit").map_or(0, |n| n.max(0.0) as usize);
 
-    // Ensure database exists.
-    let exists_rc = unsafe { hnotes_database_exists(db_path.as_ptr(), db_path.len() as i32) };
-    if exists_rc == 0 {
-        let schema = build_schema_json(&printers);
-        let rc = unsafe {
-            hnotes_database_create(
-                db_path.as_ptr(),
-                db_path.len() as i32,
-                schema.as_ptr(),
-                schema.len() as i32,
-            )
-        };
-        if rc != 0 {
-            return write_response("error: hnotes_database_create failed");
-        }
-    } else if exists_rc < 0 {
-        return write_response("error: hnotes_database_exists failed");
+    let created = !db::exists(&db_path)?;
+    if created {
+        db::create(&db_path, &build_schema_json(&printers))?;
     }
+    let saved = data::read_json::<StateFile>(&state_path(&db_path))?;
+    // No state at all for a database that already exists (the state was
+    // deleted, or kept in the workspace by versions before 3.0): catch up on
+    // recent prints, skipping the ones the database already has.
+    let catch_up = saved.is_none() && !created;
+    let mut state: State = saved.unwrap_or_default().printers;
+    let mut known: Option<BTreeSet<JobKey>> = None;
 
-    let mut state = load_state(&db_path);
     let mut inserted = 0u32;
-    let mut fetch_failed: Vec<String> = Vec::new();
-    let mut decode_failed: Vec<String> = Vec::new();
-    let mut parse_failed: Vec<String> = Vec::new();
-    let mut parse_failed_snippet: Option<String> = None;
-
+    let mut problems: Vec<String> = Vec::new();
     for printer in &printers {
-        let entry_first_run = state
-            .get(&printer.id)
-            .map(|e| e.last_job_id.is_none())
-            .unwrap_or(true);
-        // On the very first sync for a printer, fetch up to `first_run_limit`
-        // historical jobs so the operator can backfill. Subsequent ticks use
-        // the standard 50-row window (cheap, plenty for catching up between
-        // 60s polls).
-        let fetch_limit = if entry_first_run && first_run_limit > 0 {
-            first_run_limit
-        } else {
-            50
-        };
-        let jobs = match fetch_history(printer, fetch_limit) {
-            FetchOutcome::Ok(j) => j,
-            FetchOutcome::HttpFailed(rc) => {
-                fetch_failed.push(format!("{}(rc={})", printer.name, rc));
-                continue;
-            }
-            FetchOutcome::DecodeFailed => {
-                decode_failed.push(printer.name.clone());
-                continue;
-            }
-            FetchOutcome::ParseFailed(snippet, err) => {
-                parse_failed.push(format!("{}({})", printer.name, err));
-                if parse_failed_snippet.is_none() {
-                    parse_failed_snippet = Some(snippet);
-                }
+        let last_seen = state.get(&printer.id).cloned();
+        let backfill = last_seen.is_none() && first_run_limit > 0;
+        let jobs = match fetch_history(printer, if backfill { first_run_limit } else { 50 }) {
+            Ok(j) => j,
+            Err(e) => {
+                problems.push(format!("{}: {e}", printer.name));
                 continue;
             }
         };
-
-        let entry = state.entry(printer.id.clone()).or_default();
-        if entry.last_job_id.is_none() {
-            if first_run_limit > 0 {
-                // Backfill: insert every finished job we just fetched,
-                // oldest-first so the database rows match completion order.
-                let mut historical: Vec<&MoonrakerJob> = jobs
-                    .iter()
-                    .filter(|j| FINISHED_STATES.contains(&j.status.as_str()))
-                    .collect();
-                historical.reverse();
-                for job in &historical {
-                    let row = build_row_json(job, printer);
-                    let mut row_id_buf = [0u8; 64];
-                    let rc = unsafe {
-                        hnotes_database_create_row(
-                            db_path.as_ptr(),
-                            db_path.len() as i32,
-                            row.as_ptr(),
-                            row.len() as i32,
-                            row_id_buf.as_mut_ptr(),
-                            row_id_buf.len() as i32,
-                        )
-                    };
-                    if rc > 0 {
-                        inserted += 1;
-                    }
-                }
-            }
-            // Bookmark the newest job either way so the next tick only
-            // picks up genuinely new work.
-            if let Some(newest) = jobs.first() {
-                entry.last_job_id = Some(newest.job_id.clone());
-            }
-            continue;
+        let new: Vec<&MoonrakerJob> = match &last_seen {
+            Some(id) => pick_new_jobs(&jobs, Some(id)),
+            // First run for this printer: backfill, catch up, or only
+            // bookmark the newest job.
+            None if backfill || catch_up => pick_new_jobs(&jobs, None),
+            None => Vec::new(),
+        };
+        if last_seen.is_none() && !created && known.is_none() {
+            known = Some(existing_keys(&db_path)?);
         }
-
-        let new = pick_new_jobs(&jobs, entry.last_job_id.as_deref());
-        for job in &new {
+        for job in new {
             let row = build_row_json(job, printer);
-            let mut row_id_buf = [0u8; 64];
-            let rc = unsafe {
-                hnotes_database_create_row(
-                    db_path.as_ptr(),
-                    db_path.len() as i32,
-                    row.as_ptr(),
-                    row.len() as i32,
-                    row_id_buf.as_mut_ptr(),
-                    row_id_buf.len() as i32,
-                )
-            };
-            if rc > 0 {
-                inserted += 1;
+            let row: Value = serde_json::from_str(&row)?;
+            if known.as_ref().is_some_and(|k| k.contains(&job_key(&row))) {
+                continue;
             }
+            db::insert(&db_path, &row)?;
+            inserted += 1;
         }
-        if let Some(newest) = new.last() {
-            entry.last_job_id = Some(newest.job_id.clone());
+        if let Some(newest) = jobs.first() {
+            state.insert(printer.id.clone(), newest.job_id.clone());
         }
     }
+    data::write_json(&state_path(&db_path), &StateFile { printers: state })?;
 
-    save_state(&db_path, &state);
-
-    let mut parts: Vec<String> = Vec::new();
-    parts.push(format!("ok: {} new row(s)", inserted));
-    if !fetch_failed.is_empty() {
-        parts.push(format!("http_failed=[{}]", fetch_failed.join(",")));
-    }
-    if !decode_failed.is_empty() {
-        parts.push(format!("decode_failed=[{}]", decode_failed.join(",")));
-    }
-    if !parse_failed.is_empty() {
-        parts.push(format!("parse_failed=[{}]", parse_failed.join(",")));
-        if let Some(s) = parse_failed_snippet {
-            parts.push(format!("body_head={:?}", s));
+    let mut message = match inserted {
+        0 => "Moonraker: no new prints".to_string(),
+        1 => "Moonraker: 1 new print".to_string(),
+        n => format!("Moonraker: {n} new prints"),
+    };
+    if !problems.is_empty() {
+        message.push_str(&format!(" ({} printer(s) unreachable)", problems.len()));
+        for p in &problems {
+            hnotes_plugin::log::warn(p);
         }
     }
-    write_response(&parts.join(" "))
+    Ok(json!({ "message": message, "inserted": inserted, "problems": problems }).into())
 }
 
 /// The printers to poll. hnotes 0.53+ (§81) gives the `printers` list setting
@@ -674,32 +429,6 @@ fn with_secret_keys(
             p
         })
         .collect()
-}
-
-/// The workspace's settings (`hnotes_get_settings`), or the request body
-/// when that is empty (older hosts and callers sent settings as the body).
-#[cfg(target_arch = "wasm32")]
-fn read_settings() -> String {
-    let mut buf = vec![0u8; 64 * 1024];
-    let n = unsafe { hnotes_get_settings(buf.as_mut_ptr(), buf.len() as i32) };
-    if n > 2 {
-        buf.truncate(n as usize);
-        if let Ok(s) = String::from_utf8(buf) {
-            return s;
-        }
-    }
-    read_body()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_body() -> String {
-    let mut buf = vec![0u8; 64 * 1024];
-    let n = unsafe { hnotes_get_request_body(buf.as_mut_ptr(), buf.len() as i32) };
-    if n <= 0 {
-        return String::new();
-    }
-    buf.truncate(n as usize);
-    String::from_utf8(buf).unwrap_or_default()
 }
 
 // ── Tests (run on host, not wasm32) ──────────────────────────────────────
@@ -830,8 +559,7 @@ mod tests {
             Printer { id: "a".into(), name: "Alpha".into(), url: "http://".into(), api_key: None },
             Printer { id: "b".into(), name: "Beta".into(), url: "http://".into(), api_key: None },
         ];
-        let s = build_schema_json(&printers);
-        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        let v = build_schema_json(&printers);
         let printer_col = v["columns"].as_array().unwrap().iter()
             .find(|c| c["id"] == "col_printer")
             .unwrap();
@@ -863,6 +591,17 @@ mod tests {
         assert_eq!(out[0].api_key.as_deref(), Some("old"));
         assert_eq!(out[1].api_key.as_deref(), Some("kb"));
         assert_eq!(out[2].api_key, None);
+    }
+
+    #[test]
+    fn rows_match_on_file_printer_and_dates() {
+        let printer = Printer { id: "p".into(), name: "Voron".into(), url: "http://x".into(), api_key: None };
+        let mut job = j("7", "completed");
+        job.start_time = Some(946_684_800.0);
+        let row: Value = serde_json::from_str(&build_row_json(&job, &printer)).unwrap();
+        assert_eq!(job_key(&row), ("7".into(), "Voron".into(), "2000-01-01".into(), String::new()));
+        assert_eq!(state_path("Logs/prints"), "state/Logs/prints.json");
+        assert_eq!(state_path("prints.hnotesdb"), "state/prints.json");
     }
 
     #[test]

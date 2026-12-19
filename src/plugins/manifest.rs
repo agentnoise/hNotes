@@ -31,25 +31,24 @@ pub enum PluginPermission {
     WriteDatabases,
     HttpFetch,
     LocalHttpFetch,
-    /// §69 — per-plugin private scoped filesystem under
-    /// `<workspace>/.hnotes/plugins/<id>/`, via `hnotes_file_*` host fns.
+    /// §69 — the plugin's own data under `<workspace>/.hnotes/plugins/<id>/`
+    /// (§82 `file_*` host functions, space 1).
     PluginStorage,
-    /// §69 — mediated AI completion (`hnotes_ai_complete`) over the user's
+    /// §69 — mediated AI completion (`ai_complete`) over the user's
     /// configured provider. The plugin never holds a key or endpoint; the call
     /// fails cleanly when AI isn't configured.
     UseAi,
-    /// §69 — observe-only server-side note events (create/save/delete/rename).
-    /// The plugin's `handle_request` is invoked with method `EVENT` and a JSON
-    /// payload; delivery is best-effort and can't block or fail the operation.
+    /// §69 — observe-only workspace events (notes, database rows, git). The
+    /// plugin is called with trigger `event` and the event JSON as the body;
+    /// delivery is best-effort and can't block or fail the operation.
     SubscribeEvents,
-    /// §69 — read any file in the workspace (binary-safe), via
-    /// `hnotes_read_file`. Path-guarded to the workspace root. Distinct from
-    /// `read_notes` so a manifest can express asset access without notes access.
+    /// §69 — read any workspace file (binary-safe), not just notes (`file_read`
+    /// / `file_list`, space 0). Hidden folders stay out of reach.
     ReadFiles,
-    /// §69 — write any file in the workspace (binary-safe), via
-    /// `hnotes_write_file`. Path-guarded to the workspace root.
+    /// §69 — write any workspace file (binary-safe), not just notes
+    /// (`file_write`, space 0); never databases or hidden folders.
     WriteFiles,
-    /// §69 — run a §67 unified query (`hnotes_query`) over notes/databases,
+    /// §69 — run a §67 unified query (`query`) over notes/databases,
     /// so a plugin can consume notes-as-data without reimplementing it.
     Query,
 }
@@ -77,16 +76,19 @@ impl std::fmt::Display for PluginPermission {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginServerConfig {
     pub wasm: String,
+    /// §82 the host interface the WASM was built for. Required (and must be
+    /// 1) at install; an install from before §82 has none and doesn't run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<u32>,
     #[serde(default)]
     pub endpoints: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<PluginScheduleConfig>,
 }
 
-/// Manifest-declared scheduled invocation. When set, the runtime spawns a
-/// tokio task on plugin enable that calls `handle_request` against the named
-/// endpoint every `every_seconds` seconds. The plugin's current settings JSON
-/// is passed as the request body each tick.
+/// Manifest-declared scheduled invocation. When set, the runtime calls the
+/// plugin (trigger `schedule`, the named endpoint, an empty body) every
+/// `every_seconds` seconds in each workspace that has it enabled.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginScheduleConfig {
     pub every_seconds: u64,
@@ -177,6 +179,12 @@ impl PluginManifest {
     pub fn has_legacy_client_js(&self) -> bool {
         self.client.as_ref().is_some_and(|c| c.js.is_some())
     }
+
+    /// True for an install whose server WASM was built for the pre-§82
+    /// interface: it isn't loaded until an updated version is installed.
+    pub fn has_legacy_server(&self) -> bool {
+        self.server.as_ref().is_some_and(|s| s.interface != Some(super::host_v1::INTERFACE_VERSION))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -249,11 +257,16 @@ pub fn validate_manifest(json: &serde_json::Value) -> Result<PluginManifest, Str
 }
 
 /// Read the manifest of a plugin that is already installed. Same core checks,
-/// but an install from before §81 (client JS, older setting keys) still loads
-/// so its server side keeps running and it can be updated or removed; its
-/// client part is ignored (see [`PluginManifest::has_legacy_client_js`]).
+/// but an install from before §81 (client JS, older setting keys) or §82 (no
+/// `server.interface`) still loads, so it's listed as needing an update and
+/// can be updated or removed. Its client part is ignored
+/// ([`PluginManifest::has_legacy_client_js`]) and a pre-§82 server isn't run
+/// ([`PluginManifest::has_legacy_server`]).
 pub fn load_installed_manifest(json: &serde_json::Value) -> Result<PluginManifest, String> {
-    let strict = json.pointer("/client/js").is_none();
+    let legacy_server = json.get("server").is_some_and(|s| {
+        s.get("interface").and_then(|v| v.as_u64()) != Some(super::host_v1::INTERFACE_VERSION as u64)
+    });
+    let strict = json.pointer("/client/js").is_none() && !legacy_server;
     check_manifest(json, strict)
 }
 
@@ -330,6 +343,21 @@ fn check_manifest(json: &serde_json::Value, strict: bool) -> Result<PluginManife
         return Ok(manifest);
     }
 
+    if let Some(server) = &manifest.server {
+        let v = super::host_v1::INTERFACE_VERSION;
+        match server.interface {
+            None => {
+                return Err(format!(
+                    "'server.interface' is missing: this plugin was built for an older hnotes. \
+                     Plugins now need host interface {v} (see the plugin author guide)"
+                ))
+            }
+            Some(n) if n != v => {
+                return Err(format!("'server.interface' {n} isn't supported: this hnotes runs host interface {v}"))
+            }
+            _ => {}
+        }
+    }
     let endpoints: &[String] = manifest.server.as_ref().map_or(&[], |s| &s.endpoints);
     if let Some(e) = endpoints.iter().find(|e| RESERVED_ENDPOINTS.contains(&e.as_str())) {
         return Err(format!("'server.endpoints' can't use the reserved name '{e}'"));
@@ -470,6 +498,7 @@ mod tests {
             "permissions": ["read_notes"],
             "server": {
                 "wasm": "plugin.wasm",
+                "interface": 1,
                 "endpoints": ["/hello"]
             },
             "client": {

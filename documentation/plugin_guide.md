@@ -1,0 +1,512 @@
+# Writing hnotes plugins
+
+This guide is everything you need to write a plugin for hnotes, whether you are a person or an AI agent. It covers host interface **v1**. The Rust helper library is `plugin-sdk/` (crate `hnotes-plugin`). Its API reference is in its doc comments: run `cargo doc --open` in `plugin-sdk/`.
+
+Working examples in the hnotes repo (outside the SDK):
+- `moonraker-sync-plugin/`: a scheduled job with HTTP on the local network, a database, its own state and list settings.
+- `test-plugin/`: a hand-written WAT plugin that uses every part of the app UI.
+
+## What a plugin is
+
+A plugin is a `.zip` holding:
+
+- `manifest.json`: what the plugin is, what it may do, and what it adds to the app.
+- A WASM module, the **server part**, which runs inside hnotes in a sandbox. Every request to the plugin, every scheduled tick and every workspace event is a call to it. It can reach notes, files, databases, the web or AI only through hnotes' host functions, and each of those checks the permissions the manifest asks for.
+- Optionally, **views**: single self-contained HTML files that hnotes shows in a locked-down frame (a rich code block, or a settings page).
+
+A plugin never runs JavaScript in the hnotes page. Its slash commands, palette commands and code-block languages are declared in the manifest; hnotes runs them by calling the plugin's server part.
+
+A plugin is installed once per hnotes server, then enabled and configured separately in each workspace. Every call runs in one workspace, with that workspace's settings.
+
+## Quick start (Rust)
+
+You need Rust with the WASM target:
+
+```sh
+rustup target add wasm32-unknown-unknown
+```
+
+Lay out the plugin folder like this:
+
+```
+word-tools/
+  manifest.json
+  server/
+    Cargo.toml
+    src/lib.rs
+```
+
+`server/Cargo.toml`:
+
+```toml
+[workspace]          # keeps the plugin out of any surrounding Cargo workspace
+
+[package]
+name = "word-tools"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hnotes-plugin = { path = "/path/to/hnotes/plugin-sdk" }   # the plugin-sdk/ folder of the hnotes repo; not on crates.io
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"
+strip = true
+```
+
+`server/src/lib.rs`: a slash command that counts the words in the selection, and a `words` code block:
+
+```rust
+use hnotes_plugin::ui::{CommandReply, FenceReply, UiRequest};
+use hnotes_plugin::{Request, Response, Result};
+
+hnotes_plugin::entry!(handle);
+
+fn handle(req: Request) -> Result<Response> {
+    match req.ui() {
+        Some(Ok(UiRequest::Slash(cmd))) | Some(Ok(UiRequest::Command(cmd))) => {
+            let n = count(&cmd.selection);
+            Ok(CommandReply::new().message(format!("{n} words")).into())
+        }
+        Some(Ok(UiRequest::Fence(f))) => {
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='32'>\
+                 <text x='8' y='21' font-size='14'>{} words</text></svg>",
+                count(&f.source)
+            );
+            Ok(FenceReply::Svg(svg).into())
+        }
+        Some(Err(e)) => Err(e),
+        _ => Err("unknown request".into()),
+    }
+}
+
+fn count(text: &str) -> usize {
+    text.split_whitespace().count()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn counts() {
+        assert_eq!(super::count(" two  words\n"), 2);
+    }
+}
+```
+
+`manifest.json`:
+
+```json
+{
+  "id": "word-tools",
+  "name": "Word tools",
+  "version": "1.0.0",
+  "description": "Counts words.",
+  "permissions": [],
+  "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["count", "render"] },
+  "client": {
+    "slash_commands": [
+      { "id": "count", "label": "Count words", "description": "Count the words in the selection", "endpoint": "count" }
+    ],
+    "fences": [{ "language": "words", "endpoint": "render" }]
+  }
+}
+```
+
+Build and package it:
+
+```sh
+cd word-tools/server
+cargo test                                            # your logic, natively
+cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/word_tools.wasm index.wasm
+cd ..
+zip word-tools.zip manifest.json server/index.wasm    # add views/… if you have any
+```
+
+Cargo names the `.wasm` after the crate with `-` turned into `_` (`word-tools` → `word_tools.wasm`). Paths in the zip must match the manifest exactly: `manifest.json` at the top, the WASM at `server.wasm`. Without the `zip` tool:
+
+```sh
+python3 -c "import zipfile; z = zipfile.ZipFile('word-tools.zip', 'w', zipfile.ZIP_DEFLATED); [z.write(f) for f in ['manifest.json', 'server/index.wasm']]"
+```
+
+Then install and use it:
+1. In Settings → Plugins → Install plugin, pick the zip. If anything is wrong (a manifest mistake, a WASM that isn't a v1 plugin), the install is refused with a message saying why.
+2. Click **Enable**: it turns the plugin on for the workspace you're in.
+3. To update it, install a new zip with the same `id`. Its settings and secrets are kept.
+
+You can call an endpoint directly to test it, sending the same body the app would:
+
+```sh
+URL="http://localhost:8080/api/v1/plugins/word-tools"
+ROOT="root=/path/to/workspace"
+# a slash command
+curl -X POST "$URL/count?$ROOT" -H "Authorization: Bearer hn_…" \
+  -d '{"kind":"slash","command":"count","note_path":null,"selection":"one two"}'
+# a code block
+curl -X POST "$URL/render?$ROOT" -H "Authorization: Bearer hn_…" \
+  -d '{"kind":"fence","language":"words","source":"one two three","note_path":null}'
+```
+
+## The manifest
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | 1–64 characters: ASCII letters, digits, `-`, `_`. Not `api`, `www`, `admin`, `plugin` or `internal`. Never change it: it's how updates and settings find the plugin. |
+| `name`, `version` | yes | Shown in Settings. |
+| `description` | no | Shown in Settings. |
+| `permissions` | no | What the plugin may do (see below). Shown before install. |
+| `server.wasm` | with a server | Path of the WASM in the zip. |
+| `server.interface` | with a server | `1`. Install refuses anything else. |
+| `server.endpoints` | no | The endpoints the plugin answers; anything else is a 404. Can't be `settings`, `client`, `enable` or `disable`. Every endpoint reaches the same `handle`; `req.path` says which was called. One endpoint can serve several commands and fences (the request's `kind` tells them apart). |
+| `server.schedule` | no | `{ "every_seconds": 60, "endpoint": "poll" }`: calls `endpoint` on that interval (30 seconds minimum) in each workspace that has the plugin enabled. The endpoint must be listed in `endpoints`. |
+| `client.slash_commands` | no | `[{ "id", "label", "description", "icon"?, "endpoint" }]`: `/` commands in the editor. `id` is passed back to you as `command`; `icon` is an emoji or short text shown beside the label. |
+| `client.commands` | no | `[{ "id", "title", "endpoint" }]`: commands in the ⌘/ palette. |
+| `client.fences` | no | `[{ "language", "endpoint" }]` or `[{ "language", "view" }]`: code-block languages the plugin draws. A language can't be `query` or `mermaid` and must be unique. |
+| `client.settings_view` | no | Path of an HTML view shown under the settings form. |
+| `settings` | no | The settings form (see Settings). |
+
+Every `endpoint` named in `client` must also be listed in `server.endpoints`, and every view must be in the zip.
+
+## Permissions
+
+Ask only for what you need: people see the list before they install.
+
+| Permission | Allows |
+|---|---|
+| `read_notes` | Reading and listing notes (`.md`) in the workspace. |
+| `write_notes` | Creating and replacing notes. |
+| `read_files` | Reading and listing any workspace file (images, PDFs…), notes included. |
+| `write_files` | Writing any workspace file (not databases). |
+| `read_databases` | `db::query`, `db::schema`. |
+| `write_databases` | `db::create`, `db::insert`, `db::update` (and `db::schema`). |
+| `query` | `hnotes_plugin::query`: unified queries over notes, tasks and databases. |
+| `http_fetch` | Web requests to public addresses. |
+| `local_http_fetch` | Adds addresses on the local network and the hnotes server itself (needs `http_fetch` too). |
+| `plugin_storage` | The plugin's own data folder (`data::*`). |
+| `use_ai` | `ai::complete` with the person's AI provider (endpoint calls only, not schedules or events). |
+| `subscribe_events` | Being called when notes or database rows change in the workspace. |
+
+Some things no permission allows:
+- Hidden folders (`.hnotes`, `.git`, `.trash`…) can't be named in the workspace.
+- Database files can be changed only through the `db` functions.
+- Nothing in the workspace can be deleted, moved or renamed.
+
+## How a call reaches your plugin
+
+`entry!(handle)` makes hnotes call `handle(req: Request) -> Result<Response>` once per call. Each call runs in a fresh instance, so nothing in memory survives between calls: keep state in `data::` files.
+
+Calls can run at the same time (two people, a command during a scheduled run), each in its own instance. There's no lock: two calls that read, change and write the same `data::` file can lose one update. Keep such state small, or one file per item.
+
+`Request` has these fields:
+- `trigger`:
+  - `Trigger::Http`: a request to one of your endpoints, from hnotes' UI, the web clipper, a script…
+  - `Trigger::Schedule`: your `server.schedule`.
+  - `Trigger::Event`: a workspace change.
+- `method`: `POST`, `GET`… (`EVENT` for events).
+- `path`: the endpoint called; the schedule's endpoint for ticks; `event` for events.
+- `body`: the request body, a string. It's empty for scheduled calls and the event JSON for events. Use `req.json::<T>()` to parse it.
+- `plugin`: your id.
+
+What `handle` returns becomes the HTTP answer:
+- `Response::json(&v)`, or `json!({…}).into()`.
+- `Response::text(s)`.
+- `Response::empty()`.
+- `.with_status(201)` on any of them to change the status from 200.
+
+hnotes sends every answer as `application/json`, whatever it holds.
+
+An `Err(e)` is answered with `{"error": "<message>"}` and a status that fits the error:
+
+| Error | Status |
+|---|---|
+| Your own: `Error::new("…")`, `"…".into()` or `format!(…).into()` | 400 (`Error::with_status(code, …)` picks another) |
+| A missing file or row | 404 |
+| A missing permission | 403 |
+| Over the call's limits | 429 |
+| Bad input | 400 |
+| Too large (over 32 MiB) | 413 |
+| A failed host call | 500 |
+
+A panic stops the call (HTTP 500), and its message goes to hnotes' server log.
+
+## Settings
+
+The manifest's `settings` array becomes the settings form, which is saved per workspace.
+
+```json
+"settings": [
+  { "key": "db_path", "label": "Database", "type": "string", "required": true, "default": "prints" },
+  { "key": "interval", "label": "Minutes", "type": "number", "default": 5 },
+  { "key": "notify", "label": "Tell me", "type": "boolean", "default": true },
+  { "key": "mode", "label": "Mode", "type": "select", "options": ["fast", "careful"], "default": "fast" },
+  { "key": "token", "label": "API token", "type": "string", "secret": true },
+  { "key": "printers", "label": "Printers", "type": "list", "fields": [
+      { "key": "name", "label": "Name", "type": "string", "required": true },
+      { "key": "url", "label": "URL", "type": "string", "required": true },
+      { "key": "api_key", "label": "API key", "type": "string", "secret": true }
+  ] }
+]
+```
+
+- **Values.** Defaults apply until the person saves something. Every value arrives as a string, defaults included (`"default": 200` arrives as `"200"`). `number` is any number, integer or not; there's no min or max, so check the value yourself (`settings::number` returns `None` for a missing or non-numeric value).
+- **Keys** can't contain `.` or `:`.
+- **Secret settings** (`"secret": true`) are kept encrypted on the server, never in the workspace or git, and never sent back to the browser. Your plugin sees them like any other setting.
+- **A `list` setting** is a list of items, each with an `id` hnotes gives it and your `fields`. Fields can be scalar types only. A list itself can't be secret, but its fields can; your plugin gets each item with its secret fields filled in.
+
+Read settings with:
+- `settings::get(key) -> Option<String>`
+- `settings::bool(key)`, `settings::number(key)`
+- `settings::list::<T>(key)`: deserialize the items into your own `#[derive(Deserialize)]` struct.
+- `settings::all()`
+
+Every value arrives as a string. No permission is needed.
+
+## Talking to hnotes
+
+Functions that call hnotes return `Result<…>` (the `settings::get`/`bool`/`number` shortcuts return `Option`). Paths are workspace-relative and `/`-separated, like `Projects/Log.md`.
+
+**Workspace files** (`files`):
+- `files::read(path)` / `files::read_string(path)`
+- `files::write(path, bytes_or_str)`: creates folders as needed.
+- `files::list(folder)`: `""` lists the whole workspace, at most 5,000 entries. With only `read_notes`, it lists notes only.
+
+Writing a note tells other plugins (a `note.created` or `note.saved` event).
+
+**Your own data** (`data`, needs `plugin_storage`; see the note on overlapping calls above):
+- `data::read`, `data::write`, `data::list`, `data::delete`
+- `data::read_json::<T>(path) -> Result<Option<T>>` (`Ok(None)` when the file doesn't exist yet: `data::read_json::<Totals>("totals.json")?.unwrap_or_default()`) and `data::write_json`
+
+Your data is kept per workspace in `.hnotes/plugins/<id>/`. It isn't in git, and the person doesn't see it. Keep cursors, caches and state here.
+
+A setting and some state together (manifest: `"permissions": ["plugin_storage"]`, a `wpm` number setting):
+
+```rust
+use hnotes_plugin::{data, settings, ui::CommandReply, Result};
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Serialize, Deserialize)]
+struct Totals { words: u64 }
+
+fn count_and_record(selection: &str) -> Result<CommandReply> {
+    let wpm = settings::number("wpm").filter(|n| *n > 0.0).unwrap_or(200.0);
+    let n = selection.split_whitespace().count() as u64;
+    let mut totals: Totals = data::read_json("totals.json")?.unwrap_or_default();
+    totals.words += n;
+    data::write_json("totals.json", &totals)?;
+    let minutes = (n as f64 / wpm).ceil();
+    Ok(CommandReply::new().message(format!("{n} words, {minutes} min ({} counted so far)", totals.words)))
+}
+```
+
+**Databases** (`db`):
+- `db::exists(path)`
+- `db::schema(path)`: `None` when there's no database at `path`.
+- `db::create(path, &json!({ "name": "Print History", "columns": [{ "id": "col_file", "name": "File", "type": "text" }] }))`: creates the database at exactly `path` (`.hnotesdb` is added). Column types are `text`, `number`, `select` (with `"options": [...]`), `multi_select`, `date` (`YYYY-MM-DD`), `checkbox`, `url` and `note_link`. Choose stable column ids.
+- `db::insert(path, &json!({ "col_file": "benchy" }))`: returns the row (`{ "id", "fields" }`). Cells are keyed by column id.
+- `db::update(path, row_id, &json!({ "col_file": "boat" }))`
+- `db::query(path, "SELECT [File] FROM data WHERE [Status] = 'Failed'")`: the table is `data`, and columns are written as `[Name]` or by their id. Returns `{ "columns", "rows": [[…]] }`, at most 500 rows. An editable query may also put the row id first in each row.
+
+**Queries across notes** (`query`, needs the `query` permission): `hnotes_plugin::query("notes", "SELECT name FROM notes WHERE …")`. It works the same as a ```` ```query ```` block.
+
+**The web** (`http`):
+
+```rust
+let resp = http::Request::get("https://example.com/api")
+    .header("Accept", "application/json")
+    .send()?;
+if !resp.is_success() {
+    return Err(format!("HTTP {}", resp.status).into());
+}
+let v: serde_json::Value = resp.json()?;
+```
+
+- Use `http::Request::post(url).json(&body)?` for JSON, `.body(text)` for text and `.bytes(&[u8])` for binary.
+- Any HTTP status is `Ok`. Network errors are `Err` with the reason.
+- Every redirect is checked against your permissions.
+
+**AI** (`use_ai`): `ai::complete(prompt) -> String`, using the person's provider. Your plugin never sees a key.
+
+**The log**: `log::info("…")` (also `debug`, `warn` and `error`) writes to hnotes' server log, tagged with your plugin id.
+
+## Adding to the app
+
+### Commands
+
+hnotes calls a command's endpoint when it's run from the `/` menu or the palette. Match on `req.ui()`:
+
+```rust
+Some(Ok(UiRequest::Slash(cmd))) | Some(Ok(UiRequest::Command(cmd))) => { … }
+```
+
+`cmd` has three fields:
+- `command`: the id from your manifest.
+- `note_path`: the open note, if any.
+- `selection`: the selected text, as plain text (no Markdown symbols), possibly empty.
+
+Answer with a `CommandReply`, which can do any of three things:
+- `.insert(markdown)`: inserts Markdown after the selection. It never replaces the selection. At most 100,000 characters.
+- `.message(text)`: shows a short message (longer than 500 characters is cut short).
+- `.open(path)`: opens a note.
+
+A plain-text answer is shown as the message.
+
+### Code blocks
+
+A fence with an `endpoint` gets `UiRequest::Fence(f)` (`language`, `source`, `note_path`) when the block is shown, and again shortly after each edit to it. Answers are cached by the block's text, so drawing must have no side effects and depend only on the text and settings. Answer with `FenceReply::Svg`, `FenceReply::Html` or `FenceReply::Error`. An error (or an `Err` from `handle`) is shown under the block as "<language> error: …".
+
+The markup is placed inline in the note, so `fill="currentColor"` and the app's CSS variables (`var(--color-text-primary)`, `var(--font-sans)`) follow the light or dark theme. Give an SVG a `width`/`height` or a `viewBox`; wide content scrolls sideways. Put any text from the note through `ui::escape` before adding it to markup.
+
+hnotes cleans the markup before showing it. Scripts, event handlers, `<style>` elements, frames, forms and outside images are removed. `data:` images stay, and `http(s)` links open in a new tab. For anything interactive, use a view.
+
+### Views
+
+A view is one self-contained `.html` file in your zip. It can be a code block (`{ "language": "cutlist", "view": "views/cutlist.html" }`) or `client.settings_view`.
+
+hnotes shows a view in `<iframe sandbox="allow-scripts">`, with a policy that blocks all network access. Inside the frame:
+- There are no cookies, no storage and no access to the page around it.
+- Nothing can be loaded or fetched: inline your CSS and JS, and use `data:` URLs for images and fonts.
+- The view talks to hnotes only with `postMessage`.
+
+Requests that carry an `id` get a reply:
+
+```js
+let next = 1;
+const pending = new Map();
+function ask(msg) {
+  return new Promise((resolve, reject) => {
+    const id = next++;
+    pending.set(id, { resolve, reject });
+    parent.postMessage({ hnotes: 1, id, ...msg }, '*');
+  });
+}
+window.addEventListener('message', (e) => {
+  const m = e.data;
+  if (!m || m.hnotes !== 1) return;
+  if (m.type === 'init') start(m.context);              // first message
+  else if (m.type === 'update') redraw(m.source);       // code block edited
+  else if (m.type === 'reply' && pending.has(m.id)) {
+    const p = pending.get(m.id); pending.delete(m.id);
+    m.ok ? p.resolve(m.result) : p.reject(new Error(m.error));
+  }
+});
+parent.postMessage({ hnotes: 1, type: 'ready' }, '*'); // ask for init
+```
+
+| Message | Fields | What it does |
+|---|---|---|
+| `ready` | | hnotes answers `init` with `context`: `kind` (`fence` or `settings`), `plugin` and `theme` (CSS custom properties: set them on `:root` to match the app's look). A code-block view also gets `language`, `source` and `note_path`. |
+| `resize` | `height` | Sets the frame's height, 40–2000 px. Send `document.body.scrollHeight` after drawing. |
+| `call` | `endpoint`, `data` | Calls one of your endpoints. Your plugin gets `UiRequest::View(v)` (`view`, `data`, and `language` and `note_path` in a code block). Whatever it answers comes back as `result`, parsed if it's JSON. At most 256 KB, and at most 4 calls at once. |
+| `getSettings` | | Settings view only. Returns `{ settings, secrets_set }`: the saved values or the defaults, and the names of saved secrets, never their values. |
+| `saveSettings` | `settings`, `secrets` | Settings view only. Values must be strings. In `secrets`, a string sets a secret and `null` clears it. |
+| `openNote` | `path` | Opens a workspace note. |
+| `notify` | `message` | Shows a short toast. |
+
+If a view navigates its frame away, hnotes closes it.
+
+## Schedules and events
+
+**Schedules.** With `server.schedule`, your handler runs every `every_seconds` seconds (30 minimum) with `Trigger::Schedule`. It runs once per workspace that has the plugin enabled, with that workspace's settings. The first run comes one interval after hnotes starts or the plugin is installed.
+
+**Events.** With `subscribe_events`, your handler runs with `Trigger::Event` when something changes in a workspace that has the plugin enabled. `req.event()` returns:
+
+| `kind` | Other fields |
+|---|---|
+| `note.created`, `note.saved` | `path`, `content` |
+| `note.deleted` | `path` |
+| `note.renamed` | `path`, `old_path` |
+| `database.row_created`, `database.row_updated` | `path` (the `.hnotesdb`), `row_id`, `row` |
+| `database.row_deleted` | `path`, `row_id` |
+| `workspace.changed` | none: many files changed at once (a git pull or restore), so rescan |
+
+`source` says who made the change when it wasn't the person in the app: `mcp`, `ai`, `git` or `plugin:<id>`.
+
+Delivery rules:
+- Events arrive after the change and can't stop it; your answer is ignored.
+- You don't get events for your own writes.
+- Writes you make while handling an event raise no events.
+- Event calls have no web or AI access.
+
+## Limits
+
+Each call (endpoint, tick or event) gets:
+- a fixed amount of computation (WASM fuel);
+- 256 MiB of memory;
+- 10,000 host calls, 64 HTTP requests and 120 seconds.
+
+Past those, host calls fail with `Error::Limit`, and running out of fuel stops the call. Files, HTTP bodies and responses are limited to 32 MiB each.
+
+## Testing and debugging
+
+- **Unit tests.** Keep your logic in plain functions and test them with `cargo test`. Off WASM, every `hnotes_plugin` function returns `Error::Failed("not running inside hnotes")`.
+- **Endpoints.** Call your endpoints with `curl` (see Quick start). A failed call answers with `{"error": …}`.
+- **Logs.** `log::*` messages and panics show up in hnotes' server log, tagged with your plugin id.
+- **Failed host calls.** When a host call fails, the error message says why, for example `needs the 'read_files' permission` or `'…' names a hidden or empty path segment`.
+
+## Without Rust: the raw interface
+
+Any language that compiles to plain WASM (no WASI needed) can implement v1 directly.
+
+**The plugin exports:**
+- `memory` (other exports, like Rust's `__data_end`/`__heap_base`, are ignored)
+- `hnotes_alloc(len: i32) -> i32`: returns the address of `len` free bytes, or 0. hnotes calls it to hand you data. A bump allocator is fine, because each call gets a fresh instance.
+- `hnotes_handle(ptr: i32, len: i32) -> i64`: the request envelope is at `ptr`, as UTF-8 JSON: `{ "interface": 1, "plugin", "trigger": "http" | "schedule" | "event", "method", "path", "body" }`. Return `(ptr << 32) | len` of your response body, `0` for an empty one, or a negative number to fail the call (HTTP 500).
+
+**Host functions** are imported from the module `hnotes_v1`. Every one returns an `i64`, one of:
+- `(ptr << 32) | len` of bytes hnotes allocated with your `hnotes_alloc`;
+- `0`: success with no bytes;
+- a negative error code.
+
+| Code | Meaning |
+|---|---|
+| -1 | failed |
+| -2 | not found |
+| -3 | permission denied |
+| -4 | over the call's limits |
+| -5 | invalid input |
+| -6 | too large |
+
+After an error, `last_error()` returns the message.
+
+| Function | Parameters (`i32` unless noted) | Returns |
+|---|---|---|
+| `last_error()` | | message |
+| `log(level, msg)` | level 0 debug, 1 info, 2 warn, 3 error | 0 |
+| `settings()` | | JSON object of strings |
+| `set_status(code)` | HTTP status for this answer | 0 |
+| `file_read(space, path)` | space 0 = workspace, 1 = your data | bytes |
+| `file_write(space, path, data)` | | 0 |
+| `file_list(space, folder)` | | JSON array of paths |
+| `file_delete(space, path)` | space 1 only | 0 |
+| `db_schema(path)` | | schema JSON |
+| `db_query(path, sql)` | | query JSON |
+| `db_create(path, schema_json)` | | 0 |
+| `db_insert(path, fields_json)` | | row JSON |
+| `db_update(path, row_id, fields_json)` | | row JSON |
+| `query(request_json)` | `{ "from", "sql" }` | query JSON |
+| `http_fetch(request_json)` | `{ "url", "method"?, "headers"?: {…}, "body"? \| "body_base64"? }` | `{ "status", "headers", "body" \| "body_base64" }` |
+| `ai_complete(prompt)` | | text |
+
+In the table, every string or byte parameter is passed as two `i32`s, a pointer and a length: `file_write(space, path, data)` is `file_write(space, path_ptr, path_len, data_ptr, data_len)`.
+
+v1 is frozen: functions are never removed or changed, though new ones may be added. A plugin that imports a function its hnotes doesn't have is refused at install, with a message naming the function.
+
+`test-plugin/server/index.wat` is a complete v1 plugin written by hand.
+
+## Checklist
+
+- `server.interface` is `1`, and the crate type is `cdylib`.
+- Every endpoint named in `client` and in `schedule` is listed in `server.endpoints`.
+- You ask only for the permissions you use. Notes need `read_notes`/`write_notes`; other files need `read_files`/`write_files`; your own state needs `plugin_storage`.
+- State lives in `data::`, not in memory or in workspace files.
+- Database cells are keyed by column id.
+- Views are single files with no outside URLs.
+- The zip contains `manifest.json` at the root, the WASM at `server.wasm`, and every view.

@@ -1,17 +1,18 @@
 {
   "id": "moonraker-sync",
   "name": "Moonraker Print Sync",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Polls one or more Moonraker (Klipper) servers and syncs completed prints into a hnotes database.",
   "permissions": [
     "http_fetch",
     "local_http_fetch",
+    "read_databases",
     "write_databases",
-    "read_notes",
-    "write_notes"
+    "plugin_storage"
   ],
   "server": {
     "wasm": "server/index.wasm",
+    "interface": 1,
     "endpoints": [
       "poll"
     ],

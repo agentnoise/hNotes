@@ -8375,7 +8375,7 @@ async fn test_plugins_delete() {
 }
 
 #[tokio::test]
-async fn test_plugins_upload_duplicate() {
+async fn test_plugins_upload_again_updates_in_place() {
     let (app, _tmp) = test_app();
     let zip_bytes = create_test_plugin_zip("dupe-plugin", "Dupe Plugin", "1.0.0");
     let body_data = build_multipart_body("----Boundary", "file", "dupe.zip", "application/zip", &zip_bytes);
@@ -8397,8 +8397,12 @@ async fn test_plugins_upload_duplicate() {
         .header("Content-Type", "multipart/form-data; boundary=----Boundary2")
         .body(Body::from(body_data2))
         .unwrap();
-    let resp = app.oneshot(upload_req2).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    // §82: uploading an installed plugin again updates it (200, not 201).
+    let resp = app.clone().oneshot(upload_req2).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let req = Request::builder().uri("/api/v1/plugins/dupe-plugin").body(Body::empty()).unwrap();
+    let body: serde_json::Value = body_json(app.oneshot(req).await.unwrap().into_body()).await;
+    assert_eq!(body["version"], "1.1.0");
 }
 
 #[tokio::test]
@@ -9156,6 +9160,73 @@ async fn test_plugin_install_refuses_client_js_and_missing_views() {
     assert_eq!(upload_plugin(&app, missing).await, StatusCode::BAD_REQUEST);
 }
 
+/// §82 — only host interface v1 plugins install: a manifest without
+/// `server.interface`, or a WASM built for the old interface, is refused,
+/// and an update that fails these checks leaves the installed version alone.
+#[tokio::test]
+async fn test_plugin_install_requires_host_interface_v1() {
+    let (app, tmp) = test_app();
+    let wasm = include_bytes!("../../test-plugin/server/index.wasm");
+    let no_interface = build_plugin_zip(
+        serde_json::json!({
+            "id": "v0", "name": "V0", "version": "1.0.0",
+            "server": { "wasm": "server/index.wasm", "endpoints": ["go"] }
+        }),
+        &[("server/index.wasm", wasm.as_slice())],
+    );
+    assert_eq!(upload_plugin(&app, no_interface).await, StatusCode::BAD_REQUEST);
+
+    let good = |version: &str, wasm: &[u8]| {
+        build_plugin_zip(
+            serde_json::json!({
+                "id": "v1", "name": "V1", "version": version,
+                "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["go"] }
+            }),
+            &[("server/index.wasm", wasm)],
+        )
+    };
+    assert_eq!(upload_plugin(&app, good("1.0.0", wasm)).await, StatusCode::CREATED);
+    let old_wasm = wat::parse_str(
+        r#"(module
+            (import "hnotes" "hnotes_get_request_body" (func (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "handle_request") (result i32) i32.const 0))"#,
+    )
+    .unwrap();
+    assert_eq!(upload_plugin(&app, good("2.0.0", &old_wasm)).await, StatusCode::BAD_REQUEST);
+
+    let resp = app.clone().oneshot(Request::builder().uri("/api/v1/plugins/v1").body(Body::empty()).unwrap()).await.unwrap();
+    let detail: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(detail["version"], "1.0.0", "a failed update keeps the installed version");
+    assert!(detail.get("legacy_server").is_none());
+
+    // An install from before §82 (no interface) still lists, flagged.
+    let dir = tmp.path().join(crate::plugins::PLUGINS_DIR).join("pre-v1");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("manifest.json"),
+        serde_json::json!({
+            "id": "pre-v1", "name": "Pre v1", "version": "1.0.0",
+            "server": { "wasm": "index.wasm", "endpoints": ["go"] }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let resp = app.clone().oneshot(Request::builder().uri("/api/v1/plugins").body(Body::empty()).unwrap()).await.unwrap();
+    let list: serde_json::Value = body_json(resp.into_body()).await;
+    let old = list["plugins"].as_array().unwrap().iter().find(|p| p["id"] == "pre-v1").expect("the pre-v1 install is listed");
+    assert_eq!(old["legacy_server"], true);
+
+    // Enabled or not, it isn't run.
+    let req = Request::builder().method(Method::PUT).uri("/api/v1/plugins/pre-v1/enable").body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+    let req = Request::builder().method(Method::POST).uri("/api/v1/plugins/pre-v1/go").body(Body::empty()).unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let err: serde_json::Value = body_json(resp.into_body()).await;
+    assert!(err["error"].as_str().unwrap().contains("needs an update"), "{err}");
+}
+
 #[tokio::test]
 async fn test_legacy_client_js_install_still_lists_and_serves_nothing() {
     let (app, tmp) = test_app();
@@ -9194,7 +9265,7 @@ async fn test_dispatch_endpoint_returns_404_when_not_declared() {
             "id": "dispatch-test-1",
             "name": "Dispatch Test",
             "version": "1.0.0",
-            "server": { "wasm": "server/index.wasm", "endpoints": ["allowed"] }
+            "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["allowed"] }
         }),
         &[("server/index.wasm", wasm.as_slice())],
     );
@@ -9226,7 +9297,7 @@ async fn test_dispatch_endpoint_requires_enabled_plugin() {
             "id": "dispatch-test-2",
             "name": "Dispatch Test",
             "version": "1.0.0",
-            "server": { "wasm": "server/index.wasm", "endpoints": ["ping"] }
+            "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["ping"] }
         }),
         &[("server/index.wasm", wasm.as_slice())],
     );
@@ -9251,7 +9322,8 @@ async fn test_dispatch_endpoint_calls_wasm_handle_request() {
             "id": "dispatch-test-3",
             "name": "Dispatch Test",
             "version": "1.0.0",
-            "server": { "wasm": "server/index.wasm", "endpoints": ["ping", "echo"] }
+            "permissions": ["read_notes", "write_notes"],
+            "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["ping", "echo", "command"] }
         }),
         &[("server/index.wasm", wasm.as_slice())],
     );
@@ -9264,23 +9336,36 @@ async fn test_dispatch_endpoint_calls_wasm_handle_request() {
         .unwrap();
     assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
 
-    // Successful dispatch — the minimal test WASM returns ptr 0 → empty
-    // string. Important assertion: 200 OK + the JSON content-type, proving
-    // the route is wired and handle_request was actually called.
+    // `ping` runs the test plugin's file exercise: it writes a marker note
+    // and answers with the workspace's notes.
     let req = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/plugins/dispatch-test-3/ping")
         .header("Content-Type", "application/json")
         .body(Body::from(r#"{"hello":"world"}"#))
         .unwrap();
-    let resp = app.oneshot(req).await.unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let ct = resp
         .headers()
         .get(axum::http::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
+        .unwrap_or("")
+        .to_string();
     assert!(ct.contains("application/json"), "got {}", ct);
+    let notes: Vec<String> = body_json(resp.into_body()).await;
+    assert!(notes.contains(&"plugin-marker.md".to_string()), "{notes:?}");
+    assert!(notes.contains(&"plugin-readback.md".to_string()), "{notes:?}");
+
+    // §82: the plugin is told which endpoint was called (`command` answers
+    // as a slash command would).
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/plugins/dispatch-test-3/command")
+        .body(Body::from(r#"{"kind":"slash","command":"stamp","note_path":null,"selection":""}"#))
+        .unwrap();
+    let reply: serde_json::Value = body_json(app.oneshot(req).await.unwrap().into_body()).await;
+    assert_eq!(reply["insert"], "[hnotes-test-plugin stamp]");
 }
 
 #[tokio::test]
@@ -9324,7 +9409,7 @@ async fn test_get_plugin_detail_exposes_client_declarations() {
                 "commands": [{ "id": "go", "title": "Go", "endpoint": "ping" }],
                 "fences": [{ "language": "pong", "endpoint": "ping" }]
             },
-            "server": { "wasm": "server/index.wasm", "endpoints": ["ping"] }
+            "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["ping"] }
         }),
         &[
             ("server/index.wasm", include_bytes!("../../test-plugin/server/index.wasm").as_slice()),
@@ -10343,21 +10428,22 @@ async fn test_plugins_are_per_workspace_with_server_side_secrets() {
 #[tokio::test]
 async fn test_database_row_writes_raise_plugin_events() {
     let (app, tmp) = test_app();
-    // Records each event body into its private storage as event.json.
+    // Records each request envelope into its own data as last.json.
     let wasm = wat::parse_str(
         r#"
         (module
-          (import "hnotes" "hnotes_get_request_body" (func $body (param i32 i32) (result i32)))
-          (import "hnotes" "hnotes_file_write" (func $fw (param i32 i32 i32 i32) (result i32)))
-          (memory (export "memory") 1)
-          (data (i32.const 0) "event.json")
-          (data (i32.const 600) "ok")
-          (func (export "handle_request") (result i32)
-            (local $len i32)
-            (local.set $len (call $body (i32.const 1024) (i32.const 8192)))
-            (if (i32.gt_s (local.get $len) (i32.const 0))
-              (then (drop (call $fw (i32.const 0) (i32.const 10) (i32.const 1024) (local.get $len)))))
-            i32.const 600))
+          (import "hnotes_v1" "file_write" (func $fw (param i32 i32 i32 i32 i32) (result i64)))
+          (memory (export "memory") 2)
+          (global $heap (mut i32) (i32.const 65536))
+          (data (i32.const 0) "last.json")
+          (func (export "hnotes_alloc") (param $n i32) (result i32)
+            (local $p i32)
+            (local.set $p (global.get $heap))
+            (global.set $heap (i32.add (local.get $p) (local.get $n)))
+            (local.get $p))
+          (func (export "hnotes_handle") (param $p i32) (param $l i32) (result i64)
+            (drop (call $fw (i32.const 1) (i32.const 0) (i32.const 9) (local.get $p) (local.get $l)))
+            (i64.const 0)))
     "#,
     )
     .unwrap();
@@ -10365,7 +10451,7 @@ async fn test_database_row_writes_raise_plugin_events() {
         serde_json::json!({
             "id": "row-listener", "name": "Row listener", "version": "1.0.0",
             "permissions": ["subscribe_events", "plugin_storage"],
-            "server": { "wasm": "server/index.wasm", "endpoints": ["go"] }
+            "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["go"] }
         }),
         &[("server/index.wasm", wasm.as_slice())],
     );
@@ -10390,7 +10476,7 @@ async fn test_database_row_writes_raise_plugin_events() {
     assert_eq!(resp.status(), StatusCode::CREATED);
     let row: serde_json::Value = body_json(resp.into_body()).await;
 
-    let recorded = tmp.path().join(".hnotes/plugins/row-listener/event.json");
+    let recorded = tmp.path().join(".hnotes/plugins/row-listener/last.json");
     let mut event = None;
     for _ in 0..40 {
         if let Ok(s) = std::fs::read_to_string(&recorded) {
@@ -10399,7 +10485,9 @@ async fn test_database_row_writes_raise_plugin_events() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    let event: serde_json::Value = serde_json::from_str(&event.expect("the plugin heard the row write")).unwrap();
+    let envelope: serde_json::Value = serde_json::from_str(&event.expect("the plugin heard the row write")).unwrap();
+    assert_eq!(envelope["trigger"], "event");
+    let event: serde_json::Value = serde_json::from_str(envelope["body"].as_str().unwrap()).unwrap();
     assert_eq!(event["type"], "database.row_created");
     assert_eq!(event["path"], "prints.hnotesdb");
     assert_eq!(event["row_id"], row["id"]);

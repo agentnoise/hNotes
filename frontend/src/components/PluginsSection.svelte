@@ -130,8 +130,14 @@
     installing = true;
     installError = '';
     try {
-      await installPlugin(file);
-      showToast(`Plugin installed: ${file.name}`);
+      const known = new Set(getPlugins().map((p) => p.id));
+      const installed = await installPlugin(file);
+      // §82: uploading an installed plugin again updates it in place.
+      showToast(
+        installed && known.has(installed.id)
+          ? `Plugin updated: ${installed.name} ${installed.version}`
+          : `Plugin installed: ${installed?.name ?? file.name}`,
+      );
     } catch (err) {
       installError = err instanceof Error ? err.message : 'Installation failed';
       showToast(`Installation failed: ${installError}`);
@@ -352,10 +358,12 @@
           <span class="col-version">{plugin.version}</span>
           <span class="col-status">
             <span class="status-badge status-{plugin.status}">{formatStatus(plugin.status)}</span>
-            {#if plugin.legacy_client}
+            {#if plugin.legacy_server || plugin.legacy_client}
               <span
                 class="status-badge status-legacy"
-                title="Built for an older hnotes: its app code no longer runs. Its server part still works. Install an update."
+                title={plugin.legacy_server
+                  ? 'Built for an older hnotes: it no longer runs. Install an update.'
+                  : 'Built for an older hnotes: its app code no longer runs. Its server part still works. Install an update.'}
               >Needs update</span>
             {/if}
           </span>
@@ -467,7 +475,7 @@
             {:else if !expandedDetail?.client?.settings_view}
               <p class="settings-info">This plugin has no settings.</p>
             {/if}
-            {#if !settingsLoading && expandedDetail?.client?.settings_view && !expandedDetail.legacy_client}
+            {#if !settingsLoading && expandedDetail?.client?.settings_view && !expandedDetail.legacy_client && !expandedDetail.legacy_server}
               <PluginView
                 pluginId={expandedDetail.id}
                 view={expandedDetail.client.settings_view}

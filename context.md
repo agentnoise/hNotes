@@ -48,11 +48,13 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 │   └── public/           # Static assets
 ├── data/                 # Runtime data directory (gitignored, volume-mounted)
 ├── documentation/        # Developer docs: API references, deployment, builds, modules, security
-│                         #   (feature guides live in the hnotes workspace, folder "hnotes Docs")
+│                         #   (feature guides live in the hnotes workspace, folder "hnotes Docs");
+│                         #   plugin_guide.md = how to write a plugin (host interface v1)
 ├── goals/                # Development goal files per phase (active + archived/)
 ├── critique/             # Code review outputs (active + archived/)
 ├── moonraker-sync-plugin/ # Bundled hnotes plugin (§40): Moonraker → .hnotesdb sync
-├── test-plugin/          # Minimal hnotes plugin used by runtime tests
+├── test-plugin/          # Hand-written WAT plugin exercising every plugin surface (API tests use its wasm)
+├── plugin-sdk/           # `hnotes-plugin` Rust crate: helper library for plugins (host interface v1, §82)
 ├── screenshots/          # UI screenshots for review
 ├── config.yaml           # Backend runtime config
 ├── Cargo.toml            # Backend manifest
