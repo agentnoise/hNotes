@@ -900,6 +900,8 @@ mod tests {
       (import "hnotes_v1" "file_list" (func $file_list (param i32 i32 i32) (result i64)))
       (import "hnotes_v1" "file_delete" (func $file_delete (param i32 i32 i32) (result i64)))
       (import "hnotes_v1" "file_swap" (func $file_swap (param i32 i32 i32 i32 i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "file_read_range" (func $file_read_range (param i32 i32 i32 i64 i32) (result i64)))
+      (import "hnotes_v1" "file_stat" (func $file_stat (param i32 i32 i32) (result i64)))
       (import "hnotes_v1" "db_schema" (func $db_schema (param i32 i32) (result i64)))
       (import "hnotes_v1" "db_query" (func $db_query (param i32 i32 i32 i32) (result i64)))
       (import "hnotes_v1" "db_create" (func $db_create (param i32 i32 i32 i32) (result i64)))
@@ -1327,6 +1329,48 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("s")).unwrap(), "c");
         assert_eq!(std::fs::read_to_string(dir.join("t")).unwrap(), "x");
         assert!(!tmp.path().join("t").exists());
+    }
+
+    /// `file_read_range` reads part of a file, even one too big for
+    /// `file_read`; `file_stat` gives its size and change time.
+    #[tokio::test]
+    async fn test_file_read_range_and_stat() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("m.bin"), b"0123456789").unwrap();
+        let big = std::fs::File::create(tmp.path().join("big.bin")).unwrap();
+        big.set_len(40 * 1024 * 1024).unwrap();
+        drop(big);
+        {
+            use std::io::{Seek, SeekFrom, Write};
+            let mut f = std::fs::OpenOptions::new().write(true).open(tmp.path().join("big.bin")).unwrap();
+            f.seek(SeekFrom::Start(40 * 1024 * 1024 - 3)).unwrap();
+            f.write_all(b"end").unwrap();
+        }
+        let perms = [PluginPermission::ReadFiles];
+        let run = |expr: &str| returning(&[(0, "m.bin"), (16, "big.bin")], expr);
+
+        let rt = loaded("rr1", &run("(call $file_read_range (i32.const 0) (i32.const 0) (i32.const 5) (i64.const 3) (i32.const 4))"), &perms, tmp.path()).await;
+        assert_eq!(call_text(&rt, "rr1", tmp.path()).await, "3456");
+        // Running off the end gives what is there; past the end, nothing.
+        let rt = loaded("rr2", &run("(call $file_read_range (i32.const 0) (i32.const 0) (i32.const 5) (i64.const 8) (i32.const 100))"), &perms, tmp.path()).await;
+        assert_eq!(call_text(&rt, "rr2", tmp.path()).await, "89");
+        let rt = loaded("rr3", &run("(call $file_read_range (i32.const 0) (i32.const 0) (i32.const 5) (i64.const 50) (i32.const 4))"), &perms, tmp.path()).await;
+        assert_eq!(call_text(&rt, "rr3", tmp.path()).await, "");
+        // A 40 MiB file: file_read refuses it, a range of it is fine.
+        let rt = loaded("rr4", &run("(call $file_read (i32.const 0) (i32.const 16) (i32.const 7))"), &perms, tmp.path()).await;
+        assert!(call_err(&rt, "rr4", tmp.path()).await.contains("error -6"));
+        let rt = loaded("rr5", &run("(call $file_read_range (i32.const 0) (i32.const 16) (i32.const 7) (i64.const 41943037) (i32.const 3))"), &perms, tmp.path()).await;
+        assert_eq!(call_text(&rt, "rr5", tmp.path()).await, "end");
+
+        let rt = loaded("st", &run("(call $file_stat (i32.const 0) (i32.const 0) (i32.const 5))"), &perms, tmp.path()).await;
+        let stat: serde_json::Value = serde_json::from_str(&call_text(&rt, "st", tmp.path()).await).unwrap();
+        assert_eq!(stat["size"], 10);
+        assert_eq!(stat["is_dir"], false);
+        assert!(stat["modified_ms"].as_i64().unwrap() > 1_600_000_000_000);
+
+        // Same permission rule as file_read.
+        let rt = loaded("rr6", &run("(call $file_stat (i32.const 0) (i32.const 0) (i32.const 5))"), &[], tmp.path()).await;
+        assert!(call_err(&rt, "rr6", tmp.path()).await.contains("error -3"));
     }
 
     #[tokio::test]

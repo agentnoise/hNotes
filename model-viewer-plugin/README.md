@@ -59,7 +59,7 @@ Supported formats:
 | The file doesn't exist | File not found: … |
 | Not a `.stl`/`.3mf` name | … is not a model: the viewer shows .stl and .3mf files |
 | The content isn't STL or 3MF | … is not an STL or 3MF model |
-| The file is over 32 MiB | … is too large; the limit is 32 MiB |
+| The file is over 128 MiB | … is too large; the limit is 128 MiB |
 | More than 5,000,000 triangles | The model has N triangles; the viewer shows at most 5,000,000 |
 | A damaged 3MF (bad zip, bad compressed data, triangle pointing past the vertex list, missing object) | A message saying which |
 | The `read_files` permission is missing | Not allowed to read …: needs the 'read_files' permission |
@@ -68,17 +68,17 @@ Supported formats:
 
 ## Limits
 
-- **Files up to 32 MiB.** That's the most hnotes reads for a plugin.
-- **Up to 5,000,000 triangles.** The GPU needs about 48 bytes per triangle. A binary STL at the 32 MiB cap holds about 670,000 triangles, so the triangle limit only applies to 3MF and ASCII files.
-- **Load time.** The file comes over in 12 MiB chunks (16 MiB of base64; a view call's answer can be up to hnotes' 32 MiB response limit), so a 30 MB STL takes three calls.
-- **Each chunk call reads the whole file again.** hnotes has no ranged read; with at most three chunks this costs little.
-- **The file changing mid-load.** Each chunk carries a fingerprint of the file. If the file changes while loading, the view starts over once, then gives up with a message.
+- **Needs hnotes 0.58 or later** (version 1.1 reads files in ranges; 1.0 works on older hnotes, up to 32 MiB).
+- **Files up to 128 MiB.** Each chunk is read with `files::read_range`, so only the chunk's bytes (plus the first 512, to recognise the format) are read per call, and hnotes' 32 MiB single-read limit doesn't apply.
+- **Up to 5,000,000 triangles.** The GPU needs about 48 bytes per triangle. A binary STL at the 128 MiB cap holds about 2,700,000 triangles, so the triangle limit only applies to 3MF and ASCII files.
+- **Load time.** The file comes over in 4 MiB chunks, up to four calls at a time, so a 30 MB STL takes eight calls. Bigger chunks would fit hnotes' 32 MiB answer limit, but base64-encoding 12 MiB in one call runs out of the plugin's work budget (fuel).
+- **The file changing mid-load.** Each chunk carries a fingerprint: the file's size and last-change time (`files::stat`). If the file changes while loading, the view starts over once, then gives up with a message.
 
 ## Why the view parses, not the server
 
 The server part only checks the path, recognises the format from the first bytes, and sends the raw bytes in chunks. The JavaScript in the view parses them. The reasons:
 
-- **Every view call is a fresh WASM instance with no memory, and there is no ranged read.** If the server parsed, it would have to re-parse the whole model for every chunk, or cache the result in plugin storage. Caching needs the `plugin_storage` permission and has no reliable invalidation, because a plugin can't see a file's modification time.
+- **Every view call is a fresh WASM instance with no memory.** If the server parsed, it would have to re-parse the whole model for every chunk, or cache the result in plugin storage, which needs the `plugin_storage` permission.
 - **Fuel.** A 30 MB 3MF can hold 150 MB or more of XML. Inflating and scanning that inside the 1,000,000,000-fuel budget, in 256 MiB of memory, is not safe. In the browser it takes about 0.5 s for 600,000 triangles (43 MB of XML).
 - **Smaller transfers for 3MF.** The compressed zip is smaller than the mesh it holds, so sending the zip moves fewer bytes. For binary STL the raw file is only about 40% larger than a float mesh, so the difference is small.
 - **A tiny server part** (about 140 KB of WASM) that needs only `read_files`.

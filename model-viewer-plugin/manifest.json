@@ -1,7 +1,7 @@
 {
   "id": "model-viewer",
   "name": "3D model viewer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A `model` code block that shows an STL or 3MF file from the workspace in 3D: drag to turn, wheel or pinch to zoom, with its size in mm.",
   "permissions": ["read_files"],
   "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["file", "insert"] },

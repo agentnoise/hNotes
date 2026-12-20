@@ -19,6 +19,8 @@ extern "C" {
     pub fn file_list(space: i32, p: *const u8, l: i32) -> i64;
     pub fn file_delete(space: i32, p: *const u8, l: i32) -> i64;
     pub fn file_swap(space: i32, p: *const u8, l: i32, op: *const u8, ol: i32, np: *const u8, nl: i32) -> i64;
+    pub fn file_read_range(space: i32, p: *const u8, l: i32, offset: i64, len: i32) -> i64;
+    pub fn file_stat(space: i32, p: *const u8, l: i32) -> i64;
     pub fn db_schema(p: *const u8, l: i32) -> i64;
     pub fn db_query(p: *const u8, l: i32, sp: *const u8, sl: i32) -> i64;
     pub fn db_create(p: *const u8, l: i32, sp: *const u8, sl: i32) -> i64;
@@ -58,6 +60,12 @@ mod native {
         -1
     }
     pub unsafe fn file_swap(_: i32, _: *const u8, _: i32, _: *const u8, _: i32, _: *const u8, _: i32) -> i64 {
+        -1
+    }
+    pub unsafe fn file_read_range(_: i32, _: *const u8, _: i32, _: i64, _: i32) -> i64 {
+        -1
+    }
+    pub unsafe fn file_stat(_: i32, _: *const u8, _: i32) -> i64 {
         -1
     }
     pub unsafe fn db_schema(_: *const u8, _: i32) -> i64 {

@@ -16,6 +16,18 @@ pub fn read(path: &str) -> Result<Vec<u8>> {
     abi::call(|| unsafe { abi::file_read(abi::SPACE_DATA, path.as_ptr(), path.len() as i32) })
 }
 
+/// Up to `len` bytes from byte `offset` (see [`crate::files::read_range`]).
+/// Needs hnotes 0.58 or later.
+pub fn read_range(path: &str, offset: u64, len: usize) -> Result<Vec<u8>> {
+    crate::files::range_in(abi::SPACE_DATA, path, offset, len)
+}
+
+/// The file's size and last change (see [`crate::files::stat`]). Needs
+/// hnotes 0.58 or later.
+pub fn stat(path: &str) -> Result<crate::files::Stat> {
+    crate::files::stat_in(abi::SPACE_DATA, path)
+}
+
 /// The file as text (invalid UTF-8 replaced).
 pub fn read_string(path: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&read(path)?).into_owned())

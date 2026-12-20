@@ -81,6 +81,8 @@ pub const HOST_FUNCTIONS: &[&str] = &[
     "file_list",
     "file_delete",
     "file_swap",
+    "file_read_range",
+    "file_stat",
     "db_schema",
     "db_query",
     "db_create",
@@ -425,6 +427,42 @@ fn is_database_file(rel: &str) -> bool {
 }
 
 /// Read a file without loading more than [`MAX_IO_BYTES`].
+/// The path a read (`file_read`, `file_read_range`, `file_stat`) of `rel`
+/// in `space` may open, after the permission checks.
+fn readable_path(c: &mut Caller<'_, HostState>, space: i32, p: i32, l: i32) -> Result<PathBuf, Fail> {
+    let rel = arg_str(c, p, l)?;
+    let root = root(c)?;
+    match space {
+        SPACE_WORKSPACE => {
+            if !(has(c, PluginPermission::ReadFiles) || (is_note(&rel) && has(c, PluginPermission::ReadNotes))) {
+                return fail(
+                    ERR_PERMISSION,
+                    if is_note(&rel) { "needs the 'read_notes' or 'read_files' permission" } else { "needs the 'read_files' permission" },
+                );
+            }
+            workspace_file(&root, &rel)
+        }
+        SPACE_DATA => {
+            need(c, PluginPermission::PluginStorage)?;
+            data_file(&root, &plugin_id(c), &rel)
+        }
+        _ => fail(ERR_INVALID, format!("unknown space {space}")),
+    }
+}
+
+/// Up to `len` bytes of the file at `path` from `offset`.
+fn read_file_range(path: &Path, offset: u64, len: usize) -> Result<Vec<u8>, Fail> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).map_err(io_fail)?;
+    if file.metadata().map_err(io_fail)?.is_dir() {
+        return fail(ERR_INVALID, "that's a folder");
+    }
+    file.seek(SeekFrom::Start(offset)).map_err(io_fail)?;
+    let mut out = Vec::new();
+    file.take(len as u64).read_to_end(&mut out).map_err(io_fail)?;
+    Ok(out)
+}
+
 fn read_file(path: &Path) -> Result<Vec<u8>, Fail> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(io_fail)?;
@@ -534,28 +572,52 @@ pub fn register(linker: &mut Linker<HostState>) -> Result<(), RuntimeError> {
     linker
         .func_wrap(m, "file_read", |mut c: Caller<'_, HostState>, space: i32, p: i32, l: i32| -> i64 {
             host(&mut c, false, |c| {
-                let rel = arg_str(c, p, l)?;
-                let root = root(c)?;
-                let path = match space {
-                    SPACE_WORKSPACE => {
-                        if !(has(c, PluginPermission::ReadFiles) || (is_note(&rel) && has(c, PluginPermission::ReadNotes))) {
-                            return fail(
-                                ERR_PERMISSION,
-                                if is_note(&rel) { "needs the 'read_notes' or 'read_files' permission" } else { "needs the 'read_files' permission" },
-                            );
-                        }
-                        workspace_file(&root, &rel)?
-                    }
-                    SPACE_DATA => {
-                        need(c, PluginPermission::PluginStorage)?;
-                        data_file(&root, &plugin_id(c), &rel)?
-                    }
-                    _ => return fail(ERR_INVALID, format!("unknown space {space}")),
-                };
+                let path = readable_path(c, space, p, l)?;
                 read_file(&path).map(Out::Bytes)
             })
         })
         .map_err(|x| e("file_read", x))?;
+
+    // Part of a file: up to `len` bytes from `offset` (fewer at the end,
+    // none past it). Works on files of any size; one read is still capped at
+    // MAX_IO_BYTES. Since hnotes 0.58.
+    linker
+        .func_wrap(
+            m,
+            "file_read_range",
+            |mut c: Caller<'_, HostState>, space: i32, p: i32, l: i32, offset: i64, len: i32| -> i64 {
+                host(&mut c, false, |c| {
+                    if offset < 0 || len < 0 {
+                        return fail(ERR_INVALID, "offset and length can't be negative");
+                    }
+                    if len as usize > MAX_IO_BYTES {
+                        return fail(ERR_TOO_LARGE, format!("one read is at most {MAX_IO_BYTES} bytes"));
+                    }
+                    let path = readable_path(c, space, p, l)?;
+                    read_file_range(&path, offset as u64, len as usize).map(Out::Bytes)
+                })
+            },
+        )
+        .map_err(|x| e("file_read_range", x))?;
+
+    // A file's size and last change, as JSON `{"size", "modified_ms",
+    // "is_dir"}`. Since hnotes 0.58.
+    linker
+        .func_wrap(m, "file_stat", |mut c: Caller<'_, HostState>, space: i32, p: i32, l: i32| -> i64 {
+            host(&mut c, false, |c| {
+                let path = readable_path(c, space, p, l)?;
+                let meta = std::fs::metadata(&path).map_err(io_fail)?;
+                let modified_ms = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                let json = serde_json::json!({ "size": meta.len(), "modified_ms": modified_ms, "is_dir": meta.is_dir() });
+                Ok(Out::Bytes(json.to_string().into_bytes()))
+            })
+        })
+        .map_err(|x| e("file_stat", x))?;
 
     linker
         .func_wrap(

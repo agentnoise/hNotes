@@ -22,6 +22,43 @@ pub fn read(path: &str) -> Result<Vec<u8>> {
     abi::call(|| unsafe { abi::file_read(abi::SPACE_WORKSPACE, path.as_ptr(), path.len() as i32) })
 }
 
+/// Up to `len` bytes of the file from byte `offset`: fewer at the end of the
+/// file, none past it. Works on files of any size (a single [`read`] stops at
+/// 32 MiB); one call returns at most 32 MiB. Needs hnotes 0.58 or later.
+pub fn read_range(path: &str, offset: u64, len: usize) -> Result<Vec<u8>> {
+    range_in(abi::SPACE_WORKSPACE, path, offset, len)
+}
+
+/// The file's size and when it last changed, without reading it. Needs
+/// hnotes 0.58 or later.
+pub fn stat(path: &str) -> Result<Stat> {
+    stat_in(abi::SPACE_WORKSPACE, path)
+}
+
+/// What [`stat`] tells about a file.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Stat {
+    /// Size in bytes.
+    pub size: u64,
+    /// Last change, milliseconds since 1970 (0 when the system can't say).
+    pub modified_ms: i64,
+    /// A folder, not a file.
+    pub is_dir: bool,
+}
+
+pub(crate) fn range_in(space: i32, path: &str, offset: u64, len: usize) -> Result<Vec<u8>> {
+    let offset = i64::try_from(offset).map_err(|_| crate::Error::Invalid("offset is too large".into()))?;
+    let len = i32::try_from(len).map_err(|_| crate::Error::TooLarge("one read is at most 32 MiB".into()))?;
+    // SAFETY: pointers to live, correctly sized buffers.
+    abi::call(|| unsafe { abi::file_read_range(space, path.as_ptr(), path.len() as i32, offset, len) })
+}
+
+pub(crate) fn stat_in(space: i32, path: &str) -> Result<Stat> {
+    // SAFETY: pointers to live, correctly sized buffers.
+    let out = abi::call(|| unsafe { abi::file_stat(space, path.as_ptr(), path.len() as i32) })?;
+    Ok(serde_json::from_slice(&out)?)
+}
+
 /// The file as text (invalid UTF-8 replaced).
 pub fn read_string(path: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&read(path)?).into_owned())

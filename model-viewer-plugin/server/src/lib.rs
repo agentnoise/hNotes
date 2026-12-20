@@ -14,12 +14,18 @@ use serde::Deserialize;
 hnotes_plugin::entry!(handle);
 
 /// Raw bytes per chunk. The 256 KB view-call limit covers only what a view
-/// sends; a reply may be up to the 32 MiB response limit. 12 MiB is 16 MiB
-/// as base64, so a model takes at most three calls.
-pub const CHUNK: usize = 12 * 1024 * 1024;
+/// sends; a reply may be up to the 32 MiB response limit. What bounds a
+/// chunk is the plugin's work budget (fuel): base64-encoding and quoting
+/// 12 MiB in one call ran out of it; 4 MiB chunks load a 50 MB STL fine.
+pub const CHUNK: usize = 4 * 1024 * 1024;
 
-/// hnotes refuses files over 32 MiB; say so before asking.
-pub const MAX_FILE: usize = 32 * 1024 * 1024;
+/// The largest model this viewer loads. Chunks are read with
+/// `files::read_range`, so hnotes' 32 MiB single-read limit doesn't apply;
+/// this keeps the browser's copy and GPU buffers sensible.
+pub const MAX_FILE: u64 = 128 * 1024 * 1024;
+
+/// Bytes read from the start of the file to tell STL from 3MF.
+pub const HEAD: usize = 512;
 
 const PLACEHOLDER: &str = "path/to/model.stl";
 
@@ -52,35 +58,46 @@ fn handle(req: Request) -> Result<Response> {
 pub struct FileCall {
     pub path: String,
     #[serde(default)]
-    pub offset: usize,
+    pub offset: u64,
 }
 
 fn serve_chunk(call: &FileCall, note_path: Option<&str>) -> Result<Response> {
     let path = resolve_path(&call.path, note_path).map_err(Error::new)?;
-    let bytes = files::read(&path).map_err(|e| read_error(e, &path))?;
-    chunk_reply(&path, &bytes, call.offset).map(|v| v.into()).map_err(Error::new)
+    let st = files::stat(&path).map_err(|e| read_error(e, &path))?;
+    if st.is_dir {
+        return Err(Error::new(format!("{path} is a folder, not a model")));
+    }
+    let head = files::read_range(&path, 0, HEAD).map_err(|e| read_error(e, &path))?;
+    let (kind, len) = plan_chunk(&path, st.size, &head, call.offset).map_err(Error::new)?;
+    let data = files::read_range(&path, call.offset, len).map_err(|e| read_error(e, &path))?;
+    Ok(chunk_reply(&path, st.size, kind, &fingerprint(st.size, st.modified_ms), call.offset, &data).into())
+}
+
+/// Check a chunk request against the file (its size and first bytes):
+/// the model's kind and how many bytes to read from `offset`.
+pub fn plan_chunk(path: &str, size: u64, head: &[u8], offset: u64) -> std::result::Result<(&'static str, usize), String> {
+    if size > MAX_FILE {
+        return Err(format!("{path} is too large ({}); the limit is 128 MiB", human_size(size)));
+    }
+    let kind = sniff(head, size).ok_or_else(|| format!("{path} is not an STL or 3MF model (its content doesn't look like one)"))?;
+    if offset > size {
+        return Err(format!("offset {offset} is past the end of {path}"));
+    }
+    Ok((kind, (size - offset).min(CHUNK as u64) as usize))
 }
 
 /// The reply for one chunk: the file's facts (so the view can check the
-/// file didn't change between chunks) and `CHUNK` bytes from `offset`.
-pub fn chunk_reply(path: &str, bytes: &[u8], offset: usize) -> std::result::Result<Value, String> {
-    if bytes.len() > MAX_FILE {
-        return Err(format!("{path} is too large ({}); the limit is 32 MiB", human_size(bytes.len())));
-    }
-    let kind = sniff(bytes).ok_or_else(|| format!("{path} is not an STL or 3MF model (its content doesn't look like one)"))?;
-    if offset > bytes.len() {
-        return Err(format!("offset {offset} is past the end of {path}"));
-    }
-    let end = (offset + CHUNK).min(bytes.len());
-    Ok(json!({
+/// file didn't change between chunks) and the chunk's bytes from `offset`.
+pub fn chunk_reply(path: &str, size: u64, kind: &str, fingerprint: &str, offset: u64, data: &[u8]) -> Value {
+    json!({
         "path": path,
-        "size": bytes.len(),
+        "size": size,
         "kind": kind,
-        "fingerprint": fingerprint(bytes),
+        "fingerprint": fingerprint,
         "offset": offset,
-        "length": end - offset,
-        "data": b64_encode(&bytes[offset..end]),
-    }))
+        "length": data.len(),
+        "data": b64_encode(data),
+    })
 }
 
 /// Turn a failed read into a message for the block.
@@ -88,7 +105,7 @@ pub fn read_error(e: Error, path: &str) -> Error {
     let msg = match &e {
         Error::NotFound(_) => format!("File not found: {path}"),
         Error::PermissionDenied(m) => format!("Not allowed to read {path}: {m}"),
-        Error::TooLarge(_) => format!("{path} is too large; the limit is 32 MiB"),
+        Error::TooLarge(_) => format!("{path} is too large; the limit is 128 MiB"),
         Error::Invalid(m) => format!("Can't read {path}: {m}"),
         Error::Limit(m) => format!("Too many reads at once, try again ({m})"),
         _ => format!("Couldn't read {path}: {}", e.message()),
@@ -157,49 +174,33 @@ pub fn model_ext(path: &str) -> Option<&'static str> {
 }
 
 /// What the bytes are: `3mf` (a zip), `stl-binary` or `stl-ascii`.
-pub fn sniff(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"PK\x03\x04") {
+pub fn sniff(head: &[u8], size: u64) -> Option<&'static str> {
+    if head.starts_with(b"PK\x03\x04") {
         return Some("3mf");
     }
-    if bytes.len() >= 84 {
-        let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as u64;
-        if 84 + 50 * n == bytes.len() as u64 {
+    if head.len() >= 84 {
+        let n = u32::from_le_bytes([head[80], head[81], head[82], head[83]]) as u64;
+        if 84 + 50 * n == size {
             return Some("stl-binary");
         }
     }
-    let start = bytes.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(bytes.len());
-    let head = &bytes[start..bytes.len().min(start + 5)];
-    if head.eq_ignore_ascii_case(b"solid") {
+    let start = head.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(head.len());
+    let word = &head[start..head.len().min(start + 5)];
+    if word.eq_ignore_ascii_case(b"solid") {
         return Some("stl-ascii");
     }
     // A binary STL whose triangle count is off (some exporters) still has
     // 50-byte records after the header.
-    if bytes.len() > 84 && (bytes.len() - 84).is_multiple_of(50) {
+    if size > 84 && (size - 84).is_multiple_of(50) {
         return Some("stl-binary");
     }
     None
 }
 
-/// A cheap check that the file didn't change between chunk calls: size,
-/// the first and last 64 KiB, and 4 KiB from every MiB (FNV-1a).
-pub fn fingerprint(bytes: &[u8]) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |s: &[u8]| {
-        for &b in s {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
-    eat(&(bytes.len() as u64).to_le_bytes());
-    let n = bytes.len();
-    eat(&bytes[..n.min(65_536)]);
-    eat(&bytes[n.saturating_sub(65_536)..]);
-    let mut i = 1 << 20;
-    while i < n {
-        eat(&bytes[i..n.min(i + 4096)]);
-        i += 1 << 20;
-    }
-    format!("{h:016x}")
+/// What the view compares between chunk calls to notice the file changing
+/// under it: its size and last-change time.
+pub fn fingerprint(size: u64, modified_ms: i64) -> String {
+    format!("{size:x}-{modified_ms:x}")
 }
 
 /// Standard base64 with padding (what the view's `atob` reads).
@@ -215,7 +216,7 @@ pub fn b64_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn human_size(n: usize) -> String {
+fn human_size(n: u64) -> String {
     format!("{:.1} MB", n as f64 / 1_048_576.0)
 }
 
@@ -322,65 +323,68 @@ mod tests {
 
     #[test]
     fn sniffs_models() {
-        assert_eq!(sniff(&binary_stl(2)), Some("stl-binary"));
+        let two = binary_stl(2);
+        assert_eq!(sniff(&two, two.len() as u64), Some("stl-binary"));
         // A binary STL whose header starts with "solid" is still binary.
         let mut b = binary_stl(1);
         b[..5].copy_from_slice(b"solid");
-        assert_eq!(sniff(&b), Some("stl-binary"));
-        assert_eq!(sniff(b"  solid cube\nfacet normal 0 0 1\n"), Some("stl-ascii"));
-        assert_eq!(sniff(b"PK\x03\x04rest"), Some("3mf"));
-        assert_eq!(sniff(b"hello"), None);
-        assert_eq!(sniff(b""), None);
+        assert_eq!(sniff(&b, b.len() as u64), Some("stl-binary"));
+        assert_eq!(sniff(b"  solid cube\nfacet normal 0 0 1\n", b"  solid cube\nfacet normal 0 0 1\n".len() as u64), Some("stl-ascii"));
+        assert_eq!(sniff(b"PK\x03\x04rest", b"PK\x03\x04rest".len() as u64), Some("3mf"));
+        assert_eq!(sniff(b"hello", b"hello".len() as u64), None);
+        assert_eq!(sniff(b"", b"".len() as u64), None);
         let mut wrong_count = binary_stl(3);
         wrong_count[80] = 9;
-        assert_eq!(sniff(&wrong_count), Some("stl-binary"));
+        assert_eq!(sniff(&wrong_count, wrong_count.len() as u64), Some("stl-binary"));
+    }
+
+    /// Serve `bytes` the way serve_chunk does, from its size and head.
+    fn chunk(bytes: &[u8], offset: u64) -> std::result::Result<Value, String> {
+        let size = bytes.len() as u64;
+        let (kind, len) = plan_chunk("m.stl", size, &bytes[..bytes.len().min(HEAD)], offset)?;
+        let data = &bytes[offset as usize..offset as usize + len];
+        Ok(chunk_reply("m.stl", size, kind, &fingerprint(size, 7), offset, data))
     }
 
     #[test]
     fn chunks_cover_the_file() {
-        let mut bytes = binary_stl(600_000); // 30,000,084 bytes: three chunks
+        let mut bytes = binary_stl(200_000); // 10,000,084 bytes: three chunks
         for (i, b) in bytes.iter_mut().enumerate().skip(84) {
             *b = (i % 251) as u8;
         }
         let mut got = Vec::new();
-        let mut offset = 0;
-        let mut fp = None;
+        let mut offset = 0u64;
         loop {
-            let v = chunk_reply("m.stl", &bytes, offset).unwrap();
+            let v = chunk(&bytes, offset).unwrap();
             assert_eq!(v["size"], bytes.len());
             assert_eq!(v["kind"], "stl-binary");
-            let data = v["data"].as_str().unwrap();
             assert!(v.to_string().len() < 32 * 1024 * 1024, "reply must fit hnotes' response limit");
-            got.extend(b64_decode(data).unwrap());
-            assert_eq!(got.len(), offset + v["length"].as_u64().unwrap() as usize);
-            let f = v["fingerprint"].as_str().unwrap().to_string();
-            assert!(fp.get_or_insert(f.clone()) == &f);
-            offset = got.len();
-            if offset == bytes.len() {
+            got.extend(b64_decode(v["data"].as_str().unwrap()).unwrap());
+            assert_eq!(got.len() as u64, offset + v["length"].as_u64().unwrap());
+            offset = got.len() as u64;
+            if offset == bytes.len() as u64 {
                 break;
             }
         }
         assert_eq!(got, bytes);
         // At the end: an empty chunk, not an error.
-        assert_eq!(chunk_reply("m.stl", &bytes, bytes.len()).unwrap()["length"], 0);
-        assert!(chunk_reply("m.stl", &bytes, bytes.len() + 1).is_err());
+        assert_eq!(chunk(&bytes, bytes.len() as u64).unwrap()["length"], 0);
+        assert!(chunk(&bytes, bytes.len() as u64 + 1).is_err());
     }
 
     #[test]
     fn chunk_errors() {
-        assert!(chunk_reply("a.stl", b"not a model at all", 0).unwrap_err().contains("not an STL or 3MF"));
-        let big = vec![b' '; MAX_FILE + 1];
-        assert!(chunk_reply("a.stl", &big, 0).unwrap_err().contains("too large"));
+        assert!(plan_chunk("a.stl", 18, b"not a model at all", 0).unwrap_err().contains("not an STL or 3MF"));
+        // Only the size decides "too large"; the file is never read whole.
+        assert!(plan_chunk("a.stl", MAX_FILE + 1, b"solid x", 0).unwrap_err().contains("too large"));
+        assert_eq!(plan_chunk("a.stl", MAX_FILE, b"solid x", 0).unwrap(), ("stl-ascii", CHUNK));
     }
 
     #[test]
-    fn fingerprint_changes_with_content() {
-        let a = binary_stl(30_000);
-        let mut b = a.clone();
-        b[100] = 1;
-        assert_ne!(fingerprint(&a), fingerprint(&b));
-        assert_eq!(fingerprint(&a), fingerprint(&a.clone()));
-        assert_ne!(fingerprint(&a), fingerprint(&a[..a.len() - 50]));
+    fn fingerprint_follows_size_and_change_time() {
+        assert_eq!(fingerprint(100, 5), fingerprint(100, 5));
+        assert_ne!(fingerprint(100, 5), fingerprint(100, 6));
+        assert_ne!(fingerprint(100, 5), fingerprint(101, 5));
     }
 
     #[test]
@@ -392,7 +396,7 @@ mod tests {
         assert!(e.message().contains("read_files"));
         let e = read_error(Error::TooLarge("x".into()), "a.stl");
         assert_eq!(e.status(), 413);
-        assert!(e.message().contains("32 MiB"));
+        assert!(e.message().contains("128 MiB"));
     }
 
     #[test]

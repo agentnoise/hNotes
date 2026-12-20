@@ -287,10 +287,12 @@ Functions that call hnotes return `Result<…>` (the `settings::get`/`bool`/`num
 
 **Workspace files** (`files`):
 - `files::read(path)` / `files::read_string(path)`
+- `files::read_range(path, offset, len)`: up to `len` bytes from byte `offset`, fewer at the end of the file, none past it. Works on files of any size; one call returns at most 32 MiB. hnotes 0.58+.
+- `files::stat(path) -> Stat { size, modified_ms, is_dir }`: a file's size and last change (milliseconds since 1970) without reading it. hnotes 0.58+.
 - `files::write(path, bytes_or_str)`: creates folders as needed.
 - `files::list(folder)`: every file under `folder`, recursively (not folders), as sorted workspace-relative paths; `""` lists the whole workspace. At most 5,000 entries; a missing folder gives an empty list. With only `read_notes`, it lists notes only.
 
-There's no ranged read and no file size or date: `files::read` returns the whole file (up to 32 MiB) each time.
+`files::read` returns the whole file and refuses one over 32 MiB. For big files, or to serve a file in pieces (a view can only take so much per call), use `files::stat` and `files::read_range`; the 3D model viewer does this. `data::read_range` and `data::stat` do the same for your own data.
 
 Writing a note tells other plugins (a `note.created` or `note.saved` event).
 
@@ -516,6 +518,8 @@ After an error, `last_error()` returns the message.
 | `file_write(space, path, data)` | | 0 |
 | `file_list(space, folder)` | | JSON array of paths |
 | `file_delete(space, path)` | space 1 only | 0 |
+| `file_read_range(space, path, offset: i64, len)` | hnotes 0.58+ | bytes |
+| `file_stat(space, path)` | hnotes 0.58+ | JSON `{size, modified_ms, is_dir}` |
 | `file_swap(space, path, expected, new)` | space 1 only; `expected` length -1 = the file must not exist yet. hnotes 0.57+ | 0, or -7 |
 | `db_schema(path)` | | schema JSON |
 | `db_query(path, sql)` | | query JSON |
