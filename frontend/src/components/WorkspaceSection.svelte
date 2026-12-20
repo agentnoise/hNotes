@@ -17,7 +17,9 @@
     createWorkspace,
     updateWorkspace,
     deleteWorkspace,
+    getActiveWorkspace,
   } from '@stores/workspaceStore.svelte';
+  import { rebuildIndexes } from '@api/client';
   import { showToast } from '@stores/toast.svelte';
   import {
     STARTER_FOLDERS_HINT,
@@ -52,6 +54,24 @@
 
   // Directory browser modal
   let showDirectoryBrowser = $state(false);
+
+  /** Rebuilding the active workspace's tag, search and task indexes. */
+  let rebuilding = $state(false);
+
+  async function handleRebuildIndexes(): Promise<void> {
+    const workspace = getActiveWorkspace();
+    if (!workspace || rebuilding) return;
+    rebuilding = true;
+    try {
+      const r = await rebuildIndexes(workspace.root_path);
+      const removed = r.removed > 0 ? `, ${r.removed} removed` : '';
+      showToast(`Indexes rebuilt: ${r.updated} note${r.updated === 1 ? '' : 's'} read${removed}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not rebuild the indexes');
+    } finally {
+      rebuilding = false;
+    }
+  }
 
   // Watch for workspace create request from WorkspaceSwitcher shortcut
   $effect(() => {
@@ -311,6 +331,20 @@
       + Create Workspace
     </button>
   {/if}
+
+  {#if activeWorkspaceId}
+    <div class="index-block">
+      <h3 class="form-title">Tags and search</h3>
+      <span class="form-hint">
+        Re-reads every note of the active workspace into tags, search and open tasks, and drops
+        notes that no longer exist. hnotes does this by itself after a git pull and at startup; use
+        it if tags or search seem out of date after editing notes outside hnotes.
+      </span>
+      <button class="btn-cancel rebuild-btn" onclick={handleRebuildIndexes} disabled={rebuilding}>
+        {rebuilding ? 'Rebuilding…' : 'Rebuild indexes'}
+      </button>
+    </div>
+  {/if}
 </div>
 
 <!-- Delete Confirmation Modal -->
@@ -501,6 +535,16 @@
   .form-input:focus {
     outline: 2px solid var(--color-border-focus);
     outline-offset: 2px;
+  }
+
+  .index-block {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-border-primary);
+  }
+
+  .rebuild-btn {
+    margin-top: 10px;
   }
 
   .form-hint {

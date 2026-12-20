@@ -76,6 +76,31 @@ struct SemHit {
 }
 
 /// Strip a root prefix from a stored path to produce a relative path.
+#[derive(Debug, Deserialize, Default)]
+pub struct RebuildQuery {
+    pub root: Option<String>,
+}
+
+/// `POST /api/v1/index/rebuild?root=` — re-read every note of the workspace
+/// into the tag, search and task indexes and drop notes whose file is gone,
+/// for when the indexes have drifted from disk (notes changed outside
+/// hnotes). Semantic search has its own reindex. Answers with the counts.
+pub async fn rebuild_indexes(
+    State(state): State<AppState>,
+    Query(query): Query<RebuildQuery>,
+) -> Result<Json<crate::indexing::SyncStats>, AppError> {
+    let root = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    if !root.is_dir() {
+        return Err(AppError::user(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "workspace folder not found"),
+            "Workspace folder not found".into(),
+        ));
+    }
+    let stats = state.note_indexer.reconcile(query.root.clone(), &root, None).await?;
+    tracing::info!(root = %root.display(), updated = stats.updated, removed = stats.removed, "indexes rebuilt");
+    Ok(Json(stats))
+}
+
 /// When workspaces use absolute roots, the search index stores full paths like
 /// `/home/user/notes/diary/test.md`. The frontend needs relative paths like
 /// `diary/test.md` to construct correct URLs. This function strips the root,

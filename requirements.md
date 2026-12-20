@@ -1,5 +1,7 @@
 # hnotes — Requirements (Phase 6)
 
+> **Historical (frozen 2026-12-20).** These are the original specs for §33–§70, kept for the design reasoning. They are not kept up to date: some status markers are out of date (§62 git, §69 and §70 all shipped later), and nothing after §70 is here. What's shipped and planned lives in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`; the code and `context.md` describe what exists now.
+
 > Phases 1–3 archived in `requirements-archive/requirements-phase1-2-3.md`.
 > Phase 5 archived in `requirements-archive/requirements-phase5.md`.
 

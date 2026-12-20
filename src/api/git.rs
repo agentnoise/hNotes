@@ -139,6 +139,7 @@ pub async fn git_restore(
     // §80: a restored note is a saved note; anything else (a database, a
     // folder) is reported as a workspace change.
     let rel = body.path.trim_start_matches('/').to_string();
+    state.note_indexer.sync_notes(Some(query.root.clone()), &root, std::slice::from_ref(&rel)).await;
     let event = if rel.ends_with(".md") {
         let full = root.join(&rel);
         let text = blocking(move || std::fs::read_to_string(full)).await?.ok();
@@ -356,6 +357,10 @@ pub async fn git_pull(
     .await?
     .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), format!("Pull failed: {}", e)))?;
     if outcome.changed {
+        // The tag, search, task and embedding indexes follow the notes the
+        // pull added, changed or deleted.
+        let stats = state.note_indexer.sync_notes(Some(query.root.clone()), &root, &outcome.touched).await;
+        tracing::info!(updated = stats.updated, removed = stats.removed, "git pull: notes re-indexed");
         // §80: a pull can change any number of files: plugins rescan.
         state.plugin_runtime.dispatch_event(
             crate::plugins::runtime::PluginEvent { kind: "workspace.changed".into(), ..Default::default() }.by("git"),

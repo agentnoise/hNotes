@@ -187,6 +187,15 @@ async fn main() {
         workspace_count
     );
 
+    // When the saved tag and search indexes were last written, read before
+    // anything opens them: notes changed on disk after that (while hnotes was
+    // stopped) are re-indexed once the server is up.
+    let index_written_at = {
+        let data = std::path::Path::new(&settings.data_dir);
+        let modified = |p: std::path::PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        (modified(data.join(".tag-index.json")), modified(data.join(".search-index").join("meta.json")))
+    };
+
     // Build tag index from all workspace roots, or load the cached
     // snapshot if one exists.
     let tag_snapshot_path =
@@ -223,6 +232,7 @@ async fn main() {
             );
         }
     }
+    let tag_loaded = tag_index.loaded_from_snapshot();
     let tag_index = Arc::new(TokioRwLock::new(tag_index));
 
     // Open the persistent on-disk search index, or rebuild it from
@@ -258,6 +268,19 @@ async fn main() {
             );
         }
     }
+    // Notes changed after this could be missing from a loaded index; none if
+    // both indexes were just built from disk.
+    let catch_up_since = [
+        index_written_at.0.filter(|_| tag_loaded),
+        index_written_at.1.filter(|_| search_index.loaded_from_disk()),
+    ]
+    .into_iter()
+    .flatten()
+    .min();
+    let catch_up_roots: Vec<(Option<String>, std::path::PathBuf)> = roots
+        .iter()
+        .map(|(is_abs, p)| (is_abs.then(|| p.to_string_lossy().to_string()), p.clone()))
+        .collect();
     let search_index = Arc::new(search_index);
 
     // §78 — in a git workspace, rebuild any database whose text twin changed
@@ -368,6 +391,32 @@ async fn main() {
         settings.rate_limit_lockout_seconds,
         settings.trusted_proxies,
     );
+
+    // Catch up on notes changed while hnotes was stopped (edited elsewhere, a
+    // git pull on the command line). In the background: the server starts
+    // straight away and the indexes fill in behind it.
+    if let Some(since) = catch_up_since {
+        let indexer = state.note_indexer.clone();
+        // A little slack for file systems with coarse modification times.
+        let since = since - std::time::Duration::from_secs(2);
+        tokio::spawn(async move {
+            for (root_query, root) in catch_up_roots {
+                if !root.is_dir() {
+                    continue;
+                }
+                match indexer.reconcile(root_query, &root, Some(since)).await {
+                    Ok(s) if s.updated + s.removed > 0 => info!(
+                        "Indexes caught up for {}: {} changed note(s) re-read, {} removed.",
+                        root.display(),
+                        s.updated,
+                        s.removed
+                    ),
+                    Ok(_) => {}
+                    Err(e) => warn!("Index catch-up failed for {}: {}", root.display(), e),
+                }
+            }
+        });
+    }
 
     // CORS layer: config-driven origins.
     // If cors_origins is empty or contains "*", allow all origins (development mode).

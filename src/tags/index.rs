@@ -219,6 +219,38 @@ impl TagIndex {
         self.save_snapshot();
     }
 
+    /// [`Self::update_note`] for many notes (`(key, content)`), writing the
+    /// snapshot once instead of once per note.
+    pub fn update_notes(&mut self, notes: &[(String, String)]) {
+        for (key, content) in notes {
+            self.remove_path_inner(key);
+            for tag in extract_tags(content) {
+                self.index.entry(tag).or_default().insert(key.clone());
+            }
+        }
+        if !notes.is_empty() {
+            self.save_snapshot();
+        }
+    }
+
+    /// [`Self::remove_path`] for many keys, writing the snapshot once.
+    pub fn remove_paths(&mut self, keys: &[String]) {
+        if keys.is_empty() {
+            return;
+        }
+        let gone: HashSet<&str> = keys.iter().map(String::as_str).collect();
+        self.index.retain(|_tag, paths| {
+            paths.retain(|p| !gone.contains(p.as_str()));
+            !paths.is_empty()
+        });
+        self.save_snapshot();
+    }
+
+    /// Every note key that has at least one tag.
+    pub fn paths(&self) -> HashSet<String> {
+        self.index.values().flatten().cloned().collect()
+    }
+
     /// Removes all tag entries for a given note path.
     ///
     /// Used when a note is deleted or moved to trash.

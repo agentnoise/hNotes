@@ -15,6 +15,7 @@ import {
   listDirectory,
   createDirectory,
   searchNotes,
+  rebuildIndexes,
   importNotes,
   exportWorkspace,
   exportNote,
@@ -688,6 +689,23 @@ describe('listAssets', () => {
   it('throws ApiRequestError on server error', async () => {
     mockFetchResponse(500, { error: 'Internal Server Error' });
     await expect(listAssets()).rejects.toThrow(ApiRequestError);
+  });
+});
+
+describe('rebuildIndexes', () => {
+  it('POSTs to /index/rebuild with the workspace root and returns the counts', async () => {
+    mockFetchResponse(200, { scanned: 12, updated: 12, removed: 2 });
+    const result = await rebuildIndexes('/home/me/Notes');
+    expect(result).toEqual({ scanned: 12, updated: 12, removed: 2 });
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url as string).toContain('/index/rebuild?root=%2Fhome%2Fme%2FNotes');
+    expect((init as RequestInit).method).toBe('POST');
+  });
+
+  it('sends no root for the default workspace', async () => {
+    mockFetchResponse(200, { scanned: 0, updated: 0, removed: 0 });
+    await rebuildIndexes();
+    expect(vi.mocked(fetch).mock.calls[0][0] as string).toMatch(/\/index\/rebuild$/);
   });
 });
 

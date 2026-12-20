@@ -195,6 +195,54 @@ impl SearchIndex {
             .expect("Failed to commit search index update");
     }
 
+    /// [`Self::update_note`] for many notes (`(key, content, modified)`,
+    /// `modified` in seconds since 1970), with one commit.
+    pub fn update_notes(&self, notes: &[(String, String, i64)]) {
+        if notes.is_empty() {
+            return;
+        }
+        let mut writer = self.writer.lock().unwrap();
+        for (key, content, modified) in notes {
+            writer.delete_term(tantivy::Term::from_field_text(self.fields.path, key));
+            self.add_doc(&mut writer, key, content, *modified);
+        }
+        writer.commit().expect("Failed to commit search index update");
+    }
+
+    /// [`Self::remove_path`] for many keys, with one commit.
+    pub fn remove_paths(&self, keys: &[String]) {
+        if keys.is_empty() {
+            return;
+        }
+        let mut writer = self.writer.lock().unwrap();
+        for key in keys {
+            writer.delete_term(tantivy::Term::from_field_text(self.fields.path, key));
+        }
+        writer.commit().expect("Failed to commit search index removal");
+    }
+
+    /// Every note key in the index.
+    pub fn paths(&self) -> Vec<String> {
+        let Ok(reader) = self.index.reader() else { return Vec::new() };
+        let searcher = reader.searcher();
+        let mut out = Vec::new();
+        for segment_reader in searcher.segment_readers() {
+            let Ok(store_reader) = segment_reader.get_store_reader(50) else { continue };
+            let alive = segment_reader.alive_bitset();
+            for doc_id in 0..segment_reader.max_doc() {
+                if alive.is_some_and(|a| !a.is_alive(doc_id)) {
+                    continue;
+                }
+                if let Ok(doc) = store_reader.get::<TantivyDocument>(doc_id) {
+                    if let Some(OwnedValue::Str(p)) = doc.get_first(self.fields.path) {
+                        out.push(p.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn remove_path(&self, relative_path: &str) {
         let mut writer = self.writer.lock().unwrap();
         let term = tantivy::Term::from_field_text(self.fields.path, relative_path);

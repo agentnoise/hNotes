@@ -9,7 +9,7 @@ The project keeps three hand-maintained context files that are meant to be the *
 | File | Scope |
 |------|-------|
 | `context.md` | Project root — phases shipped, tech stack, version, repo layout. |
-| `frontend/context.md` | Frontend — directory purposes, full Store/API/Utility import map (52 stores / 20 api modules / 39 utils), state-management bullets, component conventions, test setup. |
+| `frontend/context.md` | Frontend — directory purposes, full Store/API/Hook/Utility import map, state-management bullets, component conventions, test setup. |
 | `backend/context.md` | Backend — Rust deps, module layout, storage/tag-index/API-surface notes, error/logging conventions, architecture boundaries. |
 
 ### Read Before Starting

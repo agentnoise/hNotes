@@ -583,6 +583,7 @@ Returns all notes containing a specific tag.
 | ------ | -------------------------------- | --------------------------------- |
 | GET    | `/api/v1/search?q=<query>`       | Full-text search across all notes |
 | GET    | `/api/v1/search?q=<query>&root=` | Workspace-scoped full-text search |
+| POST   | `/api/v1/index/rebuild?root=`    | Rebuild the workspace's tag, search and task indexes from disk |
 
 **Query Parameters**:
 
@@ -609,6 +610,14 @@ Returns all notes containing a specific tag.
 - Empty `q` returns 400 Bad Request. No matches returns 200 with `"results": []`.
 
 See `documentation/search_api.md` for full details.
+
+**Rebuilding the indexes** (backend 0.59+): `POST /api/v1/index/rebuild?root=<workspace root>` re-reads every note of the workspace into the tag index, the search index and the task list, and drops notes whose file no longer exists. It answers when done:
+
+```json
+{ "scanned": 412, "updated": 412, "removed": 3 }
+```
+
+`scanned` is the notes found on disk, `updated` the notes re-read, `removed` the notes dropped. Semantic search has its own reindex (`POST /api/v1/embeddings/reindex`). hnotes already re-indexes after a git pull or restore, and on startup for notes changed while it was stopped; use this after editing notes outside hnotes while it runs. Needs a read+write API key.
 
 ### Import
 

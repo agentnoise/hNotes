@@ -53,7 +53,8 @@ export {
 
 export { uploadAsset, listAssets } from './assets';
 
-export { searchNotes } from './search';
+export { searchNotes, rebuildIndexes } from './search';
+export type { IndexRebuildResult } from './search';
 export { getPdfAnnotations, savePdfAnnotations } from './pdfAnnotations';
 export {
   getGitStatus,

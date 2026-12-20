@@ -23,3 +23,22 @@ export async function searchNotes(
   }
   return request<SearchResponse>(`/search?${params.toString()}`);
 }
+
+/** What a rebuild did: notes found on disk, re-read, and dropped from the
+ *  indexes because their file is gone. */
+export interface IndexRebuildResult {
+  scanned: number;
+  updated: number;
+  removed: number;
+}
+
+/** Re-read every note of the workspace into the tag, search and task
+ *  indexes, dropping notes whose file is gone (`POST /index/rebuild`). For
+ *  when notes were changed outside hnotes. Semantic search has its own
+ *  reindex. */
+export async function rebuildIndexes(root?: string): Promise<IndexRebuildResult> {
+  const params = new URLSearchParams();
+  if (root) params.set('root', root);
+  const qs = params.toString();
+  return request<IndexRebuildResult>(`/index/rebuild${qs ? `?${qs}` : ''}`, { method: 'POST' });
+}

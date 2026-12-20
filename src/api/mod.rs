@@ -91,6 +91,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/import", post(import::import_notes))
         .route("/notes/export", get(export::export_notes))
         .route("/search", get(search::search_notes))
+        .route("/index/rebuild", post(search::rebuild_indexes))
         .route("/embeddings/status", get(embeddings::embeddings_status))
         .route("/embeddings/reindex", post(embeddings::embeddings_reindex))
         .route("/embeddings/related", get(embeddings::embeddings_related))

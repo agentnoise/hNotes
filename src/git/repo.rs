@@ -474,6 +474,10 @@ pub struct PullOutcome {
     /// (for a modify/delete conflict where the remote deleted, there is no
     /// remote version to preserve, so only the path is reported).
     pub conflicts: Vec<String>,
+    /// Every path the pull added, changed or deleted (the commit before
+    /// against the commit after), for re-indexing. Not sent to the client.
+    #[serde(skip)]
+    pub touched: Vec<String>,
 }
 
 /// Fetch then integrate `origin` into the current branch. Fast-forwards when
@@ -500,6 +504,8 @@ pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome>
         .map_err(io_err)?;
 
     let (analysis, _) = repo.merge_analysis(&[&annotated]).map_err(io_err)?;
+    // Where HEAD was, to list what the pull changes (none on an unborn branch).
+    let before = repo.head().ok().and_then(|h| h.target());
 
     if analysis.is_up_to_date() {
         return Ok(PullOutcome {
@@ -507,6 +513,7 @@ pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome>
             changed: false,
             merged: false,
             conflicts: Vec::new(),
+            touched: Vec::new(),
         });
     }
 
@@ -527,11 +534,13 @@ pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome>
         repo.checkout_head(Some(CheckoutBuilder::new().force()))
             .map_err(io_err)?;
         sync_databases(root, false)?;
+        let touched = touched_paths(&repo, before)?;
         return Ok(PullOutcome {
             branch,
             changed: true,
             merged: false,
             conflicts: Vec::new(),
+            touched,
         });
     }
 
@@ -594,12 +603,35 @@ pub fn pull(root: &Path, username: &str, token: &str) -> io::Result<PullOutcome>
     }
 
     sync_databases(root, false)?;
+    let touched = touched_paths(&repo, before)?;
     Ok(PullOutcome {
         branch,
         changed: true,
         merged: true,
         conflicts,
+        touched,
     })
+}
+
+/// Paths that differ between the commit `before` (none: an empty tree) and
+/// the current HEAD: added, changed and deleted files, both sides of a rename.
+fn touched_paths(repo: &Repository, before: Option<git2::Oid>) -> io::Result<Vec<String>> {
+    let old_tree = match before {
+        Some(oid) => Some(repo.find_commit(oid).and_then(|c| c.tree()).map_err(io_err)?),
+        None => None,
+    };
+    let new_tree = repo.head().and_then(|h| h.peel_to_tree()).map_err(io_err)?;
+    let diff = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), None).map_err(io_err)?;
+    let mut paths: Vec<String> = Vec::new();
+    for delta in diff.deltas() {
+        for path in [delta.old_file().path(), delta.new_file().path()].into_iter().flatten() {
+            let path = path.to_string_lossy().replace('\\', "/");
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    Ok(paths)
 }
 
 /// Remove the `origin` remote (the "disconnect" action). Idempotent.
@@ -825,6 +857,7 @@ mod tests {
         let ws1 = tempfile::tempdir().unwrap();
         init(ws1.path()).unwrap();
         write(ws1.path(), "note.md", "v1");
+        write(ws1.path(), "gone.md", "deleted next");
         commit_all(ws1.path(), "c1").unwrap();
         set_remote_url(ws1.path(), remote_url).unwrap();
         push(ws1.path(), "x", "x").unwrap();
@@ -847,12 +880,18 @@ mod tests {
 
         // Producer commits again and pushes.
         write(ws1.path(), "note.md", "v2");
+        write(ws1.path(), "added.md", "new");
+        std::fs::remove_file(ws1.path().join("gone.md")).unwrap();
         commit_all(ws1.path(), "c2").unwrap();
         push(ws1.path(), "x", "x").unwrap();
 
-        // Consumer fast-forwards on pull.
+        // Consumer fast-forwards on pull, and reports what changed.
         let out = pull(ws2.path(), "x", "x").unwrap();
         assert!(out.changed && !out.merged && out.conflicts.is_empty());
+        let mut touched = out.touched.clone();
+        touched.sort();
+        assert_eq!(touched, vec!["added.md".to_string(), "gone.md".to_string(), "note.md".to_string()]);
+        assert!(!ws2.path().join("gone.md").exists());
         assert_eq!(
             std::fs::read_to_string(ws2.path().join("note.md")).unwrap(),
             "v2"
@@ -886,8 +925,10 @@ mod tests {
         let ws2 = tempfile::tempdir().unwrap();
         Repository::clone(remote_url, ws2.path()).unwrap();
 
-        // Both sides edit the SAME file → divergence.
+        // Both sides edit the SAME file → divergence. The remote also adds a
+        // note.
         write(ws1.path(), "note.md", "remote-change");
+        write(ws1.path(), "remote-only.md", "from remote");
         commit_all(ws1.path(), "remote edit").unwrap();
         push(ws1.path(), "x", "x").unwrap();
 
@@ -898,6 +939,8 @@ mod tests {
         let out = pull(ws2.path(), "x", "x").unwrap();
         assert!(out.changed && out.merged);
         assert_eq!(out.conflicts, vec!["note.md".to_string()]);
+        // Only what the merge changed on disk: note.md kept its local text.
+        assert_eq!(out.touched, vec!["remote-only.md".to_string()]);
         assert_eq!(
             std::fs::read_to_string(ws2.path().join("note.md")).unwrap(),
             "local-change"

@@ -9314,6 +9314,25 @@ async fn test_dispatch_endpoint_requires_enabled_plugin() {
 }
 
 #[tokio::test]
+async fn test_rebuild_indexes_follows_disk() {
+    let (app, tmp, _storage, tags, search_index, _themes, _ws) = test_app_with_state();
+    std::fs::write(tmp.path().join("edited.md"), "---\ntags: [outside]\n---\nwritten by another editor\n").unwrap();
+    tags.write().await.update_note("deleted.md", "---\ntags: [outside]\n---\n");
+
+    let req = Request::builder().method(Method::POST).uri("/api/v1/index/rebuild").body(Body::empty()).unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(body["updated"], 1);
+    assert_eq!(body["removed"], 1);
+
+    let tagged: Vec<String> = tags.read().await.notes_for_tag("outside").into_iter().map(|n| n.path).collect();
+    assert_eq!(tagged, vec!["edited.md".to_string()]);
+    let found: Vec<String> = search_index.search("editor", None, 10).into_iter().map(|r| r.path).collect();
+    assert_eq!(found, vec!["edited.md".to_string()]);
+}
+
+#[tokio::test]
 async fn test_plugin_note_writes_are_indexed() {
     let (app, _tmp, _storage, _tags, search_index, _themes, _ws) = test_app_with_state();
     let wasm = include_bytes!("../../test-plugin/server/index.wasm");
