@@ -135,6 +135,19 @@
     return lineToEditorPos(sourceLine, fmLines, blocks, editor.state.doc.content.size);
   }
 
+  /** Set when this component starts unmounting: its cleanup has recorded
+   *  the caret and scroll, and effects still running during teardown must
+   *  not overwrite them with a half-torn-down editor's state. */
+  let unmounting = false;
+
+  /** Whether the current editor's caret has been placed (restored, or put on
+   *  a "go to source" line). Until then it sits at the start of the note and
+   *  is not worth remembering. A tab switch mounts this component while the
+   *  selection still names the previous note, so it briefly builds an editor
+   *  for that note; without this flag, the selection-change effect would
+   *  save that editor's start-of-note caret over the real one. */
+  let caretPlaced = false;
+
   /** Save scroll and cursor position for the current note to the router store.
    *  Called continuously via scroll event listener so positions are always up-to-date. */
   function handleScroll(): void {
@@ -144,7 +157,7 @@
       if (scrollEl) {
         saveScrollPosition(path, scrollEl.scrollTop);
       }
-      if (editor && editor.state && editor.state.selection) {
+      if (editor && caretPlaced && !unmounting && editor.state && editor.state.selection) {
         saveCursorPosition(path, editor.state.selection.from);
       }
     }
@@ -289,7 +302,7 @@
       if (previousPath !== null) {
         untrack(() => {
           // Save cursor BEFORE switchNote clears editingPath
-          if (editor && editingPath && editor.state && editor.state.selection) {
+          if (editor && caretPlaced && !unmounting && editingPath && editor.state && editor.state.selection) {
             saveCursorPosition(editingPath, editor.state.selection.from);
           }
           switchNote();
@@ -299,7 +312,7 @@
     } else if (!path && previousPath !== null) {
       untrack(() => {
         // Save cursor BEFORE switchNote clears editingPath
-        if (editor && editingPath && editor.state && editor.state.selection) {
+        if (editor && caretPlaced && !unmounting && editingPath && editor.state && editor.state.selection) {
           saveCursorPosition(editingPath, editor.state.selection.from);
         }
         switchNote();
@@ -361,6 +374,7 @@
           { placeholder: overviewFolderOf(path) !== null ? 'Notes about this folder' : undefined },
         ) as Editor;
         editor = newEditor;
+        caretPlaced = false;
         // §76 "Log to project…" works on the last editor focused.
         setLogEditor(newEditor, path);
         newEditor.on('focus', () => setLogEditor(newEditor, path));
@@ -414,6 +428,7 @@
               }
             }
           }
+          caretPlaced = true;
         });
 
         // Set up continuous scroll + cursor position saving via event listener.
@@ -528,6 +543,19 @@
 
     document.addEventListener('keydown', handleKeydown);
     return () => {
+      // AppRouter remounts this component per tab ({#key activeTab}), so a
+      // note switch usually ends here rather than in the selectedPath effect
+      // above. Do what that effect does: remember where the caret and scroll
+      // were, and save edits still waiting for the autosave timer (the next
+      // note's startEditing would otherwise cancel them).
+      const leaving = untrack(() => editingPath);
+      if (leaving && editor && caretPlaced && !editor.isDestroyed && !unmounting) {
+        saveCursorPosition(leaving, editor.state.selection.from);
+        const scrollEl = getEditorScrollEl();
+        if (scrollEl) saveScrollPosition(leaving, scrollEl.scrollTop);
+      }
+      unmounting = true;
+      if (leaving) void switchNote();
       resetSlashCommandRenderer();
       resetWikilinkRenderer();
       resetWikilinkItemsCallback();
