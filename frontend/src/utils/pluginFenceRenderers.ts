@@ -139,6 +139,11 @@ export function getPluginFence(language: string): PluginFence | null {
   return registry.get(lang) ?? null;
 }
 
+/** The fence languages the enabled plugins render, sorted (reactive). */
+export function getPluginFenceLanguages(): string[] {
+  return [...registry.keys()].sort();
+}
+
 /** Test isolation. */
 export function resetPluginFences(): void {
   registry.clear();

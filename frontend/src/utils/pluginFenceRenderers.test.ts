@@ -10,6 +10,7 @@ import {
   RENDER_CACHE_TTL_MS,
   FENCES_STALE_EVENT,
   forgetRenderedFences,
+  getPluginFenceLanguages,
 } from './pluginFenceRenderers';
 
 describe('§81 plugin fences', () => {
@@ -23,6 +24,14 @@ describe('§81 plugin fences', () => {
     expect(getPluginFence('chart')).toEqual({ pluginId: 'p1', language: 'chart', endpoint: 'render', endpoints: ['render'] });
     expect(getPluginFence('CUTLIST')?.view).toBe('views/cut.html');
     expect(getPluginFence('other')).toBeNull();
+  });
+
+  it('lists the registered languages, sorted, for the code block language box', () => {
+    registerPluginFences('p1', [{ language: 'Cutlist', endpoint: 'x' }, { language: 'mermaid', endpoint: 'x' }]);
+    registerPluginFences('p2', [{ language: 'calendar', endpoint: 'render' }]);
+    expect(getPluginFenceLanguages()).toEqual(['calendar', 'cutlist']);
+    unregisterPluginFences('p2');
+    expect(getPluginFenceLanguages()).toEqual(['cutlist']);
   });
 
   it('ignores built-in languages and fences with neither or both of endpoint/view', () => {

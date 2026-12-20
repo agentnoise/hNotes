@@ -717,13 +717,19 @@
     border: 1px solid var(--color-border-primary);
     border-radius: 6px;
     overflow: hidden;
+    /* The columns live on the table and the header and rows are subgrids
+       of it, so every row lines up with the header whatever its contents
+       (separate grids each sized the `auto` actions column on their own). */
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 0.6fr) minmax(0, 0.6fr) auto;
   }
 
   .plugins-table-header,
   .plugins-table-row {
+    grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: 1.5fr 0.7fr 0.9fr 0.6fr 0.6fr auto;
-    gap: 0.5rem;
+    grid-template-columns: subgrid;
+    column-gap: 0.5rem;
     padding: 0.5rem 0.75rem;
     align-items: center;
     font-size: 0.8125rem;
