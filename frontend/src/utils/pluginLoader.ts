@@ -8,7 +8,9 @@
  *   - `/` slash commands and ⌘/ palette commands, which call the plugin's
  *     server endpoint and apply its reply (`@utils/pluginCommands`);
  *   - fence languages, rendered from the plugin's server or in a sandboxed
- *     view (`@utils/pluginFenceRenderers`, `PluginFenceEmbed`).
+ *     view (`@utils/pluginFenceRenderers`, `PluginFenceEmbed`);
+ *   - file viewers: file types opened as a page in a sandboxed view
+ *     (`@utils/pluginFileViewers`, `PluginFileView`).
  *
  * The settings view (`client.settings_view`) is shown by `PluginsSection`.
  * An install from before §81 that relies on client JS (`legacy_client`),
@@ -17,7 +19,7 @@
  */
 
 import { getPlugins, loadPlugins } from '@stores/plugins.svelte';
-import { getCurrentRootPath } from '@stores/fileTree.svelte';
+import { getCurrentRootPath, refreshTree } from '@stores/fileTree.svelte';
 import { getPluginDetail } from '@api/client';
 import type { PluginDetailResponse } from '@app-types/index';
 import type { SlashCommandItem } from '@utils/slashCommandItems';
@@ -26,6 +28,11 @@ import {
   unregisterPluginSlashCommands,
 } from '@utils/slashCommandItems';
 import { registerPluginFences, unregisterPluginFences } from '@utils/pluginFenceRenderers';
+import {
+  getPluginViewerExtensions,
+  registerPluginViewers,
+  unregisterPluginViewers,
+} from '@utils/pluginFileViewers';
 import { runPluginCommand } from '@utils/pluginCommands';
 import { registerCommand, unregisterCommand } from '@stores/commands.svelte';
 import { getLastFocusedEditor } from '@stores/logToProject.svelte';
@@ -92,6 +99,7 @@ export function registerPluginClient(detail: PluginDetailResponse): boolean {
   }
 
   registerPluginFences(pluginId, client.fences ?? [], detail.server?.endpoints ?? []);
+  registerPluginViewers(pluginId, client.viewers ?? [], detail.server?.endpoints ?? []);
 
   loadedPlugins.set(pluginId, { pluginId, commandIds });
   return true;
@@ -102,6 +110,7 @@ export function unloadPluginClient(pluginId: string): void {
   if (!loaded) return;
   unregisterPluginSlashCommands(pluginId);
   unregisterPluginFences(pluginId);
+  unregisterPluginViewers(pluginId);
   for (const id of loaded.commandIds) unregisterCommand(id);
   loadedPlugins.delete(pluginId);
 }
@@ -110,6 +119,7 @@ export function unloadPluginClient(pluginId: string): void {
  *  in the current workspace. Re-reads each enabled plugin's declarations, so
  *  an updated plugin takes effect. */
 export async function syncPluginClients(): Promise<void> {
+  const viewersBefore = getPluginViewerExtensions().join(',');
   await loadPlugins();
   const root = getCurrentRootPath() || undefined;
   const active = new Set<string>();
@@ -129,4 +139,7 @@ export async function syncPluginClients(): Promise<void> {
   for (const id of [...loadedPlugins.keys()]) {
     if (!active.has(id)) unloadPluginClient(id);
   }
+  // The server lists files a plugin opens only while it's enabled: when the
+  // set of viewers changed, the tree shows (or hides) those files.
+  if (getPluginViewerExtensions().join(',') !== viewersBefore) await refreshTree();
 }

@@ -22,6 +22,7 @@ import { getActiveWorkspaceId } from './workspaceStore.svelte';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
 import type { AppView } from './router.svelte';
 import { overviewDisplayName } from '@utils/overviewNote';
+import { isPluginFilePath } from '@utils/pluginFileViewers';
 
 /** Maximum number of open tabs */
 export const MAX_TABS = 10;
@@ -44,7 +45,9 @@ export function isVirtualTab(path: string): boolean {
 const PERSIST_DEBOUNCE_MS = 500;
 
 /** Determine the kind of a tab from its path */
-export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf' | 'trash' | 'today' | 'journal' {
+export function tabKind(
+  path: string,
+): 'note' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf' | 'pluginFile' | 'trash' | 'today' | 'journal' {
   if (path === TAB_TRASH) return 'trash';
   if (path === TAB_TODAY) return 'today';
   if (path === TAB_JOURNAL) return 'journal';
@@ -53,6 +56,8 @@ export function tabKind(path: string): 'note' | 'database' | 'whiteboard' | 'wri
   if (lower.endsWith('.whiteboard')) return 'whiteboard';
   if (lower.endsWith('.wnote')) return 'writtenNote';
   if (lower.endsWith('.pdf')) return 'pdf';
+  // Any other file type is opened by a plugin's viewer (notes are .md).
+  if (isPluginFilePath(path)) return 'pluginFile';
   return 'note';
 }
 
@@ -65,6 +70,8 @@ export interface RouteState {
   whiteboardPath: string | null;
   writtenNotePath: string | null;
   pdfPath: string | null;
+  /** A file a plugin's viewer opens (`/files/<path>`). */
+  pluginFilePath: string | null;
 }
 
 /** The tab a URL names. `validate` is false for virtual tabs (trash) that do
@@ -93,6 +100,8 @@ export function tabForRoute(route: RouteState): RouteTab | null {
       return route.writtenNotePath ? { tab: route.writtenNotePath, validate: true } : null;
     case 'pdf':
       return route.pdfPath ? { tab: route.pdfPath, validate: true } : null;
+    case 'pluginFile':
+      return route.pluginFilePath ? { tab: route.pluginFilePath, validate: true } : null;
     case 'notes':
       return route.notePath ? { tab: route.notePath, validate: true } : null;
   }

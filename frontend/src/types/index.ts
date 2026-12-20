@@ -1015,6 +1015,16 @@ export interface PluginClientConfig {
   commands?: PluginCommandDef[];
   fences?: PluginFenceDef[];
   settings_view?: string;
+  /** File types the plugin opens as a page (clicked in the file tree). */
+  viewers?: PluginFileViewerDef[];
+}
+
+/** Open files with these extensions (no dot) in the plugin's sandboxed view. */
+export interface PluginFileViewerDef {
+  extensions: string[];
+  view: string;
+  /** What the file type is called, e.g. "3D model". */
+  label?: string;
 }
 
 export interface PluginSlashCommandDef {

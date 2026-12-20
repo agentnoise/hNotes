@@ -956,6 +956,29 @@ fn test_get_file_tree_at_skips_trash() {
     assert!(all_names.contains(&"notes"));
 }
 
+#[test]
+fn test_file_tree_lists_extra_extensions_only_when_asked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir_all(root.join("prints")).unwrap();
+    fs::write(root.join("prints/part.STL"), b"solid x").unwrap();
+    fs::write(root.join("prints/plate.3mf"), b"PK").unwrap();
+    fs::write(root.join("prints/notes.md"), "n").unwrap();
+    fs::write(root.join("prints/photo.jpg"), b"x").unwrap();
+    let engine = StorageEngine::new(root.to_path_buf());
+
+    let names = |tree: &[FileNode]| -> Vec<String> {
+        let prints = tree.iter().find(|n| n.name == "prints").unwrap();
+        prints.children.as_ref().unwrap().iter().map(|n| n.name.clone()).collect()
+    };
+    assert_eq!(names(&engine.get_file_tree_at(root).unwrap()), vec!["notes.md"]);
+
+    let extra: std::collections::HashSet<String> = ["stl".to_string(), "3mf".to_string()].into();
+    let mut listed = names(&engine.get_file_tree_with(root, &extra).unwrap());
+    listed.sort();
+    assert_eq!(listed, vec!["notes.md", "part.STL", "plate.3mf"]);
+}
+
 // --- Folder Overview Tests ---
 
 #[test]

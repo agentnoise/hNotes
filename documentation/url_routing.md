@@ -13,6 +13,7 @@ hnotes implements client-side URL-based routing using a custom History API route
 | `/whiteboards/<path>` | `whiteboard` | `<path>` (keeps `.whiteboard`) |
 | `/written-notes/<path>` | `writtenNote` | `<path>` (keeps `.wnote`) |
 | `/pdfs/<path>` | `pdf` | `<path>` (keeps `.pdf`) |
+| `/files/<path>` | `pluginFile` | `<path>` (keeps its extension): a file a plugin's viewer opens (`client.viewers`); see `PluginFileView.svelte` |
 | `/trash` | `trash` | `TAB_TRASH` |
 | `/` | `notes` | none (empty state) |
 

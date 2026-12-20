@@ -36,6 +36,7 @@
   import { extractMarkdownFiles } from '@utils/zipExtractor';
   import { exportWorkspace, exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
+  import { isPluginFilePath } from '@utils/pluginFileViewers';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import CreateItemModal from '@components/CreateItemModal.svelte';
@@ -108,6 +109,8 @@
   let isWhiteboard = $derived(!!node.is_whiteboard);
   let isWrittenNote = $derived(!!node.is_written_note);
   let isPdf = $derived(!!node.is_pdf);
+  // A file a plugin's viewer opens (listed only while that plugin is on).
+  let isPluginFile = $derived(!node.is_dir && isPluginFilePath(node.path));
   let expanded = $derived(isExpanded(node.path));
 
   // Per-item tile+glyph metadata (§11 redesign). When the user hasn't
@@ -126,7 +129,7 @@
           ? 'image'
           : isWrittenNote
             ? 'book'
-            : isPdf
+            : isPdf || isPluginFile
               ? 'file'
               : 'file-text',
   );

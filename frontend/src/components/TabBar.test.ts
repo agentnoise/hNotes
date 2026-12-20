@@ -47,8 +47,8 @@ describe('TabBar component logic', () => {
       expect(tabKind(TAB_TRASH)).toBe('trash');
     });
 
-    it('defaults to note for unknown extensions', () => {
-      expect(tabKind('unknown.txt')).toBe('note');
+    it('opens unknown extensions with a plugin viewer', () => {
+      expect(tabKind('unknown.txt')).toBe('pluginFile');
     });
 
     it('is case-insensitive for extensions', () => {

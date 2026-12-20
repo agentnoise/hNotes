@@ -57,6 +57,23 @@ describe('§81 plugin view broker', () => {
     expect(s.last()).toEqual({ hnotes: 1, type: 'update', source: 'a 2' });
   });
 
+  it('gives a file view its path, in init and on calls, and no fence updates', async () => {
+    const f = setup({ kind: 'file', language: undefined, source: undefined, notePath: undefined, filePath: 'prints/base.stl' });
+    await f.broker.handle({ hnotes: 1, type: 'ready' });
+    expect(f.last()).toEqual({
+      hnotes: 1,
+      type: 'init',
+      context: { kind: 'file', plugin: 'p', path: 'prints/base.stl', theme: { '--color-text-primary': '#111' } },
+    });
+    await f.broker.handle({ hnotes: 1, type: 'call', id: 1, endpoint: 'render', data: { offset: 0 } });
+    expect(f.deps.call).toHaveBeenCalledWith('render', {
+      kind: 'view', view: 'v.html', file_path: 'prints/base.stl', data: { offset: 0 },
+    });
+    const before = f.posted.length;
+    f.broker.update('x');
+    expect(f.posted.length).toBe(before);
+  });
+
   it('sends the theme again when it changes', () => {
     s.broker.themeChanged();
     expect(s.last()).toEqual({ hnotes: 1, type: 'theme', theme: { '--color-text-primary': '#111' } });

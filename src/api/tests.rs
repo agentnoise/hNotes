@@ -9314,6 +9314,56 @@ async fn test_dispatch_endpoint_requires_enabled_plugin() {
 }
 
 #[tokio::test]
+async fn test_file_tree_lists_files_an_enabled_plugin_opens() {
+    let (app, tmp, _storage, _tags, _search, _themes, _ws) = test_app_with_state();
+    std::fs::write(tmp.path().join("part.stl"), b"solid x").unwrap();
+    std::fs::write(tmp.path().join("note.md"), "n").unwrap();
+    let root = tmp.path().to_string_lossy().to_string();
+    let enc = |s: &str| percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string();
+    let tree_names = |app: axum::Router| {
+        let uri = format!("/api/v1/files?root={}", enc(&root));
+        async move {
+            let resp = app.oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let body: serde_json::Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+            let mut names: Vec<String> = body.as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap().to_string()).collect();
+            names.sort();
+            names
+        }
+    };
+    assert_eq!(tree_names(app.clone()).await, vec!["note.md"]);
+
+    let wasm = include_bytes!("../../test-plugin/server/index.wasm");
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "viewer-test",
+            "name": "Viewer Test",
+            "version": "1.0.0",
+            "permissions": ["read_files"],
+            "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["file"] },
+            "client": { "viewers": [{ "extensions": ["stl"], "view": "views/model.html", "label": "3D model" }] }
+        }),
+        &[("server/index.wasm", wasm.as_slice()), ("views/model.html", b"<!doctype html>".as_slice())],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+    // Installed but not enabled in this workspace: still hidden.
+    assert_eq!(tree_names(app.clone()).await, vec!["note.md"]);
+
+    let enable = format!("/api/v1/plugins/viewer-test/enable?root={}", enc(&root));
+    let req = Request::builder().method(Method::PUT).uri(enable).body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(tree_names(app.clone()).await, vec!["note.md", "part.stl"]);
+
+    // The detail carries the viewer for the app, and its view is served.
+    let req = Request::builder().uri(format!("/api/v1/plugins/viewer-test?root={}", enc(&root))).body(Body::empty()).unwrap();
+    let detail: serde_json::Value =
+        serde_json::from_slice(&app.clone().oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(detail["client"]["viewers"][0]["extensions"], serde_json::json!(["stl"]));
+    let req = Request::builder().uri("/api/v1/plugins/viewer-test/client/views/model.html").body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn test_rebuild_indexes_follows_disk() {
     let (app, tmp, _storage, tags, search_index, _themes, _ws) = test_app_with_state();
     std::fs::write(tmp.path().join("edited.md"), "---\ntags: [outside]\n---\nwritten by another editor\n").unwrap();

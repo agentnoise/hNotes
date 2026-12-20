@@ -60,6 +60,8 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 ]
 ```
 
+**What's listed**: folders, notes (`.md`), databases (`.hnotesdb`), whiteboards, written notes (`.wnote`) and PDFs, each with its `is_*` flag. Names starting with `.` and symlinks are skipped. Files of a type a plugin enabled in this workspace opens (manifest `client.viewers`, e.g. `.stl`) are listed too, with no flag; the app opens them at `/files/<path>`.
+
 **Scoped Tree Example** (`GET /api/v1/files?root=Documents`):
 
 ```json

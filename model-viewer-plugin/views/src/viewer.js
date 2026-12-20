@@ -1,4 +1,5 @@
-// The `model` code block's view: asks the plugin's server part for the
+// The `model` code block's view, and the page for an .stl/.3mf file opened
+// from the file tree (a file view): asks the plugin's server part for the
 // file in chunks, parses it (parse.js), draws it with WebGL.
 'use strict';
 
@@ -33,7 +34,9 @@ window.addEventListener('message', (e) => {
 });
 
 let lastHeight = 0;
+let fileView = false; // opened as a file's page: fills the frame, no resize
 function sendHeight() {
+  if (fileView) return;
   const h = Math.ceil(document.documentElement.getBoundingClientRect().height);
   if (h !== lastHeight) {
     lastHeight = h;
@@ -71,15 +74,23 @@ let loadedPath = null;
 let loadToken = 0;
 
 function start(ctx) {
-  notePath = ctx.note_path || null;
   applyTheme(ctx.theme);
+  if (ctx.kind === 'file') {
+    // The file's page: the frame is the page's height. A leading `/` makes
+    // the path count from the workspace folder.
+    fileView = true;
+    document.documentElement.classList.add('file-view');
+    setSource(`/${String(ctx.path || '').replace(/^\/+/, '')}`);
+    return;
+  }
+  notePath = ctx.note_path || null;
   setSource(ctx.source || '');
 }
 
 function setSource(source) {
   const prev = block;
   block = parseBlock(source);
-  $('view').style.height = `${block.height}px`;
+  $('view').style.height = fileView ? '' : `${block.height}px`;
   $('warn').textContent = block.warnings.join(' · ');
   $('warn').hidden = block.warnings.length === 0;
   $('path').textContent = block.path || '(no file)';
@@ -441,8 +452,8 @@ function setupInput() {
     'wheel',
     (e) => {
       // Only after the person has touched the model, so scrolling the note
-      // past the block isn't caught.
-      if (!wheelArmed) {
+      // past the block isn't caught. A file's page has nothing to scroll.
+      if (!wheelArmed && !fileView) {
         $('hint').hidden = false;
         return;
       }

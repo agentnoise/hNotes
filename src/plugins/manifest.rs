@@ -118,6 +118,22 @@ pub struct PluginClientConfig {
     /// below the form drawn from `settings`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings_view: Option<String>,
+    /// File types the plugin opens: clicking such a file in the file tree
+    /// shows the plugin's view as the page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub viewers: Vec<FileViewerDef>,
+}
+
+/// Open files with these extensions in a sandboxed view, given the file's
+/// workspace path.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileViewerDef {
+    /// Extensions without the dot, e.g. `["stl", "3mf"]` (any case).
+    pub extensions: Vec<String>,
+    pub view: String,
+    /// What the file type is called, e.g. "3D model".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// A `/` command. Choosing it calls `endpoint` (POST) with the open note and
@@ -158,6 +174,10 @@ pub struct FenceDef {
 /// Fence languages hnotes renders itself; a plugin can't take them over.
 pub const BUILTIN_FENCE_LANGUAGES: &[&str] = &["query", "mermaid"];
 
+/// File extensions hnotes opens itself (or keeps out of the file tree, like
+/// databases' `.jsonl` text twins); a plugin viewer can't take them over.
+pub const BUILTIN_FILE_EXTENSIONS: &[&str] = &["md", "hnotesdb", "whiteboard", "wnote", "pdf", "jsonl"];
+
 /// Settings page names a plugin endpoint can't use, because the app's own
 /// plugin routes sit at those paths.
 const RESERVED_ENDPOINTS: &[&str] = &["settings", "client", "enable", "disable"];
@@ -170,7 +190,13 @@ impl PluginClientConfig {
             .iter()
             .map(String::as_str)
             .chain(self.fences.iter().filter_map(|f| f.view.as_deref()))
+            .chain(self.viewers.iter().map(|v| v.view.as_str()))
             .collect()
+    }
+
+    /// Every file extension the plugin's viewers open, lower case.
+    pub fn viewer_extensions(&self) -> impl Iterator<Item = String> + '_ {
+        self.viewers.iter().flat_map(|v| v.extensions.iter().map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase()))
     }
 }
 
@@ -410,6 +436,24 @@ fn check_manifest(json: &serde_json::Value, strict: bool) -> Result<PluginManife
                 _ => return Err(format!("fence '{lang}' needs exactly one of 'endpoint' or 'view'")),
             }
         }
+        let mut extensions = std::collections::HashSet::new();
+        for viewer in &client.viewers {
+            if viewer.extensions.is_empty() {
+                return Err(format!("viewer '{}' needs at least one extension", viewer.view));
+            }
+            for ext in &viewer.extensions {
+                let e = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+                if e.is_empty() || e.len() > 16 || !e.chars().all(|c| c.is_ascii_alphanumeric()) {
+                    return Err(format!("viewer extension '{ext}' must be 1-16 letters or digits"));
+                }
+                if BUILTIN_FILE_EXTENSIONS.contains(&e.as_str()) {
+                    return Err(format!("'.{e}' files are opened by hnotes itself"));
+                }
+                if !extensions.insert(e.clone()) {
+                    return Err(format!("viewer extension '{e}' is declared twice"));
+                }
+            }
+        }
         for view in client.view_paths() {
             validate_view_path(view)?;
         }
@@ -644,6 +688,25 @@ mod tests {
         assert!(with_fences(serde_json::json!([{ "language": "x", "view": "a.js" }])).is_err());
 
         let mut json = valid_manifest_json();
+        // File viewers: extensions are plain, not hnotes' own, not repeated.
+        let with_viewers = |viewers: serde_json::Value| {
+            let mut json = json.clone();
+            json["client"] = serde_json::json!({ "viewers": viewers });
+            validate_manifest(&json)
+        };
+        let ok = with_viewers(serde_json::json!([{ "extensions": ["STL", ".3mf"], "view": "views/model.html", "label": "3D model" }])).unwrap();
+        let client = ok.client.unwrap();
+        assert_eq!(client.viewer_extensions().collect::<Vec<_>>(), vec!["stl", "3mf"]);
+        assert_eq!(client.view_paths(), vec!["views/model.html"]);
+        assert!(with_viewers(serde_json::json!([{ "extensions": [], "view": "a.html" }])).is_err());
+        assert!(with_viewers(serde_json::json!([{ "extensions": ["md"], "view": "a.html" }])).is_err());
+        assert!(with_viewers(serde_json::json!([{ "extensions": ["PDF"], "view": "a.html" }])).is_err());
+        assert!(with_viewers(serde_json::json!([{ "extensions": ["tar.gz"], "view": "a.html" }])).is_err());
+        assert!(with_viewers(serde_json::json!([{ "extensions": ["stl"], "view": "a.js" }])).is_err());
+        assert!(with_viewers(serde_json::json!([
+            { "extensions": ["stl"], "view": "a.html" }, { "extensions": ["Stl"], "view": "b.html" }
+        ])).is_err());
+
         json["client"]["settings_view"] = serde_json::json!("settings.html");
         json["client"]["fences"] = serde_json::json!([{ "language": "x", "view": "x.html" }]);
         let m = validate_manifest(&json).unwrap();

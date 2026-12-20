@@ -54,6 +54,7 @@
     navigateToWhiteboard,
     navigateToWrittenNote,
     navigateToPdf,
+    navigateToPluginFile,
     navigateToTrash,
     navigateToToday,
     navigateToJournal,
@@ -65,6 +66,7 @@
     getCurrentWhiteboardPath,
     getCurrentWrittenNotePath,
     getCurrentPdfPath,
+    getCurrentPluginFilePath,
   } from '@stores/router.svelte';
   import { isOpen as isGraphOpen } from '@stores/globalGraph.svelte';
 
@@ -210,6 +212,7 @@
       whiteboardPath: getCurrentWhiteboardPath(),
       writtenNotePath: getCurrentWrittenNotePath(),
       pdfPath: getCurrentPdfPath(),
+      pluginFilePath: getCurrentPluginFilePath(),
     };
   }
 
@@ -240,6 +243,9 @@
         break;
       case 'pdf':
         navigateToPdf(tab);
+        break;
+      case 'pluginFile':
+        navigateToPluginFile(tab);
         break;
       case 'trash':
         navigateToTrash();

@@ -5,6 +5,8 @@
  *   /notes/:path* (e.g., /notes/folder/note.md) — note view
  *   /databases/:path* (e.g., /databases/projects/tracker) — database view
  *   /trash — trash management view
+ *   /pdfs/:path*, /whiteboards/:path*, /written-notes/:path* — file views
+ *   /files/:path* (e.g., /files/prints/base.stl) — a file a plugin viewer opens
  *   / — root/empty state
  *
  * Since svelte-routing v2.13.0 uses Svelte 4 syntax ($:, $$props, <slot>),
@@ -13,7 +15,16 @@
  */
 
 /** Current view type */
-export type AppView = 'notes' | 'trash' | 'today' | 'journal' | 'database' | 'whiteboard' | 'writtenNote' | 'pdf';
+export type AppView =
+  | 'notes'
+  | 'trash'
+  | 'today'
+  | 'journal'
+  | 'database'
+  | 'whiteboard'
+  | 'writtenNote'
+  | 'pdf'
+  | 'pluginFile';
 
 import { clearSelection } from '@stores/selectedNote.svelte';
 import { encodePathSegments } from '@api/url';
@@ -42,6 +53,10 @@ let currentWrittenNotePath = $state<string | null>(null);
 /** Current PDF path when viewing a PDF (null otherwise). Full file path
  *  INCLUDING the .pdf extension, e.g. "research/paper.pdf" (§55). */
 let currentPdfPath = $state<string | null>(null);
+
+/** Current file opened by a plugin's viewer (null otherwise). Full workspace
+ *  path including its extension, e.g. "prints/base.stl". URL `/files/<path>`. */
+let currentPluginFilePath = $state<string | null>(null);
 
 /** Whether the router has been initialized */
 let initialized = $state(false);
@@ -106,6 +121,7 @@ function parseUrlView(): AppView {
   if (pathname.startsWith('/whiteboards/')) return 'whiteboard';
   if (pathname.startsWith('/written-notes/')) return 'writtenNote';
   if (pathname.startsWith('/pdfs/')) return 'pdf';
+  if (pathname.startsWith('/files/')) return 'pluginFile';
   return 'notes';
 }
 
@@ -133,6 +149,13 @@ function parseWrittenNotePath(): string | null {
 function parsePdfPath(): string | null {
   const pathname = window.location.pathname;
   const match = pathname.match(/^\/pdfs\/(.+)$/);
+  if (!match) return null;
+  return match[1].split('/').map(decodeURIComponent).join('/');
+}
+
+/** Extract a plugin-viewed file's path from a /files/:path* URL. */
+function parsePluginFilePath(): string | null {
+  const match = window.location.pathname.match(/^\/files\/(.+)$/);
   if (!match) return null;
   return match[1].split('/').map(decodeURIComponent).join('/');
 }
@@ -181,6 +204,12 @@ export function getCurrentPdfPath(): string | null {
   return currentPdfPath;
 }
 
+/** Get the file a plugin's viewer is showing (null otherwise), e.g.
+ *  "prints/base.stl". */
+export function getCurrentPluginFilePath(): string | null {
+  return currentPluginFilePath;
+}
+
 /** Check if the router has been initialized */
 export function isRouterInitialized(): boolean {
   return initialized;
@@ -201,7 +230,7 @@ export function navigateToPath(path: string | null): void {
   currentPath = path;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;  currentPluginFilePath = null;
 }
 
 /** Navigate to the trash view */
@@ -214,7 +243,7 @@ export function navigateToTrash(): void {
   currentPath = null;
   currentView = 'trash';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;  currentPluginFilePath = null;
   clearSelection();
 }
 
@@ -227,7 +256,7 @@ export function navigateToToday(replace = false): void {
   currentPath = null;
   currentView = 'today';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;  currentPluginFilePath = null;
   clearSelection();
 }
 
@@ -238,7 +267,7 @@ export function navigateToJournal(): void {
   currentPath = null;
   currentView = 'journal';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;  currentPluginFilePath = null;
   clearSelection();
 }
 
@@ -254,7 +283,7 @@ export function navigateToDatabase(dbPath: string): void {
   currentPath = null;
   currentView = 'database';
   currentDatabasePath = dbPath;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;  currentPluginFilePath = null;
   clearSelection();
 }
 
@@ -271,7 +300,7 @@ export function navigateToWhiteboard(wbPath: string): void {
   currentPath = null;
   currentView = 'whiteboard';
   currentDatabasePath = null;
-  currentWhiteboardPath = wbPath;  currentWrittenNotePath = null;  currentPdfPath = null;
+  currentWhiteboardPath = wbPath;  currentWrittenNotePath = null;  currentPdfPath = null;  currentPluginFilePath = null;
   clearSelection();
 }
 
@@ -287,7 +316,7 @@ export function navigateToWrittenNote(nbPath: string): void {
   currentPath = null;
   currentView = 'writtenNote';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = nbPath;  currentPdfPath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = nbPath;  currentPdfPath = null;  currentPluginFilePath = null;
   clearSelection();
 }
 
@@ -306,6 +335,24 @@ export function navigateToPdf(pdfPath: string): void {
   currentWhiteboardPath = null;
   currentWrittenNotePath = null;
   currentPdfPath = pdfPath;
+  currentPluginFilePath = null;
+  clearSelection();
+}
+
+/** Navigate to a file opened by a plugin's viewer (`/files/<path>`). The
+ *  path includes the extension. Clears the note selection. */
+export function navigateToPluginFile(filePath: string): void {
+  if (currentView === 'pluginFile' && currentPluginFilePath === filePath) {
+    return;
+  }
+  window.history.pushState({}, '', `/files/${pathToUrl(filePath)}`);
+  currentPath = null;
+  currentView = 'pluginFile';
+  currentDatabasePath = null;
+  currentWhiteboardPath = null;
+  currentWrittenNotePath = null;
+  currentPdfPath = null;
+  currentPluginFilePath = filePath;
   clearSelection();
 }
 
@@ -316,7 +363,7 @@ export function replacePath(path: string | null): void {
   currentPath = path;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;  currentPluginFilePath = null;
 }
 
 /** Navigate to root (empty state) */
@@ -379,6 +426,7 @@ export function initRouter(): void {
   currentDatabasePath = parseDatabasePath();
   currentWhiteboardPath = parseWhiteboardPath();  currentWrittenNotePath = parseWrittenNotePath();
   currentPdfPath = parsePdfPath();
+  currentPluginFilePath = parsePluginFilePath();
 
   popstateHandler = () => {
     const path = parseUrlPath();
@@ -390,6 +438,7 @@ export function initRouter(): void {
     currentWhiteboardPath = parseWhiteboardPath();
     currentWrittenNotePath = parseWrittenNotePath();
     currentPdfPath = parsePdfPath();
+    currentPluginFilePath = parsePluginFilePath();
     if (popstateCallback) {
       popstateCallback(path);
     }
@@ -413,7 +462,7 @@ export function resetStore(): void {
   currentPath = null;
   currentView = 'notes';
   currentDatabasePath = null;
-  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;
+  currentWhiteboardPath = null;  currentWrittenNotePath = null;  currentPdfPath = null;  currentPluginFilePath = null;
   initialized = false;
   scrollPositions.clear();
   cursorPositions.clear();

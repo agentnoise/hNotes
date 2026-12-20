@@ -153,6 +153,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+        let view: Request = serde_json::from_str(
+            r#"{"interface":1,"plugin":"p","trigger":"http","method":"POST","path":"file",
+                "body":"{\"kind\":\"view\",\"view\":\"v.html\",\"file_path\":\"p/a.stl\",\"data\":{\"offset\":0}}"}"#,
+        )
+        .unwrap();
+        match view.ui().unwrap().unwrap() {
+            ui::UiRequest::View(v) => {
+                assert_eq!(v.file_path.as_deref(), Some("p/a.stl"));
+                assert!(v.note_path.is_none());
+            }
+            other => panic!("{other:?}"),
+        }
         let ev: Request = serde_json::from_str(
             r#"{"interface":1,"plugin":"p","trigger":"event","method":"EVENT","path":"event",
                 "body":"{\"type\":\"note.saved\",\"path\":\"a.md\",\"content\":\"x\"}"}"#,

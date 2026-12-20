@@ -331,8 +331,9 @@ describe('tabs store', () => {
       expect(tabKind(TAB_TRASH)).toBe('trash');
     });
 
-    it('defaults to note for unknown extensions', () => {
-      expect(tabKind('file.txt')).toBe('note');
+    it('treats other file types as plugin files, names without one as notes', () => {
+      expect(tabKind('file.txt')).toBe('pluginFile');
+      expect(tabKind('folder/untitled')).toBe('note');
     });
   });
 
@@ -358,6 +359,7 @@ describe('tabForRoute', () => {
     whiteboardPath: null,
     writtenNotePath: null,
     pdfPath: null,
+    pluginFilePath: null,
   };
 
   it('maps a note URL to the note tab, validated against the workspace', () => {
@@ -390,6 +392,15 @@ describe('tabForRoute', () => {
       .toEqual({ tab: 'a/paper.pdf', validate: true });
   });
 
+  it('maps /files/ to a plugin file tab; other file types are plugin files', () => {
+    expect(tabForRoute({ ...base, view: 'pluginFile', pluginFilePath: 'prints/base.stl' }))
+      .toEqual({ tab: 'prints/base.stl', validate: true });
+    expect(tabKind('prints/base.stl')).toBe('pluginFile');
+    expect(tabKind('prints/Plate.3MF')).toBe('pluginFile');
+    expect(tabKind('notes/a.md')).toBe('note');
+    expect(tabForRoute({ ...base, view: 'pluginFile' })).toBeNull();
+  });
+
   it('returns null when a typed view is missing its path', () => {
     expect(tabForRoute({ ...base, view: 'database' })).toBeNull();
     expect(tabForRoute({ ...base, view: 'pdf' })).toBeNull();
@@ -416,6 +427,7 @@ describe('Today tab', () => {
       whiteboardPath: null,
       writtenNotePath: null,
       pdfPath: null,
+      pluginFilePath: null,
     };
     expect(tabForRoute(base)).toEqual({ tab: TAB_TODAY, validate: false });
   });

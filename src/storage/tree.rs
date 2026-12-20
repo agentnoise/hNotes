@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -23,13 +23,21 @@ impl StorageEngine {
     /// The tree root is the given path, and all returned FileNode paths are relative
     /// to it. The path should already be validated and canonicalized by the caller.
     /// If the root does not exist, returns an empty tree.
+    #[cfg(test)]
     pub fn get_file_tree_at(&self, root: &std::path::Path) -> io::Result<Vec<FileNode>> {
+        self.get_file_tree_with(root, &HashSet::new())
+    }
+
+    /// [`Self::get_file_tree_at`], also listing files whose extension (lower
+    /// case, no dot) is in `extra`: the types a plugin enabled in this
+    /// workspace opens.
+    pub fn get_file_tree_with(&self, root: &std::path::Path, extra: &HashSet<String>) -> io::Result<Vec<FileNode>> {
         if !root.exists() {
             return Ok(Vec::new());
         }
         let canonical_root = root.canonicalize()?;
         let icons = crate::icons::storage::load_icons_map_for_tree(root).unwrap_or_default();
-        self.build_tree(root, &canonical_root, &icons)
+        self.build_tree(root, &canonical_root, &icons, extra)
     }
 
     /// Recursively builds the file tree scoped to the data root (no workspace).
@@ -40,7 +48,7 @@ impl StorageEngine {
         let canonical_root = self.root_dir.canonicalize()?;
         let icons =
             crate::icons::storage::load_icons_map_for_tree(&self.root_dir).unwrap_or_default();
-        self.build_tree(&self.root_dir, &canonical_root, &icons)
+        self.build_tree(&self.root_dir, &canonical_root, &icons, &HashSet::new())
     }
 
     fn build_tree(
@@ -48,6 +56,7 @@ impl StorageEngine {
         current_dir: &Path,
         canonical_base: &Path,
         icons: &HashMap<String, IconMeta>,
+        extra: &HashSet<String>,
     ) -> io::Result<Vec<FileNode>> {
         let mut nodes = Vec::new();
 
@@ -70,7 +79,7 @@ impl StorageEngine {
                     continue;
                 }
                 if file_type.is_dir() {
-                    let children = self.build_tree(&path, canonical_base, icons)?;
+                    let children = self.build_tree(&path, canonical_base, icons, extra)?;
                     let relative_path = self.relative_path_from(&path, canonical_base);
 
                     let overview_path = {
@@ -116,6 +125,7 @@ impl StorageEngine {
                         || ext == Some(WHITEBOARD_EXT)
                         || ext == Some(WNOTE_EXT)
                         || ext == Some(PDF_EXT)
+                        || ext.is_some_and(|e| !extra.is_empty() && extra.contains(&e.to_ascii_lowercase()))
                     {
                         let relative_path = self.relative_path_from(&path, canonical_base);
                         let is_database = ext == Some(HNOTESDB_EXT_BARE);

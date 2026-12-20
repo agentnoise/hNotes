@@ -177,6 +177,7 @@ curl -X POST "$URL/render?$ROOT" -H "Authorization: Bearer hn_…" \
 | `client.commands` | no | `[{ "id", "title", "endpoint" }]`: commands in the ⌘/ palette. A palette command may share its `id` with a slash command. |
 | `client.fences` | no | `[{ "language", "endpoint" }]` or `[{ "language", "view" }]`: code-block languages the plugin draws. A language can't be `query` or `mermaid` and must be unique. |
 | `client.settings_view` | no | Path of an HTML view shown under the settings form. |
+| `client.viewers` | no | `[{ "extensions": ["stl", "3mf"], "view": "views/model.html", "label": "3D model" }]`: file types the plugin opens. While it's enabled in a workspace, those files appear in the file tree, and clicking one opens the view as the page (URL `/files/<path>`). Extensions are 1–16 letters or digits (any case, a leading `.` is dropped), each declared once; hnotes' own types (`md`, `hnotesdb`, `whiteboard`, `wnote`, `pdf`, `jsonl`) can't be taken. If two enabled plugins open the same extension, the first one loaded keeps it. |
 | `settings` | no | The settings form (see Settings). |
 
 Every `endpoint` named in `client` must also be listed in `server.endpoints`, and every view must be in the zip.
@@ -394,7 +395,9 @@ hnotes cleans the markup before showing it. Ordinary HTML (headings, tables, lis
 
 ### Views
 
-A view is one self-contained `.html` file in your zip. It can be a code block (`{ "language": "cutlist", "view": "views/cutlist.html" }`) or `client.settings_view`.
+A view is one self-contained `.html` file in your zip. It can be a code block (`{ "language": "cutlist", "view": "views/cutlist.html" }`), a file viewer (`client.viewers`) or `client.settings_view`. One view can serve several of these: it tells them apart by `context.kind`.
+
+A file viewer's frame fills the page below a bar with the file name, so `resize` does nothing there. It gets the file's workspace path as `context.path`; read the file through your server part (`read_files`, with `file_read_range` for big files).
 
 hnotes shows a view in `<iframe sandbox="allow-scripts">`, with the policy `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:`. Inside the frame:
 - There are no cookies, no storage and no access to the page around it.
@@ -431,9 +434,9 @@ parent.postMessage({ hnotes: 1, type: 'ready' }, '*'); // ask for init
 
 | Message | Fields | What it does |
 |---|---|---|
-| `ready` | | hnotes answers `init` with `context`: `kind` (`fence` or `settings`), `plugin` and `theme`. A code-block view also gets `language`, `source` and `note_path`. `theme` is an object of CSS custom properties (`{"--color-text-primary": "#1f2328", …}`): `--color-text-primary`/`-secondary`/`-tertiary`, `--color-text-link`, `--color-surface-primary` (the note background) and `-secondary`, `--color-surface-hover`, `--color-border-primary`/`-secondary`, `--color-primary`, `--color-primary-light`, `--color-danger`, `--color-success`, `--color-warning`, `--color-code-background`, `--color-code-text`, `--font-sans`, `--font-mono`, plus `color-scheme` (`light` or `dark`). Set the properties on `:root` and set `color-scheme` too (Chromium paints a frame whose scheme differs from the page's with an opaque backdrop). The theme is sent only with `init`. |
+| `ready` | | hnotes answers `init` with `context`: `kind` (`fence`, `file` or `settings`), `plugin` and `theme`. A code-block view also gets `language`, `source` and `note_path`; a file view gets `path`. `theme` is an object of CSS custom properties (`{"--color-text-primary": "#1f2328", …}`): `--color-text-primary`/`-secondary`/`-tertiary`, `--color-text-link`, `--color-surface-primary` (the note background) and `-secondary`, `--color-surface-hover`, `--color-border-primary`/`-secondary`, `--color-primary`, `--color-primary-light`, `--color-danger`, `--color-success`, `--color-warning`, `--color-code-background`, `--color-code-text`, `--font-sans`, `--font-mono`, plus `color-scheme` (`light` or `dark`). Set the properties on `:root` and set `color-scheme` too (Chromium paints a frame whose scheme differs from the page's with an opaque backdrop). The theme is sent only with `init`. |
 | `resize` | `height` | Sets the frame's height, 40–2000 px. Send `document.documentElement.getBoundingClientRect().height` after drawing (it includes margins and lets the frame shrink). |
-| `call` | `endpoint`, `data` | Calls one of your endpoints (it must be in `server.endpoints`). Your plugin gets `UiRequest::View(v)` (`view`, `data`, and `language` and `note_path` in a code block; those two come from hnotes, not the view). Whatever it answers comes back as `result`, parsed if it's JSON; an `Err` comes back as `ok: false` with your error message. `data` may be at most 256 KiB of JSON; the answer can be up to the 32 MiB response limit (send binary as base64, `hnotes_plugin::base64`). At most 4 calls at once. |
+| `call` | `endpoint`, `data` | Calls one of your endpoints (it must be in `server.endpoints`). Your plugin gets `UiRequest::View(v)` (`view`, `data`, `language` and `note_path` in a code block, `file_path` in a file view; those come from hnotes, not the view). Whatever it answers comes back as `result`, parsed if it's JSON; an `Err` comes back as `ok: false` with your error message. `data` may be at most 256 KiB of JSON; the answer can be up to the 32 MiB response limit (send binary as base64, `hnotes_plugin::base64`). At most 4 calls at once. |
 | `getSettings` | | Settings view only. Returns `{ settings, secrets_set }`: the saved values or the defaults, and the names of saved secrets, never their values. |
 | `saveSettings` | `settings`, `secrets` | Settings view only. Values must be strings. In `secrets`, a string sets a secret and `null` clears it. |
 | `openNote` | `path` | Opens a workspace note. |

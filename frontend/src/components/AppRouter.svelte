@@ -28,7 +28,9 @@
     getCurrentWhiteboardPath,
     getCurrentWrittenNotePath,
     getCurrentPdfPath,
+    getCurrentPluginFilePath,
   } from '@stores/router.svelte';
+  import PluginFileView from '@components/PluginFileView.svelte';
 
   // Lazy loaders. Re-invoking the arrow function re-runs the import(),
   // which lets the error boundary's Retry button work. The global graph
@@ -45,6 +47,7 @@
   let currentWhiteboardPath = $derived(getCurrentWhiteboardPath());
   let currentWrittenNotePath = $derived(getCurrentWrittenNotePath());
   let currentPdfPath = $derived(getCurrentPdfPath());
+  let currentPluginFilePath = $derived(getCurrentPluginFilePath());
 
   // Force-reload counters for the error boundary's Retry button. Bumping
   // the number re-keys the {#await} block and re-runs the import.
@@ -118,6 +121,10 @@
         </button>
       </div>
     {/await}
+  {/key}
+{:else if activeTabKind === 'pluginFile' && currentPluginFilePath}
+  {#key currentPluginFilePath}
+    <PluginFileView path={currentPluginFilePath} />
   {/key}
 {:else if activeTabKind === 'note' && activeTab}
   {#key activeTab}

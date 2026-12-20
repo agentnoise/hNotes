@@ -20,11 +20,13 @@
  * Messages are `{ hnotes: 1, type, id?, ... }`; requests with an `id` get
  * `{ hnotes: 1, type: 'reply', id, ok, result | error }`. A fence view also
  * gets `{ hnotes: 1, type: 'update', source }` when the fence text changes.
+ * A file view (`kind: 'file'`, a file type the plugin opens) gets the file's
+ * workspace path as `context.path`, and its calls carry it as `file_path`.
  */
 
 import { isSafeNotePath } from './pluginCommands';
 
-export type PluginViewKind = 'fence' | 'settings';
+export type PluginViewKind = 'fence' | 'settings' | 'file';
 
 export interface PluginViewContext {
   pluginId: string;
@@ -36,6 +38,8 @@ export interface PluginViewContext {
   language?: string;
   source?: string;
   notePath?: string | null;
+  /** The file a file view shows (workspace path). */
+  filePath?: string;
 }
 
 export interface PluginViewDeps {
@@ -130,6 +134,7 @@ export function createViewBroker(
               ...(ctx.kind === 'fence'
                 ? { language: ctx.language ?? '', source: ctx.source ?? '', note_path: ctx.notePath ?? null }
                 : {}),
+              ...(ctx.kind === 'file' ? { path: ctx.filePath ?? '' } : {}),
               theme: deps.theme(),
             },
           });
@@ -164,6 +169,7 @@ export function createViewBroker(
               kind: 'view',
               view: ctx.view,
               ...(ctx.kind === 'fence' ? { language: ctx.language ?? '', note_path: ctx.notePath ?? null } : {}),
+              ...(ctx.kind === 'file' ? { file_path: ctx.filePath ?? '' } : {}),
               data: JSON.parse(payload),
             });
             reply(id, true, parseResult(text));

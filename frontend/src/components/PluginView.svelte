@@ -33,6 +33,10 @@
     language?: string;
     source?: string;
     notePath?: string | null;
+    /** For a file view: the file it shows. */
+    filePath?: string;
+    /** Fill the parent's height instead of following the view's resize. */
+    fill?: boolean;
     initialHeight?: number;
     title?: string;
     /** Called after the settings view saved settings. */
@@ -47,6 +51,8 @@
     language,
     source,
     notePath = null,
+    filePath,
+    fill = false,
     initialHeight = 160,
     title = 'Plugin view',
     onSaved,
@@ -72,7 +78,7 @@
     if (!el) return;
     const root = getCurrentRootPath() || undefined;
     const b = createViewBroker(
-      untrack(() => ({ pluginId, view, kind, endpoints, language, source, notePath })),
+      untrack(() => ({ pluginId, view, kind, endpoints, language, source, notePath, filePath })),
       {
         call: (endpoint, body) => callPluginEndpoint(pluginId, endpoint, body, root),
         getSettings: async () => {
@@ -147,7 +153,8 @@
     sandbox="allow-scripts"
     referrerpolicy="no-referrer"
     loading="lazy"
-    style:height="{height}px"
+    class:plugin-view--fill={fill}
+    style:height={fill ? null : `${height}px`}
   ></iframe>
 {/if}
 
@@ -158,6 +165,12 @@
     border: 1px solid var(--color-border-primary);
     border-radius: 6px;
     background: var(--color-surface-primary);
+  }
+
+  .plugin-view--fill {
+    height: 100%;
+    border: none;
+    border-radius: 0;
   }
 
   .plugin-view__closed {

@@ -15,8 +15,8 @@ pub enum UiRequest {
     Command(Command),
     /// A code block to draw (`client.fences` with an `endpoint`).
     Fence(Fence),
-    /// A `call` from one of your views (`client.fences` with a `view`, or
-    /// `client.settings_view`).
+    /// A `call` from one of your views (`client.fences` with a `view`,
+    /// `client.viewers`, or `client.settings_view`).
     View(View),
 }
 
@@ -55,6 +55,10 @@ pub struct View {
     pub language: Option<String>,
     #[serde(default)]
     pub note_path: Option<String>,
+    /// For a file view (`client.viewers`): the file it shows,
+    /// workspace-relative.
+    #[serde(default)]
+    pub file_path: Option<String>,
     /// What the view sent.
     #[serde(default)]
     pub data: Value,

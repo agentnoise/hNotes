@@ -1,6 +1,9 @@
 # 3D model viewer (hnotes plugin `model-viewer`)
 
-A `model` code block that shows an STL or 3MF file from your workspace in 3D. You can turn it, zoom and pan, and the bar shows the triangle count and the model's size in millimetres.
+Shows STL and 3MF files from your workspace in 3D. You can turn them, zoom and pan, and the bar shows the triangle count and the model's size in millimetres.
+
+- **From the file tree:** while the plugin is enabled in the workspace, `.stl` and `.3mf` files appear in the file tree. Click one to open it as a page, like a PDF (manifest `client.viewers`; the URL is `/files/<path>`).
+- **In a note:** a `model` code block with the file's path:
 
 ````markdown
 ```model
@@ -12,7 +15,7 @@ Projects/Lamp/base.stl
 
 - **Turn:** drag.
 - **Pan:** right-drag, middle-drag or Shift-drag. On touch, drag with two fingers.
-- **Zoom:** pinch, or the mouse wheel. The wheel only zooms after you've clicked the model, so scrolling the note past the block still scrolls. A hint appears if you wheel before clicking.
+- **Zoom:** pinch, or the mouse wheel. The wheel only zooms after you've clicked the model, so scrolling the note past the block still scrolls. A hint appears if you wheel before clicking. On a file's page the wheel zooms straight away.
 - **Reset:** the Reset button, or double-click the model. Reset fits the whole model in view.
 
 Lighting is two-sided, so STL files with flipped triangles still look solid. Each triangle is shaded flat, as slicers and CAD previews do.

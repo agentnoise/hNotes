@@ -26,7 +26,12 @@ pub async fn get_file_tree(
 
     let root_dir = resolve_effective_root(&state.storage.root_dir, &Some(root))?;
     let storage = state.storage.clone();
-    let tree = blocking(move || storage.get_file_tree_at(&root_dir)).await??;
+    let tree = blocking(move || {
+        // Files a plugin enabled in this workspace opens are listed too.
+        let extra = crate::plugins::viewer_extensions(storage.root_dir(), &root_dir);
+        storage.get_file_tree_with(&root_dir, &extra)
+    })
+    .await??;
 
     Ok(Json(tree))
 }
