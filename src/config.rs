@@ -145,6 +145,7 @@ fn environment() -> Environment {
         .try_parsing(true)
         .separator("__")
         .list_separator(",")
+        .with_list_parse_key("cors_origins")
         .with_list_parse_key("trusted_proxies")
         .with_list_parse_key("cors_extension_ids")
 }
@@ -160,6 +161,8 @@ mod tests {
             ("HNOTES_PORT", "9123"),
             ("HNOTES_LOG_FORMAT", "json"),
             ("HNOTES_CORS_EXTENSION_IDS", "abc,def"),
+            ("HNOTES_CORS_ORIGINS", "*"),
+            ("HNOTES_TRUSTED_PROXIES", "10.0.0.0/8,127.0.0.1/32"),
             ("HNOTES_LISTENING_ON", "x"),
         ]
         .into_iter()
@@ -170,6 +173,8 @@ mod tests {
         assert_eq!(s.port, 9123);
         assert_eq!(s.log_format, "json");
         assert_eq!(s.cors_extension_ids, vec!["abc", "def"]);
+        assert_eq!(s.cors_origins, vec!["*"]);
+        assert_eq!(s.trusted_proxies, vec!["10.0.0.0/8", "127.0.0.1/32"]);
     }
 
     #[test]
