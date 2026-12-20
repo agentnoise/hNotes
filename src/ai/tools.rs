@@ -5,12 +5,9 @@ use crate::frontmatter::{
 };
 use crate::search::SearchIndex;
 use crate::storage::{PathUtil, StorageEngine};
-use crate::tags::TagIndex;
 use serde_json;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
-use tokio::sync::RwLock;
 
 /// Frontmatter keys that have dedicated tooling and must not be set via
 /// `update_note_attributes`. `tags` has `update_note_tags`; `banner` is owned
@@ -184,7 +181,6 @@ pub async fn execute_tool(
     call: &ToolCall,
     storage: &StorageEngine,
     search_index: &SearchIndex,
-    tag_index: &Arc<RwLock<TagIndex>>,
     root: Option<&std::path::Path>,
 ) -> ToolResult {
     let (success, result) = match call.function.name.as_str() {
@@ -192,15 +188,15 @@ pub async fn execute_tool(
         "update_note" => execute_update_note(call, storage, root),
         "search_workspace" => execute_search(call, search_index, root),
         "update_note_tags" => {
-            execute_update_note_tags(call, storage, search_index, tag_index, root).await
+            execute_update_note_tags(call, storage, root).await
         }
         "update_note_attributes" => {
-            execute_update_note_attributes(call, storage, search_index, tag_index, root).await
+            execute_update_note_attributes(call, storage, root).await
         }
         "get_note_info" => execute_get_note_info(call, root),
         "list_folder_notes" => execute_list_folder_notes(call, storage, root),
         "batch_update_tags" => {
-            execute_batch_update_tags(call, storage, search_index, tag_index, root).await
+            execute_batch_update_tags(call, storage, root).await
         }
         other => (
             false,
@@ -375,20 +371,6 @@ fn read_note_for_tool(
     })
 }
 
-/// Update search and tag indexes after a note has been written. Errors are
-/// logged but do not propagate — index drift is non-fatal and can be
-/// reconciled by the next full rebuild.
-async fn refresh_indexes(
-    search_index: &SearchIndex,
-    tag_index: &Arc<RwLock<TagIndex>>,
-    relative_path: &str,
-    new_content: &str,
-) {
-    search_index.update_note(relative_path, new_content);
-    let mut idx = tag_index.write().await;
-    idx.update_note(relative_path, new_content);
-}
-
 fn extract_string_array(args: &serde_json::Value, key: &str) -> Option<Vec<String>> {
     args.get(key).and_then(|v| v.as_array()).map(|arr| {
         arr.iter()
@@ -442,8 +424,6 @@ fn apply_tag_delta(
 async fn execute_update_note_tags(
     call: &ToolCall,
     storage: &StorageEngine,
-    search_index: &SearchIndex,
-    tag_index: &Arc<RwLock<TagIndex>>,
     root: Option<&Path>,
 ) -> (bool, serde_json::Value) {
     let path = match extract_string_arg(&call.function.arguments, "path") {
@@ -477,7 +457,6 @@ async fn execute_update_note_tags(
 
     match storage.write_note_at(root_path, &path, &new_content, None) {
         Ok(_) => {
-            refresh_indexes(search_index, tag_index, &path, &new_content).await;
             (
                 true,
                 serde_json::json!({
@@ -496,8 +475,6 @@ async fn execute_update_note_tags(
 async fn execute_update_note_attributes(
     call: &ToolCall,
     storage: &StorageEngine,
-    search_index: &SearchIndex,
-    tag_index: &Arc<RwLock<TagIndex>>,
     root: Option<&Path>,
 ) -> (bool, serde_json::Value) {
     let path = match extract_string_arg(&call.function.arguments, "path") {
@@ -557,7 +534,6 @@ async fn execute_update_note_attributes(
 
     match storage.write_note_at(root_path, &path, &content, None) {
         Ok(_) => {
-            refresh_indexes(search_index, tag_index, &path, &content).await;
             let updated_attrs = parse_frontmatter_raw(&content);
             (
                 true,
@@ -669,8 +645,6 @@ fn execute_list_folder_notes(
 async fn execute_batch_update_tags(
     call: &ToolCall,
     storage: &StorageEngine,
-    search_index: &SearchIndex,
-    tag_index: &Arc<RwLock<TagIndex>>,
     root: Option<&Path>,
 ) -> (bool, serde_json::Value) {
     let folder = match extract_string_arg(&call.function.arguments, "folder_path") {
@@ -736,7 +710,6 @@ async fn execute_batch_update_tags(
         let new_content = set_tags_in_frontmatter(&content, &new_tags);
         match storage.write_note_at(root_path, p, &new_content, None) {
             Ok(_) => {
-                refresh_indexes(search_index, tag_index, p, &new_content).await;
                 updated.push(p.clone());
             }
             Err(e) => failed.push(serde_json::json!({
@@ -761,16 +734,16 @@ mod tests {
     use super::*;
 
     use crate::ai::provider::ToolCallFunction;
+    use std::sync::Arc;
     use tempfile::TempDir;
 
     /// Spin up a temp StorageEngine + empty indexes + a workspace dir for use
     /// across the new-tool tests.
-    fn make_test_env() -> (TempDir, Arc<StorageEngine>, Arc<SearchIndex>, Arc<RwLock<TagIndex>>) {
+    fn make_test_env() -> (TempDir, Arc<StorageEngine>, Arc<SearchIndex>) {
         let tmp = TempDir::new().unwrap();
         let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
         let search = Arc::new(SearchIndex::new());
-        let tags = Arc::new(RwLock::new(TagIndex::new()));
-        (tmp, storage, search, tags)
+        (tmp, storage, search)
     }
 
     fn make_call(name: &str, args: serde_json::Value) -> ToolCall {
@@ -868,7 +841,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_note_tags_adds_tags_idempotently() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "n.md", "---\ntags: [a]\n---\nbody");
 
@@ -876,7 +849,7 @@ mod tests {
             "update_note_tags",
             serde_json::json!({ "path": "n.md", "add_tags": ["a", "b"] }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success, "should succeed: {:?}", result.result);
         let returned = result.result["tags"].as_array().unwrap();
         let names: Vec<&str> = returned.iter().filter_map(|v| v.as_str()).collect();
@@ -887,7 +860,7 @@ mod tests {
             "update_note_tags",
             serde_json::json!({ "path": "n.md", "add_tags": ["a", "b"] }),
         );
-        let result2 = execute_tool(&call2, &storage, &search, &tags, Some(root)).await;
+        let result2 = execute_tool(&call2, &storage, &search, Some(root)).await;
         assert!(result2.success);
         let body = read_note(root, "n.md");
         assert!(body.contains("[a, b]"));
@@ -895,7 +868,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_note_tags_removes_tags() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "n.md", "---\ntags: [keep, drop]\n---\nbody");
 
@@ -903,7 +876,7 @@ mod tests {
             "update_note_tags",
             serde_json::json!({ "path": "n.md", "remove_tags": ["drop"] }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success);
         let body = read_note(root, "n.md");
         assert!(body.contains("[keep]"));
@@ -912,7 +885,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_note_tags_creates_frontmatter_if_missing() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "n.md", "Just body, no fm");
 
@@ -920,7 +893,7 @@ mod tests {
             "update_note_tags",
             serde_json::json!({ "path": "n.md", "add_tags": ["new"] }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success);
         let body = read_note(root, "n.md");
         assert!(body.starts_with("---\ntags: [new]\n---\n"));
@@ -928,27 +901,27 @@ mod tests {
 
     #[tokio::test]
     async fn update_note_tags_rejects_path_traversal() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         let call = make_call(
             "update_note_tags",
             serde_json::json!({ "path": "../etc/passwd", "add_tags": ["x"] }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(!result.success);
         assert!(result.result["error"].as_str().unwrap().contains("traversal"));
     }
 
     #[tokio::test]
     async fn update_note_tags_rejects_missing_inputs() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "n.md", "body");
         let call = make_call(
             "update_note_tags",
             serde_json::json!({ "path": "n.md" }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(!result.success);
     }
 
@@ -956,7 +929,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_note_attributes_sets_and_removes_keys() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "n.md", "---\ntitle: Old\nstatus: draft\n---\nbody");
 
@@ -968,7 +941,7 @@ mod tests {
                 "remove": ["status"],
             }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success, "{:?}", result.result);
         let attrs = result.result["attributes"].as_object().unwrap();
         assert_eq!(attrs.get("title").and_then(|v| v.as_str()), Some("New"));
@@ -978,7 +951,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_note_attributes_rejects_reserved_keys() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "n.md", "body");
 
@@ -990,7 +963,7 @@ mod tests {
         ];
         for args in cases {
             let call = make_call("update_note_attributes", args);
-            let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+            let result = execute_tool(&call, &storage, &search, Some(root)).await;
             assert!(!result.success);
             assert!(result.result["error"].as_str().unwrap().contains("reserved"));
         }
@@ -998,7 +971,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_note_attributes_remove_overrides_set_for_same_key() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "n.md", "---\nstatus: draft\n---\nbody");
 
@@ -1010,7 +983,7 @@ mod tests {
                 "remove": ["status"],
             }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success);
         let attrs = result.result["attributes"].as_object().unwrap();
         assert!(!attrs.contains_key("status"));
@@ -1020,7 +993,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_note_info_returns_tags_and_attributes_excluding_banner() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(
             root,
@@ -1029,7 +1002,7 @@ mod tests {
         );
 
         let call = make_call("get_note_info", serde_json::json!({ "path": "n.md" }));
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success);
         let returned_tags: Vec<&str> = result.result["tags"]
             .as_array()
@@ -1046,12 +1019,12 @@ mod tests {
 
     #[tokio::test]
     async fn get_note_info_returns_empty_for_note_without_frontmatter() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "n.md", "Just body content");
 
         let call = make_call("get_note_info", serde_json::json!({ "path": "n.md" }));
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success);
         assert_eq!(result.result["tags"].as_array().unwrap().len(), 0);
         assert_eq!(result.result["attributes"].as_object().unwrap().len(), 0);
@@ -1061,7 +1034,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_folder_notes_recursive_with_metadata() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "a.md", "---\ntags: [x]\n---\nA");
         write_note(root, "sub/b.md", "---\ntitle: B\n---\nB");
@@ -1070,7 +1043,7 @@ mod tests {
             "list_folder_notes",
             serde_json::json!({ "path": "", "recursive": true }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success);
         let notes = result.result["notes"].as_array().unwrap();
         assert_eq!(notes.len(), 2);
@@ -1082,7 +1055,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_folder_notes_non_recursive_skips_subfolders() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         write_note(root, "a.md", "A");
         write_note(root, "sub/b.md", "B");
@@ -1091,7 +1064,7 @@ mod tests {
             "list_folder_notes",
             serde_json::json!({ "path": "", "recursive": false }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success);
         let notes = result.result["notes"].as_array().unwrap();
         assert_eq!(notes.len(), 1);
@@ -1100,13 +1073,13 @@ mod tests {
 
     #[tokio::test]
     async fn list_folder_notes_missing_folder_errors() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         let call = make_call(
             "list_folder_notes",
             serde_json::json!({ "path": "nope" }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(!result.success);
     }
 
@@ -1114,7 +1087,7 @@ mod tests {
 
     #[tokio::test]
     async fn batch_update_tags_partial_success() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         // Two notes: one without the tag (will update), one already has it (skipped).
         write_note(root, "folder/n1.md", "---\ntags: [old]\n---\nN1");
@@ -1128,7 +1101,7 @@ mod tests {
                 "recursive": false,
             }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result.success);
         let updated: Vec<&str> = result.result["updated"]
             .as_array()
@@ -1145,7 +1118,7 @@ mod tests {
         assert_eq!(updated, vec!["folder/n1.md"]);
         assert_eq!(skipped, vec!["folder/n2.md"]);
         // Running again should produce zero updates (idempotency).
-        let result2 = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result2 = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(result2.success);
         assert_eq!(result2.result["updated"].as_array().unwrap().len(), 0);
         assert_eq!(result2.result["skipped"].as_array().unwrap().len(), 2);
@@ -1153,19 +1126,19 @@ mod tests {
 
     #[tokio::test]
     async fn batch_update_tags_rejects_missing_inputs() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         let call = make_call(
             "batch_update_tags",
             serde_json::json!({ "folder_path": "f" }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(!result.success);
     }
 
     #[tokio::test]
     async fn batch_update_tags_rejects_traversal_in_folder_path() {
-        let (tmp, storage, search, tags) = make_test_env();
+        let (tmp, storage, search) = make_test_env();
         let root = tmp.path();
         let call = make_call(
             "batch_update_tags",
@@ -1174,7 +1147,7 @@ mod tests {
                 "add_tags": ["x"],
             }),
         );
-        let result = execute_tool(&call, &storage, &search, &tags, Some(root)).await;
+        let result = execute_tool(&call, &storage, &search, Some(root)).await;
         assert!(!result.success);
         assert!(result.result["error"].as_str().unwrap().contains("traversal"));
     }

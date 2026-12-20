@@ -54,6 +54,9 @@ pub const ERR_BUDGET: i64 = -4;
 pub const ERR_INVALID: i64 = -5;
 /// The result would be larger than [`MAX_IO_BYTES`].
 pub const ERR_TOO_LARGE: i64 = -6;
+/// `file_swap`: the file no longer holds what the plugin expected (another
+/// call changed it); read it again and retry. Since SDK 1.3 / hnotes 0.57.
+pub const ERR_CONFLICT: i64 = -7;
 
 /// `file_*` space: the workspace (notes and files the user sees).
 pub const SPACE_WORKSPACE: i32 = 0;
@@ -77,6 +80,7 @@ pub const HOST_FUNCTIONS: &[&str] = &[
     "file_write",
     "file_list",
     "file_delete",
+    "file_swap",
     "db_schema",
     "db_query",
     "db_create",
@@ -439,6 +443,15 @@ fn read_file(path: &Path) -> Result<Vec<u8>, Fail> {
     Ok(out)
 }
 
+/// Held while a plugin's data file is written, deleted or swapped, so a
+/// `file_swap`'s compare and write happen as one step for every plugin call
+/// in this server.
+static DATA_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn data_lock() -> std::sync::MutexGuard<'static, ()> {
+    DATA_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn write_file(path: &Path, bytes: &[u8]) -> Result<bool, Fail> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(io_fail)?;
@@ -571,6 +584,9 @@ pub fn register(linker: &mut Linker<HostState>) -> Result<(), RuntimeError> {
                             let path = workspace_file(&root, &rel)?;
                             let existed = write_file(&path, &bytes)?;
                             if is_note(&rel) {
+                                if let Some(hook) = &c.data().note_hook {
+                                    hook(&root, &event_path(&rel));
+                                }
                                 if let Ok(text) = String::from_utf8(bytes) {
                                     let kind = if existed { "note.saved" } else { "note.created" };
                                     emit_from_plugin(c, PluginEvent::note(kind, &event_path(&rel)).with_content(text));
@@ -579,7 +595,9 @@ pub fn register(linker: &mut Linker<HostState>) -> Result<(), RuntimeError> {
                         }
                         SPACE_DATA => {
                             need(c, PluginPermission::PluginStorage)?;
-                            write_file(&data_file(&root, &plugin_id(c), &rel)?, &bytes)?;
+                            let path = data_file(&root, &plugin_id(c), &rel)?;
+                            let _guard = data_lock();
+                            write_file(&path, &bytes)?;
                         }
                         _ => return fail(ERR_INVALID, format!("unknown space {space}")),
                     }
@@ -626,6 +644,7 @@ pub fn register(linker: &mut Linker<HostState>) -> Result<(), RuntimeError> {
                 need(c, PluginPermission::PluginStorage)?;
                 let rel = arg_str(c, p, l)?;
                 let path = data_file(&root(c)?, &plugin_id(c), &rel)?;
+                let _guard = data_lock();
                 match std::fs::remove_file(&path) {
                     Ok(()) => Ok(Out::Unit),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Out::Unit),
@@ -634,6 +653,39 @@ pub fn register(linker: &mut Linker<HostState>) -> Result<(), RuntimeError> {
             })
         })
         .map_err(|x| e("file_delete", x))?;
+
+    // Compare-and-swap for the plugin's data: write `new` only if the file
+    // still holds `old` (`old_len` -1: only if it doesn't exist yet), else
+    // ERR_CONFLICT. The read-change-write helpers in the SDK retry on it.
+    linker
+        .func_wrap(
+            m,
+            "file_swap",
+            |mut c: Caller<'_, HostState>, space: i32, p: i32, l: i32, op: i32, ol: i32, np: i32, nl: i32| -> i64 {
+                host(&mut c, false, |c| {
+                    if space != SPACE_DATA {
+                        return fail(ERR_INVALID, "file_swap works on the plugin's own data only (space 1)");
+                    }
+                    need(c, PluginPermission::PluginStorage)?;
+                    let rel = arg_str(c, p, l)?;
+                    let expected = if ol == -1 { None } else { Some(arg_bytes(c, op, ol)?) };
+                    let new = arg_bytes(c, np, nl)?;
+                    let path = data_file(&root(c)?, &plugin_id(c), &rel)?;
+                    let _guard = data_lock();
+                    let current = match std::fs::read(&path) {
+                        Ok(b) => Some(b),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                        Err(e) => return Err(io_fail(e)),
+                    };
+                    if current != expected {
+                        return fail(ERR_CONFLICT, "the file changed since it was read");
+                    }
+                    write_file(&path, &new)?;
+                    Ok(Out::Unit)
+                })
+            },
+        )
+        .map_err(|x| e("file_swap", x))?;
 
     register_databases(linker)?;
     register_query_http_ai(linker)?;

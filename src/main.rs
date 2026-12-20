@@ -11,6 +11,7 @@ mod embeddings;
 mod git;
 mod frontmatter;
 mod icons;
+mod indexing;
 mod logging;
 mod notequery;
 mod plugins;

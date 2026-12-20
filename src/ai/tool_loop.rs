@@ -17,12 +17,10 @@ use crate::ai::provider::{
 use crate::ai::tools;
 use crate::search::SearchIndex;
 use crate::storage::StorageEngine;
-use crate::tags::TagIndex;
 use futures::Stream;
 use futures::StreamExt;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::RwLock;
 
 /// Maximum number of model ↔ tool-execution round-trips per chat turn.
 pub const MAX_TOOL_LOOP_ITERATIONS: u32 = 10;
@@ -66,7 +64,6 @@ pub struct ToolLoopResult {
 pub struct ToolLoopContext {
     pub storage: Arc<StorageEngine>,
     pub search_index: Arc<SearchIndex>,
-    pub tag_index: Arc<RwLock<TagIndex>>,
     pub root_dir: PathBuf,
     pub model: String,
     pub tool_defs: Vec<serde_json::Value>,
@@ -74,6 +71,9 @@ pub struct ToolLoopContext {
     /// §80 — raises plugin events for notes the AI's tools write (`None`
     /// in tests).
     pub events: Option<crate::plugins::runtime::EventBus>,
+    /// Re-indexes (tags, search, tasks, embeddings) the notes the AI's tools
+    /// write, with the request's `?root=` (`None` in tests).
+    pub indexer: Option<(crate::indexing::NoteIndexer, Option<String>)>,
 }
 
 /// §80 — the notes a successful AI tool call wrote, with whether each is new.
@@ -97,11 +97,17 @@ fn written_notes(result: &ToolResult) -> Vec<(String, bool)> {
     }
 }
 
-/// §80 — raise `note.created` / `note.saved` (`source: "ai"`) for what a
-/// tool call wrote.
+/// Re-index what a tool call wrote, then raise `note.created` /
+/// `note.saved` (`source: "ai"`, §80) for it.
 async fn emit_written(ctx: &ToolLoopContext, result: &ToolResult) {
+    let written = written_notes(result);
+    if let Some((indexer, root_query)) = &ctx.indexer {
+        for (path, _) in &written {
+            indexer.note_written(Some(root_query.clone()), &ctx.root_dir, path).await;
+        }
+    }
     let Some(bus) = &ctx.events else { return };
-    for (path, created) in written_notes(result) {
+    for (path, created) in written {
         let full = ctx.root_dir.join(&path);
         let content = tokio::fs::read_to_string(&full).await.ok();
         let kind = if created { "note.created" } else { "note.saved" };
@@ -261,7 +267,6 @@ pub fn run_tool_loop(
                     tc,
                     &ctx.storage,
                     &ctx.search_index,
-                    &ctx.tag_index,
                     Some(&ctx.root_dir),
                 )
                 .await;
@@ -477,16 +482,15 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let storage = Arc::new(StorageEngine::new(tmp.path().to_path_buf()));
         let search_index = Arc::new(SearchIndex::new());
-        let tag_index = Arc::new(RwLock::new(TagIndex::new()));
         let ctx = ToolLoopContext {
             storage,
             search_index,
-            tag_index,
             root_dir: tmp.path().to_path_buf(),
             model: "test-model".to_string(),
             tool_defs: tools::tool_definitions(),
             options: None,
             events: None,
+            indexer: None,
         };
         (tmp, ctx)
     }
@@ -570,6 +574,45 @@ mod tests {
         assert_eq!(result.new_messages[2].role, "assistant");
         assert_eq!(result.new_messages[2].content, "Done");
         assert!(result.loop_aborted_reason.is_none());
+    }
+
+    #[tokio::test]
+    async fn notes_written_by_tools_are_indexed_under_the_workspace_key() {
+        let mock = MockProvider::new(vec![
+            vec![tool_call_chunk(
+                "create_note",
+                serde_json::json!({"path": "plans/kiln.md", "content": "---\ntags: [pottery]\n---\nFire the zirconium glaze\n\n- [ ] buy cones\n"}),
+            )],
+            vec![text_chunk("Done", true)],
+        ]);
+        let initial = mock.chat_stream(ChatRequest { model: "test".into(), messages: vec![], tools: None, options: None }).await.unwrap();
+        let (tmp, mut ctx) = make_ctx();
+        std::fs::create_dir_all(tmp.path().join("plans")).unwrap();
+        let tag_index = Arc::new(tokio::sync::RwLock::new(crate::tags::TagIndex::new()));
+        let root = tmp.path().to_string_lossy().to_string();
+        let indexer = crate::indexing::NoteIndexer::new(
+            tag_index.clone(),
+            ctx.search_index.clone(),
+            crate::workspaces::WorkspaceManager::from_config(tmp.path().to_path_buf(), Default::default()),
+            crate::ai::AiManager::from_config(tmp.path().to_path_buf(), Default::default()),
+            tmp.path().join("data-root"),
+        );
+        ctx.indexer = Some((indexer, Some(root.clone())));
+        let search = ctx.search_index.clone();
+        let provider: Box<dyn Provider> = Box::new(mock);
+
+        drain(run_tool_loop(provider, initial, vec![], ctx)).await;
+
+        let key = format!("{root}/plans/kiln.md");
+        let tagged: Vec<String> = tag_index.read().await.notes_for_tag("pottery").into_iter().map(|n| n.path).collect();
+        assert_eq!(tagged, vec![key.clone()]);
+        let hits = search.search("zirconium", Some(&root), 10);
+        assert_eq!(hits.iter().map(|h| h.path.clone()).collect::<Vec<_>>(), vec![key]);
+        let conn = rusqlite::Connection::open(crate::tasks::sidecar_path_for_root(tmp.path())).unwrap();
+        let open: i64 = conn
+            .query_row("SELECT COUNT(*) FROM tasks WHERE path = 'plans/kiln.md' AND done = 0", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(open, 1);
     }
 
     #[tokio::test]

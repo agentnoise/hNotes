@@ -4,7 +4,7 @@
 
 [package]
 name = "hnotes-plugin"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 description = "Write hnotes plugins in Rust: host interface v1 without pointers or buffers."
 license = "MIT"

@@ -209,7 +209,7 @@ Some things no permission allows:
 
 `entry!(handle)` makes hnotes call `handle(req: Request) -> Result<Response>` once per call. Each call runs in a fresh instance, so nothing in memory survives between calls: keep state in `data::` files.
 
-Calls can run at the same time (two people, a command during a scheduled run), each in its own instance. There's no lock: two calls that read, change and write the same `data::` file can lose one update. Keep such state small, or one file per item. When duplicates matter (adding rows for new items), check the destination too: look the item up in the database before inserting it, rather than trusting only your own state.
+Calls can run at the same time (two people, a command during a scheduled run), each in its own instance. Two calls that `data::read`, change and `data::write` the same file can lose one update. Change shared state with `data::update` or `data::update_json` instead (hnotes 0.57+): they write only if the file is still what they read, and otherwise read it again and redo your change. When duplicates matter (adding rows for new items), check the destination too: look the item up in the database before inserting it, rather than trusting only your own state.
 
 `Request` has these fields:
 - `trigger`:
@@ -297,6 +297,8 @@ Writing a note tells other plugins (a `note.created` or `note.saved` event).
 **Your own data** (`data`, needs `plugin_storage`; see the note on overlapping calls above):
 - `data::read`, `data::write`, `data::list`, `data::delete`
 - `data::read_json::<T>(path) -> Result<Option<T>>` (`Ok(None)` when the file doesn't exist yet: `data::read_json::<Totals>("totals.json")?.unwrap_or_default()`) and `data::write_json`
+- `data::update(path, |old: Option<&[u8]>| -> Result<Vec<u8>>)` and `data::update_json(path, |old: Option<T>| -> Result<T>)`: change a file safely while other calls may change it too. Your closure can run more than once (each time on the newest contents), so do the work there and nothing with side effects. Gives up with an error after 32 tries. Both return what was saved. Need hnotes 0.57 or later.
+- `data::swap(path, expected: Option<&[u8]>, new) -> Result<bool>`: the step under `update`. It writes `new` only if the file still holds `expected` (`None`: only if it doesn't exist yet), and returns `Ok(false)` otherwise.
 
 Your data is kept per workspace in `.hnotes/plugins/<id>/`. It isn't in git, and the person doesn't see it. Keep cursors, caches and state here. Paths are relative and `/`-separated, with no empty, `.` or `..` segment; subfolders (`cache/abc.json`) are created as needed.
 
@@ -312,9 +314,12 @@ struct Totals { words: u64 }
 fn count_and_record(selection: &str) -> Result<CommandReply> {
     let wpm = settings::number("wpm").filter(|n| *n > 0.0).unwrap_or(200.0);
     let n = selection.split_whitespace().count() as u64;
-    let mut totals: Totals = data::read_json("totals.json")?.unwrap_or_default();
-    totals.words += n;
-    data::write_json("totals.json", &totals)?;
+    // update_json, not read + write: a second count at the same moment isn't lost.
+    let totals = data::update_json("totals.json", |old: Option<Totals>| {
+        let mut t = old.unwrap_or_default();
+        t.words += n;
+        Ok(t)
+    })?;
     let minutes = (n as f64 / wpm).ceil();
     Ok(CommandReply::new().message(format!("{n} words, {minutes} min ({} counted so far)", totals.words)))
 }
@@ -497,6 +502,7 @@ Any language that compiles to plain WASM (no WASI needed) can implement v1 direc
 | -4 | over the call's limits |
 | -5 | invalid input |
 | -6 | too large |
+| -7 | conflict: `file_swap`'s file changed since it was read |
 
 After an error, `last_error()` returns the message.
 
@@ -510,6 +516,7 @@ After an error, `last_error()` returns the message.
 | `file_write(space, path, data)` | | 0 |
 | `file_list(space, folder)` | | JSON array of paths |
 | `file_delete(space, path)` | space 1 only | 0 |
+| `file_swap(space, path, expected, new)` | space 1 only; `expected` length -1 = the file must not exist yet. hnotes 0.57+ | 0, or -7 |
 | `db_schema(path)` | | schema JSON |
 | `db_query(path, sql)` | | query JSON |
 | `db_create(path, schema_json)` | | 0 |

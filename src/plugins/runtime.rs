@@ -43,10 +43,17 @@ pub type RootsProvider = Arc<
         + Sync,
 >;
 
+/// Told about every `.md` note a plugin writes in a workspace (the
+/// workspace root and the note's relative path), so hnotes can bring the
+/// note's search, tag and task indexes up to date. Set once by `AppState`.
+/// Called from blocking threads; must return at once.
+pub type NoteWrittenHook = Arc<dyn Fn(&Path, &str) + Send + Sync>;
+
 pub struct PluginRuntime {
     engine: wasmtime::Engine,
     instances: Arc<RwLock<HashMap<String, LoadedInstance>>>,
     roots: Arc<std::sync::RwLock<Option<RootsProvider>>>,
+    note_hook: Arc<std::sync::RwLock<Option<NoteWrittenHook>>>,
     /// Floor on scheduler tick intervals. Defaults to
     /// [`SCHEDULE_MIN_SECONDS`]; tests inject a shorter floor via
     /// [`PluginRuntime::new_with_min_interval`].
@@ -105,6 +112,9 @@ pub struct HostState {
     /// §80 — raises events for the plugin's note/file/row writes. `None` while
     /// handling an event (no chains) and in tests.
     pub events: Option<EventBus>,
+    /// Told about the `.md` notes this call writes, so their indexes are
+    /// updated (set for every trigger, events included).
+    pub note_hook: Option<NoteWrittenHook>,
     /// §82 — the HTTP status the plugin set with `set_status` (default 200).
     pub status: Option<u16>,
     /// §82 — the message of the last host call that failed (`last_error`).
@@ -223,8 +233,14 @@ impl PluginRuntime {
             engine,
             instances: Arc::new(RwLock::new(HashMap::new())),
             roots: Arc::new(std::sync::RwLock::new(None)),
+            note_hook: Arc::new(std::sync::RwLock::new(None)),
             min_interval,
         })
+    }
+
+    /// Who to tell when a plugin writes a note (see [`NoteWrittenHook`]).
+    pub fn set_note_written_hook(&self, hook: NoteWrittenHook) {
+        *self.note_hook.write().unwrap_or_else(|e| e.into_inner()) = Some(hook);
     }
 
     /// §79 — where scheduled plugins look for workspaces to tick in.
@@ -420,6 +436,7 @@ impl PluginRuntime {
         let body = body.to_string();
         let pid = plugin_id.to_string();
         let events = self.events();
+        let note_hook = events.note_hook();
         tokio::task::spawn_blocking(move || {
             let settings = settings_json_for(&data_dir, &pid, root.as_deref());
             execute_handle_request(
@@ -435,6 +452,7 @@ impl PluginRuntime {
                 http,
                 ai,
                 settings,
+                note_hook,
                 Some(events),
             )
         })
@@ -454,7 +472,7 @@ impl PluginRuntime {
     /// §80 — a handle that raises plugin events, for write paths outside the
     /// API layer (the AI tool loop, plugin host functions).
     pub fn events(&self) -> EventBus {
-        EventBus { engine: self.engine.clone(), instances: self.instances.clone() }
+        EventBus { engine: self.engine.clone(), instances: self.instances.clone(), note_hook: self.note_hook.clone() }
     }
 
     pub async fn is_loaded(&self, plugin_id: &str) -> bool {
@@ -533,9 +551,15 @@ impl PluginEvent {
 pub struct EventBus {
     engine: wasmtime::Engine,
     instances: Arc<RwLock<HashMap<String, LoadedInstance>>>,
+    note_hook: Arc<std::sync::RwLock<Option<NoteWrittenHook>>>,
 }
 
 impl EventBus {
+    /// The hook for notes a plugin writes, if one is set.
+    pub(crate) fn note_hook(&self) -> Option<NoteWrittenHook> {
+        self.note_hook.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// Deliver `event` (in the workspace at `root`) to every loaded plugin
     /// with `subscribe_events` that's enabled there. Fully fire-and-forget:
     /// spawns detached tasks and returns at once, so a slow or failing
@@ -551,6 +575,7 @@ impl EventBus {
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
         let instances = self.instances.clone();
         let engine = self.engine.clone();
+        let note_hook = self.note_hook();
         let root = root.to_path_buf();
         handle.spawn(async move {
             type Target = (String, wasmtime::InstancePre<HostState>, Vec<PluginPermission>, PathBuf);
@@ -576,6 +601,7 @@ impl EventBus {
                 let engine = engine.clone();
                 let root = root.clone();
                 let payload = payload.clone();
+                let note_hook = note_hook.clone();
                 tokio::task::spawn_blocking(move || {
                     // §79: only plugins enabled in the event's workspace hear it.
                     if !crate::plugins::workspace::is_enabled(&root, &pid) {
@@ -583,7 +609,7 @@ impl EventBus {
                     }
                     let settings = settings_json_for(&data_dir, &pid, Some(&root));
                     if let Err(e) = execute_handle_request(
-                        &engine, &pre, &perms, &pid, Trigger::Event, "EVENT", "event", &payload, Some(root), None, None, settings, None,
+                        &engine, &pre, &perms, &pid, Trigger::Event, "EVENT", "event", &payload, Some(root), None, None, settings, note_hook, None,
                     ) {
                         tracing::debug!(plugin = %pid, error = %e, "§69 event handler failed (ignored)");
                     }
@@ -667,6 +693,7 @@ fn spawn_scheduler(
                 let endpoint_c = schedule.endpoint.clone();
                 let http_c = http.clone();
                 let events_c = events.clone();
+                let note_hook_c = events.note_hook();
                 let pid_c = plugin_id.clone();
                 let root_for_call = root.clone();
                 let result = tokio::task::spawn_blocking(move || {
@@ -683,6 +710,7 @@ fn spawn_scheduler(
                         Some(http_c),
                         None, // scheduler ticks have no AI bridge in v1
                         settings,
+                        note_hook_c,
                         Some(events_c),
                     )
                 })
@@ -729,10 +757,12 @@ fn execute_handle_request(
     http: Option<Arc<PluginHttp>>,
     ai: Option<Arc<dyn PluginAi>>,
     settings: String,
+    note_hook: Option<NoteWrittenHook>,
     events: Option<EventBus>,
 ) -> Result<PluginResponse, RuntimeError> {
     let host_state = HostState {
         events,
+        note_hook,
         permissions: permissions.to_vec(),
         plugin_id: Some(plugin_id.to_string()),
         root,
@@ -869,6 +899,7 @@ mod tests {
       (import "hnotes_v1" "file_write" (func $file_write (param i32 i32 i32 i32 i32) (result i64)))
       (import "hnotes_v1" "file_list" (func $file_list (param i32 i32 i32) (result i64)))
       (import "hnotes_v1" "file_delete" (func $file_delete (param i32 i32 i32) (result i64)))
+      (import "hnotes_v1" "file_swap" (func $file_swap (param i32 i32 i32 i32 i32 i32 i32) (result i64)))
       (import "hnotes_v1" "db_schema" (func $db_schema (param i32 i32) (result i64)))
       (import "hnotes_v1" "db_query" (func $db_query (param i32 i32 i32 i32) (result i64)))
       (import "hnotes_v1" "db_create" (func $db_create (param i32 i32 i32 i32) (result i64)))
@@ -1266,6 +1297,36 @@ mod tests {
         let runtime = loaded("no-store", &wasm, &[], tmp.path()).await;
         assert!(call_err(&runtime, "no-store", tmp.path()).await.contains("plugin_storage"));
         assert!(!tmp.path().join(".hnotes/plugins/no-store").exists());
+    }
+
+    /// `file_swap` writes only when the file still holds what the plugin
+    /// read (or, with length -1, doesn't exist yet); otherwise -7.
+    #[tokio::test]
+    async fn test_plugin_data_swap_is_compare_and_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        // 0 "s", 8 "t", 16 "a", 24 "b", 32 "c", 40 "x"
+        let wasm = returning(
+            &[(0, "s"), (8, "t"), (16, "a"), (24, "b"), (32, "c"), (40, "x")],
+            "(drop (call $file_write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16) (i32.const 1)))
+             ;; s holds a, not b: conflict
+             (if (i64.ne (call $file_swap (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 24) (i32.const 1) (i32.const 32) (i32.const 1)) (i64.const -7)) (then unreachable))
+             ;; s holds a: a -> c
+             (if (i64.ne (call $file_swap (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16) (i32.const 1) (i32.const 32) (i32.const 1)) (i64.const 0)) (then unreachable))
+             ;; s exists, so 'only if new' conflicts
+             (if (i64.ne (call $file_swap (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 0) (i32.const -1) (i32.const 40) (i32.const 1)) (i64.const -7)) (then unreachable))
+             ;; t doesn't exist: created
+             (if (i64.ne (call $file_swap (i32.const 1) (i32.const 8) (i32.const 1) (i32.const 0) (i32.const -1) (i32.const 40) (i32.const 1)) (i64.const 0)) (then unreachable))
+             ;; the workspace space is refused
+             (if (i64.ne (call $file_swap (i32.const 0) (i32.const 8) (i32.const 1) (i32.const 0) (i32.const -1) (i32.const 40) (i32.const 1)) (i64.const -5)) (then unreachable))
+             (call $file_list (i32.const 1) (i32.const 0) (i32.const 0))",
+        );
+        let runtime = loaded("swap", &wasm, &[PluginPermission::PluginStorage], tmp.path()).await;
+        let listed: Vec<String> = serde_json::from_str(&call_text(&runtime, "swap", tmp.path()).await).unwrap();
+        assert_eq!(listed, vec!["s", "t"]);
+        let dir = tmp.path().join(".hnotes/plugins/swap");
+        assert_eq!(std::fs::read_to_string(dir.join("s")).unwrap(), "c");
+        assert_eq!(std::fs::read_to_string(dir.join("t")).unwrap(), "x");
+        assert!(!tmp.path().join("t").exists());
     }
 
     #[tokio::test]

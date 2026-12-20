@@ -9314,6 +9314,40 @@ async fn test_dispatch_endpoint_requires_enabled_plugin() {
 }
 
 #[tokio::test]
+async fn test_plugin_note_writes_are_indexed() {
+    let (app, _tmp, _storage, _tags, search_index, _themes, _ws) = test_app_with_state();
+    let wasm = include_bytes!("../../test-plugin/server/index.wasm");
+    let zip = build_plugin_zip(
+        serde_json::json!({
+            "id": "index-test",
+            "name": "Index Test",
+            "version": "1.0.0",
+            "permissions": ["read_notes", "write_notes"],
+            "server": { "wasm": "server/index.wasm", "interface": 1, "endpoints": ["ping"] }
+        }),
+        &[("server/index.wasm", wasm.as_slice())],
+    );
+    assert_eq!(upload_plugin(&app, zip).await, StatusCode::CREATED);
+    let req = Request::builder().method(Method::PUT).uri("/api/v1/plugins/index-test/enable").body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+
+    // `ping` writes plugin-marker.md ("hnotes-test-plugin marker") and
+    // plugin-readback.md. Indexing is queued off the plugin's thread.
+    let req = Request::builder().method(Method::POST).uri("/api/v1/plugins/index-test/ping").body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+    let mut paths = Vec::new();
+    for _ in 0..100 {
+        paths = search_index.search("marker", None, 10).into_iter().map(|r| r.path).collect::<Vec<_>>();
+        paths.sort();
+        if paths.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(paths, vec!["plugin-marker.md".to_string(), "plugin-readback.md".to_string()]);
+}
+
+#[tokio::test]
 async fn test_dispatch_endpoint_calls_wasm_handle_request() {
     let (app, _tmp) = test_app();
     let wasm = include_bytes!("../../test-plugin/server/index.wasm");

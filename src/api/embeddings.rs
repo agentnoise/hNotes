@@ -41,17 +41,7 @@ pub async fn embedding_settings_for_root(
     state: &AppState,
     root: &Option<String>,
 ) -> EmbeddingSettings {
-    let target = match root {
-        Some(r) if !r.trim().is_empty() => r.trim().trim_end_matches('/').to_string(),
-        _ => return EmbeddingSettings::from_map(&std::collections::HashMap::new()),
-    };
-    let config = state.workspace_manager.config().await;
-    for ws in &config.workspaces {
-        if ws.root_path.trim_end_matches('/') == target {
-            return EmbeddingSettings::from_map(&ws.settings);
-        }
-    }
-    EmbeddingSettings::from_map(&std::collections::HashMap::new())
+    crate::indexing::embedding_settings(&state.workspace_manager, root).await
 }
 
 /// GET /embeddings/status — safe to call regardless of enablement.

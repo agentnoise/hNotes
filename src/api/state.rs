@@ -35,6 +35,9 @@ pub struct AppState {
     /// `X-Forwarded-For` / `X-Real-IP` to identify the real client.
     /// Empty list = peer IP only (no proxy trust).
     pub trusted_proxies: Arc<Vec<IpNet>>,
+    /// Re-indexes notes written outside the note API (AI chat tools,
+    /// plugins). Also set as the plugin runtime's note-written hook.
+    pub note_indexer: crate::indexing::NoteIndexer,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -55,6 +58,17 @@ impl AppState {
     ) -> Self {
         let plugin_http_client = crate::plugins::http::clients();
         let trusted_proxies = Arc::new(parse_trusted_proxies(&trusted_proxies));
+        let note_indexer = crate::indexing::NoteIndexer::new(
+            tag_index.clone(),
+            search_index.clone(),
+            workspace_manager.clone(),
+            ai_manager.clone(),
+            storage.root_dir.clone(),
+        );
+        {
+            let indexer = note_indexer.clone();
+            plugin_runtime.set_note_written_hook(Arc::new(move |root, rel| indexer.spawn_note_written(root, rel)));
+        }
         Self {
             storage,
             tag_index,
@@ -71,6 +85,7 @@ impl AppState {
             ),
             plugin_http_client,
             trusted_proxies,
+            note_indexer,
         }
     }
 

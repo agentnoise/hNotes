@@ -347,12 +347,12 @@ pub async fn chat(
     let ctx = ToolLoopContext {
         storage: state.storage.clone(),
         search_index: state.search_index.clone(),
-        tag_index: state.tag_index.clone(),
         root_dir: root_dir.clone(),
         model: model.clone(),
         tool_defs,
         options: config.options.clone(),
         events: Some(state.plugin_runtime.events()),
+        indexer: Some((state.note_indexer.clone(), query.root.clone())),
     };
 
     let sse_stream = async_stream::stream! {
