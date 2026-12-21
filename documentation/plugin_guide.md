@@ -485,6 +485,12 @@ Past those, host calls fail with `Error::Limit`, and running out of fuel stops t
 - **Logs.** `log::*` messages and panics show up in hnotes' server log, tagged with your plugin id.
 - **Failed host calls.** When a host call fails, the error message says why, for example `needs the 'read_files' permission` or `'…' names a hidden or empty path segment`.
 
+## Publishing in the store
+
+The store's source is a separate repository, `agentnoise/hnotes-plugins` (`plugin-registry/` in the hnotes repo until it's published). To list a plugin, open a pull request there that adds `plugins/<id>/` with your manifest, the `server/` crate (with its `Cargo.lock`, depending on the SDK as `path = "../../../sdk"`), your views, a `README.md` and a `store.json` (author, category, minimum hnotes version). CI builds the zip from your source, runs `hnotes-backend check-plugin` on it, and a maintainer reviews the code before it's published in the signed index. The repository's README has the details and the commands to run the same checks yourself.
+
+`check-plugin` is worth running on any plugin: it installs the zip the way hnotes does and warns about permissions you ask for but never use, and host functions you call without the permission they need.
+
 ## Without Rust: the raw interface
 
 Any language that compiles to plain WASM (no WASI needed) can implement v1 directly.
@@ -548,3 +554,4 @@ v1 is frozen: functions are never removed or changed, though new ones may be add
 - Database cells are keyed by column id.
 - Views are single files with no outside URLs.
 - The zip contains `manifest.json` at the root, the WASM at the path in `server.wasm`, and every view.
+- `hnotes-backend check-plugin <zip>` passes without warnings.

@@ -119,6 +119,30 @@ async fn bind_listener(port: u16) -> tokio::net::TcpListener {
     }
 }
 
+/// `hnotes-backend check-plugin <zip> [--json]`: exit code 0 when hnotes
+/// would install it, 1 when not, 2 on bad usage.
+fn run_check_plugin(args: &[String]) -> i32 {
+    let json = args.iter().any(|a| a == "--json");
+    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
+        eprintln!("usage: hnotes-backend check-plugin <plugin.zip> [--json]");
+        return 2;
+    };
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("can't read {path}: {e}");
+            return 2;
+        }
+    };
+    let report = crate::plugins::check::check_package(&bytes);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+    } else {
+        print!("{}", report.to_text());
+    }
+    if report.passed() { 0 } else { 1 }
+}
+
 #[tokio::main]
 async fn main() {
     // Check for --health-check CLI flag (used by container HEALTHCHECK)
@@ -129,6 +153,11 @@ async fn main() {
             .and_then(|s| s.parse().ok())
             .unwrap_or(9080);
         run_health_check(port);
+    }
+    // Plugin store: check a plugin zip the way hnotes installs it, and
+    // report its permissions against the host functions it calls.
+    if args.len() > 1 && args[1] == "check-plugin" {
+        std::process::exit(run_check_plugin(&args[2..]));
     }
 
     // Load configuration first (before logging init, so config values drive logging)

@@ -808,6 +808,22 @@ The plugin dispatch route is the only one that does not have a fixed shape — `
 
 `POST /plugins/web-clipper/clip` (older web clipper extension builds) is handled by the built-in clipper below unless a current web-clipper plugin is installed and enabled in that workspace.
 
+### Plugin Store (§70)
+
+The store is a signed static index (the registry, built in the `agentnoise/hnotes-plugins` repository; its tooling is in `plugin-registry/` here). The server fetches `registry_url` and `registry_url + ".sig"`, verifies the Ed25519 signature against `registry_public_key` (config or `HNOTES_REGISTRY_URL` / `HNOTES_REGISTRY_PUBLIC_KEY`) and caches the index for 15 minutes.
+
+| Method | Path                                | Description |
+| ------ | ----------------------------------- | ----------- |
+| GET    | `/api/v1/plugin-registry`           | The cached, verified index: `{ configured, updated, plugins, error? }` |
+| POST   | `/api/v1/plugin-registry/refresh`   | Fetch and verify it again |
+| POST   | `/api/v1/plugin-registry/install`   | `{ "id": "…", "version"?: "…" }` (default `latest`): download, check the zip's sha256 against the index and `min_host` against this hnotes, install (or update) |
+
+`configured` is false when no registry is set (the store is off). When the index can't be fetched or fails its signature check, `plugins` is empty and `error` says why; unverified content is never listed.
+
+Each plugin entry: `id`, `name`, `description`, `author`, `category`, `icon?`, `homepage?`, `permissions`, `latest`, and `versions: [{ version, min_host, download, sha256 }]`, newest first.
+
+**Checking a plugin zip** (for store submissions; not an HTTP endpoint): `hnotes-backend check-plugin <plugin.zip> [--json]` installs the zip into a throwaway folder exactly as hnotes would, then lists the host functions its WASM calls next to the permissions it asks for. It exits 0 when hnotes would install it, 1 when not; warnings (a permission asked for but never used, a host function called without its permission) don't fail it.
+
 ### Web Clipper
 
 | Method | Path           | Description                                        |

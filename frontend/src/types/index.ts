@@ -976,6 +976,8 @@ export interface PluginRegistryResponse {
   configured: boolean;
   updated: string;
   plugins: RegistryPlugin[];
+  /** Why nothing is listed (unreachable index, failed signature check). */
+  error?: string;
 }
 
 export interface PluginDetailResponse {

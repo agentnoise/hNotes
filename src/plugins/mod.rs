@@ -1,4 +1,5 @@
 pub mod host_v1;
+pub mod check;
 pub mod http;
 pub mod manifest;
 pub mod registry;

@@ -75,6 +75,7 @@
       const res = force ? await refreshPluginRegistry(root) : await getPluginRegistry(root);
       registryConfigured = res.configured;
       registry = res.plugins;
+      registryError = res.error ?? '';
     } catch (e) {
       registry = [];
       registryError = e instanceof Error ? e.message : 'Could not load the store';

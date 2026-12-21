@@ -25,6 +25,21 @@ pub struct RegistryResponse {
     /// ISO timestamp from the index, when available.
     pub updated: String,
     pub plugins: Vec<RegistryPlugin>,
+    /// Why nothing is listed, when the index couldn't be fetched or failed
+    /// its signature check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The reason shown in the Store tab when the index can't be used.
+fn registry_error_message(e: &str) -> String {
+    if e.contains("signature") && e.contains("failed") {
+        "The store's index failed its signature check, so nothing is listed: it was changed after signing, \
+         or the configured registry_public_key is wrong."
+            .to_string()
+    } else {
+        format!("Couldn't load the store: {e}")
+    }
 }
 
 async fn load(force: bool) -> Json<RegistryResponse> {
@@ -34,6 +49,7 @@ async fn load(force: bool) -> Json<RegistryResponse> {
             configured: false,
             updated: String::new(),
             plugins: Vec::new(),
+            error: None,
         });
     }
     match reg.get(force).await {
@@ -41,6 +57,7 @@ async fn load(force: bool) -> Json<RegistryResponse> {
             configured: true,
             updated: index.updated,
             plugins: index.plugins,
+            error: None,
         }),
         Err(e) => {
             // A tampered/unreachable index lists nothing — never fall back to
@@ -50,6 +67,7 @@ async fn load(force: bool) -> Json<RegistryResponse> {
                 configured: true,
                 updated: String::new(),
                 plugins: Vec::new(),
+                error: Some(registry_error_message(&e)),
             })
         }
     }
@@ -153,4 +171,17 @@ async fn install_or_update(
     }
     load_into_runtime(state, &installed).await;
     Ok(installed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::registry_error_message;
+
+    #[test]
+    fn a_bad_signature_is_explained() {
+        let m = registry_error_message("signature verification failed");
+        assert!(m.contains("failed its signature check"), "{m}");
+        let m = registry_error_message("fetching registry: connection refused");
+        assert_eq!(m, "Couldn't load the store: fetching registry: connection refused");
+    }
 }
