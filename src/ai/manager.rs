@@ -463,7 +463,14 @@ impl AiManager {
                 Ok(Box::new(OllamaProvider::new_with_client(endpoint, self.client.clone())))
             }
             Some("anthropic") => {
-                let api_key = config.api_key.ok_or(ProviderError::ConfigMissing)?;
+                // A salt without a key: an encrypted key is on disk, unread.
+                let locked = self.encryption_key.read().await.is_none()
+                    && self.encryption_salt.read().await.is_some();
+                let api_key = config.api_key.ok_or(if locked {
+                    ProviderError::Locked
+                } else {
+                    ProviderError::ConfigMissing
+                })?;
                 Ok(Box::new(AnthropicProvider::new_with_client(api_key, self.client.clone())))
             }
             _ => Err(ProviderError::ConfigMissing),
@@ -1066,6 +1073,24 @@ mod tests {
         
         assert!(mgr.get_conversation("ws", "../etc/passwd").await.is_none());
         assert!(mgr.get_conversation("ws", "foo/bar").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_stored_key_is_locked_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = AiManager::new(dir.path().to_path_buf()).await;
+        manager.unlock("123456").await.unwrap();
+        let config = AiConfig {
+            provider: Some("anthropic".into()),
+            api_key: Some("sk-test".into()),
+            ..Default::default()
+        };
+        manager.update_config(config).await.unwrap();
+
+        let restarted = AiManager::new(dir.path().to_path_buf()).await;
+        assert!(matches!(restarted.provider().await.err(), Some(ProviderError::Locked)));
+        restarted.unlock("123456").await.unwrap();
+        assert!(restarted.provider().await.is_ok());
     }
 
     #[tokio::test]

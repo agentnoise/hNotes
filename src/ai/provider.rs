@@ -17,6 +17,9 @@ pub enum ProviderError {
     RateLimited,
     InvalidResponse(String),
     ConfigMissing,
+    /// A key is stored, but nobody has signed in since the server started, so
+    /// it can't be decrypted.
+    Locked,
     /// The provider doesn't support the requested operation (e.g. Anthropic has
     /// no native embeddings API). Carries a human-readable explanation.
     Unsupported(String),
@@ -36,6 +39,10 @@ impl fmt::Display for ProviderError {
             ProviderError::ConfigMissing => write!(
                 f,
                 "AI provider not configured. Open Settings \u{2192} AI to set up a provider."
+            ),
+            ProviderError::Locked => write!(
+                f,
+                "The AI key is locked because hnotes restarted. Sign out in Settings \u{2192} Security, then sign in again."
             ),
             ProviderError::Unsupported(msg) => write!(f, "Unsupported operation: {}", msg),
             ProviderError::Other(msg) => write!(f, "{}", msg),

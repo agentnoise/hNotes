@@ -76,6 +76,13 @@ pub fn delete_session(token: &str, root: &Path) -> io::Result<()> {
     save_sessions(root, &config)
 }
 
+/// Sign out everything but `keep` (everything, if `None`).
+pub fn delete_other_sessions(keep: Option<&str>, root: &Path) -> io::Result<()> {
+    let mut config = load_sessions(root)?;
+    config.sessions.retain(|s| Some(s.token.as_str()) == keep);
+    save_sessions(root, &config)
+}
+
 pub fn cleanup_expired_sessions(config: &mut SessionsConfig) -> bool {
     let before = config.sessions.len();
     config.sessions.retain(|s| !is_expired(s.expires_at));

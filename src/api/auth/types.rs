@@ -34,6 +34,9 @@ pub struct AuthStatusResponse {
     /// decide on mount whether to load the app or show the lock screen,
     /// without probing an authenticated endpoint (which races with login).
     pub authenticated: bool,
+    /// The PIN dates from when 4 digits were enough, so it may be short. Only
+    /// told to someone who is signed in.
+    pub short_pin: bool,
 }
 
 #[derive(Serialize)]

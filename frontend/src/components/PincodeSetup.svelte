@@ -2,8 +2,8 @@
   /**
    * PincodeSetup — first-run full-page overlay shown when the server has no
    * pincode yet (`pincodeSet === false`). Two-step flow:
-   *   1. "Create a 4-digit pincode" — user enters a pin
-   *   2. "Confirm your pincode" — user enters it again
+   *   1. "Choose a PIN or password" — the user types one
+   *   2. "Type it again" — the user confirms it
    * On match → `setupPincode()` from the auth store creates the pin and a
    * session in one call. On mismatch → shake, error, snap back to step 1.
    *
@@ -11,8 +11,7 @@
    * the auth store's `pincodeSet` and `authenticated` both becoming true,
    * at which point the parent unmounts this overlay and reveals the app.
    *
-   * Shares its visual chrome and digit-entry behavior with LockScreen via
-   * the PinInput component. Mirrors LockScreen's rate-limit UX:
+   * Shares its look and field with LockScreen via PasscodeField. Mirrors LockScreen's rate-limit UX:
    * a 429 response from the backend drives a live `countdown` and disables
    * the input via `locked` until the lockout passes. Without this, an
    * attacker who reaches the setup endpoint while it's being rate-limited
@@ -20,8 +19,9 @@
    * blocks them.
    */
   import { setupPincode } from '@stores/auth.svelte';
-  import { parseLoginError, rateLimitSecondsRemaining } from '@utils/authErrors';
-  import PinInput from './PinInput.svelte';
+  import { formatWait, parseLoginError, rateLimitSecondsRemaining } from '@utils/authErrors';
+  import PasscodeField from './PasscodeField.svelte';
+  import { MIN_PASSCODE_CHARS } from '@utils/passcode';
   import {
     isRateLimited,
     getRateLimitedUntil,
@@ -63,9 +63,9 @@
     }
   });
 
-  /** Bumped each time we mount a fresh PinInput — either on initial render,
+  /** Bumped each time we mount a fresh field — either on initial render,
    *  on advance to "confirm", or on mismatch (snap back to "create"). The
-   *  parent owns identity so PinInput stays imperative-clear-free. */
+   *  parent owns identity, so the field needs no way to clear it. */
   let attemptKey = $state(0);
 
   function shakeOnce(): void {
@@ -86,7 +86,7 @@
   function handleConfirm(value: string): void {
     if (submitting || locked) return;
     if (value !== firstPin) {
-      errorMessage = "Pincodes don't match. Try again.";
+      errorMessage = "They don't match. Try again.";
       shakeOnce();
       // Snap back to step 1 so the user re-enters both, not just confirm —
       // a typo'd first pin is more likely than a typo'd confirm pin, and
@@ -141,29 +141,31 @@
     <h1 id="setup-title" class="setup-title">hnotes</h1>
 
     {#if step === 'create'}
-      <p class="setup-subtitle">Create a 4-digit pincode</p>
-      <p class="setup-hint">You'll use this to unlock the app.</p>
+      <p class="setup-subtitle">Choose a PIN or password</p>
+      <p class="setup-hint">At least {MIN_PASSCODE_CHARS} characters: digits, or any words you like.</p>
     {:else}
-      <p class="setup-subtitle">Confirm your pincode</p>
-      <p class="setup-hint">Enter the same 4 digits again.</p>
+      <p class="setup-subtitle">Type it again</p>
+      <p class="setup-hint">To make sure there are no typos.</p>
     {/if}
 
     {#key attemptKey}
       {#if step === 'create'}
-        <PinInput
-          length={4}
+        <PasscodeField
+          label="New PIN or password"
+          submitLabel="Next"
+          isNew
           autofocus
           disabled={inputsDisabled}
-          onComplete={handleCreate}
-          ariaLabel="Create pincode"
+          onSubmit={handleCreate}
         />
       {:else}
-        <PinInput
-          length={4}
+        <PasscodeField
+          label="The same PIN or password again"
+          submitLabel="Finish"
+          isNew
           autofocus
           disabled={inputsDisabled}
-          onComplete={handleConfirm}
-          ariaLabel="Confirm pincode"
+          onSubmit={handleConfirm}
         />
       {/if}
     {/key}
@@ -176,7 +178,7 @@
 
     {#if locked}
       <div class="rate-limit" role="alert" aria-live="polite">
-        Too many attempts. Try again in {countdown}s.
+        Too many attempts. Try again in {formatWait(countdown)}.
       </div>
     {:else if errorMessage}
       <div class="error" role="alert" aria-live="polite">{errorMessage}</div>

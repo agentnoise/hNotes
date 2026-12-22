@@ -1,12 +1,12 @@
 <script lang="ts">
   /**
-   * SecuritySection — Settings panel for changing the pincode.
+   * SecuritySection — Settings panel for changing the PIN or password.
    *
    * No "Remove Pincode" option: per the 37D middleware contract, auth is
    * always on once a pincode is set. Removing it would re-open the API.
    *
    * Three-step inline form: current pin → new pin → confirm new pin →
-   * `changePincode()`. Reuses PinInput so the digit-entry UX matches the
+   * `changePincode()`. Reuses PasscodeField, so it works like the
    * lock screen and first-run setup.
    *
    * Failure handling:
@@ -15,10 +15,13 @@
    *  - other server errors (400 validation, 500, network) → error toast,
    *    back to "current" step
    */
+  import { onMount } from 'svelte';
+  import { getAuthStatus, logout } from '@api/client';
+  import { flushAutoSave } from '@stores/noteEditor.svelte';
   import { changePincode } from '@stores/auth.svelte';
   import { showToast } from '@stores/toast.svelte';
   import { parseLoginError } from '@utils/authErrors';
-  import PinInput from './PinInput.svelte';
+  import PasscodeField from './PasscodeField.svelte';
 
   type Step = 'current' | 'new' | 'confirm' | 'submitting';
 
@@ -29,8 +32,34 @@
   let errorMessage = $state<string | null>(null);
   let shake = $state(false);
 
-  /** Bumped to remount PinInput between steps and on each retry. */
+  /** Bumped to remount the field between steps and on each retry. */
   let attemptKey = $state(0);
+
+  /** The PIN dates from when 4 digits were enough. */
+  let shortPin = $state(false);
+
+  onMount(async () => {
+    try {
+      shortPin = (await getAuthStatus()).short_pin === true;
+    } catch {
+      // Only a suggestion; nothing to show without it.
+    }
+  });
+
+  let signingOut = $state(false);
+
+  /** Ends the session, then reloads so no notes stay in the page. */
+  async function signOut(): Promise<void> {
+    signingOut = true;
+    try {
+      await flushAutoSave();
+      await logout();
+      window.location.reload();
+    } catch {
+      signingOut = false;
+      showToast("Couldn't sign out. Check your connection and try again.");
+    }
+  }
 
   function shakeOnce(): void {
     shake = true;
@@ -72,7 +101,7 @@
 
   function handleConfirm(value: string): void {
     if (value !== newPin) {
-      errorMessage = "New pincodes don't match. Try again.";
+      errorMessage = "The new ones don't match. Try again.";
       shakeOnce();
       newPin = '';
       step = 'new';
@@ -87,9 +116,10 @@
     errorMessage = null;
     try {
       await changePincode(currentPin, newPin);
-      showToast('Pincode updated.');
-      // Close the form and reset state — the existing session stays valid;
-      // the new pincode applies to the next login.
+      showToast('Updated. Other devices were signed out.');
+      shortPin = false;
+      // Close the form and reset state — this session stays valid,
+      // every other one was ended.
       open = false;
       step = 'current';
       currentPin = '';
@@ -109,11 +139,11 @@
 
   const stepTitle = $derived(
     step === 'current'
-      ? 'Enter your current pincode'
+      ? 'Enter your current PIN or password'
       : step === 'new'
-        ? 'Enter a new pincode'
+        ? 'Choose a new one: at least 6 characters, digits or words'
         : step === 'confirm'
-          ? 'Confirm your new pincode'
+          ? 'Type the new one again'
           : 'Updating…',
   );
 </script>
@@ -123,15 +153,21 @@
 
   <div class="row">
     <div class="row-label">
-      <div class="row-title">Pincode</div>
+      <div class="row-title">PIN or password</div>
       <div class="row-hint">
-        Required to unlock hnotes. Keep it private — anyone with the pincode can
-        access your notes.
+        Unlocks hnotes. Keep it private: anyone who has it can read your notes.
+        Changing it signs out your other devices.
       </div>
+      {#if shortPin}
+        <div class="row-hint short-pin">
+          Yours was set when 4 digits were enough. A longer PIN or a password is
+          much harder to guess.
+        </div>
+      {/if}
     </div>
     {#if !open}
       <button class="change-btn" type="button" onclick={startChange}>
-        Change pincode
+        Change
       </button>
     {/if}
   </div>
@@ -145,25 +181,27 @@
       {:else}
         {#key attemptKey}
           {#if step === 'current'}
-            <PinInput
-              length={4}
+            <PasscodeField
+              label="Current PIN or password"
+              submitLabel="Next"
               autofocus
-              onComplete={handleCurrent}
-              ariaLabel="Current pincode"
+              onSubmit={handleCurrent}
             />
           {:else if step === 'new'}
-            <PinInput
-              length={4}
+            <PasscodeField
+              label="New PIN or password"
+              submitLabel="Next"
+              isNew
               autofocus
-              onComplete={handleNew}
-              ariaLabel="New pincode"
+              onSubmit={handleNew}
             />
           {:else}
-            <PinInput
-              length={4}
+            <PasscodeField
+              label="The new PIN or password again"
+              submitLabel="Change"
+              isNew
               autofocus
-              onComplete={handleConfirm}
-              ariaLabel="Confirm new pincode"
+              onSubmit={handleConfirm}
             />
           {/if}
         {/key}
@@ -190,6 +228,18 @@
       </div>
     </div>
   {/if}
+
+  <div class="row">
+    <div class="row-label">
+      <div class="row-title">This device</div>
+      <div class="row-hint">
+        Sign out here. The next visit asks for your PIN or password.
+      </div>
+    </div>
+    <button class="change-btn" type="button" onclick={signOut} disabled={signingOut}>
+      Sign out
+    </button>
+  </div>
 </div>
 
 <style>
@@ -233,6 +283,11 @@
     font-size: 12px;
     color: var(--color-text-secondary);
     line-height: 1.5;
+  }
+
+  .short-pin {
+    margin-top: 8px;
+    color: var(--color-text-primary);
   }
 
   .change-btn {

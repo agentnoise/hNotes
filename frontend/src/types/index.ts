@@ -1077,6 +1077,8 @@ export interface AuthStatusResponse {
   /** Whether the request's session cookie is currently valid. Optional for
    *  backward compatibility with older backends (treated as false). */
   authenticated?: boolean;
+  /** Signed in with a PIN set before 0.63, when 4 digits were enough. */
+  short_pin?: boolean;
 }
 
 export interface SetupPincodeRequest {

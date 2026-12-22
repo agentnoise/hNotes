@@ -64,6 +64,14 @@ pub struct GitCredStore {
     salt: Arc<RwLock<Option<[u8; 16]>>>,
 }
 
+/// No PIN has been typed since the server started, so nothing can be decrypted.
+fn locked() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "The git token is locked because hnotes restarted. Sign out in Settings \u{2192} Security, then sign in again.",
+    )
+}
+
 fn read_ondisk(path: &Path) -> OnDisk {
     match std::fs::read_to_string(path) {
         Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
@@ -147,6 +155,36 @@ impl GitCredStore {
         Ok(())
     }
 
+    /// Re-encrypt every stored token under a new pincode, with a new salt. A
+    /// token the current pincode can't read is kept as it is.
+    pub async fn rotate(&self, current_pin: &str, new_pin: &str) -> io::Result<()> {
+        use base64::Engine;
+        use ring::rand::{SecureRandom, SystemRandom};
+        self.unlock(current_pin).await?;
+        let old_key = self.key.read().await.ok_or_else(|| io::Error::other("git credentials are locked"))?;
+
+        let mut salt = [0u8; 16];
+        SystemRandom::new().fill(&mut salt).map_err(|_| io::Error::other("rng"))?;
+        let pin = new_pin.to_string();
+        let new_key = tokio::task::spawn_blocking(move || secret::derive_key(&pin, &salt))
+            .await
+            .map_err(|e| io::Error::other(format!("derive task: {}", e)))??;
+
+        let mut doc = read_ondisk(&self.path);
+        for (root, entry) in doc.remotes.iter_mut() {
+            let Some(token) = &entry.token else { continue };
+            match secret::decrypt_with_key(&old_key, token) {
+                Ok(plain) => entry.token = Some(secret::encrypt_with_key(&new_key, &plain, &salt)?),
+                Err(e) => tracing::warn!(root = %root, error = %e, "git token unreadable; not re-encrypted"),
+            }
+        }
+        doc.salt_b64 = Some(base64::engine::general_purpose::STANDARD_NO_PAD.encode(salt));
+        crate::storage::helpers::atomic_write_json(&self.path, &doc)?;
+        *self.salt.write().await = Some(salt);
+        *self.key.write().await = Some(new_key);
+        Ok(())
+    }
+
     /// Non-secret info for the UI: username + whether a token is stored.
     pub async fn info(&self, root: &Path) -> RemoteCredInfo {
         let doc = read_ondisk(&self.path);
@@ -177,7 +215,7 @@ impl GitCredStore {
                 .key
                 .read()
                 .await
-                .ok_or_else(|| io::Error::other("git credentials are locked — sign in again"))?;
+                .ok_or_else(locked)?;
             let salt = self
                 .salt
                 .read()
@@ -214,7 +252,7 @@ impl GitCredStore {
             .key
             .read()
             .await
-            .ok_or_else(|| io::Error::other("git credentials are locked — sign in again"))?;
+            .ok_or_else(locked)?;
         let plain = secret::decrypt_with_key(&key, enc)?;
         let token = String::from_utf8_lossy(&plain).into_owned();
         let username = entry.username.clone().unwrap_or_else(|| "git".to_string());
@@ -246,6 +284,37 @@ mod tests {
         let (user, token) = store.resolve(root).await.unwrap().unwrap();
         assert_eq!(user, "alice");
         assert_eq!(token, "ghp_secret");
+    }
+
+    #[tokio::test]
+    async fn token_survives_a_pin_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Path::new("/ws/a");
+        let store = GitCredStore::new(dir.path()).await;
+        store.unlock("1234").await.unwrap();
+        store.set(root, Some("me".into()), Some("tok".into())).await.unwrap();
+
+        // Right after a restart: nothing is unlocked yet.
+        let store = GitCredStore::new(dir.path()).await;
+        store.rotate("1234", "a longer one").await.unwrap();
+        assert_eq!(store.resolve(root).await.unwrap(), Some(("me".into(), "tok".into())));
+
+        let store = GitCredStore::new(dir.path()).await;
+        store.unlock("a longer one").await.unwrap();
+        assert_eq!(store.resolve(root).await.unwrap(), Some(("me".into(), "tok".into())));
+    }
+
+    #[tokio::test]
+    async fn a_locked_token_says_to_sign_in_again() {
+        let dir = TempDir::new().unwrap();
+        let root = Path::new("/ws/one");
+        let store = GitCredStore::new(dir.path()).await;
+        store.unlock("123456").await.unwrap();
+        store.set(root, None, Some("tok".into())).await.unwrap();
+
+        let err = GitCredStore::new(dir.path()).await.resolve(root).await.unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert!(err.to_string().contains("sign in again"));
     }
 
     #[tokio::test]

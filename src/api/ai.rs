@@ -32,6 +32,7 @@ fn map_provider_error(e: ProviderError) -> AppError {
             StatusCode::BAD_REQUEST,
             "AI provider not configured. Open Settings \u{2192} AI to set up a provider.".to_string(),
         ),
+        ProviderError::Locked => (StatusCode::FORBIDDEN, e.to_string()),
         ProviderError::ConnectionFailed(msg) => (
             StatusCode::BAD_GATEWAY,
             format!("Can't reach the AI provider: {}", msg),
@@ -638,6 +639,7 @@ mod provider_error_tests {
     fn every_provider_error_surfaces_status_and_message_never_generic_500() {
         let cases = [
             (ProviderError::ConfigMissing, StatusCode::BAD_REQUEST),
+            (ProviderError::Locked, StatusCode::FORBIDDEN),
             (ProviderError::ConnectionFailed("boom".into()), StatusCode::BAD_GATEWAY),
             (ProviderError::Timeout, StatusCode::GATEWAY_TIMEOUT),
             (ProviderError::ModelNotFound("m".into()), StatusCode::NOT_FOUND),

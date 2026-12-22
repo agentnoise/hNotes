@@ -7,6 +7,7 @@
 // surfaces the error locally.
 
 import { request } from './http';
+import { normalizePasscode } from '@utils/passcode';
 import type {
   AuthStatusResponse,
   LoginRequest,
@@ -24,7 +25,7 @@ export async function getAuthStatus(): Promise<AuthStatusResponse> {
 /** Set the initial pincode on first run. Fails with 400 if already set.
  *  On success the response sets an `hnotes_session` HttpOnly cookie. */
 export async function setupPincode(pin: string): Promise<AuthResponse> {
-  const body: SetupPincodeRequest = { pin };
+  const body: SetupPincodeRequest = { pin: normalizePasscode(pin) };
   return request<AuthResponse>('/auth/setup', {
     method: 'POST',
     body: JSON.stringify(body),
@@ -35,7 +36,7 @@ export async function setupPincode(pin: string): Promise<AuthResponse> {
  *  `remember` extends the session cookie to `session_max_age_hours`
  *  (default 30 days). */
 export async function login(pin: string, remember: boolean = false): Promise<AuthResponse> {
-  const body: LoginRequest = { pin, remember };
+  const body: LoginRequest = { pin: normalizePasscode(pin), remember };
   return request<AuthResponse>('/auth/login', {
     method: 'POST',
     body: JSON.stringify(body),
@@ -51,7 +52,10 @@ export async function logout(): Promise<AuthResponse> {
 
 /** Change the pincode. Requires the current pincode and a valid session. */
 export async function changePincode(currentPin: string, newPin: string): Promise<AuthResponse> {
-  const body: ChangePincodeRequest = { current_pin: currentPin, new_pin: newPin };
+  const body: ChangePincodeRequest = {
+    current_pin: normalizePasscode(currentPin),
+    new_pin: normalizePasscode(newPin),
+  };
   return request<AuthResponse>('/auth/change-pincode', {
     method: 'POST',
     body: JSON.stringify(body),
