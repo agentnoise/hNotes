@@ -9,13 +9,13 @@ Container deployment is **deprioritized** per project decisions. Use local devel
 ### Backend
 
 ```bash
-cd ~/Documents/a0data/projects/project_1 && cargo build && cargo run
+cd ~/dev/hnotes && cargo build && cargo run
 ```
 
 ### Frontend
 
 ```bash
-cd ~/Documents/a0data/projects/project_1/frontend && npm install && npm run dev
+cd ~/dev/hnotes/frontend && npm install && npm run dev
 ```
 
 - Local dev port (backend): 9080 (per config.yaml)
@@ -44,7 +44,7 @@ chown -R 1000:1000 /a0/usr/projects/project_1/ && chmod -R u+rwX,go+rX /a0/usr/p
 
 If `npm install` or `cargo build` fails with EACCES on the host, run from the host:
 ```bash
-cd ~/Documents/a0data/projects/project_1 && sudo chown -R max:max . && sudo chmod -R u+rwX,go+rX .
+cd ~/dev/hnotes && sudo chown -R max:max . && sudo chmod -R u+rwX,go+rX .
 rm -rf frontend/node_modules frontend/package-lock.json
 ```
 

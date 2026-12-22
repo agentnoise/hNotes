@@ -342,33 +342,13 @@ Routes defined in `api/mod.rs` under `/api/v1/`. Legacy `/api/...` paths redirec
 
 **Plugin dispatch** (`ANY /api/v1/plugins/:id/*endpoint_path`): The handler resolves the workspace root via `?root=<absolute-path>` (headless) OR `?workspace=<uuid>` (browser extension; resolved via `WorkspaceManager.config()`), then calls the plugin (`hnotes_handle`, trigger `http`, `path` = the endpoint). The plugin's answer is returned verbatim as JSON with the status it set. See `documentation/api.md#plugin-endpoints` for full details. §83: `POST /plugins/web-clipper/clip` from older extension builds is handled by the core clipper (`api/clip.rs`) unless a current web-clipper plugin is installed and enabled there.
 
-## Built-in Plugins
+## Plugins
 
-The backend ships with five first-party plugins in-tree as siblings of `frontend/` (Moonraker, Feeds, Calendar, Cut list, 3D model viewer), plus `test-plugin/`. All use host interface v1 (§82); the five are built on `plugin-sdk/` (crate `hnotes-plugin`: `entry!(handler)`, `Request`/`Response`/`Error`, `settings`, `files`, `data`, `db`, `http`, `ai`, `log`, `ui` reply builders; host calls fail off-WASM so plain logic is `cargo test`-able):
-
-### `moonraker-sync-plugin/` — Moonraker (3D printer) sync
-
-Server WASM only (v3.0.0, §82, on `plugin-sdk`): no client code. Its printers are a `list` setting (`name`, `url`, secret `api_key`), drawn by hnotes' settings form; a palette command "Moonraker: sync printers now" calls `poll`. Every 60s (scheduler tick, per workspace that enables it) polls each configured Moonraker (Klipper) server's job history and adds finished prints as rows of a `<db_path>.hnotesdb` database in that workspace. Printer API keys are §79 secrets (`printers.api_key:<printer id>`, merged into each printer by the `settings` host function); its per-printer cursor is in its own data (`state/<db_path>.json`, `plugin_storage`), and with no cursor for an existing database it catches up on recent jobs, skipping rows already there (3.0 moved it from the workspace `<db_path>-state.json`); it still reads the 1.x `printers_json` + `printer_key:<id>` while `printers` is empty. Manifest at `moonraker-sync-plugin/manifest.json`. Build: `python3 moonraker-sync-plugin/build.py` (needs the `wasm32-unknown-unknown` target); the zip and `server/index.wasm` are checked in. Setup: `moonraker-sync-plugin/README.md`.
+Only `test-plugin/` is in this repo. The five default plugins (Moonraker, Feeds, Calendar, Cut list, 3D model viewer) live in the plugin store's repo, `agentnoise/hnotes-plugins` (`../hnotes_plugins`; see "Plugin Store Repo" in the root context.md) and are described below. All use host interface v1 (§82); the five are built on `plugin-sdk/` (crate `hnotes-plugin`: `entry!(handler)`, `Request`/`Response`/`Error`, `settings`, `files`, `data`, `db`, `http`, `ai`, `log`, `ui` reply builders; host calls fail off-WASM so plain logic is `cargo test`-able). Build one there with `python3 tools/registry.py build plugins/<id> --out dist`:
 
 ### Web clipper — now in core (§83)
 
 The web clipper was a plugin (`web-clipper-plugin/`, §56) and is now built in: `src/clipper.rs` + `api/clip.rs` (`POST /api/v1/clip`), settings in Settings → Web Clipper (workspace config doc `web-clipper`). Plugin-era settings are copied into that doc at startup. The browser extension is tracked as `web-clipper-extension/` (separate `package.json`, Vite build, MV3 manifest; 1.1.0 posts to `/clip`). See "Web clipper" in hnotes Docs.
-
-### `feeds-plugin/` — Feeds → Sources (default plugin, §84)
-
-Server WASM only (v1.0.0, on `plugin-sdk`, `quick-xml`). Every 30 min (and palette "Feeds: check now", endpoint `check`) reads RSS 2.0 / Atom / RDF feeds from a `feeds` list setting (`name`, `url`, optional `type`) and adds new items as "To read" rows (Title, Type, Author, Link) to the Sources database (`db_path`, default `Learning/sources.hnotesdb`; columns found by name, never created). Dedupes by remembered ids per feed in its data (`feeds/<hash>.json`, with ETag/Last-Modified) and by a `WHERE [Link] IN (…)` lookup in the database. `first_run_items` caps a feed's first check. Permissions: `http_fetch`, `read_databases`, `write_databases`, `plugin_storage`. Build: `python3 feeds-plugin/build.py`; zip and `server/index.wasm` checked in, installed by upload. Written by a fresh agent from the plugin guide alone.
-
-### `calendar-plugin/` — Calendar (default plugin, §84)
-
-Server WASM only (v1.0.0, on `plugin-sdk`, `chrono` + `chrono-tz`; its own ICS/RRULE parser). A `calendar` code block (endpoint `render`, HTML) shows one day's events from ICS subscription links: the block's date, `today`/`tomorrow`/`yesterday`, else the `YYYY-MM-DD` in the note's path (daily notes), else today (from the envelope's `now_ms`). Slash + palette "Insert today's events" (endpoint `insert`) insert a Markdown list. Settings: `calendars` list (`name`, secret `url`, `color`), `timezone` (IANA), `time_format`, `refresh_minutes` (downloads cached in its data `cache/<hash>.json` with ETag). Handles TZID/UTC/floating/all-day, multi-day, RRULE (DAILY…YEARLY, INTERVAL, COUNT, UNTIL, BYDAY incl. ordinals, BYMONTHDAY, BYMONTH), EXDATE, RECURRENCE-ID, CANCELLED. Permissions: `http_fetch`, `plugin_storage` (public addresses only). Build: `python3 calendar-plugin/build.py`. Written by a fresh agent from the plugin guide alone.
-
-### `cutlist-plugin/` — Cut list (default plugin, §84)
-
-Server WASM only (v1.0.0, on `plugin-sdk`, no other crates). A `cutlist` code block (endpoint `render`, HTML with inline SVG): `stock:` and `part:` lines (fractions, `in`/`mm`/`cm`, thickness, counts, `grain`, `from <stock>`, `#` comments; line-numbered errors). Sheets are packed with a guillotine packer (12 heuristic variants, best kept; rotation unless `grain`), boards with best-fit decreasing, kerf included. Draws each stock piece with labelled parts and hatched offcuts, then a stock/waste summary and the parts that didn't fit. Slash + palette "Insert cut list" (endpoint `insert`). Settings: `default_units`, `default_kerf`. No permissions. `cargo test` rewrites `sample.svg`/`sample.html`. Build: `python3 cutlist-plugin/build.py`.
-
-### `model-viewer-plugin/` — 3D model viewer (default plugin, §84)
-
-A `model` code block shown as a **view** (`views/model.html`, one self-contained file: hand-written WebGL 1, parser in JS) of an `.stl` (binary/ASCII) or `.3mf` workspace file. A bare name is beside the note, `Folder/x.stl` or `/x.stl` from the root, `./`/`../` from the note's folder; options `color:`, `height:`, `up:`. The server part (endpoint `file`, `read_files`) checks the path and, per call, `files::stat`s the file and `read_range`s its first 512 bytes (to sniff the format) and one 4 MiB chunk (12 MiB ran out of fuel base64-encoding), returned as base64 with a size + modified-time fingerprint; files up to 128 MiB (v1.1, needs hnotes 0.58); the view parses (3MF unzip via `DecompressionStream` with a JS inflater fallback, components, build transforms, units) and draws with orbit/zoom/pan and the size in mm. Slash "Insert 3D model" (endpoint `insert`). Sources in `views/src/`, `build.py` inlines them; `node --test tests/` for the parser; samples in `samples/`.
 
 ### `test-plugin/` — hnotes Test Plugin
 
@@ -383,6 +363,28 @@ Exercises every plugin surface (v3.0.0): hand-written v1 WAT server (`server/ind
 - Plugin returns its answer bytes (packed pointer/length) and may set the HTTP status with `set_status`.
 - Each host function checks the manifest's permissions (see `plugins/host_v1.rs`).
 - The workspace's absolute path is passed as `HostState.root`; file/database host fns resolve inside it, so a call only reaches the workspace it runs for (dispatch: the request's `?root=`/`?workspace=`; schedule and events: each workspace that has the plugin enabled).
+
+## Default Plugins (in `agentnoise/hnotes-plugins`)
+
+### `plugins/moonraker-sync/` — Moonraker (3D printer) sync
+
+Server WASM only (v3.0.0, §82, on `plugin-sdk`): no client code. Its printers are a `list` setting (`name`, `url`, secret `api_key`), drawn by hnotes' settings form; a palette command "Moonraker: sync printers now" calls `poll`. Every 60s (scheduler tick, per workspace that enables it) polls each configured Moonraker (Klipper) server's job history and adds finished prints as rows of a `<db_path>.hnotesdb` database in that workspace. Printer API keys are §79 secrets (`printers.api_key:<printer id>`, merged into each printer by the `settings` host function); its per-printer cursor is in its own data (`state/<db_path>.json`, `plugin_storage`), and with no cursor for an existing database it catches up on recent jobs, skipping rows already there (3.0 moved it from the workspace `<db_path>-state.json`); it still reads the 1.x `printers_json` + `printer_key:<id>` while `printers` is empty.  Setup: its README.
+
+### `plugins/feeds/` — Feeds → Sources (default plugin, §84)
+
+Server WASM only (v1.0.0, on `plugin-sdk`, `quick-xml`). Every 30 min (and palette "Feeds: check now", endpoint `check`) reads RSS 2.0 / Atom / RDF feeds from a `feeds` list setting (`name`, `url`, optional `type`) and adds new items as "To read" rows (Title, Type, Author, Link) to the Sources database (`db_path`, default `Learning/sources.hnotesdb`; columns found by name, never created). Dedupes by remembered ids per feed in its data (`feeds/<hash>.json`, with ETag/Last-Modified) and by a `WHERE [Link] IN (…)` lookup in the database. `first_run_items` caps a feed's first check. Permissions: `http_fetch`, `read_databases`, `write_databases`, `plugin_storage`. Written by a fresh agent from the plugin guide alone.
+
+### `plugins/calendar/` — Calendar (default plugin, §84)
+
+Server WASM only (v1.0.0, on `plugin-sdk`, `chrono` + `chrono-tz`; its own ICS/RRULE parser). A `calendar` code block (endpoint `render`, HTML) shows one day's events from ICS subscription links: the block's date, `today`/`tomorrow`/`yesterday`, else the `YYYY-MM-DD` in the note's path (daily notes), else today (from the envelope's `now_ms`). Slash + palette "Insert today's events" (endpoint `insert`) insert a Markdown list. Settings: `calendars` list (`name`, secret `url`, `color`), `timezone` (IANA), `time_format`, `refresh_minutes` (downloads cached in its data `cache/<hash>.json` with ETag). Handles TZID/UTC/floating/all-day, multi-day, RRULE (DAILY…YEARLY, INTERVAL, COUNT, UNTIL, BYDAY incl. ordinals, BYMONTHDAY, BYMONTH), EXDATE, RECURRENCE-ID, CANCELLED. Permissions: `http_fetch`, `plugin_storage` (public addresses only). Written by a fresh agent from the plugin guide alone.
+
+### `plugins/cutlist/` — Cut list (default plugin, §84)
+
+Server WASM only (v1.0.0, on `plugin-sdk`, no other crates). A `cutlist` code block (endpoint `render`, HTML with inline SVG): `stock:` and `part:` lines (fractions, `in`/`mm`/`cm`, thickness, counts, `grain`, `from <stock>`, `#` comments; line-numbered errors). Sheets are packed with a guillotine packer (12 heuristic variants, best kept; rotation unless `grain`), boards with best-fit decreasing, kerf included. Draws each stock piece with labelled parts and hatched offcuts, then a stock/waste summary and the parts that didn't fit. Slash + palette "Insert cut list" (endpoint `insert`). Settings: `default_units`, `default_kerf`. No permissions. `cargo test` rewrites `tests/sample.svg`/`.html`.
+
+### `plugins/model-viewer/` — 3D model viewer (default plugin, §84)
+
+A `model` code block shown as a **view** (`views/model.html`, one self-contained file: hand-written WebGL 1, parser in JS) of an `.stl` (binary/ASCII) or `.3mf` workspace file. A bare name is beside the note, `Folder/x.stl` or `/x.stl` from the root, `./`/`../` from the note's folder; options `color:`, `height:`, `up:`. The server part (endpoint `file`, `read_files`) checks the path and, per call, `files::stat`s the file and `read_range`s its first 512 bytes (to sniff the format) and one 4 MiB chunk (12 MiB ran out of fuel base64-encoding), returned as base64 with a size + modified-time fingerprint; files up to 128 MiB (v1.1, needs hnotes 0.58); the view parses (3MF unzip via `DecompressionStream` with a JS inflater fallback, components, build transforms, units) and draws with orbit/zoom/pan and the size in mm. Slash "Insert 3D model" (endpoint `insert`). Sources in `views/src/`, `views/src/build_view.py` inlines them; `node --test tests/` for the parser; samples in `tests/samples/`.
 
 ## Error Handling
 

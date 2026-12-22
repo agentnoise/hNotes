@@ -2,13 +2,13 @@
 
 This guide is everything you need to write a plugin for hnotes, whether you are a person or an AI agent. It covers host interface **v1**. The Rust helper library is `plugin-sdk/` (crate `hnotes-plugin`). Its API reference is in its doc comments: run `cargo doc --open` in `plugin-sdk/`.
 
-This guide and the SDK's doc comments are meant to be enough on their own. For more, there are working examples in the hnotes repo (outside the SDK):
-- `cutlist-plugin/`: a code block drawn as HTML with inline SVG, with settings and line-numbered errors.
-- `model-viewer-plugin/`: a code block shown as a view (WebGL), reading binary workspace files in chunks.
-- `feeds-plugin/`: a scheduled job that reads RSS/Atom feeds into a database, with list settings, its own state and a palette command.
-- `calendar-plugin/`: a code block drawn as HTML from calendar links (secret list fields, caching downloads, time zones).
-- `moonraker-sync-plugin/`: a scheduled job with HTTP on the local network, a database, its own state and list settings.
-- `test-plugin/`: a hand-written WAT plugin that uses every part of the app UI.
+This guide and the SDK's doc comments are meant to be enough on their own. For more, there are working examples in the `plugins/` folder of the store's repository, https://github.com/agentnoise/hnotes-plugins:
+- `cutlist/`: a code block drawn as HTML with inline SVG, with settings and line-numbered errors.
+- `model-viewer/`: a code block shown as a view (WebGL), reading binary workspace files in chunks.
+- `feeds/`: a scheduled job that reads RSS/Atom feeds into a database, with list settings, its own state and a palette command.
+- `calendar/`: a code block drawn as HTML from calendar links (secret list fields, caching downloads, time zones).
+- `moonraker-sync/`: a scheduled job with HTTP on the local network, a database, its own state and list settings.
+- `test-plugin/` (in the hnotes repo): a hand-written WAT plugin that uses every part of the app UI.
 
 ## What a plugin is
 
@@ -487,7 +487,7 @@ Past those, host calls fail with `Error::Limit`, and running out of fuel stops t
 
 ## Publishing in the store
 
-The store's source is a separate repository, `agentnoise/hnotes-plugins` (`plugin-registry/` in the hnotes repo until it's published). To list a plugin, open a pull request there that adds `plugins/<id>/` with your manifest, the `server/` crate (with its `Cargo.lock`, depending on the SDK as `path = "../../../sdk"`), your views, a `README.md` and a `store.json` (author, category, minimum hnotes version). CI builds the zip from your source, runs `hnotes-backend check-plugin` on it, and a maintainer reviews the code before it's published in the signed index. The repository's README has the details and the commands to run the same checks yourself.
+The store's source is a separate repository, `agentnoise/hnotes-plugins`. To list a plugin, open a pull request there that adds `plugins/<id>/` with your manifest, the `server/` crate (with its `Cargo.lock`, depending on the SDK as `path = "../../../sdk"`), your views, a `README.md` and a `store.json` (author, category, minimum hnotes version). CI builds the zip from your source, runs `hnotes-backend check-plugin` on it, and a maintainer reviews the code before it's published in the signed index. The repository's README has the details and the commands to run the same checks yourself.
 
 `check-plugin` is worth running on any plugin: it installs the zip the way hnotes does and warns about permissions you ask for but never use, and host functions you call without the permission they need.
 

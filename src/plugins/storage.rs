@@ -459,37 +459,46 @@ mod tests {
         assert!(result.is_err());
     }
 
-    /// Smoke test: the moonraker-sync-plugin zip built in §40E installs
-    /// cleanly via the standard install_plugin path. Skipped if the zip
-    /// hasn't been built yet (running `python3 build.py` in the plugin dir
-    /// produces it).
+    /// A manifest like Moonraker's (scheduled job, LAN HTTP, database writes)
+    /// comes through an install intact. The real plugin lives in the
+    /// `agentnoise/hnotes-plugins` repo, whose CI installs it with
+    /// `check-plugin`.
     #[test]
-    fn test_install_moonraker_sync_zip() {
-        let zip_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("moonraker-sync-plugin")
-            .join("moonraker-sync.zip");
-        if !zip_path.exists() {
-            eprintln!("skipping: build moonraker-sync.zip first with `python3 moonraker-sync-plugin/build.py`");
-            return;
-        }
-        let zip_bytes = std::fs::read(&zip_path).expect("read moonraker zip");
+    fn test_install_keeps_schedule_and_permissions() {
+        let manifest = serde_json::json!({
+            "id": "printer-sync",
+            "name": "Printer Sync",
+            "version": "1.0.0",
+            "permissions": ["http_fetch", "local_http_fetch", "write_databases"],
+            "server": {
+                "wasm": "server/index.wasm",
+                "interface": 1,
+                "endpoints": ["poll"],
+                "schedule": { "every_seconds": 60, "endpoint": "poll" }
+            }
+        });
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("manifest.json", options).unwrap();
+        zip.write_all(manifest.to_string().as_bytes()).unwrap();
+        zip.start_file("server/index.wasm", options).unwrap();
+        zip.write_all(include_bytes!("../../test-plugin/server/index.wasm"))
+            .unwrap();
+        let zip_bytes = zip.finish().unwrap().into_inner();
+
         let dir = TempDir::new().unwrap();
         let installed = install_plugin(dir.path(), &zip_bytes).expect("install");
-        assert_eq!(installed.manifest.id, "moonraker-sync");
-        assert_eq!(installed.manifest.name, "Moonraker Print Sync");
+        assert_eq!(installed.manifest.id, "printer-sync");
 
-        // Permissions include the two §39A additions and the WriteDatabases gate.
         let perms = &installed.manifest.permissions;
         assert!(perms.contains(&crate::plugins::PluginPermission::LocalHttpFetch));
         assert!(perms.contains(&crate::plugins::PluginPermission::WriteDatabases));
         assert!(perms.contains(&crate::plugins::PluginPermission::HttpFetch));
 
-        // Schedule field round-trips with the configured interval/endpoint.
         let server = installed.manifest.server.as_ref().expect("server config");
         let sched = server.schedule.as_ref().expect("schedule");
         assert_eq!(sched.every_seconds, 60);
         assert_eq!(sched.endpoint, "poll");
-        assert!(server.endpoints.contains(&"poll".to_string()));
     }
 
     /// After a successful install the only entry under .plugins/ should be

@@ -810,7 +810,7 @@ The plugin dispatch route is the only one that does not have a fixed shape — `
 
 ### Plugin Store (§70)
 
-The store is a signed static index (the registry, built in the `agentnoise/hnotes-plugins` repository; its tooling is in `plugin-registry/` here). The server fetches `registry_url` and `registry_url + ".sig"`, verifies the Ed25519 signature against `registry_public_key` (config or `HNOTES_REGISTRY_URL` / `HNOTES_REGISTRY_PUBLIC_KEY`) and caches the index for 15 minutes.
+The store is a signed static index (the registry, built in the `agentnoise/hnotes-plugins` repository). The server fetches `registry_url` and `registry_url + ".sig"`, verifies the Ed25519 signature against `registry_public_key` (config or `HNOTES_REGISTRY_URL` / `HNOTES_REGISTRY_PUBLIC_KEY`) and caches the index for 15 minutes.
 
 | Method | Path                                | Description |
 | ------ | ----------------------------------- | ----------- |

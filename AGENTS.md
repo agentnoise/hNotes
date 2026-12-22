@@ -43,6 +43,10 @@ Numeric inventories (e.g. "52 stores", "957 backend tests") in context.md rot fa
 
 If you spot a context.md claim that contradicts current code (any of: file path that doesn't exist, function name not exported, count off by more than 5%, behavior described differently than the code does it), the doc is **buggy** and the bug is yours to fix or surface in the same PR. The earlier rule "never read a doc claim and act on it without verifying" is the prevention; this rule is the cleanup. See `feedback_verify_context_docs` in agent memory for the history.
 
+## Plugins Live In Their Own Repo
+
+The five default plugins and the store tooling are in the public repo `agentnoise/hnotes-plugins`, checked out at `../hnotes_plugins`, not here. This repo keeps `plugin-sdk/` (the SDK's main copy) and `test-plugin/`. After changing `plugin-sdk/`, sync it to that repo: see "Plugin Store Repo" in `context.md`.
+
 ## Verification Rules
 
 ### Incremental Verification (MANDATORY)
