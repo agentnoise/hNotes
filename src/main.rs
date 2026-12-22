@@ -350,8 +350,8 @@ async fn main() {
     let ai_manager = crate::ai::AiManager::new(settings.data_dir.clone()).await;
     let git_creds = crate::git::GitCredStore::new(settings.data_dir.clone()).await;
 
-    // §70 — initialize the plugin-store registry client from config (disabled
-    // when no URL/key is set).
+    // §70 — initialize the plugin-store registry client from config
+    // (hnotes' own store by default; an empty URL turns it off).
     crate::plugins::registry::init_registry(
         settings.registry_url.clone(),
         settings.registry_public_key.clone(),

@@ -2,6 +2,15 @@ use config::{Config, ConfigError, Environment};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// §70 — hnotes' own plugin store, published by the `agentnoise/hnotes-plugins`
+/// repository.
+pub const DEFAULT_REGISTRY_URL: &str = "https://agentnoise.github.io/hnotes-plugins/registry.json";
+
+/// The public half of that store's signing key (`registry-public-key.txt`
+/// there). Servers trust only this key, so changing it cuts off every hnotes
+/// built with the old one.
+pub const DEFAULT_REGISTRY_PUBLIC_KEY: &str = "CNeT/pVLTou/YzlqUMYyrcYdK22qtzdPDLIy8ufu8Vc=";
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Settings {
     pub port: u16,
@@ -37,13 +46,15 @@ pub struct Settings {
     pub cors_extension_ids: Vec<String>,
 
     /// §70 — base URL of the plugin-store index (`registry.json`; the detached
-    /// signature is fetched from `<url>.sig`). Empty disables the store.
+    /// signature is fetched from `<url>.sig`). Defaults to hnotes' own store;
+    /// set it to an empty string to turn the store off.
     /// Env: `HNOTES_REGISTRY_URL`.
     #[serde(default)]
     pub registry_url: String,
 
     /// §70 — trusted Ed25519 public key (base64) for the registry source. The
-    /// backend verifies `registry.json` against it. Empty disables the store.
+    /// backend verifies `registry.json` against it. Defaults to hnotes' own
+    /// store's key; another `registry_url` needs its own key here.
     /// Env: `HNOTES_REGISTRY_PUBLIC_KEY`.
     #[serde(default)]
     pub registry_public_key: String,
@@ -97,8 +108,8 @@ impl Settings {
             .set_default("rate_limit_lockout_seconds", 30_i64)?
             .set_default("trusted_proxies", Vec::<String>::new())?
             .set_default("cors_extension_ids", Vec::<String>::new())?
-            .set_default("registry_url", "")?
-            .set_default("registry_public_key", "")?
+            .set_default("registry_url", DEFAULT_REGISTRY_URL)?
+            .set_default("registry_public_key", DEFAULT_REGISTRY_PUBLIC_KEY)?
             .add_source(config::File::with_name("config").required(false))
             .add_source(env)
             .build()?
@@ -175,6 +186,36 @@ mod tests {
         assert_eq!(s.cors_extension_ids, vec!["abc", "def"]);
         assert_eq!(s.cors_origins, vec!["*"]);
         assert_eq!(s.trusted_proxies, vec!["10.0.0.0/8", "127.0.0.1/32"]);
+    }
+
+    fn load_from(vars: &[(&str, &str)]) -> Settings {
+        let vars: std::collections::HashMap<String, String> =
+            vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        Settings::load_with(environment().source(Some(vars))).unwrap()
+    }
+
+    #[test]
+    fn plugin_store_defaults_to_hnotes_own() {
+        use base64::Engine;
+        let s = load_from(&[]);
+        assert_eq!(s.registry_url, DEFAULT_REGISTRY_URL);
+        assert_eq!(s.registry_public_key, DEFAULT_REGISTRY_PUBLIC_KEY);
+        let key = base64::engine::general_purpose::STANDARD
+            .decode(DEFAULT_REGISTRY_PUBLIC_KEY)
+            .unwrap();
+        assert_eq!(key.len(), 32, "an Ed25519 public key is 32 bytes");
+    }
+
+    #[test]
+    fn plugin_store_can_be_replaced_or_turned_off() {
+        let s = load_from(&[
+            ("HNOTES_REGISTRY_URL", "https://example.com/registry.json"),
+            ("HNOTES_REGISTRY_PUBLIC_KEY", "b3RoZXI="),
+        ]);
+        assert_eq!(s.registry_url, "https://example.com/registry.json");
+        assert_eq!(s.registry_public_key, "b3RoZXI=");
+
+        assert_eq!(load_from(&[("HNOTES_REGISTRY_URL", "")]).registry_url, "");
     }
 
     #[test]

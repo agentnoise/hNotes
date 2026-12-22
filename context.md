@@ -2,7 +2,7 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. **Current Version**: backend **0.61.1** / frontend **0.86.0** (plugin SDK `hnotes-plugin` 1.5.0). Phases 1, 2, 3, and 5 complete; Phase 6 in progress. The live development plan and log are notes in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. **Current Version**: backend **0.62.0** / frontend **0.86.0** (plugin SDK `hnotes-plugin` 1.5.0). Phases 1, 2, 3, and 5 complete; Phase 6 in progress. The live development plan and log are notes in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
@@ -16,7 +16,7 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 
 **Removed:** Svelte Flow `.diagram` editor (§28/enhanced diagram editor — replaced by §52 Mermaid); workspace mindmap (§34 — radial file-tree + backlink overlay, retired in favour of the §66 Global Graph, taking the `@xyflow/svelte` dependency with it).
 
-**Future work (not yet implemented):** PDF search (§55 Phase 3); spaced-repetition flashcards (§57 — plugin, cloze + Q/A fences, SM-2); git SSH remotes and re-encrypting the remote token when the PIN changes (§62 polish); file-tree right-click entries declared by plugins (when one needs them); the plugin store's first signed publish and making it hnotes' default store (§70); MCP over the internet. See `Projects/Active/hnotes/Plan.md` in the hnotes workspace for the current list. Workspace-scoped encryption at rest (§54) was **dropped**. AI integration also supports an **Anthropic provider** alongside Ollama (api_key config field, container-runtime host whitelist for in-container LLM access).
+**Future work (not yet implemented):** PDF search (§55 Phase 3); spaced-repetition flashcards (§57 — plugin, cloze + Q/A fences, SM-2); git SSH remotes and re-encrypting the remote token when the PIN changes (§62 polish); file-tree right-click entries declared by plugins (when one needs them); opening the plugin store for submissions (§70); MCP over the internet. See `Projects/Active/hnotes/Plan.md` in the hnotes workspace for the current list. Workspace-scoped encryption at rest (§54) was **dropped**. AI integration also supports an **Anthropic provider** alongside Ollama (api_key config field, container-runtime host whitelist for in-container LLM access).
 
 ## Tech Stack
 
@@ -31,6 +31,7 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 
 The plugin store is a separate public repo, `agentnoise/hnotes-plugins`, checked out beside this one as `../hnotes_plugins`. It is the only home of the default plugins (calendar, cutlist, feeds, model-viewer, moonraker-sync): change them there, in `plugins/<id>/`, and raise their version. `tools/registry.py` validates, builds (reproducibly), indexes and signs; CI checks pull requests and publishes merges to GitHub Releases and Pages. Its README has the commands and the one-time setup.
 
+- **Default store**: hnotes uses this store unless told otherwise (`DEFAULT_REGISTRY_URL` and `DEFAULT_REGISTRY_PUBLIC_KEY` in `src/config.rs`; first published 2026-12-22). Existing servers trust only that key, so it must not change without a plan for them.
 - **SDK**: the main copy is `plugin-sdk/` here, because it changes with the host interface. The store repo builds against its own copy in `sdk/`. After changing `plugin-sdk/`, copy it over (`rsync -a --delete --exclude target --exclude .gitignore plugin-sdk/ ../hnotes_plugins/sdk/`), run `cargo update -p hnotes-plugin --offline` in each plugin's `server/`, and commit there.
 - **`check-plugin`**: the store's CI runs `hnotes-backend check-plugin` from the published `hnotes-backend:latest` image, so a plugin that needs a new host function can only pass once that backend image is pushed.
 - **This repo is private, that one is public**: nothing from here is visible to plugin authors except what is copied there.

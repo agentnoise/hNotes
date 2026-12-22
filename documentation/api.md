@@ -812,13 +812,15 @@ The plugin dispatch route is the only one that does not have a fixed shape — `
 
 The store is a signed static index (the registry, built in the `agentnoise/hnotes-plugins` repository). The server fetches `registry_url` and `registry_url + ".sig"`, verifies the Ed25519 signature against `registry_public_key` (config or `HNOTES_REGISTRY_URL` / `HNOTES_REGISTRY_PUBLIC_KEY`) and caches the index for 15 minutes.
 
+Both default to hnotes' own store, https://agentnoise.github.io/hnotes-plugins/registry.json. To use another store, set both. To turn the store off, set `registry_url` to an empty string (`HNOTES_REGISTRY_URL=`); the server then never contacts it. The index is only fetched when someone opens the Store tab or installs from it.
+
 | Method | Path                                | Description |
 | ------ | ----------------------------------- | ----------- |
 | GET    | `/api/v1/plugin-registry`           | The cached, verified index: `{ configured, updated, plugins, error? }` |
 | POST   | `/api/v1/plugin-registry/refresh`   | Fetch and verify it again |
 | POST   | `/api/v1/plugin-registry/install`   | `{ "id": "…", "version"?: "…" }` (default `latest`): download, check the zip's sha256 against the index and `min_host` against this hnotes, install (or update) |
 
-`configured` is false when no registry is set (the store is off). When the index can't be fetched or fails its signature check, `plugins` is empty and `error` says why; unverified content is never listed.
+`configured` is false when `registry_url` or `registry_public_key` is empty (the store is off). When the index can't be fetched or fails its signature check, `plugins` is empty and `error` says why; unverified content is never listed.
 
 Each plugin entry: `id`, `name`, `description`, `author`, `category`, `icon?`, `homepage?`, `permissions`, `latest`, and `versions: [{ version, min_host, download, sha256 }]`, newest first.
 

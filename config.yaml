@@ -22,3 +22,9 @@ trusted_proxies: []
 #     - "abcdefghijklmnopqrstuvwxyzabcdef"  # Chrome extension ID
 #     - "uuid-from-firefox-about-debugging"  # Firefox temporary add-on UUID
 cors_extension_ids: []
+
+# Plugin store (Settings → Plugins → Store). Defaults to hnotes' own store.
+# Set registry_url to "" to turn the store off, or set both to use another
+# store. Env: HNOTES_REGISTRY_URL, HNOTES_REGISTRY_PUBLIC_KEY.
+# registry_url: ""
+# registry_public_key: "<base64 Ed25519 key>"
