@@ -1,5 +1,7 @@
 # Deployment Guide: Rootless Podman
 
+> **Installing hnotes on a server? See [`install_server.md`](install_server.md).**
+>
 > **Superseded by [`container_build.md`](container_build.md)** for the current two-container (backend + frontend) pod build, GHCR publishing, and Quadlet deploy. This page describes an earlier single-container flow and is kept for reference.
 
 ## Local Development

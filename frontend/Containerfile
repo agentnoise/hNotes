@@ -35,6 +35,9 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 # /etc/nginx/templates/*.template into /etc/nginx/conf.d/ at startup, replacing
 # only declared env vars (nginx's own $host/$remote_addr are left alone).
 ENV BACKEND_UPSTREAM=backend:9080
+# Makes the entrypoint fill NGINX_LOCAL_RESOLVERS from /etc/resolv.conf, for the
+# `resolver` line in nginx.conf.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 
 EXPOSE 8080

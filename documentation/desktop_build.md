@@ -67,8 +67,28 @@ It's gitignored — reproduce it any time with `./src-tauri/build-sidecar.sh`
 (add `--debug` for a fast, large debug sidecar). The sidecar embeds
 `frontend/dist/`, so run the frontend build first (the wrapper does this).
 
+## Releases
+
+`.github/workflows/desktop-release.yml` builds the Linux and Windows installers
+on GitHub. macOS isn't built there.
+
+1. Merge the change with its version bump. The installers take their version from
+   `Cargo.toml`.
+2. Push a tag with that version: `git tag v0.62.0 && git push origin v0.62.0`.
+   The workflow stops if the tag and `Cargo.toml` differ.
+3. It creates a **draft** release with the installers, `SHA256SUMS` and the text
+   of `.github/release-notes.md`. Check it, then publish it.
+
+Run the workflow by hand (Actions → desktop-release → Run workflow) to build
+without a release; the installers are then artifacts of the run. Either way,
+`src-tauri/smoke-test.sh` first starts the bundled server on each system and
+checks that it serves the app and the API.
+
 ## Gotchas
 
+- **"failed to run linuxdeploy" on a recent distro** (Arch and others): the
+  `strip` inside linuxdeploy can't read newer libraries. Build with
+  `NO_STRIP=1 ./src-tauri/build-installers.sh`; the AppImage comes out larger.
 - **AppImage + FUSE.** `linuxdeploy` (the AppImage packager) is itself an
   AppImage and can't FUSE-mount inside many CI/container environments, failing
   with `failed to run linuxdeploy`. The wrapper sets `APPIMAGE_EXTRACT_AND_RUN=1`

@@ -2,7 +2,7 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. **Current Version**: backend **0.62.0** / frontend **0.86.0** (plugin SDK `hnotes-plugin` 1.5.0). Phases 1, 2, 3, and 5 complete; Phase 6 in progress. The live development plan and log are notes in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. **Current Version**: backend **0.62.0** / frontend **0.86.1** (plugin SDK `hnotes-plugin` 1.5.0). Phases 1, 2, 3, and 5 complete; Phase 6 in progress. The live development plan and log are notes in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
@@ -67,7 +67,9 @@ project_1/
 ├── web-clipper-extension/ # Browser extension for the web clipper (posts to /api/v1/clip)
 ├── examples/             # build_test_plugin_wasm.rs (WAT → test-plugin wasm)
 ├── deploy/quadlet/       # Podman quadlet units for the self-hosted pod
-├── .github/workflows/    # desktop-release.yml (desktop builds)
+├── README.md, LICENSE    # Public front page (screenshots in documentation/images/); MIT
+├── .github/              # workflows/desktop-release.yml: Linux + Windows installers, attached to a
+│                         #   draft release on a `vX.Y.Z` tag; release-notes.md = its text
 ├── goals/                # Development goal files per phase (active + archived/)
 ├── critique/             # Code review outputs (active + archive/)
 ├── requirements.md       # Historical: original specs for §33–§70, frozen 2026-12-20

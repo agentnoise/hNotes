@@ -1,0 +1,72 @@
+# hNotes
+
+A self-hosted notebook for people who make things. Your notes are plain Markdown files in ordinary folders. hNotes adds an editor, tasks, small databases, search and a daily page on top.
+
+![A project note with a callout, a task list and tags](documentation/images/note.png)
+
+## What it does
+
+- **Write** in a visual editor that saves plain `.md` files: tables, task lists, callouts, code, math, Mermaid diagrams, images, and links between notes with backlinks.
+- **Plan** from the Today page: today's note, open tasks from every note, active projects and what you're reading.
+- **Organise** with folders, tags, attributes, databases (tables and boards), saved queries and a graph of your notes.
+- **Draw** on whiteboards and in handwritten notes, and mark up PDFs.
+- **Search** everything by words, or by meaning if you connect a local [Ollama](https://ollama.com).
+- **Keep history** in git: commit, compare, restore, and sync with a remote over HTTPS.
+- **Connect AI, if you want it**: chat about your notes through Ollama or Anthropic, or let apps like Claude work with them over MCP. It's off until you set it up.
+- **Extend** it with sandboxed [plugins](https://github.com/agentnoise/hnotes-plugins), such as calendars, RSS feeds, cut lists and a 3D model viewer, and clip web pages with the browser extension.
+
+![The Today page](documentation/images/today.png)
+
+## Install
+
+**On a server**, to use from any device with a browser. You need Docker or Podman:
+
+```sh
+mkdir hnotes && cd hnotes
+curl -fsSLO https://raw.githubusercontent.com/agentnoise/hNotes/master/deploy/compose.yaml
+docker compose up -d        # or: podman compose up -d
+```
+
+Open `http://<your server>:8383` and choose a PIN straight away: whoever opens a new server first sets it. The [server guide](documentation/install_server.md) covers HTTPS, backups, updates, and running under systemd with Podman.
+
+> [!WARNING]
+> hNotes is protected by a 4-digit PIN. That's fine on a home network, but don't put it on the open internet by itself. Use a VPN, or a reverse proxy with its own login.
+
+**On one computer**, as a desktop app for Linux or Windows: download an installer from [Releases](https://github.com/agentnoise/hNotes/releases). It keeps everything on that computer and doesn't need a server.
+
+| System | File |
+|---|---|
+| Windows 10 / 11 | `-setup.exe` or `.msi` |
+| Debian 12+, Ubuntu 22.04+ | `.deb` |
+| Fedora and other RPM systems | `.rpm` |
+| Other Linux | `.AppImage` |
+
+The installers are for 64-bit Intel/AMD and aren't code-signed, so Windows may show a SmartScreen warning: choose **More info → Run anyway**.
+
+## Your data
+
+Notes stay as `.md` files that any editor can open. Each database is a `.hnotesdb` file (SQLite) next to your notes. hNotes doesn't send usage data anywhere. It connects to other servers only for things you use: the plugin store when you open it, a git remote, an AI provider, or a plugin that fetches from the web.
+
+## Build it yourself
+
+You need Rust and Node 22.
+
+```sh
+cargo run                              # the server, on port 9080
+cd frontend && npm ci && npm run dev   # the web app, in a second terminal
+```
+
+- [Container images](documentation/container_build.md)
+- [Desktop installers](documentation/desktop_build.md)
+- [HTTP API](documentation/api.md)
+- [Writing a plugin](documentation/plugin_guide.md)
+
+`context.md` is a map of the code. Run `cargo test --all` for the server's tests, and `npx vitest run` in `frontend/` for the web app's.
+
+## Status
+
+hNotes is young and changes often, so keep backups. Bug reports and ideas are welcome in [Issues](https://github.com/agentnoise/hNotes/issues).
+
+## Licence
+
+[MIT](LICENSE)

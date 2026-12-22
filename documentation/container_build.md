@@ -5,6 +5,9 @@ containers. Supersedes the older, single-container `containerfile.md` and
 `deployment.md` — the current architecture is a **two-container pod**
 (backend + frontend) run rootless under Podman.
 
+> Just want to run hnotes on a server? See [`install_server.md`](install_server.md),
+> which uses the published images. This page is for building and publishing them.
+>
 > Prefer a single downloadable installer instead? See `desktop_build.md` (§68
 > Tauri build). This doc is the container path.
 
@@ -70,7 +73,9 @@ artifact into a slim runtime.
 - `nginx.conf` is installed as an **envsubst template**
   (`/etc/nginx/templates/default.conf.template`). At startup nginx substitutes
   `${BACKEND_UPSTREAM}` into `proxy_pass`, so the upstream is configurable per
-  environment (compose vs. pod). SPA routes fall through to `/index.html`;
+  environment (compose vs. pod). The name is looked up again while nginx runs
+  (`resolver`, filled from `/etc/resolv.conf` by the image's entrypoint), so a
+  restarted or updated backend container is found at its new address. SPA routes fall through to `/index.html`;
   `/healthz` is a static 200 for the container health check.
 
 ## Versioning — the sources of truth

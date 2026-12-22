@@ -27,6 +27,9 @@ echo "==> Bundling installers with tauri"
 # FUSE-mount inside many CI/container environments; extract-and-run avoids it.
 # Harmless on non-Linux hosts.
 cd "$ROOT"
-APPIMAGE_EXTRACT_AND_RUN=1 npx tauri build "$@"
+# The app carries the backend's version, so the installers and the release
+# tag name the same one.
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+APPIMAGE_EXTRACT_AND_RUN=1 npx tauri build --config "{\"version\":\"$VERSION\"}" "$@"
 
 echo "==> Done. Bundles in src-tauri/target/release/bundle/"

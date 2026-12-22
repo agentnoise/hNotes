@@ -1,0 +1,197 @@
+# Installing hnotes on a server
+
+hnotes runs as two containers: `hnotes-backend` (the server and your data) and `hnotes-frontend` (the web app, which passes API calls to the backend). You need a 64-bit Intel/AMD machine with Docker or Podman.
+
+- [Docker or Podman with compose](#compose) is the quickest way.
+- [Podman with systemd](#podman-with-systemd-quadlet) starts hnotes at boot and can update it, without a compose tool.
+
+Then read [Security](#security) before you let anyone else reach it.
+
+## Compose
+
+```sh
+mkdir hnotes && cd hnotes
+curl -fsSLO https://raw.githubusercontent.com/agentnoise/hNotes/master/deploy/compose.yaml
+docker compose up -d
+```
+
+With Podman, use `podman compose` instead of `docker compose` here and below.
+
+Open `http://<your server>:8383`, then:
+
+1. **Choose a 4-digit PIN.** Do it straight away: whoever opens a new server first sets it.
+2. **Create a workspace**, the folder your notes live in. Click **Choose Folder…**, then **+ New Folder**, and make one inside `/home/hnotes/data`. Anything outside that folder is lost when the container is replaced.
+
+### Keeping notes in a folder you can see
+
+The compose file keeps your data in a volume managed by Docker or Podman. To use an ordinary folder instead, replace the backend's `volumes:` entry:
+
+```yaml
+    volumes:
+      - ./data:/home/hnotes/data:Z
+```
+
+The container runs as user 1000, which must be able to write to the folder.
+
+- **Docker:** `mkdir data && sudo chown 1000:1000 data`
+- **Rootless Podman:** `mkdir data`, and add `userns_mode: "keep-id:uid=1000,gid=1000"` to the backend service
+
+`:Z` is for SELinux systems such as Fedora and does nothing elsewhere. Also remove the `volumes:` section at the end of the file.
+
+### Without compose
+
+```sh
+docker network create hnotes
+docker run -d --name hnotes-backend --network hnotes --restart unless-stopped \
+  -v hnotes_data:/home/hnotes/data ghcr.io/agentnoise/hnotes-backend:latest
+docker run -d --name hnotes-frontend --network hnotes --restart unless-stopped \
+  -e BACKEND_UPSTREAM=hnotes-backend:9080 -p 8383:8080 ghcr.io/agentnoise/hnotes-frontend:latest
+```
+
+## Podman with systemd (Quadlet)
+
+This needs Podman 5 or later. It runs both containers in one pod under your own user, and keeps the data in `~/.config/containers/hnotes`.
+
+```sh
+mkdir -p ~/.config/containers/systemd ~/.config/containers/hnotes
+cd ~/.config/containers/systemd
+for f in hnotes.pod hnotes-backend.container hnotes-frontend.container; do
+  curl -fsSLO "https://raw.githubusercontent.com/agentnoise/hNotes/master/deploy/quadlet/$f"
+done
+
+systemctl --user daemon-reload
+systemctl --user start hnotes-pod.service
+sudo loginctl enable-linger "$USER"     # keep it running when you're logged out
+```
+
+Open `http://<your server>:8383` and set it up as [above](#compose).
+
+To change the port, edit `PublishPort=` in `hnotes.pod`, then run `systemctl --user daemon-reload` and `systemctl --user restart hnotes-pod.service`.
+
+## Security
+
+- **The PIN is short.** After 5 wrong tries hnotes locks sign-in for 30 seconds, but 4 digits won't hold out for long against someone who keeps trying. Don't open port 8383 to the internet. To reach hnotes from outside, use a VPN such as WireGuard or Tailscale, or a reverse proxy that asks for its own login.
+- **Use HTTPS** if anyone you don't trust shares the network. Over plain HTTP, the PIN and your notes can be read in transit.
+- **"Remember me" needs HTTPS.** Browsers refuse that cookie over plain HTTP, so leave the box unticked there or you won't stay signed in.
+- **API keys** (Settings → API Keys) let scripts and AI apps in without the PIN. Give each one only the access it needs.
+
+### Reverse proxy
+
+First make hnotes reachable only from the same machine: in `compose.yaml` change the port to `"127.0.0.1:8383:8080"` (with Quadlet, `PublishPort=127.0.0.1:8383:8080`).
+
+**Caddy** gets a certificate by itself. This also asks for a password; make the hash with `caddy hash-password`:
+
+```caddyfile
+notes.example.com {
+	@app not path /api/v1/mcp /api/v1/clip
+	basic_auth @app {
+		you <hash from caddy hash-password>
+	}
+	reverse_proxy 127.0.0.1:8383
+}
+```
+
+The MCP and web clipper addresses are left out because they need an API key, sent in the same header a password would use. Anything else that uses an API key needs the same treatment.
+
+**nginx**:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name notes.example.com;
+    ssl_certificate     /etc/letsencrypt/live/notes.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/notes.example.com/privkey.pem;
+
+    client_max_body_size 100M;      # attachments and imports
+
+    location / {
+        proxy_pass http://127.0.0.1:8383;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;        # AI chat streams its answers
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+This nginx example has no login of its own, so use it inside a VPN or add one.
+
+Leave `HNOTES_TRUSTED_PROXIES` unset in these setups. The bundled web server passes on whatever address a visitor claims to have, so trusting it would let someone dodge the lock after 5 wrong PINs. Unset, wrong tries are counted for everyone together.
+
+## Updating
+
+Back up first (below), then:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+With Quadlet: `podman auto-update`. To do that every day, run `systemctl --user enable --now podman-auto-update.timer`.
+
+To stay on one version, replace `latest` with a version number in the image names. The backend and frontend have separate version numbers.
+
+## Backups
+
+Everything is in the data folder: notes, databases, settings, and the keys that unlock saved secrets. Stop hnotes while you copy it, so no database is caught mid-write.
+
+```sh
+docker compose stop
+docker run --rm -v hnotes_data:/data:ro -v "$PWD":/backup alpine \
+  tar czf /backup/hnotes-backup.tar.gz -C /data .
+docker compose start
+```
+
+To restore into a new, empty install:
+
+```sh
+docker compose create
+docker run --rm -v hnotes_data:/data -v "$PWD":/backup alpine \
+  tar xzf /backup/hnotes-backup.tar.gz -C /data
+docker compose up -d
+```
+
+If your data is in an ordinary folder, copying that folder does the same. The backup holds secrets, so keep it somewhere private. Git sync is good for undoing changes, but it covers one workspace and leaves out the server's own settings and secrets, so it isn't a full backup.
+
+## Settings
+
+Set these under `environment:` on the backend (with Quadlet, `Environment=` lines).
+
+| Variable | Default | What it does |
+|---|---|---|
+| `HNOTES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `HNOTES_LOG_FORMAT` | `pretty` | `json` for log collectors |
+| `HNOTES_SESSION_MAX_AGE_HOURS` | `720` | How long a sign-in lasts |
+| `HNOTES_RATE_LIMIT_MAX_ATTEMPTS` | `5` | Wrong PINs before a lock |
+| `HNOTES_RATE_LIMIT_LOCKOUT_SECONDS` | `30` | How long the lock lasts |
+| `HNOTES_REGISTRY_URL` | hnotes' store | The plugin store; empty turns it off |
+
+On the frontend, `BACKEND_UPSTREAM` is the backend's address (`backend:9080` with compose).
+
+## Using Ollama on the same machine
+
+Inside a container, `localhost` is the container itself. In Settings → AI, use:
+
+- **Podman:** `http://host.containers.internal:11434`
+- **Docker:** `http://host.docker.internal:11434`. On Linux, also add this to the backend service:
+
+  ```yaml
+      extra_hosts:
+        - "host.docker.internal:host-gateway"
+  ```
+
+Ollama has to listen on more than `127.0.0.1` for a container to reach it: set `OLLAMA_HOST=0.0.0.0` for its service, and keep port 11434 closed to other machines in your firewall.
+
+## If something goes wrong
+
+- **See the logs:** `docker compose logs -f`, or `journalctl --user -u hnotes-backend -f` with Quadlet.
+- **"502 Bad Gateway"** for a few seconds after starting is normal: the backend isn't up yet. If it stays, look at the backend's log.
+- **"Permission denied" in the backend's log:** user 1000 can't write to your data folder. See [Keeping notes in a folder you can see](#keeping-notes-in-a-folder-you-can-see).
+- **You sign in and land back on the PIN screen:** you ticked "Remember me" over plain HTTP.
+- **You forgot the PIN:** delete it, restart, and set a new one straight away. Your notes aren't affected, but a saved git token has to be entered again.
+
+  ```sh
+  docker compose exec backend rm /home/hnotes/data/.pincode.json
+  docker compose restart backend
+  ```
