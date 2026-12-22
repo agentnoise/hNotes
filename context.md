@@ -34,6 +34,7 @@ The plugin store is a separate public repo, `agentnoise/hnotes-plugins`, checked
 - **Default store**: hnotes uses this store unless told otherwise (`DEFAULT_REGISTRY_URL` and `DEFAULT_REGISTRY_PUBLIC_KEY` in `src/config.rs`; first published 2026-12-22). Existing servers trust only that key, so it must not change without a plan for them.
 - **SDK**: the main copy is `plugin-sdk/` here, because it changes with the host interface. The store repo builds against its own copy in `sdk/`. After changing `plugin-sdk/`, copy it over (`rsync -a --delete --exclude target --exclude .gitignore plugin-sdk/ ../hnotes_plugins/sdk/`), run `cargo update -p hnotes-plugin --offline` in each plugin's `server/`, and commit there.
 - **`check-plugin`**: the store's CI runs `hnotes-backend check-plugin` from the published `hnotes-backend:latest` image, so a plugin that needs a new host function can only pass once that backend image is pushed.
+- **Plugin guide**: the main copy is `documentation/plugin_guide.md` here, and the store repo has an identical `plugin_guide.md`. After changing it, copy it over (`cp documentation/plugin_guide.md ../hnotes_plugins/plugin_guide.md`). It's public, so write it for readers who can't see this repo.
 - **This repo is private, that one is public**: nothing from here is visible to plugin authors except what is copied there.
 
 ## Repo Layout

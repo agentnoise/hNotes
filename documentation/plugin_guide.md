@@ -1,14 +1,13 @@
 # Writing hnotes plugins
 
-This guide is everything you need to write a plugin for hnotes, whether you are a person or an AI agent. It covers host interface **v1**. The Rust helper library is `plugin-sdk/` (crate `hnotes-plugin`). Its API reference is in its doc comments: run `cargo doc --open` in `plugin-sdk/`.
+This guide is everything you need to write a plugin for hnotes, whether you are a person or an AI agent. It covers host interface **v1**. The Rust helper library is the crate `hnotes-plugin`, in the `sdk/` folder of the plugin store's repository, https://github.com/agentnoise/hnotes-plugins. Its API reference is in its doc comments: run `cargo doc --open` in `sdk/`.
 
-This guide and the SDK's doc comments are meant to be enough on their own. For more, there are working examples in the `plugins/` folder of the store's repository, https://github.com/agentnoise/hnotes-plugins:
+This guide and the SDK's doc comments are meant to be enough on their own. For more, there are working examples in the `plugins/` folder of the same repository:
 - `cutlist/`: a code block drawn as HTML with inline SVG, with settings and line-numbered errors.
 - `model-viewer/`: a code block shown as a view (WebGL), reading binary workspace files in chunks.
 - `feeds/`: a scheduled job that reads RSS/Atom feeds into a database, with list settings, its own state and a palette command.
 - `calendar/`: a code block drawn as HTML from calendar links (secret list fields, caching downloads, time zones).
 - `moonraker-sync/`: a scheduled job with HTTP on the local network, a database, its own state and list settings.
-- `test-plugin/` (in the hnotes repo): a hand-written WAT plugin that uses every part of the app UI.
 
 ## What a plugin is
 
@@ -54,7 +53,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-hnotes-plugin = { path = "/path/to/hnotes/plugin-sdk" }   # the plugin-sdk/ folder of the hnotes repo; not on crates.io
+hnotes-plugin = { path = "/path/to/hnotes-plugins/sdk" }   # the sdk/ folder of the hnotes-plugins repo; not on crates.io
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -543,7 +542,36 @@ In the table, every string or byte parameter is passed as two `i32`s, a pointer 
 
 v1 is frozen: functions are never removed or changed, though new ones may be added. A plugin that imports a function its hnotes doesn't have is refused at install, with a message naming the function.
 
-`test-plugin/server/index.wat` is a complete v1 plugin written by hand.
+A complete v1 plugin in WebAssembly text format. Whatever is called, it answers `{"message":"hello"}`, which a command shows as a message:
+
+```wat
+(module
+  (memory (export "memory") 1)
+  (data (i32.const 16) "{\"message\":\"hello\"}")   ;; 19 bytes at address 16
+  (global $next (mut i32) (i32.const 1024))
+
+  ;; Bump allocator: hand out the next bytes, growing the memory when needed.
+  (func (export "hnotes_alloc") (param $len i32) (result i32)
+    (local $ptr i32)
+    (local.set $ptr (global.get $next))
+    (global.set $next (i32.add (global.get $next) (local.get $len)))
+    (block $done
+      (loop $grow
+        (br_if $done
+          (i32.le_u (global.get $next) (i32.mul (memory.size) (i32.const 65536))))
+        (if (i32.eq (memory.grow (i32.const 1)) (i32.const -1))
+          (then (return (i32.const 0))))
+        (br $grow)))
+    (local.get $ptr))
+
+  ;; The request envelope is at $ptr; this plugin doesn't read it.
+  (func (export "hnotes_handle") (param $ptr i32) (param $len i32) (result i64)
+    (i64.or
+      (i64.shl (i64.const 16) (i64.const 32))   ;; address of the answer
+      (i64.const 19))))                         ;; its length
+```
+
+Turn it into WASM with `wat2wasm index.wat -o index.wasm` (from WABT) or `wasm-tools parse index.wat -o index.wasm`.
 
 ## Checklist
 
