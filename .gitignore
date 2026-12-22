@@ -4,6 +4,8 @@
 goals/
 data/
 critique/
+/.opencode/
+/opencode.json
 context/
 /requirements-archive
 /web-clipper-plugin

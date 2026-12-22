@@ -70,10 +70,7 @@ project_1/
 ├── README.md, LICENSE    # Public front page (screenshots in documentation/images/); MIT
 ├── .github/              # workflows/desktop-release.yml: Linux + Windows installers, attached to a
 │                         #   draft release on a `vX.Y.Z` tag; release-notes.md = its text
-├── goals/                # Development goal files per phase (active + archived/)
-├── critique/             # Code review outputs (active + archive/)
 ├── requirements.md       # Historical: original specs for §33–§70, frozen 2026-12-20
-├── requirements-archive/ # Specs for phases 1–3 and 5
 ├── data/                 # Runtime data directory (gitignored, volume-mounted)
 ├── config.yaml           # Backend runtime config
 ├── docker-compose.yml    # Compose file (carries the backend VERSION build arg)
