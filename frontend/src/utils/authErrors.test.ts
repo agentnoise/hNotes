@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ApiRequestError } from '@api/client';
 import type { ApiError } from '@app-types/index';
-import { parseLoginError, rateLimitSecondsRemaining } from './authErrors';
+import { formatWait, parseLoginError, rateLimitSecondsRemaining } from './authErrors';
 
 /** Backend rate-limit responses will eventually include `retry_after_seconds`
  *  alongside `error`. The current ApiError type only declares `error`, so
@@ -11,10 +11,10 @@ function rateLimitBody(error: string, retryAfterSeconds: unknown): ApiError {
 }
 
 describe('parseLoginError', () => {
-  it('returns "Incorrect pincode" on 401', () => {
+  it('returns "Incorrect PIN or password" on 401', () => {
     const err = new ApiRequestError(401, { error: 'Invalid pincode' });
     const result = parseLoginError(err);
-    expect(result.message).toBe('Incorrect pincode');
+    expect(result.message).toBe('Incorrect PIN or password');
     expect(result.lockoutUntilMs).toBeNull();
   });
 
@@ -56,10 +56,10 @@ describe('parseLoginError', () => {
     expect(result.lockoutUntilMs).toBeNull();
   });
 
-  it('falls back to "Invalid pincode" on 400 with no body message', () => {
+  it('falls back to "Invalid PIN or password" on 400 with no body message', () => {
     const err = new ApiRequestError(400, null);
     const result = parseLoginError(err);
-    expect(result.message).toBe('Invalid pincode');
+    expect(result.message).toBe('Invalid PIN or password');
   });
 
   it('surfaces backend message on other 4xx/5xx statuses', () => {
@@ -103,5 +103,11 @@ describe('rateLimitSecondsRemaining', () => {
 
   it('returns exactly 1 when less than 1s remains', () => {
     expect(rateLimitSecondsRemaining(100, 0)).toBe(1);
+  });
+});
+
+describe('formatWait', () => {
+  it('reads well for the short and the long lockouts', () => {
+    expect([30, 60, 245, 3600].map(formatWait)).toEqual(['30s', '1 min', '4 min 5s', '60 min']);
   });
 });

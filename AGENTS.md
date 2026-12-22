@@ -18,10 +18,12 @@ Before editing files under `frontend/src/`, `src/` (backend), or `documentation/
 
 ### Feature Guides Live In hnotes
 
-User-facing feature guides (how Today, Sources, query blocks, callouts… work) are notes in the live hnotes workspace, folder **`hnotes Docs/`**, with `hnotes Docs/Index.md` listing them by group. They moved there from `documentation/` on 2026-12-18; the repo no longer has copies.
+User-facing feature guides (how Today, Sources, query blocks, callouts… work) are notes in the live hnotes workspace, folder **`hnotes Docs/`**, with `hnotes Docs/Index.md` listing them by group. Those notes are the originals. `documentation/guides/` holds copies for readers on GitHub.
 
+- **Never edit `documentation/guides/` by hand.** After changing a guide note, refresh the copies in the same commit: `python3 scripts/sync_guides.py <folder or .zip>`, with the `hnotes Docs` folder exported from the app (Export as ZIP) or the notes read over MCP and saved as `.md` files.
+- The repo is public: keep addresses, names and other private details out of the guides.
 - When a feature ships or changes, write or update its guide in `hnotes Docs/` **through the hnotes MCP tools** (`create_note`, `edit_note`, `append_to_note`), and add new guides to the Index. Read a note before editing it.
-- `documentation/` keeps the developer docs only: API references (`api.md`, `databases_api.md`, `search_api.md`, `batch_operations_api.md`, `import_api.md`), deployment and builds, `modules.md`, `rate_limiting.md`, `security_utilities.md`, and frontend internals (`settings_modal.md`, `in_app_modals.md`, `url_routing.md`). New endpoints still go in `api.md`.
+- The rest of `documentation/` is developer docs: API references (`api.md`, `databases_api.md`, `search_api.md`, `batch_operations_api.md`, `import_api.md`), deployment and builds, `modules.md`, `rate_limiting.md`, `security_utilities.md`, and frontend internals (`settings_modal.md`, `in_app_modals.md`, `url_routing.md`). New endpoints still go in `api.md`.
 - Refer to a guide from code docs by its note name, e.g. "Sources" in hnotes Docs, not by a file path.
 
 ### Update On The Same Commit

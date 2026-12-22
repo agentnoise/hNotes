@@ -239,7 +239,7 @@
       <h4 class="sub-heading">Remote (push over HTTPS)</h4>
       <p class="hint">
         Set an <code>https://…</code> repository URL and a Personal Access Token.
-        The token is encrypted with your pincode and never leaves this server.
+        The token is encrypted with your PIN or password and never leaves this server.
       </p>
 
       <label class="field">

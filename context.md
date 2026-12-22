@@ -2,7 +2,7 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. **Current Version**: backend **0.62.1** / frontend **0.86.2** (plugin SDK `hnotes-plugin` 1.5.0). Phases 1, 2, 3, and 5 complete; Phase 6 in progress. The live development plan and log are notes in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. **Current Version**: backend **0.63.0** / frontend **0.87.0** (plugin SDK `hnotes-plugin` 1.5.0). Phases 1, 2, 3, and 5 complete; Phase 6 in progress. The live development plan and log are notes in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 
@@ -16,7 +16,7 @@ Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stor
 
 **Removed:** Svelte Flow `.diagram` editor (§28/enhanced diagram editor — replaced by §52 Mermaid); workspace mindmap (§34 — radial file-tree + backlink overlay, retired in favour of the §66 Global Graph, taking the `@xyflow/svelte` dependency with it).
 
-**Future work (not yet implemented):** PDF search (§55 Phase 3); spaced-repetition flashcards (§57 — plugin, cloze + Q/A fences, SM-2); git SSH remotes and re-encrypting the remote token when the PIN changes (§62 polish); file-tree right-click entries declared by plugins (when one needs them); opening the plugin store for submissions (§70); MCP over the internet. See `Projects/Active/hnotes/Plan.md` in the hnotes workspace for the current list. Workspace-scoped encryption at rest (§54) was **dropped**. AI integration also supports an **Anthropic provider** alongside Ollama (api_key config field, container-runtime host whitelist for in-container LLM access).
+**Future work (not yet implemented):** PDF search (§55 Phase 3); spaced-repetition flashcards (§57 — plugin, cloze + Q/A fences, SM-2); git SSH remotes (§62 polish); file-tree right-click entries declared by plugins (when one needs them); opening the plugin store for submissions (§70); MCP over the internet. See `Projects/Active/hnotes/Plan.md` in the hnotes workspace for the current list. Workspace-scoped encryption at rest (§54) was **dropped**. AI integration also supports an **Anthropic provider** alongside Ollama (api_key config field, container-runtime host whitelist for in-container LLM access).
 
 ## Tech Stack
 
@@ -43,7 +43,7 @@ The plugin store is a separate public repo, `agentnoise/hnotes-plugins`, checked
 project_1/
 ├── src/                  # Rust backend source (module table in backend/context.md)
 │   ├── api/              # HTTP handlers, state, routes, helpers; auth/ and databases/ are subfolders
-│   ├── auth/ security/   # Pincode, sessions, API keys; URL checks and encrypted secrets
+│   ├── auth/ security/   # PIN or password, sessions, API keys; URL checks and encrypted secrets
 │   ├── storage/          # Storage engine: notes, folders, trash, workspace config
 │   ├── databases/        # In-note databases (.hnotesdb / SQLite), query engine, text twins
 │   ├── notequery/        # Unified `query` engine over notes / tasks / databases
@@ -59,7 +59,7 @@ project_1/
 ├── backend/              # Backend context documentation
 ├── frontend/             # Svelte frontend (separate package.json)
 ├── src-tauri/            # §68 desktop app (Tauri); root package.json holds only the Tauri CLI
-├── documentation/        # Developer docs: API references, deployment, builds, modules, security
+├── documentation/        # Developer docs (API, deployment, builds, security); guides/ = copies of the feature guides
 │                         #   (feature guides live in the hnotes workspace, folder "hnotes Docs");
 │                         #   plugin_guide.md = how to write a plugin (host interface v1)
 ├── plugin-sdk/           # `hnotes-plugin` Rust crate: helper library for plugins (host interface v1, §82)

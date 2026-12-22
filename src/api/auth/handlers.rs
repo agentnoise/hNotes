@@ -20,7 +20,7 @@ use axum::Json;
 use std::io;
 use std::net::SocketAddr;
 
-use super::cookies::{build_session_cookie, clear_session_cookie, extract_session_token};
+use super::cookies::{build_session_cookie, clear_session_cookie, extract_session_token, from_https_page};
 use super::responses::rate_limited_response;
 use super::types::{
     AuthStatusResponse, ChangePincodeRequest, LoginRequest, LoginResponse, SetupPincodeRequest,
@@ -49,9 +49,15 @@ pub async fn auth_status(
         None => false,
     };
 
+    let short_pin = authenticated && {
+        let root = state.storage.root_dir().to_path_buf();
+        blocking(move || auth::may_be_short(&root)).await.unwrap_or(false)
+    };
+
     Json(AuthStatusResponse {
         pincode_set,
         authenticated,
+        short_pin,
     })
 }
 
@@ -115,7 +121,7 @@ pub async fn setup_pincode(
                     if let Err(e) = state.git_creds.unlock(&pin_for_unlock).await {
                         tracing::warn!(error = %e, "git creds unlock failed on setup");
                     }
-                    let cookie = build_session_cookie(&token, remember);
+                    let cookie = build_session_cookie(&token, None, false);
                     (
                         StatusCode::CREATED,
                         [(SET_COOKIE, cookie)],
@@ -203,7 +209,11 @@ pub async fn login(
                     if let Err(e) = state.git_creds.unlock(&pin_for_unlock).await {
                         tracing::warn!(error = %e, "git creds unlock failed on login");
                     }
-                    let cookie = build_session_cookie(&token, remember);
+                    let cookie = build_session_cookie(
+                        &token,
+                        remember.then_some(session_max_age),
+                        from_https_page(&headers),
+                    );
                     (
                         StatusCode::OK,
                         [(SET_COOKIE, cookie)],
@@ -303,6 +313,7 @@ pub async fn change_pincode(
     let new_pin = req.new_pin.clone();
     // Keep clones for the AI key rotation after the pin changes. The
     // `current`/`new_pin` bindings get moved into the blocking closure.
+    let session_token = extract_session_token(&headers);
     let current_for_rotate = req.current_pin.clone();
     let new_for_rotate = req.new_pin.clone();
 
@@ -310,12 +321,24 @@ pub async fn change_pincode(
         Ok(Ok(())) => {
             // Successful change — clear lockout state for this IP.
             state.rate_limiter.reset(&client_ip);
-            // Re-encrypt the AI key under the new pin. There's a brief
-            // cross-file inconsistency window: if this rotate write
-            // fails after pincode.json was already updated, the next
-            // login will derive the new pin's key but the on-disk
-            // encrypted api_key is still under the old key — surface
-            // as a warning at unlock time; user re-enters the api_key.
+            // Sign out every other device: a leaked PIN shouldn't leave anyone in.
+            let root = state.storage.root_dir().to_path_buf();
+            match blocking(move || auth::delete_other_sessions(session_token.as_deref(), &root)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!(error = %e, "couldn't sign out other sessions after pincode change"),
+                Err(_) => tracing::warn!("couldn't sign out other sessions after pincode change"),
+            }
+            // Re-encrypt the AI key and git tokens under the new pin. There's a
+            // brief cross-file inconsistency window: if one of these writes
+            // fails after pincode.json was already updated, that secret stays
+            // under the old pin's key, and the user has to enter it again.
+            //
+            // Unlock with the current pin first: a session that outlived a
+            // restart hasn't unlocked anything, and rotating a locked AI
+            // manager would save "no key" over the real one.
+            if let Err(e) = state.ai_manager.unlock(&current_for_rotate).await {
+                tracing::warn!(error = %e, "AI manager unlock failed on pincode change");
+            }
             if let Err(e) = state
                 .ai_manager
                 .rotate(&current_for_rotate, &new_for_rotate)
@@ -325,6 +348,9 @@ pub async fn change_pincode(
                     error = %e,
                     "AI key rotation failed after pincode change; user may need to re-enter their API key"
                 );
+            }
+            if let Err(e) = state.git_creds.rotate(&current_for_rotate, &new_for_rotate).await {
+                tracing::warn!(error = %e, "git token rotation failed after pincode change; user may need to re-enter it");
             }
             (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
         }

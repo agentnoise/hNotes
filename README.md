@@ -27,10 +27,10 @@ curl -fsSLO https://raw.githubusercontent.com/agentnoise/hNotes/master/deploy/co
 docker compose up -d        # or: podman compose up -d
 ```
 
-Open `http://<your server>:8383` and choose a PIN straight away: whoever opens a new server first sets it. The [server guide](documentation/install_server.md) covers HTTPS, backups, updates, and running under systemd with Podman.
+Open `http://<your server>:8383` and choose a PIN or password straight away: whoever opens a new server first sets it. The [server guide](documentation/install_server.md) covers HTTPS, backups, updates, and running under systemd with Podman.
 
 > [!WARNING]
-> hNotes is protected by a 4-digit PIN. That's fine on a home network, but don't put it on the open internet by itself. Use a VPN, or a reverse proxy with its own login.
+> One PIN or password protects the whole server, and there are no separate accounts. That's fine on a home network. To reach it from outside, choose a long password and use HTTPS, or better, a VPN: see [Security](documentation/install_server.md#security).
 
 **On one computer**, as a desktop app for Linux or Windows: download an installer from [Releases](https://github.com/agentnoise/hNotes/releases). It keeps everything on that computer and doesn't need a server.
 
@@ -42,6 +42,10 @@ Open `http://<your server>:8383` and choose a PIN straight away: whoever opens a
 | Other Linux | `.AppImage` |
 
 The installers are for 64-bit Intel/AMD and aren't code-signed, so Windows may show a SmartScreen warning: choose **More info → Run anyway**.
+
+## Feature guides
+
+How each part works, from daily notes and tasks to databases, plugins and connecting AI apps: **[the guides](documentation/guides/README.md)**.
 
 ## Your data
 

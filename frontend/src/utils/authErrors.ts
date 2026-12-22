@@ -3,11 +3,6 @@
  * and an optional rate-limit lockout timestamp. Used by LockScreen and
  * PincodeSetup to surface meaningful errors without each component
  * re-implementing the branching.
- *
- * The backend RateLimiter (src/api/auth.rs) is wired into AppState but not
- * yet plugged into POST /auth/login or POST /auth/setup. When that lands the
- * 429 branch here will start firing — until then the helper still parses
- * other auth errors correctly.
  */
 import { ApiRequestError } from '@api/client';
 
@@ -45,19 +40,19 @@ export function parseLoginError(err: unknown, now: number = Date.now()): ParsedA
       const retryAfter = readRetryAfterSeconds(err.body);
       return {
         message: retryAfter
-          ? `Too many attempts. Try again in ${retryAfter}s.`
+          ? `Too many attempts. Try again in ${formatWait(retryAfter)}.`
           : 'Too many attempts. Please wait and try again.',
         lockoutUntilMs: retryAfter ? now + retryAfter * 1000 : null,
       };
     }
     if (err.status === 401) {
-      return { message: 'Incorrect pincode', lockoutUntilMs: null };
+      return { message: 'Incorrect PIN or password', lockoutUntilMs: null };
     }
     if (err.status === 400) {
-      // Validation error (e.g. pin too short, non-digit). Surface backend
+      // Validation error (e.g. too short). Surface backend
       // message if present; fall back to a generic one.
       return {
-        message: readErrorMessage(err.body) ?? 'Invalid pincode',
+        message: readErrorMessage(err.body) ?? 'Invalid PIN or password',
         lockoutUntilMs: null,
       };
     }
@@ -83,4 +78,12 @@ export function rateLimitSecondsRemaining(
 ): number {
   if (lockoutUntilMs === null) return 0;
   return Math.max(0, Math.ceil((lockoutUntilMs - now) / 1000));
+}
+
+/** "45s", "4 min 5s", "60 min": how long until the next try. */
+export function formatWait(seconds: number): string {
+  const min = Math.floor(seconds / 60);
+  const sec = seconds % 60;
+  if (min === 0) return `${sec}s`;
+  return sec === 0 ? `${min} min` : `${min} min ${sec}s`;
 }

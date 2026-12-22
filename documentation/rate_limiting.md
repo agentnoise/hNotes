@@ -7,12 +7,12 @@
 
 The hnotes backend uses a per-IP rate limiter to protect the pincode-based
 authentication endpoints from brute-force attacks. The limiter is a
-simple in-memory counter with a fixed lockout window.
+simple in-memory counter whose lockouts get longer each time.
 
 | Setting                             | Default | Config field                 | Env var                             |
 | ----------------------------------- | ------- | ---------------------------- | ----------------------------------- |
 | Max failed attempts before lockout  | 5       | `rate_limit_max_attempts`    | `HNOTES_RATE_LIMIT_MAX_ATTEMPTS`    |
-| Lockout duration (seconds)          | 30      | `rate_limit_lockout_seconds` | `HNOTES_RATE_LIMIT_LOCKOUT_SECONDS` |
+| First lockout (seconds)             | 30      | `rate_limit_lockout_seconds` | `HNOTES_RATE_LIMIT_LOCKOUT_SECONDS` |
 | Trusted reverse proxies (CIDR list) | `[]`    | `trusted_proxies`            | `HNOTES_TRUSTED_PROXIES`            |
 
 ## Endpoints affected
@@ -32,9 +32,14 @@ The rate limiter is wired into three endpoints:
 
 For each of the three rate-limited endpoints, the rate limiter increments a
 per-IP counter on every call. Once the counter exceeds `max_attempts`,
-the IP is locked out for `lockout_seconds` and all further attempts return
+the IP is locked out and all further attempts return
 `429 Too Many Requests` with a `Retry-After` header until the window
 expires.
+
+Each lockout in a row lasts longer: 1, 2, 10, 30, then 120 times
+`lockout_seconds`. With the default that is 30 s, 1 min, 5 min, 15 min, then
+an hour each time. A successful sign-in, or a day without tries, starts over.
+IPv6 addresses are counted per /64, since one visitor usually has a whole one.
 
 - **Failed attempts count.** A wrong pincode on `login` or `change-pincode`
   counts toward the limit. The counter is **not** reset on failure.
@@ -45,7 +50,7 @@ expires.
   affect other IPs.
 - **In-memory state.** The counter map is held in process memory and lost
   on server restart. This is acceptable for brute-force protection because
-  the lockout window is short (30s default) and restart is rare. A
+  an attacker can't restart the server. A
   persistent counter (e.g., SQLite) would be a future enhancement if
   multi-replica deployments are introduced.
 
@@ -89,8 +94,11 @@ together.
 To support proxied deployments, set `trusted_proxies` in `config.yaml`
 (or `HNOTES_TRUSTED_PROXIES` env var) to a list of CIDR networks covering
 the proxy's IP. When the immediate peer matches one of these CIDRs, the
-limiter reads the first IP from `X-Forwarded-For` (falling back to
+limiter reads the visitor's address from `X-Forwarded-For` (falling back to
 `X-Real-IP`) instead.
+
+For the published images, see "Counting wrong tries per visitor" in
+[install_server.md](install_server.md#counting-wrong-tries-per-visitor).
 
 **Example** — Vite dev proxy on localhost:
 
@@ -114,14 +122,15 @@ An attacker who can reach the backend through an untrusted IP could
 spoof `X-Forwarded-For` to evade the rate limiter. The peer-trust check
 is the load-bearing invariant: only set this to networks you control.
 
-`X-Forwarded-For` may be a chain of IPs (`client, proxy1, proxy2`); the
-limiter takes the **first** IP, which is the original client per
-RFC 7239 §5.2. Malformed headers (non-IP values) fall back to
-`X-Real-IP`, then to the peer IP.
+`X-Forwarded-For` may be a chain of IPs (`client, proxy1, proxy2`). Each proxy
+adds the address it saw at the **end**, and a visitor can put anything at the
+start, so the limiter reads from the right, skips trusted proxies, and takes the
+first address that isn't one. If every address is trusted, it takes the leftmost.
+Without a usable address it falls back to `X-Real-IP`, then to the peer IP.
 
 ## Auth endpoint reference
 
-### `POST /api/v1/auth/status`
+### `GET /api/v1/auth/status`
 
 Returns whether a pincode is set and whether the current session is valid.
 
@@ -132,9 +141,13 @@ Returns whether a pincode is set and whether the current session is valid.
 ```json
 {
   "pincode_set": true,
-  "authenticated": false
+  "authenticated": true,
+  "short_pin": false
 }
 ```
+
+`short_pin` is `true` when the PIN was set before 0.63, when 4 digits were enough.
+It is only ever `true` for a signed-in session, so the lock screen gives nothing away.
 
 ### `POST /api/v1/auth/setup`
 
@@ -145,10 +158,11 @@ return 400.
 **Request body:**
 
 ```json
-{ "pin": "1234" }
+{ "pin": "correct horse battery" }
 ```
 
-- `pin`: 4–32 digit string (see `auth::pincode::validate_pincode`).
+- `pin`: a PIN or password, 6–128 characters, no line breaks or control
+  characters (see `auth::pincode::validate_pincode`).
 
 **Response (201):** Sets the `hnotes_session` cookie, returns `{"ok": true}`.
 
@@ -164,12 +178,15 @@ Verifies the pincode and creates a new session.
 **Request body:**
 
 ```json
-{ "pin": "1234", "remember": false }
+{ "pin": "correct horse battery", "remember": false }
 ```
 
-- `pin`: 4–32 digit string
+- `pin`: the PIN or password. Its length isn't checked, so 4-digit PINs set
+  before 0.63 keep working.
 - `remember` (optional, default `false`): if `true`, the session cookie
-  has a 30-day `Max-Age` and a `Secure` flag
+  lasts `session_max_age_hours` (30 days by default). It is marked `Secure`
+  only when the page was loaded over HTTPS (from the `Origin` header), since
+  browsers drop a `Secure` cookie sent over plain HTTP
 
 **Response (200):** Sets the `hnotes_session` cookie, returns `{"ok": true}`.
 
@@ -189,16 +206,18 @@ Ends the current session. Idempotent — succeeds even if no session exists.
 
 ### `POST /api/v1/auth/change-pincode`
 
-Changes the pincode. Requires a valid session cookie.
+Changes the PIN or password. Requires a valid session cookie. Saved secrets (the
+AI key and git tokens) are encrypted again with the new one, and every other
+session is ended. API keys keep working.
 
 **Request body:**
 
 ```json
-{ "current_pin": "1234", "new_pin": "5678" }
+{ "current_pin": "482915", "new_pin": "correct horse battery" }
 ```
 
 - `current_pin`: the existing pincode (verified server-side)
-- `new_pin`: 4–32 digit string
+- `new_pin`: 6–128 characters, as for `setup`
 
 **Response (200):**
 
@@ -214,9 +233,9 @@ Changes the pincode. Requires a valid session cookie.
 
 ## Internal implementation notes
 
-- `RateLimiter` (in `src/api/auth.rs:42-119`) is a `HashMap<IpAddr, RateLimitEntry>`
-  behind a `Mutex`. Each entry tracks `attempts: u32` and
-  `locked_until: Option<Instant>`.
+- `RateLimiter` (in `src/api/auth/rate_limit.rs`) is a `HashMap<IpAddr, RateLimitEntry>`
+  behind a `Mutex`. Each entry tracks the attempts, the lockouts
+  in a row, when the lock ends and the last try.
 - `IpNet` (in `src/api/helpers.rs`) is a hand-rolled IPv4/IPv6 CIDR parser.
   It avoids pulling in the `ipnet` / `cidr` crates and works around the
   nightly-only status of `std::net::Ipv4Net` / `Ipv6Net`.
@@ -228,10 +247,6 @@ Changes the pincode. Requires a valid session cookie.
 
 ## Future work
 
-- **Pincode minimum length bump (Section 3 P1-002):** currently 4 digits
-  (10,000 combinations). Increasing to 6 digits (1M combinations) is
-  recommended but deferred to a separate change because it affects all
-  existing users.
 - **Persistent rate-limit state:** if the backend is ever run in
   multiple replicas, the in-memory limiter no longer works correctly
   (each replica has its own counter). A Redis- or SQLite-backed counter

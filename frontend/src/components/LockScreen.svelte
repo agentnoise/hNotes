@@ -1,13 +1,13 @@
 <script lang="ts">
   /**
    * LockScreen — full-page overlay shown when the user has a pincode set
-   * but is not authenticated. Captures a 4-digit pincode via PinInput and
+   * but is not authenticated. Captures the PIN or password via PasscodeField and
    * calls `login()` from the auth store. App.svelte (37K) decides when to
    * mount this; this component does not manage its own visibility.
    *
-   * Wrong pin shakes the card and shows "Incorrect pincode" via
+   * Wrong pin shakes the card and shows "Incorrect PIN or password" via
    * parseLoginError(); rate-limit responses show a live countdown and
-   * disable the input until the lockout passes. The PinInput is remounted
+   * disable the input until the lockout passes. The field is remounted
    * via `{#key attemptKey}` on each failed attempt so it starts clean
    * without an imperative clear path.
    */
@@ -17,16 +17,16 @@
     getRateLimitedUntil,
     setRateLimitedUntil,
   } from '@stores/auth.svelte';
-  import { parseLoginError, rateLimitSecondsRemaining } from '@utils/authErrors';
-  import PinInput from './PinInput.svelte';
+  import { formatWait, parseLoginError, rateLimitSecondsRemaining } from '@utils/authErrors';
+  import PasscodeField from './PasscodeField.svelte';
 
   let remember = $state(false);
   let errorMessage = $state<string | null>(null);
   let shake = $state(false);
   let submitting = $state(false);
 
-  /** Bumped each time the user has to retry — drives PinInput remount so
-   *  the digit boxes clear and the first one regains focus. */
+  /** Bumped each time the user has to retry — drives the field's remount so
+   *  it clears and regains focus. */
   let attemptKey = $state(0);
 
   /** Drives the rate-limit countdown re-render. */
@@ -85,14 +85,15 @@
 <div class="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title">
   <div class="lock-card" class:shake>
     <h1 id="lock-title" class="lock-title">hnotes</h1>
-    <p class="lock-subtitle">Enter your pincode</p>
+    <p class="lock-subtitle">Enter your PIN or password</p>
 
     {#key attemptKey}
-      <PinInput
-        length={4}
+      <PasscodeField
+        label="PIN or password"
+        submitLabel="Unlock"
         autofocus
         disabled={inputsDisabled}
-        onComplete={submit}
+        onSubmit={submit}
       />
     {/key}
 
@@ -102,12 +103,12 @@
         bind:checked={remember}
         disabled={inputsDisabled}
       />
-      <span>Remember me for 30 days</span>
+      <span>Remember me on this device</span>
     </label>
 
     {#if locked}
       <div class="rate-limit" role="alert" aria-live="polite">
-        Too many attempts. Try again in {countdown}s.
+        Too many attempts. Try again in {formatWait(countdown)}.
       </div>
     {:else if errorMessage}
       <div class="error" role="alert" aria-live="polite">{errorMessage}</div>

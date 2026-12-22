@@ -209,17 +209,27 @@ pub fn peer_is_trusted(peer: IpAddr, trusted: &[IpNet]) -> bool {
     trusted.iter().any(|net| net.contains(peer))
 }
 
-/// Parse the first IP from an `X-Forwarded-For` header value. The header may
-/// contain a comma-separated list of IPs; the first one is the original
-/// client (per RFC 7239 §5.2 / common practice). Returns `None` if the
-/// header is missing, malformed, or the first segment doesn't parse.
-fn parse_x_forwarded_for(headers: &HeaderMap) -> Option<IpAddr> {
-    let val = headers
-        .get(HeaderName::from_static("x-forwarded-for"))?
-        .to_str()
-        .ok()?;
-    let first = val.split(',').next()?.trim();
-    IpAddr::from_str(first).ok()
+/// The client's address from `X-Forwarded-For`. Every proxy adds the address it
+/// was called from at the end, so only the end can be believed: read from the
+/// right, skip our own proxies, and take the first address that isn't one.
+/// Anything further left is whatever the visitor chose to send. When every
+/// address is a trusted proxy, the leftmost readable one is the client. `None`
+/// when the header is missing or its last address isn't readable.
+fn parse_x_forwarded_for(headers: &HeaderMap, trusted: &[IpNet]) -> Option<IpAddr> {
+    let hops: Vec<&str> = headers
+        .get_all(HeaderName::from_static("x-forwarded-for"))
+        .iter()
+        .flat_map(|v| v.to_str().unwrap_or("").split(','))
+        .collect();
+    let mut client = None;
+    for hop in hops.iter().rev() {
+        let Ok(ip) = IpAddr::from_str(hop.trim()) else { break };
+        client = Some(ip);
+        if !peer_is_trusted(ip, trusted) {
+            break;
+        }
+    }
+    client
 }
 
 /// Parse the `X-Real-IP` header value as an IP. Returns `None` on missing
@@ -235,8 +245,8 @@ fn parse_x_real_ip(headers: &HeaderMap) -> Option<IpAddr> {
 /// Extract the client IP for rate limiting / audit logging.
 ///
 /// Precedence:
-/// 1. If the immediate peer is in `trusted_proxies`, prefer the first IP
-///    in `X-Forwarded-For` (the original client per RFC 7239).
+/// 1. If the immediate peer is in `trusted_proxies`, prefer the last IP in
+///    `X-Forwarded-For` that isn't itself a trusted proxy.
 /// 2. Otherwise, or if `X-Forwarded-For` is missing/malformed, try
 ///    `X-Real-IP`.
 /// 3. Otherwise, fall back to the peer IP.
@@ -248,7 +258,7 @@ fn parse_x_real_ip(headers: &HeaderMap) -> Option<IpAddr> {
 pub fn extract_client_ip(headers: &HeaderMap, peer: SocketAddr, trusted: &[IpNet]) -> IpAddr {
     let peer_ip = peer.ip();
     if peer_is_trusted(peer_ip, trusted) {
-        if let Some(ip) = parse_x_forwarded_for(headers) {
+        if let Some(ip) = parse_x_forwarded_for(headers, trusted) {
             return ip;
         }
         if let Some(ip) = parse_x_real_ip(headers) {
@@ -520,13 +530,22 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_client_ip_xff_chain_takes_first() {
-        // X-Forwarded-For can be a chain — the first IP is the original client.
+    fn test_extract_client_ip_xff_chain_believes_the_right_end() {
         let peer: SocketAddr = "127.0.0.1:9080".parse().unwrap();
-        let headers = make_headers(&[("x-forwarded-for", "203.0.113.42, 10.0.0.1, 127.0.0.1")]);
-        let trusted = vec![parse("127.0.0.1/32")];
-        let ip = extract_client_ip(&headers, peer, &trusted);
-        assert_eq!(ip.to_string(), "203.0.113.42");
+        let trusted = vec![parse("127.0.0.1/32"), parse("10.0.0.0/8")];
+        for (chain, want) in [
+            // Our proxies are skipped, whatever the visitor sent is ignored.
+            ("203.0.113.42, 10.0.0.1, 127.0.0.1", "203.0.113.42"),
+            ("1.2.3.4, 203.0.113.42, 10.0.0.1", "203.0.113.42"),
+            ("127.0.0.1, 203.0.113.42", "203.0.113.42"),
+            ("junk, 203.0.113.42", "203.0.113.42"),
+            // A client on a trusted network.
+            ("10.0.0.7, 10.0.0.1", "10.0.0.7"),
+            ("junk, 10.0.0.7", "10.0.0.7"),
+        ] {
+            let headers = make_headers(&[("x-forwarded-for", chain)]);
+            assert_eq!(extract_client_ip(&headers, peer, &trusted).to_string(), want, "{chain}");
+        }
     }
 
     #[test]

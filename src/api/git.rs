@@ -224,12 +224,7 @@ pub async fn git_remote_set(
         .git_creds
         .set(&root, body.username, token)
         .await
-        .map_err(|e| {
-            AppError::user(
-                std::io::Error::other(e.to_string()),
-                e.to_string(),
-            )
-        })?;
+        .map_err(creds_error)?;
 
     let cred = state.git_creds.info(&root).await;
     Ok(Json(RemoteInfo {
@@ -260,7 +255,7 @@ pub async fn git_push(
         .git_creds
         .resolve(&root)
         .await
-        .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), e.to_string()))?
+        .map_err(creds_error)?
         .ok_or_else(|| {
             AppError::user(
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "no credentials"),
@@ -270,14 +265,26 @@ pub async fn git_push(
 
     let branch = blocking(move || git::push(&root, &username, &token))
         .await?
-        .map_err(|e| {
-            // libgit2 auth/transport failures carry useful detail — surface it.
-            AppError::user(
-                std::io::Error::other(e.to_string()),
-                format!("Push failed: {}", e),
-            )
-        })?;
+        .map_err(|e| remote_error("Push", e))?;
     Ok(Json(PushResponse { branch }))
+}
+
+/// A locked store tells the user to sign in again; other failures are a 500.
+fn creds_error(e: std::io::Error) -> AppError {
+    let message = e.to_string();
+    AppError::user(e, message)
+}
+
+/// libgit2's sign-in and connection failures say what's wrong, so pass them on.
+/// The status is set because `AppError` hides the message of an `Other` error.
+fn remote_error(action: &str, e: impl std::fmt::Display) -> AppError {
+    let message = format!("{action} failed: {e}");
+    AppError {
+        error: std::io::Error::other(message.clone()),
+        message: Some(message),
+        code: None,
+        status: Some(axum::http::StatusCode::BAD_GATEWAY),
+    }
 }
 
 /// Resolve the stored (username, token) for `root`, or a user-facing error.
@@ -289,7 +296,7 @@ async fn require_credentials(
         .git_creds
         .resolve(root)
         .await
-        .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), e.to_string()))?
+        .map_err(creds_error)?
         .ok_or_else(|| {
             AppError::user(
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "no credentials"),
@@ -322,7 +329,7 @@ pub async fn git_fetch(
         git::status(&root)
     })
     .await?
-    .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), format!("Fetch failed: {}", e)))?;
+    .map_err(|e| remote_error("Fetch", e))?;
     Ok(Json(status))
 }
 
@@ -355,7 +362,7 @@ pub async fn git_pull(
         },
     )
     .await?
-    .map_err(|e| AppError::user(std::io::Error::other(e.to_string()), format!("Pull failed: {}", e)))?;
+    .map_err(|e| remote_error("Pull", e))?;
     if outcome.changed {
         // The tag, search, task and embedding indexes follow the notes the
         // pull added, changed or deleted.

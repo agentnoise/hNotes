@@ -3,8 +3,8 @@
 #
 #   docker compose up -d        (or: podman compose up -d)
 #
-# Then open http://localhost:8383 and choose a PIN straight away: whoever
-# opens a new server first sets it.
+# Then open http://localhost:8383 and choose a PIN or password straight away:
+# whoever opens a new server first sets it.
 name: hnotes
 
 services:
