@@ -36,7 +36,7 @@ pub fn get_icon(root: &Path, path: &str) -> io::Result<Option<IconMeta>> {
 
 pub fn set_icon(root: &Path, path: &str, icon: Option<IconMeta>) -> io::Result<IconEntry> {
     let safe_path = PathUtil::sanitize_path(root, path)?;
-    let canonical_root = root.canonicalize()?;
+    let canonical_root = crate::storage::path_util::canonicalize(root)?;
     if !safe_path.starts_with(&canonical_root) && safe_path != canonical_root {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,

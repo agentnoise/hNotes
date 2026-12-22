@@ -118,7 +118,7 @@ pub fn parse_day(name: &str, hint: Hint) -> Result<Option<(NaiveDate, Option<Str
 /// Hidden entries are skipped, as in the file tree.
 pub fn scan(root: &Path, folder: &str) -> io::Result<(Vec<DailyNote>, Vec<Unreadable>)> {
     let folder = folder.trim_matches('/');
-    let canonical = root.canonicalize()?;
+    let canonical = crate::storage::path_util::canonicalize(root)?;
     let base = if folder.is_empty() { canonical.clone() } else { crate::storage::path_util::PathUtil::sanitize_path(&canonical, folder)? };
     if !base.is_dir() {
         return Ok((vec![], vec![]));

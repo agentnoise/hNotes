@@ -3,7 +3,7 @@
 ## Rust Edition & Build
 
 - **Edition**: 2021
-- **Package**: `hnotes-backend` v0.53.0
+- **Package**: `hnotes-backend` v0.62.1
 - **Binary**: `hnotes-backend` (single binary, no workspace)
 - **Build**: `cargo build --release` → `target/release/hnotes-backend`
 
@@ -424,6 +424,7 @@ A `model` code block shown as a **view** (`views/model.html`, one self-contained
 - **API handlers** (`src/api/*.rs`) handle HTTP concerns: extracting path/query params, status codes, response formatting. They delegate business logic to the storage layer.
 - **Storage layer** (`src/storage/*.rs`) owns path resolution, validation, and filesystem operations. API handlers should not construct paths or resolve roots directly — use `StorageEngine::resolve_root()` or the `resolve_effective_root` / `validate_root_path` helpers in `api/helpers.rs`.
 - **Path validation** always goes through `validate_path()` or `sanitize_path()` in `storage/path_util.rs`. Never accept user-provided paths without validation.
+- **Windows paths**: use `path_util::canonicalize()`, never `std::fs::canonicalize` (its `\\?\` prefix never matches the configured workspace root), and `path_util::to_slash()` to turn a workspace-relative path into text. The API, the indexes and the web app only know `/`.
 - **URL encoding** uses `percent_encoding::utf8_percent_encode` from the `percent-encoding` crate. Never hand-roll URL encoding.
 
 ### Shared Helpers

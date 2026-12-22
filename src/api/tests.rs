@@ -684,6 +684,45 @@ async fn test_restore_trash() {
     let _ = tmp;
 }
 
+/// A restored note, or every note in a restored folder, is back in tags and search.
+#[tokio::test]
+async fn test_restore_trash_reindexes_notes_and_folders() {
+    let (_app, _tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();
+    let ws = tempfile::tempdir().unwrap();
+    let root = crate::storage::path_util::canonicalize(ws.path()).unwrap();
+    std::fs::create_dir_all(root.join("Folder/Sub")).unwrap();
+    std::fs::write(root.join("one.md"), "---\ntags: [zebra]\n---\nquokka").unwrap();
+    std::fs::write(root.join("Folder/Sub/two.md"), "---\ntags: [zebra]\n---\nquokka").unwrap();
+    let ids = [
+        storage.move_to_trash_at(&root, "one.md").unwrap().id,
+        storage.move_to_trash_at(&root, "Folder").unwrap().id,
+    ];
+
+    let app = fresh_router(storage, tag_index, search_index, theme_manager, workspace_manager);
+    let q = format!(
+        "root={}",
+        percent_encoding::utf8_percent_encode(&root.to_string_lossy(), percent_encoding::NON_ALPHANUMERIC)
+    );
+    for id in ids {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/v1/trash/restore?{q}"))
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::json!({ "trash_id": id }).to_string()))
+            .unwrap();
+        assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+    }
+
+    for uri in [format!("/api/v1/search?q=quokka&{q}"), format!("/api/v1/tags/zebra?{q}")] {
+        let resp = app.clone().oneshot(Request::builder().uri(&uri).body(Body::empty()).unwrap()).await.unwrap();
+        let body: serde_json::Value = body_json(resp.into_body()).await;
+        let hits = body.get("results").unwrap_or(&body).as_array().unwrap();
+        let mut paths: Vec<&str> = hits.iter().map(|h| h["path"].as_str().unwrap()).collect();
+        paths.sort_unstable();
+        assert_eq!(paths, ["Folder/Sub/two.md", "one.md"], "{uri}");
+    }
+}
+
 #[tokio::test]
 async fn test_empty_trash() {
     let (_app, tmp, storage, tag_index, search_index, theme_manager, workspace_manager) = test_app_with_state();

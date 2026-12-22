@@ -65,19 +65,15 @@ impl StorageEngine {
 
     /// Converts an absolute filesystem path to a relative path from the given base.
     /// Returns the original path if stripping the prefix fails.
-    /// Canonicalizes both paths before comparison.
+    /// Canonicalizes both paths before comparison. `/`-separated on every platform.
     pub fn relative_path_from(&self, abs_path: &std::path::Path, base: &std::path::Path) -> String {
         if let Ok(canonical_base) = base.canonicalize() {
             if let Ok(canonical_path) = abs_path.canonicalize() {
                 if let Ok(stripped) = canonical_path.strip_prefix(&canonical_base) {
-                    return stripped.to_string_lossy().into_owned();
+                    return crate::storage::path_util::to_slash(stripped);
                 }
             }
         }
-        abs_path
-            .strip_prefix(base)
-            .unwrap_or(abs_path)
-            .to_string_lossy()
-            .into_owned()
+        crate::storage::path_util::to_slash(abs_path.strip_prefix(base).unwrap_or(abs_path))
     }
 }

@@ -35,9 +35,9 @@ impl StorageEngine {
     fn canonical_trash_dir(&self) -> io::Result<PathBuf> {
         let trash = self.trash_dir();
         if trash.exists() {
-            trash.canonicalize()
+            crate::storage::path_util::canonicalize(&trash)
         } else {
-            Ok(self.root_dir.canonicalize()?.join(TRASH_DIR_NAME))
+            Ok(crate::storage::path_util::canonicalize(&self.root_dir)?.join(TRASH_DIR_NAME))
         }
     }
 
@@ -125,7 +125,7 @@ impl StorageEngine {
         let is_dir = symlink_meta.is_dir();
 
         // Re-verify: canonical path must still resolve and match the expected type
-        let re_verified = safe_path.canonicalize();
+        let re_verified = crate::storage::path_util::canonicalize(&safe_path);
         if let Ok(re_verified_path) = re_verified {
             let re_meta = fs::symlink_metadata(&re_verified_path)?;
             if re_meta.is_dir() != is_dir {
@@ -149,16 +149,16 @@ impl StorageEngine {
         // Compute the relative path from the effective root (workspace root,
         // or data_dir when no workspace is scoped). Using root instead of
         // self.root_dir supports absolute workspace roots outside data_dir.
-        let relative_path = safe_path
-            .strip_prefix(&root.canonicalize()?)
-            .map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Failed to compute relative path from workspace root directory",
-                )
-            })?
-            .to_string_lossy()
-            .into_owned();
+        let relative_path = crate::storage::path_util::to_slash(
+            safe_path
+                .strip_prefix(&crate::storage::path_util::canonicalize(root)?)
+                .map_err(|_| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Failed to compute relative path from workspace root directory",
+                    )
+                })?,
+        );
 
         self.ensure_trash_dir()?;
 
@@ -192,8 +192,8 @@ impl StorageEngine {
         // we omit the field (None) for backward compatibility.
         // Canonicalize self.root_dir for comparison since root was already
         // canonicalized by resolve_effective_root.
-        let workspace_root = if self.root_dir.canonicalize().ok().as_ref()
-            == Some(&root.canonicalize().unwrap_or_default())
+        let workspace_root = if crate::storage::path_util::canonicalize(&self.root_dir).ok().as_ref()
+            == Some(&crate::storage::path_util::canonicalize(root).unwrap_or_default())
         {
             None
         } else {

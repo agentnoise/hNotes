@@ -267,11 +267,9 @@ fn import_single_file(
         .strip_prefix(root_dir)
         .map_err(|_| {
             AppError::new(std::io::Error::other("Failed to compute relative path"))
-        })?
-        .to_string_lossy()
-        .to_string();
+        })?;
 
-    Ok(relative)
+    Ok(crate::storage::path_util::to_slash(relative))
 }
 
 /// Find a non-existing filename for a candidate path, resolving collisions

@@ -199,7 +199,7 @@ async fn main() {
     // Work with the absolute path: path checks compare against canonical
     // paths, so a relative data dir (`./data`) made some of them refuse
     // valid paths.
-    match data_path.canonicalize() {
+    match crate::storage::path_util::canonicalize(data_path) {
         Ok(abs) => settings.data_dir = abs,
         Err(e) => warn!("Couldn't resolve the data directory {:?}: {}", data_path, e),
     }

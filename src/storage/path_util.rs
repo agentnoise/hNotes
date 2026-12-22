@@ -107,6 +107,44 @@ pub fn validate_root_path(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Resolve `path` like [`std::fs::canonicalize`], but in the form users type and
+/// workspace configs store. Windows answers with a verbatim path
+/// (`\\?\C:\Users\You`), which never equals the configured root
+/// (`C:\Users\You`) and which [`validate_root_path`] refuses; the prefix is
+/// dropped here. Use this for every canonical path, never the std one, so both
+/// sides of a comparison have the same form.
+pub fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+    let canonical = std::fs::canonicalize(path)?;
+    if cfg!(windows) {
+        if let Some(plain) = canonical.to_str().and_then(strip_verbatim) {
+            return Ok(PathBuf::from(plain));
+        }
+    }
+    Ok(canonical)
+}
+
+/// `\\?\C:\x` → `C:\x` and `\\?\UNC\server\share` → `\\server\share`.
+/// `None` for anything else, including verbatim forms with no plain spelling.
+fn strip_verbatim(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    if let Some(unc) = rest.strip_prefix(r"UNC\") {
+        return Some(format!(r"\\{unc}"));
+    }
+    is_absolute_root(rest).then(|| rest.to_string())
+}
+
+/// A workspace-relative path as text, `/`-separated on every platform: the form
+/// the API, the indexes and the web app use. On Unix a backslash is an ordinary
+/// filename character and is kept.
+pub fn to_slash(relative: &Path) -> String {
+    let text = relative.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
+}
+
 impl PathUtil {
     pub fn sanitize_path(root: &Path, user_path: &str) -> io::Result<PathBuf> {
         if user_path.contains('\0') {
@@ -118,10 +156,10 @@ impl PathUtil {
 
         let path = Path::new(user_path);
         let full_path = root.join(path);
-        let canonical_root = root.canonicalize()?;
+        let canonical_root = canonicalize(root)?;
 
         if full_path.exists() {
-            let canonical_path = full_path.canonicalize()?;
+            let canonical_path = canonicalize(&full_path)?;
             if canonical_path.starts_with(&canonical_root) {
                 return Ok(canonical_path);
             } else {
@@ -148,7 +186,7 @@ impl PathUtil {
             }
             if let Some(parent) = ancestor.parent() {
                 if parent.exists() {
-                    let canonical_parent = parent.canonicalize()?;
+                    let canonical_parent = canonicalize(parent)?;
                     if !canonical_parent.starts_with(&canonical_root) {
                         return Err(io::Error::new(
                             io::ErrorKind::PermissionDenied,
@@ -173,6 +211,29 @@ mod tests {
 
     fn err_kind(path: &str, allow_empty: bool) -> io::ErrorKind {
         validate_user_path(path, allow_empty).unwrap_err().kind()
+    }
+
+    #[test]
+    fn strips_windows_verbatim_prefixes() {
+        assert_eq!(strip_verbatim(r"\\?\C:\Users\You").as_deref(), Some(r"C:\Users\You"));
+        assert_eq!(strip_verbatim(r"\\?\UNC\nas\notes").as_deref(), Some(r"\\nas\notes"));
+        // No plain spelling, or nothing to strip.
+        assert_eq!(strip_verbatim(r"\\?\Volume{b75e2c83}\x"), None);
+        assert_eq!(strip_verbatim(r"C:\Users\You"), None);
+        assert_eq!(strip_verbatim("/home/you"), None);
+    }
+
+    #[test]
+    fn canonical_root_is_a_valid_workspace_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = canonicalize(dir.path()).unwrap();
+        assert!(validate_root_path(&root.to_string_lossy()).is_ok());
+    }
+
+    #[test]
+    fn to_slash_joins_with_forward_slashes() {
+        let rel: PathBuf = ["Journal", "Daily", "x.md"].iter().collect();
+        assert_eq!(to_slash(&rel), "Journal/Daily/x.md");
     }
 
     // ---- validate_user_path: existing checks ----

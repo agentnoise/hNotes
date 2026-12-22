@@ -35,7 +35,7 @@ impl StorageEngine {
         if !root.exists() {
             return Ok(Vec::new());
         }
-        let canonical_root = root.canonicalize()?;
+        let canonical_root = crate::storage::path_util::canonicalize(root)?;
         let icons = crate::icons::storage::load_icons_map_for_tree(root).unwrap_or_default();
         self.build_tree(root, &canonical_root, &icons, extra)
     }
@@ -45,7 +45,7 @@ impl StorageEngine {
     /// Used when no workspace is active.
     #[cfg(test)]
     pub fn get_file_tree(&self) -> io::Result<Vec<FileNode>> {
-        let canonical_root = self.root_dir.canonicalize()?;
+        let canonical_root = crate::storage::path_util::canonicalize(&self.root_dir)?;
         let icons =
             crate::icons::storage::load_icons_map_for_tree(&self.root_dir).unwrap_or_default();
         self.build_tree(&self.root_dir, &canonical_root, &icons, &HashSet::new())

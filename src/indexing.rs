@@ -160,7 +160,7 @@ impl NoteIndexer {
         let root = root_dir.to_path_buf();
         let since_secs = since.map(epoch_secs);
         // Notes on disk, and the ones to re-read.
-        let (on_disk, changed) = tokio::task::spawn_blocking(move || -> std::io::Result<(usize, Vec<String>)> {
+        let (on_disk, mut changed) = tokio::task::spawn_blocking(move || -> std::io::Result<(usize, Vec<String>)> {
             let mut count = 0;
             let mut changed = Vec::new();
             crate::storage::helpers::walk_md_files(&root, &root, |_abs, rel, meta| {
@@ -187,12 +187,17 @@ impl NoteIndexer {
             tokio::task::spawn_blocking(move || {
                 keys.into_iter()
                     .filter_map(|key| rel_for_key(&root_query, &key))
-                    .filter(|rel| !root.join(rel).is_file())
+                    .filter(|rel| is_backslash_key(rel) || !root.join(rel).is_file())
                     .collect()
             })
             .await
             .unwrap_or_default()
         };
+        // Index those notes again under the right key.
+        let known: HashSet<String> = changed.iter().cloned().collect();
+        changed.extend(gone.iter().filter(|rel| is_backslash_key(rel)).map(|rel| rel.replace('\\', "/")).filter(|rel| {
+            !known.contains(rel) && root_dir.join(rel).is_file()
+        }).collect::<HashSet<_>>());
 
         let full = since.is_none();
         let mut stats = self.apply(&root_query, root_dir, changed, gone, full).await;
@@ -285,6 +290,12 @@ fn is_note(path: &str) -> bool {
 
 fn epoch_secs(t: SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// A key written by hnotes 0.62.0 on Windows, which indexed `Journal\Daily\x.md`
+/// where every reader expects `Journal/Daily/x.md`.
+fn is_backslash_key(rel: &str) -> bool {
+    cfg!(windows) && rel.contains('\\')
 }
 
 /// The workspace-relative path of an index key, when the key belongs to the

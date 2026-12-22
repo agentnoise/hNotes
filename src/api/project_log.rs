@@ -89,7 +89,7 @@ pub async fn write_log(state: &AppState, query_root: &Option<String>, req: LogRe
     // The project must be a folder; reuse an existing log note whatever its case.
     let (dir_rel, r) = (project.clone(), root.clone());
     let existing = blocking(move || -> std::io::Result<Option<String>> {
-        let dir = crate::storage::path_util::PathUtil::sanitize_path(&r.canonicalize()?, &dir_rel)?;
+        let dir = crate::storage::path_util::PathUtil::sanitize_path(&crate::storage::path_util::canonicalize(&r)?, &dir_rel)?;
         if !dir.is_dir() {
             return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such project folder"));
         }

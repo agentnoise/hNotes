@@ -42,7 +42,8 @@ const {
   mockFormatDailyNoteName: vi.fn(),
 }));
 
-vi.mock('@api/client', () => ({
+vi.mock('@api/client', async (importOriginal) => ({
+  ApiRequestError: (await importOriginal<typeof import('@api/client')>()).ApiRequestError,
   createNote: mockCreateNote,
 }));
 
@@ -82,6 +83,7 @@ vi.mock('@utils/format', () => ({
   formatDailyNoteName: mockFormatDailyNoteName,
 }));
 
+import { ApiRequestError } from '@api/client';
 import {
   getDailyNoteConfig,
   getDailyNotePath,
@@ -263,6 +265,33 @@ describe('openOrCreateDailyNote — create without template', () => {
       { path: 'Daily/2026-06-18.md', content: '' },
       '/home/user/Notes',
     );
+  });
+});
+
+describe('openOrCreateDailyNote — already on disk but missing from the tree', () => {
+  const conflict = () => new ApiRequestError(409, { error: 'Folder already exists' });
+
+  it('uses an existing folder', async () => {
+    activeWorkspace({ ...WORKSPACE, settings: {} });
+    mockPathExists.mockReturnValue(false);
+    mockCreateNote.mockImplementation(async (d: { is_folder?: boolean }) => {
+      if (d.is_folder) throw conflict();
+    });
+    expect(await openOrCreateDailyNote()).toBe('Daily/2026-06-18.md');
+    expect(mockCreateNote).toHaveBeenLastCalledWith(
+      { path: 'Daily/2026-06-18.md', content: '' },
+      '/home/user/Notes',
+    );
+    expect(mockOpenTab).toHaveBeenCalledWith('Daily/2026-06-18.md');
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+
+  it("opens today's note when it already exists", async () => {
+    activeWorkspace({ ...WORKSPACE, settings: {} });
+    mockPathExists.mockReturnValue(false);
+    mockCreateNote.mockRejectedValue(conflict());
+    expect(await openOrCreateDailyNote()).toBe('Daily/2026-06-18.md');
+    expect(mockOpenTab).toHaveBeenCalledWith('Daily/2026-06-18.md');
   });
 });
 

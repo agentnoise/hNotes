@@ -624,10 +624,7 @@ pub fn delete_template(root: &Path, template_path: &str) -> io::Result<()> {
 
     let full_path = PathUtil::sanitize_path(root, template_path)?;
 
-    let relative_from_root = full_path
-        .strip_prefix(root)
-        .unwrap_or(&full_path)
-        .to_string_lossy();
+    let relative_from_root = crate::storage::path_util::to_slash(full_path.strip_prefix(root).unwrap_or(&full_path));
 
     let templates_prefix = format!("{}/", TEMPLATES_DIR);
     if !relative_from_root.starts_with(&templates_prefix) && relative_from_root != TEMPLATES_DIR {
@@ -641,8 +638,8 @@ pub fn delete_template(root: &Path, template_path: &str) -> io::Result<()> {
         return Err(template_not_found());
     }
 
-    if let Ok(canonical_base) = templates_base(root).canonicalize() {
-        if let Ok(canonical_path) = full_path.canonicalize() {
+    if let Ok(canonical_base) = crate::storage::path_util::canonicalize(templates_base(root)) {
+        if let Ok(canonical_path) = crate::storage::path_util::canonicalize(&full_path) {
             if !canonical_path.starts_with(&canonical_base) {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -680,10 +677,7 @@ pub fn instantiate_template(
 
     let full_template_path = PathUtil::sanitize_path(root, template_path)?;
 
-    let relative_from_root = full_template_path
-        .strip_prefix(root)
-        .unwrap_or(&full_template_path)
-        .to_string_lossy();
+    let relative_from_root = crate::storage::path_util::to_slash(full_template_path.strip_prefix(root).unwrap_or(&full_template_path));
 
     let templates_prefix = format!("{}/", TEMPLATES_DIR);
     if !relative_from_root.starts_with(&templates_prefix) && relative_from_root != TEMPLATES_DIR {
@@ -775,11 +769,7 @@ fn instantiate_database_template(
 ) -> io::Result<InstantiateTemplateResponse> {
     let db = get_database(
         root,
-        template_path
-            .strip_prefix(root)
-            .unwrap_or(template_path)
-            .to_string_lossy()
-            .as_ref(),
+        &crate::storage::path_util::to_slash(template_path.strip_prefix(root).unwrap_or(template_path)),
     )?;
 
     let filename = format!("{}.{}", name, HNOTESDB_EXT.trim_start_matches('.'));
@@ -866,10 +856,7 @@ fn clone_folder_as_instance(root: &Path, src: &Path, dst: &Path, fill: &Fill) ->
             fs::create_dir_all(&dst_path)?;
             clone_folder_as_instance(root, &src_path, &dst_path, fill)?;
         } else if file_name_str.ends_with(HNOTESDB_EXT) {
-            let relative_src = src_path
-                .strip_prefix(root)
-                .unwrap_or(&src_path)
-                .to_string_lossy();
+            let relative_src = crate::storage::path_util::to_slash(src_path.strip_prefix(root).unwrap_or(&src_path));
             if let Ok(db) = get_database(root, &relative_src) {
                 write_schema_only_db(&dst_path, &db)?;
             }

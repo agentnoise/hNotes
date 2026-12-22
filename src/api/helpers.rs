@@ -90,7 +90,7 @@ pub fn resolve_effective_root(
 
             let resolved = PathBuf::from(root_str);
             if resolved.exists() {
-                let canonical = resolved.canonicalize().map_err(|e| {
+                let canonical = crate::storage::path_util::canonicalize(&resolved).map_err(|e| {
                     AppError::new(std::io::Error::other(format!(
                         "Failed to canonicalize workspace root: {}",
                         e

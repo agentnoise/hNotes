@@ -290,7 +290,7 @@ impl StorageEngine {
             ));
         }
 
-        let canonical_root = root.canonicalize()?;
+        let canonical_root = crate::storage::path_util::canonicalize(root)?;
         let mut out = Vec::new();
         walk_md_files(&folder_path, &canonical_root, recursive, &mut out)?;
         out.sort();
@@ -310,8 +310,7 @@ fn walk_md_files(
     out: &mut Vec<String>,
 ) -> io::Result<()> {
     let mut collect = |abs_path: &Path, fallback: &Path| {
-        let canonical_path = abs_path
-            .canonicalize()
+        let canonical_path = crate::storage::path_util::canonicalize(abs_path)
             .unwrap_or_else(|_| abs_path.to_path_buf());
         out.push(forward_slash_relative(
             &canonical_path,

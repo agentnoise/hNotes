@@ -1,9 +1,10 @@
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, tag_index_path, validate_root_path, WorkspaceQuery};
+use super::helpers::{resolve_effective_root, validate_root_path, WorkspaceQuery};
 use super::state::AppState;
+use crate::storage::helpers::walk_md_files;
+use crate::storage::path_util::to_slash;
 use crate::storage::TrashEntry;
-use crate::tags::collect_md_contents;
 use axum::{
     extract::{Json, Query, State},
     http::StatusCode,
@@ -89,43 +90,39 @@ pub async fn restore_trash(
 
     let path_str = state.storage.relative_path_from(&restored_path, &restore_base);
 
-    let index_root: Option<String> = if restore_base != state.storage.root_dir {
+    // Index keys start with the root as the client spells it, so use that when
+    // the item went back into the workspace the request is for.
+    let index_root: Option<String> = if restore_base == effective_root {
+        query.root.clone()
+    } else if restore_base != state.storage.root_dir {
         Some(restore_base.to_string_lossy().into_owned())
-    } else if effective_root != state.storage.root_dir {
-        Some(effective_root.to_string_lossy().into_owned())
     } else {
         None
     };
 
+    // The restored notes: the item itself, or every note in a restored folder.
+    let (base, item) = (restore_base.clone(), path_str.clone());
+    let notes = blocking(move || -> std::io::Result<Vec<String>> {
+        let full = base.join(&item);
+        if !full.is_dir() {
+            return Ok(vec![item]);
+        }
+        let mut notes = Vec::new();
+        walk_md_files(&full, &base, |_, rel, _| notes.push(to_slash(rel)))?;
+        Ok(notes)
+    })
+    .await??;
+    // Tags, search, tasks and semantic search; skips anything but notes.
+    state.note_indexer.sync_notes(Some(index_root), &restore_base, &notes).await;
+
     if Path::new(&path_str).extension().and_then(|s| s.to_str()) == Some(crate::storage::NOTE_EXT) {
         let full_path = restore_base.join(&path_str);
-        let content = blocking(move || std::fs::read_to_string(&full_path))
-            .await?
-            .ok();
-        let mut index = state.tag_index.write().await;
-        if let Some(content) = content {
-            let indexed_path = tag_index_path(&index_root, &path_str);
-            index.update_note(&indexed_path, &content);
+        if let Ok(content) = blocking(move || std::fs::read_to_string(&full_path)).await? {
             // §80: a restored note is back in the workspace.
             state.plugin_runtime.dispatch_event(
                 crate::plugins::runtime::PluginEvent::note("note.created", &path_str).with_content(content),
                 Some(restore_base.clone()),
             );
-        }
-    } else {
-        let full_restored_path = restore_base.join(&path_str);
-        let is_dir = blocking(move || full_restored_path.is_dir()).await?;
-
-        if is_dir {
-            let dir_path = restore_base.join(&path_str);
-            let base_for_contents = restore_base.clone();
-            let child_contents =
-                blocking(move || collect_md_contents(&dir_path, &base_for_contents)).await??;
-            let mut index = state.tag_index.write().await;
-            for (rel_path, content) in child_contents {
-                let indexed_path = tag_index_path(&index_root, &rel_path);
-                index.update_note(&indexed_path, &content);
-            }
         }
     }
 

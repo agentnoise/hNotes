@@ -170,11 +170,7 @@ pub async fn handle_create(
         crate::storage::atomic_write_bytes(&file_path, spec.empty_template.as_bytes())?;
 
         // Build relative path from effective_root
-        let rel = file_path
-            .strip_prefix(&effective_root)
-            .unwrap_or(&file_path)
-            .to_string_lossy()
-            .into_owned();
+        let rel = crate::storage::path_util::to_slash(file_path.strip_prefix(&effective_root).unwrap_or(&file_path));
 
         Ok(CanvasCreateResponse { path: rel })
     })

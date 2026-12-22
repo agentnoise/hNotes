@@ -15,7 +15,7 @@
  * picks up the new config immediately.
  */
 
-import { createNote } from '@api/client';
+import { createNote, ApiRequestError } from '@api/client';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
 import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspaceStore.svelte';
 import { getCurrentRootPath, pathExists, expandPath, refreshTree } from '@stores/fileTree.svelte';
@@ -92,6 +92,19 @@ export async function saveDailyNoteSetting(
   });
 }
 
+/** Create a note or folder; one that is already there (the file tree can be
+ *  behind the disk) is fine and is used as it is. */
+async function createIfMissing(
+  data: Parameters<typeof createNote>[0],
+  root: string | undefined,
+): Promise<void> {
+  try {
+    await createNote(data, root);
+  } catch (err: unknown) {
+    if (!(err instanceof ApiRequestError && err.status === 409)) throw err;
+  }
+}
+
 /**
  * Ensure every segment of `folderPath` exists as a folder under the
  * workspace root, creating any missing segments via `createNote({
@@ -104,7 +117,7 @@ async function ensureFolderSegments(folderPath: string, root: string | undefined
   for (const segment of segments) {
     currentPath = currentPath ? `${currentPath}/${segment}` : segment;
     if (!pathExists(currentPath)) {
-      await createNote({ path: currentPath, is_folder: true }, root);
+      await createIfMissing({ path: currentPath, is_folder: true }, root);
       await refreshTree();
     }
   }
@@ -191,7 +204,7 @@ export async function ensureDailyNote(body = ''): Promise<string | null> {
     }
 
     // 3b. No template — create a note at the full computed path.
-    await createNote({ path: fullPath, content: seedNewNoteContent(body, fullPath) }, root);
+    await createIfMissing({ path: fullPath, content: seedNewNoteContent(body, fullPath) }, root);
     if (fullDir) expandPath(fullDir);
     await refreshTree();
     refreshTags();

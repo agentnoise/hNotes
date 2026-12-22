@@ -259,7 +259,7 @@ fn project_tasks(root: &Path) -> io::Result<Connection> {
         }
     }
 
-    let canonical = root.canonicalize()?;
+    let canonical = crate::storage::path_util::canonicalize(root)?;
     let mut db_files: Vec<(std::path::PathBuf, String)> = Vec::new();
     let _ = crate::storage::helpers::walk_workspace(&canonical, &canonical, |abs, rel, _| {
         if abs.extension().and_then(|e| e.to_str()) == Some(crate::databases::HNOTESDB_EXT_BARE) {

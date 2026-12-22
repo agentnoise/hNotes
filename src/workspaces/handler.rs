@@ -161,7 +161,7 @@ fn validate_workspace_fields(name: Option<&str>, root_path: Option<&str>) -> Res
             ));
         }
         // Verify the directory exists and is actually a directory
-        let canonical = std::fs::canonicalize(trimmed).map_err(|e| {
+        let canonical = crate::storage::path_util::canonicalize(trimmed).map_err(|e| {
             AppError::user(
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
@@ -231,7 +231,7 @@ fn check_workspace_overlap(
     existing_workspaces: &[Workspace],
     exclude_id: Option<&str>,
 ) -> Result<(), AppError> {
-    let canonical_new = std::fs::canonicalize(root_path).map_err(|e| {
+    let canonical_new = crate::storage::path_util::canonicalize(root_path).map_err(|e| {
         AppError::new(std::io::Error::other(format!(
             "Failed to canonicalize workspace root: {}",
             e
@@ -246,7 +246,7 @@ fn check_workspace_overlap(
             }
         }
 
-        let canonical_existing = match std::fs::canonicalize(&existing.root_path) {
+        let canonical_existing = match crate::storage::path_util::canonicalize(&existing.root_path) {
             Ok(p) => p,
             Err(_) => continue, // Skip workspaces whose root no longer exists
         };

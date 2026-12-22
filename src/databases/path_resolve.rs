@@ -130,7 +130,7 @@ fn walk_collect(
             Ok(r) => r,
             Err(_) => continue,
         };
-        let rel_str = rel.to_string_lossy();
+        let rel_str = crate::storage::path_util::to_slash(rel);
         let without_ext = rel_str
             .strip_suffix(".hnotesdb")
             .unwrap_or(&rel_str)

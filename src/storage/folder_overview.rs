@@ -226,7 +226,7 @@ fn subfolder_of<'a>(folder_rel: &str, rel: &'a str) -> Option<&'a str> {
 /// `NotFound` when the folder does not exist or is not a directory.
 pub fn build_with(root: &Path, folder: &str, opts: &OverviewOptions) -> io::Result<FolderOverview> {
     let folder = folder.trim_matches('/');
-    let canonical_root = root.canonicalize()?;
+    let canonical_root = crate::storage::path_util::canonicalize(root)?;
     let dir = if folder.is_empty() {
         canonical_root.clone()
     } else {

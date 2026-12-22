@@ -31,7 +31,19 @@ page="$(curl -fsS --retry 5 --retry-connrefused --max-time 10 "$URL/")"
 grep -qi '<!doctype html' <<< "$page" || { echo "no app page at $URL"; exit 1; }
 status="$(curl -fsS --max-time 10 "$URL/api/v1/auth/status")"
 grep -q '"pincode_set":false' <<< "$status" || { echo "unexpected status: $status"; exit 1; }
-curl -fsS --max-time 10 -H 'Content-Type: application/json' \
+curl -fsS --max-time 10 -D headers -H 'Content-Type: application/json' \
   -d '{"pin":"482915","remember":false}' "$URL/api/v1/auth/setup" > /dev/null
 [ -f "$WORK/data/.pincode.json" ] || { echo "nothing was saved in the data folder"; exit 1; }
+
+# A new workspace with starter folders. Paths must use "/" on Windows too: with
+# "Journal\Daily", the app can't find the daily-note folder it just made.
+COOKIE="$(sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' headers | head -1)"
+mkdir "$WORK/notes"
+NOTES="$WORK/notes"
+if command -v cygpath >/dev/null; then NOTES="$(cygpath -w "$NOTES")"; fi
+BODY="{\"name\":\"Smoke\",\"root_path\":\"${NOTES//\\/\\\\}\",\"initialize\":true,\"starter_folders\":true}"
+curl -fsS --max-time 10 -H "Cookie: $COOKIE" -H 'Content-Type: application/json' \
+  -d "$BODY" "$URL/api/v1/workspaces" > /dev/null
+tree="$(curl -fsS --max-time 10 -G -H "Cookie: $COOKIE" --data-urlencode "root=$NOTES" "$URL/api/v1/files")"
+grep -q '"path":"Journal/Daily"' <<< "$tree" || { echo "Journal/Daily is missing from the tree: $tree"; exit 1; }
 echo "ok: $URL serves the app and the API, and saves its data"

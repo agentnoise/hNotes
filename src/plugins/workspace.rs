@@ -200,7 +200,7 @@ pub struct SecretStore {
 }
 
 fn root_key(root: &Path) -> String {
-    root.canonicalize().unwrap_or_else(|_| root.to_path_buf()).to_string_lossy().into_owned()
+    crate::storage::path_util::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()).to_string_lossy().into_owned()
 }
 
 impl SecretStore {

@@ -160,7 +160,7 @@ impl SearchIndex {
             }
             // Canonicalize the root before walking so that strip_prefix works
             // correctly when the root is a relative path (e.g., "./data").
-            let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+            let canonical_root = crate::storage::path_util::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
             let contents = collect_md_contents_for_search(&canonical_root, &canonical_root)?;
             for (relative_path, content, modified) in contents {
                 let indexed_path = if *is_absolute {
@@ -447,7 +447,7 @@ fn collect_md_contents_for_search(
 ) -> io::Result<Vec<(String, String, i64)>> {
     let mut results = Vec::new();
     crate::storage::helpers::walk_md_files(dir_path, root_dir, |path, relative, metadata| {
-        let relative_path = relative.to_string_lossy().into_owned();
+        let relative_path = crate::storage::path_util::to_slash(relative);
         let modified = metadata
             .and_then(|m| m.modified().ok())
             .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())

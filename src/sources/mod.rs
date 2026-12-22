@@ -320,7 +320,7 @@ pub fn candidates(root: &Path, folder: &str, notes_folder: &str) -> io::Result<V
     let notes_folder = clean_folder(notes_folder)?;
     let linked: HashSet<String> =
         list(root, folder)?.sources.into_iter().map(|s| s.note).filter(|n| !n.is_empty()).collect();
-    let canonical = root.canonicalize()?;
+    let canonical = crate::storage::path_util::canonicalize(root)?;
     let base = if notes_folder.is_empty() { canonical.clone() } else { PathUtil::sanitize_path(&canonical, &notes_folder)? };
     if !base.is_dir() {
         return Ok(vec![]);

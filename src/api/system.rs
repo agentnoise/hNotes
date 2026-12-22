@@ -63,28 +63,14 @@ fn default_start_path() -> String {
     }
 }
 
-/// Turn a canonicalized path into the form the user recognizes and other tools
-/// accept. On Windows, `std::fs::canonicalize` yields verbatim paths like
-/// `\\?\C:\Users\You`; that prefix breaks path concatenation in the browse UI
-/// (the frontend appends `\name`, and verbatim paths don't accept the joined
-/// result cleanly) and looks alien to users, so we strip it. On other platforms
-/// this is the identity.
+/// An absolute path as text. Pass one from `path_util::canonicalize`, which
+/// drops the Windows `\\?\` prefix that breaks path concatenation in the browse UI.
 fn display_path(p: &Path) -> String {
-    let s = p.to_string_lossy();
-    #[cfg(windows)]
-    {
-        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-            return format!(r"\\{rest}");
-        }
-        if let Some(rest) = s.strip_prefix(r"\\?\") {
-            return rest.to_string();
-        }
-    }
-    s.into_owned()
+    p.to_string_lossy().into_owned()
 }
 
 fn list_inner(raw: &str) -> io::Result<ListDirectoryResponse> {
-    let canon = std::fs::canonicalize(PathBuf::from(raw))?;
+    let canon = crate::storage::path_util::canonicalize(PathBuf::from(raw))?;
     let meta = std::fs::metadata(&canon)?;
     if !meta.is_dir() {
         return Err(io::Error::new(
@@ -184,7 +170,7 @@ fn validate_name(name: &str) -> io::Result<()> {
 
 fn create_inner(parent: &str, name: &str) -> io::Result<CreateDirectoryResponse> {
     validate_name(name)?;
-    let canon_parent = std::fs::canonicalize(PathBuf::from(parent))?;
+    let canon_parent = crate::storage::path_util::canonicalize(PathBuf::from(parent))?;
     if !canon_parent.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
