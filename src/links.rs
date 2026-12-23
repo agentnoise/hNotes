@@ -46,7 +46,8 @@ pub struct LinkIndex {
     by_path: HashMap<String, usize>,
     by_name: HashMap<String, usize>,
     by_name_lower: HashMap<String, usize>,
-    /// Notes and databases to look for links in (folder pages included).
+    /// Files to look for links in: notes, folder pages, databases, and PDFs
+    /// (their comments).
     sources: Vec<String>,
 }
 
@@ -82,7 +83,7 @@ impl LinkIndex {
                 self.add(node.children.as_deref().unwrap_or_default());
                 self.folders[at].end = self.files.len();
             } else {
-                if node.path.ends_with(".md") || node.is_database {
+                if node.path.ends_with(".md") || node.is_database || node.is_pdf {
                     self.sources.push(node.path.clone());
                 }
                 self.files.push(node.path.clone());
@@ -122,13 +123,17 @@ impl LinkIndex {
 
     /// The first line in `markdown` that links to `file`, as plain text.
     pub fn mention(&self, markdown: &str, file: &str) -> Option<String> {
+        if !markdown.contains("[[") {
+            return None;
+        }
         let mut found = None;
-        map_links(markdown, &mut |link| {
+        let mut look = |link: Link| {
             if found.is_none() && self.resolve(split_target(link.inner).0) == Some(file) {
                 found = Some(plain_line(link.line));
             }
             None
-        });
+        };
+        map_links(markdown, &mut look, &mut |_| None);
         found
     }
 
@@ -182,7 +187,7 @@ impl Rewriter {
         Self { before, after, moves }
     }
 
-    /// Notes and databases that may hold links, at their new paths.
+    /// Files that may hold links, at their new paths.
     pub fn sources(&self) -> &[String] {
         self.after.sources()
     }
@@ -231,10 +236,78 @@ impl Rewriter {
         }
     }
 
-    /// `markdown` with its links brought up to date; `None` when none changed.
+    /// `markdown` with its links, and the paths in its query blocks, brought
+    /// up to date; `None` when none changed.
     /// `broken` is set when a link can't be made to work.
     pub fn rewrite_markdown(&self, markdown: &str, broken: &mut bool) -> Option<String> {
-        map_links(markdown, &mut |link| self.new_inner(link.inner, link.place, broken))
+        if !markdown.contains("[[") && !markdown.contains("query") {
+            return None;
+        }
+        map_links(markdown, &mut |link| self.new_inner(link.inner, link.place, broken), &mut |body| self.new_query(body))
+    }
+
+    /// A query block's lines (`from:`, `folder:`, `where: folder = …`) with
+    /// moved paths replaced. `sql:` is left alone: its text could mean anything.
+    fn new_query(&self, body: &str) -> Option<String> {
+        let setting = |line: &'_ str| -> Option<(String, usize, usize)> {
+            let colon = line.find(':')?;
+            let key = line[..colon].trim_matches([' ', '\t', '>']).to_lowercase();
+            let value = line[colon + 1..].trim();
+            let start = line.len() - line[colon + 1..].trim_start().len();
+            Some((key, start, start + value.len()))
+        };
+        // The last `from:` counts, as in the app's parser. Only these sources
+        // have a `path` and `folder` of their own.
+        let from = body.lines().filter_map(|l| setting(l).filter(|(k, s, e)| k == "from" && s < e).map(|(_, s, e)| &l[s..e])).next_back();
+        let has_note_paths = from.is_some_and(|f| f == "notes" || f.starts_with('$'));
+        let mut out = String::with_capacity(body.len());
+        let mut changed = false;
+        for line in body.split_inclusive('\n') {
+            let new = setting(line).and_then(|(key, start, end)| {
+                let value = &line[start..end];
+                let (new, start) = match key.as_str() {
+                    "from" => (self.new_database(value)?, start),
+                    "folder" => (self.new_folder(value)?, start),
+                    "where" if has_note_paths => {
+                        let (column, rest) = value.split_once('=')?;
+                        let column = column.trim_end_matches('!').trim();
+                        let old = rest.trim_start();
+                        let new = match column {
+                            "folder" => self.new_folder(old)?,
+                            "path" => self.before.files.iter().find(|f| *f == old).map(|f| self.moved(f)).filter(|n| n != old)?,
+                            _ => return None,
+                        };
+                        (new, end - old.len())
+                    }
+                    _ => return None,
+                };
+                Some(format!("{}{new}{}", &line[..start], &line[end..]))
+            });
+            changed |= new.is_some();
+            out.push_str(new.as_deref().unwrap_or(line));
+        }
+        changed.then_some(out)
+    }
+
+    /// The new path of a database named in a query, with or without extension.
+    fn new_database(&self, value: &str) -> Option<String> {
+        const EXT: &str = ".hnotesdb";
+        let bare = value.strip_suffix(EXT).unwrap_or(value);
+        let old = self.before.files.iter().find(|f| f.strip_suffix(EXT) == Some(bare))?;
+        let new = self.moved(old);
+        if new == *old {
+            return None;
+        }
+        // `from: notes` alone means every note, not a database of that name.
+        let short = new.strip_suffix(EXT).filter(|s| value == bare && *s != "notes");
+        Some(short.map(str::to_string).unwrap_or(new))
+    }
+
+    fn new_folder(&self, value: &str) -> Option<String> {
+        let old = value.trim_end_matches('/');
+        self.before.folders.iter().find(|f| f.path == old)?;
+        let new = self.moved(old);
+        (new != old).then(|| new + &value[old.len()..])
     }
 
     /// A database's note-link cell: `[[a link]]`, or a plain path.
@@ -280,15 +353,26 @@ fn cell_link(value: &str) -> Option<&str> {
 
 /// Call `f` for every link in `markdown`; what it returns replaces the text
 /// inside the brackets. `None` when nothing was replaced. Links in code are
-/// skipped: the app doesn't treat them as links.
-fn map_links(markdown: &str, f: &mut dyn FnMut(Link) -> Option<String>) -> Option<String> {
-    if !markdown.contains("[[") {
-        return None;
-    }
+/// skipped: the app doesn't treat them as links. `query` gets the text of each
+/// query block, and may replace it.
+fn map_links(
+    markdown: &str,
+    f: &mut dyn FnMut(Link) -> Option<String>,
+    query: &mut dyn FnMut(&str) -> Option<String>,
+) -> Option<String> {
     let mut out = String::with_capacity(markdown.len());
     let mut changed = false;
     let mut in_yaml = false;
     let mut fence: Option<(char, usize)> = None;
+    // Where the open query block's text starts in `out`.
+    let mut query_from: Option<usize> = None;
+    let mut end_query = |from: Option<usize>, out: &mut String| {
+        let Some(from) = from else { return false };
+        let Some(new) = query(&out[from..]) else { return false };
+        out.truncate(from);
+        out.push_str(&new);
+        true
+    };
     let has_yaml = {
         let mut lines = markdown.lines().map(str::trim_end);
         lines.next() == Some("---") && lines.any(|l| l == "---")
@@ -309,16 +393,19 @@ fn map_links(markdown: &str, f: &mut dyn FnMut(Link) -> Option<String>) -> Optio
             Some((open, len)) => {
                 if is_fence && mark == open && run >= len && text.len() == run {
                     fence = None;
+                    changed |= end_query(query_from.take(), &mut out);
                 }
                 out.push_str(line);
             }
             None if is_fence && !(mark == '`' && text[run..].contains('`')) => {
                 fence = Some((mark, run));
                 out.push_str(line);
+                query_from = (text[run..].trim() == "query").then_some(out.len());
             }
             None => changed |= map_line(line, false, &mut out, f),
         }
     }
+    changed |= end_query(query_from, &mut out);
     changed.then_some(out)
 }
 
@@ -529,5 +616,26 @@ mod tests {
         assert!(t.cell_links_to("B/Lamp.md", "B/Lamp.md"));
         assert!(t.cell_links_to("[[Lamp]]", "A/Lamp.md"));
         assert!(!t.cell_links_to("Lamp", "A/Lamp.md"));
+    }
+
+    #[test]
+    fn query_blocks_follow_moves() {
+        let files = ["Shop/Lamp/Notes.md", "Shop/Lamp/Parts.hnotesdb", "Shop/Lamp/Parts.md", "Shopping/x.md"];
+        let r = renamed(&files, "Shop/Lamp", "Archive/Desk lamp");
+        let text = "```query\nfrom: notes\nfolder: Shop/Lamp/\nwhere: folder != Shop/Lamp\nwhere: path = Shop/Lamp/Notes.md\nwhere: status = Shop/Lamp\nsql: SELECT 'Shop/Lamp'\n```\n";
+        assert_eq!(
+            rewrite(&r, text).unwrap(),
+            "```query\nfrom: notes\nfolder: Archive/Desk lamp/\nwhere: folder != Archive/Desk lamp\nwhere: path = Archive/Desk lamp/Notes.md\nwhere: status = Shop/Lamp\nsql: SELECT 'Shop/Lamp'\n```\n"
+        );
+        // A database, with or without its extension; its own `folder` column
+        // holds anything. The block may be quoted, or run to the end.
+        let text = "> ```query\r\n> from: Shop/Lamp/Parts\r\n> where: folder = Shop/Lamp\r\n> ```\r\n```query\nfrom: Shop/Lamp/Parts.hnotesdb";
+        assert_eq!(
+            rewrite(&r, text).unwrap(),
+            "> ```query\r\n> from: Archive/Desk lamp/Parts\r\n> where: folder = Shop/Lamp\r\n> ```\r\n```query\nfrom: Archive/Desk lamp/Parts.hnotesdb"
+        );
+        assert_eq!(rewrite(&r, "```query\nfrom: notes\nfolder: Shop\n```\n```yaml\nfolder: Shop/Lamp\n```\nfolder: Shop/Lamp"), None);
+        let r = renamed(&["jobs.hnotesdb"], "jobs.hnotesdb", "notes.hnotesdb");
+        assert_eq!(rewrite(&r, "```query\nfrom: jobs\n```").unwrap(), "```query\nfrom: notes.hnotesdb\n```");
     }
 }

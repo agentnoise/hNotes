@@ -7,6 +7,7 @@
 import { getFileTree, createNote, deleteNote, moveNote, batchTrash, batchMove } from '@api/client';
 import { flushAutoSave } from './noteEditor.svelte';
 import { applyLinkUpdates } from './linkUpdates.svelte';
+import { flushAnnotations } from './pdfViewer.svelte';
 import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
 import { overviewFolderOf, overviewNotePath, pathAfterMove } from '@utils/overviewNote';
@@ -332,10 +333,15 @@ export async function deleteNode(path: string): Promise<string | null> {
   }
 }
 
+/** Save what is still waiting for a save timer, before files move away. */
+async function flushEdits(): Promise<void> {
+  await Promise.all([flushAutoSave(), flushAnnotations()]);
+}
+
 /** Move/rename a note or folder */
 export async function moveNode(oldPath: string, newPath: string): Promise<boolean> {
   try {
-    await flushAutoSave(); // Unsaved edits belong to the old path
+    await flushEdits(); // Unsaved edits belong to the old path
     const result = await moveNote({ old_path: oldPath, new_path: newPath }, currentRootPath || undefined);
     renamePinned(oldPath, newPath);
     renameTabs(oldPath, newPath);
@@ -356,7 +362,7 @@ export async function moveNode(oldPath: string, newPath: string): Promise<boolea
 /** Move several notes or folders to the trash in one request. Returns how many
  *  failed; throws when the request itself fails. */
 export async function trashNodes(paths: string[]): Promise<number> {
-  await flushAutoSave(); // So the trashed copy has the latest edits
+  await flushEdits(); // So the trashed copy has the latest edits
   const result = await batchTrash(paths, currentRootPath || undefined);
   for (const path of result.succeeded) {
     const selected = getSelectedPath();
@@ -372,7 +378,7 @@ export async function trashNodes(paths: string[]): Promise<number> {
  *  and pins follow. Returns how many failed; throws when the request itself
  *  fails. */
 export async function moveNodes(paths: string[], destination: string): Promise<number> {
-  await flushAutoSave(); // Unsaved edits belong to the old path
+  await flushEdits(); // Unsaved edits belong to the old path
   const result = await batchMove(paths, destination, currentRootPath || undefined);
   const folder = destination.split('/').filter((part) => part !== '' && part !== '.');
   for (const path of result.succeeded) {

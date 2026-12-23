@@ -11,6 +11,8 @@ vi.mock('@stores/toast.svelte', () => ({ showToast: vi.fn() }));
 
 import {
   loadAnnotations,
+  reloadAnnotations,
+  flushAnnotations,
   getAnnotations,
   annotationsForPage,
   addNote,
@@ -57,6 +59,33 @@ describe('pdfViewer store — annotations (§55 Phase 2)', () => {
     // Debounced save fires after the timer.
     await vi.advanceTimersByTimeAsync(600);
     expect(mockSave).toHaveBeenCalledWith('p.pdf', expect.arrayContaining([expect.objectContaining({ id })]), undefined);
+  });
+
+  it('opening another PDF saves a waiting edit to the PDF it was made on', async () => {
+    await loadAnnotations('a.pdf');
+    const id = addNote(1, 0.1, 0.1);
+    await loadAnnotations('b.pdf');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(mockSave.mock.calls).toEqual([['a.pdf', [expect.objectContaining({ id })], undefined]]);
+  });
+
+  it('flushAnnotations saves a waiting edit once, and nothing when there is none', async () => {
+    await loadAnnotations('a.pdf');
+    await flushAnnotations();
+    expect(mockSave).not.toHaveBeenCalled();
+    addNote(1, 0.1, 0.1);
+    await flushAnnotations();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloading saves a waiting edit before it reads', async () => {
+    await loadAnnotations('a.pdf', '/root');
+    addNote(1, 0.1, 0.1);
+    mockGet.mockClear();
+    await reloadAnnotations();
+    expect(mockGet).toHaveBeenCalledWith('a.pdf', '/root');
+    expect(mockSave.mock.invocationCallOrder[0]).toBeLessThan(mockGet.mock.invocationCallOrder[0]);
   });
 
   it('annotationsForPage filters by page', async () => {

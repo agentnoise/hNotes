@@ -62,7 +62,7 @@ export interface MoveResponse extends LinkReport {
   path: string;
 }
 
-/** What a move did to `[[links]]` elsewhere: paths of notes and databases. */
+/** What a move did to `[[links]]` elsewhere: paths of notes, databases and PDFs. */
 export interface LinkReport {
   /** Links in these were pointed at the new path. */
   links_updated: string[];
@@ -70,7 +70,7 @@ export interface LinkReport {
   links_broken: string[];
 }
 
-/** A note or database that links to a file. */
+/** A note, database or PDF comment that links to a file. */
 export interface IncomingLink {
   path: string;
   /** The line with the link, or the first text of the database row. */

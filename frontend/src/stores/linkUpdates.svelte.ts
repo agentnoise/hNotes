@@ -8,6 +8,7 @@ import type { LinkReport } from '@app-types/index';
 import { getCurrentDatabasePath, loadDatabase } from './database.svelte';
 import { notifyRestored } from './gitHistoryModal.svelte';
 import { getEditingPath, hasUnsavedChanges } from './noteEditor.svelte';
+import { getAnnotatedPdf, reloadAnnotations } from './pdfViewer.svelte';
 import { showToast } from './toast.svelte';
 
 /** Characters that end or split a `[[link]]`. */
@@ -42,6 +43,8 @@ export function applyLinkUpdates(report: LinkReport, newPath?: string): void {
   if (note !== null && paths.includes(note) && !hasUnsavedChanges()) notifyRestored(note);
   const database = getCurrentDatabasePath();
   if (database !== null && paths.includes(database)) void loadDatabase(database);
+  const pdf = getAnnotatedPdf();
+  if (pdf !== null && paths.includes(pdf)) void reloadAnnotations();
   const message = linkMessage(report, newPath);
   if (message) showToast(message.text, undefined, message.warning ? WARNING_MS : undefined);
 }
