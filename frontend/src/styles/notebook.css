@@ -713,14 +713,9 @@
 [data-layout="notebook"] .leaf .file-tree {
   background: none;
 }
-[data-layout="notebook"] .leaf .today__measure {
-  padding: 4px 28px 32px;
-}
-[data-layout="notebook"] .leaf .today__grid {
-  grid-template-columns: minmax(0, 1fr);
-}
 
-/* The note sits under the book's own line of links, so it needs less air. */
+/* The page sits under the book's own line of links, so it needs less air. */
+[data-layout="notebook"] .nb-page .today__measure,
 [data-layout="notebook"] .nb-page .note-editor__measure {
   padding-top: 20px;
 }

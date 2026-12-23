@@ -217,7 +217,15 @@ const BOOK_SCREENS = [
       await page.click('.nb-more button:has-text("Arrange")');
     },
   },
-  { name: 'today-leaf', url: COPPER, see: '.leaf :text("Recently changed")', open: tapTab('Today') },
+  {
+    name: 'today-both',
+    url: COPPER,
+    see: '.nb-page .today__recent',
+    open: async (page) => {
+      await tapTab('Today')(page);
+      await page.click('button:has-text("Use both pages")');
+    },
+  },
   { name: 'chat', url: COPPER, see: '.leaf .ai-chat-panel', open: (page) => page.click('.nb-chat') },
   { name: 'find', url: COPPER, see: '.find__row:has-text("Garden log")', open: (page) => page.fill('#nb-find', 'garden') },
   { name: 'both-pages', url: COPPER, see: 'button:has-text("Use one page")', open: (page) => page.click('button:has-text("Use both pages")') },
@@ -311,7 +319,7 @@ const BOOK_SCREENS = [
   { name: 'tablet', url: COPPER, see: '.nb-bar', width: 820, height: 1180 },
   { name: 'phone-folder', url: COPPER, see: '.folder-page', width: 390, open: (page) => page.click('.nb-back') },
   { name: 'phone-contents', url: COPPER, see: '.leaf .file-tree >> text=Garden log', width: 390, open: tapBar('Contents') },
-  { name: 'phone-today', url: COPPER, see: '.leaf :text("Recently changed")', width: 390, open: tapBar('Today') },
+  { name: 'phone-today', url: COPPER, see: '.nb-page .today__recent', width: 390, open: tapBar('Today') },
   { name: 'phone-find', url: COPPER, see: '.nb-findsheet input:focus', width: 390, open: tapBar('Find') },
   { name: 'phone-chat', url: COPPER, see: '.leaf .ai-chat-panel', width: 390, open: tapBar('Chat') },
 ];
@@ -371,8 +379,8 @@ async function checkBook(browser, origin, cookie, storage) {
     await gone(page, '.leaf');
     return page.evaluate(() => document.activeElement?.textContent?.trim() === 'Contents');
   });
-  await step('Chat takes the place of Today, and closing it shows the folder', async () => {
-    await page.click('.tab:has-text("Today")');
+  await step('Chat takes the place of Contents, and closing it shows the folder', async () => {
+    await page.click('.tab:has-text("Contents")');
     await page.click('.nb-chat');
     await page.waitForSelector('.leaf .ai-chat-panel');
     if ((await page.locator('.leaf').count()) !== 1) await page.waitForFunction(() => document.querySelectorAll('.leaf').length === 1);
@@ -497,10 +505,25 @@ async function checkBook(browser, origin, cookie, storage) {
       return Math.abs(wrap.clientWidth - wrap.querySelector('canvas').clientWidth) < 2;
     });
   });
-  await step('Today is never open twice', async () => {
-    await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
+  await step('Today opens as a page, beside the chat too, and Back leaves it', async () => {
+    await page.goto(`${origin}${COPPER}`, { waitUntil: 'networkidle' });
+    await page.click('.nb-chat');
     await page.click('.tab:has-text("Today")');
-    return (await page.locator('.today__title').count()) === 1;
+    await at(page, '/today');
+    await page.locator('.nb-page .today__title').waitFor();
+    if (!(await page.locator('.leaf .ai-chat-panel').isVisible())) return false;
+    await page.keyboard.press('Escape');
+    await gone(page, '.leaf');
+    await page.click('.tab:has-text("Settings")');
+    await page.waitForSelector('.settings-page');
+    await page.click('.tab:has-text("Today")');
+    await gone(page, '.insert');
+    if ((await page.locator('.today__title').count()) !== 1) return false;
+    await page.goto(`${origin}${COPPER}`, { waitUntil: 'networkidle' });
+    await page.click('.tab:has-text("Today")');
+    await at(page, '/today');
+    await page.goBack();
+    await at(page, 'Copper.md');
   });
   await step('Folders can be moved, given a tab, a color and a picture, and keep them', async () => {
     const tabs = () => page.locator('.tab--folder').allInnerTexts();
@@ -700,12 +723,12 @@ async function checkBook(browser, origin, cookie, storage) {
     await at(page, 'Garden log.md');
     await gone(page, '.insert');
   });
-  await step('Settings takes the place of the Index, Today folds over it, Escape closes one after the other', async () => {
+  await step('Settings takes the place of the Index, Contents folds over it, Escape closes one after the other', async () => {
     await page.click('.tab:has-text("Index")');
     await page.click('.tab:has-text("Settings")');
     await page.waitForSelector('.settings-page');
     if (await page.locator('.insert--map').count()) return false;
-    await page.click('.tab:has-text("Today")');
+    await page.click('.tab:has-text("Contents")');
     await page.waitForSelector('.leaf');
     await page.keyboard.press('Escape');
     await gone(page, '.leaf');
@@ -761,13 +784,13 @@ async function checkBook(browser, origin, cookie, storage) {
   ]) {
     const moving = await open({ ...options, reducedMotion: 'no-preference' });
     await step(`A leaf moves in and out on a ${what}`, async () => {
-      const today = moving.locator('.nb-tabs .tab--today, .nb-bar button:has-text("Today")');
+      const chat = moving.locator('.nb-chat, .nb-bar button:has-text("Chat")');
       const animated = () => moving.evaluate(() => (document.querySelector('.leaf')?.getAnimations().length ?? 0) > 0);
-      await today.click();
+      await chat.click();
       await moving.waitForSelector('.leaf', { state: 'attached' });
       const into = await animated();
       await moving.waitForFunction(() => document.querySelector('.leaf').getAnimations().length === 0);
-      await today.click();
+      await chat.click();
       const out = await animated();
       await gone(moving, '.leaf');
       return into && out;
@@ -1137,6 +1160,8 @@ async function checkLook(browser, look) {
 
 const only = process.env.HNOTES_TEST_LOOKS?.split(',');
 if (part && part !== 'screens' && part !== 'steps') throw new Error(`HNOTES_TEST_PART is screens or steps, not ${part}`);
+const unknown = only?.filter((name) => !LOOKS.some((l) => l.name === name));
+if (unknown?.length) throw new Error(`HNOTES_TEST_LOOKS has no look called ${unknown.join(', ')}`);
 const looks = LOOKS.filter((l) => !only || only.includes(l.name));
 const browser = await chromium.launch({ executablePath: process.env.HNOTES_TEST_BROWSER || undefined });
 try {
