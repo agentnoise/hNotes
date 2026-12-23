@@ -695,8 +695,16 @@ Assets are stored in `.assets/images/` under the workspace root. Valid image typ
 | GET    | `/api/v1/themes/:id`    | Get a specific theme      |
 | PUT    | `/api/v1/themes/:id`    | Update a theme            |
 | DELETE | `/api/v1/themes/:id`    | Delete a theme            |
+| PUT    | `/api/v1/themes/scope`  | Set whether the theme is global or per workspace |
+| PUT    | `/api/v1/themes/preferred` | Set the light and dark themes the day/night button swaps between |
 
-See "Themes" in hnotes Docs for full details.
+**Create**: `{"name": "Ocean", "light": {"--color-text-primary": "#006064"}, "dark": {...}}`. Returns `201` with the theme and its `id`. `light` and `dark` map CSS custom properties to values; every key must start with `--`. Names must be unique, ignoring case (`409`). **Update** takes any of the same fields. **List** returns `id`, `name`, `light_count` and `dark_count` only.
+
+**Active theme**: `{"theme_id": "<id or null>", "mode": "almanac-night"}`. `theme_id: null` means no custom theme. `mode` is one of the built-in themes: `light`, `dark`, `peaches`, `midnight-mint`, `ancient-bronze`, `concrete-mahogany`, `almanac-day`, `almanac-night`. An unknown `theme_id` returns `404`. All three `active`, `scope` and `preferred` endpoints return the full state: `theme_id`, `mode`, `scope`, `preferred_light`, `preferred_dark`.
+
+**Scope**: `{"scope": "global"}` or `{"scope": "per-workspace"}`. **Preferred**: `{"light": "<mode>", "dark": "<mode>"}`, each optional.
+
+Custom themes are stored in `themes.json` and the active theme in `active_theme.json`, both in the data directory. Built-in themes live in the frontend (`frontend/src/styles/theme.css`). User guide: "Themes" in hnotes Docs.
 
 ### Workspaces
 
@@ -709,7 +717,28 @@ See "Themes" in hnotes Docs for full details.
 | PUT    | `/api/v1/workspaces/:id`    | Update a workspace       |
 | DELETE | `/api/v1/workspaces/:id`    | Delete a workspace       |
 
-See "Workspaces" in hnotes Docs for full details.
+**Create**: `{"name": "Personal", "root_path": "/home/user/MyNotes", "settings": {}, "initialize": true, "starter_folders": true}`. Only `name` and `root_path` are required.
+
+- `root_path` must be absolute and exist, and can't be inside or contain another workspace's root (`400`). Names must be unique, ignoring case (`409`).
+- `initialize` (default `false`): a folder with no `.hnotes-workspace` marker is refused with `400` and code `MARKER_MISSING` unless this is `true`, which writes the marker.
+- `starter_folders`: a folder that already has visible files is left alone. The response's `starter_folders` says whether they were added; it is absent when not asked for.
+
+**Response**: `id`, `name`, `root_path`, `settings` (a flat string map), `created_at` (Unix seconds), `open_tabs`, `active_tab`.
+
+**Update** takes any of `name`, `root_path`, `initialize`, `settings`, `open_tabs` and `active_tab`. `settings` is replaced as a whole. For `open_tabs` and `active_tab`, `null` clears the value and leaving the field out keeps it.
+
+**Delete** never deletes files on disk, and clears the active workspace if it was that one. **Active workspace**: `{"workspace_id": "<id>"}`; `GET` returns `404` when none is set.
+
+Workspaces are stored in `.workspaces.json` in the data directory. User guide: "Workspaces" in hnotes Docs.
+
+### Workspace Settings Documents
+
+| Method | Path                                    | Description                              |
+| ------ | --------------------------------------- | ---------------------------------------- |
+| GET    | `/api/v1/workspace-config?root=`        | Every settings document, keyed by name   |
+| PUT    | `/api/v1/workspace-config/:name?root=`  | Replace one document (returns `204`)     |
+
+The user's own settings, one JSON document per group, stored in the workspace at `<root>/.hnotes/config/<name>.json` so they travel with it and are tracked by git. Names are lowercase letters, digits and dashes, up to 64 characters. The backend stores the JSON as is; the frontend owns each shape (`registerConfigBinding` in `@stores/workspaceConfig.svelte`).
 
 ### Plugin Endpoints
 
