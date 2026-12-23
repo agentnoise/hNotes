@@ -16,13 +16,17 @@
 
   let editing = $state(false);
   let editValue = $state('');
-  let inputEl: HTMLInputElement | null = $state(null);
+  let inputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
+
+  /** A one-line field would join the lines of the text for good. */
+  let manyLines = $state(false);
 
   const displayValue = $derived(typeof value === 'string' ? value : String(value ?? ''));
 
   function startEdit(): void {
     editing = true;
     editValue = displayValue;
+    manyLines = displayValue.includes('\n');
     requestAnimationFrame(() => {
       if (inputEl) {
         inputEl.focus();
@@ -43,7 +47,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !(manyLines && event.shiftKey)) {
       event.preventDefault();
       handleSave();
     } else if (event.key === 'Escape') {
@@ -53,7 +57,16 @@
   }
 </script>
 
-{#if editing}
+{#if editing && manyLines}
+  <textarea
+    class="db-cell-input"
+    rows={Math.min(8, editValue.split('\n').length)}
+    bind:value={editValue}
+    bind:this={inputEl}
+    onblur={handleSave}
+    onkeydown={handleKeydown}
+  ></textarea>
+{:else if editing}
   <input
     class="db-cell-input"
     type="text"

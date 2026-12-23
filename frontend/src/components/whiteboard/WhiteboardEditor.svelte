@@ -59,6 +59,7 @@
   // useSketchyHelpers' migrateLegacyHatchFields. No direct import here.
   import { installRoughPatch } from '@utils/roughRenderPatch';
   import PromptModal from '@components/PromptModal.svelte';
+  import { PAPERS, type Paper } from './paper';
   import WhiteboardToolbar from './WhiteboardToolbar.svelte';
   import WhiteboardPropertyBar from './WhiteboardPropertyBar.svelte';
   import WhiteboardFloatingPropertyBar from './WhiteboardFloatingPropertyBar.svelte';
@@ -129,6 +130,13 @@
    *  on reload; if missing, the prop default applies. */
   let mode = $state<'standard' | 'handwritten'>(modeProp);
   const isWrittenNote = $derived(mode === 'handwritten');
+  /** What a written note is written on; saved with it. */
+  let paper = $state<Paper>('lines');
+
+  function setPaper(next: Paper): void {
+    paper = next;
+    persist();
+  }
 
   type Tool = 'select' | 'pen' | 'eraser' | 'lasso' | 'rect' | 'ellipse' | 'diamond' | 'line' | 'text' | 'frame' | 'connector';
 
@@ -941,6 +949,7 @@
       kind: 'whiteboard',
       version: 1,
       mode,
+      ...(isWrittenNote && paper !== 'lines' ? { paper } : {}),
       fabric: canvas.toObject(HNOTES_CUSTOM_PROPS),
       viewport: canvas.viewportTransform,
     });
@@ -1298,6 +1307,7 @@
     canvas.setDimensions({ width: wrapEl.clientWidth, height: wrapEl.clientHeight });
     canvas.requestRenderAll();
   }
+  let wrapWatcher: ResizeObserver | null = null;
   function handleResize(): void { fitCanvasToWrap(); }
 
   onMount(() => {
@@ -1352,7 +1362,7 @@
       (canvas as unknown as { __roughCanvas: RoughCanvas }).__roughCanvas = roughCanvas;
       fitCanvasToWrap();
       const data = getCurrentData() as
-        | { fabric?: object; viewport?: number[]; mode?: string }
+        | { fabric?: object; viewport?: number[]; mode?: string; paper?: string }
         | null;
       // §58/§59 — pick up the saved mode first so subsequent setup
       // (viewport restore, toolbar gating, bg swap) sees the right
@@ -1361,6 +1371,7 @@
       // same restricted layout). Anything else falls back to the
       // prop default.
       const savedMode = data?.mode;
+      paper = PAPERS.find((p) => p === data?.paper) ?? 'lines';
       if (savedMode === 'handwritten' || savedMode === 'notebook') {
         mode = 'handwritten';
       } else if (savedMode === 'standard') {
@@ -1596,7 +1607,10 @@
       canvas.on('after:render', syncBgFromViewport);
       syncBgFromViewport();
 
-      window.addEventListener('resize', handleResize);
+      // Not the window: the canvas also gets more or less room from what is
+      // beside it.
+      wrapWatcher = new ResizeObserver(handleResize);
+      wrapWatcher.observe(wrapEl);
       window.addEventListener('keydown', onWindowKeyDown);
       window.addEventListener('keyup', onWindowKeyUp);
       window.addEventListener('blur', onWindowBlur);
@@ -1653,7 +1667,7 @@
       // the fractional positions, making every ~Nth line appear
       // thicker than its neighbours.
       bgY = Math.round(vt[5]);
-      bgSize = NOTEBOOK_LINE_GAP;
+      bgSize = paper === 'dots' ? BG_GAP : NOTEBOOK_LINE_GAP;
       return;
     }
     const zoom = vt[0];
@@ -1699,7 +1713,7 @@
   });
 
   onDestroy(() => {
-    window.removeEventListener('resize', handleResize);
+    wrapWatcher?.disconnect();
     window.removeEventListener('keydown', onWindowKeyDown);
     window.removeEventListener('keyup', onWindowKeyUp);
     window.removeEventListener('blur', onWindowBlur);
@@ -1730,7 +1744,7 @@
   {:else if error}
     <div class="wb-message wb-error">{error}</div>
   {/if}
-  <div class="wb-body" class:wb-hidden={loading || !!error}>
+  <div class="wb-body" class:wb-body--ink={isWrittenNote} class:wb-hidden={loading || !!error}>
     <WhiteboardToolbar
       {tool}
       {frameDraw}
@@ -1740,6 +1754,8 @@
       {saving}
       {dirty}
       {mode}
+      {paper}
+      {setPaper}
       {applyTool}
       {groupSelected}
       {ungroupSelected}
@@ -1772,7 +1788,8 @@
 
     <div
       class="wb-canvas-wrap"
-      class:wb-canvas-wrap--writtenNote={isWrittenNote}
+      class:wb-canvas-wrap--writtenNote={isWrittenNote && paper === 'lines'}
+      class:wb-canvas-wrap--plain={isWrittenNote && paper === 'plain'}
       bind:this={wrapEl}
       style:--wb-bg-x="{bgX}px"
       style:--wb-bg-y="{bgY}px"
@@ -1890,14 +1907,18 @@
         to right,
         transparent 0,
         transparent 62px,
-        var(--color-interactive) 62px,
-        var(--color-interactive) 63px,
+        var(--wb-margin, var(--color-interactive)) 62px,
+        var(--wb-margin, var(--color-interactive)) 63px,
         transparent 63px
       ),
       var(--wb-writtenNote-line-bg);
     background-position: 0 0, 0 var(--wb-bg-y, 0);
     background-size: 100% 100%, 100% var(--wb-bg-size, 38px);
     background-repeat: no-repeat, repeat-y;
+  }
+
+  .wb-canvas-wrap--plain {
+    background-image: none;
   }
 
   /* §59 P2 — note-node HTML overlay. The container is mounted above fabric's

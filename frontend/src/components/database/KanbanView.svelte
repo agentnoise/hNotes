@@ -15,9 +15,12 @@
     dbId: string;
     columns: ColumnDef[];
     rows: DatabaseRow[];
+    /** Show a row on a page of its own (Notebook), in place of in its card. */
+    onOpenRow?: (rowId: string) => void;
+    openRowId?: string | null;
   }
 
-  let { dbId, columns, rows }: Props = $props();
+  let { dbId, columns, rows, onOpenRow, openRowId = null }: Props = $props();
 
   /** Select and multi_select columns eligible for grouping */
   const groupingCandidates = $derived(
@@ -139,6 +142,7 @@
       if (rowId && groupingColumn && groupKey !== '__uncategorized__') {
         storeUpdateCell(dbId, rowId, groupingColumn.id, groupKey);
       }
+      if (rowId) onOpenRow?.(rowId);
     });
   }
 
@@ -246,7 +250,7 @@
         >
           <div class="kanban-column-header">
             <span class="kanban-column-title">{getGroupLabel(groupKey)}</span>
-            <span class="kanban-column-count">({getGroupCount(groupKey)})</span>
+            <span class="kanban-column-count">{onOpenRow ? getGroupCount(groupKey) : `(${getGroupCount(groupKey)})`}</span>
           </div>
           <div class="kanban-column-cards">
             {#each (grouped().get(groupKey) ?? []) as row (row.id)}
@@ -255,6 +259,8 @@
                 columns={columns}
                 groupingColumnId={effectiveGroupingColumnId ?? ''}
                 {dbId}
+                onOpen={onOpenRow && (() => onOpenRow(row.id))}
+                open={openRowId === row.id}
               />
             {/each}
             <button class="kanban-add-card" onclick={() => handleAddCard(groupKey)}>

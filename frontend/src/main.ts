@@ -9,6 +9,7 @@
  */
 import './styles/theme.css';
 import './styles/notebook.css';
+import './styles/notebook-views.css';
 import { mount } from 'svelte';
 import { initTheme } from '@stores/theme.svelte';
 import App from './App.svelte';

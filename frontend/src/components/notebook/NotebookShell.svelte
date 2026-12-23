@@ -18,8 +18,10 @@
   import FigureSpread from '@components/notebook/FigureSpread.svelte';
   import FolderTrail from '@components/notebook/FolderTrail.svelte';
   import JournalPage from '@components/notebook/JournalPage.svelte';
+  import MarksPage from '@components/notebook/MarksPage.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
   import PageMenu, { type PageMenuItem } from '@components/notebook/PageMenu.svelte';
+  import RowPage from '@components/notebook/RowPage.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
   import {
     getLeaf,
@@ -36,6 +38,9 @@
     rememberPage,
     getHeldFolder,
     holdFolder,
+    getBeside,
+    openBeside,
+    closeBeside,
     isWriting,
     getBannerAction,
     watchWindowSize,
@@ -112,6 +117,7 @@
   const leaf = $derived(getLeaf());
   const onePage = $derived(isOnePage());
   const across = $derived(opensAcross(active));
+  const beside = $derived(across ? getBeside() : null);
   const ready = $derived(getWorkspaces().length > 0);
   const folders = $derived(tabFolders(getTree(), getFolderTabs()).slice(0, MAX_FOLDER_TABS));
   const tab = $derived(tabOf(folders, folder));
@@ -135,8 +141,14 @@
 
   /** Whether the folder is on the left page: not while a page uses both, and
    *  on a one-page window only when turned to. */
-  const folderShown = $derived(onePage ? getPage() === 'left' : !(across || usesBothPages()));
-  const leftShown = $derived(folderShown || leaf !== null);
+  const folderShown = $derived(
+    onePage ? getPage() === 'left' : across ? beside?.show === 'folder' : !usesBothPages(),
+  );
+  /** A row or the marks of a PDF, on the left page. */
+  const detail = $derived(folderShown || beside?.show === 'folder' ? null : beside);
+  const leftShown = $derived(folderShown || detail !== null || leaf !== null);
+  /** Whether the open page has the whole book. */
+  const spread = $derived(across ? beside === null : usesBothPages());
 
   let findOpen = $state(false);
   /** Contents shows the arranging tools in place of the file tree. */
@@ -196,7 +208,26 @@
     if (!isFocusMode()) return;
     untrack(() => {
       exitFocusMode();
-      setBothPages(!usesBothPages());
+      useSpread(!spread);
+    });
+  });
+
+  /** Give the open page both pages, or show what is on the left again. */
+  function useSpread(both: boolean): void {
+    if (!across) setBothPages(both);
+    else if (both) closeBeside();
+    else openBeside({ show: 'folder' });
+  }
+
+  // What is beside a view belongs to it. The folder stays for the next view
+  // in the same folder.
+  let besideFolder = '';
+  $effect(() => {
+    void active;
+    untrack(() => {
+      const own = shownFolder;
+      if (getBeside()?.show !== 'folder' || own !== besideFolder) closeBeside();
+      besideFolder = own;
     });
   });
 
@@ -273,9 +304,10 @@
 
   onMount(() => {
     function onKeydown(e: KeyboardEvent): void {
-      if (e.key !== 'Escape' || e.defaultPrevented || getLeaf() === null) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || !(getLeaf() ?? detail)) return;
       if (document.querySelector('.modal-overlay, .context-menu-overlay, .click-overlay, [role="dialog"]')) return;
-      closeLeaf();
+      if (getLeaf()) closeLeaf();
+      else closeBeside();
     }
     window.addEventListener('keydown', onKeydown);
     return () => window.removeEventListener('keydown', onKeydown);
@@ -296,7 +328,7 @@
   }
 
   function onTouchStart(e: TouchEvent): void {
-    const single = onePage && e.touches.length === 1 && !(across && getPage() === 'right');
+    const single = onePage && e.touches.length === 1 && !(across && !leftShown);
     touch = single && !ownsSideways(e.target) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
   }
 
@@ -308,7 +340,9 @@
     const dx = e.changedTouches[0].clientX - from.x;
     const dy = e.changedTouches[0].clientY - from.y;
     if (Math.abs(dx) < SWIPE_DISTANCE || Math.abs(dx) < Math.abs(dy) * 2) return;
-    if (dx > 0 && leaf === null) turnTo('left');
+    if (detail && leaf === null) {
+      if (dx < 0) closeBeside();
+    } else if (dx > 0 && leaf === null) turnTo('left');
     else if (dx < 0 && leaf !== null) closeLeaf();
     else if (dx < 0) turnTo('right');
   }
@@ -346,6 +380,15 @@
               onOpenPage={openFromLeft}
               onGo={() => turnTo('right')}
             />
+          {/if}
+        </div>
+      {/if}
+      {#if detail && active}
+        <div class="nb-under" inert={leaf !== null}>
+          {#if detail.show === 'row'}
+            <RowPage id={detail.id} />
+          {:else if detail.show === 'marks'}
+            <MarksPage pdf={active} />
           {/if}
         </div>
       {/if}
@@ -399,6 +442,9 @@
             <button type="button" class="nb-link" onclick={() => openLeaf('contents')}>Contents</button>
           {/if}
         {/if}
+        {#if across && active && kind !== 'database'}
+          <h1 class="nb-name">{pageName(active)}</h1>
+        {/if}
         <div class="nb-actions">
           {#if kind === 'note' && active}
             {@const pinned = isPinned(active)}
@@ -418,9 +464,9 @@
             </button>
             <PageMenu label="More for this note" items={noteMenu}><Ellipsis size={18} strokeWidth={2} /></PageMenu>
           {/if}
-          {#if !across && !onePage}
-            <button type="button" class="nb-link" aria-pressed={usesBothPages()} onclick={() => setBothPages(!usesBothPages())}>
-              {usesBothPages() ? 'Use one page' : 'Use both pages'}
+          {#if !onePage}
+            <button type="button" class="nb-link" aria-pressed={spread} onclick={() => useSpread(!spread)}>
+              {across && spread ? 'Show the left page' : spread ? 'Use one page' : 'Use both pages'}
             </button>
           {/if}
         </div>
@@ -436,7 +482,7 @@
           <AppRouter />
         </main>
       </div>
-      {#if kind === 'note' && place && place.total > 0 && !onePage && !isWriting()}
+      {#if (kind === 'note' || kind === 'database') && place && place.total > 0 && !onePage && !isWriting()}
         <nav class="nb-foot" aria-label="Pages in this folder">
           <button type="button" class="nb-link" disabled={!place.previous} onclick={() => turnPage(place.previous)}>Previous page</button>
           <span>{place.number ? `${place.number} of ${place.total}` : place.total === 1 ? '1 page' : `${place.total} pages`}</span>
@@ -555,7 +601,12 @@
   }
 
   /* The fold between the pages. */
-  .nb-right--seam {
+  .nb-right--seam::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
     box-shadow:
       inset 1px 0 0 var(--color-border-primary),
       inset 24px 0 24px -24px var(--nb-seam);
@@ -587,6 +638,19 @@
 
   .nb-head :global(.trail) {
     margin: 0;
+  }
+
+  /* The name of a view that has no heading of its own. */
+  .nb-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--color-text-heading);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .nb-actions {

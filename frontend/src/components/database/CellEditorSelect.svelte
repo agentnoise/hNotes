@@ -4,6 +4,7 @@
    * Click-to-edit enters edit mode. Select or Blur saves; Escape cancels.
    */
   import type { ColumnDef } from '@app-types/index';
+  import { optionColor } from '@utils/databaseRow';
 
   interface Props {
     value: unknown;
@@ -69,7 +70,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <span class="db-cell-display" onclick={startEdit} role="button" tabindex="0">
     {#if displayValue}
-      <span class="db-select-pill">{displayValue}</span>
+      <span class="db-select-pill" style:--option="var(--nb-tab-{optionColor(options, displayValue)})">{displayValue}</span>
     {:else}
       <span class="db-cell-placeholder">{column.name}</span>
     {/if}

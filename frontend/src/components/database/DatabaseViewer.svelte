@@ -37,6 +37,9 @@
     type ActiveFilter,
   } from '@hooks/useDatabaseSortFilter';
 
+  import { isNotebookLayout } from '@stores/layout.svelte';
+  import { getOpenRow, openBeside } from '@stores/notebook.svelte';
+
   interface Props {
     databaseId: string;
   }
@@ -126,8 +129,12 @@
 
   async function handleAddRow(): Promise<void> {
     if (!schema) return;
-    await storeAddRow(schema.id);
+    const id = await storeAddRow(schema.id);
+    if (id) openRow?.(id);
   }
+
+  /** In the Notebook layout a row opens on the left page. */
+  const openRow = $derived(isNotebookLayout() ? (id: string) => openBeside({ show: 'row', id }) : undefined);
 
   function handleDeleteRows(rowIds: string[]): void {
     if (schema) void storeDeleteRows(schema.id, rowIds);
@@ -443,12 +450,16 @@
         onAddColumnClick={handleAddColumnClick}
         onCellSave={handleCellSave}
         onDeleteRows={handleDeleteRows}
+        onOpenRow={openRow}
+        openRowId={getOpenRow()}
       />
     {:else}
       <KanbanView
         dbId={schema.id}
         columns={schema.columns}
         rows={data}
+        onOpenRow={openRow}
+        openRowId={getOpenRow()}
       />
     {/if}
 

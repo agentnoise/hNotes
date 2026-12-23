@@ -10,41 +10,31 @@
    *   - Edit popover (comment / color / delete) + an annotation sidebar.
    * Annotations persist to a JSON sidecar via the pdfViewer store.
    *
-   * Layering: canvas (bottom) → text layer (selectable) → annotation layer.
-   * The annotation layer is pointer-events:none so it never blocks text
-   * selection; its markers/highlight-rects opt back into pointer events, and a
-   * full-surface click-catcher is mounted only while the note tool is active.
+   * `PdfPage` draws a page with its text and annotations. This component has
+   * the document, the tools, and which page (or two facing pages) to show.
    */
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import * as pdfjsLib from 'pdfjs-dist';
   import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-  import type {
-    PDFDocumentProxy,
-    PDFDocumentLoadingTask,
-    RenderTask,
-    PDFPageProxy,
-    PageViewport,
-  } from 'pdfjs-dist';
+  import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
+  import PdfPage from '@components/PdfPage.svelte';
   import { getAssetUrl } from '@utils/assetUrls';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import {
     loadAnnotations,
-    annotationsForPage,
     getAnnotations,
+    getAnnotationsInOrder,
     getActiveTool,
     toggleTool,
-    getSelected,
     getSelectedId,
     select,
-    addNote,
-    addHighlight,
-    updateAnnotation,
-    deleteAnnotation,
+    hasFacingPages,
+    setFacingPages,
     getPdfDeepLink,
   } from '@stores/pdfViewer.svelte';
-  import { resolveWikilinkClick } from '@stores/wikilinkCreate.svelte';
-  import { showToast } from '@stores/toast.svelte';
-  import { renderMarkdown } from '@utils/markdown';
+  import { isNotebookLayout } from '@stores/layout.svelte';
+  import { closeBeside, closeLeaf, getBeside, getLeaf, isOnePage, openBeside } from '@stores/notebook.svelte';
+  import { pagesShown } from '@utils/pdfSpread';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import ZoomIn from 'lucide-svelte/icons/zoom-in';
@@ -52,9 +42,6 @@
   import StickyNote from 'lucide-svelte/icons/sticky-note';
   import Highlighter from 'lucide-svelte/icons/highlighter';
   import PanelLeft from 'lucide-svelte/icons/panel-left';
-  import Trash2 from 'lucide-svelte/icons/trash-2';
-  import Link from 'lucide-svelte/icons/link';
-  import X from 'lucide-svelte/icons/x';
 
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -63,14 +50,10 @@
   }
   let { path }: Props = $props();
 
-  let canvasEl = $state<HTMLCanvasElement>();
-  let textLayerEl = $state<HTMLDivElement>();
   let scrollEl = $state<HTMLDivElement>();
 
-  let doc: PDFDocumentProxy | null = null;
+  let doc = $state.raw<PDFDocumentProxy | null>(null);
   let loadingTask: PDFDocumentLoadingTask | null = null;
-  let renderTask: RenderTask | null = null;
-  let renderToken = 0;
 
   let numPages = $state(0);
   let page = $state(1);
@@ -79,32 +62,56 @@
   let scale = $state(1);
   let loading = $state(true);
   let error = $state<string | null>(null);
-  let pageW = $state(0);
-  let pageH = $state(0);
+  /** What is on screen. Follows `page` once its size is known. */
+  let shown = $state.raw<{ pages: number[]; scale: number } | null>(null);
   let showSidebar = $state(false);
 
   const MIN_SCALE = 0.25;
   const MAX_SCALE = 5;
-  const NOTE_COLORS = ['#ffd400', '#ff8a5b', '#7bd88f', '#6fb1ff', '#d98cff'];
 
   const tool = $derived(getActiveTool());
   const allAnnos = $derived(getAnnotations());
-  const pageAnnos = $derived(annotationsForPage(page));
-  const pageNotes = $derived(pageAnnos.filter((a) => a.type === 'note' && a.position));
-  const pageHighlights = $derived(pageAnnos.filter((a) => a.type === 'highlight' && a.text_range?.rects?.length));
   const selectedId = $derived(getSelectedId());
-  const selected = $derived(getSelected());
-  const sidebarAnnos = $derived([...allAnnos].sort((a, b) => a.page - b.page || a.created_at - b.created_at));
-  // Where to anchor the edit popover for the selected annotation on this page.
-  const popoverAnchor = $derived.by(() => {
-    if (!selected || selected.page !== page) return null;
-    if (selected.type === 'note' && selected.position) return selected.position;
-    const r = selected.text_range?.rects?.[0];
-    if (selected.type === 'highlight' && r) return { x: r[0], y: r[1] };
-    return null;
+  const sidebarAnnos = $derived(getAnnotationsInOrder());
+
+  /** In the Notebook layout the annotations are on the left page, and two
+   *  pages can face each other when the viewer has the whole book. */
+  const book = $derived(isNotebookLayout());
+  const marksShown = $derived(getBeside()?.show === 'marks');
+  const facing = $derived(book && hasFacingPages() && !isOnePage() && getBeside() === null && getLeaf() === null);
+  const pages = $derived(pagesShown(page, numPages, facing));
+
+  function toggleMarks(): void {
+    if (marksShown) closeBeside();
+    else openBeside({ show: 'marks' });
+  }
+
+  function toggleFacing(): void {
+    setFacingPages(!facing);
+    if (facing || !hasFacingPages()) return;
+    // No room for two while something is on the left.
+    closeLeaf();
+    closeBeside();
+  }
+
+  // One page or two: draw again.
+  $effect(() => {
+    void facing;
+    untrack(() => {
+      pageInput = String(pages[0]);
+      void renderPage();
+    });
   });
 
-  const clamp = (v: number): number => Math.min(1, Math.max(0, v));
+  // The book gives the viewer more or less room as its left page comes and goes.
+  $effect(() => {
+    if (!book || !scrollEl) return;
+    const watcher = new ResizeObserver(() => {
+      if (fitMode !== 'custom') void renderPage();
+    });
+    watcher.observe(scrollEl);
+    return () => watcher.disconnect();
+  });
 
   // §55 Phase 2c — apply an incoming deep-link (`#page=`/`#anno=`) once the PDF
   // is showing. Depends on annotations so an `#anno=` request that arrives
@@ -129,27 +136,6 @@
     }
   });
 
-  /** Copy a deep-link to this annotation (`[[pdf#anno=id]]`) to the clipboard. */
-  async function copyAnnotationLink(id: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(`[[${path}#anno=${id}]]`);
-      showToast('Annotation link copied');
-    } catch {
-      showToast('Couldn’t copy link');
-    }
-  }
-
-  /** Make [[wikilinks]] inside a rendered comment clickable (open in-app). */
-  function onCommentClick(e: MouseEvent): void {
-    const a = (e.target as HTMLElement).closest('a.wikilink') as HTMLElement | null;
-    if (!a) return;
-    e.preventDefault();
-    const target = a.dataset.wikilink;
-    if (target) resolveWikilinkClick(target);
-  }
-
-  const root = getActiveWorkspace()?.root_path;
-
   onMount(async () => {
     const root = getActiveWorkspace()?.root_path;
     try {
@@ -171,7 +157,7 @@
   });
 
   onDestroy(() => {
-    renderTask?.cancel();
+    showToken++;
     void loadingTask?.destroy();
     void doc?.destroy();
   });
@@ -181,79 +167,41 @@
     const p = await doc.getPage(page);
     const base = p.getViewport({ scale: 1 });
     const pad = 32;
-    const availW = scrollEl.clientWidth - pad;
+    const availW = (scrollEl.clientWidth - pad) / (facing ? 2 : 1);
     const availH = scrollEl.clientHeight - pad;
     const wScale = availW / base.width;
     return mode === 'width' ? wScale : Math.min(wScale, availH / base.height);
   }
 
+  /** Overtaken by a newer call when this has moved on. */
+  let showToken = 0;
+
+  /** Put the page (or the pair it is in) on screen at the right size. */
   async function renderPage(): Promise<void> {
-    if (!doc || !canvasEl) return;
-    renderTask?.cancel();
-    const myToken = ++renderToken;
-
-    if (fitMode !== 'custom') {
-      scale = await computeFitScale(fitMode);
-    }
-    const p = await doc.getPage(page);
-    // Overtaken while waiting: two renders can't share the canvas.
-    if (myToken !== renderToken || !canvasEl) return;
-    const dpr = window.devicePixelRatio || 1;
-    const viewport = p.getViewport({ scale });
-    const ctx = canvasEl.getContext('2d');
-    if (!ctx) return;
-
-    pageW = Math.floor(viewport.width);
-    pageH = Math.floor(viewport.height);
-    canvasEl.width = Math.floor(viewport.width * dpr);
-    canvasEl.height = Math.floor(viewport.height * dpr);
-    canvasEl.style.width = `${pageW}px`;
-    canvasEl.style.height = `${pageH}px`;
-
-    renderTask = p.render({
-      canvasContext: ctx,
-      viewport,
-      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
-    });
+    if (!doc) return;
+    const myToken = ++showToken;
+    let next = scale;
     try {
-      await renderTask.promise;
+      if (fitMode !== 'custom') next = await computeFitScale(fitMode);
     } catch (e) {
-      if ((e as { name?: string })?.name !== 'RenderingCancelledException') {
-        error = `Render failed: ${(e as Error)?.message ?? 'unknown error'}`;
-      }
-      return;
+      if (myToken === showToken) error = `Render failed: ${(e as Error)?.message ?? 'unknown error'}`;
     }
-    if (myToken === renderToken) {
-      await renderTextLayer(p, viewport, myToken);
-    }
-  }
-
-  /** Render the selectable text layer over the canvas. Spans get %-positions
-   *  (zoom-independent) and font-size via `--scale-factor`, which we set. */
-  async function renderTextLayer(p: PDFPageProxy, viewport: PageViewport, myToken: number): Promise<void> {
-    if (!textLayerEl) return;
-    textLayerEl.replaceChildren();
-    textLayerEl.style.setProperty('--scale-factor', String(viewport.scale));
-    try {
-      const layer = new pdfjsLib.TextLayer({
-        textContentSource: p.streamTextContent(),
-        container: textLayerEl,
-        viewport,
-      });
-      await layer.render();
-      // A newer render superseded us — drop these spans.
-      if (myToken !== renderToken) textLayerEl.replaceChildren();
-    } catch {
-      // Text layer is best-effort; without it, highlighting just won't work.
-    }
+    if (myToken !== showToken) return;
+    scale = next;
+    shown = { pages: pagesShown(page, numPages, facing), scale };
   }
 
   function goToPage(n: number): void {
     const clamped = Math.min(Math.max(1, Math.floor(n)), numPages || 1);
     if (clamped === page) return;
     page = clamped;
-    pageInput = String(clamped);
+    pageInput = String(pagesShown(clamped, numPages, facing)[0]);
     void renderPage();
+  }
+
+  /** One page on or back, or one pair. */
+  function turn(by: 1 | -1): void {
+    goToPage(by > 0 ? pages[pages.length - 1] + 1 : pages[0] - 1);
   }
 
   function commitPageInput(): void {
@@ -273,39 +221,6 @@
     void renderPage();
   }
 
-  /** Note tool: click the catcher to drop a note at a page-relative position. */
-  function placeNote(e: MouseEvent): void {
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    addNote(page, clamp((e.clientX - rect.left) / rect.width), clamp((e.clientY - rect.top) / rect.height));
-  }
-
-  /** Highlight tool: on mouseup, turn the current text selection into a
-   *  highlight (one normalized rect per line). */
-  function captureHighlight(): void {
-    if (tool !== 'highlight' || !textLayerEl) return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
-    if (!textLayerEl.contains(sel.anchorNode) && !textLayerEl.contains(sel.focusNode)) return;
-
-    const c = textLayerEl.getBoundingClientRect();
-    if (c.width === 0 || c.height === 0) return;
-    const rects: number[][] = [];
-    for (let i = 0; i < sel.rangeCount; i++) {
-      for (const r of Array.from(sel.getRangeAt(i).getClientRects())) {
-        if (r.width < 1 || r.height < 1) continue;
-        rects.push([
-          clamp((r.left - c.left) / c.width),
-          clamp((r.top - c.top) / c.height),
-          clamp((r.right - c.left) / c.width),
-          clamp((r.bottom - c.top) / c.height),
-        ]);
-      }
-    }
-    const text = sel.toString();
-    sel.removeAllRanges();
-    if (rects.length > 0) addHighlight(page, rects, text);
-  }
-
   function goToAnnotation(annoPage: number, id: string): void {
     if (annoPage !== page) goToPage(annoPage);
     select(id);
@@ -316,10 +231,10 @@
     if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
-      goToPage(page + 1);
+      turn(1);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
       e.preventDefault();
-      goToPage(page - 1);
+      turn(-1);
     } else if (e.key === '+' || e.key === '=') {
       e.preventDefault();
       zoomBy(0.15);
@@ -333,30 +248,36 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="pdf-viewer">
+  {#snippet pageField()}
+    <input
+      class="page-input"
+      type="text"
+      value={pageInput}
+      oninput={(e) => (pageInput = (e.target as HTMLInputElement).value)}
+      onchange={commitPageInput}
+      onkeydown={(e) => { if (e.key === 'Enter') commitPageInput(); }}
+      aria-label="Page number"
+    />
+  {/snippet}
+
   <div class="pdf-toolbar">
-    <div class="group">
-      <button class="tb-btn" onclick={() => (showSidebar = !showSidebar)} class:active={showSidebar} aria-label="Toggle annotations">
-        <PanelLeft size={16} strokeWidth={1.75} />
-      </button>
-      <button class="tb-btn" onclick={() => goToPage(page - 1)} disabled={page <= 1} aria-label="Previous page">
-        <ChevronLeft size={16} strokeWidth={1.75} />
-      </button>
-      <div class="page-jump">
-        <input
-          class="page-input"
-          type="text"
-          value={pageInput}
-          oninput={(e) => (pageInput = (e.target as HTMLInputElement).value)}
-          onchange={commitPageInput}
-          onkeydown={(e) => { if (e.key === 'Enter') commitPageInput(); }}
-          aria-label="Page number"
-        />
-        <span class="page-total">/ {numPages || '—'}</span>
+    {#if !book}
+      <div class="group">
+        <button class="tb-btn" onclick={() => (showSidebar = !showSidebar)} class:active={showSidebar} aria-label="Toggle annotations">
+          <PanelLeft size={16} strokeWidth={1.75} />
+        </button>
+        <button class="tb-btn" onclick={() => turn(-1)} disabled={page <= 1} aria-label="Previous page">
+          <ChevronLeft size={16} strokeWidth={1.75} />
+        </button>
+        <div class="page-jump">
+          {@render pageField()}
+          <span class="page-total">/ {numPages || '—'}</span>
+        </div>
+        <button class="tb-btn" onclick={() => turn(1)} disabled={page >= numPages} aria-label="Next page">
+          <ChevronRight size={16} strokeWidth={1.75} />
+        </button>
       </div>
-      <button class="tb-btn" onclick={() => goToPage(page + 1)} disabled={page >= numPages} aria-label="Next page">
-        <ChevronRight size={16} strokeWidth={1.75} />
-      </button>
-    </div>
+    {/if}
 
     <div class="group">
       <button
@@ -385,10 +306,21 @@
       <button class="tb-btn text" class:active={fitMode === 'width'} onclick={() => setFit('width')}>Fit width</button>
       <button class="tb-btn text" class:active={fitMode === 'page'} onclick={() => setFit('page')}>Fit page</button>
     </div>
+
+    {#if book}
+      <div class="group">
+        <button class="tb-btn text" aria-pressed={marksShown} class:active={marksShown} onclick={toggleMarks}>
+          {marksShown ? 'Hide marks' : 'Marks'}
+        </button>
+        {#if !isOnePage()}
+          <button class="tb-btn text" onclick={toggleFacing}>{facing ? 'One page' : 'Two pages'}</button>
+        {/if}
+      </div>
+    {/if}
   </div>
 
   <div class="pdf-body">
-    {#if showSidebar}
+    {#if showSidebar && !book}
       <aside class="anno-sidebar">
         <div class="anno-sidebar-head">Annotations <span class="anno-count">{allAnnos.length}</span></div>
         {#if allAnnos.length === 0}
@@ -417,93 +349,25 @@
         <div class="pdf-status error" role="alert">{error}</div>
       {/if}
 
-      <div class="page-wrap" class:hidden={loading || !!error} style="width:{pageW}px;height:{pageH}px">
-        <canvas bind:this={canvasEl} class="pdf-canvas"></canvas>
-
-        <!-- Selectable text layer (PDF.js). Not selectable while the note tool
-             is active (the catcher below sits on top). -->
-        <div class="pdf-textlayer" bind:this={textLayerEl} onmouseup={captureHighlight}></div>
-
-        <!-- Annotation overlay: pointer-events:none so it never blocks the text
-             layer; children opt back in. -->
-        <div class="anno-layer">
-          {#if tool === 'note'}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <div class="note-catcher" onclick={placeNote}></div>
-          {/if}
-
-          {#each pageHighlights as a (a.id)}
-            {#each a.text_range?.rects ?? [] as r}
-              <button
-                class="hl-rect"
-                class:selected={a.id === selectedId}
-                style="left:{r[0] * 100}%;top:{r[1] * 100}%;width:{(r[2] - r[0]) * 100}%;height:{(r[3] - r[1]) * 100}%;--hl:{a.color}"
-                aria-label="Highlight"
-                onclick={(e) => { e.stopPropagation(); select(a.id); }}
-              ></button>
-            {/each}
-          {/each}
-
-          {#each pageNotes as a (a.id)}
-            <button
-              class="anno-marker"
-              class:selected={a.id === selectedId}
-              style="left:{(a.position?.x ?? 0) * 100}%;top:{(a.position?.y ?? 0) * 100}%;--marker:{a.color}"
-              title={a.comment.trim() || 'Sticky note'}
-              aria-label="Sticky note"
-              onclick={(e) => { e.stopPropagation(); select(a.id); }}
-            >
-              <StickyNote size={14} strokeWidth={2} />
-            </button>
-          {/each}
-
-          {#if selected && popoverAnchor}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <div class="anno-popover" style="left:{popoverAnchor.x * 100}%;top:{popoverAnchor.y * 100}%" onclick={(e) => e.stopPropagation()}>
-              <div class="anno-popover-head">
-                <div class="swatches">
-                  {#each NOTE_COLORS as c}
-                    <button
-                      class="swatch"
-                      class:active={selected.color === c}
-                      style="background-color:{c}"
-                      aria-label="Set color"
-                      onclick={() => updateAnnotation(selected.id, { color: c })}
-                    ></button>
-                  {/each}
-                </div>
-                <button class="icon-btn" aria-label="Copy link to annotation" title="Copy link" onclick={() => copyAnnotationLink(selected.id)}>
-                  <Link size={13} strokeWidth={1.75} />
-                </button>
-                <button class="icon-btn" aria-label="Delete annotation" onclick={() => deleteAnnotation(selected.id)}>
-                  <Trash2 size={13} strokeWidth={1.75} />
-                </button>
-                <button class="icon-btn" aria-label="Close" onclick={() => select(null)}>
-                  <X size={13} strokeWidth={2} />
-                </button>
-              </div>
-              {#if selected.type === 'highlight' && selected.selected_text}
-                <p class="hl-quote">“{selected.selected_text.slice(0, 200)}”</p>
-              {/if}
-              <textarea
-                class="anno-comment"
-                placeholder="Comment (markdown, [[wikilinks]])…"
-                value={selected.comment}
-                oninput={(e) => updateAnnotation(selected.id, { comment: (e.target as HTMLTextAreaElement).value })}
-              ></textarea>
-              {#if selected.comment.trim()}
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <!-- svelte-ignore a11y_click_events_have_key_events -->
-                <div class="anno-preview" onclick={onCommentClick}>{@html renderMarkdown(selected.comment, root)}</div>
-              {/if}
-            </div>
-          {/if}
-        </div>
-      </div>
+      {#if doc && shown && !error}
+        {#each shown.pages as number, i (i)}
+          <PdfPage {doc} page={number} scale={shown.scale} {path} onError={(message) => (error = message)} />
+        {/each}
+      {/if}
     </div>
   </div>
+
+  {#if book && numPages > 0}
+    <nav class="pdf-foot" aria-label="Pages of the PDF">
+      <button class="tb-btn text" onclick={() => turn(-1)} disabled={pages[0] <= 1}>Back</button>
+      <span class="pdf-foot__place">
+        {pages.length > 1 ? 'Pages' : 'Page'}
+        {@render pageField()}
+        {pages.length > 1 ? `and ${pages[1]} ` : ''}of {numPages}
+      </span>
+      <button class="tb-btn text" onclick={() => turn(1)} disabled={pages[pages.length - 1] >= numPages}>Turn page</button>
+    </nav>
+  {/if}
 </div>
 
 <style>
@@ -688,207 +552,19 @@
     cursor: crosshair;
   }
 
-  .page-wrap {
-    position: relative;
-    flex-shrink: 0;
-    box-shadow: var(--shadow-modal);
-  }
-
-  .page-wrap.hidden {
-    display: none;
-  }
-
-  .pdf-canvas {
-    display: block;
-    background: var(--color-surface-primary);
-  }
-
-  /* PDF.js text layer — invisible, selectable text over the canvas. Spans are
-     created by PDF.js, so these rules must be :global. */
-  .pdf-textlayer {
-    position: absolute;
-    inset: 0;
-    overflow: clip;
-    line-height: 1;
-    text-size-adjust: none;
-    forced-color-adjust: none;
-    transform-origin: 0 0;
-    z-index: 1;
-  }
-
-  :global(.pdf-textlayer span),
-  :global(.pdf-textlayer br) {
-    color: transparent;
-    position: absolute;
-    white-space: pre;
-    cursor: text;
-    transform-origin: 0 0;
-  }
-
-  :global(.pdf-textlayer ::selection) {
-    background: var(--color-interactive-light);
-  }
-
-  .anno-layer {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    /* Never block the text layer; interactive children opt back in. */
-    pointer-events: none;
-  }
-
-  .note-catcher {
-    position: absolute;
-    inset: 0;
-    pointer-events: auto;
-    cursor: crosshair;
-  }
-
-  .hl-rect {
-    position: absolute;
-    padding: 0;
-    border: none;
-    background: var(--hl, var(--color-interactive));
-    /* Always render the highlight fill at 50% opacity so the text underneath
-       stays readable (an opaque fill blocks it out). */
-    opacity: 0.5;
-    pointer-events: auto;
-    cursor: pointer;
-    border-radius: 1px;
-  }
-
-  .hl-rect.selected {
-    outline: 1px solid var(--color-interactive);
-    outline-offset: 1px;
-  }
-
-  .anno-marker {
-    position: absolute;
-    transform: translate(-50%, -100%);
-    display: inline-flex;
+  .pdf-foot {
+    flex: none;
+    display: flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 1px solid var(--color-border-primary);
-    border-radius: 50% 50% 50% 2px;
-    background: var(--marker, var(--color-interactive));
-    color: var(--color-text-primary);
-    cursor: pointer;
-    pointer-events: auto;
-    box-shadow: var(--shadow-modal);
+    gap: 16px;
+    padding: 8px 12px;
   }
 
-  .anno-marker.selected {
-    outline: 2px solid var(--color-interactive);
-    outline-offset: 1px;
-  }
-
-  .anno-popover {
-    position: absolute;
-    transform: translate(-50%, 8px);
-    width: 240px;
-    max-width: 80vw;
-    z-index: 5;
-    pointer-events: auto;
-    background: var(--color-surface-primary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-md);
-    box-shadow: var(--shadow-modal);
-    padding: 8px;
-  }
-
-  .anno-popover-head {
+  .pdf-foot__place {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 6px;
-  }
-
-  .swatches {
-    display: flex;
-    gap: 4px;
-    flex: 1;
-  }
-
-  .swatch {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    border: 1px solid var(--color-border-primary);
-    cursor: pointer;
-    padding: 0;
-  }
-
-  .swatch.active {
-    outline: 2px solid var(--color-interactive);
-    outline-offset: 1px;
-  }
-
-  .icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    border: none;
-    border-radius: var(--border-radius-sm);
-    background: none;
-    color: var(--color-text-tertiary);
-    cursor: pointer;
-  }
-
-  .icon-btn:hover {
-    color: var(--color-interactive);
-  }
-
-  .hl-quote {
-    margin: 0 0 6px;
-    font-size: 11px;
-    font-style: italic;
-    color: var(--color-text-tertiary);
-    max-height: 3.5em;
-    overflow: hidden;
-  }
-
-  .anno-comment {
-    width: 100%;
-    min-height: 60px;
-    resize: vertical;
-    font-size: 12px;
-    font-family: var(--font-sans);
-    color: var(--color-text-primary);
-    background: var(--color-surface-secondary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-sm);
-    padding: 6px;
-    box-sizing: border-box;
-  }
-
-  /* Read-only rendered preview of the comment (markdown + clickable wikilinks). */
-  .anno-preview {
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px dashed var(--color-border-primary);
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--color-text-secondary);
-    word-break: break-word;
-  }
-
-  .anno-preview :global(a.wikilink) {
-    color: var(--color-interactive);
-    cursor: pointer;
-    text-decoration: none;
-  }
-
-  .anno-preview :global(a.wikilink:hover) {
-    text-decoration: underline;
-  }
-
-  .anno-preview :global(p) {
-    margin: 0 0 4px;
   }
 
   .pdf-status {

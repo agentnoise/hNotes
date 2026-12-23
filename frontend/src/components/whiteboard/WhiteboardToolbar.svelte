@@ -17,6 +17,8 @@
   import { isFocusMode, toggleFocusMode } from '@stores/focusMode.svelte';
   import { isNotebookLayout } from '@stores/layout.svelte';
 
+  import { PAPERS, type Paper } from './paper';
+
   import MousePointer2 from 'lucide-svelte/icons/mouse-pointer-2';
   import Lasso from 'lucide-svelte/icons/lasso';
   import PenLine from 'lucide-svelte/icons/pen-line';
@@ -52,6 +54,7 @@
     | 'text'
     | 'frame'
     | 'connector';
+  const PAPER_LABELS: Record<Paper, string> = { lines: 'Lines', dots: 'Dots', plain: 'Plain' };
   // NOTE: the legacy 'arrow' tool was removed — connectors replace it.
 
   interface Props {
@@ -63,6 +66,8 @@
     saving: boolean;
     dirty: boolean;
     mode?: 'standard' | 'handwritten';
+    paper?: Paper;
+    setPaper?: (next: Paper) => void;
     applyTool: (next: Tool) => void;
     groupSelected: () => void;
     ungroupSelected: () => void;
@@ -86,6 +91,8 @@
     saving,
     dirty,
     mode = 'standard',
+    paper = 'lines',
+    setPaper,
     applyTool,
     groupSelected,
     ungroupSelected,
@@ -281,6 +288,16 @@
     </div>
   {/if}
 
+  {#if mode === 'handwritten' && isNotebookLayout()}
+    <ToolbarDivider />
+    <label class="paper">
+      Paper
+      <select value={paper} onchange={(e) => setPaper?.(e.currentTarget.value as Paper)}>
+        {#each PAPERS as p (p)}<option value={p}>{PAPER_LABELS[p]}</option>{/each}
+      </select>
+    </label>
+  {/if}
+
   <span class="spacer"></span>
 
   <!-- In Notebook a board has both pages already. -->
@@ -325,6 +342,25 @@
   }
 
   .spacer { flex: 1; }
+
+  .paper {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 6px;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  .paper select {
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--color-border-secondary);
+    border-radius: 6px;
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    font-size: 15px;
+  }
 
   .zoom-readout {
     font-family: var(--font-mono);
