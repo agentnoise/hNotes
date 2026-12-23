@@ -45,6 +45,7 @@ How hnotes features work. The guides are written as notes in hnotes itself, and 
 
 ## Look and connections
 
+- [Notebook layout](Notebook%20layout.md)
 - [Themes](Themes.md)
 - [Connecting AI apps (MCP)](Connecting%20AI%20apps%20%28MCP%29.md)
 - [Web clipper](Web%20clipper.md)

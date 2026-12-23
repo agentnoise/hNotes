@@ -151,6 +151,30 @@
     refreshTree();
   });
 
+  /** Arrow keys go through the names, and unfold and fold folders. */
+  function handleTreeKeydown(e: KeyboardEvent): void {
+    const target = e.target as HTMLElement;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !target.matches('.name-btn')) return;
+    const tree = e.currentTarget as HTMLElement;
+    const names = [...tree.querySelectorAll<HTMLElement>('.name-btn')];
+    const item = target.closest('[role="treeitem"]');
+    const expanded = item?.getAttribute('aria-expanded');
+    const arrow = item?.querySelector<HTMLElement>('.arrow-btn');
+    const at = names.indexOf(target);
+    if (e.key === 'ArrowDown') names[at + 1]?.focus();
+    else if (e.key === 'ArrowUp') names[at - 1]?.focus();
+    else if (e.key === 'Home') names[0]?.focus();
+    else if (e.key === 'End') names.at(-1)?.focus();
+    else if (e.key === 'ArrowRight') {
+      if (expanded === 'false') arrow?.click();
+      else if (expanded === 'true') names[at + 1]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      if (expanded === 'true') arrow?.click();
+      else item?.parentElement?.closest('[role="treeitem"]')?.querySelector<HTMLElement>('.name-btn')?.focus();
+    } else return;
+    e.preventDefault();
+  }
+
   // Escape key clears multi-selection (only when no modal/dialog is open)
   $effect(() => {
     function handleKeydown(e: KeyboardEvent): void {
@@ -397,7 +421,7 @@
   }
 </script>
 
-<div class="file-tree" role="tree" aria-label="File explorer"
+<div class="file-tree"
   ondragenter={handleTreeDragEnter}
   ondragover={handleTreeDragOver}
   ondragleave={handleTreeDragLeave}
@@ -528,9 +552,11 @@
     {:else if getTree().length === 0}
       <div class="tree-status">No notes yet. Create one!</div>
     {:else}
-      {#each getTree() as node (node.path)}
-        <FileTreeNode {node} depth={0} />
-      {/each}
+      <div role="tree" aria-label="Files" tabindex="-1" onkeydown={handleTreeKeydown}>
+        {#each getTree() as node (node.path)}
+          <FileTreeNode {node} depth={0} />
+        {/each}
+      </div>
     {/if}
   </div>
 

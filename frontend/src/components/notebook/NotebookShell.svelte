@@ -374,6 +374,15 @@
     return () => window.removeEventListener('popstate', onPopstate);
   });
 
+  let rightPage: HTMLElement | null = $state(null);
+
+  /** Past everything on the left, to the page that is open. */
+  function skipToPage(): void {
+    if (onePage) closeLeaf();
+    turnTo('right');
+    void tick().then(() => rightPage?.focus({ preventScroll: true }));
+  }
+
   /** Today is a page like any other; what is folded out beside it stays. */
   function showToday(): void {
     openTab(TAB_TODAY);
@@ -472,6 +481,7 @@
 {/snippet}
 
 <div class="nb" class:nb--one={onePage} style:--keyboard="{keyboard}px">
+  <button type="button" class="nb-skip" onclick={skipToPage}>Skip to the page</button>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="nb-book" ontouchstart={onTouchStart} ontouchend={onTouchEnd} ontouchcancel={() => (touch = null)}>
     <!-- Always there, so a leaf can fold in and out of it. -->
@@ -538,7 +548,7 @@
       {/if}
     </div>
 
-    <div class="nb-right" class:nb-right--seam={leftShown && !onePage} inert={onePage && leftShown}>
+    <div class="nb-right" bind:this={rightPage} tabindex="-1" class:nb-right--seam={leftShown && !onePage} inert={onePage && leftShown}>
       {#if insert}
         <div class="nb-under nb-insert">
           {#if insert === 'index'}
@@ -676,12 +686,35 @@
     line-height: 1.4;
   }
 
+  /* Only there for the Tab key. */
+  .nb-skip {
+    position: absolute;
+    top: 0;
+    left: 24px;
+    z-index: 5;
+    padding: 8px 14px;
+    border: none;
+    border-radius: 0 0 6px 6px;
+    background: var(--color-surface-primary);
+    color: var(--color-text-primary);
+    font: inherit;
+    font-weight: 700;
+  }
+  .nb-skip:not(:focus) {
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+  }
+
   .nb :global(:focus-visible) {
     outline: 3px solid var(--nb-focus);
     outline-offset: 2px;
   }
   .nb :global(.ProseMirror:focus-visible),
-  .nb :global(.leaf:focus-visible) {
+  .nb :global(.leaf:focus-visible),
+  .nb-right:focus-visible {
     outline: none;
   }
 

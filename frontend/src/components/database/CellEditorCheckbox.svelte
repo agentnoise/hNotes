@@ -7,12 +7,11 @@
 
   interface Props {
     value: unknown;
-    /** @deprecated Not used in checkbox editor, but required by shared interface */
     column: ColumnDef;
     onSave: (value: boolean) => void;
   }
 
-  let { value, column: _column, onSave }: Props = $props();
+  let { value, column, onSave }: Props = $props();
 
   const checked = $derived(!!value);
 
@@ -29,7 +28,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-<span class="db-checkbox-wrapper" onclick={toggle} onkeydown={handleKeydown} role="checkbox" aria-checked={checked} tabindex="0">
+<span class="db-checkbox-wrapper" onclick={toggle} onkeydown={handleKeydown} role="checkbox" aria-label={column.name} aria-checked={checked} tabindex="0">
   <span class="db-checkbox" class:db-checkbox--checked={checked}>
     {#if checked}
       <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">

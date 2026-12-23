@@ -17,6 +17,7 @@
 import { spawn } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
+import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -372,6 +373,40 @@ async function openDiagram(page) {
   await page.click('.mermaid-embed .open-figure');
 }
 
+/** Goes through a screen with the Tab key. Returns what is wrong with the
+ *  places it stops at. */
+async function tabThrough(page, most = 150) {
+  const wrong = new Set();
+  await page.evaluate(() => {
+    // The first stop of all; otherwise Tab goes on from the last click.
+    document.querySelector('.nb-skip').focus();
+    window.__stops = [];
+  });
+  for (let i = 0; i < most; i++) {
+    await page.keyboard.press('Tab');
+    const stop = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      const again = window.__stops.at(-1) === el ? 'keeps the focus' : window.__stops.includes(el) ? 'round' : '';
+      window.__stops.push(el);
+      const box = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      const ring = (c) => (c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0) || c.boxShadow !== 'none';
+      const inside = box.width > 1 && box.height > 1 && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
+      const text = el.matches('input, textarea, [contenteditable]');
+      const what = `${el.tagName.toLowerCase()}.${String(el.className.baseVal ?? el.className).split(' ')[0]} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 24)}"`;
+      return { again, what, bad: !inside ? 'is off screen' : !ring(css) && !ring(getComputedStyle(el.parentElement)) && !text ? 'has no focus ring' : '' };
+    });
+    if (!stop || stop.again === 'round') break;
+    if (stop.again) {
+      wrong.add(`${stop.what} ${stop.again}`);
+      break;
+    }
+    if (stop.bad) wrong.add(`${stop.what} ${stop.bad}`);
+  }
+  return [...wrong];
+}
+
 /** Uses the book: tabs, leaves, Find, turning pages, and a phone's swipes. */
 async function checkBook(browser, origin, cookie, storage) {
   const problems = [];
@@ -400,6 +435,47 @@ async function checkBook(browser, origin, cookie, storage) {
   const at = (page, end) => page.waitForURL((u) => decodeURIComponent(u.pathname).endsWith(end));
 
   const page = await open({ viewport: { width: 1280, height: 860 } });
+  for (const [name, url, prepare] of [
+    ['a note', TRAIL_NOTE],
+    ['Contents', COPPER, tapTab('Contents')],
+    ['Arrange', COPPER, async (p) => { await tapTab('Contents')(p); await p.click('.nb-more button:has-text("Arrange")'); await p.click('.row__look:has-text("Learning")'); }],
+    ['Today', '/today'],
+    ['a table', BOOKS],
+    ['a board', BOOKS, (p) => p.click('.db-view-tab:has-text("Kanban")')],
+    ['a PDF', PDF],
+    ['handwriting', '/written-notes/pages.wnote'],
+    ['the Index', COPPER, tapTab('Index')],
+    ['Settings', COPPER, tapTab('Settings')],
+    ['the journal', `/notes/Journal/Daily/${DAY}.md`],
+  ]) {
+    await step(`The Tab key goes through ${name}`, async () => {
+      const walker = await open({ viewport: { width: 1280, height: 860 } });
+      await walker.goto(origin + url, { waitUntil: 'networkidle' });
+      await prepare?.(walker);
+      await walker.waitForTimeout(300);
+      for (const what of await tabThrough(walker)) problems.push(`Tab in ${name}: ${what}`);
+      await walker.context().close();
+    });
+  }
+  await step('Arrow keys go through the files, and the first Tab stop skips to the page', async () => {
+    await page.click('.tab:has-text("Contents")');
+    const on = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+    await page.locator('.leaf .name-btn:has-text("Inbox")').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.leaf .name-btn:has-text("Creek trail")').waitFor();
+    await page.keyboard.press('ArrowDown');
+    if ((await on()) !== 'Creek trail') return false;
+    await page.keyboard.press('ArrowLeft');
+    if ((await on()) !== 'Inbox') return false;
+    await page.keyboard.press('ArrowLeft');
+    await gone(page, '.leaf .name-btn:has-text("Creek trail")');
+    await page.keyboard.press('Escape');
+    await gone(page, '.leaf');
+    await page.locator('.nb-skip').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.classList.contains('nb-right'));
+    return (await page.title()) === 'Copper · hnotes';
+  });
   await step('Contents folds out and Escape folds it away', async () => {
     await page.click('.tab:has-text("Contents")');
     await page.waitForSelector('.leaf .file-tree');
@@ -1160,6 +1236,17 @@ function serveApp(apiPort) {
  *  the two can run side by side. Both when not given. */
 const part = process.env.HNOTES_TEST_PART;
 
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+
+/** What a keyboard or screen reader user would trip over, by WCAG 2.2 AA. */
+async function inaccessible(page) {
+  await page.evaluate(AXE);
+  const { violations } = await page.evaluate(() =>
+    window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'], resultTypes: ['violations'] }));
+  return violations.flatMap(({ id, nodes }) =>
+    nodes.map((n) => `${id}: ${n.target.join(' ')}${id === 'color-contrast' ? ` (${n.any[0]?.data?.contrastRatio}, needs ${n.any[0]?.data?.expectedContrastRatio})` : ''}`));
+}
+
 async function checkLook(browser, look) {
   const problems = [];
   const dir = mkdtempSync(path.join(tmpdir(), 'hnotes-browser-test-'));
@@ -1222,6 +1309,7 @@ async function checkLook(browser, look) {
         if (notebook !== seen.fonts.some((f) => f.startsWith('Alegreya'))) {
           fail(`typefaces loaded: ${[...new Set(seen.fonts)].join(', ')}`);
         }
+        if (notebook) for (const what of await inaccessible(page)) fail(what);
         if (shots) await page.screenshot({ path: path.join(shots, `${look.name}-${screen.name}.png`) });
       } catch (e) {
         fail(e.message.split('\n')[0]);
