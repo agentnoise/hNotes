@@ -10815,3 +10815,40 @@ async fn test_moves_update_links_in_notes_and_databases() {
     assert_eq!(done["links_updated"], json!(["Jobs.hnotesdb"]));
     assert_eq!(done["links_broken"], json!(["Archive/Shop/.Shop.md", "Archive/Shop/C# lamp.md", "Plans.md"]));
 }
+
+/// Links in a PDF's comments follow a rename, the PDF's own included, and
+/// count as incoming links.
+#[tokio::test]
+async fn test_links_in_pdf_comments_follow_renames() {
+    use serde_json::json;
+    let (app, tmp, _storage, _tags, _search, _themes, _ws) = test_app_with_state();
+    let root = tmp.path();
+    std::fs::write(root.join("Lamp.md"), "Wiring\n").unwrap();
+    std::fs::write(root.join("manual.pdf"), "%PDF-1.4\n").unwrap();
+    let send = |method: Method, uri: &str, body: serde_json::Value| {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        app.clone().oneshot(req)
+    };
+    let note = json!({ "id": "a1", "type": "note", "page": 2, "comment": "For [[Lamp]], see [[manual.pdf#page=3]]", "position": { "x": 0.5, "y": 0.3 } });
+    let put = send(Method::PUT, "/api/v1/pdf-annotations?pdf=manual.pdf", json!({ "annotations": [note, { "id": "a2", "type": "highlight" }] }));
+    assert_eq!(put.await.unwrap().status(), StatusCode::NO_CONTENT);
+
+    let incoming: serde_json::Value =
+        body_json(send(Method::GET, "/api/v1/links/incoming?path=Lamp.md", json!(null)).await.unwrap().into_body()).await;
+    assert_eq!(incoming, json!([{ "path": "manual.pdf", "text": "For Lamp, see manual.pdf#page=3" }]));
+
+    for (old, new) in [("Lamp.md", "Desk lamp.md"), ("manual.pdf", "Lamp manual.pdf")] {
+        let resp = send(Method::PUT, "/api/v1/notes/move", json!({ "old_path": old, "new_path": new })).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+    let doc: serde_json::Value =
+        body_json(send(Method::GET, "/api/v1/pdf-annotations?pdf=Lamp%20manual.pdf", json!(null)).await.unwrap().into_body()).await;
+    assert_eq!(doc["annotations"][0]["comment"], "For [[Desk lamp]], see [[Lamp manual.pdf#page=3]]");
+    assert_eq!(doc["annotations"][0]["page"], 2);
+    assert_eq!(doc["annotations"].as_array().unwrap().len(), 2);
+}

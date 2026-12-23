@@ -23,18 +23,18 @@ Click one, and hnotes offers to create the note. That lets you link first and wr
 
 ## Renaming and moving
 
-When you rename or move a note, database, PDF or folder in the file tree, links to it are updated in every note, folder page and **Note Link** database column. A message says how many files changed. Links that still work are left as they are, and an alias keeps its text.
+When you rename or move a note, database, PDF or folder in the file tree, links to it are updated in notes, folder pages, comments on PDFs and **Note Link** database columns. So are the `from:`, `folder:` and `where: folder` / `where: path` lines of [Query blocks](Query%20blocks.md). A message says how many files changed. Links that still work are left as they are, and an alias keeps its text.
 
 If another note already has the new name, the link gets the full path, so it still opens the right one.
 
 These aren't updated:
 
-- Links inside code, comments on PDFs, and folder or note paths in [Query blocks](Query%20blocks.md).
+- Links inside code, and paths in a query block's `sql:` line or in a plugin's block.
 - Links to a new name that contains `#`, `|` or `]`: links can't use those characters. hnotes warns you, and renaming it back fixes them.
 - Files renamed outside hnotes.
 
 ## See what links here
 
-**Linked from**, at the end of a note, lists the notes and databases that link to it, each with the line the link is in. Click one to open it. The list isn't there when nothing links to the note, and links inside code don't count.
+**Linked from**, at the end of a note, lists the notes, databases and PDF comments that link to it, each with the line the link is in. Click one to open it. The list isn't there when nothing links to the note, and links inside code don't count.
 
 For the whole picture, open the [Graph view](Graph%20view.md) and double-click a note to see only the notes connected to it. The arrows show which way each link goes.

@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.90.0
+**Current Version**: v0.91.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -188,7 +188,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | `@stores/fileTree.svelte` | `getCurrentRootPath`, `setCurrentRootPath`, `getDragSourcePath`, `setDragSourcePath`, `getTree`, `isLoading`, `getError`, `isExpanded`, `toggleExpanded`, `expandPath`, `refreshTree`, `loadTree`, `findNodeByPath`, `pathExists`, `createNewNote`, `createNewFolder`, `deleteNode`, `moveNode`, `trashNodes`, `moveNodes` (several at once; open tabs and pins follow) |
 | `@stores/floatingMenu.svelte` | `createFloatingMenuStore<T>()` factory + `FloatingMenuApi<T>` interface (`updateCommand` included). Used by `slashMenu`, `wikilinkMenu`, `modalStore`. |
 | `@stores/focusMode.svelte` | `isFocusMode`, `toggleFocusMode`, `exitFocusMode`, `resetStore` — drives the chrome-hiding focus mode wired into editor/whiteboard toolbars + AppShell. **Almanac Phase 9**: AppShell renders `.focusbar` (top-right "Focus" red + "Exit") + `.focusfoot` (bottom-center mono "⌘⏎ to exit · Esc to exit"). Exit via Esc or ⌘⏎. Note editor/viewer measure shrinks to 680px (was 720) with `padding:96px 24px 80px` while focused. |
-| `@stores/linkUpdates.svelte` | `applyLinkUpdates(report, newPath?)`, `linkMessage` — after a move, reloads the open note or database whose links the server rewrote, and shows a toast (a warning when links broke or the new name can't be linked to) |
+| `@stores/linkUpdates.svelte` | `applyLinkUpdates(report, newPath?)`, `linkMessage` — after a move, reloads the open note, database or PDF comments whose links the server rewrote, and shows a toast (a warning when links broke or the new name can't be linked to) |
 | `@stores/gitHistoryModal.svelte` | `getIsOpen`, `getHistoryPath`, `openGitHistory`, `closeGitHistory`, `getRestoreSignal`, `notifyRestored` — §62 version-history modal state + post-restore reload signal |
 | `@stores/globalGraph.svelte` | `isOpen`, `openGraph`, `closeGraph`, `isLoading`, `rebuild`, `getGraphData`, `getFolders`, `getTags`, `getFolderFilter`/`setFolderFilter`, `getTagFilter`/`setTagFilter`, `getHideOrphans`/`setHideOrphans`, `getSearch`/`setSearch`, `getFocusId`/`setFocusId`, `getFocusDepth`/`setFocusDepth`, `resetStore` — §66 Global Graph overlay state |
 | `@stores/icons.svelte` | `setIconForPath`, `removeIconForPath`, `resetIconsStore` — actions only; `FileNode.icon` from the tree API is the canonical source |
@@ -201,7 +201,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | `@stores/notesRevision.svelte` | `getNotesRevision`, `bumpNotesRevision`, `resetStore` — global notes revision counter; §60 notequery embeds re-run when it changes |
 | `@stores/noteViewer.svelte` | `getCurrentPath`, `getContent`, `getModified`, `getBanner`, `isLoading`, `getError`, `getWorkspaceRoot`, `setWorkspaceRoot`, `loadNote`, `clearViewer` |
 | `@stores/pdfPickerModal.svelte` | `getIsOpen`, `openPdfPicker`, `closePdfPicker`, `pickPdf` — §55 `/pdf` slash-command picker |
-| `@stores/pdfViewer.svelte` | `getAnnotations`, `annotationsForPage`, `getActiveTool`, `setActiveTool`, `toggleTool`, `select`, `getSelected`, `addNote`, `addHighlight`, `updateAnnotation`, `deleteAnnotation`, `loadAnnotations`, `getPdfDeepLink`, `requestPdfDeepLink`, `resetStore` — §55 PDF annotation state (debounced sidecar save) |
+| `@stores/pdfViewer.svelte` | `getAnnotations`, `annotationsForPage`, `getActiveTool`, `setActiveTool`, `toggleTool`, `select`, `getSelected`, `addNote`, `addHighlight`, `updateAnnotation`, `deleteAnnotation`, `loadAnnotations`, `reloadAnnotations`, `flushAnnotations`, `getAnnotatedPdf`, `getPdfDeepLink`, `requestPdfDeepLink`, `resetStore` — §55 PDF annotation state (debounced sidecar save) |
 | `@stores/pendingScroll.svelte` | `setPendingScroll`, `consumePendingScroll`, `getPendingScroll`, `resetStore` — §53 Phase 2a-bis one-shot "open note + scroll to line" target set by QueryEmbed's go-to-source affordance and consumed by NoteEditor after the doc loads. |
 | `@stores/persistedState.svelte` | `persistedNumber` — small `$state` factory that round-trips through `localStorage` via `safeGetItem`/`safeSetItem`. Used by `chatPanelWidth`, `sidebarWidth`. |
 | `@stores/pins.svelte` | `getPins`, `isPinned`, `pin`, `unpin`, `togglePin`, `renamePinned`, `PINS_CONFIG_NAME`, `resetStore` — notes/folders pinned to the Today page; workspace config doc `pins` (`{ paths }`); `fileTree.moveNode` calls `renamePinned` |

@@ -44,6 +44,8 @@ vi.mock('@stores/tabs.svelte', () => ({
   renameTabs: vi.fn(),
 }));
 
+vi.mock('@stores/pdfViewer.svelte', () => ({ flushAnnotations: vi.fn(() => Promise.resolve()) }));
+
 vi.mock('@stores/linkUpdates.svelte', () => ({ applyLinkUpdates: vi.fn() }));
 
 vi.mock('@stores/noteEditor.svelte', () => ({ flushAutoSave: vi.fn(() => Promise.resolve()) }));

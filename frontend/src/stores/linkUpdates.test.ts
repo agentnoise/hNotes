@@ -3,11 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('./database.svelte', () => ({ getCurrentDatabasePath: vi.fn(() => null), loadDatabase: vi.fn() }));
 vi.mock('./gitHistoryModal.svelte', () => ({ notifyRestored: vi.fn() }));
 vi.mock('./noteEditor.svelte', () => ({ getEditingPath: vi.fn(() => 'Plans.md'), hasUnsavedChanges: vi.fn(() => false) }));
+vi.mock('./pdfViewer.svelte', () => ({ getAnnotatedPdf: vi.fn(() => 'manual.pdf'), reloadAnnotations: vi.fn() }));
 vi.mock('./toast.svelte', () => ({ showToast: vi.fn() }));
 
 import { getCurrentDatabasePath, loadDatabase } from './database.svelte';
 import { notifyRestored } from './gitHistoryModal.svelte';
 import { hasUnsavedChanges } from './noteEditor.svelte';
+import { reloadAnnotations } from './pdfViewer.svelte';
 import { showToast } from './toast.svelte';
 import { applyLinkUpdates, linkMessage } from './linkUpdates.svelte';
 
@@ -31,6 +33,13 @@ describe('applyLinkUpdates', () => {
     vi.mocked(hasUnsavedChanges).mockReturnValueOnce(true);
     applyLinkUpdates({ links_updated: ['Plans.md'], links_broken: [] });
     expect(notifyRestored).not.toHaveBeenCalled();
+  });
+
+  it('reloads the comments of the open PDF', () => {
+    applyLinkUpdates({ links_updated: ['Plans.md'], links_broken: [] });
+    expect(reloadAnnotations).not.toHaveBeenCalled();
+    applyLinkUpdates({ links_updated: ['manual.pdf'], links_broken: [] });
+    expect(reloadAnnotations).toHaveBeenCalled();
   });
 
   it('reloads the open database', () => {

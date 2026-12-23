@@ -88,6 +88,10 @@ export function requestPdfDeepLink(path: string, target: { page?: number; anno?:
 
 /** Load annotations for a PDF, replacing any current state. */
 export async function loadAnnotations(pdf: string, workspaceRoot?: string): Promise<void> {
+  // A pending save belongs to the PDF being left: it must not run later,
+  // against this one. When reloading the same PDF, it has to land first.
+  const leaving = flushAnnotations();
+  if (pdfPath === pdf) await leaving;
   pdfPath = pdf;
   root = workspaceRoot;
   activeTool = 'none';
@@ -180,7 +184,15 @@ function scheduleSave(): void {
   }, SAVE_DEBOUNCE_MS);
 }
 
+/** Save now if an edit is still waiting for the debounce. */
+export async function flushAnnotations(): Promise<void> {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  await flushSave();
+}
+
 async function flushSave(): Promise<void> {
+  saveTimer = null;
   if (!pdfPath) return;
   const path = pdfPath;
   const currentRoot = root;
@@ -190,6 +202,16 @@ async function flushSave(): Promise<void> {
   } catch {
     showToast('Could not save PDF annotations');
   }
+}
+
+/** The PDF whose annotations are loaded, or null. */
+export function getAnnotatedPdf(): string | null {
+  return pdfPath;
+}
+
+/** Load the annotations again, after the server changed them. */
+export async function reloadAnnotations(): Promise<void> {
+  if (pdfPath) await loadAnnotations(pdfPath, root);
 }
 
 /** Reset (test isolation). */

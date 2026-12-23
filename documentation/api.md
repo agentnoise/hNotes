@@ -292,7 +292,7 @@ Hello world
 
 | Method | Path                             | Description                     |
 | ------ | -------------------------------- | ------------------------------- |
-| PUT    | `/api/v1/notes/move`             | Move or rename a note or folder. A file keeps its extension whatever `new_path` ends in; a PDF's annotations move with it. `[[links]]` to it are updated in other notes and note-link database cells |
+| PUT    | `/api/v1/notes/move`             | Move or rename a note or folder. A file keeps its extension whatever `new_path` ends in; a PDF's annotations move with it. `[[links]]` to it are updated in other notes, PDF comments and note-link database cells, and so are paths in `query` blocks |
 | PUT    | `/api/v1/notes/move?root={path}` | Move scoped to a workspace root |
 
 **Query Parameters**:
@@ -326,7 +326,7 @@ Directories are moved as-is without extension modification.
 }
 ```
 
-`links_updated` lists the notes and databases whose links were pointed at the new path. `links_broken` lists those left with a link that worked before and no longer does, for example because the new name contains `#`, `|` or `]`.
+`links_updated` lists the notes, databases and PDFs whose links were pointed at the new path. `links_broken` lists those left with a link that worked before and no longer does, for example because the new name contains `#`, `|` or `]`.
 
 **Errors**:
 
@@ -651,7 +651,7 @@ See `documentation/import_api.md` for full details.
 
 ### Incoming links
 
-`GET /api/v1/links/incoming?path=<file>&root=<optional>` lists the notes and databases with a link that opens the file, sorted by path. Links in code, and the file's links to itself, are left out.
+`GET /api/v1/links/incoming?path=<file>&root=<optional>` lists the notes, databases and PDFs (in their comments) with a link that opens the file, sorted by path. Links in code, and the file's links to itself, are left out.
 
 ```json
 [{ "path": "Plans.md", "text": "Wire up the desk lamp" }]

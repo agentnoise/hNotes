@@ -1,5 +1,5 @@
-//! `[[links]]` in notes and database note-link cells: update them after files
-//! move, and list the ones pointing at a file (`GET /links/incoming`).
+//! `[[links]]` in notes, database note-link cells and PDF comments, and paths
+//! in query blocks: update them after files move, and list the ones pointing at a file (`GET /links/incoming`).
 //!
 //! Updating is best-effort: the move is already done, so a note that can't be
 //! updated is reported and skipped, never an error.
@@ -18,6 +18,8 @@ use super::notes::UpdateNoteRequest;
 use super::state::AppState;
 use crate::databases::{ColumnType, DatabaseRow, HnotesDatabase};
 use crate::links::{LinkIndex, Rewriter};
+use crate::storage::helpers::atomic_write_json;
+use crate::storage::pdf_sidecar::sidecar_path;
 
 /// What links can reach right now. Take one before moving anything.
 pub(super) async fn snapshot(state: &AppState, root_dir: &Path) -> Option<LinkIndex> {
@@ -39,9 +41,11 @@ pub(super) async fn snapshot(state: &AppState, root_dir: &Path) -> Option<LinkIn
 enum Edit {
     Note { path: String, content: String, modified: Option<u64> },
     Row { db: String, row: String, fields: Map<String, Value> },
+    /// A PDF's annotations, with new text in some comments.
+    Pdf { path: String, doc: Value },
 }
 
-/// What a move did to links elsewhere: paths of notes and databases.
+/// What a move did to links elsewhere: paths of notes, databases and PDFs.
 #[derive(Debug, Default, Serialize)]
 pub struct LinkReport {
     /// Links in these were pointed at the new path.
@@ -90,6 +94,14 @@ pub(super) async fn update_links(
                 }
                 (db, result)
             }
+            Edit::Pdf { path, doc } => {
+                let file = sidecar_path(root_dir, &path);
+                let result = match blocking(move || atomic_write_json(&file, &doc)).await {
+                    Ok(r) => r.map_err(|e| e.to_string()),
+                    Err(e) => Err(e.error.to_string()),
+                };
+                (path, result)
+            }
         };
         match result {
             Ok(()) if !updated.contains(&path) => updated.push(path),
@@ -127,6 +139,23 @@ fn find_edits(root: &Path, rewriter: &Rewriter) -> (Vec<Edit>, Vec<String>) {
             }
             continue;
         }
+        if is_pdf(path) {
+            let Some(mut doc) = read_annotations(root, path) else { continue };
+            let mut changed = false;
+            for comment in comments_mut(&mut doc) {
+                if let Some(new) = rewriter.rewrite_markdown(comment, &mut broken) {
+                    *comment = new;
+                    changed = true;
+                }
+            }
+            if changed {
+                edits.push(Edit::Pdf { path: path.clone(), doc });
+            }
+            if broken {
+                all_broken.push(path.clone());
+            }
+            continue;
+        }
         let Ok(db) = crate::databases::storage::get_database(root, path) else { continue };
         let links = link_columns(&db);
         for row in &db.rows {
@@ -145,6 +174,23 @@ fn find_edits(root: &Path, rewriter: &Rewriter) -> (Vec<Edit>, Vec<String>) {
     (edits, all_broken)
 }
 
+fn is_pdf(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".pdf")
+}
+
+fn read_annotations(root: &Path, pdf: &str) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(sidecar_path(root, pdf)).ok()?).ok()
+}
+
+/// The comments on a PDF's notes and highlights.
+fn comments_mut(doc: &mut Value) -> impl Iterator<Item = &mut String> {
+    let annotations = doc.get_mut("annotations").and_then(Value::as_array_mut).into_iter().flatten();
+    annotations.filter_map(|a| match a.get_mut("comment") {
+        Some(Value::String(text)) => Some(text),
+        _ => None,
+    })
+}
+
 fn link_columns(db: &HnotesDatabase) -> Vec<&str> {
     db.schema.columns.iter().filter(|c| c.column_type == ColumnType::NoteLink).map(|c| c.id.as_str()).collect()
 }
@@ -156,7 +202,7 @@ pub struct IncomingQuery {
     pub path: String,
 }
 
-/// A note or database that links to the file.
+/// A note, database or PDF comment that links to the file.
 #[derive(Debug, Serialize)]
 pub struct IncomingLink {
     pub path: String,
@@ -186,6 +232,10 @@ fn find_incoming(root: &Path, index: &LinkIndex, target: &str) -> Vec<IncomingLi
         .filter_map(|path| {
             let text = if path.ends_with(".md") {
                 index.mention(&std::fs::read_to_string(root.join(path)).ok()?, target)?
+            } else if is_pdf(path) {
+                let mut doc = read_annotations(root, path)?;
+                let found = comments_mut(&mut doc).find_map(|comment| index.mention(comment, target));
+                found?
             } else {
                 let db = crate::databases::storage::get_database(root, path).ok()?;
                 let links = link_columns(&db);
