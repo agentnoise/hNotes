@@ -100,6 +100,15 @@ describe('buildQuerySQL — escape hatch + sort/limit', () => {
     expect(sql).toBe('SELECT name FROM notes WHERE 1=1');
   });
 
+  it('reads sql over several lines, up to the next setting', () => {
+    const sql = build(
+      "from: $tasks\nsql: SELECT text, path\n     FROM tasks\n\n     -- open ones\n     WHERE done = 0 AND text != 'a: b'\nview: list",
+    );
+    expect(sql).toBe("SELECT text, path\nFROM tasks\nWHERE done = 0 AND text != 'a: b'");
+    const { config } = parseQueryFence('sql:\n  SELECT name\n  FROM notes\nfrom: notes\nview: list');
+    expect(config).toMatchObject({ rawSql: 'SELECT name\nFROM notes', from: 'notes', view: 'list' });
+  });
+
   it('renders sort + limit', () => {
     const sql = build('from: notes\nsort: created desc\nlimit: 5');
     expect(sql).toContain('ORDER BY created DESC');

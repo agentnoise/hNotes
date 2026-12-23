@@ -23,13 +23,14 @@ Click one, and hnotes offers to create the note. That lets you link first and wr
 
 ## Renaming and moving
 
-When you rename or move a note, database, PDF or folder in the file tree, links to it are updated in notes, folder pages, comments on PDFs and **Note Link** database columns. So are the `from:`, `folder:` and `where: folder` / `where: path` lines of [Query blocks](Query%20blocks.md). A message says how many files changed. Links that still work are left as they are, and an alias keeps its text.
+When you rename or move a note, database, PDF or folder in the file tree, links to it are updated in notes, folder pages, comments on PDFs and **Note Link** database columns. So are the `from:`, `folder:` and `where: folder` / `where: path` lines of [Query blocks](Query%20blocks.md), and text compared with `path` or `folder` in their `sql:` line. A message says how many files changed. Links that still work are left as they are, and an alias keeps its text.
 
 If another note already has the new name, the link gets the full path, so it still opens the right one.
 
 These aren't updated:
 
-- Links inside code, and paths in a query block's `sql:` line or in a plugin's block.
+- Links inside code, and paths in a plugin's block.
+- Other text in a query block's `sql:` line, such as a path that is part of a calculation, or `LIKE 'Shop%'` when another folder's name also starts with `Shop`.
 - Links to a new name that contains `#`, `|` or `]`: links can't use those characters. hnotes warns you, and renaming it back fixes them.
 - Files renamed outside hnotes.
 
