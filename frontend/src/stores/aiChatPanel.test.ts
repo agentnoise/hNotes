@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 
 import {
+  getPendingQuote,
+  quoteInChat,
+  takePendingQuote,
   getIsOpen,
   toggleChatPanel,
   openChatPanel,
@@ -69,5 +72,15 @@ describe('aiChatPanel store', () => {
       resetStore();
       expect(getIsOpen()).toBe(false);
     });
+  });
+});
+describe('quoteInChat', () => {
+  beforeEach(() => resetStore());
+  it('opens the panel and hands the passage over once', () => {
+    quoteInChat('Heat helps.');
+    expect(getIsOpen()).toBe(true);
+    expect(getPendingQuote()).toBe('Heat helps.');
+    expect(takePendingQuote()).toBe('Heat helps.');
+    expect(takePendingQuote()).toBeNull();
   });
 });

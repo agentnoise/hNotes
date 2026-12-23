@@ -11,6 +11,8 @@
   import { getIsConfigured } from '@stores/aiConfig.svelte';
   import { openSearch, setQuery } from '@stores/search.svelte';
   import { isOverviewNotePath } from '@utils/overviewNote';
+  import { getUsedPages } from '@stores/notebook.svelte';
+  import { pathExists } from '@stores/fileTree.svelte';
   import { folderOfTab, pageName, recentPages } from '@utils/notebookPages';
 
   interface Props {
@@ -57,7 +59,7 @@
 
   const rows = $derived.by((): Row[] => {
     if (!text) {
-      return recentPages(getOpenTabs(), getActiveTab()).slice(0, MAX_ROWS).map((p) => pageRow(p.path));
+      return recentPages(getUsedPages(), getOpenTabs(), getActiveTab(), pathExists).slice(0, MAX_ROWS).map(pageRow);
     }
     const pages = filterNotes(text).slice(0, MAX_ROWS).map((n) => pageRow(n.path));
     const ask: Row = { key: ':ask', label: `Ask chat: ${text}`, about: '', run: () => askChat(text) };

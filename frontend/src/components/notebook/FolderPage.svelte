@@ -6,86 +6,41 @@
    */
   import type { FileNode } from '@app-types/index';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
-  import { getTree, isLoading, ensureOverviewNote } from '@stores/fileTree.svelte';
-  import { openTab } from '@stores/tabs.svelte';
+  import { getTree, isLoading } from '@stores/fileTree.svelte';
   import { openCreateItemModal } from '@stores/createItemModal.svelte';
   import FolderPictureBand from '@components/notebook/FolderPictureBand.svelte';
-  import { folderColor, folderContents, kindLabel, pageName } from '@utils/notebookPages';
-  import { formatRelativeTime } from '@utils/format';
-  import ChevronRight from 'lucide-svelte/icons/chevron-right';
+  import FolderEntries from '@components/notebook/FolderEntries.svelte';
+  import FolderTrail from '@components/notebook/FolderTrail.svelte';
+  import { folderColor, folderContents, pageName } from '@utils/notebookPages';
 
   interface Props {
     /** Folder path; '' for the workspace. */
     folder: string;
     /** The open tab, marked in the list. */
     active: string | null;
-    /** Called when a page was chosen, so a one-page window can turn to it. */
-    onOpenPage: () => void;
+    onOpenFolder: (folder: FileNode) => void;
+    onOpenPage: (path: string) => void;
+    /** Called when a heading of the open note was chosen. */
+    onGo: () => void;
   }
-  let { folder, active, onOpenPage }: Props = $props();
+  let { folder, active, onOpenFolder, onOpenPage, onGo }: Props = $props();
 
   const entries = $derived(folderContents(getTree(), folder));
   const name = $derived(folder ? pageName(`${folder}.md`) : (getActiveWorkspace()?.name ?? 'Notes'));
   const parent = $derived(folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : null);
   const color = $derived(folderColor(getTree(), folder));
-
-  /** The line under an entry's name. */
-  function about(node: FileNode): string {
-    if (node.is_dir) {
-      const count = (node.children ?? []).length;
-      return count === 0 ? 'Empty' : count === 1 ? '1 inside' : `${count} inside`;
-    }
-    const changed = node.modified == null ? '' : `changed ${formatRelativeTime(node.modified)}`;
-    const kind = kindLabel(node.path);
-    if (!kind) return changed ? changed[0].toUpperCase() + changed.slice(1) : '';
-    return changed ? `${kind}, ${changed}` : kind;
-  }
-
-  function open(node: FileNode): void {
-    if (node.is_dir) {
-      void ensureOverviewNote(node, { preview: true });
-      return;
-    }
-    openTab(node.path, { preview: true });
-    onOpenPage();
-  }
-
-  function openParent(): void {
-    const path = parent ?? '';
-    const up = path.lastIndexOf('/');
-    const node = folderContents(getTree(), up === -1 ? '' : path.slice(0, up)).find((n) => n.path === path);
-    if (node) open(node);
-  }
 </script>
 
 <div class="folder-page" style:--folder-color="var(--nb-tab-{color})">
   <FolderPictureBand {folder} {color} />
   <div class="folder-page__scroll">
-    {#if parent}
-      <button type="button" class="folder-page__up" onclick={openParent}>{parent.split('/').join(', ')}</button>
-    {/if}
+    {#if parent}<FolderTrail folder={parent} onOpen={onOpenFolder} />{/if}
     <h2 class="folder-page__name">{name}</h2>
 
     {#if entries.length}
-      <ul class="folder-page__list">
-        {#each entries as node (node.path)}
-          <li>
-            <button
-              type="button"
-              class="entry"
-              class:entry--on={node.path === active}
-              aria-current={node.path === active ? 'page' : undefined}
-              onclick={() => open(node)}
-            >
-              <span class="entry__text">
-                <span class="entry__name">{node.is_dir ? node.name : pageName(node.path)}</span>
-                <span class="entry__about">{about(node)}</span>
-              </span>
-              {#if node.is_dir}<ChevronRight size={16} strokeWidth={2} aria-hidden="true" />{/if}
-            </button>
-          </li>
-        {/each}
-      </ul>
+      <div class="folder-page__list">
+        <FolderEntries nodes={entries} {active} {onOpenFolder} {onOpenPage} {onGo} />
+      </div>
     {:else if !isLoading()}
       <p class="folder-page__empty">Nothing in here yet.</p>
     {/if}
@@ -113,18 +68,6 @@
     padding: 20px 28px 28px;
   }
 
-  .folder-page__up {
-    border: none;
-    background: none;
-    padding: 0;
-    font: inherit;
-    font-size: 15px;
-    color: var(--color-text-secondary);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    cursor: pointer;
-  }
-
   .folder-page__name {
     margin: 0 0 12px;
     font-family: var(--font-disp);
@@ -136,51 +79,7 @@
   }
 
   .folder-page__list {
-    list-style: none;
     margin: 0 -10px;
-    padding: 0;
-  }
-
-  .entry {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 8px 10px;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--color-text-primary);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .entry:hover {
-    background: var(--color-surface-hover);
-  }
-
-  .entry--on {
-    background: var(--color-surface-active);
-    box-shadow: inset 3px 0 0 var(--folder-color);
-  }
-
-  .entry__text {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .entry__name {
-    display: block;
-    font-size: 17px;
-    font-weight: 700;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-  }
-
-  .entry__about {
-    display: block;
-    font-size: 14.5px;
-    color: var(--color-text-secondary);
   }
 
   .folder-page__empty {

@@ -729,3 +729,57 @@
 [data-layout="notebook"] .nb-page .editor-toolbar {
   background: none;
 }
+
+/* Notes: headings by size instead of Classic's small capitals, and tables
+ * ruled like a printed one. */
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror h1,
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror h2,
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror h3 {
+  clear: both;
+  margin: 28px 0 8px;
+  padding: 0;
+  border: none;
+  font-family: var(--font-disp);
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--color-text-heading);
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror h1 {
+  max-width: none;
+  font-size: 29px;
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror h2 {
+  font-size: 24px;
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror h3 {
+  font-size: 19px;
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .masthead .title {
+  margin-bottom: 4px;
+  max-width: none;
+  font-size: 40px;
+  font-weight: 800;
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .masthead .meta {
+  padding: 0;
+  border: none;
+  font-family: var(--font-ui);
+  font-size: 15px;
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror td,
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror th {
+  border: none;
+  border-bottom: 1px solid var(--color-border-primary);
+  background: none;
+  padding: 7px 24px 7px 0;
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror th {
+  border-bottom: 2px solid var(--color-text-primary);
+}
+[data-layout="notebook"] .nb-page .note-editor__measure .ProseMirror table p {
+  margin: 0;
+}
+/* Room for the drop cap when the first paragraph is a single line. */
+[data-layout="notebook"] .nb-page .note-editor__measure.drop-cap .ProseMirror > p:first-of-type:not(:has(> br:only-child)) {
+  min-height: 3.4em;
+}

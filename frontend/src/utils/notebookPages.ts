@@ -142,6 +142,37 @@ export function tabOf(folders: FileNode[], folder: string): string | null {
   return best;
 }
 
+/** Whether a file is one of `paths`, or a folder has one of them inside. */
+export function holdsAny(node: FileNode, paths: Set<string>): boolean {
+  return paths.has(node.path) || (node.children ?? []).some((child) => holdsAny(child, paths));
+}
+
+/** Whether `path` is `folder` or somewhere inside it. */
+export function isWithin(path: string, folder: string): boolean {
+  return folder === '' || path === folder || path.startsWith(`${folder}/`);
+}
+
+/** The folder on the left page. That is the open page's own folder, except
+ *  when the page was picked from a folder unfolded under `held`: then `held`
+ *  stays, for as long as the page can be seen in it. */
+export function leftFolder(own: string, held: string | null, unfolded: string[]): string {
+  if (held === null || own === held || !isWithin(own, held)) return own;
+  const between = own.slice(held ? held.length + 1 : 0).split('/');
+  const seen = between.every((_, i) =>
+    unfolded.includes([held, ...between.slice(0, i + 1)].filter(Boolean).join('/')),
+  );
+  return seen ? held : own;
+}
+
+/** A folder and the folders around it, outermost first. */
+export function folderTrail(tree: FileNode[], folder: string): FileNode[] {
+  if (!folder) return [];
+  const parts = folder.split('/');
+  return parts
+    .map((_, i) => findFolder(tree, parts.slice(0, i + 1).join('/')))
+    .filter((node): node is FileNode => node !== null);
+}
+
 export interface PagePlace {
   previous: string | null;
   next: string | null;
@@ -194,10 +225,11 @@ export function pageName(path: string): string {
   return (path.split('/').pop() ?? path).replace(/\.(md|hnotesdb|whiteboard|wnote|pdf)$/i, '');
 }
 
-/** The pages used last, newest first, without the one on screen. */
-export function recentPages(openTabs: string[], active: string | null): { path: string; name: string }[] {
-  return [...openTabs]
-    .reverse()
-    .filter((t) => t !== active)
-    .map((path) => ({ path, name: pageName(path) }));
+/** The pages used last, newest first, without the one on screen: those shown
+ *  since the app was loaded, then the other open tabs. Pages that are gone are
+ *  left out. */
+export function recentPages(used: string[], openTabs: string[], active: string | null, exists: (path: string) => boolean): string[] {
+  return [...new Set([...used, ...[...openTabs].reverse()])].filter(
+    (path) => path !== active && (isVirtualTab(path) || exists(path)),
+  );
 }

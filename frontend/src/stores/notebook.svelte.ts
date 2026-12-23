@@ -16,12 +16,18 @@ export type Page = 'left' | 'right';
 export const ONE_PAGE_MEDIA_QUERY =
   '(max-width: 899px), (max-width: 1100px) and (orientation: portrait)';
 
+const MAX_USED = 20;
 const BOTH_PAGES_KEY = 'hnotes-notebook-both-pages';
 
 let folded = $state<Exclude<Leaf, 'chat'> | null>(null);
 let bothPages = $state(safeGetItem(BOTH_PAGES_KEY) === 'true');
 let onePage = $state(false);
 let page = $state<Page>('right');
+let unfolded = $state<string[]>([]);
+let held = $state<string | null>(null);
+let writing = $state(false);
+let used = $state<string[]>([]);
+let bannerAction = $state.raw<(() => void) | null>(null);
 
 /** The leaf folded over the left page, or null. */
 export function getLeaf(): Leaf | null {
@@ -77,6 +83,55 @@ export function turnTo(next: Page): void {
   page = next;
 }
 
+/** Subfolders unfolded in place on the left page, until the app is reloaded. */
+export function getUnfolded(): string[] {
+  return unfolded;
+}
+
+export function toggleUnfolded(folder: string): void {
+  unfolded = unfolded.includes(folder) ? unfolded.filter((f) => f !== folder) : [...unfolded, folder];
+}
+
+/** The folder to keep on the left page although the open page is in one
+ *  unfolded under it (see `leftFolder`), or null. */
+export function getHeldFolder(): string | null {
+  return held;
+}
+
+export function holdFolder(folder: string | null): void {
+  held = folder;
+}
+
+/** The pages shown so far, the last one first. Tabs can't tell: they keep the
+ *  order they were opened in, and turning a page replaces its tab. */
+export function getUsedPages(): string[] {
+  return used;
+}
+
+export function rememberPage(page: string): void {
+  used = [page, ...used.filter((p) => p !== page)].slice(0, MAX_USED);
+}
+
+/** Whether the note is being written in: its tools show instead of the page
+ *  turner at the foot. Opening a note is not writing yet. */
+export function isWriting(): boolean {
+  return writing;
+}
+
+export function setWriting(next: boolean): void {
+  writing = next;
+}
+
+/** Choose a picture for the top of the open note: the editor's own window for
+ *  it, called from the menu at the top of the page. */
+export function getBannerAction(): (() => void) | null {
+  return bannerAction;
+}
+
+export function setBannerAction(action: (() => void) | null): void {
+  bannerAction = action;
+}
+
 /** Start following the window's size. Returns a cleanup function. */
 export function watchWindowSize(): () => void {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
@@ -96,4 +151,9 @@ export function resetStore(): void {
   bothPages = safeGetItem(BOTH_PAGES_KEY) === 'true';
   onePage = false;
   page = 'right';
+  unfolded = [];
+  held = null;
+  writing = false;
+  used = [];
+  bannerAction = null;
 }

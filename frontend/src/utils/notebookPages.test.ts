@@ -6,6 +6,10 @@ import { FOLDER_PICTURES } from '@constants/folderPictures';
 import { ICON_COLORS } from '@constants/iconGlyphs';
 import {
   assignSlots,
+  folderTrail,
+  holdsAny,
+  isWithin,
+  leftFolder,
   folderPicture,
   otherPicture,
   ownPicture,
@@ -162,6 +166,41 @@ describe('names and kinds', () => {
     expect(opensAcross(null)).toBe(false);
   });
   it('lists the pages used last, newest first, without the open one', () => {
-    expect(recentPages(['a.md', 'b.md', 'c.md'], 'b.md').map((p) => p.name)).toEqual(['c', 'a']);
+    const there = (path: string): boolean => path !== 'gone.md';
+    expect(recentPages(['b.md', 'a.md'], ['a.md', 'b.md', 'c.md', 'd.md'], 'b.md', there)).toEqual(['a.md', 'd.md', 'c.md']);
+    expect(recentPages(['gone.md', 'hnotes://today', 'a.md'], [], null, there)).not.toContain('gone.md');
+  });
+});
+
+describe('leftFolder', () => {
+  it('is the folder of the open page', () => {
+    expect(leftFolder('Projects/Active', null, [])).toBe('Projects/Active');
+    expect(leftFolder('Reading', 'Projects', ['Reading'])).toBe('Reading');
+  });
+  it('stays on the held folder while the page can be seen unfolded in it', () => {
+    expect(leftFolder('Projects/Active/Lamp', 'Projects', ['Projects/Active', 'Projects/Active/Lamp'])).toBe('Projects');
+    expect(leftFolder('Projects/Active/Lamp', 'Projects', ['Projects/Active/Lamp'])).toBe('Projects/Active/Lamp');
+    expect(leftFolder('Projects/Active', '', ['Projects', 'Projects/Active'])).toBe('');
+  });
+  it('is not fooled by names that start the same', () => {
+    expect(leftFolder('Projects 2', 'Projects', ['Projects 2'])).toBe('Projects 2');
+    expect(isWithin('Projects 2', 'Projects')).toBe(false);
+    expect(isWithin('Projects/Active', 'Projects')).toBe(true);
+  });
+});
+
+describe('folderTrail', () => {
+  it('goes from the top folder down, without folders that are gone', () => {
+    expect(folderTrail(tree, 'Projects/Active').map((n) => n.path)).toEqual(['Projects', 'Projects/Active']);
+    expect(folderTrail(tree, 'Projects/Gone').map((n) => n.path)).toEqual(['Projects']);
+    expect(folderTrail(tree, '')).toEqual([]);
+  });
+});
+
+describe('holdsAny', () => {
+  it('looks through subfolders', () => {
+    const projects = tree.find((n) => n.name === 'Projects')!;
+    expect(holdsAny(projects, new Set(['Projects/Active/Lamp.md']))).toBe(true);
+    expect(holdsAny(projects, new Set(['Reading/x.md']))).toBe(false);
   });
 });

@@ -12,6 +12,8 @@
   import { NodeViewWrapper } from 'svelte-tiptap';
   import type { NodeViewProps } from '@tiptap/core';
   import { getAssetUrl } from '@utils/assetUrls';
+  import { isNotebookLayout } from '@stores/layout.svelte';
+  import OpenFigureButton from '@components/notebook/OpenFigureButton.svelte';
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
   import Trash2 from 'lucide-svelte/icons/trash-2';
 
@@ -110,6 +112,7 @@
   <div class="image-frame" bind:this={wrapperEl} style="width:{width}">
     {#if resolvedSrc}
       <img src={resolvedSrc} alt={alt} draggable="false" />
+      {#if isNotebookLayout()}<OpenFigureButton figure={{ kind: 'image', src: resolvedSrc, caption: alt }} />{/if}
     {:else}
       <div class="image-missing">Missing image source</div>
     {/if}
