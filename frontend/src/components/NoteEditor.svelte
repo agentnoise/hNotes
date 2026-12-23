@@ -6,6 +6,7 @@
   import 'highlight.js/styles/atom-one-dark.css';
   import EditorToolbar from '@components/EditorToolbar.svelte';
   import NoteMasthead from '@components/NoteMasthead.svelte';
+  import IncomingLinksPanel from '@components/IncomingLinksPanel.svelte';
   import RelatedNotesPanel from '@components/RelatedNotesPanel.svelte';
   import FolderOverviewPanel from '@components/FolderOverviewPanel.svelte';
   import { openGitHistory, getRestoreSignal } from '@stores/gitHistoryModal.svelte';
@@ -627,6 +628,7 @@
         {/if}
         <EditorContent {editor} />
         {#if editingPath}
+          <IncomingLinksPanel path={editingPath} />
           <RelatedNotesPanel path={editingPath} />
         {/if}
       </div>

@@ -108,11 +108,12 @@ Moves multiple items (notes and folders) to a destination folder, using the same
       "error": "Not found"
     }
   ],
-  "links_updated": ["Plans.md"]
+  "links_updated": ["Plans.md"],
+  "links_broken": []
 }
 ```
 
-`links_updated` lists the notes and databases whose `[[links]]` were pointed at the new paths.
+`links_updated` lists the notes and databases whose `[[links]]` were pointed at the new paths; `links_broken` lists those left with a link that no longer works.
 
 **Error Responses**:
 

@@ -10798,4 +10798,20 @@ async fn test_moves_update_links_in_notes_and_databases() {
     assert_eq!(read("Archive/Shop/.Shop.md"), "Page: [[Shop/Desk lamp|the lamp]]\n");
     assert_eq!(read("Plans.md"), "See [[Desk lamp]] and `[[Lamp]]`.\n", "links by name still work");
     assert_eq!(cell(), "Archive/Shop/Desk lamp.md");
+
+    let req = Request::builder().uri("/api/v1/links/incoming?path=Archive/Shop/Desk%20lamp.md").body(Body::empty()).unwrap();
+    let incoming: serde_json::Value = body_json(app.clone().oneshot(req).await.unwrap().into_body()).await;
+    assert_eq!(
+        incoming,
+        json!([
+            { "path": "Archive/Shop/.Shop.md", "text": "Page: the lamp" },
+            { "path": "Jobs.hnotesdb", "text": "" },
+            { "path": "Plans.md", "text": "See Desk lamp and `Lamp`." },
+        ])
+    );
+
+    // A name links can't hold: reported, and the note text stays.
+    let done = send(Method::PUT, "/api/v1/notes/move", json!({ "old_path": "Archive/Shop/Desk lamp.md", "new_path": "Archive/Shop/C# lamp.md" })).await;
+    assert_eq!(done["links_updated"], json!(["Jobs.hnotesdb"]));
+    assert_eq!(done["links_broken"], json!(["Archive/Shop/.Shop.md", "Archive/Shop/C# lamp.md", "Plans.md"]));
 }

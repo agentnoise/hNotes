@@ -339,7 +339,8 @@ export async function moveNode(oldPath: string, newPath: string): Promise<boolea
     const result = await moveNote({ old_path: oldPath, new_path: newPath }, currentRootPath || undefined);
     renamePinned(oldPath, newPath);
     renameTabs(oldPath, newPath);
-    applyLinkUpdates(result.links_updated);
+    const renamed = oldPath.split('/').pop() !== newPath.split('/').pop();
+    applyLinkUpdates(result, renamed ? newPath : undefined);
     // Refresh tree and tags
     await refreshTree();
     refreshTags(); // Update tag index after move/rename
@@ -379,7 +380,7 @@ export async function moveNodes(paths: string[], destination: string): Promise<n
     renamePinned(path, newPath);
     renameTabs(path, newPath);
   }
-  applyLinkUpdates(result.links_updated);
+  applyLinkUpdates(result);
   await refreshTree();
   refreshTags();
   return result.failed.length;

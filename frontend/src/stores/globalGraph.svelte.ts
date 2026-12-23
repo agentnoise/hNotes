@@ -129,7 +129,7 @@ export function closeGraph(): void {
 /**
  * Rebuild the graph from the current tree: load every note once and assemble
  * the node/edge set. There is no global link index, so this loads each note
- * (the same per-note scan the backlinks panel uses).
+ * (one request per note).
  */
 export async function rebuild(): Promise<void> {
   const token = ++scanToken;
