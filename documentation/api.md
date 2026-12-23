@@ -1418,6 +1418,24 @@ All errors return JSON:
 | POST   | `/api/v1/sources/existing`      | Add ticked notes to Sources (§77)                            |
 | DELETE | `/api/v1/templates/*path`       | Permanently delete a template                                |
 
+**Log to project.** `POST /api/v1/project-log?root=` with `{ project, text, date?, source? }`:
+
+- `project`: the project folder, workspace-relative; must exist and not be hidden.
+- `text`: markdown; not empty.
+- `date`: `YYYY-MM-DD`, default the server's today.
+- `source`: the note the text came from, linked from the entry.
+
+Returns `{ log_path, date, link, project_name, created }`, where `link` is `<project>/Log#YYYY-MM-DD` (the wikilink target the editor inserts). An existing `log.md` in any letter case is reused. The note is written through `notes::create_note` / `notes::update_note` (indexes, plugin events), and a log changed since it was read is refused, not overwritten.
+
+**Sources.**
+
+- `GET /api/v1/sources?folder=` → `{ db_path | null, sources: [{ row_id, title, note, type, author, status, started, finished, link, rating }] }`
+- `POST /api/v1/sources` `{ folder, notes_folder, title, type?, author?, link?, status? }` → `201 { note_path, db_path }` (the note is indexed like any new note)
+- `GET /api/v1/sources/existing?folder=&notes_folder=` → `{ candidates: [{ path, title, status }] }`
+- `POST /api/v1/sources/existing` `{ folder, notes: [{ path, status }] }` → `{ db_path, added }` (missing, hidden, non-markdown and already-listed notes are skipped)
+
+`folder` is where the database lives. Columns are found by name, so renaming one in the app makes its value blank here.
+
 All template endpoints support `?root=` workspace scoping.
 
 #### GET /api/v1/templates

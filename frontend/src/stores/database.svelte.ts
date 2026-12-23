@@ -48,12 +48,22 @@ let dbRevisions = $state<Record<string, number>>({});
 /** Read the current revision for a database path. Returns 0 for paths that
  *  haven't been mutated yet. Reads on `dbRevisions` make the caller reactive. */
 export function getDbRevision(dbPath: string): number {
-  return dbRevisions[dbPath] ?? 0;
+  return dbRevisions[revisionKey(dbPath)] ?? 0;
+}
+
+/** Changes whenever any database does — for queries over all of them. */
+export function getAnyDbRevision(): number {
+  return Object.values(dbRevisions).reduce((a, b) => a + b, 0);
+}
+
+/** A database is named with or without its extension. */
+function revisionKey(dbPath: string): string {
+  return dbPath.replace(/\.hnotesdb$/i, '');
 }
 
 /** Bump the revision for a database path. Internal helper. */
 function bumpDbRevision(dbPath: string): void {
-  dbRevisions = { ...dbRevisions, [dbPath]: (dbRevisions[dbPath] ?? 0) + 1 };
+  dbRevisions = { ...dbRevisions, [revisionKey(dbPath)]: getDbRevision(dbPath) + 1 };
   markEdited(dbPath);
 }
 

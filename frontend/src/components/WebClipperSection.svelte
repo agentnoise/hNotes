@@ -80,7 +80,7 @@
       placeholder="e.g. web, read-later"
       onchange={(e) => setClipperPrefs({ defaultTags: cleanTags(e.currentTarget.value) })}
     />
-    <span class="pref-note">Added to every clip, as well as tags typed in the extension.</span>
+    <span class="pref-note">Added to every clip.</span>
   </label>
 
   <label class="pref-check">

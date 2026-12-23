@@ -153,25 +153,29 @@ impl NoteIndexer {
     }
 
     /// Check a whole workspace against disk. With `since`, re-read only notes
-    /// whose file changed at or after it (catching up after hnotes was
-    /// stopped); with `None`, re-read every note (a full rebuild). Either
+    /// whose file changed at or after it or that aren't indexed yet (catching
+    /// up after hnotes was stopped); with `None`, re-read every note (a full rebuild). Either
     /// way, indexed notes whose file is gone are dropped.
     pub async fn reconcile(&self, root_query: Option<String>, root_dir: &Path, since: Option<SystemTime>) -> std::io::Result<SyncStats> {
         let root = root_dir.to_path_buf();
         let since_secs = since.map(epoch_secs);
+        let searchable: HashSet<String> = self.search_index.paths().into_iter().collect();
+        let known = (searchable.clone(), root_query.clone());
         // Notes on disk, and the ones to re-read.
         let (on_disk, mut changed) = tokio::task::spawn_blocking(move || -> std::io::Result<(usize, Vec<String>)> {
+            let (known, root_query) = known;
             let mut count = 0;
             let mut changed = Vec::new();
             crate::storage::helpers::walk_md_files(&root, &root, |_abs, rel, meta| {
                 count += 1;
                 let modified = meta.and_then(|m| m.modified().ok()).map(epoch_secs);
+                let rel = rel.to_string_lossy().replace('\\', "/");
                 let stale = match (since_secs, modified) {
                     (None, _) | (_, None) => true,
-                    (Some(since), Some(m)) => m >= since,
+                    (Some(since), Some(m)) => m >= since || !known.contains(&tag_index_path(&root_query, &rel)),
                 };
                 if stale {
-                    changed.push(rel.to_string_lossy().replace('\\', "/"));
+                    changed.push(rel);
                 }
             })?;
             Ok((count, changed))
@@ -181,7 +185,7 @@ impl NoteIndexer {
 
         // Indexed notes of this workspace whose file is gone.
         let mut keys: HashSet<String> = self.tag_index.read().await.paths();
-        keys.extend(self.search_index.paths());
+        keys.extend(searchable);
         let gone: Vec<String> = {
             let (root, root_query) = (root_dir.to_path_buf(), root_query.clone());
             tokio::task::spawn_blocking(move || {
@@ -391,6 +395,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn catching_up_reads_old_notes_that_were_never_indexed() {
+        let env = Env::new();
+        env.write("old.md", &note("x", "lathe"));
+        env.write("known.md", &note("x", "mill"));
+        env.age("old.md", 9000);
+        env.age("known.md", 9000);
+        env.indexer.sync_notes(Some(env.root_query()), env.ws.path(), &["known.md".into()]).await;
+        let since = SystemTime::now() - Duration::from_secs(60);
+        let stats = env.indexer.reconcile(env.root_query(), env.ws.path(), Some(since)).await.unwrap();
+        assert_eq!((stats.updated, stats.removed), (1, 0));
+        assert_eq!(env.found("lathe"), vec![env.key("old.md")]);
+        assert_eq!(env.tagged("x").await, vec![env.key("known.md"), env.key("old.md")]);
+    }
+
+    #[tokio::test]
     async fn rebuild_reads_every_note_and_drops_missing_ones() {
         let env = Env::new();
         env.write("a.md", &note("alpha", "apples"));
@@ -413,6 +432,8 @@ mod tests {
     async fn catch_up_rereads_only_notes_changed_since() {
         let env = Env::new();
         env.write("old.md", &note("stale", "unchanged"));
+        env.indexer.sync_notes(Some(env.root_query()), env.ws.path(), &["old.md".into()]).await;
+        env.write("old.md", &note("later", "unchanged"));
         env.age("old.md", 3600);
         env.write("new.md", &note("fresh", "edited elsewhere"));
         let since = SystemTime::now() - Duration::from_secs(60);
@@ -420,8 +441,8 @@ mod tests {
         let stats = env.indexer.reconcile(env.root_query(), env.ws.path(), Some(since)).await.unwrap();
         assert_eq!(stats, SyncStats { scanned: 2, updated: 1, removed: 0 });
         assert_eq!(env.tagged("fresh").await, vec![env.key("new.md")]);
-        // Older than `since`: trusted to be indexed already, so not re-read.
-        assert!(env.tagged("stale").await.is_empty());
+        // Indexed, and older than `since`: trusted to be the same, so not re-read.
+        assert!(env.tagged("later").await.is_empty());
     }
 
     #[tokio::test]

@@ -8,6 +8,7 @@ import { resolve } from "node:path";
  *   - popup.html (action popup)
  *   - options.html (settings page)
  *   - background.js (MV3 service worker — global script)
+ *   - extract.js (put into pages; added by vite.extract.config.ts)
  *   - assets/* (shared chunks: types, api, modulepreload polyfill)
  *   - manifest.json (copied from public/)
  *   - icons/* (copied from public/icons/)

@@ -7,7 +7,7 @@
    * Re-runs when the query or the relevant source revision changes.
    */
   import { runUnifiedQuery } from '@api/client';
-  import { getDbRevision, updateCell, getWorkspaceRoot } from '@stores/database.svelte';
+  import { getAnyDbRevision, getDbRevision, updateCell, getWorkspaceRoot } from '@stores/database.svelte';
   import { getNotesRevision } from '@stores/notesRevision.svelte';
   import { openTab } from '@stores/tabs.svelte';
   import { setPendingScroll } from '@stores/pendingScroll.svelte';
@@ -36,7 +36,8 @@
   // Re-run on query change or the relevant source revision bump.
   $effect(() => {
     void sql;
-    void (from === 'notes' ? getNotesRevision() : getDbRevision(from));
+    if (from === 'notes' || from === '$tasks') void getNotesRevision();
+    void (from === '$tasks' ? getAnyDbRevision() : getDbRevision(from));
     if (parseError) {
       loading = false;
       return;
@@ -44,16 +45,22 @@
     void run();
   });
 
+  let latestRun = 0;
+
   async function run(): Promise<void> {
+    const thisRun = ++latestRun;
     loading = true;
     error = null;
     try {
-      result = await runUnifiedQuery(from, sql, getWorkspaceRoot() || undefined);
+      const answer = await runUnifiedQuery(from, sql, getWorkspaceRoot() || undefined);
+      if (thisRun !== latestRun) return; // a newer run is on its way
+      result = answer;
     } catch (e) {
+      if (thisRun !== latestRun) return;
       result = null;
       error = e instanceof Error ? e.message : 'Query failed';
     } finally {
-      loading = false;
+      if (thisRun === latestRun) loading = false;
     }
   }
 

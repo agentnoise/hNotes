@@ -28,8 +28,10 @@ export type QueryOp = '=' | '!=' | '>' | '<' | '>=' | '<=' | 'contains';
 const VALID_CHART_TYPES = new Set<string>([
   'bar', 'line', 'pie', 'scatter', 'area', 'heatmap', 'treemap',
 ]);
-/** `y:` values that aggregate (count by x). Others are a value column (x vs y). */
-const AGG_Y = new Set(['count', 'avg', 'sum', 'min', 'max']);
+/** A `y:` that combines a column's numbers per x: `sum(Hours)` or `sum Hours`.
+ *  `count` counts rows; anything else is a value column (x vs y). */
+const AGG_RE = /^(avg|sum|min|max)(?:\s*\((.+)\)|\s+(.+))$/i;
+const AGG_NAMES = new Set(['avg', 'sum', 'min', 'max']);
 
 export interface QueryPredicate {
   key: string;
@@ -65,27 +67,35 @@ const NOTE_DATE = new Set(['created', 'modified']);
 /** The start of a `key: value` line. The server's `Rewriter::new_query`
  *  (src/links.rs) reads fences by the same rules: keep the two in step. */
 const SETTING_RE = /^\w+\s*:/;
-const KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+/** Names go into SQL as `[name]` or `"name"`, so not the characters that end those. */
+const KEY_RE = /^[^[\]"`\\\p{Cc}]+$/u;
+const SIMPLE_KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
 
 function isValidKey(key: string): boolean {
   return KEY_RE.test(key);
 }
 
 function parsePredicate(raw: string): QueryPredicate | null {
-  const m = raw.match(/^(\S+)\s*(>=|<=|!=|=|>|<|contains)\s+(.+)$/i)
-    ?? raw.match(/^(\S+)\s*(>=|<=|!=|=|>|<)\s*(.+)$/);
+  // The first operator counts; `contains` is one only as a word of its own.
+  const m = raw.match(/^(.+?)(?:\s*(>=|<=|!=|=|>|<)\s*|\s+(contains)\s+)(.+)$/i);
   if (!m) return null;
   const key = m[1].trim();
-  const op = m[2].toLowerCase() as QueryOp;
-  const value = m[3].trim();
+  const op = (m[2] ?? m[3]).toLowerCase() as QueryOp;
+  const value = m[4].trim();
   if (!key || !value || !isValidKey(key)) return null;
   return { key, op, value };
 }
 
 function parseSort(raw: string): { key: string; dir: 'asc' | 'desc' } | null {
-  const [key, dirRaw] = raw.split(/\s+/);
-  if (!key || !isValidKey(key)) return null;
-  return { key, dir: (dirRaw ?? 'asc').toLowerCase() === 'desc' ? 'desc' : 'asc' };
+  const m = raw.match(/^(.+?)(?:\s+(asc|desc))?$/i);
+  if (!m || !isValidKey(m[1])) return null;
+  return { key: m[1], dir: m[2]?.toLowerCase() === 'desc' ? 'desc' : 'asc' };
+}
+
+function parseAggregate(y: string): { fn: string; key: string } | null {
+  const m = y.match(AGG_RE);
+  const key = (m?.[2] ?? m?.[3])?.trim();
+  return m && key && isValidKey(key) ? { fn: m[1].toUpperCase(), key } : null;
 }
 
 /** Parse a `query` fence body into a config (or an error message). */
@@ -168,8 +178,11 @@ export function parseQueryFence(body: string): { config: QueryConfig | null; err
       return { config: null, error: `view: chart requires a valid \`chart:\` type (${[...VALID_CHART_TYPES].join(', ')}).` };
     }
     if (!x || !isValidKey(x)) return { config: null, error: 'view: chart requires an `x:` field.' };
-    if (!y || (!AGG_Y.has(y.toLowerCase()) && !isValidKey(y))) {
-      return { config: null, error: 'view: chart requires a `y:` field (a column or count/avg/sum/min/max).' };
+    if (y && AGG_NAMES.has(y.toLowerCase())) {
+      return { config: null, error: `\`y: ${y}\` needs a column, like \`y: ${y}(word_count)\`.` };
+    }
+    if (!y || !isValidKey(y)) {
+      return { config: null, error: 'view: chart requires a `y:` field (a column, count, or avg/sum/min/max of a column).' };
     }
   }
 
@@ -206,7 +219,8 @@ const isNotes = (config: QueryConfig): boolean => config.from === 'notes';
 /** Column expression for a key, per source. */
 function colExpr(config: QueryConfig, key: string): string {
   if (!isNotes(config)) return `[${key}]`; // database: logical name, resolved server-side
-  return NOTE_IMPLICIT.has(key) ? key : `json_extract(fm, '$.${key}')`;
+  if (NOTE_IMPLICIT.has(key)) return key;
+  return `json_extract(fm, ${sqlString(SIMPLE_KEY_RE.test(key) ? `$.${key}` : `$."${key}"`)})`;
 }
 
 /** SELECT-list expression (aliased so the result column is named `key`). */
@@ -217,7 +231,7 @@ function selectExpr(config: QueryConfig, key: string): string {
   if (NOTE_DATE.has(key)) {
     return `strftime('%Y-%m-%d %H:%M', ${key} / 1000, 'unixepoch', 'localtime') AS "${key}"`;
   }
-  return NOTE_IMPLICIT.has(key) ? key : `json_extract(fm, '$.${key}') AS "${key}"`;
+  return NOTE_IMPLICIT.has(key) ? key : `${colExpr(config, key)} AS "${key}"`;
 }
 
 function predicateSql(config: QueryConfig, p: QueryPredicate): string {
@@ -248,17 +262,16 @@ function whereBody(config: QueryConfig): string {
   return clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
 }
 
-/** Chart aggregation SQL: `count` → COUNT(*) grouped by x; else x vs y points. */
+/** Chart SQL: `count` and `sum(column)` etc. grouped by x; else x vs y points. */
 function buildChartSQL(config: QueryConfig): string {
   const notes = isNotes(config);
   const table = notes ? 'notes' : 'data';
   const xExpr = colExpr(config, config.x!);
   const where = whereBody(config);
-  const yLower = (config.y ?? '').toLowerCase();
+  const aggregate = parseAggregate(config.y!);
 
-  if (AGG_Y.has(yLower)) {
-    // dataviz parity: count/avg/sum/min/max(*) — only COUNT(*) is meaningful.
-    const agg = `${yLower.toUpperCase()}(*)`;
+  if (aggregate || config.y!.toLowerCase() === 'count') {
+    const agg = aggregate ? `${aggregate.fn}(CAST(${colExpr(config, aggregate.key)} AS REAL))` : 'COUNT(*)';
     return `SELECT ${xExpr} AS "${config.x}", ${agg} AS "${config.y}" FROM ${table}${where} GROUP BY ${xExpr}`;
   }
   // x vs y value points; coerce a note's y to numeric for the axis.
