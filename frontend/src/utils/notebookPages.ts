@@ -4,13 +4,11 @@
  * Pure functions over the file tree.
  */
 import type { FileNode } from '@app-types/index';
-import type { IconColor } from '@constants/iconGlyphs';
+import { ICON_COLORS, isIconColor, type IconColor } from '@constants/iconGlyphs';
+import { FOLDER_PICTURES } from '@constants/folderPictures';
+import { getAssetUrl } from '@utils/assetUrls';
 import { overviewFolderOf } from '@utils/overviewNote';
 import { isVirtualTab, tabKind, tabName } from '@stores/tabs.svelte';
-
-/** Folders without a color of their own take these in turn, so neighbouring
- *  tabs always differ. */
-const AUTO_COLORS: readonly IconColor[] = ['blue', 'pink', 'green', 'violet', 'neutral', 'amber'];
 
 /** Views that open across both pages. Notes and lists take the right page. */
 export function opensAcross(tab: string | null): boolean {
@@ -50,14 +48,98 @@ export function topFolder(path: string): string {
   return path.split('/')[0];
 }
 
-/** The color of a folder: that of its top-level folder, so everything inside
- *  Projects looks like Projects. */
+/** The color of a folder: its own, or else that of the nearest folder around
+ *  it that has one. A top-level folder without one gets a steady color. */
 export function folderColor(tree: FileNode[], folder: string): IconColor {
-  const top = topFolder(folder);
-  const folders = tree.filter((n) => n.is_dir);
-  const index = folders.findIndex((n) => n.name === top);
-  if (index === -1) return 'neutral';
-  return (folders[index].icon?.color as IconColor | null | undefined) ?? AUTO_COLORS[index % AUTO_COLORS.length];
+  const own = nearest(folder, (path) => {
+    const color = findFolder(tree, path)?.icon?.color;
+    return isIconColor(color) ? color : undefined;
+  });
+  if (own) return own;
+  const slot = assignSlots(topFolderNames(tree), ICON_COLORS.length).get(topFolder(folder));
+  return slot === undefined ? 'neutral' : ICON_COLORS[slot];
+}
+
+/** The picture of a folder, with the same rules: an id from FOLDER_PICTURES,
+ *  `file:<path>` for the user's own, or `none`. */
+export function folderPicture(tree: FileNode[], pictures: Record<string, string>, folder: string): string {
+  const own = nearest(folder, (path) => pictures[path]);
+  if (own) return own;
+  const slot = assignSlots(['', ...topFolderNames(tree)], FOLDER_PICTURES.length).get(topFolder(folder));
+  return slot === undefined ? 'none' : FOLDER_PICTURES[slot].id;
+}
+
+const OWN = 'file:';
+
+/** The stored form of one of the user's own images. */
+export function ownPicture(path: string): string {
+  return OWN + path;
+}
+
+/** Where a folder picture is served, or null for none (or one that is gone). */
+export function pictureUrl(picture: string, root?: string): string | null {
+  if (picture.startsWith(OWN)) return getAssetUrl(picture.slice(OWN.length), root);
+  return FOLDER_PICTURES.some((p) => p.id === picture) ? `/art/${picture}.webp` : null;
+}
+
+/** Any shipped picture but this one. */
+export function otherPicture(picture: string): string {
+  const others = FOLDER_PICTURES.filter((p) => p.id !== picture);
+  return others[Math.floor(Math.random() * others.length)].id;
+}
+
+/** `find` on a folder, then on the folders around it, up to the top one. */
+function nearest<T>(folder: string, find: (path: string) => T | undefined): T | undefined {
+  for (let path = folder; ; path = path.slice(0, path.lastIndexOf('/'))) {
+    const found = find(path);
+    if (found !== undefined || !path.includes('/')) return found;
+  }
+}
+
+function topFolderNames(tree: FileNode[]): string[] {
+  return tree.filter((n) => n.is_dir).map((n) => n.name);
+}
+
+/** Give each name a place from 0 to `size` by its own letters, taking the next
+ *  free one when two want the same. So neighbours differ, and adding or
+ *  reordering folders leaves the others as they were (bar rare collisions). */
+export function assignSlots(names: string[], size: number): Map<string, number> {
+  const slots = new Map<string, number>();
+  const taken = new Set<number>();
+  for (const name of [...names].sort()) {
+    let hash = 2166136261;
+    for (let i = 0; i < name.length; i++) hash = Math.imul(hash ^ name.charCodeAt(i), 16777619) >>> 0;
+    let slot = hash % size;
+    if (taken.size === size) taken.clear();
+    while (taken.has(slot)) slot = (slot + 1) % size;
+    taken.add(slot);
+    slots.set(name, slot);
+  }
+  return slots;
+}
+
+/** The folders with a tab: top-level ones unless switched off, and any other
+ *  that was switched on. In tree order. */
+export function tabFolders(tree: FileNode[], tabs: Record<string, boolean>): FileNode[] {
+  const out: FileNode[] = [];
+  const walk = (nodes: FileNode[], top: boolean): void => {
+    for (const node of nodes) {
+      if (!node.is_dir) continue;
+      if (tabs[node.path] ?? top) out.push(node);
+      walk(node.children ?? [], false);
+    }
+  };
+  walk(tree, true);
+  return out;
+}
+
+/** The tab a folder is under: the closest folder around it that has one. */
+export function tabOf(folders: FileNode[], folder: string): string | null {
+  let best: string | null = null;
+  for (const { path } of folders) {
+    if ((folder === path || folder.startsWith(`${path}/`)) && path.length > (best?.length ?? -1)) best = path;
+  }
+  return best;
 }
 
 export interface PagePlace {

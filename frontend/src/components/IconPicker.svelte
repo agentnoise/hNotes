@@ -3,7 +3,7 @@
    * IconPicker — popover for choosing an icon color + glyph for an object.
    *
    * Two independent axes:
-   *  - Color: 6 accents + a 'reset' option that nulls both color and glyph
+   *  - Color: the accents in ICON_COLORS + a 'reset' option that nulls both color and glyph
    *    (item returns to its default rendering).
    *  - Glyph: curated grid of Lucide names.
    *
@@ -259,6 +259,7 @@
 
   .swatches {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
@@ -284,6 +285,10 @@
   .swatch[data-color='green']   { background: var(--color-icon-green); }
   .swatch[data-color='amber']   { background: var(--color-icon-amber); }
   .swatch[data-color='pink']    { background: var(--color-icon-pink); }
+  .swatch[data-color='teal']  { background: var(--color-icon-teal); }
+  .swatch[data-color='indigo'] { background: var(--color-icon-indigo); }
+  .swatch[data-color='plum']  { background: var(--color-icon-plum); }
+  .swatch[data-color='olive'] { background: var(--color-icon-olive); }
   .swatch[data-color='neutral'] { background: var(--color-icon-neutral); }
 
   .swatch.reset {

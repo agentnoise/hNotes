@@ -13,6 +13,7 @@
   import TodayView from '@components/TodayView.svelte';
   import AiChatPanel from '@components/AiChatPanel.svelte';
   import BookLeaf from '@components/notebook/BookLeaf.svelte';
+  import ArrangeFolders from '@components/notebook/ArrangeFolders.svelte';
   import FolderPage from '@components/notebook/FolderPage.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
   import {
@@ -30,6 +31,7 @@
   } from '@stores/notebook.svelte';
   import { getActiveTab, openTab, tabKind, TAB_JOURNAL, TAB_TODAY, TAB_TRASH } from '@stores/tabs.svelte';
   import { getTree, refreshTree, ensureOverviewNote, expandPath } from '@stores/fileTree.svelte';
+  import { getFolderTabs } from '@stores/folderSettings.svelte';
   import { getDailyNotePath } from '@stores/dailyNote.svelte';
   import { getActiveWorkspaceId, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getIsConfigured, loadConfig } from '@stores/aiConfig.svelte';
@@ -41,7 +43,7 @@
   import { getIsOpen as isSearchOpen, openSearch, closeSearch } from '@stores/search.svelte';
   import { installKeyboardShortcuts } from '@hooks/useKeyboardShortcuts';
   import { isOverviewNotePath } from '@utils/overviewNote';
-  import { folderColor, folderOfTab, opensAcross, pageName, pagePlace, topFolder } from '@utils/notebookPages';
+  import { folderColor, folderOfTab, opensAcross, pageName, pagePlace, tabFolders, tabOf } from '@utils/notebookPages';
   import type { FileNode } from '@app-types/index';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import List from 'lucide-svelte/icons/list';
@@ -50,7 +52,7 @@
   import MessageCircle from 'lucide-svelte/icons/message-circle';
 
   /** More tabs than this don't fit the edge; the rest are in Contents. */
-  const MAX_FOLDER_TABS = 12;
+  const MAX_FOLDER_TABS = 14;
   /** How far a finger has to travel sideways to turn the page. */
   const SWIPE_DISTANCE = 70;
 
@@ -61,7 +63,8 @@
   const onePage = $derived(isOnePage());
   const across = $derived(opensAcross(active));
   const ready = $derived(getWorkspaces().length > 0);
-  const folders = $derived(getTree().filter((n) => n.is_dir));
+  const folders = $derived(tabFolders(getTree(), getFolderTabs()).slice(0, MAX_FOLDER_TABS));
+  const tab = $derived(tabOf(folders, folder));
   const place = $derived(pagePlace(getTree(), active));
   const color = $derived(folderColor(getTree(), folder));
 
@@ -71,6 +74,8 @@
   const leftShown = $derived(folderShown || leaf !== null);
 
   let findOpen = $state(false);
+  /** Contents shows the arranging tools in place of the file tree. */
+  let arranging = $state(false);
 
   onMount(() => {
     void refreshTree();
@@ -102,7 +107,10 @@
 
   // Contents opens where you are.
   $effect(() => {
-    if (leaf !== 'contents') return;
+    if (leaf !== 'contents') {
+      arranging = false;
+      return;
+    }
     untrack(() => {
       const parts = folder.split('/');
       if (folder) parts.forEach((_, i) => expandPath(parts.slice(0, i + 1).join('/')));
@@ -228,12 +236,19 @@
         </div>
       {/if}
       {#if leaf === 'contents'}
-        <BookLeaf label="Contents">
-          <div class="nb-contents">
-            <FileTree showSearch={false} />
-            <TagsPanel />
-          </div>
+        <BookLeaf label={arranging ? 'Arrange folders' : 'Contents'}>
+          {#if arranging}
+            <ArrangeFolders />
+          {:else}
+            <div class="nb-contents">
+              <FileTree showSearch={false} />
+              <TagsPanel />
+            </div>
+          {/if}
           <div class="nb-more">
+            <button type="button" aria-pressed={arranging} onclick={() => (arranging = !arranging)} disabled={!ready}>
+              {arranging ? 'Done' : 'Arrange'}
+            </button>
             <button type="button" onclick={() => openPage(TAB_JOURNAL)} disabled={!ready}>Days of the journal</button>
             <button type="button" onclick={() => openPage(TAB_TRASH)} disabled={!ready}>Trash</button>
             {#if onePage}
@@ -293,8 +308,8 @@
       {@render edgeTab('Contents', 'var(--nb-tab-plain)', leaf === 'contents', () => toggleLeaf('contents'), 'tab--plain')}
       <span class="nb-gap"></span>
     {/if}
-    {#each folders.slice(0, MAX_FOLDER_TABS) as f (f.path)}
-      {@render edgeTab(f.name, `var(--nb-tab-${folderColor(getTree(), f.path)})`, topFolder(folder) === f.name, () => openFolder(f), 'tab--folder')}
+    {#each folders as f (f.path)}
+      {@render edgeTab(f.name, `var(--nb-tab-${folderColor(getTree(), f.path)})`, tab === f.path, () => openFolder(f), 'tab--folder')}
     {/each}
     {#if !onePage}
       <span class="nb-fill"></span>

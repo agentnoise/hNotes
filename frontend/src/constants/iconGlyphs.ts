@@ -190,7 +190,7 @@ export function isIconGlyph(value: unknown): value is IconGlyph {
 }
 
 /** The six accent colors plus 'neutral'. `null` means uncustomized. */
-export const ICON_COLORS = ['violet', 'blue', 'green', 'amber', 'pink', 'neutral'] as const;
+export const ICON_COLORS = ['violet', 'blue', 'green', 'amber', 'pink', 'teal', 'indigo', 'plum', 'olive', 'neutral'] as const;
 export type IconColor = (typeof ICON_COLORS)[number];
 
 export function isIconColor(value: unknown): value is IconColor {

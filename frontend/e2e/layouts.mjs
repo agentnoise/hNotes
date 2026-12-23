@@ -108,6 +108,26 @@ const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name
 /** What only the Notebook frame has. */
 const BOOK_SCREENS = [
   { name: 'contents', url: COPPER, see: '.leaf .file-tree >> text=Garden log', open: tapTab('Contents') },
+  {
+    name: 'arrange',
+    url: COPPER,
+    see: '.arrange .picture',
+    open: async (page) => {
+      await tapTab('Contents')(page);
+      await page.click('.nb-more button:has-text("Arrange")');
+      await page.click('.row__look:has-text("Learning")');
+    },
+  },
+  {
+    name: 'phone-arrange',
+    url: COPPER,
+    see: '.arrange .row',
+    width: 390,
+    open: async (page) => {
+      await tapBar('Contents')(page);
+      await page.click('.nb-more button:has-text("Arrange")');
+    },
+  },
   { name: 'today-leaf', url: COPPER, see: '.leaf :text("Recently changed")', open: tapTab('Today') },
   { name: 'chat', url: COPPER, see: '.leaf .ai-chat-panel', open: (page) => page.click('.nb-chat') },
   { name: 'find', url: COPPER, see: '.find__row:has-text("Garden log")', open: (page) => page.fill('#nb-find', 'garden') },
@@ -209,6 +229,64 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
     await page.click('.tab:has-text("Today")');
     return (await page.locator('.today__title').count()) === 1;
+  });
+  await step('Folders can be moved, given a tab, a color and a picture, and keep them', async () => {
+    const tabs = () => page.locator('.tab--folder').allInnerTexts();
+    const before = await tabs();
+    const last = before.at(-1);
+    await page.click('.tab:has-text("Contents")');
+    await page.click('.nb-more button:has-text("Arrange")');
+    await page.click(`[aria-label="Move ${last} up"]`);
+    await page.click(`[aria-label="Tab for ${before[0]}"]`);
+    await page.click('[aria-label="Folders in Learning"]');
+    await page.click('[aria-label="Tab for Reading"]');
+    await page.click('.row__look:has-text("Learning")');
+    await page.click('.look [aria-label="Plum"]');
+    await page.click('.look [aria-label^="The Storm"]');
+    await page.waitForSelector('.look [aria-label="Plum"][aria-pressed="true"]');
+    await page.waitForTimeout(800); // the settings are saved after a pause
+    await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    const now = await tabs();
+    const wanted = before.slice(1, -2).concat(last, before.at(-2));
+    wanted.splice(wanted.indexOf('Learning') + 1, 0, 'Reading');
+    const look = await page.evaluate(() => ({
+      img: document.querySelector('.band__img').getAttribute('src'),
+      drawn: document.querySelector('.band__img').naturalWidth,
+      tab: document.querySelector('.tab--folder.tab--on').style.getPropertyValue('--tab-bg'),
+    }));
+    if (now.join() !== wanted.join()) throw new Error(`tabs are ${now.join()}, not ${wanted.join()}`);
+    return look.img === '/art/windmill.webp' && look.drawn === 1200 && look.tab.includes('plum');
+  });
+  await step('Shuffle shows another picture', async () => {
+    const src = () => page.locator('.band__img').getAttribute('src');
+    const first = await src();
+    await page.hover('.band');
+    await page.click('.band__shuffle');
+    return (await src()) !== first;
+  });
+  await step('A folder dragged above another in Contents takes its place', async () => {
+    await page.click('.tab:has-text("Contents")');
+    const row = (name) => page.locator('.leaf .tree-content .node-row', { hasText: name }).first();
+    const target = await row('Journal').boundingBox();
+    await row('Learning').dragTo(row('Journal'), { targetPosition: { x: 60, y: Math.round(target.height * 0.1) } });
+    await page.waitForFunction(() => {
+      const t = [...document.querySelectorAll('.tab--folder')].map((e) => e.innerText);
+      return t.indexOf('Learning') < t.indexOf('Journal');
+    });
+  });
+  await step("One of the user's own images can be a folder's picture", async () => {
+    await page.click('.nb-more button:has-text("Arrange")');
+    await page.click('.row__look:has-text("Learning")');
+    await page.click('.look button:has-text("Your own picture")');
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('.modal-dialog [role="tabpanel"] button').first().click();
+    await (await chooser).setFiles(path.join(here, '../public/art/florence.webp'));
+    await gone(page, '.modal-dialog');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.band__img');
+      return img?.getAttribute('src').startsWith('/api/v1/assets/') && img.naturalWidth === 1200;
+    });
   });
   await step('Text typed just before switching layouts is kept', async () => {
     await page.goto(`${origin}/notes/Learning/Garden%20log.md`, { waitUntil: 'networkidle' });

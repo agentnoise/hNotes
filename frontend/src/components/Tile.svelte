@@ -82,6 +82,22 @@
     background: var(--color-icon-pink-bg);
     color: var(--color-icon-pink);
   }
+  .tile[data-color='teal'] {
+    background: var(--color-icon-teal-bg);
+    color: var(--color-icon-teal);
+  }
+  .tile[data-color='indigo'] {
+    background: var(--color-icon-indigo-bg);
+    color: var(--color-icon-indigo);
+  }
+  .tile[data-color='plum'] {
+    background: var(--color-icon-plum-bg);
+    color: var(--color-icon-plum);
+  }
+  .tile[data-color='olive'] {
+    background: var(--color-icon-olive-bg);
+    color: var(--color-icon-olive);
+  }
   .tile[data-color='neutral'] {
     background: var(--color-icon-neutral-bg);
     color: var(--color-icon-neutral);

@@ -1,6 +1,17 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { FileNode } from '@app-types/index';
+import { FOLDER_PICTURES } from '@constants/folderPictures';
+import { ICON_COLORS } from '@constants/iconGlyphs';
 import {
+  assignSlots,
+  folderPicture,
+  otherPicture,
+  ownPicture,
+  pictureUrl,
+  tabFolders,
+  tabOf,
   folderColor,
   folderContents,
   folderOfTab,
@@ -49,15 +60,70 @@ describe('folderContents', () => {
 });
 
 describe('folderColor', () => {
-  it('follows the top folder all the way down', () => {
-    expect(folderColor(tree, 'Projects/Active')).toBe(folderColor(tree, 'Projects'));
-  });
-  it('differs between neighbours without a color of their own', () => {
-    expect(folderColor(tree, 'Journal')).not.toBe(folderColor(tree, 'Projects'));
-  });
-  it("uses the folder's own color, and neutral for the workspace", () => {
+  it("is the folder's own, or that of the closest folder around it", () => {
     expect(folderColor(tree, 'Reading')).toBe('amber');
+    expect(folderColor(tree, 'Projects/Active')).toBe(folderColor(tree, 'Projects'));
+    const nested = [dir('A', [dir('A/B', [dir('A/B/C', [])], { icon: { color: 'teal' } as FileNode['icon'] })])];
+    expect(folderColor(nested, 'A/B/C')).toBe('teal');
+  });
+  it('ignores a color this version does not know, and is neutral for the workspace', () => {
+    const odd = [dir('A', [], { icon: { color: 'sparkle' } as unknown as FileNode['icon'] })];
+    expect(ICON_COLORS).toContain(folderColor(odd, 'A'));
     expect(folderColor(tree, '')).toBe('neutral');
+  });
+  it('stays the same when folders are put in another order', () => {
+    const turned = [...tree].reverse();
+    for (const f of ['Journal', 'Projects']) expect(folderColor(turned, f)).toBe(folderColor(tree, f));
+  });
+});
+
+describe('assignSlots', () => {
+  it('gives every name its own place while there are enough', () => {
+    const names = 'abcdefghij'.split('');
+    expect(new Set(assignSlots(names, 10).values()).size).toBe(10);
+  });
+  it('starts over when there are more names than places', () => {
+    const slots = assignSlots(['a', 'b', 'c', 'd', 'e'], 3);
+    expect(slots.size).toBe(5);
+    expect([...slots.values()].every((s) => s >= 0 && s < 3)).toBe(true);
+  });
+});
+
+describe('folderPicture', () => {
+  it('goes from the folder outwards, then to a shipped one', () => {
+    expect(folderPicture(tree, { Projects: 'windmill' }, 'Projects/Active')).toBe('windmill');
+    expect(folderPicture(tree, { Projects: 'windmill', 'Projects/Active': 'none' }, 'Projects/Active')).toBe('none');
+    expect(FOLDER_PICTURES.map((p) => p.id)).toContain(folderPicture(tree, {}, ''));
+  });
+  it('is served from the app, from the workspace, or not at all', () => {
+    expect(pictureUrl('windmill')).toBe('/art/windmill.webp');
+    expect(pictureUrl(ownPicture('.assets/a b.png'))).toContain('/assets/.assets/a%20b.png');
+    expect(pictureUrl('none')).toBeNull();
+    expect(pictureUrl('no-longer-shipped')).toBeNull();
+  });
+  it('is another one after a shuffle', () => {
+    for (let i = 0; i < 50; i++) expect(otherPicture('windmill')).not.toBe('windmill');
+  });
+  it('is shipped, and listed with its source', () => {
+    const art = path.resolve(__dirname, '../../public/art');
+    const listed = fs.readFileSync(path.join(art, 'SOURCES.md'), 'utf8');
+    const files = fs.readdirSync(art).filter((f) => f.endsWith('.webp')).sort();
+    expect(FOLDER_PICTURES.map((p) => `${p.id}.webp`).sort()).toEqual(files);
+    for (const p of FOLDER_PICTURES) expect(listed).toContain(`| \`${p.id}.webp\` | ${p.title} | ${p.by} | <${p.source}>`);
+  });
+});
+
+describe('tabs', () => {
+  it('are for top-level folders, unless chosen otherwise', () => {
+    const paths = (tabs: Record<string, boolean>): string[] => tabFolders(tree, tabs).map((n) => n.path);
+    expect(paths({})).toEqual(['Journal', 'Projects', 'Reading']);
+    expect(paths({ Journal: false, 'Projects/Active': true })).toEqual(['Projects', 'Projects/Active', 'Reading']);
+  });
+  it('mark the closest folder', () => {
+    const folders = tabFolders(tree, { 'Projects/Active': true });
+    expect(tabOf(folders, 'Projects/Active/Deep')).toBe('Projects/Active');
+    expect(tabOf(folders, 'Projects/Activity')).toBe('Projects');
+    expect(tabOf(folders, '')).toBeNull();
   });
 });
 

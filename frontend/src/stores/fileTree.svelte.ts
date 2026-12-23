@@ -12,6 +12,7 @@ import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
 import { overviewFolderOf, overviewNotePath, pathAfterMove } from '@utils/overviewNote';
 import { renamePinned } from './pins.svelte';
+import { getFolderOrder, orderFolders, renameFolderSettings } from './folderSettings.svelte';
 import { getSelectedPath, isSelected, clearSelection } from './selectedNote.svelte';
 import { closeTabsUnder, renameTabs, openTab, type OpenTabOptions } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
@@ -61,9 +62,12 @@ export function setDragSourcePath(path: string | null): void {
   dragSourcePath = path;
 }
 
+/** The tree with folders in the user's own order. */
+const orderedTree = $derived(orderFolders(tree, getFolderOrder()));
+
 /** Get the current tree data */
 export function getTree(): FileNode[] {
-  return tree;
+  return orderedTree;
 }
 
 /** Get loading state */
@@ -344,6 +348,7 @@ export async function moveNode(oldPath: string, newPath: string): Promise<boolea
     await flushEdits(); // Unsaved edits belong to the old path
     const result = await moveNote({ old_path: oldPath, new_path: newPath }, currentRootPath || undefined);
     renamePinned(oldPath, newPath);
+    renameFolderSettings(oldPath, newPath);
     renameTabs(oldPath, newPath);
     const renamed = oldPath.split('/').pop() !== newPath.split('/').pop();
     applyLinkUpdates(result, renamed ? newPath : undefined);
@@ -384,6 +389,7 @@ export async function moveNodes(paths: string[], destination: string): Promise<n
   for (const path of result.succeeded) {
     const newPath = [...folder, path.split('/').pop() ?? path].join('/');
     renamePinned(path, newPath);
+    renameFolderSettings(path, newPath);
     renameTabs(path, newPath);
   }
   applyLinkUpdates(result);
