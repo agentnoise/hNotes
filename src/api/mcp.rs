@@ -55,8 +55,9 @@ workspace root and use '/'. Start with search_notes or list_folder, then read_no
 open_tasks for what is outstanding and query for questions over many notes. This server \
 is read-only unless the API key has write permission; then it can also create notes, \
 append to and edit them, add and tick off tasks, add or change database rows, and create \
-databases and add columns and select options to them. It never deletes, moves or renames \
-anything. Read a note before editing it.";
+databases and add columns and select options to them, and move a file to the trash, where the \
+user can restore it. It never deletes for good, moves or renames anything. Read a note before \
+editing or trashing it.";
 
 #[derive(Debug, Deserialize, Default)]
 pub struct McpQuery {
@@ -1090,7 +1091,7 @@ mod tests {
         let (_, rw) = post(&f.app, Some(&f.rw_key), "/api/v1/mcp", list).await;
         assert_eq!(ro["result"]["tools"].as_array().unwrap().len(), 9);
         let rw_tools = rw["result"]["tools"].as_array().unwrap();
-        assert_eq!(rw_tools.len(), 20);
+        assert_eq!(rw_tools.len(), 21);
         assert!(rw_tools.iter().any(|t| t["name"] == "edit_note" && t["annotations"]["destructiveHint"] == true));
 
         let r = call(&f, "create_note", json!({ "path": "New.md", "content": "x" })).await;
@@ -1111,6 +1112,28 @@ mod tests {
         assert!(write_err(&f, "create_note", json!({ "path": "Ideas/Kiln.md", "content": "y" })).await.len() > 0);
         assert!(note(&f, "Ideas/Kiln.md").contains("Find a kiln"));
         write_err(&f, "create_note", json!({ "path": ".hnotes/x.md", "content": "y" })).await;
+    }
+
+    #[tokio::test]
+    async fn move_to_trash_takes_one_file_and_unindexes_it() {
+        let f = fixture();
+        write(&f, "create_note", json!({ "path": "Ideas/Kiln.md", "content": "- [ ] Find a kiln\n" })).await;
+        for bad in ["Ideas", ".hnotes/config", "Ideas/Missing.md", "../x.md"] {
+            write_err(&f, "move_to_trash", json!({ "path": bad })).await;
+        }
+        assert!(f.root.join("Ideas/Kiln.md").exists());
+
+        let r = write(&f, "move_to_trash", json!({ "path": "Ideas/Kiln.md" })).await;
+        assert_eq!(r["trashed"], true);
+        assert!(!f.root.join("Ideas/Kiln.md").exists());
+        let t = call(&f, "open_tasks", json!({ "folder": "Ideas" })).await;
+        assert_ne!(t["structuredContent"]["tasks"]["open"], 1);
+        // The name is free again.
+        write(&f, "create_note", json!({ "path": "Ideas/Kiln.md", "content": "new" })).await;
+
+        let r = call(&f, "move_to_trash", json!({ "path": "Ideas/Kiln.md" })).await;
+        assert_eq!(r["isError"], true, "a read-only key can't");
+        assert!(f.root.join("Ideas/Kiln.md").exists());
     }
 
     #[tokio::test]

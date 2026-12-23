@@ -4,8 +4,7 @@
     getMultiSelectionCount,
     clearMultiSelection,
   } from '@stores/multiSelect.svelte';
-  import { batchTrash, batchMove } from '@api/client';
-  import { refreshTree, getCurrentRootPath } from '@stores/fileTree.svelte';
+  import { trashNodes, moveNodes } from '@stores/fileTree.svelte';
   import { showToast } from '@stores/toast.svelte';
   import Modal from '@components/Modal.svelte';
   import Trash2 from 'lucide-svelte/icons/trash-2';
@@ -21,12 +20,10 @@
     if (paths.length === 0) return;
 
     try {
-      const root = getCurrentRootPath() || undefined;
-      const result = await batchTrash(paths, root);
+      const failed = await trashNodes(paths);
       clearMultiSelection();
-      await refreshTree();
-      if (result.failed.length > 0) {
-        showToast(`${result.failed.length} of ${paths.length} item(s) failed to trash.`);
+      if (failed > 0) {
+        showToast(`${failed} of ${paths.length} item(s) failed to trash.`);
       }
     } catch (err) {
       showToast('Failed to trash selected items.');
@@ -50,14 +47,12 @@
 
     moving = true;
     try {
-      const root = getCurrentRootPath() || undefined;
-      const result = await batchMove(paths, destination.trim(), root);
+      const failed = await moveNodes(paths, destination.trim());
       clearMultiSelection();
       showMoveModal = false;
       destination = '';
-      await refreshTree();
-      if (result.failed.length > 0) {
-        showToast(`${result.failed.length} of ${paths.length} item(s) failed to move.`);
+      if (failed > 0) {
+        showToast(`${failed} of ${paths.length} item(s) failed to move.`);
       }
     } catch (err) {
       showToast('Failed to move selected items.');

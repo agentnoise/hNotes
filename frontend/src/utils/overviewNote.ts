@@ -36,3 +36,13 @@ export function overviewDisplayName(path: string): string | null {
   const folder = overviewFolderOf(path);
   return folder === null ? null : (folder.split('/').pop() ?? folder);
 }
+
+/** Where `path` ends up after `oldPath` (a file or folder) moved to `newPath`,
+ *  or null when the move doesn't affect it. A renamed folder's page moves with
+ *  it: the backend renames `a/.a.md` to `b/.b.md`. */
+export function pathAfterMove(path: string, oldPath: string, newPath: string): string | null {
+  if (path === oldPath) return newPath;
+  if (path === overviewNotePath(oldPath)) return overviewNotePath(newPath);
+  if (path.startsWith(`${oldPath}/`)) return newPath + path.slice(oldPath.length);
+  return null;
+}

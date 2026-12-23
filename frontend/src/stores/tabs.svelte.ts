@@ -21,7 +21,7 @@
 import { getActiveWorkspaceId } from './workspaceStore.svelte';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
 import type { AppView } from './router.svelte';
-import { overviewDisplayName } from '@utils/overviewNote';
+import { overviewDisplayName, pathAfterMove } from '@utils/overviewNote';
 import { isPluginFilePath } from '@utils/pluginFileViewers';
 
 /** Maximum number of open tabs */
@@ -210,6 +210,23 @@ export function closeTab(path: string): void {
       activeTab = openTabs[idx - 1];
     }
   }
+  schedulePersistTabs();
+}
+
+/** Close the tabs of a deleted file, or of everything in a deleted folder. */
+export function closeTabsUnder(path: string): void {
+  for (const tab of openTabs.filter((t) => t === path || t.startsWith(`${path}/`))) {
+    closeTab(tab);
+  }
+}
+
+/** Keep open tabs pointing at a moved/renamed file or folder. */
+export function renameTabs(oldPath: string, newPath: string): void {
+  const moved = (tab: string): string => pathAfterMove(tab, oldPath, newPath) ?? tab;
+  if (openTabs.every((t) => moved(t) === t)) return;
+  openTabs = [...new Set(openTabs.map(moved))];
+  if (activeTab !== null) activeTab = moved(activeTab);
+  if (previewTab !== null) previewTab = moved(previewTab);
   schedulePersistTabs();
 }
 

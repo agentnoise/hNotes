@@ -5,7 +5,7 @@
  * order they were pinned.
  */
 import { registerConfigBinding, setConfigDoc } from './workspaceConfig.svelte';
-import { overviewNotePath } from '@utils/overviewNote';
+import { pathAfterMove } from '@utils/overviewNote';
 
 export const PINS_CONFIG_NAME = 'pins';
 
@@ -56,26 +56,14 @@ export function togglePin(path: string): void {
   else pin(path);
 }
 
-/** Keep pins pointing at a moved/renamed file or folder (`old` and below).
- *  A renamed folder's page moves with it: the backend renames `a/.a.md` to
- *  `b/.b.md`. */
+/** Keep pins pointing at a moved/renamed file or folder (`old` and below). */
 export function renamePinned(oldPath: string, newPath: string): void {
   let changed = false;
-  const oldOverview = overviewNotePath(oldPath);
   const next = paths.map((p) => {
-    if (p === oldOverview) {
-      changed = true;
-      return overviewNotePath(newPath);
-    }
-    if (p === oldPath) {
-      changed = true;
-      return newPath;
-    }
-    if (p.startsWith(`${oldPath}/`)) {
-      changed = true;
-      return newPath + p.slice(oldPath.length);
-    }
-    return p;
+    const moved = pathAfterMove(p, oldPath, newPath);
+    if (moved === null) return p;
+    changed = true;
+    return moved;
   });
   if (!changed) return;
   paths = [...new Set(next)];

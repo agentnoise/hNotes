@@ -22,11 +22,14 @@
   import X from 'lucide-svelte/icons/x';
   import { parseFrontmatter, setFrontmatterKey, removeFrontmatterKey, setTagsInFrontmatter, extractTags } from '@utils/frontmatter';
   import {
+    getEditingPath,
     getEditorContent,
     setEditorContent,
   } from '@stores/noteEditor.svelte';
+  import { getActiveTab } from '@stores/tabs.svelte';
   import {
     getIsOpen,
+    getTargetPath,
     closeAttributesModal,
   } from '@stores/attributesModal.svelte';
 
@@ -37,7 +40,14 @@
     isNew: boolean;
   }
 
-  let isOpen = $derived(getIsOpen());
+  // Opened for a given note: wait until the editor holds it.
+  let targetPath = $derived(getTargetPath());
+  let isOpen = $derived(getIsOpen() && (targetPath === null || targetPath === getEditingPath()));
+
+  // The user went to another note while it was loading (or it failed to load).
+  $effect(() => {
+    if (targetPath !== null && getActiveTab() !== targetPath) closeAttributesModal();
+  });
 
   let nextEntryId = $state(1);
   let entries = $state<AttributeEntry[]>([]);

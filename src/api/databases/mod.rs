@@ -30,7 +30,7 @@
 mod crud;
 mod path;
 mod subpath;
-mod tasks;
+pub(crate) mod tasks;
 mod types;
 mod update;
 

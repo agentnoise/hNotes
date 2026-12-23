@@ -6,6 +6,7 @@ pub mod crud;
 pub mod helpers;
 pub mod managed;
 pub mod path_util;
+pub mod pdf_sidecar;
 #[cfg(test)]
 mod tests;
 pub mod trash;

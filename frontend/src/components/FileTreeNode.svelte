@@ -4,6 +4,7 @@
     isExpanded,
     toggleExpanded,
     deleteNode,
+    trashNodes,
     moveNode,
     pathExists,
     getLastErrorStatus,
@@ -11,8 +12,6 @@
     getTree,
     getDragSourcePath,
     setDragSourcePath,
-    refreshTree,
-    getCurrentRootPath,
   } from '@stores/fileTree.svelte';
   import { isSelected } from '@stores/selectedNote.svelte';
   import {
@@ -27,7 +26,6 @@
     getMultiSelectionCount,
     getMultiSelectedPaths,
   } from '@stores/multiSelect.svelte';
-  import { batchTrash } from '@api/client';
   import { showToast } from '@stores/toast.svelte';
   import { restoreItem } from '@stores/trash.svelte';
   import { startImport } from '@stores/import.svelte';
@@ -36,6 +34,7 @@
   import { extractMarkdownFiles } from '@utils/zipExtractor';
   import { exportWorkspace, exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
+  import { fileExtension, stripExtension } from '@utils/fileNames';
   import { isPluginFilePath } from '@utils/pluginFileViewers';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -259,21 +258,12 @@
     const parentPath = node.path.includes('/')
       ? node.path.substring(0, node.path.lastIndexOf('/'))
       : '';
-    // Preserve the original file extension (.md, .hnotesdb, .whiteboard)
-    const fileExt = isDatabase
-      ? '.hnotesdb'
-      : isWhiteboard
-        ? '.whiteboard'
-        : '.md';
-    const baseName = isFolder
-      ? trimmed
-      : trimmed.endsWith(fileExt) ? trimmed.substring(0, trimmed.length - fileExt.length) : trimmed;
+    // A file keeps its own extension, whatever its type.
+    const fileExt = isFolder ? '' : fileExtension(node.name);
+    const baseName = stripExtension(trimmed, fileExt);
 
     // Helper to build a full path from a name
     function buildPath(name: string): string {
-      if (isFolder) {
-        return parentPath ? `${parentPath}/${name}` : name;
-      }
       return parentPath ? `${parentPath}/${name}${fileExt}` : `${name}${fileExt}`;
     }
 
@@ -404,7 +394,9 @@
 
   /** Open the attributes modal for this note */
   function handleAttributes(): void {
-    openAttributesModal();
+    // The window edits the note in the editor, so open this one first.
+    openTabStore(node.path, { preview: true });
+    openAttributesModal(node.path);
     contextMenu = null;
   }
 
@@ -468,12 +460,10 @@
     const paths = getMultiSelectedPaths();
     if (paths.length === 0) return;
     try {
-      const root = getCurrentRootPath() || undefined;
-      const result = await batchTrash(paths, root);
+      const failed = await trashNodes(paths);
       clearMultiSelection();
-      await refreshTree();
-      if (result.failed.length > 0) {
-        showToast(`${result.failed.length} of ${paths.length} item(s) failed to trash.`);
+      if (failed > 0) {
+        showToast(`${failed} of ${paths.length} item(s) failed to trash.`);
       }
     } catch (err) {
       showToast('Failed to trash selected items.');
@@ -786,9 +776,11 @@
         <Pencil size={14} strokeWidth={1.75} /> Rename
       </button>
       {#if !isFolder}
-        <button class="context-menu-item" onclick={handleAttributes}>
-          <ClipboardList size={14} strokeWidth={1.75} /> Attributes
-        </button>
+        {#if /\.md$/i.test(node.name)}
+          <button class="context-menu-item" onclick={handleAttributes}>
+            <ClipboardList size={14} strokeWidth={1.75} /> Attributes
+          </button>
+        {/if}
         <button class="context-menu-item" onclick={handleExportNote}>
           <Download size={14} strokeWidth={1.75} /> Export Note
         </button>

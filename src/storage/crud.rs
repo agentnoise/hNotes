@@ -129,25 +129,24 @@ impl StorageEngine {
             ));
         }
         if !old_safe_path.is_dir() {
+            // A file keeps its type: a PDF or handwritten note renamed to
+            // `x.md` would no longer open. Names without an extension get it.
             let new_ext = new_safe_path.extension().and_then(|s| s.to_str());
-            if new_ext != Some(NOTE_EXT) && new_ext != Some(HNOTESDB_EXT_BARE) {
-                // Neither .md nor .hnotesdb — preserve the source extension so that
-                // renaming a .hnotesdb database file keeps its extension instead of
-                // being forced to .md.
-                match old_safe_path.extension() {
-                    Some(ext) => {
-                        new_safe_path.set_extension(ext);
-                    }
-                    None => {
-                        new_safe_path.set_extension(NOTE_EXT);
-                    }
+            match old_safe_path.extension().and_then(|s| s.to_str()) {
+                Some(ext) if !new_ext.is_some_and(|n| n.eq_ignore_ascii_case(ext)) => {
+                    new_safe_path.set_extension(ext);
                 }
+                None if new_ext != Some(NOTE_EXT) => {
+                    new_safe_path.set_extension(NOTE_EXT);
+                }
+                _ => {}
             }
         }
         if let Some(parent) = new_safe_path.parent() {
             fs::create_dir_all(parent)?;
         }
         rename_exclusive(&old_safe_path, &new_safe_path)?;
+        super::pdf_sidecar::follow_move(root, &old_safe_path, &new_safe_path);
 
         // §78 a database's text twin moves with it, or it would be rebuilt
         // at the old path.

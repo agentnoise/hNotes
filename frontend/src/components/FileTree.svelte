@@ -5,8 +5,8 @@
     isLoading,
     getError,
     refreshTree,
-    getCurrentRootPath,
     deleteNode,
+    trashNodes,
   } from '@stores/fileTree.svelte';
   import { clearMultiSelection, getMultiSelectedPaths, getMultiSelectionCount } from '@stores/multiSelect.svelte';
   import { getSelectedPath } from '@stores/selectedNote.svelte';
@@ -58,7 +58,7 @@
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload, IMPORTABLE_ACCEPT } from '@utils/filePicker';
   import { extractMarkdownFiles, listZipEntries } from '@utils/zipExtractor';
   import { detectSiyuanExport, convertSiyuanZip, debugConversionResult } from '@utils/siyuanConverter';
-  import { exportWorkspace, batchTrash } from '@api/client';
+  import { exportWorkspace } from '@api/client';
   import { restoreItem } from '@stores/trash.svelte';
   import { getIsImporting } from '@stores/import.svelte';
   import Palette from 'lucide-svelte/icons/palette';
@@ -344,12 +344,10 @@
     const paths = getMultiSelectedPaths();
     if (paths.length === 0) return;
     try {
-      const root = getCurrentRootPath() || undefined;
-      const result = await batchTrash(paths, root);
+      const failed = await trashNodes(paths);
       clearMultiSelection();
-      await refreshTree();
-      if (result.failed.length > 0) {
-        showToast(`${result.failed.length} of ${paths.length} item(s) failed to trash.`);
+      if (failed > 0) {
+        showToast(`${failed} of ${paths.length} item(s) failed to trash.`);
       }
     } catch (err) {
       showToast('Failed to trash selected items.');

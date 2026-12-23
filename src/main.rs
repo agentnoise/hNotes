@@ -12,6 +12,7 @@ mod git;
 mod frontmatter;
 mod icons;
 mod indexing;
+mod links;
 mod logging;
 mod notequery;
 mod plugins;

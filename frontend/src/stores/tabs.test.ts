@@ -13,6 +13,8 @@ import {
   isOpen,
   openTab,
   closeTab,
+  closeTabsUnder,
+  renameTabs,
   switchTab,
   tabName,
   tabKind,
@@ -26,6 +28,34 @@ beforeEach(() => {
 });
 
 describe('tabs store', () => {
+  describe('renameTabs / closeTabsUnder', () => {
+    it('follows a moved file, keeping order, active and preview', () => {
+      openTab('a.md');
+      openTab('b.md', { preview: true });
+      renameTabs('b.md', 'Archive/b.md');
+      expect(getOpenTabs()).toEqual(['a.md', 'Archive/b.md']);
+      expect(getActiveTab()).toBe('Archive/b.md');
+      expect(getPreviewTab()).toBe('Archive/b.md');
+    });
+
+    it('follows everything in a renamed folder, its page included', () => {
+      openTab('Box/.Box.md');
+      openTab('Box/sub/x.md');
+      openTab('Boxes/y.md');
+      renameTabs('Box', 'Walnut');
+      expect(getOpenTabs()).toEqual(['Walnut/.Walnut.md', 'Walnut/sub/x.md', 'Boxes/y.md']);
+    });
+
+    it('closes the tabs in a deleted folder only', () => {
+      openTab('Boxes/y.md');
+      openTab('Box/x.md');
+      openTab('Box/z.md');
+      closeTabsUnder('Box');
+      expect(getOpenTabs()).toEqual(['Boxes/y.md']);
+      expect(getActiveTab()).toBe('Boxes/y.md');
+    });
+  });
+
   describe('initial state', () => {
     it('starts with no open tabs', () => {
       expect(getOpenTabs()).toEqual([]);

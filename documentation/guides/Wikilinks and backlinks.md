@@ -23,9 +23,15 @@ Click one, and hnotes offers to create the note. That lets you link first and wr
 
 ## Renaming and moving
 
-Links aren't updated when you rename a note, so links using its old name stop working. If you move a note without renaming it, links by name still work, but links with the full path don't.
+When you rename or move a note, database, PDF or folder in the file tree, links to it are updated in every note, folder page and **Note Link** database column. A message says how many files changed. Links that still work are left as they are, and an alias keeps its text.
 
-The exception is **Tidy names** for [Daily notes](Daily%20notes.md), which does update links.
+If another note already has the new name, the link gets the full path, so it still opens the right one.
+
+These aren't updated:
+
+- Links inside code, comments on PDFs, and folder or note paths in [Query blocks](Query%20blocks.md).
+- Links to a new name that contains `#`, `|`, `[` or `]`: links can't use those characters.
+- Files renamed outside hnotes.
 
 ## See what links here
 

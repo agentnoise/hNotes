@@ -3,7 +3,7 @@
 hnotes runs an **MCP server**, so AI apps that speak the [Model Context Protocol](https://modelcontextprotocol.io) can work with your notebook: Claude (Desktop, Code, claude.ai), ChatGPT, Cursor, and others. What an app may do depends on its API key:
 
 - **Read** key: search and read only.
-- **Read + Write** key: also add notes and tasks, append to and edit notes, tick tasks off, add or change database rows, and create databases and add columns and select options to them. It can never delete, move or rename anything, or remove or rename a database's columns or options.
+- **Read + Write** key: also add notes and tasks, append to and edit notes, tick tasks off, add or change database rows, and create databases and add columns and select options to them. From 0.64.0 it can also move single files to the trash, where you can restore them. It can never delete anything for good, trash a folder, move or rename anything, or remove or rename a database's columns or options.
 
 ## Setting it up
 
@@ -65,6 +65,7 @@ For Claude Code: `claude mcp add --transport http hnotes "<address>" --header "A
 | `add_database_column` | One column at the end; existing rows leave it empty. |
 | `add_select_options` | Options added after a select or multi-select column's own; ones it has (case aside) are skipped. |
 | `log_to_project` | A dated entry in a project's build log (`<project>/Log.md`, under `## YYYY-MM-DD`, created on first use). The project is a folder name in Today's projects folder, or a path. When that day has a daily note, the entry links to it and the daily note gets a line linking to the entry. See [Log to project](Log%20to%20project.md). |
+| `move_to_trash` | Moves one note, database, whiteboard, handwritten note or PDF to the trash. Folders are refused. Only you can restore it or empty the [Trash](Trash.md), in the app. |
 
 Changes go through the same code as the app, so search, tags, Today and folder pages pick them up straight away.
 
@@ -80,4 +81,4 @@ App files are never served: any path with a hidden part (`.hnotes/…`, `.ai-con
 - Methods: `initialize` (protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`; others get the newest), `ping`, `tools/list`, `tools/call`. Capabilities: `tools` only.
 - Auth: an API key in `Authorization: Bearer`, with `read` (or `admin`) permission. `tools/list` includes the write tools only when the key also has `write`; calling one without it returns a tool error. A session cookie alone is refused (`401`), which also keeps web pages from reaching the endpoint through a logged-in browser. A key without read gets `403`.
 - Tool results carry the JSON as `text` content, plus `structuredContent`. Failures (missing note, bad SQL, unknown workspace) come back as tool results with `isError: true`, so the model can correct itself; unknown tools and methods are JSON-RPC errors.
-- The tools call the same handlers as the HTTP API (`api/mcp.rs`, `api/mcp/write.rs`), so results match the app's. Tool annotations: read tools `readOnlyHint`; `edit_note` and `update_database_row` `destructiveHint`; `set_task_done`, `update_database_row` and `add_select_options` `idempotentHint`. Schema tools go through `databases::create_database` / `update_database` (adds only).
+- The tools call the same handlers as the HTTP API (`api/mcp.rs`, `api/mcp/write.rs`), so results match the app's. Tool annotations: read tools `readOnlyHint`; `edit_note`, `update_database_row` and `move_to_trash` `destructiveHint`; `set_task_done`, `update_database_row` and `add_select_options` `idempotentHint`. Schema tools go through `databases::create_database` / `update_database` (adds only).
