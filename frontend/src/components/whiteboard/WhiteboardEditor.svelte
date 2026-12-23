@@ -28,7 +28,8 @@
   import * as wnStore from '@stores/writtenNote.svelte';
   import AssetPickerModal from '@components/AssetPickerModal.svelte';
   import { getAssetUrl } from '@utils/assetUrls';
-  import { getCurrentMode } from '@stores/theme.svelte';
+  import { getShownTheme } from '@stores/theme.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
   import {
     Frame,
     registerFrame,
@@ -922,7 +923,9 @@
    *  matter how the tile stretches. Colour gets URL-encoded so the
    *  `#` doesn't break the data URI. */
   function buildWrittenNoteLineBg(): string {
-    const color = cssVar('--color-text-tertiary', '#9ca3af');
+    // Notebook's page has light ruling, like paper.
+    const token = isNotebookLayout() ? '--color-border-secondary' : '--color-text-tertiary';
+    const color = cssVar(token, '#9ca3af');
     const safeColor = encodeURIComponent(color);
     return `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 32' preserveAspectRatio='none' shape-rendering='crispEdges'><rect width='1' height='1' fill='${safeColor}'/></svg>")`;
   }
@@ -1614,7 +1617,7 @@
   });
 
   $effect(() => {
-    void getCurrentMode();
+    void getShownTheme();
     // The wrap div re-reads its theme tokens automatically; we only need
     // to nudge Fabric to repaint so any token-dependent object colors
     // (e.g. ink ones resolved at draw time) refresh.

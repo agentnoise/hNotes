@@ -1,7 +1,7 @@
 {
   "name": "hnotes-frontend",
   "private": true,
-  "version": "0.95.1",
+  "version": "0.96.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:browser": "node e2e/layouts.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
@@ -30,6 +31,7 @@
     "eslint-plugin-svelte": "^3.0.0",
     "globals": "^17.5.0",
     "jsdom": "^25.0.0",
+    "playwright-core": "^1.59.1",
     "prettier": "^3.0.0",
     "prettier-plugin-svelte": "^3.5.0",
     "svelte": "^5.0.0",

@@ -31,7 +31,7 @@ use rust_embed::RustEmbed;
 /// the fused binary enforces the same posture nginx does in the container. If
 /// the inline bootstrap script in `frontend/index.html` changes, regenerate the
 /// hash per that file's CSP note and update it in *both* places.
-const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-LBJxUNZtWegdvCvZ/qL0FJjLcscpEAmfkijp9nWr3aU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-+jMURLsMJWZV4uZrlxIlsqFWTHh5oliGuBTcKD05F8o='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 const PERMISSIONS_POLICY: &str = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
 

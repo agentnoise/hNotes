@@ -247,14 +247,15 @@ export function pluginViewUrl(pluginId: string, view: string): string {
   return `/api/v1/plugins/${encodeURIComponent(pluginId)}/client/${path}`;
 }
 
-/** Current values of the theme tokens, read from the document. */
-export function readThemeTokens(): Record<string, string> {
+/** Current values of the theme tokens, read from the document. `dark` is
+ *  whether the app looks dark right now (`isDarkNow` in the theme store). */
+export function readThemeTokens(dark: boolean): Record<string, string> {
   const style = getComputedStyle(document.documentElement);
   const out: Record<string, string> = {};
   for (const token of VIEW_THEME_TOKENS) {
     const v = style.getPropertyValue(token).trim();
     if (v) out[token] = v;
   }
-  out['color-scheme'] = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  out['color-scheme'] = dark ? 'dark' : 'light';
   return out;
 }
