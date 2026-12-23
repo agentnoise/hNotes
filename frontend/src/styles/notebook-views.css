@@ -1,6 +1,6 @@
 /*
  * The Notebook layout's look for the views that take both pages: databases,
- * PDFs, handwriting and whiteboards. They were made for Classic, so this
+ * PDFs, handwriting and whiteboards, and for the sections of Settings. They were made for Classic, so this
  * turns its small capitals, square corners and strong rules into the book's
  * own. Everything only applies while <html> has data-layout="notebook".
  */
@@ -464,4 +464,202 @@
 /* Room for the scroll bar is kept, so that fitting the width is steady. */
 [data-layout="notebook"] .nb-page .pdf-scroll {
   scrollbar-gutter: stable;
+}
+
+/* --- The Index and Settings: what their pages share --- */
+
+.insert {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  padding: 24px 28px 28px;
+}
+.insert__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.nb-book .insert__title {
+  margin: 0;
+  outline: none;
+  font-family: var(--font-disp);
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--color-text-heading);
+}
+.insert__lead {
+  flex: none;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 16px;
+}
+.insert__close {
+  margin-left: auto;
+  padding: 7px 13px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-primary);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.insert__close:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+.insert__close:disabled {
+  opacity: 0.6;
+}
+.insert__lead + .insert__close,
+.insert .tools .insert__close,
+.insert .more .insert__close {
+  margin-left: 0;
+}
+.insert__lead + .insert__close {
+  margin-top: 12px;
+}
+.insert__back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  align-self: flex-start;
+  min-height: 44px;
+  margin: -16px 0 0 -6px;
+  padding: 0 8px 0 0;
+  border: none;
+  background: none;
+  color: var(--color-text-primary);
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.settings-page .insert__back {
+  margin-top: 0;
+}
+
+/* --- The sections of Settings, made for Classic's window --- */
+
+[data-layout="notebook"] .settings-page__body {
+  font-size: 16px;
+  line-height: 1.45;
+}
+[data-layout="notebook"] .nb-book .settings-page__body > *,
+[data-layout="notebook"] .nb-book .settings-page__body .arrange {
+  padding: 0;
+}
+[data-layout="notebook"] .settings-page__body .arrange__help {
+  margin-left: 0;
+}
+[data-layout="notebook"] .settings-page__body :is(h2, h3.section-heading) {
+  display: flex;
+  align-items: center;
+  margin: 0 0 18px;
+  font-family: var(--font-disp);
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--color-text-heading);
+}
+[data-layout="notebook"] .nb-book .settings-page__body h2 ~ h2 {
+  margin-top: 40px;
+  font-size: 24px;
+}
+[data-layout="notebook"] .settings-page__body h3.section-heading svg {
+  display: none;
+}
+[data-layout="notebook"] .settings-page__body :is(h3:not(.section-heading), h4) {
+  margin: 28px 0 8px;
+  font-family: var(--font-disp);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--color-text-heading);
+}
+[data-layout="notebook"] .nb-book .settings-page__body .mcp-title {
+  margin-top: 0;
+}
+/* Classic sets nearly all of it small, for a window. */
+[data-layout="notebook"] .settings-page__body *:not(h2, h3, h4, .arrange *) {
+  font-size: 16px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+[data-layout="notebook"] .settings-page__body :is(p, label, dd, li, .form-hint):not(.arrange *) {
+  line-height: 1.45;
+}
+[data-layout="notebook"] .settings-page__body :is(.form-hint, .pref-note, .hint, .range-labels, .workspace-path, .aia-output, .settings-field-hint, .field-hint):not(.arrange *) {
+  font-size: 15px;
+}
+[data-layout="notebook"] .settings-page__body :is(.theme-label, .pref-label, .row-title, .scope-option-label, .seg-option-label, .field-legend, .form-label, .field-label) {
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--color-text-primary);
+}
+[data-layout="notebook"] .settings-page__body :is(.scope-option-hint, .seg-option-hint) {
+  font-size: 15px;
+  line-height: 1.35;
+}
+[data-layout="notebook"] .settings-page__body :is(.scope-option, .seg-option) {
+  border-color: var(--color-border-secondary);
+  border-radius: 6px;
+}
+[data-layout="notebook"] .settings-page__body :is(.scope-option, .seg-option).active {
+  border-color: var(--color-text-primary);
+  background: var(--color-surface-active);
+}
+[data-layout="notebook"] .settings-page__body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding-block: 0;
+  padding-left: 11px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 6px;
+  background-color: var(--color-surface-primary);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+}
+[data-layout="notebook"] .nb-book .settings-page__body textarea {
+  padding: 8px 11px;
+}
+[data-layout="notebook"] .settings-page__body input:is([type="checkbox"], [type="radio"]) {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--color-text-primary);
+}
+[data-layout="notebook"] .settings-page__body :is(.btn-confirm, .btn-cancel, .btn-danger, .change-btn, .retry, .copy, .btn-test, .create-btn, .save-btn, .cancel-btn, .btn-secondary):not(.arrange *) {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+}
+[data-layout="notebook"] .settings-page__body :is(.btn-cancel, .change-btn, .retry, .copy, .btn-test, .btn-secondary):not(.arrange *) {
+  border-color: var(--color-border-secondary);
+  background: none;
+  color: var(--color-text-primary);
+}
+
+/* Names on top of what they are for, where there is no room beside it. */
+@media (max-width: 899px) {
+  [data-layout="notebook"] .settings-page__body :is(.pref-row, .theme-picker-row) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  [data-layout="notebook"] .settings-page__body .pref-label {
+    width: auto;
+    padding-top: 0;
+  }
 }

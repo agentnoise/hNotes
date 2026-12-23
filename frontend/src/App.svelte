@@ -72,6 +72,7 @@
     getCurrentPluginFilePath,
   } from '@stores/router.svelte';
   import { isOpen as isGraphOpen } from '@stores/globalGraph.svelte';
+  import { isBookOpen } from '@stores/notebook.svelte';
 
   // True once the authenticated initial-data fetch has succeeded at least
   // once. Stays true across mid-session re-locks so the editor / tab state
@@ -378,7 +379,8 @@
 <AiActionProposalModal />
 <PdfPickerModal />
 <GitHistoryModal />
-<CreateWhiteboardModal />{#if isGraphOpen()}
+<CreateWhiteboardModal />
+{#if isGraphOpen() && !isBookOpen()}
   {#await import('@components/graph/GlobalGraphOverlay.svelte') then { default: GlobalGraphOverlay }}
     <GlobalGraphOverlay />
   {/await}

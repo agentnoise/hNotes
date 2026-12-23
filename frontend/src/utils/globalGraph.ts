@@ -131,6 +131,54 @@ export function buildGraphData(
   return { nodes, edges };
 }
 
+/** What to show of a graph. */
+export interface GraphView {
+  /** Only the notes within `depth` links of this one. */
+  focus: string | null;
+  depth: number;
+  /** '' = all folders. */
+  folder: string;
+  /** '' = all tags. */
+  tag?: string;
+  hideOrphans: boolean;
+}
+
+/** The part of the graph a view shows. */
+export function visibleGraph(data: GraphData, view: GraphView): GraphData {
+  const { focus, folder, tag } = view;
+  const near = focus && data.nodes.some((n) => n.id === focus) ? localSubgraph(data, focus, view.depth) : data;
+  const nodes = near.nodes.filter(
+    (n) =>
+      (!folder || n.folder === folder) && (!tag || n.tags.includes(tag)) && !(view.hideOrphans && isOrphan(n)),
+  );
+  const keep = new Set(nodes.map((n) => n.id));
+  return { nodes, edges: near.edges.filter((e) => keep.has(e.source) && keep.has(e.target)) };
+}
+
+/** A tag and the notes that have it. */
+export interface IndexEntry {
+  tag: string;
+  notes: GraphNode[];
+}
+
+/** Every tag from A to Z, each with its notes: by folder, then by name. */
+export function indexEntries(nodes: GraphNode[]): IndexEntry[] {
+  const byTag = new Map<string, GraphNode[]>();
+  for (const node of nodes) {
+    for (const tag of new Set(node.tags)) {
+      const notes = byTag.get(tag);
+      if (notes) notes.push(node);
+      else byTag.set(tag, [node]);
+    }
+  }
+  return [...byTag]
+    .map(([tag, notes]) => ({
+      tag,
+      notes: notes.sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) => a.tag.localeCompare(b.tag));
+}
+
 /** True when a node has no links (an orphan). */
 export function isOrphan(node: GraphNode): boolean {
   return node.degree === 0;

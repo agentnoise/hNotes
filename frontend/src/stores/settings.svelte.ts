@@ -1,12 +1,13 @@
 /**
- * Settings store — manages the settings modal section registry and active section.
+ * Settings store — the sections of Settings, the one that is showing, and
+ * whether Settings is open. Classic shows it as a window (SettingsModal),
+ * Notebook on the two pages of the book.
  *
  * Uses Svelte 5 runes for shared reactive state.
  * Persists the last-opened section to localStorage under key `hnotes-settings-section`.
  *
- * Also provides `requestOpenSettings()` for components (like WorkspaceSwitcher)
- * to request that the settings modal be opened to a specific section. FileTree
- * owns the modal's open/close state and watches `getOpenSettingsRequest()`.
+ * `requestOpenSettings()` opens it from anywhere, at a section or where it was
+ * last; `closeSettings()` closes it.
  */
 
 import type { Component } from 'svelte';
@@ -26,6 +27,10 @@ export interface SettingsSection {
    *  are passed through at the call site in SettingsModal. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   icon: any;
+  /** A few words on what is in it, for the list in Notebook. */
+  about?: string;
+  /** For what Classic doesn't have. */
+  notebookOnly?: boolean;
   /** Lazily-loaded Svelte component for the content area */
   component: () => Promise<{ default: Component }>;
 }
@@ -36,13 +41,17 @@ let sectionRegistry = $state<SettingsSection[]>([]);
 /** Currently active section id */
 let activeSectionId = $state<string>('');
 
-/**
- * Pending open-settings request.
- * When non-null, FileTree should open the Settings modal, switch to the
- * requested section, and (optionally) signal create mode.
- * After consuming, call `consumeOpenSettingsRequest()` to clear it.
- */
-let openSettingsRequest = $state<{ sectionId: string; createMode?: boolean } | null>(null);
+/** How Settings was asked for. */
+export interface OpenSettingsRequest {
+  sectionId: string;
+  createMode?: boolean;
+  /** Whether that section was asked for, not just Settings. */
+  atSection?: boolean;
+}
+
+/** The request that opened Settings, or null while it is closed. A new object
+ *  each time, also when Settings was already open. */
+let openSettingsRequest = $state.raw<OpenSettingsRequest | null>(null);
 
 /**
  * When true, WorkspaceSection should auto-open its create form.
@@ -61,13 +70,12 @@ export function getActiveSection(): string {
   return activeSectionId;
 }
 
-/** Get the pending open-settings request (or null if none pending) */
-export function getOpenSettingsRequest(): { sectionId: string; createMode?: boolean } | null {
+/** The request that opened Settings, or null while it is closed */
+export function getOpenSettingsRequest(): OpenSettingsRequest | null {
   return openSettingsRequest;
 }
 
-/** Clear the pending open-settings request after consuming it */
-export function consumeOpenSettingsRequest(): void {
+export function closeSettings(): void {
   openSettingsRequest = null;
 }
 
@@ -82,19 +90,16 @@ export function consumeWorkspaceCreateRequest(): void {
 }
 
 /**
-/**
- * Request that the settings modal be opened to a specific section.
- * Components like WorkspaceSwitcher call this; FileTree watches for
- * the request and opens the modal accordingly.
+ * Open Settings, at a section or where it was last.
  *
  * @param sectionId - Optional. The section to switch to (e.g.,
- *   'workspaces'). When omitted, the modal opens at whatever section
+ *   'workspaces'). When omitted, it opens at whatever section
  *   was last active — useful for a generic "Open Settings" button.
  * @param createMode - If true, signal the section to open in create mode (e.g., workspace creation form)
  */
 export function requestOpenSettings(sectionId?: string, createMode?: boolean): void {
   const effectiveId = sectionId ?? activeSectionId;
-  openSettingsRequest = { sectionId: effectiveId, createMode: createMode ?? false };
+  openSettingsRequest = { sectionId: effectiveId, createMode: createMode ?? false, atSection: sectionId !== undefined };
   // Only switch sections when an explicit target was passed — a
   // section-less open should leave the last-active section in place.
   if (sectionId) {

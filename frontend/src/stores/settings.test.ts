@@ -12,7 +12,7 @@ import {
   setActiveSection,
   loadActiveSection,
   getOpenSettingsRequest,
-  consumeOpenSettingsRequest,
+  closeSettings,
   isWorkspaceCreateRequested,
   consumeWorkspaceCreateRequest,
   requestOpenSettings,
@@ -245,10 +245,19 @@ describe('Settings store', () => {
       expect(isWorkspaceCreateRequested()).toBe(false);
     });
 
-    it('consumeOpenSettingsRequest should clear the request', () => {
+    it('says whether a section was asked for, anew each time', () => {
+      requestOpenSettings();
+      const first = getOpenSettingsRequest();
+      expect(first?.atSection).toBe(false);
+      requestOpenSettings('workspaces');
+      expect(getOpenSettingsRequest()?.atSection).toBe(true);
+      expect(getOpenSettingsRequest()).not.toBe(first);
+    });
+
+    it('closeSettings should clear the request', () => {
       requestOpenSettings('workspaces');
       expect(getOpenSettingsRequest()).not.toBeNull();
-      consumeOpenSettingsRequest();
+      closeSettings();
       expect(getOpenSettingsRequest()).toBeNull();
     });
 

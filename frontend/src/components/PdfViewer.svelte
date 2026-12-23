@@ -228,6 +228,7 @@
 
   function onKeydown(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
+    if (scrollEl?.closest('[inert]')) return; // under another page of the Notebook
     if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();

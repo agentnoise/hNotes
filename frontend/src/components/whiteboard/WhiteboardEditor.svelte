@@ -1063,6 +1063,7 @@
   // contenteditable so 'p' inside a sticky-note text edit doesn't
   // hijack to "pen tool".
   function onWindowKeyDownForShortcuts(e: KeyboardEvent): void {
+    if (wrapEl?.closest('[inert]')) return; // under another page of the Notebook
     const tgt = e.target as HTMLElement | null;
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) {
       return;

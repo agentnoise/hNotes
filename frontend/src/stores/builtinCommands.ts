@@ -63,6 +63,7 @@ export function registerBuiltinCommands(): void {
   registerCommand({ id: 'settings.open', title: 'Open Settings', group: 'Settings', run: () => requestOpenSettings() });
   for (const section of getRegistry()) {
     registerCommand({
+      when: section.notebookOnly ? isNotebookLayout : undefined,
       id: `settings.${section.id}`,
       title: `Open Settings: ${section.label}`,
       group: 'Settings',

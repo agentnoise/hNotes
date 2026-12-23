@@ -32,6 +32,7 @@ let held = $state<string | null>(null);
 let beside = $state.raw<Beside | null>(null);
 let writing = $state(false);
 let used = $state<string[]>([]);
+let bookOpen = $state(false);
 let bannerAction = $state.raw<(() => void) | null>(null);
 
 /** The leaf folded over the left page, or null. */
@@ -158,6 +159,16 @@ export function setBannerAction(action: (() => void) | null): void {
   bannerAction = action;
 }
 
+/** Whether the book is on screen. It then shows the Index and Settings on its
+ *  pages, and their Classic windows stay away. */
+export function isBookOpen(): boolean {
+  return bookOpen;
+}
+
+export function setBookOpen(next: boolean): void {
+  bookOpen = next;
+}
+
 /** Start following the window's size. Returns a cleanup function. */
 export function watchWindowSize(): () => void {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
@@ -182,5 +193,6 @@ export function resetStore(): void {
   beside = null;
   writing = false;
   used = [];
+  bookOpen = false;
   bannerAction = null;
 }

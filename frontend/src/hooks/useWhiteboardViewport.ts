@@ -163,6 +163,7 @@ export function createWhiteboardViewport(ctx: ViewportContext) {
 
   function onWindowKeyDown(e: KeyboardEvent): void {
     if (isEditableTarget(e.target)) return;
+    if (ctx.getCanvas()?.wrapperEl?.closest('[inert]')) return; // under another page of the Notebook
 
     if (e.code === 'Space') {
       if (!ctx.panState.spaceHeld) {

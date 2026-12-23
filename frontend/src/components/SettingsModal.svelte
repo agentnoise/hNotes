@@ -21,18 +21,22 @@
 
   let { isOpen, onClose }: Props = $props();
 
+  const sections = $derived(getRegistry().filter((s) => !s.notebookOnly));
+
   /** Dynamically resolved component for the active section */
   let activeComponent = $state<Component | null>(null);
 
   $effect(() => {
     if (isOpen) {
       loadActiveSection();
+      // The last one may be a section only Notebook has.
+      if (!sections.some((s) => s.id === getActiveSection()) && sections[0]) setActiveSection(sections[0].id);
       resolveActiveComponent();
     }
   });
 
   async function resolveActiveComponent(): Promise<void> {
-    const section = getRegistry().find((s) => s.id === getActiveSection());
+    const section = sections.find((s) => s.id === getActiveSection());
     if (section) {
       const mod = await section.component();
       activeComponent = mod.default;
@@ -47,7 +51,7 @@
   }
 
   function handleTabKeydown(event: KeyboardEvent, sectionId: string): void {
-    const ids = getRegistry().map((s) => s.id);
+    const ids = sections.map((s) => s.id);
     const idx = ids.indexOf(sectionId);
     let nextIdx = idx;
     if (event.key === 'ArrowDown') {
@@ -75,7 +79,7 @@
   <div class="settings-modal-layout">
     <h2 id="settings-modal-title" class="visually-hidden">Settings</h2>
     <div class="settings-sidebar" role="tablist" aria-label="Settings sections">
-      {#each getRegistry() as section (section.id)}
+      {#each sections as section (section.id)}
         <button
           class="settings-sidebar-item"
           class:active={getActiveSection() === section.id}
