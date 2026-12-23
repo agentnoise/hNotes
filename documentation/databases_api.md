@@ -314,6 +314,23 @@ Returns the updated `DatabaseRow`.
 
 - `404 Not Found` — Database or row ID does not exist
 
+### Delete Several Rows, and Undo
+
+| Method | Path                                                  | Description                    |
+| ------ | ----------------------------------------------------- | ------------------------------ |
+| POST   | `/api/v1/databases/:id/rows/delete?root=<path>`       | Delete rows, all or none       |
+| POST   | `/api/v1/databases/:id/rows/restore?root=<path>`      | Put them back as they were     |
+
+`delete` takes `{ "row_ids": ["row_id1", "row_id2"] }` and returns `{ "rows": [...] }`: the deleted rows in their order, each with its `position`. Send that same body to `restore` to undo it: the rows get their ids, dates and places back, and values of columns deleted since are left out. It returns `{ "rows": [...] }`.
+
+**Errors**:
+
+- `400 Bad Request` — An empty list
+- `404 Not Found` — Database or a row doesn't exist (nothing is deleted)
+- `409 Conflict` — `restore`: a row with such an id exists (nothing is restored)
+
+Plugins get one `database.row_deleted` or `database.row_created` event per row.
+
 ### Reorder Rows
 
 | Method | Path                                        | Description               |

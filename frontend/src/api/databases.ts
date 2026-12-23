@@ -12,6 +12,7 @@ import type {
   UpdateRowRequest,
   ReorderRowsRequest,
   DatabaseRow,
+  DeletedRow,
   DbQueryRequest,
   DbQueryResponse,
 } from '@app-types/index';
@@ -94,14 +95,18 @@ export async function updateRow(
   });
 }
 
-/** Delete a row from a database. Optionally scoped to a workspace root. */
-export async function deleteRow(
-  dbPath: string,
-  rowId: string,
-  root?: string,
-): Promise<void> {
-  const url = `${dbUrl(dbPath)}/rows/${encodeURIComponent(rowId)}${rootQuery(root)}`;
-  return request<void>(url, { method: 'DELETE' });
+/** Delete rows, all or none. Returns them, for `restoreRows`. */
+export async function deleteRows(dbPath: string, rowIds: string[], root?: string): Promise<DeletedRow[]> {
+  const url = `${dbUrl(dbPath)}/rows/delete${rootQuery(root)}`;
+  const body = JSON.stringify({ row_ids: rowIds });
+  return (await request<{ rows: DeletedRow[] }>(url, { method: 'POST', body })).rows;
+}
+
+/** Put deleted rows back as they were. */
+export async function restoreRows(dbPath: string, rows: DeletedRow[], root?: string): Promise<DatabaseRow[]> {
+  const url = `${dbUrl(dbPath)}/rows/restore${rootQuery(root)}`;
+  const body = JSON.stringify({ rows });
+  return (await request<{ rows: DatabaseRow[] }>(url, { method: 'POST', body })).rows;
 }
 
 /** Reorder rows in a database. Optionally scoped to a workspace root. */

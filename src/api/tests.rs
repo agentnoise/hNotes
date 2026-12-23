@@ -1610,6 +1610,39 @@ async fn create_ws(app: &axum::Router, body: serde_json::Value) -> serde_json::V
     body_json(resp.into_body()).await
 }
 
+/// Deleting several rows and undoing it, over HTTP.
+#[tokio::test]
+async fn test_delete_and_restore_rows() {
+    let (app, tmp) = test_app();
+    let (_, path) = crate::databases::storage::create_database_with_columns(tmp.path(), "Jobs", None, None).unwrap();
+    let ids: Vec<String> = (0..3).map(|_| crate::databases::storage::create_row(tmp.path(), &path, None).unwrap().id).collect();
+    let rel = path.trim_end_matches(".hnotesdb").to_string();
+    let post = |action: &str, body: serde_json::Value| {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/v1/databases/{rel}/rows/{action}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let app = app.clone();
+        async move { app.oneshot(req).await.unwrap() }
+    };
+    let left = || crate::databases::storage::get_database(tmp.path(), &path).unwrap().rows.len();
+
+    assert_eq!(post("delete", serde_json::json!({ "row_ids": [] })).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(post("delete", serde_json::json!({ "row_ids": [ids[0], "row_x"] })).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(left(), 3);
+    let resp = post("delete", serde_json::json!({ "row_ids": [ids[2], ids[0]] })).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let deleted: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(deleted["rows"][0]["id"], ids[0]);
+    assert_eq!(left(), 1);
+    assert_eq!(post("restore", deleted.clone()).await.status(), StatusCode::OK);
+    assert_eq!(left(), 3);
+    assert_eq!(post("restore", deleted).await.status(), StatusCode::CONFLICT);
+    assert_eq!(post("nothing", serde_json::json!({})).await.status(), StatusCode::BAD_REQUEST);
+}
+
 /// Notes that were in a folder before it became a workspace, or before a
 /// workspace was pointed at it, are in search, tags and tasks at once.
 #[tokio::test]

@@ -14,6 +14,6 @@ Databases are files in your folders, next to your notes. Click one in the file t
 - Press Ctrl+O (⌘O on a Mac) and type part of its name.
 - Link to it from a note with `[[`, as you would to a note. See [Wikilinks and backlinks](Wikilinks%20and%20backlinks.md).
 
-To show a database's rows inside a note, use a [query block](Query%20blocks.md).
+See [Databases](Databases.md) for working in one. To show a database's rows inside a note, use a [query block](Query%20blocks.md).
 
 If your workspace uses git, see [Databases in git](Databases%20in%20git.md) for how databases are saved there.

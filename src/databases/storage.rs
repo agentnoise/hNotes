@@ -7,7 +7,7 @@
 /// Schema mutations (add/drop/reorder columns, edit display name, sort, filters)
 /// flow through `write_database_atomic`, which diffs the desired `HnotesDatabase`
 /// against the live SQLite state inside a single transaction. Per-row changes
-/// (`create_row` / `update_row` / `delete_row` / `reorder_rows`) bypass that path
+/// (`create_row` / `update_row` / `delete_rows` / `reorder_rows`) bypass that path
 /// and issue targeted SQL.
 /// Maximum number of rows returned by a `dbquery` embed.
 /// Applied as an application-level limit (not a SQL LIMIT) so user-supplied
@@ -717,37 +717,91 @@ fn read_single_row(
     project_row(row, &names, col_type_map)
 }
 
-/// Delete a row from a database.
-///
-/// Wrapped in a transaction alongside the `_updated_at` meta update, matching
-/// the pattern used in `update_row` and `create_row`.
-pub fn delete_row(root: &Path, db_path: &str, row_id: &str) -> io::Result<()> {
-    validate_row_id(row_id)?;
+/// A deleted row, with what [`restore_rows`] needs to put it back in place.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct DeletedRow {
+    #[serde(flatten)]
+    pub row: DatabaseRow,
+    pub position: i64,
+}
+
+/// Delete rows, all or (when one doesn't exist) none, and return them in the
+/// order they had.
+pub fn delete_rows(root: &Path, db_path: &str, row_ids: &[String]) -> io::Result<Vec<DeletedRow>> {
+    for id in row_ids {
+        validate_row_id(id)?;
+    }
+    let ids: HashSet<&String> = row_ids.iter().collect();
     let file_path = resolve_and_require_db(root, db_path)?;
     let mut conn = open_db(&file_path)?;
+    let types: HashMap<String, ColumnType> =
+        read_columns(&conn)?.into_iter().map(|c| (c.id, c.column_type)).collect();
 
-    let now = chrono::Utc::now().to_rfc3339();
-    let result: rusqlite::Result<()> = (|| {
-        let tx = conn.transaction()?;
-        let affected = tx.execute("DELETE FROM data WHERE _row_id = ?", params![row_id])?;
-        if affected == 0 {
-            return Err(rusqlite::Error::QueryReturnedNoRows);
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(rusqlite_to_io)?;
+    let mut deleted = Vec::with_capacity(ids.len());
+    {
+        let mut select = tx.prepare("SELECT * FROM data WHERE _row_id = ?").map_err(rusqlite_to_io)?;
+        let names: Vec<String> = select.column_names().into_iter().map(String::from).collect();
+        let mut delete = tx.prepare("DELETE FROM data WHERE _row_id = ?").map_err(rusqlite_to_io)?;
+        for id in ids {
+            let mut found = select.query(params![id]).map_err(rusqlite_to_io)?;
+            let Some(r) = found.next().map_err(rusqlite_to_io)? else {
+                return Err(io::Error::new(io::ErrorKind::NotFound, format!("Row {id} not found")));
+            };
+            let position = r.get("_position").map_err(rusqlite_to_io)?;
+            deleted.push(DeletedRow { row: project_row(r, &names, &types)?, position });
+            drop(found);
+            delete.execute(params![id]).map_err(rusqlite_to_io)?;
         }
-        upsert_meta(&tx, "updated_at", &now)?;
-        tx.commit()
-    })();
-
-    match result {
-        Ok(()) => {
-            drop(conn);
-            super::twin::after_write(root, &file_path);
-            Ok(())
-        }
-        Err(rusqlite::Error::QueryReturnedNoRows) => {
-            Err(io::Error::new(io::ErrorKind::NotFound, "Row not found"))
-        }
-        Err(e) => Err(rusqlite_to_io(e)),
     }
+    upsert_meta(&tx, "updated_at", &chrono::Utc::now().to_rfc3339()).map_err(rusqlite_to_io)?;
+    tx.commit().map_err(rusqlite_to_io)?;
+    drop(conn);
+    super::twin::after_write(root, &file_path);
+    deleted.sort_by(|a, b| (a.position, &a.row.id).cmp(&(b.position, &b.row.id)));
+    Ok(deleted)
+}
+
+/// Put back rows that [`delete_rows`] returned, all or none, as they were:
+/// same IDs, dates and place. Refused when a row with such an ID exists.
+/// Values of columns that are gone by now are left out.
+pub fn restore_rows(root: &Path, db_path: &str, rows: &[DeletedRow]) -> io::Result<Vec<DatabaseRow>> {
+    for r in rows {
+        validate_row_id(&r.row.id)?;
+    }
+    let file_path = resolve_and_require_db(root, db_path)?;
+    let mut conn = open_db(&file_path)?;
+    let columns = read_columns(&conn)?;
+    let mut rows: Vec<&DeletedRow> = rows.iter().collect();
+    rows.sort_by(|a, b| (a.position, &a.row.id).cmp(&(b.position, &b.row.id)));
+
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(rusqlite_to_io)?;
+    let taken = |sql: &str, p: &dyn rusqlite::ToSql| -> io::Result<bool> {
+        tx.query_row(sql, [p], |r| r.get(0)).map_err(rusqlite_to_io)
+    };
+    for r in &rows {
+        if taken("SELECT EXISTS(SELECT 1 FROM data WHERE _row_id = ?)", &r.row.id)? {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("Row {} exists already", r.row.id)));
+        }
+        // A row added since may have taken the place: it moves down.
+        if taken("SELECT EXISTS(SELECT 1 FROM data WHERE _position = ?)", &r.position)? {
+            tx.execute("UPDATE data SET _position = _position + 1 WHERE _position >= ?", params![r.position])
+                .map_err(rusqlite_to_io)?;
+        }
+        insert_row(&tx, &r.row, r.position, &columns).map_err(rusqlite_to_io)?;
+    }
+    upsert_meta(&tx, "updated_at", &chrono::Utc::now().to_rfc3339()).map_err(rusqlite_to_io)?;
+    tx.commit().map_err(rusqlite_to_io)?;
+    drop(conn);
+    super::twin::after_write(root, &file_path);
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let mut row = r.row.clone();
+            row.fields.retain(|id, _| columns.iter().any(|c| c.id == *id));
+            row
+        })
+        .collect())
 }
 
 /// Run an analyzed `dbquery` against the named database. Uses a read-only
@@ -1093,6 +1147,42 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
+    #[test]
+    fn deleted_rows_come_back_as_they_were() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        let (_, path) = create_database(root, "Jobs", None).unwrap();
+        let ids: Vec<String> = (0..5).map(|_| create_row(root, &path, None).unwrap().id).collect();
+        let before = get_database(root, &path).unwrap();
+        let order = || get_database(root, &path).unwrap().rows.into_iter().map(|r| r.id).collect::<Vec<_>>();
+        let pick = |n: &[usize]| n.iter().map(|i| ids[*i].clone()).collect::<Vec<_>>();
+        assert_eq!(order(), ids);
+
+        // One unknown row: nothing is deleted.
+        let mut some = pick(&[1]);
+        some.push("row_missing".into());
+        assert_eq!(delete_rows(root, &path, &some).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(order(), ids);
+
+        // In any order, and named twice.
+        let deleted = delete_rows(root, &path, &pick(&[4, 1, 2, 1])).unwrap();
+        assert_eq!(deleted.iter().map(|d| d.row.id.clone()).collect::<Vec<_>>(), pick(&[1, 2, 4]));
+        assert_eq!(order(), pick(&[0, 3]));
+
+        // A row added since takes the last place; the restored one goes before it.
+        let new = create_row(root, &path, None).unwrap().id;
+        restore_rows(root, &path, &deleted).unwrap();
+        let mut want = ids.clone();
+        want.push(new.clone());
+        assert_eq!(order(), want);
+        assert_eq!(restore_rows(root, &path, &deleted).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(order(), want);
+
+        delete_rows(root, &path, &[new.to_string()]).unwrap();
+        let after = get_database(root, &path).unwrap();
+        assert_eq!(serde_json::to_value(&after.rows).unwrap(), serde_json::to_value(&before.rows).unwrap());
+    }
+
     /// Test-only convenience wrapper for the common case of creating a
     /// database with no custom columns. Production callers always go
     /// through `create_database_with_columns` so they can pass column
@@ -1271,7 +1361,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
         let row = create_row(tmp.path(), "test-db", None).unwrap();
-        delete_row(tmp.path(), "test-db", &row.id).unwrap();
+        delete_rows(tmp.path(), "test-db", &[row.id.to_string()]).unwrap();
         let db = get_database(tmp.path(), "test-db").unwrap();
         assert!(db.rows.is_empty());
     }
@@ -1280,7 +1370,7 @@ mod tests {
     fn test_delete_row_not_found() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
-        assert!(delete_row(tmp.path(), "test-db", "row_nonexistent").is_err());
+        assert!(delete_rows(tmp.path(), "test-db", &["row_nonexistent".to_string()]).is_err());
     }
 
     #[test]
@@ -1365,7 +1455,7 @@ mod tests {
     fn test_delete_row_invalid_id() {
         let tmp = TempDir::new().unwrap();
         create_database(tmp.path(), "Test DB", None).unwrap();
-        assert!(delete_row(tmp.path(), "test-db", "../etc").is_err());
+        assert!(delete_rows(tmp.path(), "test-db", &["../etc".to_string()]).is_err());
     }
 
     #[test]

@@ -156,6 +156,18 @@ pub struct ReorderRowsRequest {
     pub row_ids: Vec<String>,
 }
 
+/// Request body for deleting several rows.
+#[derive(Debug, Deserialize)]
+pub struct DeleteRowsRequest {
+    pub row_ids: Vec<String>,
+}
+
+/// Request body for undoing that: the rows it returned.
+#[derive(Debug, Deserialize)]
+pub struct RestoreRowsRequest {
+    pub rows: Vec<crate::databases::storage::DeletedRow>,
+}
+
 /// Request body for the embed-query endpoint.
 ///
 /// Two modes:

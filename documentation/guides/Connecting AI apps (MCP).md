@@ -3,7 +3,7 @@
 hnotes runs an **MCP server**, so AI apps that speak the [Model Context Protocol](https://modelcontextprotocol.io) can work with your notebook: Claude (Desktop, Code, claude.ai), ChatGPT, Cursor, and others. What an app may do depends on its API key:
 
 - **Read** key: search and read only.
-- **Read + Write** key: also add notes and tasks, append to and edit notes, tick tasks off, add or change database rows, and create databases and add columns and select options to them. From 0.64.0 it can also move single files to the trash, where you can restore them. It can never delete anything for good, trash a folder, move or rename anything, or remove or rename a database's columns or options.
+- **Read + Write** key: also add notes and tasks, append to and edit notes, tick tasks off, add, change or delete database rows, and create databases and add columns and select options to them. From 0.64.0 it can also move single files to the trash, where you can restore them. Apart from database rows, it can never delete anything for good. It can't trash a folder, move or rename anything, or remove or rename a database's columns or options.
 
 ## Setting it up
 
@@ -61,6 +61,7 @@ For Claude Code: `claude mcp add --transport http hnotes "<address>" --header "A
 | `add_task` | In a note: a `- [ ]` checkbox line (optionally under a heading). In a task database: a row with the first not-done status and an optional due date. |
 | `set_task_done` | Ticks a task done, or opens it again: a checkbox by its line number, a database task by its row id. |
 | `add_database_row` / `update_database_row` | Rows by column name. Values are checked: select options must exist, dates are `YYYY-MM-DD`. |
+| `delete_database_rows` | Deletes up to 50 rows by their ids, for good: rows don't go to the trash, and there's no Undo for you. The app is told to do this only when you ask, and to tell you which rows went. From 0.71.0. |
 | `create_database` | A new database in a folder (created if missing), from `columns` (`name`, `type`: text, number, select, multi_select, date, checkbox, url, note_link; `options` for selects) and/or `preset: "tasks"` (Task, Status To Do / In Progress / Done, Description, Due Date: a task database for Today and `open_tasks`). The file is the lowercased name (`Task` → `task.hnotesdb`); refused if it exists. Column names must be unique. |
 | `add_database_column` | One column at the end; existing rows leave it empty. |
 | `add_select_options` | Options added after a select or multi-select column's own; ones it has (case aside) are skipped. |
@@ -69,7 +70,7 @@ For Claude Code: `claude mcp add --transport http hnotes "<address>" --header "A
 
 Changes go through the same code as the app, so search, tags, Today and folder pages pick them up straight away.
 
-**If you have the note open.** Every AI edit to a note re-reads it first and won't write over a version it hasn't seen. If you then type in a note the AI just changed, the editor shows **Conflict**: **Reload** takes the AI's version (your unsaved typing is lost), **Overwrite** keeps yours (the AI's change is lost). An open database view doesn't refresh by itself; reopen it to see new rows.
+**If you have the note open.** Every AI edit to a note re-reads it first and won't write over a version it hasn't seen. If you then type in a note the AI just changed, the editor shows **Conflict**: **Reload** takes the AI's version (your unsaved typing is lost), **Overwrite** keeps yours (the AI's change is lost). An open database view doesn't refresh by itself; reopen it to see the changes.
 
 **Not covered:** auto-attribute rules (Settings → Editor) run in the app, so a note an AI creates doesn't get them until you run the rules ("Run now"). Git commits are still yours to make; an AI change shows up as an uncommitted change.
 

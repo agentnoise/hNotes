@@ -272,47 +272,6 @@ describe('Inline name editing logic', () => {
   });
 });
 
-// --- Row deletion confirmation logic tests ---
-
-describe('Row deletion confirmation logic', () => {
-  it('shows confirmation on delete click', () => {
-    let confirmDeleteRowId: string | null = null;
-    const rowId = 'row_01';
-
-    function handleDeleteClick(): void {
-      confirmDeleteRowId = rowId;
-    }
-
-    handleDeleteClick();
-    expect(confirmDeleteRowId).toBe('row_01');
-  });
-
-  it('confirms deletion and clears confirmation state', async () => {
-    let confirmDeleteRowId: string | null = 'row_01';
-    const deleteRowById = vi.fn().mockResolvedValue(true);
-
-    async function handleConfirmDelete(): Promise<void> {
-      confirmDeleteRowId = null;
-      await deleteRowById('db_1', 'row_01');
-    }
-
-    await handleConfirmDelete();
-    expect(confirmDeleteRowId).toBeNull();
-    expect(deleteRowById).toHaveBeenCalledWith('db_1', 'row_01');
-  });
-
-  it('cancels deletion and clears confirmation state', () => {
-    let confirmDeleteRowId: string | null = 'row_01';
-
-    function handleCancelDelete(): void {
-      confirmDeleteRowId = null;
-    }
-
-    handleCancelDelete();
-    expect(confirmDeleteRowId).toBeNull();
-  });
-});
-
 // --- View switching logic tests ---
 
 describe('View switching logic', () => {

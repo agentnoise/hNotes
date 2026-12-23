@@ -449,7 +449,7 @@ Ticks a task-database row done from a task list (Today, folder pages): sets its 
 
 **POST** `/api/v1/mcp?workspace=<name or id>`
 
-Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row`, `create_database`, `add_database_column`, `add_select_options`, `log_to_project`, `move_to_trash` (one file at a time, never a folder; nothing moves, renames or deletes for good). See "Connecting AI apps (MCP)" in hnotes Docs.
+Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row`, `delete_database_rows`, `create_database`, `add_database_column`, `add_select_options`, `log_to_project`, `move_to_trash` (one file at a time, never a folder; nothing moves, renames or deletes for good). See "Connecting AI apps (MCP)" in hnotes Docs.
 
 ### System
 
@@ -913,7 +913,7 @@ See "Web clipper" in hnotes Docs for the user guide.
 | DELETE | `/api/v1/databases/*path` | Move database to trash (returns TrashEntry) |
 | POST   | `/api/v1/databases/*path` | Row actions (create/update/delete/reorder)  |
 
-All endpoints support `?root=` for workspace scoping. The `*path` parameter is the database's location in the file tree (e.g., `Projects/my-db`). Sub-actions for rows are dispatched via path suffixes parsed internally (`/rows`, `/rows/:row_id`, `/reorder`). Databases are stored as `.hnotesdb` JSON files in the Documents directory and appear in the file tree with `is_database: true`.
+All endpoints support `?root=` for workspace scoping. The `*path` parameter is the database's location in the file tree (e.g., `Projects/my-db`). Sub-actions for rows are dispatched via path suffixes parsed internally (`/rows`, `/rows/:row_id`, `/rows/delete` and `/rows/restore` for several rows, `/reorder`). Databases are stored as `.hnotesdb` SQLite files in the Documents directory and appear in the file tree with `is_database: true`.
 
 See `documentation/databases_api.md` for full details.
 

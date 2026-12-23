@@ -1,14 +1,15 @@
 // POST /api/v1/databases/*path handler.
 //
-// Three sub-actions share the route, distinguished by parsed-path suffix:
+// These sub-actions share the route, distinguished by parsed-path suffix:
 //   * `/rows`     — create a new row
+//   * `/rows/delete`  — delete several rows, and return them
+//   * `/rows/restore` — put such rows back (undo)
 //   * `/reorder`  — reorder existing rows
 //   * `/query`    — run an embed-SQL query (single-DB or multi-source)
 //
 // The dispatcher reads the request body once, then delegates to a
 // per-action helper. Each helper owns its own body deserialization
-// because the three body shapes (CreateRowRequest, ReorderRowsRequest,
-// DbQueryRequest) are distinct.
+// because the body shapes are distinct.
 
 use crate::api::error::AppError;
 use crate::api::helpers::{resolve_effective_root, WorkspaceQuery};
@@ -20,7 +21,7 @@ use axum::{
 };
 
 use super::path::{parse_database_path, DatabasePathAction};
-use super::types::{CreateRowRequest, DbQueryRequest, ReorderRowsRequest};
+use super::types::{CreateRowRequest, DbQueryRequest, DeleteRowsRequest, ReorderRowsRequest, RestoreRowsRequest};
 
 /// 10 MiB cap on request bodies for POST sub-actions. Embed-queries with
 /// large `from` lists are the realistic case; the cap exists mainly to
@@ -39,14 +40,17 @@ pub async fn post_database_subpath(
 
     match action {
         DatabasePathAction::Rows { db_path } => handle_create_row(&state, root_dir, db_path, body).await,
+        // Not a row's ID: those start with `row_`, and take no POST.
+        DatabasePathAction::Row { db_path, row_id } if row_id == "delete" => handle_delete_rows(&state, root_dir, db_path, body).await,
+        DatabasePathAction::Row { db_path, row_id } if row_id == "restore" => handle_restore_rows(&state, root_dir, db_path, body).await,
         DatabasePathAction::Reorder { db_path } => handle_reorder(root_dir, db_path, body).await,
         DatabasePathAction::Query { db_path } => handle_query(root_dir, db_path, body).await,
         _ => Err(AppError::user(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "POST only supports /rows, /reorder, or /query sub-paths",
+                "POST only supports /rows, /rows/delete, /rows/restore, /reorder, or /query sub-paths",
             ),
-            "POST only supports /rows, /reorder, or /query sub-paths".to_string(),
+            "POST only supports /rows, /rows/delete, /rows/restore, /reorder, or /query sub-paths".to_string(),
         )),
     }
 }
@@ -88,6 +92,51 @@ async fn handle_create_row(
             AppError::new(std::io::Error::other(format!("Serialization error: {}", e)))
         })?),
     ))
+}
+
+fn some_rows<T>(rows: Vec<T>, field: &str) -> Result<Vec<T>, AppError> {
+    if rows.is_empty() {
+        let message = format!("{field} cannot be empty");
+        return Err(AppError::user(std::io::Error::new(std::io::ErrorKind::InvalidInput, message.clone()), message));
+    }
+    Ok(rows)
+}
+
+async fn handle_delete_rows(
+    state: &AppState,
+    root_dir: std::path::PathBuf,
+    db_path: String,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let req: DeleteRowsRequest = read_body_as(body, "delete rows").await?;
+    let row_ids = some_rows(req.row_ids, "row_ids")?;
+    let rows = super::delete_rows(state, root_dir, db_path, row_ids, None).await?;
+    Ok((StatusCode::OK, Json(serde_json::json!({ "rows": rows }))))
+}
+
+async fn handle_restore_rows(
+    state: &AppState,
+    root_dir: std::path::PathBuf,
+    db_path: String,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let req: RestoreRowsRequest = read_body_as(body, "restore rows").await?;
+    let deleted = some_rows(req.rows, "rows")?;
+    let (root_c, db_c) = (root_dir.clone(), db_path.clone());
+    let rows = blocking(move || crate::databases::storage::restore_rows(&root_c, &db_c, &deleted)).await?.map_err(|e| {
+        match e.kind() {
+            std::io::ErrorKind::AlreadyExists => AppError::user(e, "A row is already there".to_string()),
+            _ => e.into(),
+        }
+    })?;
+    let file = crate::databases::storage::ensure_hnotesdb_ext(&db_path);
+    for row in &rows {
+        state.plugin_runtime.dispatch_event(
+            crate::plugins::runtime::PluginEvent::row("database.row_created", &file, &row.id).with_row(row),
+            Some(root_dir.clone()),
+        );
+    }
+    Ok((StatusCode::OK, Json(serde_json::json!({ "rows": rows }))))
 }
 
 async fn handle_reorder(

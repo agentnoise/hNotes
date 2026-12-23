@@ -9,7 +9,8 @@ vi.mock('@api/client', async (importOriginal) => {
     updateDatabase: vi.fn(),
     createRow: vi.fn(),
     updateRow: vi.fn(),
-    deleteRow: vi.fn(),
+    deleteRows: vi.fn(),
+    restoreRows: vi.fn(),
     ApiRequestError: actual.ApiRequestError,
   };
 });
@@ -19,9 +20,11 @@ import {
   updateDatabase,
   createRow,
   updateRow,
-  deleteRow,
+  deleteRows as apiDeleteRows,
+  restoreRows as apiRestoreRows,
 } from '@api/client';
 
+import { getToast, handleUndo } from '@stores/toast.svelte';
 import {
   getCurrentDatabase,
   getCurrentView,
@@ -29,7 +32,7 @@ import {
   getError,
   loadDatabase,
   addRow,
-  deleteRowById,
+  deleteRows,
   addColumn,
   updateCell,
   updateDatabaseName,
@@ -144,17 +147,49 @@ describe('database store', () => {
     });
   });
 
-  describe('deleteRowById', () => {
-    it('deletes a row via API and updates local rows', async () => {
-      vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
-      await loadDatabase('test-db');
+  describe('deleteRows', () => {
+    const rows = ['a', 'b', 'c', 'd'].map((id) => ({ id, fields: {}, created_at: '', updated_at: '' }));
+    const ids = () => getCurrentDatabase()?.rows.map((r) => r.id).join('');
+    const deleted = [{ ...rows[1], position: 1 }, { ...rows[3], position: 3 }];
 
-      vi.mocked(deleteRow).mockResolvedValueOnce(undefined);
-      const result = await deleteRowById('test-db', 'row_01');
-      expect(result).toBe(true);
-      const db = getCurrentDatabase();
-      expect(db?.rows).toHaveLength(1);
-      expect(db?.rows[0].id).toBe('row_02');
+    async function open(path: string): Promise<void> {
+      vi.mocked(getDatabase).mockResolvedValueOnce({ ...mockDb, rows: [...rows] });
+      await loadDatabase(path);
+    }
+
+    it('deletes rows, and undo puts them back in place', async () => {
+      await open('jobs');
+      vi.mocked(apiDeleteRows).mockResolvedValueOnce(deleted);
+      expect(await deleteRows('jobs', ['d', 'b'])).toBe(true);
+      expect(ids()).toBe('ac');
+      expect(getToast()?.message).toBe('2 rows deleted');
+
+      const before = getDbRevision('jobs');
+      vi.mocked(apiRestoreRows).mockResolvedValueOnce([rows[1], rows[3]]);
+      expect(await handleUndo()).toBe(true);
+      expect(apiRestoreRows).toHaveBeenCalledWith('jobs', deleted, undefined);
+      expect(ids()).toBe('abcd');
+      expect(getDbRevision('jobs')).toBe(before + 1);
+    });
+
+    it('undo leaves another database that was opened since alone', async () => {
+      await open('jobs');
+      vi.mocked(apiDeleteRows).mockResolvedValueOnce(deleted);
+      await deleteRows('jobs', ['b', 'd']);
+      await open('other');
+      vi.mocked(apiRestoreRows).mockResolvedValueOnce([rows[1], rows[3]]);
+      await handleUndo();
+      expect(ids()).toBe('abcd');
+    });
+
+    it('says so when it fails, and keeps the rows and the table on screen', async () => {
+      await open('jobs');
+      vi.mocked(apiDeleteRows).mockRejectedValueOnce(new Error('Row d not found'));
+      expect(await deleteRows('jobs', ['d'])).toBe(false);
+      expect(ids()).toBe('abcd');
+      expect(getError()).toBeNull();
+      expect(getToast()?.message).toBe('Not deleted: Row d not found');
+      expect(getToast()?.onUndo).toBeUndefined();
     });
   });
 
@@ -290,13 +325,13 @@ describe('database store', () => {
       expect(getDbRevision('rev-db')).toBe(before + 1);
     });
 
-    it('bumps revision on successful deleteRowById', async () => {
+    it('bumps revision on successful deleteRows', async () => {
       vi.mocked(getDatabase).mockResolvedValueOnce(mockDb);
       await loadDatabase('rev-db');
       const before = getDbRevision('rev-db');
 
-      vi.mocked(deleteRow).mockResolvedValueOnce(undefined);
-      await deleteRowById('rev-db', 'row_01');
+      vi.mocked(apiDeleteRows).mockResolvedValueOnce([{ ...mockDb.rows[0], position: 0 }]);
+      await deleteRows('rev-db', ['row_01']);
 
       expect(getDbRevision('rev-db')).toBe(before + 1);
     });

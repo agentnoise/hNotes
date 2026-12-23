@@ -13,7 +13,7 @@
     getError,
     loadDatabase,
     addRow as storeAddRow,
-    deleteRowById as storeDeleteRow,
+    deleteRows as storeDeleteRows,
     addColumn as storeAddColumn,
     deleteColumn as storeDeleteColumn,
     updateColumn as storeUpdateColumn,
@@ -67,8 +67,6 @@
   let editNameValue = $state('');
   let nameJustSaved = $state(false);
 
-  // State for row being deleted (confirmation)
-  let confirmDeleteRowId = $state<string | null>(null);
   // State for column being deleted (confirmation)
   let confirmDeleteColumnId = $state<string | null>(null);
 
@@ -131,10 +129,8 @@
     await storeAddRow(schema.id);
   }
 
-  async function handleDeleteRow(rowId: string): Promise<void> {
-    if (!schema) return;
-    confirmDeleteRowId = null;
-    await storeDeleteRow(schema.id, rowId);
+  function handleDeleteRows(rowIds: string[]): void {
+    if (schema) void storeDeleteRows(schema.id, rowIds);
   }
 
   async function handleAddColumn(): Promise<void> {
@@ -442,12 +438,11 @@
         hasActiveFilters={activeFilters.length > 0}
         {sortColumnId}
         {sortDirection}
-        bind:confirmDeleteRowId
         onColumnHeaderClick={handleColumnHeaderClick}
         onContextMenu={handleContextMenu}
         onAddColumnClick={handleAddColumnClick}
         onCellSave={handleCellSave}
-        onDeleteRow={handleDeleteRow}
+        onDeleteRows={handleDeleteRows}
       />
     {:else}
       <KanbanView

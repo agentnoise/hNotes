@@ -96,6 +96,28 @@ pub async fn get_database(
     Ok(Json(db))
 }
 
+/// Delete rows and tell plugins, one event per row. `by`: who did it, when it
+/// wasn't the app.
+pub(crate) async fn delete_rows(
+    state: &AppState,
+    root_dir: std::path::PathBuf,
+    db_path: String,
+    row_ids: Vec<String>,
+    by: Option<&str>,
+) -> Result<Vec<crate::databases::storage::DeletedRow>, AppError> {
+    let (root_c, db_c) = (root_dir.clone(), db_path.clone());
+    let deleted = blocking(move || crate::databases::storage::delete_rows(&root_c, &db_c, &row_ids)).await??;
+    let file = crate::databases::storage::ensure_hnotesdb_ext(&db_path);
+    for d in &deleted {
+        let mut event = crate::plugins::runtime::PluginEvent::row("database.row_deleted", &file, &d.row.id);
+        if let Some(by) = by {
+            event = event.by(by);
+        }
+        state.plugin_runtime.dispatch_event(event, Some(root_dir.clone()));
+    }
+    Ok(deleted)
+}
+
 /// DELETE /api/v1/databases/*path - Delete database or a row.
 ///
 /// For database deletion: `DELETE /api/v1/databases/projects/tracker`
@@ -129,13 +151,7 @@ pub async fn delete_database(
                 .into_response())
         }
         DatabasePathAction::Row { db_path, row_id } => {
-            let (root_c, db_c, id_c) = (root_dir.clone(), db_path.clone(), row_id.clone());
-            blocking(move || crate::databases::storage::delete_row(&root_c, &db_c, &id_c))
-                .await??;
-            state.plugin_runtime.dispatch_event(
-                crate::plugins::runtime::PluginEvent::row("database.row_deleted", &crate::databases::storage::ensure_hnotesdb_ext(&db_path), &row_id),
-                Some(root_dir),
-            );
+            delete_rows(&state, root_dir, db_path, vec![row_id], None).await?;
 
             Ok(StatusCode::NO_CONTENT.into_response())
         }

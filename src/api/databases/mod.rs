@@ -16,6 +16,7 @@
 //! - `projects/tracker`              → database file path
 //! - `projects/tracker/rows`         → row collection
 //! - `projects/tracker/rows/row_id`  → specific row
+//! - `projects/tracker/rows/delete`, `…/restore` → several rows (POST)
 //! - `projects/tracker/reorder`      → reorder action
 //! - `projects/tracker/query`        → embed-SQL query (single-DB or multi-source)
 //!
@@ -34,6 +35,7 @@ pub(crate) mod tasks;
 mod types;
 mod update;
 
+pub(crate) use crud::delete_rows;
 pub use crud::{create_database, delete_database, get_database};
 pub use subpath::post_database_subpath;
 pub use tasks::set_task_done;

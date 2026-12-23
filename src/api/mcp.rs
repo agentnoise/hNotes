@@ -54,10 +54,11 @@ databases are .hnotesdb tables (projects keep their tasks in one). Paths are rel
 workspace root and use '/'. Start with search_notes or list_folder, then read_note. Use \
 open_tasks for what is outstanding and query for questions over many notes. This server \
 is read-only unless the API key has write permission; then it can also create notes, \
-append to and edit them, add and tick off tasks, add or change database rows, and create \
+append to and edit them, add and tick off tasks, add, change or delete database rows, create \
 databases and add columns and select options to them, and move a file to the trash, where the \
-user can restore it. It never deletes for good, moves or renames anything. Read a note before \
-editing or trashing it.";
+user can restore it. Deleted rows are gone for good: they don't go to the trash. Nothing else is \
+deleted for good, moved or renamed. Read a note before editing or trashing it, and rows before \
+deleting them.";
 
 #[derive(Debug, Deserialize, Default)]
 pub struct McpQuery {
@@ -1092,7 +1093,7 @@ mod tests {
         let (_, rw) = post(&f.app, Some(&f.rw_key), "/api/v1/mcp", list).await;
         assert_eq!(ro["result"]["tools"].as_array().unwrap().len(), 9);
         let rw_tools = rw["result"]["tools"].as_array().unwrap();
-        assert_eq!(rw_tools.len(), 21);
+        assert_eq!(rw_tools.len(), 22);
         assert!(rw_tools.iter().any(|t| t["name"] == "edit_note" && t["annotations"]["destructiveHint"] == true));
 
         let r = call(&f, "create_note", json!({ "path": "New.md", "content": "x" })).await;
@@ -1187,6 +1188,18 @@ mod tests {
         assert_eq!(r["fields"]["Task"], "Sand base");
         let all = call(&f, "read_database", json!({ "path": db })).await;
         assert_eq!(all["structuredContent"]["row_count"], 4);
+
+        // Deleting: all or nothing, and it says what went.
+        let other = r["row_id"].as_str().unwrap();
+        let e = write_err(&f, "delete_database_rows", json!({ "path": db, "row_ids": [row, "row_missing"] })).await;
+        assert!(e.contains("Nothing was deleted"), "{e}");
+        write_err(&f, "delete_database_rows", json!({ "path": db, "row_ids": [] })).await;
+        write_err(&f, "delete_database_rows", json!({ "path": db, "row_ids": vec!["x"; 51] })).await;
+        let r = write(&f, "delete_database_rows", json!({ "path": db, "row_ids": [row, other] })).await;
+        assert_eq!(r["deleted"][0]["fields"], json!({ "Task": "Fit bulb", "Status": "Done" }));
+        assert_eq!(r["deleted"][1]["row_id"], *other);
+        let all = call(&f, "read_database", json!({ "path": db })).await;
+        assert_eq!(all["structuredContent"]["row_count"], 2);
     }
 
     #[tokio::test]
