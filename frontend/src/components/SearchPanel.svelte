@@ -10,6 +10,7 @@
     getQuery,
     getResults,
     isLoading,
+    isReadingPdfs,
     getError,
     getIsOpen,
     getSelectedIndex,
@@ -72,6 +73,7 @@
   let results = $derived(getResults());
   let query = $derived(getQuery());
   let loading = $derived(isLoading());
+  let readingPdfs = $derived(isReadingPdfs());
   let error = $derived(getError());
   let selectedIndex = $derived(getSelectedIndex());
   let hasResults = $derived(results.length > 0);
@@ -90,7 +92,7 @@
         bind:this={inputEl}
         type="text"
         class="search-input"
-        placeholder="Search notes..."
+        placeholder="Search notes and PDFs..."
         value={query}
         oninput={(e) => setQuery(e.currentTarget.value)}
         onkeydown={handleKeydown}
@@ -119,6 +121,10 @@
 
     {#if error}
       <div class="search-error">{error}</div>
+    {/if}
+
+    {#if readingPdfs && !loading}
+      <div class="search-reading" role="status">Still reading new PDFs. More results may appear.</div>
     {/if}
 
     {#if loading}
@@ -253,6 +259,12 @@
     text-align: center;
     color: var(--color-text-tertiary);
     font-size: 13px;
+  }
+
+  .search-reading {
+    padding: 8px 16px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
   }
 
   .search-error {

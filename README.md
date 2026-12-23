@@ -10,7 +10,7 @@ A self-hosted notebook for people who make things. Your notes are plain Markdown
 - **Plan** from the Today page: today's note, open tasks from every note, active projects and what you're reading.
 - **Organise** with folders, tags, attributes, databases (tables and boards), saved queries and a graph of your notes.
 - **Draw** on whiteboards and in handwritten notes, and mark up PDFs.
-- **Search** everything by words, or by meaning if you connect a local [Ollama](https://ollama.com).
+- **Search** everything by words, the text of PDFs included, or by meaning if you connect a local [Ollama](https://ollama.com).
 - **Keep history** in git: commit, compare, restore, and sync with a remote over HTTPS.
 - **Connect AI, if you want it**: chat about your notes through Ollama or Anthropic, or let apps like Claude work with them over MCP. It's off until you set it up.
 - **Extend** it with sandboxed [plugins](https://github.com/agentnoise/hnotes-plugins), such as calendars, RSS feeds, cut lists and a 3D model viewer, and clip web pages with the browser extension.

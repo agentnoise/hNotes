@@ -15,6 +15,7 @@ mod indexing;
 mod links;
 mod logging;
 mod notequery;
+mod pdf_text;
 mod plugins;
 mod search;
 mod security;
@@ -159,6 +160,11 @@ async fn main() {
     // report its permissions against the host functions it calls.
     if args.len() > 1 && args[1] == "check-plugin" {
         std::process::exit(run_check_plugin(&args[2..]));
+    }
+
+    // Reading a PDF, apart from the server: see `pdf_text`.
+    if args.len() > 1 && args[1] == "pdf-text" {
+        std::process::exit(pdf_text::run_cli(&args[2..]));
     }
 
     // Load configuration first (before logging init, so config values drive logging)
@@ -312,6 +318,7 @@ async fn main() {
         .map(|(is_abs, p)| (is_abs.then(|| p.to_string_lossy().to_string()), p.clone()))
         .collect();
     let search_index = Arc::new(search_index);
+    let pdf_roots: Vec<std::path::PathBuf> = roots.iter().map(|(_, root)| root.clone()).filter(|r| r.is_dir()).collect();
 
     // §78 — in a git workspace, rebuild any database whose text twin changed
     // while we were down (or that a fresh clone doesn't have yet).
@@ -447,6 +454,13 @@ async fn main() {
             }
         });
     }
+
+    // Read the text of new PDFs, so the first search finds them.
+    tokio::task::spawn_blocking(move || {
+        for root in &pdf_roots {
+            pdf_text::sync(root);
+        }
+    });
 
     // CORS layer: config-driven origins.
     // If cors_origins is empty or contains "*", allow all origins (development mode).

@@ -8,7 +8,7 @@ The search API provides full-text search across all markdown notes in a workspac
 
 ### `GET /api/v1/search`
 
-Search for notes matching a query string.
+Search for notes and PDFs matching a query string.
 
 **Query Parameters:**
 
@@ -39,7 +39,11 @@ Search for notes matching a query string.
 | `path`    | string | Relative path of the matching note (workspace-scoped) |
 | `title`   | string | Human-readable title derived from the filename        |
 | `snippet` | string | Text snippet with `<mark>` tags around matching terms |
-| `score`   | float  | Relevance score (higher = more relevant)              |
+| `score`   | float  | Relevance score. Results are in order; a PDF's score can't be compared with a note's |
+| `page`    | int    | PDFs only: the page that matched. Absent when the file's name did |
+| `anno`    | string | PDFs only: the id of the comment or highlight that matched |
+
+The response also has `"reading_pdfs": true` while new PDFs are still being read, so a later search may find more.
 
 **Error Responses:**
 
@@ -54,6 +58,10 @@ Search for notes matching a query string.
 - Snippets are limited to approximately 200 characters
 - Search is scoped to the specified workspace (via `?root=` parameter)
 - If no `root` is specified, searches the default data directory
+
+## PDFs
+
+PDFs are searched by page text, annotations and file name, in every mode but `semantic`. A page has to contain every word; `"a phrase"` and `-word` work. At most three results come from one PDF. The index is `.hnotes/pdf-text.db` in the workspace; it can be deleted, and is then made anew. It is checked against the files before each search. See `src/pdf_text.rs`.
 
 ## Search Index
 

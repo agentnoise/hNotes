@@ -114,6 +114,7 @@
     const dl = getPdfDeepLink();
     const annos = allAnnos;
     if (!dl || dl.path !== path || dl.nonce === appliedDeepLinkNonce) return;
+    if (numPages === 0) return; // still loading: no page to go to yet
     if (dl.page != null) {
       appliedDeepLinkNonce = dl.nonce;
       goToPage(dl.page);
@@ -195,6 +196,8 @@
       scale = await computeFitScale(fitMode);
     }
     const p = await doc.getPage(page);
+    // Overtaken while waiting: two renders can't share the canvas.
+    if (myToken !== renderToken || !canvasEl) return;
     const dpr = window.devicePixelRatio || 1;
     const viewport = p.getViewport({ scale });
     const ctx = canvasEl.getContext('2d');

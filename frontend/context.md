@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.92.0
+**Current Version**: v0.93.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -208,7 +208,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | `@stores/plugins.svelte` | `getPlugins`, `isPluginsLoaded`, `loadPlugins`, `installPlugin`, `togglePlugin`, `removePlugin`, `loadPluginSettings`, `savePluginSettings`, `resetPluginsStore` |
 | `@stores/quickSwitcher.svelte` | `isSwitcherOpen`, `openSwitcher`, `closeSwitcher`, `toggleSwitcher`, `flattenNotes`, `rankNotes`, `filterNotes`, `selectNote`, `resetStore` — §65 Ctrl/⌘+O fuzzy note jump over the loaded file tree |
 | `@stores/router.svelte` | `AppView` (type), `getCurrentPath`, `getCurrentView`, `getCurrentDatabasePath`, `getCurrentWhiteboardPath`, `getCurrentWrittenNotePath`, `getCurrentPdfPath`, `getCurrentPluginFilePath`, `isRouterInitialized`, `navigateToPath`, `navigateToNotes`, `navigateToRoot`, `navigateToTrash`, `navigateToToday`, `navigateToJournal`, `navigateToDatabase`, `navigateToWhiteboard`, `navigateToWrittenNote`, `navigateToPdf`, `navigateToPluginFile`, `replacePath`, `onPopstate`, `save/get/clearScrollPosition`, `save/get/clearCursorPosition`, `initRouter`, `destroyRouter`, `resetStore` |
-| `@stores/search.svelte` | `getQuery`, `getResults`, `isLoading`, `getError`, `getIsOpen`, `getSelectedIndex`, `openSearch`, `closeSearch`, `selectResult`, `setQuery`, `selectUp`, `selectDown` |
+| `@stores/search.svelte` | `getQuery`, `getResults`, `isLoading`, `isReadingPdfs`, `getError`, `getIsOpen`, `getSelectedIndex`, `openSearch`, `closeSearch`, `selectResult`, `setQuery`, `selectUp`, `selectDown` |
 | `@stores/selectedNote.svelte` | `getSelectedPath`, `setSelectedPath`, `isSelected`, `clearSelection`, `resetStore` |
 | `@stores/settings.svelte` | `getRegistry`, `getActiveSection`, `getOpenSettingsRequest`, `consumeOpenSettingsRequest`, `isWorkspaceCreateRequested`, `consumeWorkspaceCreateRequest`, `requestOpenSettings`, `registerSection`, `setActiveSection`, `loadActiveSection` |
 | `@stores/sidebar.svelte` | `isSidebarCollapsed`, `toggleSidebar`, `collapseSidebar`, `expandSidebar`, `restoreSidebarState`, `flushSidebarState`, `resetStore` |

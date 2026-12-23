@@ -13,10 +13,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Use vi.hoisted to ensure mock functions are available when vi.mock factory runs
-const { mockSearchNotes, mockGetActiveWorkspace, mockOpenTab } = vi.hoisted(() => ({
+const { mockSearchNotes, mockGetActiveWorkspace, mockOpenTab, mockPdfDeepLink } = vi.hoisted(() => ({
   mockSearchNotes: vi.fn(),
   mockGetActiveWorkspace: vi.fn(),
   mockOpenTab: vi.fn(),
+  mockPdfDeepLink: vi.fn(),
 }));
 
 vi.mock('@api/client', () => ({
@@ -27,6 +28,10 @@ vi.mock('@stores/workspaceStore.svelte', () => ({
   getActiveWorkspace: mockGetActiveWorkspace,
 }));
 
+vi.mock('@stores/pdfViewer.svelte', () => ({
+  requestPdfDeepLink: mockPdfDeepLink,
+}));
+
 vi.mock('@stores/tabs.svelte', () => ({
   openTab: mockOpenTab,
 }));
@@ -35,6 +40,7 @@ import {
   getQuery,
   getResults,
   isLoading,
+  isReadingPdfs,
   getError,
   getIsOpen,
   getSelectedIndex,
@@ -357,7 +363,44 @@ describe('search store', () => {
     });
   });
 
+  it('searches again while the server is still reading PDFs', async () => {
+    mockSearchNotes.mockReset();
+    mockSearchNotes.mockResolvedValueOnce({ results: [], reading_pdfs: true });
+    mockSearchNotes.mockResolvedValueOnce({ results: sampleResults });
+    openSearch();
+    setQuery('test');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(isReadingPdfs()).toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(isReadingPdfs()).toBe(false);
+    expect(getResults()).toEqual(sampleResults);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mockSearchNotes).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops searching again once the panel is closed', async () => {
+    mockSearchNotes.mockReset();
+    mockSearchNotes.mockResolvedValue({ results: [], reading_pdfs: true });
+    openSearch();
+    setQuery('test');
+    await vi.advanceTimersByTimeAsync(300);
+    closeSearch();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mockSearchNotes).toHaveBeenCalledTimes(1);
+  });
+
   describe('selectResult', () => {
+    it('opens a PDF at the page or annotation that matched', () => {
+      const pdf = { title: 'a.pdf', path: 'a.pdf', snippet: '', score: 1 };
+      selectResult(pdf);
+      expect(mockPdfDeepLink).not.toHaveBeenCalled();
+      selectResult({ ...pdf, page: 4 });
+      expect(mockPdfDeepLink).toHaveBeenLastCalledWith('a.pdf', { page: 4 });
+      selectResult({ ...pdf, page: 4, anno: 'x1' });
+      expect(mockPdfDeepLink).toHaveBeenLastCalledWith('a.pdf', { anno: 'x1' });
+      expect(mockOpenTab).toHaveBeenCalledTimes(3);
+    });
+
     it('navigates to the note and closes the panel', () => {
       const result: SearchResult = {
         title: 'Test Note',
