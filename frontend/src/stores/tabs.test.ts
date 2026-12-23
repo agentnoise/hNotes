@@ -12,6 +12,7 @@ import {
   getActiveTab,
   isOpen,
   openTab,
+  getLastOpened,
   closeTab,
   closeTabsUnder,
   renameTabs,
@@ -134,6 +135,14 @@ describe('tabs store', () => {
       expect(getOpenTabs().includes('notes/item0.md')).toBe(false);
       expect(getActiveTab()).toBe('notes/newone.md');
     });
+  });
+
+  it('says what was opened last, anew each time', () => {
+    openTab('a.md');
+    const first = getLastOpened();
+    openTab('a.md');
+    expect(getLastOpened()).toEqual({ path: 'a.md' });
+    expect(getLastOpened()).not.toBe(first);
   });
 
   describe('closeTab', () => {

@@ -12,6 +12,8 @@ import {
   nHopNeighborhood,
   localSubgraph,
   collectNotePaths,
+  visibleGraph,
+  indexEntries,
   DEFAULT_FORCE_PARAMS,
   type GraphNode,
 } from './globalGraph';
@@ -164,5 +166,43 @@ describe('force simulation', () => {
 
   it('handles an empty node set without throwing', () => {
     expect(() => stepForces([], [], DEFAULT_FORCE_PARAMS)).not.toThrow();
+  });
+});
+
+describe('visibleGraph', () => {
+  const data = buildGraphData(tree, [
+    ...contents.slice(0, 3),
+    { path: 'sub/D.md', content: '---\ntags: [Wood, tools]\n---\nAlone.' },
+  ]);
+  const all = { focus: null, depth: 1, folder: '', hideOrphans: false };
+  const ids = (view: Parameters<typeof visibleGraph>[1]) => visibleGraph(data, view).nodes.map((n) => n.id);
+
+  it('shows everything without choices', () => {
+    expect(visibleGraph(data, all)).toEqual(data);
+  });
+  it('filters by folder, tag and links, and drops links to hidden notes', () => {
+    expect(ids({ ...all, folder: 'sub' })).toEqual(['sub/C.md', 'sub/D.md']);
+    expect(visibleGraph(data, { ...all, folder: 'sub' }).edges).toEqual([]);
+    expect(ids({ ...all, tag: 'wood' })).toEqual(['sub/D.md']);
+    expect(ids({ ...all, hideOrphans: true })).not.toContain('sub/D.md');
+  });
+  it('keeps to what is near the focus, and ignores a focus that is gone', () => {
+    expect(ids({ ...all, focus: 'B.md' })).toEqual(['A.md', 'B.md']);
+    expect(ids({ ...all, focus: 'B.md', depth: 2 })).toEqual(['A.md', 'B.md', 'sub/C.md']);
+    expect(ids({ ...all, focus: 'gone.md' })).toHaveLength(4);
+  });
+});
+
+describe('indexEntries', () => {
+  it('lists tags from A to Z with their notes by folder and name', () => {
+    const { nodes } = buildGraphData(tree, [
+      { path: 'B.md', content: '---\ntags: [wood, Wood]\n---\n' },
+      { path: 'A.md', content: '---\ntags: [wood]\n---\n' },
+      { path: 'sub/C.md', content: '---\ntags: [bread, wood]\n---\n' },
+    ]);
+    expect(indexEntries(nodes).map((e) => [e.tag, e.notes.map((n) => n.id)])).toEqual([
+      ['bread', ['sub/C.md']],
+      ['wood', ['A.md', 'B.md', 'sub/C.md']],
+    ]);
   });
 });

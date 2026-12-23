@@ -23,7 +23,7 @@ import {
 import {
   requestOpenSettings,
   getOpenSettingsRequest,
-  consumeOpenSettingsRequest,
+  closeSettings,
   isWorkspaceCreateRequested,
   consumeWorkspaceCreateRequest,
   resetStore as resetSettingsStore,
@@ -511,7 +511,7 @@ describe('WorkspaceSwitcher integration', () => {
     it('consuming the request clears it', () => {
       requestOpenSettings('workspaces', true);
       expect(getOpenSettingsRequest()).not.toBeNull();
-      consumeOpenSettingsRequest();
+      closeSettings();
       expect(getOpenSettingsRequest()).toBeNull();
       // But workspace create flag is still set until consumed separately
       expect(isWorkspaceCreateRequested()).toBe(true);

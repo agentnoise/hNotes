@@ -107,6 +107,14 @@ export function tabForRoute(route: RouteState): RouteTab | null {
   }
 }
 
+/** What was opened last: a new object each time, also when that page was
+ *  already the open one. */
+let lastOpened = $state.raw<{ path: string } | null>(null);
+
+export function getLastOpened(): { path: string } | null {
+  return lastOpened;
+}
+
 /** Ordered list of open tab paths (leftmost = oldest) */
 let openTabs = $state<string[]>([]);
 
@@ -161,6 +169,7 @@ export interface OpenTabOptions {
  * - Always sets the activeTab to the given path.
  */
 export function openTab(path: string, options: OpenTabOptions = {}): void {
+  lastOpened = { path };
   const idx = openTabs.indexOf(path);
   if (idx !== -1) {
     if (!options.preview && previewTab === path) previewTab = null;
@@ -336,6 +345,7 @@ export function restoreTabs(tabs: string[] | null | undefined, active: string | 
 
 /** Reset store state (for testing) */
 export function resetStore(): void {
+  lastOpened = null;
   openTabs = [];
   activeTab = null;
   previewTab = null;

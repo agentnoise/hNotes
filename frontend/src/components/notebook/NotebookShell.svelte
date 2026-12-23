@@ -2,7 +2,8 @@
   /**
    * NotebookShell — the frame of the Notebook layout: an open book with tabs
    * down its edge. The left page is the folder, the right page is whatever
-   * AppRouter shows. Today, Contents and Chat fold over the left page. A
+   * AppRouter shows. Today, Contents and Chat fold over the left page. The
+   * Index and Settings take both pages, over the open page. A
    * narrow window shows one page at a time, with strips for tabs and a bar at
    * the bottom. The counterpart of AppShell (Classic).
    */
@@ -18,10 +19,13 @@
   import FigureSpread from '@components/notebook/FigureSpread.svelte';
   import FolderTrail from '@components/notebook/FolderTrail.svelte';
   import JournalPage from '@components/notebook/JournalPage.svelte';
+  import MapPage from '@components/notebook/MapPage.svelte';
   import MarksPage from '@components/notebook/MarksPage.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
   import PageMenu, { type PageMenuItem } from '@components/notebook/PageMenu.svelte';
   import RowPage from '@components/notebook/RowPage.svelte';
+  import SettingsPages from '@components/notebook/SettingsPages.svelte';
+  import TagsPage from '@components/notebook/TagsPage.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
   import {
     getLeaf,
@@ -43,9 +47,10 @@
     closeBeside,
     isWriting,
     getBannerAction,
+    setBookOpen,
     watchWindowSize,
   } from '@stores/notebook.svelte';
-  import { getActiveTab, openTab, tabKind, TAB_JOURNAL, TAB_TODAY, TAB_TRASH } from '@stores/tabs.svelte';
+  import { getActiveTab, getLastOpened, openTab, tabKind, TAB_JOURNAL, TAB_TODAY, TAB_TRASH } from '@stores/tabs.svelte';
   import { getTree, refreshTree, ensureOverviewNote, expandPath } from '@stores/fileTree.svelte';
   import { getFolderTabs } from '@stores/folderSettings.svelte';
   import { closeFigure, getFigure } from '@stores/figure.svelte';
@@ -59,8 +64,8 @@
   import { getDailyNotePath } from '@stores/dailyNote.svelte';
   import { getActiveWorkspaceId, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getIsConfigured, loadConfig } from '@stores/aiConfig.svelte';
-  import { openGraph } from '@stores/globalGraph.svelte';
-  import { requestOpenSettings } from '@stores/settings.svelte';
+  import { closeGraph, isOpen as isIndexOpen, openGraph } from '@stores/globalGraph.svelte';
+  import { closeSettings, getOpenSettingsRequest, requestOpenSettings } from '@stores/settings.svelte';
   import { isFocusMode, exitFocusMode } from '@stores/focusMode.svelte';
   import { toggleCommandPalette } from '@stores/commands.svelte';
   import { toggleSwitcher } from '@stores/quickSwitcher.svelte';
@@ -118,6 +123,8 @@
   const onePage = $derived(isOnePage());
   const across = $derived(opensAcross(active));
   const beside = $derived(across ? getBeside() : null);
+  /** The Index or Settings, over the open page. */
+  const insert = $derived(isIndexOpen() ? 'index' : getOpenSettingsRequest() ? 'settings' : null);
   const ready = $derived(getWorkspaces().length > 0);
   const folders = $derived(tabFolders(getTree(), getFolderTabs()).slice(0, MAX_FOLDER_TABS));
   const tab = $derived(tabOf(folders, folder));
@@ -142,17 +149,23 @@
   /** Whether the folder is on the left page: not while a page uses both, and
    *  on a one-page window only when turned to. */
   const folderShown = $derived(
-    onePage ? getPage() === 'left' : across ? beside?.show === 'folder' : !usesBothPages(),
+    !insert && (onePage ? getPage() === 'left' : across ? beside?.show === 'folder' : !usesBothPages()),
   );
   /** A row or the marks of a PDF, on the left page. */
-  const detail = $derived(folderShown || beside?.show === 'folder' ? null : beside);
-  const leftShown = $derived(folderShown || detail !== null || leaf !== null);
+  const detail = $derived(insert || folderShown || beside?.show === 'folder' ? null : beside);
+  const insertLeft = $derived(insert !== null && (!onePage || getPage() === 'left'));
+  const leftShown = $derived(folderShown || insertLeft || detail !== null || leaf !== null);
   /** Whether the open page has the whole book. */
   const spread = $derived(across ? beside === null : usesBothPages());
 
   let findOpen = $state(false);
   /** Contents shows the arranging tools in place of the file tree. */
   let arranging = $state(false);
+
+  onMount(() => {
+    setBookOpen(true);
+    return () => setBookOpen(false);
+  });
 
   onMount(() => {
     void refreshTree();
@@ -260,9 +273,115 @@
     });
   });
 
+  // --- The Index and Settings ---
+
+  /** The page a one-page window was at before. */
+  let pageBefore: 'left' | 'right' = 'right';
+  let returnTo: HTMLElement | null = null;
+
+  // Only one of them at a time.
+  $effect(() => {
+    if (isIndexOpen()) untrack(closeSettings);
+  });
+  $effect(() => {
+    if (getOpenSettingsRequest()) untrack(closeGraph);
+  });
+
+  // They are pages, so the browser's Back leaves them, and comes back to them
+  // from a page that was opened there.
+  let shownInsert: typeof insert = null;
+  $effect(() => {
+    const now = insert;
+    const atSection = getOpenSettingsRequest()?.atSection === true;
+    untrack(() => {
+      if (now && !shownInsert) {
+        pageBefore = getPage();
+        returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      if (now) {
+        if (history.state?.insert) history.replaceState({ insert: now }, '');
+        else history.pushState({ insert: now }, '');
+        closeLeaf();
+        turnTo(atSection ? 'right' : 'left');
+        void tick().then(() => document.querySelector<HTMLElement>('.nb-insert .insert__title')?.focus({ preventScroll: true }));
+      }
+      shownInsert = now;
+    });
+  });
+
+  function hideInsert(): void {
+    closeGraph();
+    closeSettings();
+  }
+
+  /** Back to the page under it. */
+  function closeInsert(): void {
+    if (!insert) return;
+    hideInsert();
+    turnTo(pageBefore);
+    if (history.state?.insert) history.back();
+    const target = returnTo;
+    void tick().then(() => {
+      if (target?.isConnected) target.focus({ preventScroll: true });
+    });
+  }
+
+  function toggleIndex(): void {
+    if (insert === 'index') closeInsert();
+    else openGraph();
+  }
+
+  function toggleSettings(): void {
+    if (insert === 'settings') closeInsert();
+    else requestOpenSettings();
+  }
+
+  // A page was opened: it takes their place, also when it was open already.
+  let opened = getLastOpened();
+  $effect(() => {
+    const last = getLastOpened();
+    untrack(() => {
+      if (last === opened) return;
+      opened = last;
+      if (!insert) return;
+      hideInsert();
+      if (last && !isOverviewNotePath(last.path)) turnTo('right');
+    });
+  });
+
+  // The Index is about one workspace's notes.
+  let indexOf = getActiveWorkspaceId();
+  $effect(() => {
+    const id = getActiveWorkspaceId();
+    untrack(() => {
+      if (id !== indexOf && insert === 'index') closeInsert();
+      indexOf = id;
+    });
+  });
+
+  onMount(() => {
+    // Left over from before a reload.
+    if (history.state?.insert && !insert) history.replaceState({}, '');
+    function onPopstate(e: PopStateEvent): void {
+      const wanted: unknown = e.state?.insert;
+      // After App has opened the page of that address.
+      void tick().then(() => {
+        if (wanted === 'index' && insert !== 'index') openGraph();
+        else if (wanted === 'settings' && insert !== 'settings') requestOpenSettings();
+        else if (!wanted && insert) {
+          hideInsert();
+          turnTo(pageBefore);
+        }
+      });
+    }
+    window.addEventListener('popstate', onPopstate);
+    return () => window.removeEventListener('popstate', onPopstate);
+  });
+
   function showToday(): void {
     if (active === TAB_TODAY) {
       closeLeaf();
+      closeInsert();
       turnTo('right');
       return;
     }
@@ -271,6 +390,7 @@
 
   function openFolder(node: FileNode): void {
     closeLeaf();
+    hideInsert();
     holdFolder(null);
     turnTo('left');
     void ensureOverviewNote(node, { preview: true });
@@ -296,17 +416,12 @@
     if (path) openTab(path, { preview: true });
   }
 
-  /** Settings and the index are windows of their own for now. */
-  function openWindow(open: () => void): void {
-    if (onePage) closeLeaf();
-    open();
-  }
-
   onMount(() => {
     function onKeydown(e: KeyboardEvent): void {
-      if (e.key !== 'Escape' || e.defaultPrevented || !(getLeaf() ?? detail)) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || !(getLeaf() ?? insert ?? detail)) return;
       if (document.querySelector('.modal-overlay, .context-menu-overlay, .click-overlay, [role="dialog"]')) return;
       if (getLeaf()) closeLeaf();
+      else if (insert) closeInsert();
       else closeBeside();
     }
     window.addEventListener('keydown', onKeydown);
@@ -328,7 +443,7 @@
   }
 
   function onTouchStart(e: TouchEvent): void {
-    const single = onePage && e.touches.length === 1 && !(across && !leftShown);
+    const single = onePage && e.touches.length === 1 && !(across && !leftShown && !insert);
     touch = single && !ownsSideways(e.target) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
   }
 
@@ -383,6 +498,15 @@
           {/if}
         </div>
       {/if}
+      {#if insertLeft}
+        <div class="nb-under nb-insert" inert={leaf !== null}>
+          {#if insert === 'index'}
+            <TagsPage onClose={closeInsert} />
+          {:else}
+            <SettingsPages side="left" onClose={closeInsert} />
+          {/if}
+        </div>
+      {/if}
       {#if detail && active}
         <div class="nb-under" inert={leaf !== null}>
           {#if detail.show === 'row'}
@@ -409,8 +533,8 @@
             <button type="button" onclick={() => openPage(TAB_JOURNAL)} disabled={!ready}>Days of the journal</button>
             <button type="button" onclick={() => openPage(TAB_TRASH)} disabled={!ready}>Trash</button>
             {#if onePage}
-              <button type="button" onclick={() => openWindow(openGraph)} disabled={!ready}>Index</button>
-              <button type="button" onclick={() => openWindow(requestOpenSettings)}>Settings</button>
+              <button type="button" onclick={openGraph} disabled={!ready}>Index</button>
+              <button type="button" onclick={() => requestOpenSettings()}>Settings</button>
             {/if}
           </div>
         </BookLeaf>
@@ -428,84 +552,96 @@
     </div>
 
     <div class="nb-right" class:nb-right--seam={leftShown && !onePage} inert={onePage && leftShown}>
-      <div class="nb-head">
-        {#if onePage}
-          <button type="button" class="nb-back" onclick={() => turnTo('left')}>
-            <ChevronLeft size={18} strokeWidth={2.4} aria-hidden="true" />
-            <span class="nb-chip" style:background="var(--nb-tab-{color})"></span>
-            {folder ? pageName(`${folder}.md`) : 'Folders'}
-          </button>
-        {:else}
-          {#if folder}
-            <FolderTrail {folder} onOpen={openFolder} />
+      {#if insert}
+        <div class="nb-under nb-insert">
+          {#if insert === 'index'}
+            <MapPage onClose={closeInsert} />
           {:else}
-            <button type="button" class="nb-link" onclick={() => openLeaf('contents')}>Contents</button>
-          {/if}
-        {/if}
-        {#if across && active && kind !== 'database'}
-          <h1 class="nb-name">{pageName(active)}</h1>
-        {/if}
-        <div class="nb-actions">
-          {#if kind === 'note' && active}
-            {@const pinned = isPinned(active)}
-            <button
-              type="button"
-              class="nb-icon"
-              class:nb-icon--on={pinned}
-              aria-pressed={pinned}
-              aria-label="Pin to Today"
-              title={pinned ? 'Unpin from Today' : 'Pin to Today'}
-              onclick={() => togglePin(active)}
-            >
-              <Bookmark size={18} strokeWidth={2} fill={pinned ? 'currentColor' : 'none'} />
-            </button>
-            <button type="button" class="nb-icon" aria-label="Earlier versions" title="Earlier versions" onclick={() => openGitHistory(active)}>
-              <History size={18} strokeWidth={2} />
-            </button>
-            <PageMenu label="More for this note" items={noteMenu}><Ellipsis size={18} strokeWidth={2} /></PageMenu>
-          {/if}
-          {#if !onePage}
-            <button type="button" class="nb-link" aria-pressed={spread} onclick={() => useSpread(!spread)}>
-              {across && spread ? 'Show the left page' : spread ? 'Use one page' : 'Use both pages'}
-            </button>
+            <SettingsPages side="right" onClose={closeInsert} />
           {/if}
         </div>
-      </div>
-      <div class="nb-sheet">
-        {#if kind === 'note' && active && !onePage && usesBothPages() && getHeadings(active).length > 1}
-          <aside class="nb-outline">
-            <h2>On this page</h2>
-            <NoteOutline note={active} />
-          </aside>
-        {/if}
-        <main class="app-content nb-page">
-          <AppRouter />
-        </main>
-      </div>
-      {#if (kind === 'note' || kind === 'database') && place && place.total > 0 && !onePage && !isWriting()}
-        <nav class="nb-foot" aria-label="Pages in this folder">
-          <button type="button" class="nb-link" disabled={!place.previous} onclick={() => turnPage(place.previous)}>Previous page</button>
-          <span>{place.number ? `${place.number} of ${place.total}` : place.total === 1 ? '1 page' : `${place.total} pages`}</span>
-          <button type="button" class="nb-link" disabled={!place.next} onclick={() => turnPage(place.next)}>Next page</button>
-        </nav>
       {/if}
+      <!-- What is open stays as it is under the Index and Settings. -->
+      <div class="nb-open" class:nb-open--covered={insert !== null} inert={insert !== null}>
+        <div class="nb-head">
+          {#if onePage}
+            <button type="button" class="nb-back" onclick={() => turnTo('left')}>
+              <ChevronLeft size={18} strokeWidth={2.4} aria-hidden="true" />
+              <span class="nb-chip" style:background="var(--nb-tab-{color})"></span>
+              {folder ? pageName(`${folder}.md`) : 'Folders'}
+            </button>
+          {:else}
+            {#if folder}
+              <FolderTrail {folder} onOpen={openFolder} />
+            {:else}
+              <button type="button" class="nb-link" onclick={() => openLeaf('contents')}>Contents</button>
+            {/if}
+          {/if}
+          {#if across && active && kind !== 'database'}
+            <h1 class="nb-name">{pageName(active)}</h1>
+          {/if}
+          <div class="nb-actions">
+            {#if kind === 'note' && active}
+              {@const pinned = isPinned(active)}
+              <button
+                type="button"
+                class="nb-icon"
+                class:nb-icon--on={pinned}
+                aria-pressed={pinned}
+                aria-label="Pin to Today"
+                title={pinned ? 'Unpin from Today' : 'Pin to Today'}
+                onclick={() => togglePin(active)}
+              >
+                <Bookmark size={18} strokeWidth={2} fill={pinned ? 'currentColor' : 'none'} />
+              </button>
+              <button type="button" class="nb-icon" aria-label="Earlier versions" title="Earlier versions" onclick={() => openGitHistory(active)}>
+                <History size={18} strokeWidth={2} />
+              </button>
+              <PageMenu label="More for this note" items={noteMenu}><Ellipsis size={18} strokeWidth={2} /></PageMenu>
+            {/if}
+            {#if !onePage}
+              <button type="button" class="nb-link" aria-pressed={spread} onclick={() => useSpread(!spread)}>
+                {across && spread ? 'Show the left page' : spread ? 'Use one page' : 'Use both pages'}
+              </button>
+            {/if}
+          </div>
+        </div>
+        <div class="nb-sheet">
+          {#if kind === 'note' && active && !onePage && usesBothPages() && getHeadings(active).length > 1}
+            <aside class="nb-outline">
+              <h2>On this page</h2>
+              <NoteOutline note={active} />
+            </aside>
+          {/if}
+          <main class="app-content nb-page">
+            <AppRouter />
+          </main>
+        </div>
+        {#if (kind === 'note' || kind === 'database') && place && place.total > 0 && !onePage && !isWriting()}
+          <nav class="nb-foot" aria-label="Pages in this folder">
+            <button type="button" class="nb-link" disabled={!place.previous} onclick={() => turnPage(place.previous)}>Previous page</button>
+            <span>{place.number ? `${place.number} of ${place.total}` : place.total === 1 ? '1 page' : `${place.total} pages`}</span>
+            <button type="button" class="nb-link" disabled={!place.next} onclick={() => turnPage(place.next)}>Next page</button>
+          </nav>
+        {/if}
+      </div>
     </div>
     {#if figure}<FigureSpread {figure} />{/if}
   </div>
 
   <nav class="nb-tabs" aria-label="Notebook tabs">
     {#if !onePage}
-      {@render edgeTab('Today', 'var(--nb-today)', leaf === 'today' || active === TAB_TODAY, showToday, 'tab--today')}
+      {@render edgeTab('Today', 'var(--nb-today)', leaf === 'today' || (active === TAB_TODAY && !insert), showToday, 'tab--today')}
       {@render edgeTab('Contents', 'var(--nb-tab-plain)', leaf === 'contents', () => toggleLeaf('contents'), 'tab--plain')}
       <span class="nb-gap"></span>
     {/if}
     {#each folders as f (f.path)}
-      {@render edgeTab(f.name, `var(--nb-tab-${folderColor(getTree(), f.path)})`, tab === f.path, () => openFolder(f), 'tab--folder')}
+      {@render edgeTab(f.name, `var(--nb-tab-${folderColor(getTree(), f.path)})`, tab === f.path && !insert, () => openFolder(f), 'tab--folder')}
     {/each}
     {#if !onePage}
       <span class="nb-fill"></span>
-      {@render edgeTab('Index', 'var(--nb-tab-plain)', false, openGraph, 'tab--plain')}
-      {@render edgeTab('Settings', 'var(--nb-tab-plain)', false, () => requestOpenSettings(), 'tab--plain tab--settings')}
+      {@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain')}
+      {@render edgeTab('Settings', 'var(--nb-tab-plain)', insert === 'settings', toggleSettings, 'tab--plain tab--settings')}
     {/if}
   </nav>
 
@@ -517,7 +653,7 @@
       <button type="button" aria-pressed={leaf === 'contents'} onclick={() => toggleLeaf('contents')}>
         <List size={20} strokeWidth={2} aria-hidden="true" /> Contents
       </button>
-      <button type="button" aria-pressed={leaf === 'today' || active === TAB_TODAY} onclick={showToday} disabled={!ready}>
+      <button type="button" aria-pressed={leaf === 'today' || (active === TAB_TODAY && !insert)} onclick={showToday} disabled={!ready}>
         <Sun size={20} strokeWidth={2} aria-hidden="true" /> Today
       </button>
       <button type="button" aria-pressed={findOpen} onclick={() => (findOpen = !findOpen)} disabled={!ready}>
@@ -596,8 +732,16 @@
     position: relative;
     flex: 1;
     min-width: 0;
+  }
+
+  .nb-open {
+    height: 100%;
     display: flex;
     flex-direction: column;
+  }
+
+  .nb-open--covered {
+    visibility: hidden;
   }
 
   /* The fold between the pages. */

@@ -88,7 +88,10 @@ const bend = 90;
 `;
 
 /** Long enough to jump around in, with a diagram and a picture. */
-const LAMP = `Everything runs from one supply, so a short in the base can't reach the arm.
+const LAMP = `---
+tags: [electronics, wood]
+---
+Everything runs from one supply, so a short in the base can't reach the arm.
 
 ## Parts
 
@@ -155,6 +158,9 @@ const DAY = dayKey(new Date(TODAY.getFullYear(), TODAY.getMonth() - 1, 15));
 const BOOKS = '/databases/Learning/Reading/reading-list';
 const PDF = '/pdfs/Learning/Reading/Buck converters.pdf';
 
+/** Settings: a window in Classic, pages in Notebook. */
+const SETTINGS = ':is(.settings-modal, .insert)';
+
 /** What each screen must show before it counts as drawn. */
 const SCREENS = [
   { name: 'today', url: '/today', see: ':text("Recently changed")' },
@@ -167,7 +173,8 @@ const SCREENS = [
   { name: 'whiteboard', url: '/whiteboards/board.whiteboard', see: 'canvas' },
   { name: 'handwriting', url: '/written-notes/pages.wnote', see: 'canvas' },
   { name: 'trash', url: '/trash', see: '.trash-title' },
-  { name: 'settings', url: '/today', see: '.settings-modal .appearance-section', open: openAppearance },
+  { name: 'graph', url: '/today', see: '.gg-count, .insert--map .foot', open: openGraph },
+  { name: 'settings', url: '/today', see: `${SETTINGS} .appearance-section`, open: openAppearance },
   { name: 'phone', url: '/notes/Learning/Copper.md', see: '.ProseMirror table', width: 390 },
 ];
 
@@ -176,6 +183,16 @@ const LAMP_NOTE = '/notes/Projects/Active/Lamp/Desk lamp.md';
 const selectWord = (page) => page.locator('.ProseMirror').getByText('Everything runs').dblclick({ position: { x: 20, y: 10 } });
 const tapTab = (name) => (page) => page.locator(`.nb-tabs .tab:has-text("${name}")`).click();
 const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name}")`).click();
+
+const phoneMore = (name) => async (page) => {
+  await tapBar('Contents')(page);
+  await page.click(`.nb-more button:has-text("${name}")`);
+};
+
+const openSection = (name) => async (page) => {
+  await tapTab('Settings')(page);
+  await page.locator('.section').filter({ has: page.getByText(name, { exact: true }) }).click();
+};
 
 /** What only the Notebook frame has. */
 const BOOK_SCREENS = [
@@ -250,6 +267,45 @@ const BOOK_SCREENS = [
   { name: 'phone-journal', url: `/notes/Journal/Daily/${DAY}.md`, see: '.calendar .day--on', width: 390, open: (page) => page.click('.nb-back') },
   { name: 'phone-writing', url: LAMP_NOTE, see: '.writing', width: 390, open: (page) => page.locator('.ProseMirror').getByText('Everything runs').click() },
   { name: 'phone-headings', url: LAMP_NOTE, see: '.outline__item', width: 390, open: (page) => page.click('.nb-back') },
+  {
+    name: 'index-tag',
+    url: COPPER,
+    see: '.note:has-text("Desk lamp")',
+    open: async (page) => {
+      await tapTab('Index')(page);
+      await page.click('.tag:has-text("electronics")');
+      await page.click('button:has-text("More choices")');
+    },
+  },
+  ...['Folders and tabs', 'Editor', 'Today', 'Security', 'API Keys', 'Plugins', 'Workspaces', 'Sync / Git', 'AI', 'AI Actions', 'Daily Notes', 'Web Clipper', 'About'].map((name) => ({
+    name: `settings-${name.toLowerCase().replace(/\W+/g, '-')}`,
+    url: COPPER,
+    see: `.settings-page[aria-label^="${name}"] .settings-page__body :is(h2, h3)`,
+    open: openSection(name),
+  })),
+  { name: 'phone-index', url: COPPER, see: '.tag__squares', width: 390, open: phoneMore('Index') },
+  {
+    name: 'phone-map',
+    url: COPPER,
+    see: '.insert--map .foot',
+    width: 390,
+    open: async (page) => {
+      await phoneMore('Index')(page);
+      await page.click('.tag:has-text("electronics")');
+      await page.click('button:has-text("Show the map")');
+    },
+  },
+  { name: 'phone-settings', url: COPPER, see: '.section:has-text("Security")', width: 390, open: phoneMore('Settings') },
+  {
+    name: 'phone-section',
+    url: COPPER,
+    see: '.settings-page .seg',
+    width: 390,
+    open: async (page) => {
+      await phoneMore('Settings')(page);
+      await page.click('.section:has-text("Editor")');
+    },
+  },
   { name: 'laptop', url: COPPER, see: '.folder-page', width: 1024, height: 700 },
   { name: 'wide', url: COPPER, see: '.folder-page', width: 1920, height: 1080 },
   { name: 'tablet', url: COPPER, see: '.nb-bar', width: 820, height: 1180 },
@@ -259,6 +315,12 @@ const BOOK_SCREENS = [
   { name: 'phone-find', url: COPPER, see: '.nb-findsheet input:focus', width: 390, open: tapBar('Find') },
   { name: 'phone-chat', url: COPPER, see: '.leaf .ai-chat-panel', width: 390, open: tapBar('Chat') },
 ];
+
+async function openGraph(page) {
+  await page.locator('button[aria-label*="graph" i], .nb-tabs .tab:has-text("Index")').first().click();
+  await page.locator('.gg-count, .insert--map .foot').waitFor();
+  if (await page.locator('.gg-count').count()) await page.waitForTimeout(5000); // Classic's map swims into place
+}
 
 async function draw(page) {
   await page.click('.wb-toolbar [aria-label="Pen"]');
@@ -593,13 +655,98 @@ async function checkBook(browser, origin, cookie, storage) {
       return img?.getAttribute('src').startsWith('/api/v1/assets/') && img.naturalWidth === 1200;
     });
   });
+  await step('The Index opens over the page, and choosing its tab again goes back', async () => {
+    await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    await page.click('.tab:has-text("Index")');
+    await page.waitForSelector('.tab--on:has-text("Index")');
+    if (await page.locator('.ProseMirror').isVisible()) return false;
+    await page.click('.tab:has-text("Index")');
+    await gone(page, '.insert');
+    await page.locator('.ProseMirror').waitFor();
+  });
+  await step("A tag's note opens, and Back returns to the Index, then to the first note", async () => {
+    await page.click('.tab:has-text("Index")');
+    await page.click('.tag:has-text("electronics")');
+    await page.click('.note:has-text("Desk lamp")');
+    await at(page, 'Desk lamp.md');
+    await gone(page, '.insert');
+    await page.goBack();
+    await page.waitForSelector('.tag__squares');
+    await page.goBack();
+    await gone(page, '.insert');
+    await at(page, 'Copper.md');
+    await page.locator('.ProseMirror :text("Anneal the tube")').waitFor();
+  });
+  await step('A note chosen on the map opens', async () => {
+    await page.click('.tab:has-text("Index")');
+    await page.fill('.insert [type="search"]', 'garden');
+    await page.selectOption('.insert .tools select', 'Learning');
+    await page.click('button:has-text("More choices")');
+    await page.waitForSelector('.foot:has-text("2 notes")');
+    // The one the search colors.
+    const spot = await page.waitForFunction(() => {
+      const canvas = document.querySelector('.insert canvas');
+      const { data, width } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] === 0xf2 && data[i + 1] === 0xb5 && data[i + 2] === 0) {
+          const box = canvas.getBoundingClientRect();
+          return { x: box.x + ((i / 4) % width) / devicePixelRatio, y: box.y + Math.floor(i / 4 / width) / devicePixelRatio + 3 };
+        }
+      }
+      return null;
+    });
+    const { x, y } = await spot.jsonValue();
+    await page.mouse.click(x, y);
+    await at(page, 'Garden log.md');
+    await gone(page, '.insert');
+  });
+  await step('Settings takes the place of the Index, Today folds over it, Escape closes one after the other', async () => {
+    await page.click('.tab:has-text("Index")');
+    await page.click('.tab:has-text("Settings")');
+    await page.waitForSelector('.settings-page');
+    if (await page.locator('.insert--map').count()) return false;
+    await page.click('.tab:has-text("Today")');
+    await page.waitForSelector('.leaf');
+    await page.keyboard.press('Escape');
+    await gone(page, '.leaf');
+    if (!(await page.locator('.settings-page').isVisible())) return false;
+    await page.keyboard.press('Escape');
+    await gone(page, '.settings-page');
+    await at(page, 'Garden log.md');
+  });
+  await step('Find leaves Settings, also for the page that was open under it', async () => {
+    await page.click('.tab:has-text("Settings")');
+    await page.fill('#nb-find', 'garden');
+    await page.keyboard.press('Enter');
+    await gone(page, '.insert');
+    await page.locator('.ProseMirror :text("Beans are up.")').waitFor();
+  });
+  await step('Delete in Settings leaves the drawing under it alone', async () => {
+    await page.goto(`${origin}/whiteboards/board.whiteboard`, { waitUntil: 'networkidle' });
+    await draw(page);
+    await page.click('.wb-toolbar [aria-label^="Select"]');
+    const box = await page.locator('canvas').last().boundingBox();
+    await page.mouse.click(box.x + 200 + 20 * 6, box.y + 140 + Math.sin(5) * 40);
+    const inked = () => page.evaluate(() => {
+      const c = document.querySelector('.wb-canvas-wrap canvas');
+      const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      return new Set(data).size > 12;
+    });
+    await page.click('.tab:has-text("Settings")');
+    await page.waitForSelector('.settings-page');
+    await page.keyboard.press('Delete');
+    await page.click('.tab:has-text("Settings")');
+    await gone(page, '.insert');
+    await page.waitForTimeout(300);
+    return inked();
+  });
   await step('Text typed just before switching layouts is kept', async () => {
     await page.goto(`${origin}/notes/Learning/Garden%20log.md`, { waitUntil: 'networkidle' });
     await page.locator('.nb-page .ProseMirror').getByText('Beans are up.').click();
     await page.keyboard.press('End');
     await page.keyboard.type(' So are the peas.');
     await openAppearance(page);
-    await page.click('.settings-modal .scope-option:has-text("Classic")');
+    await page.click(`${SETTINGS} .scope-option:has-text("Classic")`);
     await page.waitForSelector('.app-sidebar');
     await page.locator('.ProseMirror').getByText('So are the peas.').waitFor();
     await page.reload({ waitUntil: 'networkidle' });
@@ -692,6 +839,18 @@ async function checkBook(browser, origin, cookie, storage) {
     await at(phone, 'Copper.md');
     await gone(phone, '.nb-left--shown');
   });
+  await step('On a phone, Settings turns from the list to a section and back, and closes', async () => {
+    await phone.tap('.nb-bar button:has-text("Contents")');
+    await phone.tap('.nb-more button:has-text("Settings")');
+    await phone.tap('.section:has-text("Editor")');
+    await phone.waitForSelector('.settings-page .seg');
+    await swipe(80, 300);
+    await phone.tap('.section:has-text("About")');
+    await phone.tap('.insert__back');
+    await phone.tap('.insert .insert__close');
+    await gone(phone, '.insert');
+    await at(phone, 'Copper.md');
+  });
   await step('Find opens a page', async () => {
     await phone.tap('.nb-bar button:has-text("Find")');
     await phone.fill('#nb-find', 'garden');
@@ -705,7 +864,7 @@ async function checkBook(browser, origin, cookie, storage) {
 
 async function openAppearance(page) {
   await page.locator('button:has-text("Settings"), button[aria-label*="Settings" i]').first().click();
-  await page.locator('.settings-modal button:has-text("Appearance")').first().click();
+  await page.locator(`${SETTINGS} button:has-text("Appearance")`).first().click();
 }
 
 /** Clicks through Settings: to Notebook, dark, a reload, and back again. */
@@ -721,7 +880,7 @@ async function checkSwitching(browser, origin, cookie) {
     const got = await theme();
     if (got !== wanted) problems.push(`switching: ${what} shows ${got}, not ${wanted}`);
   };
-  const pick = (label) => page.locator(`.settings-modal .scope-option:has-text("${label}")`).click();
+  const pick = (label) => page.locator(`${SETTINGS} .scope-option:has-text("${label}")`).click();
   try {
     await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
     await openAppearance(page);
@@ -730,7 +889,7 @@ async function checkSwitching(browser, origin, cookie) {
     await pick('Notebook');
     await pick('Dark');
     await expect('Notebook, dark', 'notebook-dark');
-    if (await page.locator('.settings-modal .theme-option').count()) {
+    if (await page.locator(`${SETTINGS} .theme-option`).count()) {
       problems.push('switching: Classic themes are still offered in Notebook');
     }
     await page.reload({ waitUntil: 'networkidle' });
@@ -888,6 +1047,10 @@ function serveApp(apiPort) {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
+/** Only the pictures (`screens`) or only the clicking through (`steps`), so
+ *  the two can run side by side. Both when not given. */
+const part = process.env.HNOTES_TEST_PART;
+
 async function checkLook(browser, look) {
   const problems = [];
   const dir = mkdtempSync(path.join(tmpdir(), 'hnotes-browser-test-'));
@@ -901,7 +1064,7 @@ async function checkLook(browser, look) {
     const origin = `http://127.0.0.1:${web.address().port}`;
 
     const screens = look.name.startsWith('notebook') ? [...SCREENS, ...BOOK_SCREENS] : SCREENS;
-    for (const screen of screens) {
+    for (const screen of part === 'steps' ? [] : screens) {
       const context = await browser.newContext({
         viewport: { width: screen.width ?? 1280, height: screen.height ?? 860 },
         reducedMotion: 'reduce',
@@ -957,8 +1120,8 @@ async function checkLook(browser, look) {
       }
       await context.close();
     }
-    if (look.name === 'notebook-light') problems.push(...(await checkBook(browser, origin, cookie, look.storage)));
-    if (look.name === 'classic') problems.push(...(await checkSwitching(browser, origin, cookie)));
+    if (part !== 'screens' && look.name === 'notebook-light') problems.push(...(await checkBook(browser, origin, cookie, look.storage)));
+    if (part !== 'screens' && look.name === 'classic') problems.push(...(await checkSwitching(browser, origin, cookie)));
   } finally {
     web?.closeAllConnections();
     web?.close();
@@ -973,6 +1136,7 @@ async function checkLook(browser, look) {
 }
 
 const only = process.env.HNOTES_TEST_LOOKS?.split(',');
+if (part && part !== 'screens' && part !== 'steps') throw new Error(`HNOTES_TEST_PART is screens or steps, not ${part}`);
 const looks = LOOKS.filter((l) => !only || only.includes(l.name));
 const browser = await chromium.launch({ executablePath: process.env.HNOTES_TEST_BROWSER || undefined });
 try {
@@ -982,7 +1146,7 @@ try {
     r.status === 'fulfilled' ? r.value : [`${looks[i].name}: ${r.reason?.message ?? r.reason}`],
   );
   for (const p of problems) console.error(`✗ ${p}`);
-  console.log(`${looks.length} looks, ${SCREENS.length} screens each and ${BOOK_SCREENS.length} more in Notebook, ${problems.length} problems`);
+  console.log(`${looks.length} looks, ${SCREENS.length} screens each and ${BOOK_SCREENS.length} more in Notebook, ${problems.length} problems${part ? ` (${part} only)` : ''}`);
   process.exitCode = problems.length ? 1 : 0;
 } finally {
   await browser.close();
