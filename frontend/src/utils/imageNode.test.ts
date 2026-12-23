@@ -127,3 +127,26 @@ describe('ImageNode', () => {
     expect(md).not.toContain('alignment');
   });
 });
+
+describe('pictures in the margin', () => {
+  it('keep their place and size in the file', () => {
+    const md = 'Text\n\n![A fern](.assets/fern.png)<!--hnote-img:width=50%;alignment=margin-->';
+    const editor = createHnotesEditor(md);
+    expect(getMarkdownFromEditor(editor)).toBe(md);
+    editor.destroy();
+  });
+});
+
+describe('what follows a picture', () => {
+  it.each([
+    'A\n\n![a](x.png)\n\n## Next\n\nText',
+    'A\n\n![a](x.png)<!--hnote-img:width=50%-->\n\n- one\n- two',
+    '![a](x.png)\n\n![b](y.png)\n\n> Quoted',
+    '- item\n\n  ![a](x.png)\n\n  more',
+    '> [!tip]\n> ![a](x.png)\n>\n> more',
+  ])('stays a block of its own: %j', (md) => {
+    const editor = createHnotesEditor(md);
+    expect(getMarkdownFromEditor(editor)).toBe(md);
+    editor.destroy();
+  });
+});

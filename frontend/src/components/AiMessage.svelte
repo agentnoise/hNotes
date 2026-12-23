@@ -3,9 +3,11 @@
 
   interface Props {
     message: Message;
+    /** Keep this answer in the open note (Notebook layout). */
+    onKeep?: () => void;
   }
 
-  let { message }: Props = $props();
+  let { message, onKeep }: Props = $props();
 
   let expandedRounds = $state<Set<number>>(new Set());
   let thinkingExpanded = $state(false);
@@ -120,6 +122,9 @@
   {/if}
   {#if message.content}
     <div class="message-content">{message.content}</div>
+    {#if onKeep}
+      <button type="button" class="message-keep" onclick={onKeep}>Keep in the margin</button>
+    {/if}
   {/if}
   {#if message.context_notes && message.context_notes.length > 0}
     <div class="message-context-notes">
@@ -274,6 +279,19 @@
 
   .message-content {
     white-space: pre-wrap;
+  }
+
+  .message-keep {
+    margin-top: 6px;
+    padding: 4px 0;
+    border: none;
+    background: none;
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: 15px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
   }
 
   .message-thinking {

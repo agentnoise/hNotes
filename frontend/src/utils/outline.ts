@@ -1,4 +1,5 @@
 /** The headings of a note, for a list to jump around in. */
+import { isChatNote } from '@utils/marginNotes';
 import type { Node } from '@tiptap/pm/model';
 
 export interface Heading {
@@ -12,6 +13,7 @@ export interface Heading {
 export function headingsOf(doc: Node): Heading[] {
   const found: { text: string; level: number; pos: number }[] = [];
   doc.descendants((node, pos) => {
+    if (isChatNote(node)) return false;
     if (node.type.name !== 'heading') return !node.isTextblock;
     const text = node.textContent.trim();
     if (text) found.push({ text, level: Number(node.attrs.level) || 1, pos });

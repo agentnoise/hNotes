@@ -13,6 +13,7 @@
   import type { NodeViewProps } from '@tiptap/core';
   import { getAssetUrl } from '@utils/assetUrls';
   import { isNotebookLayout } from '@stores/layout.svelte';
+  import type { ImageAlignment } from '@utils/imageNode';
   import OpenFigureButton from '@components/notebook/OpenFigureButton.svelte';
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
   import Trash2 from 'lucide-svelte/icons/trash-2';
@@ -20,7 +21,7 @@
   const { node, updateAttributes, deleteNode, selected, editor }: NodeViewProps =
     $props();
 
-  type Align = 'left' | 'center' | 'right';
+  type Align = ImageAlignment;
 
   const src = $derived(node.attrs.src as string);
   const alt = $derived((node.attrs.alt as string) ?? '');
@@ -31,6 +32,8 @@
   );
   const editable = $derived(editor.isEditable);
   const showControls = $derived(selected && editable);
+  /** In the margin its size is the margin's. */
+  const inMargin = $derived(isNotebookLayout() && alignment === 'margin');
 
   const SIZE_PRESETS: { label: string; value: string }[] = [
     { label: 'S', value: '25%' },
@@ -117,7 +120,7 @@
       <div class="image-missing">Missing image source</div>
     {/if}
 
-    {#if showControls}
+    {#if showControls && !inMargin}
       <span
         class="image-resize-handle image-resize-e"
         role="slider"
@@ -143,14 +146,16 @@
 
   {#if showControls}
     <div class="image-toolbar" contenteditable="false">
-      {#each SIZE_PRESETS as preset (preset.value)}
-        <button
-          type="button"
-          class:active={width === preset.value}
-          onclick={() => setWidth(preset.value)}
-        >{preset.label}</button>
-      {/each}
-      <span class="image-toolbar-sep"></span>
+      {#if !inMargin}
+        {#each SIZE_PRESETS as preset (preset.value)}
+          <button
+            type="button"
+            class:active={width === preset.value}
+            onclick={() => setWidth(preset.value)}
+          >{preset.label}</button>
+        {/each}
+        <span class="image-toolbar-sep"></span>
+      {/if}
       <button
         type="button"
         class:active={alignment === 'left'}
@@ -169,6 +174,14 @@
         onclick={() => setAlignment('right')}
         title="Align right"
         aria-label="Align right">⇥</button>
+      {#if isNotebookLayout()}
+        <button
+          type="button"
+          class:active={inMargin}
+          aria-pressed={inMargin}
+          title="Beside the paragraph above it"
+          onclick={() => setAlignment(inMargin ? 'left' : 'margin')}>Margin</button>
+      {/if}
       <span class="image-toolbar-sep"></span>
       <button
         type="button"

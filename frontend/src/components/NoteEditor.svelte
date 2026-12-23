@@ -16,6 +16,7 @@
   import { isNotebookLayout } from '@stores/layout.svelte';
   import { getBannerAction, setBannerAction } from '@stores/notebook.svelte';
   import { trackOutline } from '@stores/noteOutline.svelte';
+  import { layOutMargin } from '@utils/marginLayout';
   import { bestMatch, INSERT_KEYS, insertColumns, insertItems, stepInGrid, type InsertItem } from '@utils/insertMenu';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -451,9 +452,12 @@
             }
             scrollEl.addEventListener('scroll', handleScroll, { passive: true });
             const stopOutline = isNotebookLayout() ? trackOutline(path, newEditor, scrollEl) : null;
+            const measure = scrollEl.querySelector<HTMLElement>('.note-editor__measure');
+            const stopMargin = isNotebookLayout() && measure ? layOutMargin(newEditor, scrollEl, measure) : null;
             scrollListener = () => {
               scrollEl.removeEventListener('scroll', handleScroll);
               stopOutline?.();
+              stopMargin?.();
             };
           }
         });

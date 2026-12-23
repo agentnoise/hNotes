@@ -36,6 +36,12 @@
   import { getTree } from '@stores/fileTree.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
   import { closeChatPanel, getPendingQuestion, getPendingQuote, takePendingQuestion, takePendingQuote } from '@stores/aiChatPanel.svelte';
+  import { getActiveTab, tabKind } from '@stores/tabs.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
+  import { closeLeaf, isOnePage, turnTo } from '@stores/notebook.svelte';
+  import { getLastFocusedEditor } from '@stores/logToProject.svelte';
+  import { showToast } from '@stores/toast.svelte';
+  import { keepAnswer } from '@utils/marginNotes';
   import AiMessage from './AiMessage.svelte';
   import AiConversationList from './AiConversationList.svelte';
   import { tick, untrack } from 'svelte';
@@ -217,6 +223,32 @@
     await loadConversations(getRoot());
   }
 
+  // Answers can be kept beside a paragraph of the note that is open.
+  const canKeep = $derived.by((): boolean => {
+    const active = getActiveTab();
+    return isNotebookLayout() && active !== null && tabKind(active) === 'note';
+  });
+
+  function keep(index: number): void {
+    const open = getLastFocusedEditor();
+    if (!open || open.path !== getActiveTab()) {
+      showToast('Open the note to keep this in, then try again.');
+      return;
+    }
+    const asked = messages.slice(0, index).findLast((m) => m.role === 'user')?.content ?? '';
+    const { beside, pos } = keepAnswer(open.editor, asked, messages[index].content);
+    if (isOnePage()) {
+      closeLeaf();
+      turnTo('right');
+    }
+    void tick().then(() => {
+      const dom = open.editor.isDestroyed ? null : open.editor.view.nodeDOM(pos);
+      if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'nearest' });
+    });
+    const words = beside.length > 40 ? `${beside.slice(0, 40).trimEnd()}…` : beside;
+    showToast(words ? `Kept beside “${words}”` : 'Kept in the note');
+  }
+
   function handleCancelStreaming(): void {
     cancelStreaming();
   }
@@ -334,8 +366,8 @@
               <button class="btn-primary" onclick={handleNewConversation}>New Chat</button>
             </div>
           {:else}
-            {#each messages as msg}
-              <AiMessage message={msg} />
+            {#each messages as msg, i}
+              <AiMessage message={msg} onKeep={canKeep && msg.role === 'assistant' && msg.content.trim() ? () => keep(i) : undefined} />
             {/each}
             {#if isStreaming && (streamingContent || streamingThinking)}
               <AiMessage

@@ -119,6 +119,26 @@ ${'Filling the tube with sand fixed the kink. '.repeat(20)}
 Oil, twice.
 `;
 
+/** Answers and a picture in the margin, two of them beside short paragraphs. */
+const TRAIL = `Two kingfishers by the bridge, both upstream of the fallen ash. Frost on the boards, none in the reeds.
+
+> [!chat]
+> You last wrote about kingfishers here on March 8, at the same bridge.
+
+The ferns on the north bank are still green.
+
+> [!chat] Which fern is this, with a small ear at the base of each leaflet?
+> An evergreen fern with eared leaflets may be **Christmas fern**. Check for scales on the stalk.
+
+Smooth stalk, leathery, each leaflet with a small ear at the base.
+
+![The second weir](.assets/windmill.png)<!--hnote-img:alignment=margin-->
+
+## Next time
+
+Bring the hand lens and go as far as the second weir.
+`;
+
 /** A 40 by 20 picture, one color. */
 const PICTURE = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAKUlEQVR42u3NMQEAAAgDoGn/zprBwwMK0EzeqVqtVqvVarVarVar1Wr1XwudoAEnXcxFIwAAAABJRU5ErkJggg==',
@@ -179,6 +199,7 @@ const SCREENS = [
 ];
 
 const COPPER = '/notes/Learning/Copper.md';
+const TRAIL_NOTE = '/notes/Inbox/Creek trail.md';
 const LAMP_NOTE = '/notes/Projects/Active/Lamp/Desk lamp.md';
 const selectWord = (page) => page.locator('.ProseMirror').getByText('Everything runs').dblclick({ position: { x: 20, y: 10 } });
 const tapTab = (name) => (page) => page.locator(`.nb-tabs .tab:has-text("${name}")`).click();
@@ -230,6 +251,13 @@ const BOOK_SCREENS = [
   { name: 'find', url: COPPER, see: '.find__row:has-text("Garden log")', open: (page) => page.fill('#nb-find', 'garden') },
   { name: 'both-pages', url: COPPER, see: 'button:has-text("Use one page")', open: (page) => page.click('button:has-text("Use both pages")') },
   { name: 'journal-page', url: `/notes/Journal/Daily/${DAY}.md`, see: '.calendar .day--on' },
+  { name: 'margin', url: TRAIL_NOTE, see: '[data-margin] .chat-note__label' },
+  { name: 'margin-both', url: TRAIL_NOTE, see: '[data-margin] .chat-note__label', open: (page) => page.click('button:has-text("Use both pages")') },
+  { name: 'margin-picture', url: TRAIL_NOTE, see: '.image-toolbar', open: async (page) => {
+    await page.click('.image-align-margin img');
+    await page.locator('.image-toolbar').scrollIntoViewIfNeeded();
+  } },
+  { name: 'phone-margin', url: TRAIL_NOTE, see: '.chat-note__label', width: 390 },
   { name: 'headings', url: LAMP_NOTE, see: '.folder-page .outline__item:has-text("Circuit")' },
   { name: 'spread-headings', url: LAMP_NOTE, see: '.nb-outline .outline__item', open: (page) => page.click('button:has-text("Use both pages")') },
   {
@@ -404,7 +432,7 @@ async function checkBook(browser, origin, cookie, storage) {
   });
   await step('A menu in Contents opens at the pointer', async () => {
     await page.click('.tab:has-text("Contents")');
-    await page.locator('.leaf').waitFor();
+    await page.locator('.leaf .file-tree').waitFor();
     const row = page.locator('.leaf .file-tree').getByText('Garden log').first();
     const box = await row.boundingBox();
     await row.click({ button: 'right', position: { x: 5, y: 5 } });
@@ -829,6 +857,62 @@ async function checkBook(browser, origin, cookie, storage) {
       return field && field === document.activeElement && field.value.startsWith('> Everything\n\n');
     });
   });
+  await step('An answer is kept beside the passage it is about, and stays in the file', async () => {
+    await asking.goto(origin + TRAIL_NOTE, { waitUntil: 'networkidle' });
+    await asking.locator('.ProseMirror').getByText('Smooth stalk').click({ clickCount: 3 });
+    await asking.click('.selection-bar__ask');
+    await asking.locator('.chat-input').pressSequentially('Is that rare?');
+    await asking.keyboard.press('Enter');
+    await asking.locator('.ai-message.assistant').last().locator('.message-keep').click();
+    const kept = asking.locator('.ProseMirror > :has(> .callout[data-callout="chat"])').nth(2);
+    await kept.getByText('It softens.').waitFor();
+    await asking.getByText('Kept beside').waitFor();
+    if (shots) await asking.screenshot({ path: path.join(shots, 'kept.png') });
+    if ((await kept.locator('textarea').inputValue()) !== 'Is that rare?') return false;
+    const [about, note] = [await asking.locator('.ProseMirror > p:has-text("Smooth stalk")').boundingBox(), await kept.boundingBox()];
+    if (note.x < about.x + about.width) return false;
+    const boxes = await asking.locator('.ProseMirror > :is(:has(> .callout), :has(> .image-align-margin))').evaluateAll((all) =>
+      all.map((el) => el.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
+    if (boxes.some((b, i) => i > 0 && b.top < boxes[i - 1].bottom)) return false;
+    await asking.waitForTimeout(1500); // saved after a pause
+    await asking.reload({ waitUntil: 'networkidle' });
+    return (await asking.locator('textarea.chat-note__question').nth(2).inputValue()) === 'Is that rare?';
+  });
+  await step('A kept answer can be removed, and a picture moved out of the margin and back', async () => {
+    const answers = asking.locator('.callout[data-callout="chat"]');
+    await answers.nth(2).hover();
+    await answers.nth(2).locator('button:has-text("Remove")').click();
+    await asking.waitForFunction(() => document.querySelectorAll('.callout[data-callout="chat"]').length === 2);
+    const picture = asking.locator('.image-wrapper');
+    const inMargin = async () => {
+      const text = await asking.locator('.ProseMirror > p:has-text("Smooth stalk")').boundingBox();
+      return (await picture.boundingBox()).x > text.x + text.width;
+    };
+    if (!(await inMargin())) return false;
+    await picture.locator('img').click();
+    await asking.click('.image-toolbar button:has-text("Margin")');
+    await asking.locator('.image-align-left').waitFor();
+    await asking.waitForTimeout(100);
+    if (await inMargin()) return false;
+    await asking.click('.image-toolbar button:has-text("Margin")');
+    await asking.locator('.image-align-margin').waitFor();
+    await asking.waitForTimeout(100);
+    return inMargin();
+  });
+  await step('Typing above moves the margin along, and a narrow window has none', async () => {
+    const note = asking.locator('.ProseMirror > :has(> .callout)').nth(1);
+    const before = (await note.boundingBox()).y;
+    await asking.locator('.ProseMirror > p').first().click();
+    await asking.waitForTimeout(300); // as a person would, or the picture is still selected
+    await asking.keyboard.press('End');
+    await asking.keyboard.type(' More of it, and then some more.'.repeat(8));
+    if ((await note.boundingBox()).y < before + 20) throw new Error(`still at ${(await note.boundingBox()).y}, was ${before}`);
+    await asking.setViewportSize({ width: 390, height: 844 });
+    await asking.waitForFunction(() => !document.querySelector('[data-margin]'));
+    const about = await asking.locator('.ProseMirror > p:has-text("The ferns")').boundingBox();
+    const { y } = await note.boundingBox();
+    if (y < about.y + about.height) throw new Error(`the answer is at ${y}, its paragraph ends at ${about.y + about.height}`);
+  });
   await asking.context().close();
 
   const phone = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -969,7 +1053,7 @@ async function signIn(base) {
   return cookie;
 }
 
-async function fillWorkspace(base, dir, cookie) {
+async function fillWorkspace(base, dir, cookie, notebook) {
   const call = async (method, url, body) => {
     const res = await fetch(base + url, {
       method,
@@ -994,6 +1078,8 @@ async function fillWorkspace(base, dir, cookie) {
   mkdirSync(path.join(root, '.assets'), { recursive: true });
   writeFileSync(path.join(root, '.assets/windmill.png'), PICTURE);
   await call('POST', `/notes${at}`, { path: 'Projects/Active/Lamp/Desk lamp.md', content: LAMP });
+  // Not in Classic, so its pictures can be compared with older ones.
+  if (notebook) await call('POST', `/notes${at}`, { path: 'Inbox/Creek trail.md', content: TRAIL });
   await call('POST', `/notes${at}`, { path: `Journal/Daily/${DAY}.md`, content: 'Frost on the boards.\n' });
   const db = await call('POST', `/databases${at}`, {
     name: 'Parts',
@@ -1082,7 +1168,7 @@ async function checkLook(browser, look) {
   try {
     api = await startBackend(dir);
     const cookie = await signIn(api.base);
-    await fillWorkspace(api.base, dir, cookie);
+    await fillWorkspace(api.base, dir, cookie, look.name.startsWith('notebook'));
     web = await serveApp(api.port);
     const origin = `http://127.0.0.1:${web.address().port}`;
 
