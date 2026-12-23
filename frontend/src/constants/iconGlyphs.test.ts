@@ -26,8 +26,8 @@ describe('iconGlyphs allow-list', () => {
     expect(isIconColor(null)).toBe(false);
   });
 
-  it('has at least the six required color names', () => {
-    expect(ICON_COLORS).toEqual(['violet', 'blue', 'green', 'amber', 'pink', 'neutral']);
+  it('keeps the first six, which stored icons use, and the four added later', () => {
+    expect(ICON_COLORS).toEqual(['violet', 'blue', 'green', 'amber', 'pink', 'teal', 'indigo', 'plum', 'olive', 'neutral']);
   });
 
   it('has 16–200 curated glyphs (spec window)', () => {

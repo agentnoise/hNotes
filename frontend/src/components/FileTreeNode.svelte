@@ -9,6 +9,7 @@
     pathExists,
     getLastErrorStatus,
     ensureOverviewNote,
+    findNodeByPath,
     getTree,
     getDragSourcePath,
     setDragSourcePath,
@@ -27,6 +28,8 @@
     getMultiSelectedPaths,
   } from '@stores/multiSelect.svelte';
   import { showToast } from '@stores/toast.svelte';
+  import { placeFolder } from '@stores/folderSettings.svelte';
+  import { folderContents } from '@utils/notebookPages';
   import { restoreItem } from '@stores/trash.svelte';
   import { startImport } from '@stores/import.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
@@ -672,8 +675,21 @@
       }
     }
 
-    // Skip if the source is already at the target path (no-op move)
-    if (sourcePath === targetPath) return;
+    // A folder dropped before or after another folder takes that place.
+    const parentOfTarget = targetPath.slice(0, Math.max(0, targetPath.lastIndexOf('/')));
+    const beside = currentDropPosition === 'inside' ? null : currentDropPosition;
+    const takePlace = beside !== null && isFolder && !!findNodeByPath(sourcePath)?.is_dir;
+    const place = (): void => {
+      if (!takePlace || beside === null) return;
+      const siblings = folderContents(getTree(), parentOfTarget).filter((n) => n.is_dir).map((n) => n.name);
+      placeFolder(parentOfTarget, siblings, targetPath.slice(targetPath.lastIndexOf('/') + 1), node.name, beside);
+    };
+
+    // Already in that folder: only its place can change.
+    if (sourcePath === targetPath) {
+      place();
+      return;
+    }
 
     // Skip if already in same parent folder with same name (no-op)
     const sourceParent = sourcePath.includes('/')
@@ -689,6 +705,7 @@
 
     const wasSelected = isSelected(sourcePath);
     const success = await moveNode(sourcePath, targetPath);
+    if (success) place();
     if (success && wasSelected) {
       openTabStore(targetPath);
     }

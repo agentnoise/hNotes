@@ -737,6 +737,14 @@
   --color-icon-pink-bg: rgba(219, 39, 119, 0.18);
   --color-icon-neutral: #9ca3af;
   --color-icon-neutral-bg: rgba(156, 163, 175, 0.14);
+  --color-icon-teal: #0d9488;
+  --color-icon-teal-bg: rgba(13, 148, 136, 0.18);
+  --color-icon-indigo: #4f46e5;
+  --color-icon-indigo-bg: rgba(79, 70, 229, 0.18);
+  --color-icon-plum: #a21caf;
+  --color-icon-plum-bg: rgba(162, 28, 175, 0.18);
+  --color-icon-olive: #7c7a12;
+  --color-icon-olive-bg: rgba(124, 122, 18, 0.18);
 
   /* Typography */
   --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
@@ -963,6 +971,14 @@
   --color-icon-pink-bg: rgba(244, 114, 182, 0.18);
   --color-icon-neutral: #8B8983;
   --color-icon-neutral-bg: rgba(139, 137, 131, 0.14);
+  --color-icon-teal: #5EB5A8;
+  --color-icon-teal-bg: rgba(94, 181, 168, 0.18);
+  --color-icon-indigo: #8B94E8;
+  --color-icon-indigo-bg: rgba(139, 148, 232, 0.18);
+  --color-icon-plum: #D08BD8;
+  --color-icon-plum-bg: rgba(208, 139, 216, 0.18);
+  --color-icon-olive: #B5B25A;
+  --color-icon-olive-bg: rgba(181, 178, 90, 0.18);
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -1202,6 +1218,14 @@
   --color-icon-pink-bg: rgba(212, 90, 140, 0.18);
   --color-icon-neutral: #A6907A;
   --color-icon-neutral-bg: rgba(166, 144, 122, 0.14);
+  --color-icon-teal: #1F8A80;
+  --color-icon-teal-bg: rgba(31, 138, 128, 0.18);
+  --color-icon-indigo: #5A5FC0;
+  --color-icon-indigo-bg: rgba(90, 95, 192, 0.18);
+  --color-icon-plum: #9C4A92;
+  --color-icon-plum-bg: rgba(156, 74, 146, 0.18);
+  --color-icon-olive: #7F7A24;
+  --color-icon-olive-bg: rgba(127, 122, 36, 0.18);
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -1439,6 +1463,14 @@
   --color-icon-pink-bg: rgba(240, 171, 252, 0.18);
   --color-icon-neutral: #67756F;
   --color-icon-neutral-bg: rgba(103, 117, 111, 0.14);
+  --color-icon-teal: #2DD4BF;
+  --color-icon-teal-bg: rgba(45, 212, 191, 0.18);
+  --color-icon-indigo: #A5B4FC;
+  --color-icon-indigo-bg: rgba(165, 180, 252, 0.18);
+  --color-icon-plum: #D8A4F0;
+  --color-icon-plum-bg: rgba(216, 164, 240, 0.18);
+  --color-icon-olive: #C9D36A;
+  --color-icon-olive-bg: rgba(201, 211, 106, 0.18);
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -1677,6 +1709,14 @@
   --color-icon-pink-bg: rgba(210, 114, 156, 0.18);
   --color-icon-neutral: #6D5F47;
   --color-icon-neutral-bg: rgba(109, 95, 71, 0.14);
+  --color-icon-teal: #5FB0AE;
+  --color-icon-teal-bg: rgba(95, 176, 174, 0.18);
+  --color-icon-indigo: #8C93CC;
+  --color-icon-indigo-bg: rgba(140, 147, 204, 0.18);
+  --color-icon-plum: #B87FB0;
+  --color-icon-plum-bg: rgba(184, 127, 176, 0.18);
+  --color-icon-olive: #A9A04C;
+  --color-icon-olive-bg: rgba(169, 160, 76, 0.18);
 
   /* Theme preview swatches */
   --color-swatch-light-1: #ffffff;
@@ -1818,6 +1858,14 @@
   --color-icon-pink-bg: rgba(219, 39, 119, 0.18);
   --color-icon-neutral: #9ca3af;
   --color-icon-neutral-bg: rgba(156, 163, 175, 0.14);
+  --color-icon-teal: #0d9488;
+  --color-icon-teal-bg: rgba(13, 148, 136, 0.18);
+  --color-icon-indigo: #4f46e5;
+  --color-icon-indigo-bg: rgba(79, 70, 229, 0.18);
+  --color-icon-plum: #a21caf;
+  --color-icon-plum-bg: rgba(162, 28, 175, 0.18);
+  --color-icon-olive: #7c7a12;
+  --color-icon-olive-bg: rgba(124, 122, 18, 0.18);
 
   /* Shadows — soft, mahogany-tinted for concrete surfaces */
   --shadow-sm: none;
@@ -2133,6 +2181,14 @@
   --color-icon-pink-bg: rgba(178,58,43,0.18);
   --color-icon-neutral: #938A7B;
   --color-icon-neutral-bg: rgba(147,138,123,0.14);
+  --color-icon-teal: #2B6660;
+  --color-icon-teal-bg: rgba(43, 102, 96, 0.18);
+  --color-icon-indigo: #3D4A9E;
+  --color-icon-indigo-bg: rgba(61, 74, 158, 0.18);
+  --color-icon-plum: #7E3A70;
+  --color-icon-plum-bg: rgba(126, 58, 112, 0.18);
+  --color-icon-olive: #6B6A1E;
+  --color-icon-olive-bg: rgba(107, 106, 30, 0.18);
   --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Source Serif 4', Georgia, serif;
@@ -2320,6 +2376,14 @@
   --color-icon-pink-bg: rgba(219,92,69,0.20);
   --color-icon-neutral: #A89D86;
   --color-icon-neutral-bg: rgba(168,157,134,0.14);
+  --color-icon-teal: #6FB0A6;
+  --color-icon-teal-bg: rgba(111, 176, 166, 0.18);
+  --color-icon-indigo: #8A95D6;
+  --color-icon-indigo-bg: rgba(138, 149, 214, 0.18);
+  --color-icon-plum: #C083B4;
+  --color-icon-plum-bg: rgba(192, 131, 180, 0.18);
+  --color-icon-olive: #B0AC5C;
+  --color-icon-olive-bg: rgba(176, 172, 92, 0.18);
   --font-sans: 'Archivo Narrow', -apple-system, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Source Serif 4', Georgia, serif;

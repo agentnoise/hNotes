@@ -1,14 +1,15 @@
 <script lang="ts">
   /**
    * FolderPage — the left page: the folder of the open note, its subfolders
-   * and its pages. At the top level it shows the workspace's folders. The
-   * color band is where the folder's picture goes.
+   * and its pages, under the folder's picture. At the top level it shows the
+   * workspace's folders.
    */
   import type { FileNode } from '@app-types/index';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { getTree, isLoading, ensureOverviewNote } from '@stores/fileTree.svelte';
   import { openTab } from '@stores/tabs.svelte';
   import { openCreateItemModal } from '@stores/createItemModal.svelte';
+  import FolderPictureBand from '@components/notebook/FolderPictureBand.svelte';
   import { folderColor, folderContents, kindLabel, pageName } from '@utils/notebookPages';
   import { formatRelativeTime } from '@utils/format';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
@@ -58,7 +59,7 @@
 </script>
 
 <div class="folder-page" style:--folder-color="var(--nb-tab-{color})">
-  <div class="folder-page__band" style:background="var(--folder-color)"></div>
+  <FolderPictureBand {folder} {color} />
   <div class="folder-page__scroll">
     {#if parent}
       <button type="button" class="folder-page__up" onclick={openParent}>{parent.split('/').join(', ')}</button>
@@ -103,11 +104,6 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-  }
-
-  .folder-page__band {
-    flex: none;
-    height: 72px;
   }
 
   .folder-page__scroll {

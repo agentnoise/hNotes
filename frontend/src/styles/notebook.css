@@ -422,6 +422,14 @@
   --color-icon-pink-bg: rgba(156, 54, 56, 0.18);
   --color-icon-neutral: #5C5A50;
   --color-icon-neutral-bg: rgba(92, 90, 80, 0.18);
+  --color-icon-teal: #2B6660;
+  --color-icon-teal-bg: rgba(43, 102, 96, 0.18);
+  --color-icon-indigo: #3D5A9E;
+  --color-icon-indigo-bg: rgba(61, 90, 158, 0.18);
+  --color-icon-plum: #8E3F7C;
+  --color-icon-plum-bg: rgba(142, 63, 124, 0.18);
+  --color-icon-olive: #63651F;
+  --color-icon-olive-bg: rgba(99, 101, 31, 0.18);
   --font-sans: 'Alegreya Sans', -apple-system, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Alegreya', Georgia, serif;
@@ -605,6 +613,14 @@
   --color-icon-pink-bg: rgba(227, 143, 136, 0.18);
   --color-icon-neutral: #BBB6A4;
   --color-icon-neutral-bg: rgba(187, 182, 164, 0.18);
+  --color-icon-teal: #7CC0B5;
+  --color-icon-teal-bg: rgba(124, 192, 181, 0.18);
+  --color-icon-indigo: #93A8E0;
+  --color-icon-indigo-bg: rgba(147, 168, 224, 0.18);
+  --color-icon-plum: #D594C4;
+  --color-icon-plum-bg: rgba(213, 148, 196, 0.18);
+  --color-icon-olive: #BDBB6E;
+  --color-icon-olive-bg: rgba(189, 187, 110, 0.18);
   --font-sans: 'Alegreya Sans', -apple-system, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-read: 'Alegreya', Georgia, serif;
@@ -666,6 +682,11 @@
   --nb-tab-amber: #8A4B12;
   --nb-tab-pink: #9C3638;
   --nb-tab-neutral: #5C5A50;
+  --nb-tab-teal: #2B6660;
+  --nb-tab-indigo: #3D5A9E;
+  --nb-tab-plum: #8E3F7C;
+  --nb-tab-olive: #63651F;
+  --nb-picture: none;
 }
 [data-layout="notebook"][data-theme="notebook-dark"] {
   --nb-cover: #10181B;
@@ -680,6 +701,11 @@
   --nb-tab-amber: #92541C;
   --nb-tab-pink: #A84548;
   --nb-tab-neutral: #69665B;
+  --nb-tab-teal: #33756E;
+  --nb-tab-indigo: #4A68B0;
+  --nb-tab-plum: #9A4A88;
+  --nb-tab-olive: #6C6E2A;
+  --nb-picture: brightness(0.78);
 }
 
 /* Views made for the wide Classic frame, inside a leaf. A leaf has its own

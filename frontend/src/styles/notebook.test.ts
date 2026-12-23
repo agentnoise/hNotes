@@ -1,3 +1,4 @@
+import { ICON_COLORS } from '@constants/iconGlyphs';
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -55,8 +56,21 @@ describe.each(['notebook-light', 'notebook-dark'])('%s', (theme) => {
     ['--color-icon-amber', '--color-surface-sidebar'],
     ['--color-icon-pink', '--color-surface-sidebar'],
     ['--color-icon-neutral', '--color-surface-sidebar'],
+    ['--color-icon-teal', '--color-surface-sidebar'],
+    ['--color-icon-indigo', '--color-surface-sidebar'],
+    ['--color-icon-plum', '--color-surface-sidebar'],
+    ['--color-icon-olive', '--color-surface-sidebar'],
   ])('%s is readable on %s', (fg, bg) => {
     expect(contrast(t.get(fg)!, t.get(bg)!)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('folder tabs', () => {
+  it.each(['[data-layout="notebook"]', '[data-layout="notebook"][data-theme="notebook-dark"]'])('%s: white is readable on every color', (sel) => {
+    const t = tokens(notebook, sel);
+    for (const color of ICON_COLORS) {
+      expect(contrast('#FFFFFF', t.get(`--nb-tab-${color}`)!), color).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 
