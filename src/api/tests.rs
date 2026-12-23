@@ -1610,6 +1610,38 @@ async fn create_ws(app: &axum::Router, body: serde_json::Value) -> serde_json::V
     body_json(resp.into_body()).await
 }
 
+/// Notes that were in a folder before it became a workspace, or before a
+/// workspace was pointed at it, are in search, tags and tasks at once.
+#[tokio::test]
+async fn test_workspace_notes_already_there_are_indexed() {
+    let (app, tmp) = test_app();
+    let mut id = String::new();
+    for (name, word) in [("First", "lathe"), ("Second", "mill")] {
+        let root = workspace_root(&tmp, name);
+        std::fs::write(std::path::Path::new(&root).join("a.md"), format!("---\ntags: [{word}]\n---\n{word}\n- [ ] oil it\n")).unwrap();
+        if id.is_empty() {
+            let ws = create_ws(&app, serde_json::json!({ "name": name, "root_path": root })).await;
+            id = ws["id"].as_str().unwrap().to_string();
+        } else {
+            let req = Request::builder()
+                .method(Method::PUT)
+                .uri(format!("/api/v1/workspaces/{id}"))
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({ "root_path": root }).to_string()))
+                .unwrap();
+            assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::OK);
+        }
+        let query = percent_encoding::utf8_percent_encode(&root, percent_encoding::NON_ALPHANUMERIC).to_string();
+        for uri in [format!("/api/v1/search?q={word}&root={query}"), format!("/api/v1/tags?root={query}")] {
+            let req = Request::builder().uri(&uri).body(Body::empty()).unwrap();
+            let body: serde_json::Value = body_json(app.clone().oneshot(req).await.unwrap().into_body()).await;
+            assert!(body.to_string().contains(word), "{uri}: {body}");
+        }
+        let tasks = crate::notequery::run_tasks(std::path::Path::new(&root), "SELECT text FROM tasks").unwrap();
+        assert_eq!(tasks["rows"], serde_json::json!([["oil it"]]));
+    }
+}
+
 #[tokio::test]
 async fn test_create_workspace_with_starter_folders() {
     let (app, tmp) = test_app();

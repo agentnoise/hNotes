@@ -17,7 +17,9 @@ use rusqlite::{params, Connection};
 
 use crate::databases::sqlite::{open_db, rusqlite_to_io};
 
-const SCHEMA_VERSION: &str = "1";
+/// Raise it when [`super::extractor`] reads notes differently: an index made by
+/// another version is rebuilt on startup. (2: not in code blocks.)
+const SCHEMA_VERSION: &str = "2";
 /// Re-walk the whole workspace if the last full walk is older than this.
 const FULL_WALK_MAX_AGE_SECS: i64 = 7 * 24 * 60 * 60;
 
@@ -49,7 +51,6 @@ fn open_sidecar(sidecar: &Path) -> io::Result<Connection> {
     let conn = open_db(sidecar)?; // WAL + the standard _hnotesdb_* tables.
     conn.busy_timeout(Duration::from_secs(5)).map_err(rusqlite_to_io)?;
     conn.execute_batch(TASKS_SCHEMA).map_err(rusqlite_to_io)?;
-    set_meta(&conn, "schema_version", SCHEMA_VERSION)?;
     Ok(conn)
 }
 
@@ -162,6 +163,9 @@ pub fn needs_full_walk(sidecar: &Path) -> bool {
         Ok(c) => c,
         Err(_) => return true,
     };
+    if get_meta(&conn, "schema_version").as_deref() != Some(SCHEMA_VERSION) {
+        return true;
+    }
     match get_meta(&conn, "last_full_walk").and_then(|s| s.parse::<i64>().ok()) {
         Some(ts) => now_secs() - ts > FULL_WALK_MAX_AGE_SECS,
         None => true,
@@ -206,6 +210,7 @@ pub fn build_from_workspace_root(root: &Path) -> io::Result<()> {
             }
         }
     }
+    set_meta(&tx, "schema_version", SCHEMA_VERSION)?;
     set_meta(&tx, "last_full_walk", &now_secs().to_string())?;
     tx.commit().map_err(rusqlite_to_io)?;
     Ok(())
@@ -291,6 +296,12 @@ mod tests {
         assert_eq!(total, 3); // alpha, beta, gamma — not the dot-dir one
         assert!(get_meta(&conn, "last_full_walk").is_some());
         assert!(!needs_full_walk(&sidecar));
+
+        // An index from a version that read notes differently is rebuilt, also
+        // after a note was saved into it.
+        set_meta(&open_sidecar(&sidecar).unwrap(), "schema_version", "1").unwrap();
+        upsert_for_note(&sidecar, "x.md", "- [ ] x", &[], 0).unwrap();
+        assert!(needs_full_walk(&sidecar));
     }
 
     #[test]

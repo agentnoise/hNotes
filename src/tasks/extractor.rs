@@ -4,6 +4,7 @@
 //! [`TaskRow`] carrying its 1-based source line number (for "go to source"),
 //! the box state, and the trailing text. Nested/indented checkboxes are
 //! flattened into separate rows; the text is taken verbatim after the box.
+//! Lines in fenced code blocks don't count.
 
 /// A single checkbox line extracted from a note.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,11 +43,32 @@ fn parse_task_line(line: &str) -> Option<(bool, String)> {
     Some((done, text))
 }
 
+/// The fence a line opens or closes: its character, its length, and whether
+/// anything follows it (then it can only open a block).
+fn fence(line: &str) -> Option<(char, usize, bool)> {
+    let s = line.trim();
+    let c = s.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let rest = s.trim_start_matches(c);
+    let len = s.len() - rest.len();
+    // "```x```" on one line is inline code.
+    (len >= 3 && !(c == '`' && rest.contains('`'))).then_some((c, len, !rest.is_empty()))
+}
+
 /// Extract every checkbox line from `content`.
 pub fn extract_tasks(content: &str) -> Vec<TaskRow> {
+    let mut open: Option<(char, usize)> = None;
     content
         .lines()
         .enumerate()
+        .filter(|(_, line)| {
+            match (open, fence(line)) {
+                (None, Some((c, len, _))) => open = Some((c, len)),
+                (Some((oc, olen)), Some((c, len, false))) if c == oc && len >= olen => open = None,
+                (None, None) => return true,
+                _ => {}
+            }
+            false
+        })
         .filter_map(|(i, line)| {
             parse_task_line(line).map(|(done, text)| TaskRow {
                 line_number: i + 1,
@@ -78,6 +100,13 @@ mod tests {
         assert_eq!(rows[0].text, "nested done");
         assert!(!rows[1].done);
         assert_eq!(rows[1].text, "star bullet");
+    }
+
+    #[test]
+    fn skips_code_blocks() {
+        let md = "- [ ] a\n```md\n- [ ] code\n```\n- [ ] b\n````\n```\n- [ ] code\n```\n````\n- [ ] c\n  ~~~\n  - [ ] code\n  ```\n  ~~~\n```inline```\n- [ ] d\n";
+        let rows: Vec<_> = extract_tasks(md).into_iter().map(|r| (r.line_number, r.text)).collect();
+        assert_eq!(rows, [(1, "a".into()), (5, "b".into()), (11, "c".into()), (17, "d".into())]);
     }
 
     #[test]

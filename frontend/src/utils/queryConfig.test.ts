@@ -70,7 +70,46 @@ describe('buildQuerySQL — database source', () => {
   });
 });
 
+describe('names with spaces and other characters', () => {
+  it('in every setting, for a database', () => {
+    const sql = build('from: jobs\nfields: Task, Due date\nwhere: Due date<=2026-01-01\nsort: Due date desc');
+    expect(sql).toBe("SELECT [Task], [Due date] FROM data WHERE [Due date] <= '2026-01-01' ORDER BY [Due date] DESC");
+    expect(build('from: jobs\nview: chart\nchart: bar\nx: Größe (cm)\ny: count')).toContain('SELECT [Größe (cm)] AS "Größe (cm)"');
+  });
+
+  it('for notes', () => {
+    const sql = build("from: notes\nfields: due date\nwhere: maker's mark contains a = b");
+    expect(sql).toContain(`json_extract(fm, '$."due date"') AS "due date"`);
+    expect(sql).toContain(`json_extract(fm, '$."maker''s mark"') LIKE '%a = b%'`);
+  });
+
+  it('splits a condition at the first operator', () => {
+    const where = (w: string) => parseQueryFence(`from: jobs\nwhere: ${w}`).config?.where[0];
+    expect(where('a!=b')).toEqual({ key: 'a', op: '!=', value: 'b' });
+    expect(where('Contains nuts = yes')).toEqual({ key: 'Contains nuts', op: '=', value: 'yes' });
+    expect(where('a = b contains c')).toEqual({ key: 'a', op: '=', value: 'b contains c' });
+  });
+
+  it('refuses characters that could end the quoted name', () => {
+    for (const bad of ['a] FROM data --', 'a"b', 'a`b', 'a[0']) {
+      expect(parseQueryFence(`from: notes\nfields: ${bad}`).error).toMatch(/Invalid field/);
+      expect(parseQueryFence(`from: notes\nwhere: ${bad} = 1`).error).toMatch(/Invalid/);
+      expect(parseQueryFence(`from: notes\nview: chart\nchart: bar\nx: ${bad}\ny: count`).error).toMatch(/x:/);
+      expect(parseQueryFence(`from: notes\nview: chart\nchart: bar\nx: a\ny: sum(${bad})`).error).toMatch(/y:/);
+    }
+  });
+});
+
 describe('chart view', () => {
+  it('sum, avg, min and max of a column', () => {
+    const y = (from: string, v: string) => build(`from: ${from}\nview: chart\nchart: bar\nx: status\ny: ${v}`);
+    expect(y('jobs', 'sum(Hours spent)')).toBe(
+      'SELECT [status] AS "status", SUM(CAST([Hours spent] AS REAL)) AS "sum(Hours spent)" FROM data GROUP BY [status]');
+    expect(y('notes', 'avg word_count')).toContain('AVG(CAST(word_count AS REAL)) AS "avg word_count"');
+    expect(y('notes', 'max(score)')).toContain("MAX(CAST(json_extract(fm, '$.score') AS REAL))");
+    expect(parseQueryFence('from: notes\nview: chart\nchart: bar\nx: status\ny: sum').error).toMatch(/needs a column/);
+  });
+
   it('requires chart/x/y', () => {
     expect(parseQueryFence('from: notes\nview: chart').error).toMatch(/chart:/);
     expect(parseQueryFence('from: notes\nview: chart\nchart: bar').error).toMatch(/x:/);

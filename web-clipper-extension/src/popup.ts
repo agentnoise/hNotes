@@ -1,38 +1,18 @@
 /**
  * Popup logic — runs when the user clicks the extension icon.
  *
- * Three buttons:
- *   - "Clip article" — Readability + Turndown on the active tab
- *   - "Clip selection" — only enabled when text is selected
- *   - "Clip full page" — entire body, no Readability
+ *   - "Clip article": the main text of the page (all of it if none is found)
+ *   - "Clip selection": only the selected text; enabled when there is some
+ *   - "Clip full page": everything the page shows
  *
- * On click: convert the tab, build the request body, POST, show status.
- * Settings are read from `browser.storage.local`.
- *
- * Error handling:
- *   Errors are categorized as `network` (fetch failed, CORS, DNS),
- *   `config` (4xx, bad settings, missing workspace), or `server` (5xx,
- *   server error). Each kind gets a tailored message + a "Fix" action
- *   where appropriate. Errors persist until the next clip attempt —
- *   the previous 5-second auto-dismiss was too short for users to read
- *   a multi-line error.
- *
- * Implementation note: the chrome.scripting sandbox can't ship the
- * Readability + Turndown libraries (they require DOM access that the
- * page-context already has). For Phase 1 we fall back to plain-text
- * extraction via `document.body.innerText` for "article" and "page"
- * modes. A Phase 3 content-script migration would ship the libraries
- * and do real article extraction. The text extraction still produces
- * a valid Markdown body — just less cleanly structured than the
- * canonical conversion.
+ * `extract.ts` reads the page and `capture.ts` sends it. Errors stay until
+ * the next clip, so there's time to read them.
  */
 
-import {
-  ClipMode,
-  ClipRequest,
-  loadSettings,
-} from "./types";
-import { ClipError, sendClip } from "./api";
+import { ClipError } from "./api";
+import { clipTab, EmptyClipError } from "./capture";
+import { ext } from "./ext";
+import { type ClipMode, loadSettings } from "./types";
 
 const PAGE_INFO_QUERY = { active: true, currentWindow: true };
 const STATUS_OK_TIMEOUT_MS = 4000;
@@ -47,10 +27,14 @@ const pageBtn = document.getElementById("clip-page") as HTMLButtonElement;
 articleBtn.addEventListener("click", () => void runClip("article"));
 selectionBtn.addEventListener("click", () => void runClip("selection"));
 pageBtn.addEventListener("click", () => void runClip("page"));
+document.getElementById("open-options")?.addEventListener("click", (e) => {
+  e.preventDefault();
+  void ext.runtime.openOptionsPage();
+});
 
 (async () => {
   try {
-    const [tab] = await browser.tabs.query(PAGE_INFO_QUERY);
+    const [tab] = await ext.tabs.query(PAGE_INFO_QUERY);
     if (tab?.id !== undefined) {
       const hasSelection = await probeHasSelection(tab.id);
       selectionBtn.disabled = !hasSelection;
@@ -72,24 +56,11 @@ pageBtn.addEventListener("click", () => void runClip("page"));
 
 async function probeHasSelection(tabId: number): Promise<boolean> {
   try {
-    await browser.scripting.executeScript({
+    const [first] = await ext.scripting.executeScript({
       target: { tabId },
-      func: () => {
-        const sel = window.getSelection?.();
-        const text = sel ? sel.toString().trim() : "";
-        window.__clipperProbeResult = text.length > 0;
-      },
+      func: (() => !!window.getSelection()?.toString().trim()) as unknown as () => void,
     });
-    const readResults = await browser.scripting.executeScript({
-      target: { tabId },
-      // @ts-expect-error: TS def for executeScript restricts func to
-      // () => void, but the runtime honors return values via
-      // InjectedScriptResult. We use the void + global side-channel
-      // pattern for compatibility.
-      func: () => window.__clipperProbeResult === true,
-    });
-    const first = readResults?.[0]?.result;
-    return first === true;
+    return (first?.result as unknown) === true;
   } catch {
     return false;
   }
@@ -105,37 +76,14 @@ async function runClip(mode: ClipMode): Promise<void> {
       setStatus(configError, "error", "config");
       return;
     }
-    const [tab] = await browser.tabs.query(PAGE_INFO_QUERY);
+    const [tab] = await ext.tabs.query(PAGE_INFO_QUERY);
     if (tab?.id === undefined) {
       setStatus("No active tab found.", "error", "config");
       return;
     }
-    const conversion = await convertTab(tab.id, mode);
-    if (!conversion.markdown.trim()) {
-      setStatus(
-        "Could not read any content from this page. Try a different mode or a different page.",
-        "error",
-        "config",
-      );
-      return;
-    }
-    const body: ClipRequest = {
-      title: conversion.title,
-      url: tab.url ?? "",
-      markdown: conversion.markdown,
-      selection: conversion.selection,
-      clipped_at: new Date().toISOString(),
-      tags: [],
-      workspace: settings.workspaceSubfolder,
-    };
-    const response = await sendClip(
-      settings.endpoint,
-      settings.apiKey,
-      settings.workspaceId,
-      body,
-    );
+    const path = await clipTab({ ...tab, id: tab.id }, mode, settings);
     setStatus(
-      formatSuccess(response.path ?? "", settings.workspaceSubfolder),
+      formatSuccess(path),
       "ok",
     );
   } catch (err) {
@@ -160,48 +108,6 @@ function validateConfig(s: {
     return "Endpoint must start with http:// or https:// — fix in Options.";
   }
   return null;
-}
-
-interface PageConversion {
-  title: string;
-  markdown: string;
-  selection: string | null;
-}
-
-declare global {
-  interface Window {
-    __clipperProbeResult?: boolean;
-    __clipperConversionResult?: PageConversion;
-  }
-}
-
-async function convertTab(
-  tabId: number,
-  mode: ClipMode,
-): Promise<PageConversion> {
-  await browser.scripting.executeScript({
-    target: { tabId },
-    func: (m: ClipMode) => {
-      const sel = window.getSelection?.();
-      const selection = sel ? sel.toString().trim() || null : null;
-      const title = document.title || "Untitled";
-      const body = document.body;
-      const text = body ? body.innerText : "";
-      void m;
-      window.__clipperConversionResult = { title, markdown: text, selection };
-    },
-    args: [mode],
-  });
-  const readResults = await browser.scripting.executeScript({
-    target: { tabId },
-    // @ts-expect-error: see probeHasSelection.
-    func: () => window.__clipperConversionResult ?? null,
-  });
-  const result = readResults?.[0]?.result as PageConversion | null | undefined;
-  if (!result) {
-    throw new Error("Could not read page content from the active tab.");
-  }
-  return result;
 }
 
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -243,14 +149,16 @@ function setButtonsDisabled(disabled: boolean): void {
   pageBtn.disabled = disabled;
 }
 
-function formatSuccess(path: string, subfolder: string): string {
-  const where = subfolder ? `${subfolder}/` : "workspace root";
-  return path ? `Clipped to ${where} → ${path}` : "Clip succeeded.";
+function formatSuccess(path: string): string {
+  return path ? `Clipped to ${path}` : "Clip succeeded.";
 }
 
 function formatError(err: unknown): string {
   if (err instanceof ClipError) {
     return renderClipError(err);
+  }
+  if (err instanceof EmptyClipError) {
+    return `${err.message} Browsers don't let extensions read some pages, such as their own settings.`;
   }
   if (err instanceof Error) {
     return `Unexpected error: ${err.message}`;

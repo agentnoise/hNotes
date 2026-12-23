@@ -341,6 +341,24 @@ pub async fn get_active_workspace(
     }
 }
 
+/// How long a request waits for a new workspace's notes to be indexed. A big
+/// folder carries on behind it.
+const INDEX_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Index the notes already in a folder that just became a workspace, so
+/// search, tags and tasks have them.
+async fn index_workspace(state: &AppState, root_path: &str) {
+    let (indexer, root_path) = (state.note_indexer.clone(), root_path.to_string());
+    let job = tokio::spawn(async move {
+        let root = std::path::PathBuf::from(&root_path);
+        match indexer.reconcile(Some(root_path), &root, None).await {
+            Ok(s) => tracing::info!(root = %root.display(), notes = s.updated, "new workspace indexed"),
+            Err(e) => tracing::warn!(root = %root.display(), error = %e, "indexing a new workspace failed"),
+        }
+    });
+    let _ = tokio::time::timeout(INDEX_WAIT, job).await;
+}
+
 /// POST /api/v1/workspaces — Create a new workspace.
 ///
 /// Validates that name and root_path are non-empty and the name is unique
@@ -420,6 +438,7 @@ pub async fn create_workspace(
         }
         response.starter_folders = Some(added);
     }
+    index_workspace(&state, &workspace.root_path).await;
 
     Ok((StatusCode::CREATED, Json(response)))
 }
@@ -439,12 +458,15 @@ pub async fn update_workspace(
 
     // If root_path is being changed, check for overlap with other workspaces
     // AND ensure the new directory has a marker (or get permission to write one).
+    let mut old_root = None;
     if let Some(ref new_root) = body.root_path {
         let config = state.workspace_manager.config().await;
+        old_root = config.workspaces.iter().find(|w| w.id == id).map(|w| w.root_path.clone());
         check_workspace_overlap(new_root, &config.workspaces, Some(&id))?;
         ensure_workspace_marker(new_root, &id, body.initialize)?;
     }
 
+    let new_root = body.root_path.as_deref().map(|r| r.trim().to_string());
     let id_clone = id.clone();
     let found = state
         .workspace_manager
@@ -490,6 +512,10 @@ pub async fn update_workspace(
             std::io::Error::new(std::io::ErrorKind::NotFound, "Workspace not found"),
             "Workspace not found".to_string(),
         ))?;
+
+    if let Some(root) = new_root.filter(|r| Some(r) != old_root.as_ref()) {
+        index_workspace(&state, &root).await;
+    }
 
     Ok((StatusCode::OK, Json(workspace_to_response(&workspace))))
 }

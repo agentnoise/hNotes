@@ -185,8 +185,8 @@
   <h3 class="section-heading"><GitBranch size={16} strokeWidth={1.75} /> Sync / Git</h3>
   <p class="blurb">
     Back this workspace with a git repository — commit note history and browse
-    past versions. Databases are versioned via deterministic <code>.sql</code>
-    dumps; the binary files and derived indexes are ignored.
+    past versions. Each database is saved as text in a <code>.jsonl</code> file
+    next to it, so changes can be compared and merged row by row.
   </p>
 
   {#if loading}

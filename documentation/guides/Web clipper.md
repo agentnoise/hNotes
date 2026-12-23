@@ -1,227 +1,76 @@
-# Web Clipper
+# Web clipper
 
-The hnotes Web Clipper is a Manifest V3 browser extension (Chrome + Firefox) that turns web pages into Markdown notes in your hnotes workspace. The clipping itself is built into hnotes (since backend 0.55.0; before that it was a plugin you had to install). The extension is sideloaded as an unpacked extension. It works like this:
+Save a web page as a note, straight from your browser. The clipper is a browser extension for Chrome and Firefox that sends the page to your hnotes server.
 
-1. You click the extension icon (or right-click a text selection).
-2. The extension converts the current page (or selection) to Markdown in the browser.
-3. The extension sends it to `https://your-hnotes/api/v1/clip?workspace=<id>` with a Bearer API key.
-4. hnotes writes a note into that workspace, named and tagged as set in **Settings → Web Clipper**.
-
-The extension lives at `web-clipper-extension/` in the repo (sideloadable from `dist/`). It never sees file system paths: it stores the workspace's id, and hnotes looks it up.
-
-## Upgrading from the plugin
-
-- Nothing to install in hnotes any more. If the old **Web Clipper** plugin is listed under Settings → Plugins, remove it.
-- Settings you'd saved for the plugin are copied into **Settings → Web Clipper** the first time hnotes starts after the update. Before this, those plugin settings were never actually used (the extension always sent its own defaults), so check that the file name and tags are what you want.
-- Extensions built before 1.1.0 keep working: hnotes answers the old plugin address too. Rebuild and reload the extension when convenient.
-
-## Prerequisites
-
-- A running hnotes instance (Phase 6 or later) with API keys enabled.
-- Chrome 88+ or Firefox 78+ (MV3 support). Firefox ESR with service workers disabled is supported — the manifest declares both `service_worker` and `scripts` and Firefox picks `scripts` automatically.
-- An API key with **Write** permission. Create one in hnotes: **Settings → API Keys → Create new key**, label it "Web Clipper", select Write permission, copy the raw key (shown once).
+It isn't in the browsers' extension stores yet, so you build it from the source and load it yourself. In Firefox it has to be loaded again each time the browser starts.
 
 ## Install the extension
 
-### Build
+You need [Node.js](https://nodejs.org) and a copy of the [hNotes source](https://github.com/agentnoise/hNotes).
 
-```bash
-cd web-clipper-extension
-npm install      # one-time, ~30s
-npm run build    # outputs to dist/
-```
+1. In a terminal, in the folder with the source, build it:
 
-The `dist/` directory is the sideloadable extension. It contains:
+   ```bash
+   cd web-clipper-extension
+   npm install
+   npm run build
+   ```
 
-```
-dist/
-├── manifest.json
-├── popup.html
-├── options.html
-├── background.js
-├── assets/   (popup.js, options.js, types.js, api.js, polyfill.js)
-└── icons/    (empty in Phase 1 — browser uses default)
-```
+2. Load the `web-clipper-extension/dist` folder:
+   - **Chrome:** open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the folder.
+   - **Firefox:** open `about:debugging`, click **This Firefox**, then **Load Temporary Add-on**, and pick `manifest.json` in the folder.
 
-### Chrome
+## Connect it to hnotes
 
-1. Open `chrome://extensions`.
-2. Toggle **Developer mode** (top right).
-3. Click **Load unpacked** → pick the `web-clipper-extension/dist/` directory.
-4. The extension's icon appears in the toolbar. Note the **ID** under the extension name (looks like `abcdefghijklmnopqrstuvwxyzabcdef`).
-
-### Firefox
-
-1. Open `about:debugging`.
-2. Click **This Firefox** in the left sidebar.
-3. Click **Load Temporary Add-on...** → pick `web-clipper-extension/dist/manifest.json`.
-4. The extension is loaded for the current Firefox session only. To pin it, Firefox requires signing (see Phase 3 store distribution).
-
-### Copy the extension ID
-
-You'll need the extension ID for the server's CORS config below. In Chrome, copy it from `chrome://extensions`. In Firefox, open `about:debugging` → the extension's row → the UUID is visible under the entry.
-
-## Configure the server's CORS allowlist
-
-If your hnotes server uses the default `cors_origins: ["*"]`, no CORS configuration is needed. Self-hosters with a restrictive allowlist need to add the extension:
-
-```yaml
-# config.yaml
-cors_extension_ids:
-  - "abcdefghijklmnopqrstuvwxyzabcdef" # Chrome extension ID
-  # Firefox UUIDs from about:debugging
-```
-
-The backend auto-builds both `chrome-extension://<id>` and `moz-extension://<uuid>` for each entry. Restart the server after editing `config.yaml`.
-
-Override via env var:
-
-```bash
-HNOTES_CORS_EXTENSION_IDS="id1,id2" hnotes-backend
-```
-
-## Configure the extension
-
-1. Click the extension's toolbar icon → **Options** (or right-click the icon → **Options**).
-2. Fill in three fields:
-   - **hnotes endpoint URL** — your server's base URL (e.g. `https://hnotes.example.com` or `http://localhost:9080` for local dev). Must start with `http://` or `https://`.
-   - **API key** — paste the `hn_...` key from **Settings → API Keys**. Stored in `browser.storage.local`.
-   - **Workspace** — dropdown, populated from your hnotes workspaces. Pick the one you want clips to land in. Click **Refresh** after adding new workspaces on the server.
-3. Optional: **Subfolder within the workspace**, a single folder name (no slashes) such as `Clippings`. When empty, clips go to the folder set in hnotes under **Settings → Web Clipper** (the workspace root if that's empty too).
+1. In hnotes, go to **Settings → API Keys** and make a key with Read + Write access. Copy it: it's shown only once.
+2. Click the extension's icon and then **Open Options**, or open the extension's options from the browser.
+3. Fill in the address of your server and the key, and pick a workspace. Click **Refresh** if the list is empty. **Settings → Web Clipper** in hnotes shows the address to copy.
 4. Click **Save**.
 
-**Settings → Web Clipper** in hnotes shows the server address to copy and which workspace to pick.
-
-The **Open Options** link is also available from the popup when a config error is shown (e.g. wrong endpoint, missing key, unknown workspace).
+If your server only allows certain sites to connect (`cors_origins` in `config.yaml`), add the extension's ID under `cors_extension_ids` and restart the server. Chrome shows the ID on `chrome://extensions`, and Firefox on `about:debugging`.
 
 ## Clip a page
 
-Three modes, available from the popup:
+Click the extension's icon, or press `Ctrl+Shift+Y` (`Command+Shift+Y` on a Mac), and pick what to save:
 
-- **Clip article** — converts the current page's `<body>` to Markdown. Phase 1 uses `document.body.innerText` for plain-text extraction (no DOM cleanup). For most pages this works fine; for paginated articles you may want to copy the relevant section first and use **Clip selection** instead.
-- **Clip selection** — enabled when text is selected on the page. Clips just the selection, formatted as a Markdown blockquote at the top of the note.
-- **Clip full page** — same as "Clip article" but tries to capture more of the body. Use as a fallback when article mode produces a poor result.
+| Button | What you get |
+|---|---|
+| Clip article | The main text of the page, without menus and other extras. If the clipper can't find one, the whole page |
+| Clip selection | Only the text you selected, as a quote |
+| Clip full page | Everything the page shows |
 
-Right-click any text selection → **Clip selection to hnotes** for a one-click flow that doesn't require the popup.
+Headings, links, lists, tables and code keep their formatting. Pictures aren't copied: the note shows them from the website.
 
-The popup shows a status line:
+If you had selected text, **Clip article** and **Clip full page** also quote it at the top.
 
-- **OK (green)**: `Clipped to <subfolder>/<filename>` — auto-dismisses after 4 seconds.
-- **Error (red)**: categorized hint about what went wrong. Persists until the next action. Click **Open Options** if the hint points to a config problem.
+You can also select text, right-click and choose **Clip selection to hnotes**. The extension's icon shows ✓ when it's saved, or ! if it isn't. Point at the icon to read why.
 
-## Where notes land
+Clipping a page twice makes two notes. A note is never replaced.
 
-By default: `<workspace>/<folder>/YYYY-MM-DD-<slug>.md`, where the folder is the extension's subfolder, or else the Web Clipper folder in hnotes.
+## Choose where clips go
 
-Example with workspace `Work`, subfolder `Clippings`, title "Hello World", clipped 2026-06-20:
+**Settings → Web Clipper** in hnotes, for each workspace:
 
-```
-Work/Clippings/2026-06-20-hello-world.md
-```
-
-If that name is taken, the clip is saved as `2026-06-20-hello-world-2.md` (then `-3`, …). An existing note is never replaced.
-
-The note's frontmatter (see the settings below) is:
-
-```yaml
----
-url: "https://example.com/article"
-clipped_at: "2026-06-20T15:30:00.000Z"
-tags: ["research", "ai"]
----
-```
-
-If you had text selected on the page, it goes above the page as a quote (every line of it):
-
-```markdown
-> the chosen phrase
-
-# Article title
-
-Body text in Markdown...
-```
-
-Clipped notes are indexed straight away, so they show up in search, tags and task lists.
-
-## Settings
-
-In hnotes: **Settings → Web Clipper**. They're saved per workspace (`.hnotes/config/web-clipper.json`, in git with the rest of the workspace) and apply to the next clip.
-
-| Setting | Default | What it does |
+| Setting | Without it | What it does |
 |---|---|---|
-| Folder | _(workspace root)_ | Where clips go when the extension names no subfolder |
-| File name | `{date}-{slug}` | Tokens: `{date}` (YYYY-MM-DD), `{datetime}` (ISO), `{slug}` (from the title), `{domain}` (the site). `.md` is added; `/`, `:` and other characters that can't be in a file name become `-` |
-| Tags | _(none)_ | Added to every clip, as well as any tags sent with the clip |
-| Add the page's address | on | `url:` in the frontmatter |
-| Add when it was clipped | on | `clipped_at:` in the frontmatter |
-| Put selected text as a quote | on | The selection, as a `>` quote above the page |
+| Folder | The top of the workspace | Where clips go. A subfolder set in the extension's options goes first |
+| File name | `{date}-{slug}` | `{slug}` is the page's title, `{domain}` the site, and `{datetime}` the date and time |
+| Tags | None | Added to every clip |
+| Add the page's address | On | Saved as the attribute `url` |
+| Add when it was clipped | On | Saved as the attribute `clipped_at` |
+| Put selected text as a quote | On | Above the text of the page |
 
-## Troubleshooting
+## If it doesn't work
 
-**"Set endpoint and API key in Options"** — The popup loads with this message when the extension has no endpoint or no API key configured. Open Options and fill in both fields.
+- **Set endpoint and API key in Options:** the address or the key is missing.
+- **Could not reach server:** check that the address starts with `http://` or `https://` and opens in this browser. If it does, your server may not allow the extension: see the last step under "Connect it to hnotes".
+- **Server responded 401:** the key is wrong or has been deleted. Make a new one with Read + Write access.
+- **Workspace not found**, or **Server responded 404:** pick the workspace again in the options.
+- **Clips land in the wrong folder:** check the subfolder in the extension's options.
+- **Could not read any content from this page:** browsers don't let extensions read some pages, such as their own settings.
 
-**"Could not reach server: ..."** — Network/CORS error. Check:
+If your hnotes sits behind a login page of its own, such as one added by a proxy, the clipper has to be let through: see the server install guide.
 
-- The endpoint URL in Options starts with `http://` or `https://` and resolves in your browser.
-- The hnotes server is running and reachable from the browser's network context.
-- The server's `cors_extension_ids` includes your extension's ID (Chrome) or UUID (Firefox). See the **Configure the server's CORS allowlist** section above.
-- If using `cors_origins: ["*"]` on the server, that should already allow all origins.
+## If you used the old plugin
 
-**"Server responded 401."** — The API key is missing or doesn't have Write permission. Create a new key in **Settings → API Keys** with Write permission, paste it into the extension Options, and retry.
-
-**"Server responded 404."**: the workspace you picked no longer exists, or the server is an hnotes older than 0.55 (which needed the plugin). Re-pick the workspace in Options and check the server address.
-
-**"The server answered but didn't say where the note was saved."**: the server address probably isn't hnotes. Check it in Options.
-
-**"title is required" / "markdown is required"**: the page gave the extension nothing to save. Try another clip mode.
-
-**"Workspace '<uuid>' not found"** — The extension cached a workspace ID that no longer exists. Open Options, click **Refresh**, pick a different workspace, save, and retry.
-
-**The note lands in the workspace but the folder is wrong**: the extension's **Subfolder within the workspace** wins when it's set; otherwise the folder in **Settings → Web Clipper** is used.
-
-**Notes write to the global data dir instead of the workspace** — The extension is missing the `?workspace=<uuid>` query string. This happens if you cloned the extension's storage from an older Phase 1 build that pre-dates the workspace routing fix. Open Options, re-pick the workspace from the dropdown, save.
-
-**Chrome: `background.service_worker is currently disabled`** — Your Chrome build has service workers disabled (rare; usually a flag). The manifest declares `background.scripts` as a fallback; reload the extension.
-
-## Not done yet
-
-- **Duplicate detection** — Clipping the same URL twice creates two notes (the second gets a `-2` name). A later version could check for an existing note with the same `url:` and ask.
-- **Image downloading** — Inline images are kept as remote URLs. Phase 2 will download and rewrite them to `.assets/clippings/`.
-- **Store distribution** — Chrome Web Store and Firefox Add-ons publishing. Phase 3.
-- **Clip with preview** — Edit the converted Markdown in a popup before sending. Phase 3.
-- **PDF clipping** — Pair with the §55 PDF feature. Phase 3.
-- **Real Readability + Turndown in the popup** — Phase 1 uses plain-text extraction via `body.innerText` because the chrome.scripting sandbox can't ship the Readability + Turndown libraries. Phase 3 will ship a content-script migration that does proper article cleanup.
-
-## Building from source
-
-### Extension
-
-```bash
-cd web-clipper-extension
-npm install
-npm run build
-```
-
-Output: `web-clipper-extension/dist/`. `dist/` and `node_modules/` are gitignored.
-
-Typecheck only:
-
-```bash
-cd web-clipper-extension
-npm run typecheck
-```
-
-## Development workflow
-
-When iterating on the extension:
-
-1. Make your changes in `web-clipper-extension/src/`.
-2. `npm run build`.
-3. In Chrome: `chrome://extensions` → click the **reload** icon on the Web Clipper row.
-4. In Firefox: `about:debugging` → click **Reload** on the Web Clipper row.
-
-The server side is `src/clipper.rs` (naming, frontmatter) and `src/api/clip.rs` (the endpoint). Tests: `cargo test --bin hnotes-backend clip`.
-
-## See also
-
-- `documentation/api.md`, "Web Clipper": the `POST /api/v1/clip` endpoint.
+The clipper used to be a plugin. Remove **Web Clipper** under **Settings → Plugins** if it's still there. Its settings were copied to **Settings → Web Clipper**.

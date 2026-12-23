@@ -16,10 +16,8 @@ and callouts written in Obsidian open here unchanged.
 
 - The first line is `> [!type]`, optionally followed by a title.
 - A fold marker (`[!note]-` or `[!note]+`) and the type's capitalisation are
-  kept exactly as written. Folding itself isn't implemented yet; folded
-  callouts show open.
-- A blockquote that starts with a literal `[!…]` the editor typed is escaped
-  (`\[!note]`), so an ordinary quote never turns into a callout by accident.
+  kept exactly as written. Callouts can't be folded in hnotes: they always
+  show open.
 
 ## Types
 
@@ -27,7 +25,7 @@ The picker offers `note`, `summary`, `info`, `tip`, `warning`, `danger`,
 `question` and `quote`. Obsidian's other names are styled like their closest
 match (`abstract`/`tldr` → summary, `success`/`hint` → tip, `bug`/`error` →
 danger, `faq` → question, `cite` → quote…). Any other type is kept as written
-and shown in the note style. Colours come from each theme's semantic tokens.
+and shown in the note style. The colours follow your theme.
 
 ## Editing
 
@@ -37,12 +35,3 @@ and shown in the note style. Colours come from each theme's semantic tokens.
   next to it. Enter (or ↓) in the title moves into the body.
 - **Leave**: press Enter on an empty last line to continue below the callout.
 - **Remove**: the × in the header unwraps the callout and keeps its text.
-
-## Implementation
-
-`@utils/calloutNode.ts` (`CalloutNode`, registered in `editorConfig.ts`): a
-markdown-it core rule tags `> [!type]` blockquotes, which render as
-`<div data-callout>` and parse into a `callout` node (`content: 'block+'`,
-attrs `type`, `fold`, `title`). The serializer writes the marker line and the
-content under `> `. Round trips are exact — covered by `calloutNode.test.ts` and
-the rewrite-on-open regression test. Node view: `CalloutNodeView.svelte`.

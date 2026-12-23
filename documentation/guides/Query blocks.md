@@ -1,15 +1,10 @@
-# Query Fence (Unified Query Engine)
+# Query blocks
 
-A single ```` ```query ```` fenced code block that runs a live query over a
-**source** — either the note vault (`from: notes`) or a **database** (`from:
-<path>`) — and renders the results as a **table, list, board, or chart**. It
-replaces the old `dbquery` / `dataviz` / `notequery` fences with one syntax and
-one renderer (§67).
+A query block lists notes or database rows that match what you ask for, as a table, a list, a board or a chart. It stays in your note, and follows the changes you make in hnotes.
 
-Insert one with the **`/Query`** slash command, or type a fenced block whose
-info string is `query`.
+## Make one
 
-## Quick start
+Type `/query` and press Enter, or make a code block with the language `query`:
 
 ````
 ```query
@@ -17,120 +12,66 @@ from: notes
 where: status = draft
 sort: created desc
 fields: name, status, created
-view: table
 ```
 ````
 
-This lists every markdown note whose frontmatter `status` is `draft`, newest
-first, as a clickable table. Click a row to open the note. Edit a note's
-`status` and save — the table re-runs automatically.
+This lists every note that has the attribute `status` set to `draft`, newest first. Click one to open it.
 
-## Syntax reference
+## Settings
 
-Each line is `key: value`. Blank lines, `#` comments, and `--` comments are
-ignored. All keys are optional **except `from:`**.
+Write one per line. Only `from:` is required.
 
-| Key | Applies to | Description |
+| Setting | What it does | Example |
 |---|---|---|
-| `from:` | **required** | Source: `notes`, or a database path (e.g. `projects/tasks.hnotesdb`). |
-| `folder:` | notes | Restrict to notes in this folder subtree. |
-| `tag:` | notes | Restrict to notes carrying this tag. |
-| `where:` | both | A filter predicate. **Repeatable** — multiple `where:` lines are AND-combined. |
-| `sort:` | both | `key [asc\|desc]` (default `asc`). |
-| `limit:` | both | Maximum rows (positive integer). |
-| `fields:` | both | Comma-separated columns to display. |
-| `view:` | both | `table` (default), `list`, `board`, or `chart`. |
-| `board:` | both | Group-by column. **Required** when `view: board`. |
-| `chart:` | both | Chart type. **Required** when `view: chart`. One of `bar`, `line`, `pie`, `scatter`, `area`, `heatmap`, `treemap`. |
-| `x:` | both | Chart X column. **Required** when `view: chart`. |
-| `y:` | both | Chart Y: an aggregate (`count`, `avg`, `sum`, `min`, `max`) **or** a column name. Required when `view: chart`. |
-| `sql:` | both | **Escape hatch** — a raw `SELECT` used verbatim. It can run over several lines, up to the next `key:` line. When present, all shape keys above are ignored. |
+| `from:` | Where to look: `notes`, a database, or `$tasks` (see [Tasks](Tasks.md)) | `from: Projects/jobs.hnotesdb` |
+| `folder:` | Only notes in this folder and the folders below it | `folder: Projects/Lamp` |
+| `tag:` | Only notes with this tag | `tag: idea` |
+| `where:` | Only what matches a condition. Repeat it to add more: all of them must match | `where: status != done` |
+| `sort:` | The order. Add `desc` for highest or newest first | `sort: modified desc` |
+| `limit:` | At most this many | `limit: 10` |
+| `fields:` | The columns to show | `fields: name, created` |
+| `view:` | `table`, `list`, `board` or `chart`. A table if you leave it out | `view: list` |
 
-Column/field names must match `[A-Za-z0-9_][A-Za-z0-9_-]*`.
+`folder:` and `tag:` are for notes only. A line starting with `#` is a remark, and is skipped.
+
+When you rename or move a folder or database in hnotes, the block follows. See [Wikilinks and backlinks](Wikilinks%20and%20backlinks.md).
 
 ## Columns
 
-What you can put in `fields:`, `where:`, `sort:`, `board:`, `x:`, `y:`:
+Use these in `fields:`, `where:` and `sort:`.
 
-**`from: notes`** — implicit columns plus any frontmatter key:
+For notes: `name`, `path`, `folder`, `created`, `modified`, `word_count` and `tags`, and any of your own [Attributes](Attributes.md).
 
-| Column | Meaning |
+For a database: its column names. Capitals count in the path after `from:`. The file of a new database is named in small letters, so Jobs is `jobs.hnotesdb`.
+
+## Conditions
+
+| Condition | Matches |
 |---|---|
-| `name` | File name (no extension) |
-| `path` | Path within the workspace |
-| `folder` | Containing folder |
-| `created` / `modified` | Timestamps — displayed as local datetimes (`YYYY-MM-DD HH:MM`); filter/sort use the raw epoch-ms value |
-| `word_count` | Body word count |
-| `tags` | Comma-joined tags |
-| *any other* | A frontmatter key (resolved via `json_extract`) |
+| `where: status = draft` | exactly this |
+| `where: status != done` | anything else; notes without a `status` are left out too |
+| `where: word_count >= 200` | also `>`, `<` and `<=` |
+| `where: name contains lamp` | this text anywhere in it |
 
-`created`, `modified`, and `word_count` compare numerically; frontmatter values
-compare as strings.
-
-**`from: <database>`** — the database's own logical column names (e.g.
-`Status`, `title`). They're resolved to the underlying column IDs server-side.
-
-## Filters
-
-`where:` predicates are `key op value`:
-
-| Operator | Example |
-|---|---|
-| `=` `!=` | `where: status = draft` |
-| `>` `<` `>=` `<=` | `where: word_count >= 200` |
-| `contains` | `where: title contains plan` (substring match) |
-
-Notes-only shortcuts:
-
-```
-from: notes
-folder: research/papers     # this folder and its descendants
-tag: idea                   # notes tagged #idea
-where: status != done
-```
+Attributes are compared as text, so dates work with `<` and `>` when they're written like `2026-12-23`.
 
 ## Views
 
-### table (default)
+**Table.** Click a note's row to open it. The cells of a database can be edited right there, and the change is saved in the database.
 
-Shows the `fields:` columns. For databases the cells are **editable** when the
-result is editable; for notes the row is **read-only and opens the note** on
-click.
+**List.** Just the names. Click a note to open it.
 
-```query
-from: notes
-fields: name, status, created
-sort: created desc
-view: table
+**Board.** Cards grouped by the column you name in `board:`. Cards can't be dragged.
+
 ```
-
-### list
-
-One row per result (its `name`), click to open (notes).
-
-```query
 from: notes
-where: status = draft
-view: list
-```
-
-### board
-
-Kanban columns grouped by `board:`.
-
-```query
-from: notes
-where: status != done
-fields: name, status
 view: board
 board: status
 ```
 
-### chart
+**Chart.** Name the kind in `chart:`, what to group by in `x:`, and use `y: count` to count them. The kinds are `bar`, `line`, `pie`, `scatter`, `area`, `heatmap` and `treemap`.
 
-Renders with Chart.js. `count` aggregates by `x`; a column `y` plots X vs Y.
-
-```query
+```
 from: notes
 view: chart
 chart: bar
@@ -138,52 +79,31 @@ x: status
 y: count
 ```
 
-```query
-from: projects/tasks.hnotesdb
-view: chart
-chart: pie
-x: Status
-y: count
+To combine a column's numbers instead of counting, use `sum`, `avg`, `min` or `max` with the column's name, as in `y: sum(Hours)`. To plot two number columns against each other, name the second one in `y:`.
+
+## SQL
+
+For anything else, write the query yourself in SQL. It can run over several lines, up to the next setting:
+
+```
+from: Projects/jobs.hnotesdb
+sql: SELECT [Task], [Due date]
+     FROM data
+     WHERE [Due date] < date('now')
+     ORDER BY [Due date]
+view: list
 ```
 
-## Raw SQL escape hatch
+- The table is called `notes` for notes, `data` for a database and `tasks` for `$tasks`.
+- Put a database's column names in square brackets.
+- Read a note's attribute with `json_extract(fm, '$.status')`.
+- Add `path` in a query on notes to make the rows clickable.
+- With `sql:`, the settings `folder:`, `tag:`, `where:`, `sort:`, `limit:` and `fields:` are ignored.
 
-For anything the shape keys can't express, write SQL directly. It runs verbatim
-(read-only, single `SELECT`) against the source's table — `notes` for `from:
-notes`, `data` for a database. Frontmatter is in the `fm` JSON column.
+A query can only read, and it looks in one place at a time.
 
-```query
-from: notes
-sql: SELECT name, json_extract(fm, '$.priority') AS priority
-     FROM notes WHERE json_extract(fm, '$.priority') IN ('high','urgent')
-```
+## If it doesn't work
 
-## Behaviour
+A mistake shows as a red message under the block, saying what's wrong.
 
-- **Read-only vs editable**: notes results are read-only (click to open the
-  note); database results allow inline cell edits, written back to the database.
-- **Live refresh**: a query re-runs when its source changes — note saves for
-  `from: notes`, database edits for a database source.
-- **Errors**: a malformed config (bad `where:`, missing `from:`, etc.) renders a
-  red inline message under the fence rather than running.
-
-## v1 limits
-
-- **One source per query** — no cross-source joins (the old multi-source
-  `@from` glob from `dbquery` is not carried over).
-- **Charts**: only `count` is a meaningful aggregate; `avg/sum/min/max` emit
-  `AGG(*)` (dataviz parity). A note's non-count chart `y` is cast to a number.
-- **Frontmatter typing** is conservative — values are strings except the numeric
-  implicit note columns.
-
-## Implementation
-
-- Parser + SQL builder: `frontend/src/utils/queryConfig.ts`
-  (`parseQueryFence`, `buildQuerySQL`).
-- Renderer: `frontend/src/components/QueryEmbed.svelte`; chart via
-  `dataviz/ChartRenderer.svelte`. Dispatched by
-  `database/CodeBlockNodeView.svelte` for `language === 'query'`.
-- API: `runUnifiedQuery(from, sql, root?)` → `POST /query`.
-- Backend: `src/api/notequery.rs` (`post_query`) routes `from` to
-  `src/notequery/` (note projection) or `databases::query_database`.
-- Live refresh: `frontend/src/stores/notesRevision.svelte`.
+Blocks with the language `dbquery`, `dataviz` or `notequery`, from old versions of hnotes, show as plain code. Rewrite them as `query` blocks.

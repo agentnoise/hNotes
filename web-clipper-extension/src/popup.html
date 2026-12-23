@@ -127,13 +127,5 @@
     </div>
     <div class="hint">Set endpoint, API key, and workspace in Options.</div>
     <script type="module" src="./popup.ts"></script>
-    <script type="module">
-      document.getElementById("open-options").addEventListener("click", (e) => {
-        e.preventDefault();
-        if (browser.runtime.openOptionsPage) {
-          browser.runtime.openOptionsPage();
-        }
-      });
-    </script>
   </body>
 </html>

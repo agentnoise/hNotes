@@ -1,58 +1,30 @@
-# Transclusion (Note Embeds)
+# Embedding notes
 
-Embed another note — or just one of its sections — inside the current note with
-`![[…]]`. The embed renders live and read-only; edit the source note and the
-embed updates. The in-document complement to whiteboard note nodes (§59) — same
-"reference, don't copy" idea (§61).
+Show another note, or one section of it, inside the note you're writing. It's a live view, not a copy: when the other note changes, so does what you see.
 
-## Syntax
+## Embed a note
 
-| Write | Embeds |
+Type an exclamation mark and then a link, on a line of its own:
+
+| Type | You see |
 |---|---|
-| `![[Other Note]]` | The whole note body (frontmatter stripped). |
-| `![[Other Note#Heading]]` | Just that heading's section — from the heading to the next same-or-higher heading (deeper sub-headings are included). |
+| `![[Lamp wiring]]` | The whole note |
+| `![[Lamp wiring#Parts]]` | Only the section under the heading "Parts", with its subheadings |
 
-- The target is resolved the same way as a `[[wikilink]]` (by note name, case-
-  insensitively, or by `folder/Name`).
-- `#Heading` matches the heading's **visible** text, case-insensitively and
-  ignoring inline markdown — e.g. `![[Note#Remove the tagline]]` matches a
-  heading written `# R~~emove the tagline~~`.
+It turns into an embed when you type the last `]]`.
 
-## How to insert one
+Names work as in any link: see [Wikilinks and backlinks](Wikilinks%20and%20backlinks.md). If two notes have the same name, write the folder too, as in `![[Projects/Lamp/Notes]]`. Capitals don't matter.
 
-Type `![[` followed by the note name and `]]` — when you close the brackets it
-becomes an embed. `![[Name#Section]]` adds a section anchor. Pasting or opening a
-note that already contains `![[…]]` renders the embeds too (it round-trips
-through markdown).
+If you rename the other note in hnotes, the embed follows. If you change the heading, it doesn't, so change it in the embed too.
 
-## Behaviour
+## Edit what's embedded
 
-- **Read-only**: the embed shows the source content; edit happens in the source
-  note. A header (`⧉ Source Name › Section`) opens the source on click.
-- **Live refresh**: saving the source note re-renders every embed of it.
-- **Missing target / section**: renders a small inline stub
-  ("Note not found" / "Section not found") instead of failing.
-- **Self-embed**: `![[This Note]]` renders a "a note can't embed itself" stub.
-- **Nested embeds**: an `![[…]]` *inside* an embedded note renders as a plain
-  link, not a recursive embed — embeds are one level deep, which is what keeps
-  cycles (A → B → A) from looping.
+An embed can't be edited in place. Click its name at the top to open the note, and change it there.
 
-## v1 limits
+## If something's missing
 
-- **Sections, not blocks** — `![[note#^blockid]]` (single-block embeds) is not
-  supported.
-- **Read-only** — no edit-in-place writing back to the source.
-- **One level deep** — nested embeds render as links (see above).
-- Insertion is by typing / markdown; there's no slash-command or note-picker for
-  it yet.
+- **Note not found** or **Section not found:** check the spelling of the name or heading.
+- **A note can't embed itself:** the embed points at the note it's in.
+- **An embed inside the embedded note shows as a link:** embeds go one level deep.
 
-## Implementation
-
-- Node + markdown round-trip: `frontend/src/utils/transclusionNode.ts`
-  (`TransclusionNode` — block atom; markdown-it block rule + `addStorage`
-  serialize + an input rule). Registered in `@utils/editorConfig.ts`.
-- Section slicing: `frontend/src/utils/sectionSlice.ts`
-  (`stripFrontmatter`, `extractSection`, `resolveTransclusionBody`).
-- Renderer: `frontend/src/components/TransclusionNodeView.svelte` — resolves via
-  `resolveWikilink`, fetches with `getNote`, renders sanitized HTML through
-  `renderMarkdown`; live refresh via `@stores/notesRevision.svelte`.
+You can embed a whole note or a section, but not a single paragraph.

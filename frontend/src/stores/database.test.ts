@@ -38,6 +38,7 @@ import {
   resetStore,
   getWorkspaceRoot,
   setWorkspaceRoot,
+  getAnyDbRevision,
   getDbRevision,
 } from './database.svelte';
 
@@ -305,6 +306,14 @@ describe('database store', () => {
       vi.mocked(updateRow).mockRejectedValueOnce(new Error('network'));
       await updateCell('rev-db', 'row_x', 'col_x', 'v');
       expect(getDbRevision('rev-db')).toBe(before);
+    });
+
+    it('counts a path with and without its extension as one, and in the total', async () => {
+      const [one, all] = [getDbRevision('rev-db.hnotesdb'), getAnyDbRevision()];
+      vi.mocked(updateRow).mockResolvedValueOnce({ id: 'row_01', fields: {}, created_at: '', updated_at: '' });
+      await updateCell('rev-db', 'row_01', 'col_01', 'x');
+      expect(getDbRevision('rev-db.hnotesdb')).toBe(one + 1);
+      expect(getAnyDbRevision()).toBe(all + 1);
     });
 
     it('tracks separate revisions for different paths', async () => {

@@ -1,77 +1,46 @@
 /**
- * Background service worker.
- *
- * Two responsibilities:
- *  1. Register a context-menu item "Clip selection to hnotes" on install
- *     (the user can right-click a text selection to trigger a clip).
- *  2. Handle the context-menu click: same as the popup's "Clip selection"
- *     path — but executed in the background so the user doesn't need to
- *     keep the popup open.
- *
- * The actual conversion + POST happens here directly (we don't dispatch
- * to the popup). We use the same plain-text extraction as the popup —
- * the chrome.scripting sandbox can't ship Readability/Turndown without
- * a content-script migration (Phase 3).
+ * Background script: the right-click menu item "Clip selection to hnotes".
+ * There's no window to show a result in, so the extension's icon shows a mark
+ * for a few seconds, and its tooltip says what happened.
  */
 
-import { ClipRequest, loadSettings } from "./types";
-import { ClipError, sendClip } from "./api";
+import { clipTab } from "./capture";
+import { ext } from "./ext";
+import { loadSettings } from "./types";
 
 const CONTEXT_MENU_ID = "clip-selection-to-hnotes";
+const DEFAULT_TITLE = "Clip to hnotes";
+const BADGE_MS = 5000;
 
-browser.runtime.onInstalled.addListener(() => {
-  browser.contextMenus.create({
+ext.runtime.onInstalled.addListener(() => {
+  ext.contextMenus.create({
     id: CONTEXT_MENU_ID,
     title: "Clip selection to hnotes",
     contexts: ["selection"],
   });
 });
 
-browser.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== CONTEXT_MENU_ID || !tab?.id) return;
-  const selection = info.selectionText?.trim() ?? "";
-  if (!selection) return;
+ext.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== CONTEXT_MENU_ID || tab?.id === undefined) return;
   try {
-    await clipFromBackground(tab, selection);
+    const settings = await loadSettings();
+    if (!settings.endpoint || !settings.apiKey) {
+      throw new Error("Set endpoint and API key in Options.");
+    }
+    const path = await clipTab({ ...tab, id: tab.id }, "selection", settings, info.frameId);
+    await showResult("✓", "#1f5a2c", `Clipped to ${path}`);
   } catch (err) {
-    // Best-effort error surface — no popup to show in. The browser will
-    // silently swallow background errors. A real-world enhancement would
-    // open a notification or write to chrome.storage for the popup to
-    // surface on next open. Phase 1: log + show console error only.
-    console.error("[web-clipper] background clip failed:", err);
+    console.error("[web-clipper] clipping the selection failed:", err);
+    await showResult("!", "#8a1a1a", `Not clipped: ${err instanceof Error ? err.message : err}`);
   }
 });
 
-async function clipFromBackground(
-  tab: browser.tabs.Tab,
-  selection: string,
-): Promise<void> {
-  const settings = await loadSettings();
-  if (!settings.endpoint || !settings.apiKey) {
-    throw new Error("Configure endpoint + API key in extension Options.");
-  }
-  const markdown = `# ${tab.title || "Clipped selection"}\n\n> ${selection}\n`;
-  const body: ClipRequest = {
-    title: tab.title || "Clipped selection",
-    url: tab.url ?? "",
-    markdown,
-    // Already quoted in `markdown`.
-    selection: null,
-    clipped_at: new Date().toISOString(),
-    tags: [],
-    workspace: settings.workspaceSubfolder,
-  };
-  const response = await sendClip(
-    settings.endpoint,
-    settings.apiKey,
-    settings.workspaceId,
-    body,
-  );
-  if (!response.path) {
-    throw new ClipError(
-      "Server returned 200 but no clip path in the response",
-      200,
-      "server",
-    );
-  }
+async function showResult(mark: string, color: string, title: string): Promise<void> {
+  await ext.action.setBadgeBackgroundColor({ color });
+  await ext.action.setBadgeText({ text: mark });
+  await ext.action.setTitle({ title });
+  setTimeout(() => {
+    void ext.action.setBadgeText({ text: "" });
+    void ext.action.setTitle({ title: DEFAULT_TITLE });
+  }, BADGE_MS);
 }

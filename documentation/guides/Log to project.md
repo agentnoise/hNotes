@@ -1,4 +1,4 @@
-# Log to project (§76)
+# Log to project
 
 A line written in the journal can also go into a project's build log, without moving it: the text stays in the note, a copy goes under the day's date in the project's `Log.md`, and each links to the other.
 
@@ -17,17 +17,7 @@ After logging:
 
 New projects made from the built-in Project template start with an empty `Log.md`. An existing workspace's own Project template is not changed; the log is created the first time something is logged.
 
-## API
 
-`POST /api/v1/project-log?root=` with `{ project, text, date?, source? }`:
+## From an AI app
 
-- `project`: the project folder, workspace-relative; must exist and not be hidden.
-- `text`: markdown; not empty.
-- `date`: `YYYY-MM-DD`, default the server's today.
-- `source`: the note the text came from, linked from the entry.
-
-Returns `{ log_path, date, link, project_name, created }`, where `link` is `<project>/Log#YYYY-MM-DD` (the wikilink target the editor inserts). An existing `log.md` in any letter case is reused. The note is written through `notes::create_note` / `notes::update_note` (indexes, plugin events), and a log changed since it was read is refused, not overwritten.
-
-MCP: the `log_to_project` tool (Write keys) does the same, taking a project folder name (looked up in Today's projects folder) or path. When that day has a daily note (the workspace's daily-note folder, matched by date as in §75), the entry links to it and the daily note gets a line `Logged to [[<project>/Log#YYYY-MM-DD|<Project>]]: <first line>`.
-
-Code: `src/mdtext/mod.rs` (`add_log_entry`, `entry_with_source`, shared `append_text`), `src/api/project_log.rs`, `src/api/mcp/write.rs`; frontend `@stores/logToProject.svelte`, `@utils/projectLog`, `@api/projectLog`, `LogToProjectModal.svelte`.
+An app connected over MCP can log to a project too, if its key can write. When that day has a daily note, the entry links to it, and the daily note gets a line that links back. See [Connecting AI apps (MCP)](Connecting%20AI%20apps%20%28MCP%29.md).

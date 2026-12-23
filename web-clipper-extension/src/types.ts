@@ -24,6 +24,8 @@
  *   folder chosen in hnotes' Web Clipper settings.
  */
 
+import { ext } from "./ext";
+
 export type ClipMode = "article" | "selection" | "page";
 
 export interface Settings {
@@ -49,7 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** Read settings from `browser.storage.local`. */
 export async function loadSettings(): Promise<Settings> {
-  const stored = await browser.storage.local.get({
+  const stored = await ext.storage.local.get({
     endpoint: "",
     apiKey: "",
     workspaceId: "",
@@ -65,12 +67,19 @@ export async function loadSettings(): Promise<Settings> {
 
 /** Write settings to `browser.storage.local`. */
 export async function saveSettings(settings: Settings): Promise<void> {
-  await browser.storage.local.set({
+  await ext.storage.local.set({
     endpoint: settings.endpoint,
     apiKey: settings.apiKey,
     workspaceId: settings.workspaceId,
     workspaceSubfolder: settings.workspaceSubfolder,
   });
+}
+
+/** What `extract.ts` reads from a page. */
+export interface PageContent {
+  title: string;
+  markdown: string;
+  selection: string | null;
 }
 
 /** Body shape for `POST /api/v1/clip`. */
