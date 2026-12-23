@@ -687,6 +687,7 @@
   --nb-tab-plum: #8E3F7C;
   --nb-tab-olive: #63651F;
   --nb-picture: none;
+  --nb-chat: #1D4F91;
 }
 [data-layout="notebook"][data-theme="notebook-dark"] {
   --nb-cover: #10181B;
@@ -706,6 +707,7 @@
   --nb-tab-plum: #9A4A88;
   --nb-tab-olive: #6C6E2A;
   --nb-picture: brightness(0.78);
+  --nb-chat: #9DC0EA;
 }
 
 /* Views made for the wide Classic frame, inside a leaf. A leaf has its own
@@ -713,14 +715,9 @@
 [data-layout="notebook"] .leaf .file-tree {
   background: none;
 }
-[data-layout="notebook"] .leaf .today__measure {
-  padding: 4px 28px 32px;
-}
-[data-layout="notebook"] .leaf .today__grid {
-  grid-template-columns: minmax(0, 1fr);
-}
 
-/* The note sits under the book's own line of links, so it needs less air. */
+/* The page sits under the book's own line of links, so it needs less air. */
+[data-layout="notebook"] .nb-page .today__measure,
 [data-layout="notebook"] .nb-page .note-editor__measure {
   padding-top: 20px;
 }
@@ -782,4 +779,64 @@
 /* Room for the drop cap when the first paragraph is a single line. */
 [data-layout="notebook"] .nb-page .note-editor__measure.drop-cap .ProseMirror > p:first-of-type:not(:has(> br:only-child)) {
   min-height: 3.4em;
+}
+
+/* The margin: kept chat answers and small pictures beside the paragraph
+ * before them. @utils/marginLayout puts them there and sets data-margin. */
+[data-layout="notebook"] .note-editor__measure[data-margin] {
+  --margin-width: clamp(160px, 27%, 230px);
+  max-width: 960px;
+}
+[data-layout="notebook"] .note-editor__measure[data-margin] .ProseMirror {
+  position: relative;
+  box-sizing: border-box;
+  padding-right: calc(var(--margin-width) + 28px);
+}
+[data-layout="notebook"] .note-editor__measure[data-margin] .image-align-margin {
+  margin: 6px 0 0;
+}
+[data-layout="notebook"] .note-editor__measure[data-margin] .image-align-margin .image-frame {
+  width: 100% !important;
+}
+[data-layout="notebook"] .image-align-margin .image-toolbar {
+  flex-wrap: wrap;
+}
+[data-layout="notebook"] .image-align-margin .image-caption {
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-style: normal;
+  line-height: 1.35;
+}
+
+[data-layout="notebook"] .callout[data-callout="chat" i] {
+  margin: 4px 0 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--nb-chat);
+  border-radius: 6px;
+  background: none;
+}
+[data-layout="notebook"] .note-editor__measure[data-margin] .ProseMirror > .node-callout > .callout[data-callout="chat" i] {
+  margin: 4px 0 0;
+}
+[data-layout="notebook"] .callout[data-callout="chat" i] .callout__head {
+  flex-wrap: wrap;
+  gap: 0 10px;
+  font-family: var(--font-ui);
+  line-height: 1.35;
+}
+[data-layout="notebook"] .callout[data-callout="chat" i] .callout__body {
+  color: var(--nb-chat);
+  font-size: 17px;
+  font-style: italic;
+  line-height: 1.4;
+}
+[data-layout="notebook"] .callout[data-callout="chat" i] .callout__body p {
+  margin: 0 0 6px;
+}
+[data-layout="notebook"] .callout[data-callout="chat" i] .callout__body > :last-child,
+[data-layout="notebook"] .callout[data-callout="chat" i] .callout__body > div > :last-child {
+  margin-bottom: 0;
+}
+[data-layout="notebook"] .callout[data-callout="chat" i] .callout__body strong {
+  color: inherit;
 }

@@ -9,7 +9,7 @@
 import { safeGetItem, safeSetItem } from '@utils/storage';
 import { closeChatPanel, getIsOpen as isChatOpen, openChatPanel } from '@stores/aiChatPanel.svelte';
 
-export type Leaf = 'contents' | 'today' | 'chat';
+export type Leaf = 'contents' | 'chat';
 export type Page = 'left' | 'right';
 
 /** What a view that takes both pages has given its left page to: the folder,

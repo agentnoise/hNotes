@@ -6,9 +6,11 @@
    */
   import { NodeViewWrapper, NodeViewContent } from 'svelte-tiptap';
   import type { NodeViewProps } from '@tiptap/core';
+  import { isNotebookLayout } from '@stores/layout.svelte';
   import { CALLOUT_TYPES, calloutStyle, calloutDefaultTitle } from '@utils/calloutNode';
+  import { CHAT_NOTE } from '@utils/marginNotes';
 
-  const { node, updateAttributes, editor, getPos }: NodeViewProps = $props();
+  const { node, updateAttributes, deleteNode, editor, getPos }: NodeViewProps = $props();
 
   const type = $derived((node.attrs.type as string) || 'note');
   const title = $derived((node.attrs.title as string) ?? '');
@@ -18,13 +20,15 @@
     (CALLOUT_TYPES as readonly string[]).includes(type.toLowerCase()) ? CALLOUT_TYPES : [type, ...CALLOUT_TYPES],
   );
   const editable = $derived(editor.isEditable);
+  /** A kept chat answer: the question over it, in the margin (Notebook). */
+  const chat = $derived(isNotebookLayout() && type.toLowerCase() === CHAT_NOTE);
 
   function setType(e: Event): void {
     updateAttributes({ type: (e.currentTarget as HTMLSelectElement).value });
   }
 
   function setTitle(e: Event): void {
-    updateAttributes({ title: (e.currentTarget as HTMLInputElement).value.replace(/[\r\n]+/g, ' ') });
+    updateAttributes({ title: (e.currentTarget as HTMLInputElement | HTMLTextAreaElement).value.replace(/[\r\n]+/g, ' ') });
   }
 
   function onTitleKey(e: KeyboardEvent): void {
@@ -45,7 +49,24 @@
 
 <NodeViewWrapper as="div" class="callout callout--{style}" data-callout={type}>
   <div class="callout__head" contenteditable="false">
-    {#if editable}
+    {#if chat}
+      <span class="chat-note__label">{title ? 'You asked' : 'Chat'}</span>
+      {#if editable}
+        <button class="chat-note__button" type="button" onclick={unwrap} title="Make it part of the text">Into the text</button>
+        <button class="chat-note__button" type="button" onclick={() => deleteNode()}>Remove</button>
+        <textarea
+          class="chat-note__question"
+          rows={Math.max(1, Math.ceil(title.length / 20))}
+          value={title}
+          placeholder="Add a question"
+          oninput={setTitle}
+          onkeydown={onTitleKey}
+          aria-label="Question"
+        ></textarea>
+      {:else if title}
+        <span class="chat-note__question">{title}</span>
+      {/if}
+    {:else if editable}
       <select class="callout__type" value={type.toLowerCase()} onchange={setType} aria-label="Callout type">
         {#each options as t (t)}
           <option value={t.toLowerCase()}>{calloutDefaultTitle(t)}</option>
@@ -163,5 +184,53 @@
   /* Body paragraphs keep the editor's reading face but sit tighter. */
   :global(.callout__body > :last-child) {
     margin-bottom: 0.6em;
+  }
+
+  /* A kept chat answer in the Notebook layout. */
+  .chat-note__label {
+    margin-right: auto;
+    font-size: 14.5px;
+    color: var(--color-text-secondary);
+  }
+  .chat-note__question {
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-text-heading);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    resize: none;
+    field-sizing: content;
+  }
+  /* No question: room for one while the answer is being edited. */
+  :global(.callout:not(:focus-within)) .chat-note__question:placeholder-shown {
+    display: none;
+  }
+  /* Shown when pointed at or written in, and always on a touch screen. */
+  .chat-note__button {
+    order: 1;
+    padding: 2px 0;
+    border: none;
+    background: none;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 14.5px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .chat-note__button:hover {
+    color: var(--color-text-primary);
+  }
+  @media (hover: hover) {
+    :global(.callout:not(:hover, :focus-within)) .chat-note__button {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
   }
 </style>

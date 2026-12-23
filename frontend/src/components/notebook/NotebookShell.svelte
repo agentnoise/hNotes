@@ -11,7 +11,6 @@
   import AppRouter from '@components/AppRouter.svelte';
   import FileTree from '@components/FileTree.svelte';
   import TagsPanel from '@components/TagsPanel.svelte';
-  import TodayView from '@components/TodayView.svelte';
   import AiChatPanel from '@components/AiChatPanel.svelte';
   import BookLeaf from '@components/notebook/BookLeaf.svelte';
   import ArrangeFolders from '@components/notebook/ArrangeFolders.svelte';
@@ -61,7 +60,6 @@
   import { openLogToProject } from '@stores/logToProject.svelte';
   import { getCurrentBanner } from '@stores/noteEditor.svelte';
   import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
-  import { getDailyNotePath } from '@stores/dailyNote.svelte';
   import { getActiveWorkspaceId, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getIsConfigured, loadConfig } from '@stores/aiConfig.svelte';
   import { closeGraph, isOpen as isIndexOpen, openGraph } from '@stores/globalGraph.svelte';
@@ -260,13 +258,11 @@
   });
 
   // Something was opened. A one-page window turns to it, except for a
-  // folder's own page: a folder is chosen to see what's in it. Today is
-  // never shown on both pages at once.
+  // folder's own page: a folder is chosen to see what's in it.
   $effect(() => {
     const tab = active;
     untrack(() => {
       if (tab) rememberPage(tab);
-      if (tab === TAB_TODAY && getLeaf() === 'today') closeLeaf();
       if (!isOnePage() || !tab || isOverviewNotePath(tab)) return;
       closeLeaf();
       turnTo('right');
@@ -378,14 +374,11 @@
     return () => window.removeEventListener('popstate', onPopstate);
   });
 
+  /** Today is a page like any other; what is folded out beside it stays. */
   function showToday(): void {
-    if (active === TAB_TODAY) {
-      closeLeaf();
-      closeInsert();
-      turnTo('right');
-      return;
-    }
-    toggleLeaf('today');
+    openTab(TAB_TODAY);
+    if (onePage) closeLeaf();
+    turnTo('right');
   }
 
   function openFolder(node: FileNode): void {
@@ -538,12 +531,6 @@
             {/if}
           </div>
         </BookLeaf>
-      {:else if leaf === 'today'}
-        <BookLeaf label="Today">
-          {#key getActiveWorkspaceId()}
-            <TodayView noteOpenBeside={active === getDailyNotePath()} />
-          {/key}
-        </BookLeaf>
       {:else if leaf === 'chat'}
         <BookLeaf label="Chat" bare={getIsConfigured()}>
           <AiChatPanel />
@@ -631,7 +618,7 @@
 
   <nav class="nb-tabs" aria-label="Notebook tabs">
     {#if !onePage}
-      {@render edgeTab('Today', 'var(--nb-today)', leaf === 'today' || (active === TAB_TODAY && !insert), showToday, 'tab--today')}
+      {@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !insert, showToday, 'tab--today')}
       {@render edgeTab('Contents', 'var(--nb-tab-plain)', leaf === 'contents', () => toggleLeaf('contents'), 'tab--plain')}
       <span class="nb-gap"></span>
     {/if}
@@ -653,7 +640,7 @@
       <button type="button" aria-pressed={leaf === 'contents'} onclick={() => toggleLeaf('contents')}>
         <List size={20} strokeWidth={2} aria-hidden="true" /> Contents
       </button>
-      <button type="button" aria-pressed={leaf === 'today' || (active === TAB_TODAY && !insert)} onclick={showToday} disabled={!ready}>
+      <button type="button" aria-pressed={active === TAB_TODAY && !insert && !leftShown} onclick={showToday} disabled={!ready}>
         <Sun size={20} strokeWidth={2} aria-hidden="true" /> Today
       </button>
       <button type="button" aria-pressed={findOpen} onclick={() => (findOpen = !findOpen)} disabled={!ready}>

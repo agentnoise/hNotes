@@ -20,7 +20,9 @@ import { Node } from '@tiptap/core';
 import { SvelteNodeViewRenderer } from 'svelte-tiptap';
 import ImageNodeView from '@components/ImageNodeView.svelte';
 
-export type ImageAlignment = 'left' | 'center' | 'right';
+/** `margin`: beside the paragraph above it (Notebook layout). Elsewhere it
+ *  shows on the left. */
+export type ImageAlignment = 'left' | 'center' | 'right' | 'margin';
 
 export interface ImageNodeAttributes {
   src: string;
@@ -45,7 +47,7 @@ declare module '@tiptap/core' {
   }
 }
 
-const ALIGNMENTS: ImageAlignment[] = ['left', 'center', 'right'];
+const ALIGNMENTS: ImageAlignment[] = ['left', 'center', 'right', 'margin'];
 const DEFAULT_WIDTH = '100%';
 const DEFAULT_ALIGNMENT: ImageAlignment = 'left';
 
@@ -215,6 +217,9 @@ export const ImageNode = Node.create({
             const enc = encodeCommentAttrs(node.attrs.width, node.attrs.alignment);
             state.write(`<!--hnote-img:${enc}-->`);
           }
+          // Or the next block is written on the same line, and is read back
+          // as plain text.
+          state.closeBlock(node);
         },
         parse: {
           setup(this: { editor: any; options: any }, md: any) {

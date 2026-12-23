@@ -39,7 +39,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('leaves', () => {
   it('has one open at a time, chat included', () => {
-    openLeaf('today');
+    openLeaf('contents');
     openLeaf('chat');
     expect(getLeaf()).toBe('chat');
     expect(getIsOpen()).toBe(true);
@@ -56,7 +56,7 @@ describe('leaves', () => {
     expect(getIsOpen()).toBe(false);
   });
   it('shows the page, not an older leaf, after chat opened from elsewhere is closed', () => {
-    openLeaf('today');
+    openLeaf('contents');
     openChatPanel();
     dropLeafUnderChat();
     closeChatPanel();
@@ -105,7 +105,7 @@ describe('the left page', () => {
     expect(getUnfolded()).toEqual(['B']);
   });
   it('goes to a row or the folder beside a wide view, in place of a leaf', () => {
-    openLeaf('today');
+    openLeaf('contents');
     openBeside({ show: 'row', id: 'r1' });
     expect(getLeaf()).toBeNull();
     expect(getOpenRow()).toBe('r1');
