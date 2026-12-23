@@ -11,7 +11,8 @@
  *   fields: name, status
  *   view:   table | list | board
  *   board:  status             # required for view: board
- *   sql:    SELECT … FROM …     # escape hatch — used verbatim, shape keys ignored
+ *   sql:    SELECT … FROM …     # escape hatch — used verbatim, shape keys ignored;
+ *                              # runs on until the next `key:` line
  *
  * Column names are *logical*: for `from: notes` the backend has implicit
  * columns (path/name/folder/created/modified/word_count/tags) and frontmatter
@@ -61,6 +62,9 @@ const NOTE_IMPLICIT = new Set([
 const NOTE_NUMERIC = new Set(['created', 'modified', 'word_count']);
 /** Note columns stored as epoch milliseconds — displayed as local datetimes. */
 const NOTE_DATE = new Set(['created', 'modified']);
+/** The start of a `key: value` line. The server's `Rewriter::new_query`
+ *  (src/links.rs) reads fences by the same rules: keep the two in step. */
+const SETTING_RE = /^\w+\s*:/;
 const KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
 
 function isValidKey(key: string): boolean {
@@ -99,21 +103,31 @@ export function parseQueryFence(body: string): { config: QueryConfig | null; err
   let x: string | undefined;
   let y: string | undefined;
   let rawSql: string | undefined;
+  let inSql = false;
 
   for (const rawLine of body.split('\n')) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#') || line.startsWith('--')) continue;
+    if (inSql && !SETTING_RE.test(line)) {
+      rawSql = rawSql ? `${rawSql}\n${line}` : line;
+      continue;
+    }
+    inSql = false;
     const idx = line.indexOf(':');
     if (idx === -1) continue;
     const key = line.slice(0, idx).trim().toLowerCase();
     const value = line.slice(idx + 1).trim();
+    if (key === 'sql') {
+      inSql = true;
+      rawSql = value || undefined;
+      continue;
+    }
     if (!value) continue;
 
     switch (key) {
       case 'from': from = value; break;
       case 'folder': folder = value; break;
       case 'tag': tag = value; break;
-      case 'sql': rawSql = value; break;
       case 'where': {
         const p = parsePredicate(value);
         if (!p) return { config: null, error: `Invalid "where: ${value}"` };

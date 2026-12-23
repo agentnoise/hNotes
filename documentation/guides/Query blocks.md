@@ -44,7 +44,7 @@ ignored. All keys are optional **except `from:`**.
 | `chart:` | both | Chart type. **Required** when `view: chart`. One of `bar`, `line`, `pie`, `scatter`, `area`, `heatmap`, `treemap`. |
 | `x:` | both | Chart X column. **Required** when `view: chart`. |
 | `y:` | both | Chart Y: an aggregate (`count`, `avg`, `sum`, `min`, `max`) **or** a column name. Required when `view: chart`. |
-| `sql:` | both | **Escape hatch** — a raw `SELECT` used verbatim. When present, all shape keys above are ignored. |
+| `sql:` | both | **Escape hatch** — a raw `SELECT` used verbatim. It can run over several lines, up to the next `key:` line. When present, all shape keys above are ignored. |
 
 Column/field names must match `[A-Za-z0-9_][A-Za-z0-9_-]*`.
 

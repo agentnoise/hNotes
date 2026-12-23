@@ -9,6 +9,9 @@
 
 use std::collections::HashMap;
 
+use sqlparser::dialect::SQLiteDialect;
+use sqlparser::tokenizer::{Location, Token, Tokenizer};
+
 use crate::storage::FileNode;
 
 const KNOWN_EXTS: [&str; 4] = [".md", ".hnotesdb", ".whiteboard", ".wnote"];
@@ -246,8 +249,9 @@ impl Rewriter {
         map_links(markdown, &mut |link| self.new_inner(link.inner, link.place, broken), &mut |body| self.new_query(body))
     }
 
-    /// A query block's lines (`from:`, `folder:`, `where: folder = …`) with
-    /// moved paths replaced. `sql:` is left alone: its text could mean anything.
+    /// A query block's lines (`from:`, `folder:`, `where: folder = …`, `sql:`)
+    /// with moved paths replaced. Reads the block as `parseQueryFence` does
+    /// (`frontend/src/utils/queryConfig.ts`): keep the two in step.
     fn new_query(&self, body: &str) -> Option<String> {
         let setting = |line: &'_ str| -> Option<(String, usize, usize)> {
             let colon = line.find(':')?;
@@ -259,10 +263,28 @@ impl Rewriter {
         // The last `from:` counts, as in the app's parser. Only these sources
         // have a `path` and `folder` of their own.
         let from = body.lines().filter_map(|l| setting(l).filter(|(k, s, e)| k == "from" && s < e).map(|(_, s, e)| &l[s..e])).next_back();
-        let has_note_paths = from.is_some_and(|f| f == "notes" || f.starts_with('$'));
+        let has_note_paths = from.is_some_and(|f| f == "notes" || f == "$tasks" || f.strip_suffix(".hnotesdb").unwrap_or(f) == ".hnotes/tasks");
         let mut out = String::with_capacity(body.len());
         let mut changed = false;
+        // The lines of the SQL being read: the text before, in and after it.
+        let mut sql: Option<Vec<(&str, &str, &str)>> = None;
         for line in body.split_inclusive('\n') {
+            let text = line.trim_start_matches([' ', '\t', '>']);
+            let start = line.len() - text.len();
+            let text = text.trim_end();
+            let word = text.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            let is_setting = word.len() < text.len() && word.trim_start().starts_with(':');
+            if let Some(lines) = sql.as_mut().filter(|_| !is_setting) {
+                // Blank lines and comments aren't part of it.
+                let end = if text.starts_with('#') || text.starts_with("--") { start } else { start + text.len() };
+                lines.push((&line[..start], &line[start..end], &line[end..]));
+                continue;
+            }
+            changed |= self.push_sql(sql.take(), &mut out);
+            if let Some((_, start, end)) = setting(line).filter(|(key, ..)| has_note_paths && key == "sql") {
+                sql = Some(vec![(&line[..start], &line[start..end], &line[end..])]);
+                continue;
+            }
             let new = setting(line).and_then(|(key, start, end)| {
                 let value = &line[start..end];
                 let (new, start) = match key.as_str() {
@@ -274,7 +296,7 @@ impl Rewriter {
                         let old = rest.trim_start();
                         let new = match column {
                             "folder" => self.new_folder(old)?,
-                            "path" => self.before.files.iter().find(|f| *f == old).map(|f| self.moved(f)).filter(|n| n != old)?,
+                            "path" => self.new_file(old)?,
                             _ => return None,
                         };
                         (new, end - old.len())
@@ -286,7 +308,18 @@ impl Rewriter {
             changed |= new.is_some();
             out.push_str(new.as_deref().unwrap_or(line));
         }
+        changed |= self.push_sql(sql, &mut out);
         changed.then_some(out)
+    }
+
+    fn push_sql(&self, lines: Option<Vec<(&str, &str, &str)>>, out: &mut String) -> bool {
+        let Some(lines) = lines else { return false };
+        let sql = lines.iter().map(|l| l.1).collect::<Vec<_>>().join("\n");
+        let new = self.new_sql(&sql).filter(|new| new.split('\n').count() == lines.len());
+        for ((before, _, after), text) in lines.iter().zip(new.as_ref().unwrap_or(&sql).split('\n')) {
+            out.extend([*before, text, *after]);
+        }
+        new.is_some()
     }
 
     /// The new path of a database named in a query, with or without extension.
@@ -301,6 +334,114 @@ impl Rewriter {
         // `from: notes` alone means every note, not a database of that name.
         let short = new.strip_suffix(EXT).filter(|s| value == bare && *s != "notes");
         Some(short.map(str::to_string).unwrap_or(new))
+    }
+
+    /// SQL with moved paths replaced. Only text compared with the
+    /// `path` or `folder` column counts as a path (`=`, `!=`, `IS`, `IN`,
+    /// `LIKE`, `GLOB`); all else stays as typed.
+    fn new_sql(&self, sql: &str) -> Option<String> {
+        let tokens = Tokenizer::new(&SQLiteDialect {}, sql).tokenize_with_location().ok()?;
+        let tokens: Vec<_> = tokens.into_iter().filter(|t| !matches!(t.token, Token::Whitespace(_))).collect();
+        let token = |i: usize| tokens.get(i).map(|t| &t.token);
+        let is_word = |i: usize, word: &str| matches!(token(i), Some(Token::Word(w)) if w.quote_style.is_none() && w.value.eq_ignore_ascii_case(word));
+        let is_equals = |i: usize| matches!(token(i), Some(Token::Eq | Token::DoubleEq | Token::Neq));
+        // Part of a longer expression, such as `'Shop/' || name`.
+        let is_joined = |from: usize, to: usize| {
+            let concat = |i: usize| token(i) == Some(&Token::StringConcat);
+            concat(to + 1) || (from > 0 && concat(from - 1))
+        };
+
+        // The strings to look at: token, column, and how it is compared.
+        let mut found: Vec<(usize, bool, Compare)> = Vec::new();
+        for i in 0..tokens.len() {
+            let Some(Token::Word(word)) = token(i) else { continue };
+            let is_folder = word.value.eq_ignore_ascii_case("folder");
+            if !is_folder && !word.value.eq_ignore_ascii_case("path") {
+                continue;
+            }
+            // `notes.path`
+            let first = if i >= 2 && token(i - 1) == Some(&Token::Period) { i - 2 } else { i };
+            if is_joined(first, i) {
+                continue;
+            }
+            if first >= 2 && is_equals(first - 1) {
+                found.push((first - 2, is_folder, Compare::Equal));
+            }
+            let mut at = i + 1;
+            if is_equals(at) {
+                found.push((at + 1, is_folder, Compare::Equal));
+            } else if is_word(at, "is") {
+                at += if is_word(at + 1, "not") { 2 } else { 1 };
+                found.push((at, is_folder, Compare::Equal));
+            } else {
+                at += usize::from(is_word(at, "not"));
+                if is_word(at, "in") && token(at + 1) == Some(&Token::LParen) {
+                    at += 2;
+                    while matches!(token(at), Some(Token::SingleQuotedString(_))) {
+                        found.push((at, is_folder, Compare::Equal));
+                        at += if token(at + 1) == Some(&Token::Comma) { 2 } else { 1 };
+                    }
+                } else if is_word(at, "like") && !is_word(at + 2, "escape") {
+                    found.push((at + 1, is_folder, Compare::Pattern(&['%'])));
+                } else if is_word(at, "glob") {
+                    found.push((at + 1, is_folder, Compare::Pattern(&['*', '?', '['])));
+                }
+            }
+        }
+        found.sort_by_key(|f| f.0);
+        found.dedup_by_key(|f| f.0);
+
+        // Lines and columns count from 1, columns in characters.
+        let byte = |at: Location| {
+            let start: usize = sql.split_inclusive('\n').take(at.line as usize - 1).map(str::len).sum();
+            sql[start..].char_indices().nth(at.column as usize - 1).map_or(sql.len(), |(i, _)| start + i)
+        };
+        let mut out = String::with_capacity(sql.len());
+        let mut done = 0;
+        for (i, is_folder, compare) in found {
+            let Some(Token::SingleQuotedString(value)) = token(i) else { continue };
+            if is_joined(i, i) {
+                continue;
+            }
+            let exact = |v: &str| if is_folder { self.new_folder(v) } else { self.new_file(v) };
+            let new = match compare {
+                Compare::Pattern(wild) if value.contains(wild) => self.new_pattern(value, wild),
+                Compare::Pattern(wild) => exact(value).filter(|n| !n.contains(wild)),
+                Compare::Equal => exact(value),
+            };
+            let Some(new) = new else { continue };
+            let span = tokens[i].span;
+            out.push_str(&sql[done..byte(span.start)]);
+            out.push_str(&format!("'{}'", new.replace('\'', "''")));
+            done = byte(span.end);
+        }
+        out.push_str(&sql[done..]);
+        (out != sql).then_some(out)
+    }
+
+    /// `Shop/Lamp/%`, or `Shop/Lamp%` when nothing else starts that way.
+    fn new_pattern(&self, value: &str, wild: &[char]) -> Option<String> {
+        let start = &value[..value.find(wild)?];
+        let alone = |index: &LinkIndex, folder: &str| {
+            let folder = folder.to_lowercase();
+            let mut paths = index.files.iter().chain(index.folders.iter().map(|f| &f.path));
+            !paths.any(|p| p.to_lowercase().strip_prefix(&folder).is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/')))
+        };
+        let whole = || {
+            let new = self.new_folder(start).filter(|_| !start.ends_with('/'))?;
+            (alone(&self.before, start) && alone(&self.after, &new)).then_some((start, new))
+        };
+        let parent = || {
+            let folder = start.rsplit_once('/')?.0;
+            Some((folder, self.new_folder(folder)?))
+        };
+        let (old, new) = whole().or_else(parent)?;
+        (!new.contains(wild)).then(|| new + &value[old.len()..])
+    }
+
+    fn new_file(&self, value: &str) -> Option<String> {
+        let old = self.before.files.iter().find(|f| *f == value)?;
+        Some(self.moved(old)).filter(|new| new != old)
     }
 
     fn new_folder(&self, value: &str) -> Option<String> {
@@ -321,6 +462,14 @@ impl Rewriter {
         let new = if old == value { new } else { strip_ext(&new).to_string() };
         (new != value).then_some(new)
     }
+}
+
+/// How SQL compares a column with a string.
+#[derive(Clone, Copy)]
+enum Compare {
+    Equal,
+    /// With these wildcards.
+    Pattern(&'static [char]),
 }
 
 enum Retarget {
@@ -622,10 +771,10 @@ mod tests {
     fn query_blocks_follow_moves() {
         let files = ["Shop/Lamp/Notes.md", "Shop/Lamp/Parts.hnotesdb", "Shop/Lamp/Parts.md", "Shopping/x.md"];
         let r = renamed(&files, "Shop/Lamp", "Archive/Desk lamp");
-        let text = "```query\nfrom: notes\nfolder: Shop/Lamp/\nwhere: folder != Shop/Lamp\nwhere: path = Shop/Lamp/Notes.md\nwhere: status = Shop/Lamp\nsql: SELECT 'Shop/Lamp'\n```\n";
+        let text = "```query\nfrom: notes\nfolder: Shop/Lamp/\nwhere: folder != Shop/Lamp\nwhere: path = Shop/Lamp/Notes.md\nwhere: status = Shop/Lamp\nsql: SELECT 'Shop/Lamp', path FROM notes WHERE folder = 'Shop/Lamp' \n```\n";
         assert_eq!(
             rewrite(&r, text).unwrap(),
-            "```query\nfrom: notes\nfolder: Archive/Desk lamp/\nwhere: folder != Archive/Desk lamp\nwhere: path = Archive/Desk lamp/Notes.md\nwhere: status = Shop/Lamp\nsql: SELECT 'Shop/Lamp'\n```\n"
+            "```query\nfrom: notes\nfolder: Archive/Desk lamp/\nwhere: folder != Archive/Desk lamp\nwhere: path = Archive/Desk lamp/Notes.md\nwhere: status = Shop/Lamp\nsql: SELECT 'Shop/Lamp', path FROM notes WHERE folder = 'Archive/Desk lamp' \n```\n"
         );
         // A database, with or without its extension; its own `folder` column
         // holds anything. The block may be quoted, or run to the end.
@@ -637,5 +786,61 @@ mod tests {
         assert_eq!(rewrite(&r, "```query\nfrom: notes\nfolder: Shop\n```\n```yaml\nfolder: Shop/Lamp\n```\nfolder: Shop/Lamp"), None);
         let r = renamed(&["jobs.hnotesdb"], "jobs.hnotesdb", "notes.hnotesdb");
         assert_eq!(rewrite(&r, "```query\nfrom: jobs\n```").unwrap(), "```query\nfrom: notes.hnotesdb\n```");
+    }
+
+    #[test]
+    fn sql_paths_follow_moves() {
+        let files = ["Shop/Lamp/Notes.md", "Shop/Lamp/b.md", "Shop/Desk/x.md", "Shop/Desk 2/x.md"];
+        let r = renamed(&files, "Shop/Lamp", "Archive/Max's lamp");
+        let sql = |r: &Rewriter, s: &str| r.new_sql(s);
+        for (old, new) in [
+            ("folder = 'Shop/Lamp'", "folder = 'Archive/Max''s lamp'"),
+            ("'Shop/Lamp'<>n.Folder", "'Archive/Max''s lamp'<>n.Folder"),
+            ("[path]  ==  'Shop/Lamp/b.md'", "[path]  ==  'Archive/Max''s lamp/b.md'"),
+            ("folder IS NOT 'Shop/Lamp'", "folder IS NOT 'Archive/Max''s lamp'"),
+            ("folder NOT IN ('é', 'Shop/Lamp','Shop')", "folder NOT IN ('é', 'Archive/Max''s lamp','Shop')"),
+            ("path like 'Shop/Lamp/%.md'", "path like 'Archive/Max''s lamp/%.md'"),
+            ("folder NOT LIKE 'Shop/Lamp%'", "folder NOT LIKE 'Archive/Max''s lamp%'"),
+            ("path GLOB 'Shop/Lamp/*'", "path GLOB 'Archive/Max''s lamp/*'"),
+        ] {
+            let whole = |w: &str| format!("SELECT name FROM notes n WHERE tags != 'é' AND ({w}) -- 'Shop/Lamp'");
+            assert_eq!(sql(&r, &whole(old)), Some(whole(new)));
+        }
+        for same in [
+            "name = 'Shop/Lamp'",
+            "json_extract(fm, '$.folder') = 'Shop/Lamp'",
+            "folder = 'Shop/Lamp' || name",
+            "name || folder = 'Shop/Lamp'",
+            "folder LIKE '%/Lamp'",
+            "folder LIKE 'Shop/%'",
+            "folder LIKE 'Shop/Lamp/%' ESCAPE '/'",
+            "folder = 'shop/lamp'",
+            "folder = 'Shop/Lamp",
+            "folder =",
+            "path IN (",
+        ] {
+            assert_eq!(sql(&r, same), None, "{same}");
+        }
+        // `Desk%` finds `Desk 2` too, so it can't follow `Desk` alone.
+        let r = renamed(&files, "Shop/Desk", "Table");
+        assert_eq!(sql(&r, "folder LIKE 'Shop/Desk%'"), None);
+        assert_eq!(sql(&r, "folder LIKE 'Shop/Desk/%'").unwrap(), "folder LIKE 'Table/%'");
+        // A wildcard in the new name would match other folders.
+        let r = renamed(&files, "Shop/Desk", "100%");
+        assert_eq!(sql(&r, "folder LIKE 'Shop/Desk/%'"), None);
+        assert_eq!(sql(&r, "folder = 'Shop/Desk'").unwrap(), "folder = '100%'");
+        // SQL runs on to the next setting; blank lines and comments are skipped.
+        let r = renamed(&files, "Shop/Lamp", "Lights");
+        let text = |folder: &str| format!("> ```query\r\n> from: notes\r\n> sql:\r\n>   SELECT 'é',\r\n>\r\n> # it's\r\n>   path FROM notes WHERE folder =\r\n>     '{folder}' OR\r\n>   path LIKE '{folder}/%'\r\n> view: list\r\n> ```\r\n");
+        assert_eq!(rewrite(&r, &text("Shop/Lamp")), Some(text("Lights")));
+        let text = |folder: &str| format!("```query\nsql: SELECT 1\n  FROM notes WHERE folder = '{folder}'\nfolder: {folder}\nfrom: notes\n```");
+        assert_eq!(rewrite(&r, &text("Shop/Lamp")), Some(text("Lights")));
+        // A database's own `folder` column holds anything; the task list's doesn't.
+        let r = renamed(&files, "Shop", "Store");
+        assert_eq!(rewrite(&r, "```query\nfrom: jobs\nsql: SELECT * FROM data WHERE folder = 'Shop'\n```"), None);
+        assert_eq!(
+            rewrite(&r, "```query\nfrom: $tasks\nsql: SELECT text FROM tasks WHERE path LIKE 'Shop/Lamp/%'\n```").unwrap(),
+            "```query\nfrom: $tasks\nsql: SELECT text FROM tasks WHERE path LIKE 'Store/Lamp/%'\n```"
+        );
     }
 }
