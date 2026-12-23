@@ -265,7 +265,8 @@ pub fn tool_list() -> Vec<Value> {
         tool(
             "search_notes",
             "Search notes",
-            "Search the notebook. Returns matching notes with path, title, a snippet and why each matched. \
+            "Search the notebook, PDFs included. Returns matching notes with path, title, a snippet and why each \
+             matched; a PDF match also has its page. \
              'hybrid' (default) combines matching words with similar meaning; 'semantic' finds notes about \
              the same idea in other words; 'keyword' only matches the words given. Semantic modes fall back \
              to keyword when semantic search is off for the workspace.",

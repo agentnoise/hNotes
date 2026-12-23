@@ -11,9 +11,12 @@
 import { searchNotes } from '@api/client';
 import type { SearchMode, SearchResult } from '@app-types/index';
 import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
+import { requestPdfDeepLink } from '@stores/pdfViewer.svelte';
 import { openTab } from '@stores/tabs.svelte';
 
 const DEBOUNCE_MS = 300;
+/** How soon to search again while the server is still reading new PDFs. */
+const READING_RETRY_MS = 2000;
 
 /** Current search query input */
 let query = $state('');
@@ -27,6 +30,9 @@ let results = $state<SearchResult[]>([]);
 
 /** Whether a search request is in flight */
 let loading = $state(false);
+
+/** Whether the server is still reading new PDFs, so results may be missing */
+let readingPdfs = $state(false);
 
 /** Error message from the last failed request, or null */
 let error = $state<string | null>(null);
@@ -58,6 +64,11 @@ export function getResults(): SearchResult[] {
 /** Whether a search request is in flight */
 export function isLoading(): boolean {
   return loading;
+}
+
+/** Whether the server is still reading new PDFs, so results may be missing */
+export function isReadingPdfs(): boolean {
+  return readingPdfs;
 }
 
 /** Get the last error message, or null */
@@ -113,6 +124,8 @@ export function closeSearch(): void {
   results = [];
   error = null;
   loading = false;
+  readingPdfs = false;
+  searchVersion++; // drop an answer still on its way
   selectedIndex = -1;
   if (debounceTimer) {
     clearTimeout(debounceTimer);
@@ -124,12 +137,15 @@ export function closeSearch(): void {
  *  in App.svelte fetches the content and mounts the editor; calling
  *  setSelectedPath alone leaves the editor stuck on "Preparing editor…". */
 export function selectResult(result: SearchResult): void {
+  if (result.anno) requestPdfDeepLink(result.path, { anno: result.anno });
+  else if (result.page) requestPdfDeepLink(result.path, { page: result.page });
   openTab(result.path, { preview: true });
   closeSearch();
 }
 
-/** Execute a search immediately (debounced version calls this) */
-async function executeSearch(searchQuery: string, version: number): Promise<void> {
+/** Execute a search immediately (debounced version calls this). `again`: a
+ *  repeat of the same search, which leaves the list on screen meanwhile. */
+async function executeSearch(searchQuery: string, version: number, again = false): Promise<void> {
   if (!searchQuery.trim()) {
     results = [];
     error = null;
@@ -137,9 +153,11 @@ async function executeSearch(searchQuery: string, version: number): Promise<void
     return;
   }
 
-  loading = true;
-  error = null;
-  selectedIndex = -1;
+  if (!again) {
+    loading = true;
+    error = null;
+    selectedIndex = -1;
+  }
 
   try {
     const workspace = getActiveWorkspace();
@@ -151,8 +169,16 @@ async function executeSearch(searchQuery: string, version: number): Promise<void
     // Discard stale responses — a newer query may have been issued
     if (version !== searchVersion) return;
     results = response.results;
+    readingPdfs = response.reading_pdfs ?? false;
+    if (readingPdfs) {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (version === searchVersion) void executeSearch(searchQuery, version, true);
+      }, READING_RETRY_MS);
+    }
   } catch (err: unknown) {
     if (version !== searchVersion) return;
+    readingPdfs = false;
     if (err instanceof Error && 'status' in err) {
       const apiError = err as { status: number; body?: { error?: string } | null; message: string };
       if (apiError.status === 400) {
@@ -187,6 +213,7 @@ export function setQuery(newQuery: string): void {
   }
 
   if (!newQuery.trim()) {
+    readingPdfs = false;
     results = [];
     error = null;
     loading = false;
@@ -226,6 +253,7 @@ export function resetStore(): void {
   loading = false;
   error = null;
   isOpen = false;
+  readingPdfs = false;
   selectedIndex = -1;
   searchVersion = 0;
   if (debounceTimer) {

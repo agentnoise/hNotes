@@ -10852,3 +10852,26 @@ async fn test_links_in_pdf_comments_follow_renames() {
     assert_eq!(doc["annotations"][0]["page"], 2);
     assert_eq!(doc["annotations"].as_array().unwrap().len(), 2);
 }
+
+/// PDFs come up in the normal search, with the page to open.
+#[tokio::test]
+async fn test_search_finds_pdf_pages() {
+    let (app, tmp, _storage, _tags, _search, _themes, _ws) = test_app_with_state();
+    let create = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/notes")
+        .header("content-type", "application/json")
+        .body(Body::from(r##"{"path":"Lathe.md","content":"Oil the spindle weekly"}"##))
+        .unwrap();
+    assert!(app.clone().oneshot(create).await.unwrap().status().is_success());
+    std::fs::write(tmp.path().join("manual.pdf"), crate::pdf_text::tests::pdf(&["Contents", "Spindle bearings"])).unwrap();
+    let search = |uri: &str| app.clone().oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap());
+
+    let body: serde_json::Value = body_json(search("/api/v1/search?q=spindle").await.unwrap().into_body()).await;
+    let results = body["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2, "{body}");
+    assert_eq!(results[0]["path"], "Lathe.md");
+    assert!(results[0].get("page").is_none());
+    assert_eq!((&results[1]["path"], &results[1]["page"]), (&"manual.pdf".into(), &2.into()));
+    assert_eq!(results[1]["snippet"], "<mark>Spindle</mark> bearings");
+}

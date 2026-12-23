@@ -316,11 +316,17 @@ export interface SearchResult {
   match_type?: SearchMode;
   /** §51 — the matched passage, present on semantic/hybrid matches. */
   chunk_snippet?: string;
+  /** For a PDF: the page that matched. Absent when its name did. */
+  page?: number;
+  /** For a PDF: the comment or highlight that matched. */
+  anno?: string;
 }
 
 /** Response from GET /api/v1/search */
 export interface SearchResponse {
   results: SearchResult[];
+  /** New PDFs are still being read: a later search may find more. */
+  reading_pdfs?: boolean;
   /** §51 — the mode actually used (may be `lexical` when semantic is off). */
   mode?: SearchMode;
 }

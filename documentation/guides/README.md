@@ -36,6 +36,7 @@ How hnotes features work. The guides are written as notes in hnotes itself, and 
 - [Tabs](Tabs.md)
 - [Multi-select in the file tree](Multi-select%20in%20the%20file%20tree.md)
 - [Drag and drop in the file tree](Drag%20and%20drop%20in%20the%20file%20tree.md)
+- [PDFs](PDFs.md)
 - [Trash](Trash.md)
 - [Undo after delete](Undo%20after%20delete.md)
 - [Import and export](Import%20and%20export.md)

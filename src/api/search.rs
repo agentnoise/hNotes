@@ -34,6 +34,69 @@ pub struct ApiSearchResult {
     pub match_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chunk_snippet: Option<String>,
+    /// For a PDF: the page that matched (none when its name did).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    /// For a PDF: the id of the comment or highlight that matched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anno: Option<String>,
+}
+
+/// How long a search waits for new PDFs to be read. Reading goes on after it.
+const PDF_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Matches in the workspace's PDFs, and whether some are still being read.
+/// Best effort: a failure leaves them out.
+async fn search_pdfs(root: &std::path::Path, q: &str, limit: usize) -> (Vec<ApiSearchResult>, bool) {
+    let sync_root = root.to_path_buf();
+    let mut reading_pdfs = blocking(move || crate::pdf_text::needs_reading(&sync_root)).await.is_ok_and(|r| r.unwrap_or(false));
+    if reading_pdfs {
+        let sync_root = root.to_path_buf();
+        let reading = tokio::task::spawn_blocking(move || crate::pdf_text::sync(&sync_root));
+        // `true`: read them all. `false`: another search is still at it.
+        reading_pdfs = !matches!(tokio::time::timeout(PDF_WAIT, reading).await, Ok(Ok(true)));
+    }
+    let (root_dir, q) = (root.to_path_buf(), q.to_string());
+    let hits = match blocking(move || crate::pdf_text::search(&root_dir, &q, limit)).await {
+        Ok(Ok(hits)) => hits,
+        Ok(Err(e)) => {
+            tracing::warn!(root = %root.display(), error = %e, "Searching PDFs failed");
+            Vec::new()
+        }
+        Err(_) => Vec::new(),
+    };
+    let results = hits
+        .into_iter()
+        .enumerate()
+        .map(|(rank, h)| ApiSearchResult {
+            title: title_from_path(&h.path),
+            snippet: h.snippet,
+            score: 1.0 / (RRF_K + rank as f32 + 1.0),
+            match_type: "lexical".to_string(),
+            chunk_snippet: None,
+            page: h.page,
+            anno: h.anno,
+            path: h.path,
+        })
+        .collect();
+    (results, reading_pdfs)
+}
+
+/// Notes and PDFs in one list, by rank in their own: their scores come from
+/// different indexes, and can't be compared.
+fn merge_by_rank(notes: Vec<ApiSearchResult>, pdfs: Vec<ApiSearchResult>, limit: usize) -> Vec<ApiSearchResult> {
+    let (mut notes, mut pdfs) = (notes.into_iter(), pdfs.into_iter());
+    let mut merged = Vec::new();
+    while merged.len() < limit {
+        let before = merged.len();
+        merged.extend(notes.next());
+        merged.extend(pdfs.next());
+        if merged.len() == before {
+            break;
+        }
+    }
+    merged.truncate(limit);
+    merged
 }
 
 #[derive(Debug, Serialize)]
@@ -41,6 +104,9 @@ pub struct SearchResponse {
     pub results: Vec<ApiSearchResult>,
     /// The mode actually used (may differ from the request when semantic is off).
     pub mode: String,
+    /// New PDFs are still being read: a later search may find more.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reading_pdfs: bool,
 }
 
 /// RRF constant — dampens the contribution of low-ranked items. 60 is the
@@ -192,7 +258,9 @@ pub async fn search_notes(
         }
     };
 
-    let results = match mode {
+    // PDFs are matched by their words only, so not when looking by meaning.
+    let (pdfs, reading_pdfs) = if mode == "semantic" { (Vec::new(), false) } else { search_pdfs(&root_dir, &q, limit).await };
+    let notes: Vec<ApiSearchResult> = match mode {
         "lexical" => lexical
             .into_iter()
             .take(limit)
@@ -203,6 +271,8 @@ pub async fn search_notes(
                 score: r.score,
                 match_type: "lexical".to_string(),
                 chunk_snippet: None,
+                page: None,
+                anno: None,
             })
             .collect(),
         "semantic" => semantic
@@ -214,13 +284,16 @@ pub async fn search_notes(
                 score: h.score,
                 match_type: "semantic".to_string(),
                 chunk_snippet: Some(h.snippet),
+                page: None,
+                anno: None,
                 path: h.path,
             })
             .collect(),
         _ => fuse_hybrid(lexical, semantic, limit),
     };
 
-    Ok((StatusCode::OK, Json(SearchResponse { results, mode: mode.to_string() })))
+    let results = merge_by_rank(notes, pdfs, limit);
+    Ok((StatusCode::OK, Json(SearchResponse { results, mode: mode.to_string(), reading_pdfs })))
 }
 
 /// Embed the query and cosine-scan the sidecar, collapsing to the best chunk
@@ -339,6 +412,8 @@ fn fuse_hybrid(
                 score,
                 match_type: match_type.to_string(),
                 chunk_snippet: sem.map(|h| h.snippet.clone()),
+                page: None,
+                anno: None,
                 path,
             }
         })

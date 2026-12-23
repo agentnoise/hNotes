@@ -16,10 +16,16 @@
 
   let { result, selected, onclick }: Props = $props();
 
+  let isPdf = $derived(result.path.toLowerCase().endsWith('.pdf'));
+  // Where in the PDF: a click opens it there.
+  let place = $derived(
+    [result.anno && 'annotation', result.page && `page ${result.page}`].filter(Boolean).join(', '),
+  );
+
   // §51 — surface *why* a result matched, but only when it's not a plain hybrid
   // hit (hybrid is the default, so a badge there is just noise).
   let badge = $derived(
-    result.match_type && result.match_type !== 'hybrid' ? result.match_type : null,
+    !isPdf && result.match_type && result.match_type !== 'hybrid' ? result.match_type : null,
   );
 </script>
 
@@ -36,7 +42,7 @@
       <span class="search-result-badge" class:semantic={badge === 'semantic'}>{badge}</span>
     {/if}
   </div>
-  <div class="search-result-path">{result.path}</div>
+  <div class="search-result-path">{result.path}{place ? ` · ${place}` : ''}</div>
   <div class="search-result-snippet">{@html sanitizeSnippet(result.snippet)}</div>
 </button>
 
