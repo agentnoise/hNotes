@@ -8125,6 +8125,14 @@ async fn test_unauthenticated_from_remote_rejected() {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
+/// The container's health check signs in with nothing.
+#[tokio::test]
+async fn test_health_check_path_needs_no_auth() {
+    let (app, _tmp) = test_app_with_api_keys();
+    let req = Request::builder().uri(crate::HEALTH_CHECK_PATH).body(Body::empty()).unwrap();
+    assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::OK);
+}
+
 #[tokio::test]
 async fn test_auth_path_always_accessible() {
     let (app, _tmp) = test_app_with_api_keys();

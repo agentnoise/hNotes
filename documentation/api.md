@@ -16,7 +16,7 @@ The hnotes backend exposes a REST API for managing markdown notes, folders, and 
 
 | Method | Path             | Description         |
 | ------ | ---------------- | ------------------- |
-| GET    | `/api/v1/health` | Server health check |
+| GET    | `/api/v1/health` | Server health check (needs sign-in or an API key; `/api/v1/auth/status` doesn't) |
 
 **Response**: `200 OK` — plain text `"OK"`
 

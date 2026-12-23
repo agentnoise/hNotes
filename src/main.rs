@@ -42,6 +42,10 @@ use tracing::{error, info, warn};
 use workspaces::WorkspaceManager;
 
 
+/// What `--health-check` asks for. It has no session or API key, so this must
+/// be a path that needs none: `/api/v1/health` does, and answers 401.
+pub(crate) const HEALTH_CHECK_PATH: &str = "/api/v1/auth/status";
+
 /// Handles the `--health-check` CLI flag for container HEALTHCHECK.
 /// Connects to the configured port using a raw TCP socket and sends
 /// a minimal HTTP GET request, then checks for a 200 OK response.
@@ -63,7 +67,7 @@ fn run_health_check(port: u16) -> ! {
 
     match stream {
         Ok(mut stream) => {
-            let request = "GET /api/v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n";
+            let request = format!("GET {HEALTH_CHECK_PATH} HTTP/1.0\r\nHost: localhost\r\n\r\n");
             if let Err(e) = stream.write_all(request.as_bytes()) {
                 eprintln!("Health check: failed to send request: {}", e);
                 std::process::exit(1);
@@ -522,14 +526,60 @@ async fn main() {
     // never populated and the localhost bypass cannot identify localhost.
     // (Pre-fix, this combined with a fail-open default in auth_middleware
     // left every endpoint unauthenticated.)
-    if let Err(e) = axum::serve(
+    let (stopping, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .await
-    {
-        error!("Server error occurred: {}", e);
-        std::process::exit(1);
+    .with_graceful_shutdown(async move {
+        stop_signal().await;
+        info!("Stopping: finishing requests in progress");
+        let _ = stopping.send(());
+    });
+    let out_of_time = async {
+        // An error means the server ended by itself: `server` reports that.
+        if stopped.await.is_err() {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(STOP_GRACE).await;
+    };
+    tokio::select! {
+        result = server => if let Err(e) = result {
+            error!("Server error occurred: {}", e);
+            std::process::exit(1);
+        },
+        _ = out_of_time => warn!("Stopping with requests still open"),
+    }
+    // Not `return`: that would wait for background work such as indexing.
+    std::process::exit(0);
+}
+
+/// How long requests in progress get to finish after a stop signal. Streams
+/// can stay open for hours, and Docker and Podman kill after ten seconds.
+const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Waits for Ctrl+C or, on Unix, SIGTERM. In a container hnotes is process 1,
+/// which the system doesn't stop on a signal it has no handler for.
+async fn stop_signal() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
     }
 }
 

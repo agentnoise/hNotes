@@ -57,7 +57,8 @@ artifact into a slim runtime.
 - Runs as a non-root `hnotes` user with **fixed UID/GID 1000** (so the
   bind-mounted data dir has predictable ownership).
 - Health check uses the binary's own `--health-check` flag (a raw-TCP GET to
-  `/api/health`) instead of shipping curl.
+  `/api/v1/auth/status`) instead of shipping curl.
+- Stops on SIGTERM: requests in progress get up to five seconds to finish.
 - Takes a `VERSION` build-arg (stamped into the OCI `image.version` label).
   The `ARG` is declared in the runtime stage (build args don't cross `FROM`);
   without `--build-arg` the label reads `dev`.
@@ -224,7 +225,7 @@ set the version tag in the unit + `daemon-reload` (and change it back to
 - **Frontend 502 on first load** — nginx started before the backend was
   listening; harmless and clears on retry (compose uses plain `depends_on`).
 - **Health check "unhealthy"** — the backend probe is `hnotes-backend
-  --health-check` (TCP to `/api/health`); confirm the backend is up and
+  --health-check` (TCP to `/api/v1/auth/status`); confirm the backend is up and
   `HNOTES_PORT` matches.
 - **`AutoUpdate` didn't pull** — it only re-pulls when the unit's tag
   (`latest`) points at a new registry digest. Check that the new image was

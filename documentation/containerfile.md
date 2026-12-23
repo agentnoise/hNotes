@@ -33,7 +33,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["hnotes-backend", "--health-check"]
 ```
 
-The `--health-check` flag connects to the configured port using a raw TCP socket, sends a minimal HTTP GET request to `/api/health`, and checks for a `200 OK` response. This avoids the need for curl or any external HTTP client in the runtime image.
+The `--health-check` flag connects to the configured port using a raw TCP socket, sends a minimal HTTP GET request to `/api/v1/auth/status` (which needs no sign-in), and checks for a `200 OK` response. This avoids the need for curl or any external HTTP client in the runtime image.
 
 The port defaults to `9080` but can be overridden via the `HNOTES_PORT` environment variable.
 
@@ -100,7 +100,7 @@ After deployment, confirm the container is healthy:
 
 1. `podman ps` — Container is running, not restarting
 2. `podman logs hnotes-backend` — Clean startup, no panics or error-level logs
-3. `curl http://localhost:9080/api/health` — Returns `{"status":"ok"}`
+3. `curl http://localhost:9080/api/v1/auth/status` — answers without signing in
 
 If verification fails, roll back:
 

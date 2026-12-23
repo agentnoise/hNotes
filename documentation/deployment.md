@@ -81,7 +81,7 @@ After deployment, confirm the container is healthy:
 
 1. `podman ps` — Container is running, not restarting
 2. `podman logs hnotes-backend` — Clean startup, no panics or error-level logs
-3. `curl http://localhost:9080/api/health` — Returns `{"status":"ok"}`
+3. `curl http://localhost:9080/api/v1/auth/status` — answers without signing in
 
 If verification fails, roll back:
 

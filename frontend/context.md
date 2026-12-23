@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.95.0
+**Current Version**: v0.95.1
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
