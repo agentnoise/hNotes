@@ -23,6 +23,13 @@
   import { formatRelativeTime } from '@utils/format';
   import { openTaskKey, isoDate } from '@utils/openTask';
 
+  interface Props {
+    /** Today's note is open beside this list (Notebook layout), so it isn't
+     *  shown here as well: two editors on one file would overwrite each other. */
+    noteOpenBeside?: boolean;
+  }
+  let { noteOpenBeside = false }: Props = $props();
+
   const now = new Date();
   const weekday = now.toLocaleDateString(undefined, { weekday: 'long' });
   const dateTitle = now.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
@@ -135,7 +142,11 @@
       <h1 class="today__title">{dateTitle}</h1>
     </header>
 
-    <DailyNoteEmbed onSaved={() => reloadTick++} />
+    {#if noteOpenBeside}
+      <p class="today__hint">Today's note is open on the other page.</p>
+    {:else}
+      <DailyNoteEmbed onSaved={() => reloadTick++} />
+    {/if}
 
     <div class="today__grid">
       <section class="today__block" aria-label="Pinned">

@@ -15,6 +15,9 @@
    */
   import { untrack, onMount } from 'svelte';
   import AppShell from '@components/AppShell.svelte';
+  import WorkspaceDialogs from '@components/WorkspaceDialogs.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
+  import { followLayout, isNotebookFrame } from '@stores/frame.svelte';
   import AuthOverlay from '@components/AuthOverlay.svelte';
   import Toast from '@components/Toast.svelte';
   import SearchPanel from '@components/SearchPanel.svelte';
@@ -44,7 +47,7 @@
   import { setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
   import { refreshTree, pathExists, getCurrentRootPath } from '@stores/fileTree.svelte';
-  import { switchNote, flushAutoSave } from '@stores/noteEditor.svelte';
+  import { switchNote, flushAutoSave, hasUnsavedChanges } from '@stores/noteEditor.svelte';
   import {
     initRouter,
     destroyRouter,
@@ -83,6 +86,14 @@
   // (loading/content/banner/modified) aren't read by this effect and
   // therefore don't re-fire it.
   let previousActiveTab = $state<string | null>(null);
+
+  // Change the frame when the layout changes, and try again once a note that
+  // couldn't be saved is.
+  $effect(() => {
+    isNotebookLayout();
+    hasUnsavedChanges();
+    untrack(() => void followLayout());
+  });
 
   /**
    * Load workspaces and finish app initialization. Only ever runs once the
@@ -334,7 +345,16 @@
 </script>
 
 {#if appInitialized}
-  <AppShell />
+  {#if isNotebookFrame()}
+    {#await import('@components/notebook/NotebookShell.svelte') then { default: NotebookShell }}
+      <NotebookShell />
+    {:catch}
+      <!-- The Notebook code couldn't be fetched: the notes still open. -->
+      <AppShell />
+    {/await}
+  {:else}
+    <AppShell />
+  {/if}
   {#if getWorkspaces().length === 0}
     <EmptyWorkspaceCTA />
   {/if}
@@ -348,6 +368,7 @@
      opens them. Each uses its own store to determine visibility. -->
 <Toast />
 <SearchPanel />
+<WorkspaceDialogs />
 {#if isPaletteOpen()}<CommandPalette />{/if}
 {#if isSwitcherOpen()}<QuickSwitcher />{/if}
 <CreateDatabaseModal />

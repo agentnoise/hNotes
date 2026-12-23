@@ -10,30 +10,11 @@
   } from '@stores/fileTree.svelte';
   import { clearMultiSelection, getMultiSelectedPaths, getMultiSelectionCount } from '@stores/multiSelect.svelte';
   import { getSelectedPath } from '@stores/selectedNote.svelte';
-  import {
-    getIsOpen as getCreateModalOpen,
-    getType as getCreateModalType,
-    getParentPath as getCreateModalParent,
-    getSelectedTemplate as getCreateModalSelectedTemplate,
-    setSelectedTemplate as setCreateModalSelectedTemplate,
-    getNoteSubtype as getCreateModalNoteSubtype,
-    setNoteSubtype as setCreateModalNoteSubtype,
-    openCreateItemModal,
-    closeCreateItemModal,
-    confirmCreateItem,
-  } from '@stores/createItemModal.svelte';
+  import { openCreateItemModal } from '@stores/createItemModal.svelte';
   import FileTreeNode from './FileTreeNode.svelte';
   import MultiSelectActionBar from './MultiSelectActionBar.svelte';
-  import CreateItemModal from '@components/CreateItemModal.svelte';
   import ThemeToggle from '@components/ThemeToggle.svelte';
-  import SettingsModal from '@components/SettingsModal.svelte';
   import WorkspaceSwitcher from '@components/WorkspaceSwitcher.svelte';
-  import {
-    registerSection,
-    resetStore as resetSettingsStore,
-    getOpenSettingsRequest,
-    consumeOpenSettingsRequest,
-  } from '@stores/settings.svelte';
   import { startImport } from '@stores/import.svelte';
   import {
     setQuery as setSearchQuery,
@@ -53,7 +34,6 @@
   import { showToast } from '@stores/toast.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
-  import ImportModal from '@components/ImportModal.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload, IMPORTABLE_ACCEPT } from '@utils/filePicker';
   import { extractMarkdownFiles, listZipEntries } from '@utils/zipExtractor';
@@ -61,18 +41,7 @@
   import { exportWorkspace } from '@api/client';
   import { restoreItem } from '@stores/trash.svelte';
   import { getIsImporting } from '@stores/import.svelte';
-  import Palette from 'lucide-svelte/icons/palette';
-  import Pencil from 'lucide-svelte/icons/pencil';
-  import Sun from 'lucide-svelte/icons/sun';
-  import Lock from 'lucide-svelte/icons/lock';
   import Package from 'lucide-svelte/icons/package';
-  import Key from 'lucide-svelte/icons/key';
-  import Puzzle from 'lucide-svelte/icons/puzzle';
-  import GitBranch from 'lucide-svelte/icons/git-branch';
-  import Folder from 'lucide-svelte/icons/folder';
-  import Bot from 'lucide-svelte/icons/bot';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
-  import Info from 'lucide-svelte/icons/info';
   import Plus from 'lucide-svelte/icons/plus';
   import FilePlus from 'lucide-svelte/icons/file-plus';
   import FolderPlus from 'lucide-svelte/icons/folder-plus';
@@ -82,10 +51,14 @@
   import FolderInput from 'lucide-svelte/icons/folder-input';
   import Download from 'lucide-svelte/icons/download';
   import AlertCircle from 'lucide-svelte/icons/alert-circle';
-  import CalendarPlus from 'lucide-svelte/icons/calendar-plus';
-  import Scissors from 'lucide-svelte/icons/scissors';
   import Calendar from 'lucide-svelte/icons/calendar';
   import Search from 'lucide-svelte/icons/search';
+
+  interface Props {
+    /** Show the search field. The Notebook layout has its own, always visible. */
+    showSearch?: boolean;
+  }
+  let { showSearch = true }: Props = $props();
 
   /** Whether to show the ⌘ glyph (macOS) vs "Ctrl" (everywhere else)
    *  in the keyboard hint on the search bar. Guarded for SSR so
@@ -172,100 +145,10 @@
   });
 
   let showNewMenu = $state(false);
-  let settingsModalOpen = $state(false);
   let showDropOverlay = $state(false);
 
-  // Register settings sections on mount
   onMount(() => {
-    resetSettingsStore();
-    registerSection({
-      id: 'appearance',
-      label: 'Appearance',
-      icon: Palette,
-      component: () => import('@components/AppearanceSection.svelte'),
-    });
-    registerSection({
-      id: 'editor',
-      label: 'Editor',
-      icon: Pencil,
-      component: () => import('@components/EditorSection.svelte'),
-    });
-    registerSection({
-      id: 'today',
-      label: 'Today',
-      icon: Sun,
-      component: () => import('@components/TodaySection.svelte'),
-    });
-    registerSection({
-      id: 'security',
-      label: 'Security',
-      icon: Lock,
-      component: () => import('@components/SecuritySection.svelte'),
-    });
-    registerSection({
-      id: 'api-keys',
-      label: 'API Keys',
-      icon: Key,
-      component: () => import('@components/ApiKeysSection.svelte'),
-    });
-    registerSection({
-      id: 'plugins',
-      label: 'Plugins',
-      icon: Puzzle,
-      component: () => import('@components/PluginsSection.svelte'),
-    });
-    registerSection({
-      id: 'workspaces',
-      label: 'Workspaces',
-      icon: Folder,
-      component: () => import('@components/WorkspaceSection.svelte'),
-    });
-    registerSection({
-      id: 'git',
-      label: 'Sync / Git',
-      icon: GitBranch,
-      component: () => import('@components/GitSection.svelte'),
-    });
-    registerSection({
-      id: 'ai',
-      label: 'AI',
-      icon: Bot,
-      component: () => import('@components/AiSection.svelte'),
-    });
-    registerSection({
-      id: 'ai-actions',
-      label: 'AI Actions',
-      icon: Sparkles,
-      component: () => import('@components/AiActionsSection.svelte'),
-    });
-    registerSection({
-      id: 'daily-notes',
-      label: 'Daily Notes',
-      icon: CalendarPlus,
-      component: () => import('@components/DailyNotesSection.svelte'),
-    });
-    registerSection({
-      id: 'web-clipper',
-      label: 'Web Clipper',
-      icon: Scissors,
-      component: () => import('@components/WebClipperSection.svelte'),
-    });
-    registerSection({
-      id: 'about',
-      label: 'About',
-      icon: Info,
-      component: () => import('@components/AboutSection.svelte'),
-    });
     refreshTree();
-  });
-
-  // Watch for open-settings requests from other components (e.g., WorkspaceSwitcher)
-  $effect(() => {
-    const request = getOpenSettingsRequest();
-    if (request) {
-      consumeOpenSettingsRequest();
-      settingsModalOpen = true;
-    }
   });
 
   // Escape key clears multi-selection (only when no modal/dialog is open)
@@ -359,10 +242,6 @@
     confirmDeleteKeyMultiOpen = false;
   }
 
-  function closeSettings(): void {
-    settingsModalOpen = false;
-  }
-
   function handleNewNote(): void {
     openCreateItemModal('note', null);
     showNewMenu = false;
@@ -371,14 +250,6 @@
   function handleNewFolder(): void {
     openCreateItemModal('folder', null);
     showNewMenu = false;
-  }
-
-  function handleCreateItem(name: string): void {
-    confirmCreateItem(name);
-  }
-
-  function handleCancelCreateItem(): void {
-    closeCreateItemModal();
   }
 
   /** Open the "New Database" modal */
@@ -536,6 +407,7 @@
        directly; results appear in a small dropdown below. The full
        modal panel is still available via Ctrl/Cmd+K for users who
        want the larger surface. -->
+  {#if showSearch}
   <div class="search-wrapper">
     <div class="search-bar">
       <Search size={15} strokeWidth={1.75} />
@@ -581,6 +453,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 
   <div class="tree-content" onclick={handleTreeContentClick}>
     <!-- Workspace row: switcher (hexagon seal + name + chevrons) on the
@@ -663,21 +536,6 @@
 
   <MultiSelectActionBar />
 </div>
-
-<CreateItemModal
-  isOpen={getCreateModalOpen()}
-  type={getCreateModalType()}
-  noteSubtype={getCreateModalNoteSubtype()}
-  setNoteSubtype={setCreateModalNoteSubtype}
-  parentPath={getCreateModalParent()}
-  selectedTemplate={getCreateModalSelectedTemplate()}
-  onTemplateSelect={setCreateModalSelectedTemplate}
-  onCreate={handleCreateItem}
-  onCancel={handleCancelCreateItem}
-/>
-
-<SettingsModal isOpen={settingsModalOpen} onClose={closeSettings} />
-<ImportModal />
 
 <ConfirmModal
   isOpen={confirmDeleteKeyOpen}

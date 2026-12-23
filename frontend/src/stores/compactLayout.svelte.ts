@@ -9,6 +9,8 @@
  */
 
 import { toggleSidebar } from '@stores/sidebar.svelte';
+import { isNotebookLayout } from '@stores/layout.svelte';
+import { toggleLeaf } from '@stores/notebook.svelte';
 
 /** Viewport width at or below which the compact layout applies. */
 export const COMPACT_MEDIA_QUERY = '(max-width: 768px)';
@@ -38,10 +40,12 @@ export function toggleDrawer(): void {
   drawerOpen = !drawerOpen;
 }
 
-/** The "toggle sidebar" action (⌘B, command palette): the drawer in compact
- *  layout, the persisted sidebar otherwise. */
+/** The "toggle sidebar" action (⌘B, command palette): Contents in the
+ *  Notebook layout, the drawer in compact layout, the persisted sidebar
+ *  otherwise. */
 export function toggleNavigation(): void {
-  if (compact) toggleDrawer();
+  if (isNotebookLayout()) toggleLeaf('contents');
+  else if (compact) toggleDrawer();
   else toggleSidebar();
 }
 

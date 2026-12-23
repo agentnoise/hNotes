@@ -35,10 +35,10 @@
   import { getEditorSelectionText } from '@stores/editorSelection.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
-  import { closeChatPanel } from '@stores/aiChatPanel.svelte';
+  import { closeChatPanel, getPendingQuestion, takePendingQuestion } from '@stores/aiChatPanel.svelte';
   import AiMessage from './AiMessage.svelte';
   import AiConversationList from './AiConversationList.svelte';
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import Menu from 'lucide-svelte/icons/menu';
   import X from 'lucide-svelte/icons/x';
   import Plus from 'lucide-svelte/icons/plus';
@@ -100,10 +100,30 @@
       : noteFiles.slice(0, 8),
   );
 
-  onMount(() => {
-    loadConfig();
-    loadConversations(getRoot());
+  const ready = Promise.all([loadConfig(), loadConversations(getRoot())]);
+
+  // A question asked from outside the panel ("Find, open or ask").
+  $effect(() => {
+    if (getPendingQuestion() === null) return;
+    untrack(() => {
+      const question = takePendingQuestion();
+      if (question) void ask(question);
+    });
   });
+
+  async function ask(question: string): Promise<void> {
+    await ready;
+    if (getIsConfigured() && !getIsStreaming()) {
+      if (!getActiveConversationId()) await handleNewConversation();
+      if (getActiveConversationId()) {
+        await sendMessage(question, getRoot(), selectedModel || undefined);
+        await loadConversations(getRoot());
+        return;
+      }
+    }
+    // Can't be sent now: leave it in the field.
+    messageInput = question;
+  }
 
   $effect(() => {
     if (activeConversationId) {
