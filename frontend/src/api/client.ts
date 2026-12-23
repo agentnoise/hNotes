@@ -81,7 +81,8 @@ export {
   deleteDatabase,
   createRow,
   updateRow,
-  deleteRow,
+  deleteRows,
+  restoreRows,
   reorderRows,
   queryDatabase,
 } from './databases';

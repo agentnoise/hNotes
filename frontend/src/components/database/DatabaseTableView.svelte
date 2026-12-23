@@ -3,18 +3,19 @@
    * DatabaseTableView — the spreadsheet rendering of a database.
    *
    * Owns: the <thead>/<tbody> markup, the eight cell-editor branches,
-   * the per-row delete-confirm prompt, and the small pure helpers
+   * ticking rows and the row menu, and the small pure helpers
    * (`getCellValue`, `getSortIndicator`). The cell editors themselves
    * are imported from sibling files unchanged.
    *
    * Owns NO database-store side effects — every action is a callback.
-   * `confirmDeleteRowId` is bindable so the parent can clear it after
-   * a successful delete (via the store flow) without round-tripping
-   * through another callback.
+   * Which rows are ticked is known only here, so it's forgotten when the
+   * view closes. A row that's no longer shown is unticked.
    */
   import type { ColumnType, ColumnDef } from '@app-types/index';
   import { defaultCellValue } from '@app-types/index';
+  import { tickRows, tickedShown } from '@utils/rowSelection';
   import CellEditor from './CellEditor.svelte';
+  import DatabaseRowMenu from './DatabaseRowMenu.svelte';
   import Trash2 from 'lucide-svelte/icons/trash-2';
 
   interface Row {
@@ -33,9 +34,6 @@
     sortColumnId: string | null;
     /** Current sort direction. Combined with sortColumnId for the arrow. */
     sortDirection: 'asc' | 'desc' | null;
-    /** Row id whose delete-confirm prompt is showing, or null. Bindable
-     *  so the parent's store-flow can reset it after the actual delete. */
-    confirmDeleteRowId: string | null;
 
     /** Click on a column header — toggles sort. */
     onColumnHeaderClick: (columnId: string) => void;
@@ -45,8 +43,8 @@
     onAddColumnClick: (event: MouseEvent) => void;
     /** Persist a single-cell edit through the parent's store flow. */
     onCellSave: (rowId: string, columnId: string, value: unknown) => void;
-    /** Commit a row delete after the user clicks Yes. */
-    onDeleteRow: (rowId: string) => void;
+    /** Delete these rows. */
+    onDeleteRows: (rowIds: string[]) => void;
   }
 
   let {
@@ -55,13 +53,43 @@
     hasActiveFilters,
     sortColumnId,
     sortDirection,
-    confirmDeleteRowId = $bindable(),
     onColumnHeaderClick,
     onContextMenu,
     onAddColumnClick,
     onCellSave,
-    onDeleteRow,
+    onDeleteRows,
   }: Props = $props();
+
+  let selected = $state.raw<ReadonlySet<string>>(new Set());
+  /** Where a shift-click starts from. */
+  let lastTicked: string | null = null;
+  let menu = $state<{ x: number; y: number; rowIds: string[] } | null>(null);
+
+  const shownIds = $derived(rows.map((r) => r.id));
+  const ticked = $derived(tickedShown(selected, shownIds));
+
+  $effect(() => {
+    if (ticked.length !== selected.size) selected = new Set(ticked);
+  });
+
+  function handleTick(event: MouseEvent, rowId: string): void {
+    const on = (event.currentTarget as HTMLInputElement).checked;
+    selected = tickRows(selected, shownIds, rowId, on, event.shiftKey ? lastTicked : null);
+    lastTicked = rowId;
+  }
+
+  function handleTickAll(event: MouseEvent): void {
+    selected = new Set((event.currentTarget as HTMLInputElement).checked ? shownIds : []);
+    lastTicked = null;
+  }
+
+  function handleRowMenu(event: MouseEvent, rowId: string): void {
+    // Leave the browser's own menu to text being edited, links and selections.
+    const target = event.target as HTMLElement;
+    if (target.closest('input:not([type="checkbox"]), textarea, select, a') || window.getSelection()?.toString()) return;
+    event.preventDefault();
+    menu = { x: event.clientX, y: event.clientY, rowIds: selected.has(rowId) ? ticked : [rowId] };
+  }
 
   /** Coerce a cell value through the type's default when the field is
    *  null / undefined — the cell editors expect a concrete value, never
@@ -84,10 +112,38 @@
   }
 </script>
 
+{#if ticked.length > 0}
+  <div class="db-selection" role="toolbar" aria-label="Selected rows">
+    <span>{ticked.length} selected</span>
+    <button class="db-btn db-btn--danger" onclick={() => onDeleteRows(ticked)}>Delete</button>
+    <button class="db-btn" onclick={() => { selected = new Set(); }}>Clear</button>
+  </div>
+{/if}
+
+{#if menu}
+  <DatabaseRowMenu
+    x={menu.x}
+    y={menu.y}
+    count={menu.rowIds.length}
+    onDelete={() => { onDeleteRows(menu!.rowIds); menu = null; }}
+    onClose={() => { menu = null; }}
+  />
+{/if}
+
 <div class="db-table-container">
   <table class="db-table">
     <thead>
       <tr>
+        <th class="db-th db-tick">
+          <input
+            type="checkbox"
+            aria-label="Select all rows"
+            disabled={rows.length === 0}
+            checked={rows.length > 0 && ticked.length === rows.length}
+            indeterminate={ticked.length > 0 && ticked.length < rows.length}
+            onclick={handleTickAll}
+          />
+        </th>
         {#each columns as column}
           <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
           <th
@@ -113,14 +169,27 @@
         <tr>
           <td
             class="db-td db-td--empty"
-            colspan={columns.length + 2}
+            colspan={columns.length + 3}
           >
             {hasActiveFilters ? 'No rows match the current filters.' : 'No data yet. Add a row to get started.'}
           </td>
         </tr>
       {:else}
         {#each rows as row (row.id)}
-          <tr class="db-row">
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <tr
+            class="db-row"
+            class:db-row--ticked={selected.has(row.id)}
+            oncontextmenu={(e) => handleRowMenu(e, row.id)}
+          >
+            <td class="db-td db-tick">
+              <input
+                type="checkbox"
+                aria-label="Select row"
+                checked={selected.has(row.id)}
+                onclick={(e) => handleTick(e, row.id)}
+              />
+            </td>
             {#each columns as column}
               <td class="db-td">
                 <CellEditor
@@ -132,25 +201,12 @@
             {/each}
             <td class="db-td db-td--actions"></td>
             <td class="db-td db-td--row-actions">
-              {#if confirmDeleteRowId === row.id}
-                <div class="db-confirm-delete">
-                  <span>Delete?</span>
-                  <button
-                    class="db-btn db-btn--danger db-btn--small"
-                    onclick={() => onDeleteRow(row.id)}
-                  >Yes</button>
-                  <button
-                    class="db-btn db-btn--small"
-                    onclick={() => { confirmDeleteRowId = null; }}
-                  >No</button>
-                </div>
-              {:else}
-                <button
-                  class="db-btn db-btn--icon"
-                  onclick={() => { confirmDeleteRowId = row.id; }}
-                  title="Delete row"
-                ><Trash2 size={13} strokeWidth={1.75} /></button>
-              {/if}
+              <button
+                class="db-btn db-btn--icon"
+                onclick={() => onDeleteRows([row.id])}
+                title="Delete row"
+                aria-label="Delete row"
+              ><Trash2 size={13} strokeWidth={1.75} /></button>
             </td>
           </tr>
         {/each}
@@ -213,6 +269,35 @@
   .db-th--row-actions {
     width: 60px;
     min-width: 60px;
+  }
+  .db-th.db-tick,
+  .db-td.db-tick {
+    width: 34px;
+    min-width: 34px;
+    padding: 6px 0 6px 12px;
+    cursor: default;
+    user-select: none;
+  }
+  .db-tick input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    vertical-align: middle;
+    accent-color: var(--color-interactive);
+    cursor: pointer;
+  }
+  .db-row--ticked .db-td {
+    background: var(--color-surface-hover);
+  }
+  .db-selection {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--color-border-primary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--color-text-secondary);
   }
   /* Body cells: serif 15, 1px hair row rules. */
   .db-td {
@@ -281,15 +366,14 @@
     opacity: 0;
     transition: opacity 0.15s ease;
   }
-  .db-row:hover .db-btn--icon {
+  .db-row:hover .db-btn--icon,
+  .db-btn--icon:focus-visible {
     opacity: 1;
   }
-  .db-confirm-delete {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    color: var(--color-danger);
+  /* No mouse to hover with. */
+  @media (hover: none) {
+    .db-btn--icon {
+      opacity: 1;
+    }
   }
 </style>

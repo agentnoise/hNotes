@@ -27,7 +27,8 @@ import {
   deleteDatabase,
   createRow,
   updateRow,
-  deleteRow,
+  deleteRows,
+  restoreRows,
   reorderRows,
   queryDatabase,
   createWhiteboard,
@@ -1283,10 +1284,17 @@ describe('updateRow', () => {
   });
 });
 
-describe('deleteRow', () => {
-  it('succeeds on 200 with empty body', async () => {
-    mockFetchResponse(200, '');
-    await expect(deleteRow('db_abc123', 'row_abc')).resolves.toBeUndefined();
+describe('deleteRows and restoreRows', () => {
+  it('post the ids, and the rows that came back', async () => {
+    const rows = [{ id: 'row_1', fields: {}, created_at: '', updated_at: '', position: 3 }];
+    mockFetchResponse(200, { rows });
+    await expect(deleteRows('db_abc123', ['row_1'], '/ws')).resolves.toEqual(rows);
+    await expect(restoreRows('db_abc123', rows)).resolves.toEqual(rows);
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls[0][0]).toContain('/databases/db_abc123/rows/delete?root=');
+    expect(JSON.parse((calls[0][1] as RequestInit).body as string)).toEqual({ row_ids: ['row_1'] });
+    expect(calls[1][0]).toContain('/rows/restore');
+    expect(JSON.parse((calls[1][1] as RequestInit).body as string)).toEqual({ rows });
   });
 });
 

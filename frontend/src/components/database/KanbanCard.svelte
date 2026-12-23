@@ -8,10 +8,13 @@
   import type { ColumnDef, DatabaseRow } from '@app-types/index';
   import { defaultCellValue } from '@app-types/index';
   import {
+    deleteRows as storeDeleteRows,
     updateCell as storeUpdateCell,
   } from '@stores/database.svelte';
   import CellEditor from './CellEditor.svelte';
+  import DatabaseRowMenu from './DatabaseRowMenu.svelte';
   import X from 'lucide-svelte/icons/x';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
 
   interface Props {
     row: DatabaseRow;
@@ -73,6 +76,21 @@
     storeUpdateCell(dbId, row.id, columnId, value);
   }
 
+  let menu = $state<{ x: number; y: number } | null>(null);
+
+  function handleDelete(): void {
+    menu = null;
+    void storeDeleteRows(dbId, [row.id]);
+  }
+
+  function handleContextMenu(event: MouseEvent): void {
+    // Leave the browser's own menu to text being edited, links and selections.
+    const target = event.target as HTMLElement;
+    if (target.closest('input:not([type="checkbox"]), textarea, select, a') || window.getSelection()?.toString()) return;
+    event.preventDefault();
+    menu = { x: event.clientX, y: event.clientY };
+  }
+
   // --- Drag support ---
   function handleDragStart(event: DragEvent): void {
     if (!event.dataTransfer) return;
@@ -99,6 +117,7 @@
   draggable="true"
   ondragstart={handleDragStart}
   ondragend={handleDragEnd}
+  oncontextmenu={handleContextMenu}
 >
   {#if !expanded}
     <!-- Compact card view -->
@@ -140,6 +159,9 @@
     <div class="kanban-card-expanded">
       <div class="kanban-card-expanded-header">
         <span class="kanban-card-expanded-title">Edit Row</span>
+        <button class="kanban-card-close kanban-card-delete" onclick={handleDelete} title="Delete row" aria-label="Delete row">
+          <Trash2 size={13} strokeWidth={1.75} />
+        </button>
         <button class="kanban-card-close" onclick={toggleExpand} title="Close" aria-label="Close">
           <X size={13} strokeWidth={2} />
         </button>
@@ -161,6 +183,10 @@
     </div>
   {/if}
 </div>
+
+{#if menu}
+  <DatabaseRowMenu x={menu.x} y={menu.y} count={1} onDelete={handleDelete} onClose={() => { menu = null; }} />
+{/if}
 
 <style>
   /* Almanac §7 `.kcard` — bordered, no fill, no radius. */
@@ -289,6 +315,10 @@
     padding: 2px 4px;
     border-radius: 0;
     transition: color 0.15s ease;
+  }
+
+  .kanban-card-delete {
+    margin-left: auto;
   }
 
   .kanban-card-close:hover {

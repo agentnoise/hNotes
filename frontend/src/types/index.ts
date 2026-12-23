@@ -634,6 +634,11 @@ export interface ReorderRowsRequest {
   row_ids: string[];
 }
 
+/** A row as `rows/delete` returns it; `rows/restore` takes it back. */
+export interface DeletedRow extends DatabaseRow {
+  position: number;
+}
+
 /** Request body for POST /api/v1/databases/*path/query — embed dbquery.
  *  Single-source: omit `from`. Multi-source: `from` lists every `@from`
  *  entry the user wrote (literals or globs); the server expands them and

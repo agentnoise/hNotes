@@ -26,6 +26,7 @@ How hnotes features work. The guides are written as notes in hnotes itself, and 
 
 ## Databases
 
+- [Databases](Databases.md)
 - [Finding databases](Finding%20databases.md)
 - [Databases in git](Databases%20in%20git.md)
 

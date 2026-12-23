@@ -35,12 +35,16 @@ pub const WRITE_TOOLS: &[&str] = &[
     "set_task_done",
     "add_database_row",
     "update_database_row",
+    "delete_database_rows",
     "create_database",
     "add_database_column",
     "add_select_options",
     "log_to_project",
     "move_to_trash",
 ];
+
+/// Rows `delete_database_rows` takes in one call.
+const MAX_DELETED_ROWS: usize = 50;
 
 /// Column types a tool may ask for.
 const COLUMN_TYPES: &[&str] = &["text", "number", "select", "multi_select", "date", "checkbox", "url", "note_link"];
@@ -190,6 +194,26 @@ pub fn tool_list() -> Vec<Value> {
             ),
             true,
             true,
+        ),
+        annotated(
+            tool(
+                "delete_database_rows",
+                "Delete database rows",
+                "Delete rows from a database for good: they don't go to the trash, and the user can't undo it. Only \
+                 do this when the user asked for these rows to be deleted. Read them first (read_database) for \
+                 their row ids. If one id doesn't exist, nothing is deleted. Returns the deleted rows: tell the \
+                 user which they were.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "row_ids": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": MAX_DELETED_ROWS },
+                    },
+                    "required": ["path", "row_ids"],
+                }),
+            ),
+            true,
+            false,
         ),
         annotated(
             tool(
@@ -399,6 +423,35 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
                 return Err("'fields' is empty".into());
             }
             update_row(state, &root_dir(&root), &path, &row_id, fields, &db).await
+        }
+        "delete_database_rows" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let ids: Vec<String> = args
+                .get("row_ids")
+                .and_then(Value::as_array)
+                .and_then(|a| a.iter().map(|v| v.as_str().map(String::from)).collect())
+                .ok_or("'row_ids' must be a list of row ids")?;
+            if ids.is_empty() || ids.len() > MAX_DELETED_ROWS {
+                return Err(format!("Give 1 to {MAX_DELETED_ROWS} row ids"));
+            }
+            let db = load_db(state, &root, &path).await?;
+            if let Some(id) = ids.iter().find(|id| !db.rows.iter().any(|r| r.id == **id)) {
+                return Err(format!("No row {id} in {path}. Nothing was deleted"));
+            }
+            let deleted = crate::api::databases::delete_rows(state, root_dir(&root), db_rel(&path), ids, Some("mcp"))
+                .await
+                .map_err(err_text)?;
+            let rows: Vec<Value> = deleted
+                .iter()
+                .map(|d| {
+                    let mut row = row_json(&db, &path, &d.row);
+                    if let Some(o) = row.as_object_mut() {
+                        o.remove("path");
+                    }
+                    row
+                })
+                .collect();
+            Ok(json!({ "path": format!("{}.hnotesdb", db_rel(&path)), "deleted": rows }))
         }
         "create_database" => {
             let name = req_str(args, "name")?;

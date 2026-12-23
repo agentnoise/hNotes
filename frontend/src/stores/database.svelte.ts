@@ -10,7 +10,8 @@ import {
   updateDatabase as apiUpdateDatabase,
   createRow as apiCreateRow,
   updateRow as apiUpdateRow,
-  deleteRow as apiDeleteRow,
+  deleteRows as apiDeleteRows,
+  restoreRows as apiRestoreRows,
   reorderRows as apiReorderRows,
 } from '@api/client';
 import type {
@@ -21,6 +22,7 @@ import type {
 } from '@app-types/index';
 import { parseLoadError } from '@utils/apiErrors';
 import { keepTab } from './tabs.svelte';
+import { showToast } from './toast.svelte';
 
 /** Currently loaded database (null if none loaded) */
 let currentDatabase = $state<HnotesDatabase | null>(null);
@@ -238,19 +240,43 @@ export async function addRow(dbPath: string): Promise<string | null> {
   }
 }
 
-/** Delete a row from the database. */
-export async function deleteRowById(dbPath: string, rowId: string): Promise<boolean> {
+/** How long the message with Undo stays after deleting rows. */
+const UNDO_MS = 10_000;
+
+/** Delete rows, and offer to undo it. */
+export async function deleteRows(dbPath: string, rowIds: string[]): Promise<boolean> {
+  if (rowIds.length === 0) return false;
+  const root = workspaceRoot || undefined;
+  const places = new Map((currentDatabase?.rows ?? []).map((r, i) => [r.id, i]));
+  let deleted: Awaited<ReturnType<typeof apiDeleteRows>>;
   try {
-    await apiDeleteRow(dbPath, rowId, workspaceRoot || undefined);
-    if (currentDatabase) {
-      currentDatabase.rows = currentDatabase.rows.filter(r => r.id !== rowId);
-    }
-    bumpDbRevision(dbPath);
-    return true;
+    deleted = await apiDeleteRows(dbPath, rowIds, root);
   } catch (err) {
-    error = err instanceof Error ? err.message : 'Failed to delete row';
+    showToast(`Not deleted: ${err instanceof Error ? err.message : 'something went wrong'}`);
     return false;
   }
+  const gone = new Set(deleted.map((r) => r.id));
+  if (currentDatabase) {
+    currentDatabase.rows = currentDatabase.rows.filter((r) => !gone.has(r.id));
+  }
+  bumpDbRevision(dbPath);
+
+  showToast(deleted.length === 1 ? '1 row deleted' : `${deleted.length} rows deleted`, async () => {
+    const restored = await apiRestoreRows(dbPath, deleted, root);
+    // The same database may be open still, or again; its rows go back where
+    // they were on screen.
+    const isOpen = currentDatabasePath !== null && revisionKey(currentDatabasePath) === revisionKey(dbPath)
+      && (workspaceRoot || undefined) === root;
+    if (currentDatabase && isOpen) {
+      const rows = currentDatabase.rows.filter((r) => !gone.has(r.id));
+      for (const row of restored) {
+        rows.splice(places.get(row.id) ?? rows.length, 0, row);
+      }
+      currentDatabase.rows = rows;
+    }
+    bumpDbRevision(dbPath);
+  }, UNDO_MS);
+  return true;
 }
 
 /** Reorder rows via drag-and-drop. */
