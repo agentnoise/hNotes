@@ -68,7 +68,8 @@ Moves multiple items (notes and folders) to the trash, using the same logic as `
 **Notes**:
 - Returns 200 even when some items fail — the caller inspects `failed` to present granular errors.
 - Each path is processed individually; failure of one does not affect others.
-- Tag index is updated for each successfully trashed item.
+- `succeeded` and `failed` hold the paths as you sent them.
+- Tags, search, tasks, embeddings and icons are updated for each trashed item.
 
 ---
 
@@ -128,8 +129,9 @@ Moves multiple items (notes and folders) to a destination folder, using the same
 **Notes**:
 - Returns 200 even when some items fail — the caller inspects `failed` to present granular errors.
 - Each path is processed individually; failure of one does not affect others.
-- For files, the `.md` extension is enforced on the destination path (consistent with `move_or_rename`).
-- Tag index is updated for each successfully moved item.
+- Files keep their name and extension.
+- `succeeded` and `failed` hold the paths as you sent them (the old paths).
+- Tags, search, tasks, embeddings and icons are updated for each moved item.
 
 ---
 

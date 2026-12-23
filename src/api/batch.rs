@@ -6,9 +6,8 @@
 
 use super::blocking;
 use super::error::AppError;
-use super::helpers::{resolve_effective_root, tag_index_path, validate_path, WorkspaceQuery};
+use super::helpers::{resolve_effective_root, validate_path, WorkspaceQuery};
 use super::state::AppState;
-use crate::tags::collect_md_contents;
 use axum::extract::{Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -100,36 +99,17 @@ pub async fn batch_trash(
     let mut failed: Vec<BatchFailure> = Vec::new();
 
     for path in body.paths {
-        let storage = state.storage.clone();
-        let tag_index = state.tag_index.clone();
-        let path_for_tags = tag_index_path(&query.root, &path);
-        let root_clone = root_dir.clone();
-        let rel_path = path.clone();
-
-        let result = blocking(move || storage.move_to_trash_at(&root_clone, &path)).await?;
-
-        match result {
-            Ok(entry) => {
-                state
-                    .plugin_runtime
-                    .dispatch_event(crate::plugins::runtime::PluginEvent::note("note.deleted", &rel_path), Some(root_dir.clone()));
-                let mut index = tag_index.write().await;
-                if entry.is_dir {
-                    index.remove_prefix(&path_for_tags);
-                } else {
-                    index.remove_path(&path_for_tags);
-                }
-                succeeded.push(path_for_tags);
-            }
+        match super::notes::trash_item(&state, &query.root, &root_dir, path.clone()).await {
+            Ok(_) => succeeded.push(path),
             Err(e) => {
-                let message = match e.kind() {
+                let message = match e.error.kind() {
                     std::io::ErrorKind::NotFound => "Not found".to_string(),
                     std::io::ErrorKind::PermissionDenied => "Permission denied".to_string(),
                     std::io::ErrorKind::AlreadyExists => "Already exists".to_string(),
                     _ => "Internal error".to_string(),
                 };
                 failed.push(BatchFailure {
-                    path: path_for_tags,
+                    path,
                     error: message,
                 });
             }
@@ -215,8 +195,6 @@ pub async fn batch_move(
     let mut succeeded: Vec<String> = Vec::new();
     let mut failed: Vec<BatchFailure> = Vec::new();
 
-    // Filter circular moves and build job list
-    let mut move_jobs: Vec<(String, String, String)> = Vec::new(); // (original_path, src_rel, dst_rel)
     for path in paths {
         if is_circular_move(&path, &destination) {
             failed.push(BatchFailure {
@@ -231,47 +209,13 @@ pub async fn batch_move(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or(&path);
-        let new_path = if destination.ends_with('/') {
-            format!("{}{}", destination, filename)
-        } else {
-            format!("{}/{}", destination, filename)
-        };
+        let new_path = format!("{}/{}", destination.trim_end_matches('/'), filename);
 
-        move_jobs.push((path.clone(), path, new_path));
-    }
-
-    // Execute all moves in a single blocking call using the resolved root
-    let storage = state.storage.clone();
-    let jobs_clone = move_jobs.clone();
-    let root_clone = root_dir.clone();
-    let move_results: Vec<(String, Result<std::path::PathBuf, std::io::Error>)> =
-        blocking(move || {
-            let mut results = Vec::new();
-            for (original_path, _, full_dst) in jobs_clone {
-                let result = storage.move_or_rename_at(&root_clone, &original_path, &full_dst);
-                results.push((original_path, result));
-            }
-            results
-        })
-        .await?;
-
-    // Collect tag index updates
-    let mut tag_updates_needed: Vec<(String, std::path::PathBuf, bool)> = Vec::new();
-    for (original_path, result) in move_results {
-        match result {
-            Ok(new_abs_path) => {
-                if let Some((_, _, dst)) = move_jobs.iter().find(|(o, _, _)| *o == original_path) {
-                    state.plugin_runtime.dispatch_event(
-                        crate::plugins::runtime::PluginEvent { old_path: Some(original_path.clone()), ..crate::plugins::runtime::PluginEvent::note("note.renamed", dst) },
-                        Some(root_dir.clone()),
-                    );
-                }
-                let is_dir = new_abs_path.is_dir();
-                tag_updates_needed.push((original_path.clone(), new_abs_path, is_dir));
-                succeeded.push(original_path);
-            }
+        match super::notes::move_item(&state, &query.root, &root_dir, path.clone(), new_path).await
+        {
+            Ok(_) => succeeded.push(path),
             Err(e) => {
-                let message = match e.kind() {
+                let message = match e.error.kind() {
                     std::io::ErrorKind::NotFound => "Not found".to_string(),
                     std::io::ErrorKind::PermissionDenied => "Permission denied".to_string(),
                     std::io::ErrorKind::AlreadyExists => {
@@ -281,57 +225,9 @@ pub async fn batch_move(
                     _ => "Internal error".to_string(),
                 };
                 failed.push(BatchFailure {
-                    path: original_path,
+                    path,
                     error: message,
                 });
-            }
-        }
-    }
-
-    // Collect tag data before acquiring write lock
-    let storage = state.storage.clone();
-    let tag_updates_clone = tag_updates_needed.clone();
-    let root_for_tags = root_dir.clone();
-    #[allow(clippy::type_complexity)]
-    let tag_data: Vec<(String, Option<Vec<(String, String)>>)> = blocking(move || {
-        let mut data = Vec::new();
-        for (_original_path, new_abs_path, is_dir) in &tag_updates_clone {
-            let relative_path = storage.relative_path_from(new_abs_path, &root_for_tags);
-            if *is_dir {
-                let children =
-                    collect_md_contents(new_abs_path, &root_for_tags).unwrap_or_default();
-                data.push((relative_path, Some(children)));
-            } else {
-                let full_note_path = root_for_tags.join(&relative_path);
-                if let Ok(content) = std::fs::read_to_string(&full_note_path) {
-                    data.push((relative_path.clone(), Some(vec![(relative_path, content)])));
-                } else {
-                    data.push((relative_path, None));
-                }
-            }
-        }
-        data
-    })
-    .await?;
-
-    let mut index = state.tag_index.write().await;
-    for (i, (original_path, _, _is_dir)) in tag_updates_needed.iter().enumerate() {
-        let old_full_path = move_jobs
-            .iter()
-            .find(|(p, _, _)| p == original_path)
-            .map(|(_, src, _)| src.clone())
-            .unwrap_or_default();
-
-        if *_is_dir {
-            index.remove_prefix(&old_full_path);
-        } else {
-            index.remove_path(&old_full_path);
-        }
-
-        let (_relative_path, children_opt) = &tag_data[i];
-        if let Some(children) = children_opt {
-            for (rel_path, content) in children {
-                index.update_note(rel_path, content);
             }
         }
     }

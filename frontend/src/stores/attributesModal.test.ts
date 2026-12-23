@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   getIsOpen,
   openAttributesModal,
+  getTargetPath,
   closeAttributesModal,
   resetStore,
 } from './attributesModal.svelte';
@@ -29,6 +30,14 @@ describe('attributesModal store', () => {
       openAttributesModal();
       expect(getIsOpen()).toBe(true);
     });
+  });
+
+  it('remembers the note it was opened for until it closes', () => {
+    openAttributesModal('Ideas/Kiln.md');
+    expect(getTargetPath()).toBe('Ideas/Kiln.md');
+    closeAttributesModal();
+    openAttributesModal();
+    expect(getTargetPath()).toBeNull();
   });
 
   describe('closeAttributesModal', () => {

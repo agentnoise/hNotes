@@ -435,12 +435,22 @@ pub async fn delete_note(
     Query(query): Query<WorkspaceQuery>,
 ) -> Result<Json<TrashEntry>, AppError> {
     validate_path(&path)?;
-
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    Ok(Json(trash_item(&state, &query.root, &root_dir, path).await?))
+}
 
+/// Move one file or folder to the trash and drop it from every index (tags,
+/// search, tasks, embeddings, icons). `path` must already be validated.
+pub(super) async fn trash_item(
+    state: &AppState,
+    query_root: &Option<String>,
+    root_dir: &std::path::Path,
+    path: String,
+) -> Result<TrashEntry, AppError> {
+    let root_dir = root_dir.to_path_buf();
     let storage = state.storage.clone();
     let tag_index = state.tag_index.clone();
-    let path_for_tags = tag_index_path(&query.root, &path);
+    let path_for_tags = tag_index_path(query_root, &path);
 
     let root_clone = root_dir.clone();
     let path_for_icons = path.clone();
@@ -475,7 +485,7 @@ pub async fn delete_note(
     })
     .await?;
 
-    Ok(Json(entry))
+    Ok(entry)
 }
 
 /// PUT /api/v1/notes/move - Move or rename a note or folder.
@@ -488,17 +498,26 @@ pub async fn move_note(
 ) -> Result<(StatusCode, Json<MoveResponse>), AppError> {
     validate_path(&body.old_path)?;
     validate_path(&body.new_path)?;
-
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let path = move_item(&state, &query.root, &root_dir, body.old_path, body.new_path).await?;
+    Ok((StatusCode::OK, Json(MoveResponse { path })))
+}
 
-    let old_path = body.old_path;
-    let old_path_for_tags = tag_index_path(&query.root, &old_path);
-    let new_path = body.new_path;
+/// Move or rename one file or folder and carry it over in every index (tags,
+/// search, tasks, embeddings, icons). Both paths must already be validated.
+/// Returns the new path, relative to the workspace root.
+pub(super) async fn move_item(
+    state: &AppState,
+    query_root: &Option<String>,
+    root_dir: &std::path::Path,
+    old_path: String,
+    new_path: String,
+) -> Result<String, AppError> {
+    let root_dir = root_dir.to_path_buf();
+    let old_path_for_tags = tag_index_path(query_root, &old_path);
     let old_path_for_icons = old_path.clone();
-    let new_path_for_icons = new_path.clone();
     let tag_index = state.tag_index.clone();
     let storage = state.storage.clone();
-    let query_root = query.root.clone();
 
     let root_clone = root_dir.clone();
     let new_abs_path =
@@ -512,19 +531,25 @@ pub async fn move_note(
     if is_dir {
         let workspace_root = root_dir.clone();
         let child_contents =
-            blocking(move || collect_md_contents(&new_abs_path, &workspace_root)).await??;
+            blocking(move || collect_md_contents(&new_abs_path, &workspace_root))
+                .await?
+                .unwrap_or_else(|e| {
+                    // The move itself is done, so don't report it as failed.
+                    tracing::warn!(error = %e, "Failed to re-read a moved folder for indexing");
+                    Vec::new()
+                });
 
         let mut index = tag_index.write().await;
         index.remove_prefix(&old_path_for_tags);
         for (rel_path, content) in &child_contents {
-            let indexed_path = tag_index_path(&query_root, rel_path);
+            let indexed_path = tag_index_path(query_root, rel_path);
             index.update_note(&indexed_path, content);
         }
         drop(index);
 
         state.search_index.remove_prefix(&old_path_for_tags);
         for (rel_path, content) in &child_contents {
-            let indexed_path = tag_index_path(&query_root, rel_path);
+            let indexed_path = tag_index_path(query_root, rel_path);
             state.search_index.update_note(&indexed_path, content);
         }
     } else {
@@ -550,14 +575,14 @@ pub async fn move_note(
         let mut index = tag_index.write().await;
         index.remove_path(&old_path_for_tags);
         if let Some(ref content) = content {
-            let indexed_path = tag_index_path(&query_root, &relative_path);
+            let indexed_path = tag_index_path(query_root, &relative_path);
             index.update_note(&indexed_path, content);
         }
         drop(index);
 
         state.search_index.remove_path(&old_path_for_tags);
         if let Some(content) = content {
-            let indexed_path = tag_index_path(&query_root, &relative_path);
+            let indexed_path = tag_index_path(query_root, &relative_path);
             state.search_index.update_note(&indexed_path, &content);
         }
     }
@@ -570,6 +595,7 @@ pub async fn move_note(
     );
 
     let root_for_icons = root_dir.clone();
+    let new_path_for_icons = relative_path.clone();
     blocking(move || {
         if let Err(e) = crate::icons::storage::rename_icon_path(&root_for_icons, &old_path_for_icons, &new_path_for_icons) {
             tracing::warn!(old_path = %old_path_for_icons, new_path = %new_path_for_icons, error = %e, "Failed to rename icon path after move");
@@ -577,10 +603,5 @@ pub async fn move_note(
     })
     .await?;
 
-    Ok((
-        StatusCode::OK,
-        Json(MoveResponse {
-            path: relative_path,
-        }),
-    ))
+    Ok(relative_path)
 }

@@ -10669,3 +10669,78 @@ async fn test_clip_writes_a_note_with_the_workspace_settings() {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["path"], "Clippings/example.com-a-page-4.md");
 }
+
+#[tokio::test]
+async fn test_batch_trash_drops_notes_from_search() {
+    let (app, tmp, _storage, tags, search_index, _themes, _ws) = test_app_with_state();
+    for name in ["kiln.md", "glaze.md"] {
+        let text = "---\ntags: [clay]\n---\nstoneware firing notes\n";
+        std::fs::write(tmp.path().join(name), text).unwrap();
+        tags.write().await.update_note(name, text);
+        search_index.update_note(name, text);
+    }
+    assert_eq!(search_index.search("stoneware", None, 10).len(), 2);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/batch/trash")
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"paths":["kiln.md","glaze.md"]}"#))
+        .unwrap();
+    assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::OK);
+    assert!(search_index.search("stoneware", None, 10).is_empty());
+    assert!(tags.read().await.notes_for_tag("clay").is_empty());
+}
+
+/// In a workspace outside the data folder, notes are indexed under their full
+/// path; moving several must keep search, tags, tasks and icons in step.
+#[tokio::test]
+async fn test_batch_move_updates_every_index_in_a_workspace() {
+    let (app, tmp, _storage, tags, search_index, _themes, _ws) = test_app_with_state();
+    let ws = tmp.path().canonicalize().unwrap().join("shop");
+    std::fs::create_dir_all(ws.join("Pots")).unwrap();
+    std::fs::create_dir_all(ws.join("Archive")).unwrap();
+    let key = |rel: &str| format!("{}/{}", ws.display(), rel);
+    let text = "---\ntags: [clay]\n---\nstoneware firing notes\n- [ ] load the kiln\n";
+    for rel in ["kiln.md", "Pots/glaze.md"] {
+        std::fs::write(ws.join(rel), text).unwrap();
+        tags.write().await.update_note(&key(rel), text);
+        search_index.update_note(&key(rel), text);
+    }
+    crate::tasks::build_from_workspace_root(&ws).unwrap();
+    std::fs::create_dir_all(ws.join(".hnotes")).unwrap();
+    crate::icons::storage::set_icon(
+        &ws,
+        "kiln.md",
+        serde_json::from_value(serde_json::json!({"glyph": "star"})).unwrap(),
+    )
+    .unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/v1/batch/move?root={}", ws.display()))
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"paths":["kiln.md","Pots"],"destination":"Archive"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    let body: serde_json::Value = body_json(resp.into_body()).await;
+    assert_eq!(body["succeeded"], serde_json::json!(["kiln.md", "Pots"]), "{body}");
+
+    let expected = vec![key("Archive/Pots/glaze.md"), key("Archive/kiln.md")];
+    let mut found: Vec<String> =
+        search_index.search("stoneware", None, 10).into_iter().map(|r| r.path).collect();
+    found.sort();
+    assert_eq!(found, expected);
+    let mut tagged: Vec<String> = tags.read().await.notes_for_tag("clay").into_iter().map(|n| n.path).collect();
+    tagged.sort();
+    assert_eq!(tagged, expected);
+
+    let conn = rusqlite::Connection::open(crate::tasks::sidecar_path_for_root(&ws)).unwrap();
+    let mut stmt = conn.prepare("SELECT path FROM tasks ORDER BY path").unwrap();
+    let paths: Vec<String> =
+        stmt.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    assert_eq!(paths, ["Archive/Pots/glaze.md", "Archive/kiln.md"]);
+
+    let icons = crate::icons::storage::load_icons(&ws).unwrap();
+    assert!(icons.icons.contains_key("Archive/kiln.md"));
+}

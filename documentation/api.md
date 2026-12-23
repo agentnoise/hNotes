@@ -292,7 +292,7 @@ Hello world
 
 | Method | Path                             | Description                     |
 | ------ | -------------------------------- | ------------------------------- |
-| PUT    | `/api/v1/notes/move`             | Move or rename a note or folder |
+| PUT    | `/api/v1/notes/move`             | Move or rename a note or folder. A file keeps its extension whatever `new_path` ends in; a PDF's annotations move with it |
 | PUT    | `/api/v1/notes/move?root={path}` | Move scoped to a workspace root |
 
 **Query Parameters**:
@@ -446,7 +446,7 @@ Ticks a task-database row done from a task list (Today, folder pages): sets its 
 
 **POST** `/api/v1/mcp?workspace=<name or id>`
 
-Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row`, `create_database`, `add_database_column`, `add_select_options`, `log_to_project` (nothing deletes, moves or renames). See "Connecting AI apps (MCP)" in hnotes Docs.
+Model Context Protocol server for AI apps, over Streamable HTTP (stateless JSON-RPC; `GET` → 405). Needs `Authorization: Bearer <key>` with `read` permission, unlike other POSTs, which need `write`; a session cookie alone gets `401`. Read tools: `search_notes`, `read_note`, `list_folder`, `list_tags`, `notes_with_tag`, `open_tasks`, `read_database`, `query`, `related_notes`. With a key that also has `write`: `create_note`, `append_to_note`, `edit_note`, `add_task`, `set_task_done`, `add_database_row`, `update_database_row`, `create_database`, `add_database_column`, `add_select_options`, `log_to_project`, `move_to_trash` (one file at a time, never a folder; nothing moves, renames or deletes for good). See "Connecting AI apps (MCP)" in hnotes Docs.
 
 ### System
 

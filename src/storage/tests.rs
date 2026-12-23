@@ -1748,3 +1748,47 @@ fn test_move_or_rename_at_source_not_found() {
     assert!(result.is_err());
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
 }
+
+#[test]
+fn a_renamed_file_keeps_its_type() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+    for (old, asked, want) in [
+        ("paper.pdf", "Lamp manual.md", "Lamp manual.pdf"),
+        ("sketch.wnote", "Idea.md", "Idea.wnote"),
+        ("board.whiteboard", "Plan", "Plan.whiteboard"),
+        ("scan.PDF", "Receipt.pdf", "Receipt.pdf"),
+        ("parts.hnotesdb", "Stock.md", "Stock.hnotesdb"),
+        ("note.md", "Other.hnotesdb", "Other.md"),
+    ] {
+        fs::write(root.join(old), "x").unwrap();
+        engine.move_or_rename_at(root, old, asked).unwrap();
+        assert!(root.join(want).exists(), "{old} -> {asked}");
+    }
+}
+
+#[test]
+fn pdf_annotations_follow_a_rename_and_a_folder_move() {
+    use super::pdf_sidecar::sidecar_path;
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let engine = StorageEngine::new(root.to_path_buf());
+    fs::create_dir_all(root.join("Lamp/docs")).unwrap();
+    fs::create_dir_all(root.join(".hnotes/pdf-annotations")).unwrap();
+    fs::write(root.join("Lamp/docs/a.pdf"), "x").unwrap();
+    let doc = r#"{"schema_version":1,"pdf_path":"Lamp/docs/a.pdf","annotations":[{"id":"1"}]}"#;
+    fs::write(sidecar_path(root, "Lamp/docs/a.pdf"), doc).unwrap();
+    // Annotations of another PDF that used to be called b.pdf.
+    fs::write(sidecar_path(root, "Lamp/docs/b.pdf"), "{}").unwrap();
+
+    engine.move_or_rename_at(root, "Lamp/docs/a.pdf", "Lamp/docs/b.pdf").unwrap();
+    assert!(!sidecar_path(root, "Lamp/docs/a.pdf").exists());
+    assert!(root.join(".hnotes/pdf-annotations/Lamp--docs--b.pdf.json.bak").exists());
+
+    engine.move_or_rename_at(root, "Lamp", "Archive/Lamp").unwrap();
+    let text = fs::read_to_string(sidecar_path(root, "Archive/Lamp/docs/b.pdf")).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(doc["pdf_path"], "Archive/Lamp/docs/b.pdf");
+    assert_eq!(doc["annotations"][0]["id"], "1");
+}

@@ -4,13 +4,14 @@
  * Supports workspace-scoped loading via rootPath parameter.
  */
 
-import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
+import { getFileTree, createNote, deleteNote, moveNote, batchTrash, batchMove } from '@api/client';
+import { flushAutoSave } from './noteEditor.svelte';
 import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
-import { overviewFolderOf, overviewNotePath } from '@utils/overviewNote';
+import { overviewFolderOf, overviewNotePath, pathAfterMove } from '@utils/overviewNote';
 import { renamePinned } from './pins.svelte';
-import { isSelected, clearSelection } from './selectedNote.svelte';
-import { isOpen as isTabOpen, closeTab, openTab, type OpenTabOptions } from './tabs.svelte';
+import { getSelectedPath, isSelected, clearSelection } from './selectedNote.svelte';
+import { closeTabsUnder, renameTabs, openTab, type OpenTabOptions } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
@@ -318,10 +319,7 @@ export async function deleteNode(path: string): Promise<string | null> {
     if (isSelected(path)) {
       clearSelection();
     }
-    // Close the tab if the deleted file is open
-    if (isTabOpen(path)) {
-      closeTab(path);
-    }
+    closeTabsUnder(path);
     // Refresh tree
     await refreshTree();
     refreshTags(); // Update tag index after delete
@@ -336,8 +334,10 @@ export async function deleteNode(path: string): Promise<string | null> {
 /** Move/rename a note or folder */
 export async function moveNode(oldPath: string, newPath: string): Promise<boolean> {
   try {
+    await flushAutoSave(); // Unsaved edits belong to the old path
     await moveNote({ old_path: oldPath, new_path: newPath }, currentRootPath || undefined);
     renamePinned(oldPath, newPath);
+    renameTabs(oldPath, newPath);
     // Refresh tree and tags
     await refreshTree();
     refreshTags(); // Update tag index after move/rename
@@ -348,6 +348,38 @@ export async function moveNode(oldPath: string, newPath: string): Promise<boolea
     console.error('Failed to move node:', err);
     return false;
   }
+}
+
+/** Move several notes or folders to the trash in one request. Returns how many
+ *  failed; throws when the request itself fails. */
+export async function trashNodes(paths: string[]): Promise<number> {
+  await flushAutoSave(); // So the trashed copy has the latest edits
+  const result = await batchTrash(paths, currentRootPath || undefined);
+  for (const path of result.succeeded) {
+    const selected = getSelectedPath();
+    if (selected !== null && pathAfterMove(selected, path, path) !== null) clearSelection();
+    closeTabsUnder(path);
+  }
+  await refreshTree();
+  refreshTags();
+  return result.failed.length;
+}
+
+/** Move several notes or folders into `destination` in one request. Open tabs
+ *  and pins follow. Returns how many failed; throws when the request itself
+ *  fails. */
+export async function moveNodes(paths: string[], destination: string): Promise<number> {
+  await flushAutoSave(); // Unsaved edits belong to the old path
+  const result = await batchMove(paths, destination, currentRootPath || undefined);
+  const folder = destination.split('/').filter((part) => part !== '' && part !== '.');
+  for (const path of result.succeeded) {
+    const newPath = [...folder, path.split('/').pop() ?? path].join('/');
+    renamePinned(path, newPath);
+    renameTabs(path, newPath);
+  }
+  await refreshTree();
+  refreshTags();
+  return result.failed.length;
 }
 
 /** Find a node in the tree by its path. Returns null if not found. */

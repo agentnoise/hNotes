@@ -13,6 +13,8 @@ vi.mock('@api/client', async (importOriginal) => {
     createNote: vi.fn(),
     deleteNote: vi.fn(),
     moveNote: vi.fn(),
+    batchTrash: vi.fn(),
+    batchMove: vi.fn(),
     getTags: vi.fn(() => Promise.resolve({ tags: [] })),
     getTagNotes: vi.fn(() => Promise.resolve([])),
     ApiRequestError: actual.ApiRequestError,
@@ -35,14 +37,16 @@ vi.mock('@stores/tags.svelte', () => ({
 }));
 
 // Mock the tabs store (fileTree calls openTab to open new notes/overviews in
-// a tab, and isOpen/closeTab during delete)
+// a tab, closeTabsUnder on delete and renameTabs on move)
 vi.mock('@stores/tabs.svelte', () => ({
   openTab: vi.fn(),
-  isOpen: vi.fn(() => false),
-  closeTab: vi.fn(),
+  closeTabsUnder: vi.fn(),
+  renameTabs: vi.fn(),
 }));
 
-import { getFileTree, createNote, deleteNote, moveNote } from '@api/client';
+vi.mock('@stores/noteEditor.svelte', () => ({ flushAutoSave: vi.fn(() => Promise.resolve()) }));
+
+import { getFileTree, createNote, deleteNote, moveNote, batchTrash, batchMove } from '@api/client';
 import {
   getTree,
   isLoading,
@@ -61,6 +65,8 @@ import {
   createNewFolder,
   deleteNode,
   moveNode,
+  trashNodes,
+  moveNodes,
   findNodeByPath,
   pathExists,
   ensureOverviewNote,
@@ -68,8 +74,10 @@ import {
   setDragSourcePath,
   resetStore,
 } from './fileTree.svelte';
-import { isSelected, clearSelection } from '@stores/selectedNote.svelte';
-import { openTab } from '@stores/tabs.svelte';
+import { getSelectedPath, isSelected, clearSelection } from '@stores/selectedNote.svelte';
+import { openTab, closeTabsUnder, renameTabs } from '@stores/tabs.svelte';
+import { flushAutoSave } from '@stores/noteEditor.svelte';
+import { refreshTags } from '@stores/tags.svelte';
 
 const mockFileTree: FileNode[] = [
   {
@@ -489,6 +497,39 @@ describe('fileTree store', () => {
       const result = await moveNode('notes/hello.md', 'notes/existing.md');
       expect(result).toBe(false);
       expect(getLastErrorStatus()).toBe(409);
+    });
+  });
+
+  describe('moveNodes', () => {
+    it('saves edits first, then moves tabs of the items that moved', async () => {
+      vi.mocked(batchMove).mockResolvedValue({
+        succeeded: ['notes/a.md', 'Box'],
+        failed: [{ path: 'b.md', error: 'Not found' }],
+      });
+      expect(await moveNodes(['notes/a.md', 'Box', 'b.md'], './Archive/2026/')).toBe(1);
+      expect(batchMove).toHaveBeenCalledWith(['notes/a.md', 'Box', 'b.md'], './Archive/2026/', TEST_ROOT);
+      expect(vi.mocked(flushAutoSave).mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(batchMove).mock.invocationCallOrder[0]);
+      expect(vi.mocked(renameTabs).mock.calls).toEqual([
+        ['notes/a.md', 'Archive/2026/a.md'],
+        ['Box', 'Archive/2026/Box'],
+      ]);
+      expect(getFileTree).toHaveBeenCalled();
+      expect(refreshTags).toHaveBeenCalled();
+    });
+  });
+
+  describe('trashNodes', () => {
+    it('closes tabs and clears the selection of trashed items only', async () => {
+      vi.mocked(getSelectedPath).mockReturnValue('Box/part.md');
+      vi.mocked(batchTrash).mockResolvedValue({
+        succeeded: ['Box'],
+        failed: [{ path: 'b.md', error: 'Not found' }],
+      });
+      expect(await trashNodes(['Box', 'b.md'])).toBe(1);
+      expect(vi.mocked(closeTabsUnder).mock.calls).toEqual([['Box']]);
+      expect(clearSelection).toHaveBeenCalledTimes(1);
+      expect(refreshTags).toHaveBeenCalled();
     });
   });
 

@@ -1,7 +1,9 @@
 //! §72 phase 2 — MCP write tools.
 //!
 //! Only listed and callable when the API key has `write` (or `admin`). They
-//! add and change; nothing here deletes, moves or renames. Database tools
+//! add and change; nothing here moves, renames or deletes for good.
+//! `move_to_trash` takes one file at a time, never a folder, and only the
+//! user can empty the trash. Database tools
 //! create databases and add columns and select options, never remove or
 //! rename them.
 //!
@@ -37,6 +39,7 @@ pub const WRITE_TOOLS: &[&str] = &[
     "add_database_column",
     "add_select_options",
     "log_to_project",
+    "move_to_trash",
 ];
 
 /// Column types a tool may ask for.
@@ -278,6 +281,24 @@ pub fn tool_list() -> Vec<Value> {
             false,
             false,
         ),
+        annotated(
+            tool(
+                "move_to_trash",
+                "Move to trash",
+                "Delete one file (a note, database, whiteboard, handwritten note or PDF) by moving it to the trash. \
+                 The user can restore it from Trash in hnotes; you can't. Only do this when the user asked for \
+                 that file to be deleted or replaced. Folders are refused. Give the full path with its extension.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "e.g. 'Projects/Lamp/Old wiring.md'" },
+                    },
+                    "required": ["path"],
+                }),
+            ),
+            true,
+            false,
+        ),
     ]
 }
 
@@ -495,6 +516,22 @@ pub async fn call(state: &AppState, root: &str, name: &str, args: &Value) -> Res
                 "created": log.created,
                 "daily_note": if linked { json!(daily) } else { Value::Null },
             }))
+        }
+        "move_to_trash" => {
+            let path = visible_path(&req_str(args, "path")?)?;
+            let full = root_dir(&root).join(&path);
+            let is_folder = blocking(move || full.is_dir()).await.map_err(err_text)?;
+            if is_folder {
+                return Err(format!("{path} is a folder. Only single files can be moved to the trash here"));
+            }
+            let Json(entry) = crate::api::notes::delete_note(
+                State(state.clone()),
+                Path(path),
+                Query(WorkspaceQuery { root }),
+            )
+            .await
+            .map_err(err_text)?;
+            Ok(json!({ "path": entry.original_path, "trashed": true, "trash_id": entry.id }))
         }
         other => Err(format!("Unknown tool: {other}")),
     }

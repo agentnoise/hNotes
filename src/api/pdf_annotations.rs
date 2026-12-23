@@ -10,7 +10,7 @@
 //! - `GET  /api/v1/pdf-annotations?root=&pdf=<path>` — read (empty doc if none).
 //! - `PUT  /api/v1/pdf-annotations?root=&pdf=<path>` — replace the whole doc.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -22,6 +22,7 @@ use super::error::AppError;
 use super::helpers::{resolve_effective_root, validate_path};
 use super::state::AppState;
 use crate::storage::helpers::atomic_write_json;
+use crate::storage::pdf_sidecar::sidecar_path;
 use crate::storage::PathUtil;
 
 const SCHEMA_VERSION: u32 = 1;
@@ -46,14 +47,6 @@ pub struct PdfAnnotationsDoc {
 
 fn default_schema() -> u32 {
     SCHEMA_VERSION
-}
-
-/// `<root>/.hnotes/pdf-annotations/<pdf path with `/`→`--`>.json`.
-fn sidecar_path(root: &Path, pdf_rel: &str) -> PathBuf {
-    let flat = pdf_rel.trim_start_matches('/').replace('/', "--");
-    root.join(".hnotes")
-        .join("pdf-annotations")
-        .join(format!("{}.json", flat))
 }
 
 /// Validate the pdf path (traversal-safe + within root) and resolve the sidecar.
