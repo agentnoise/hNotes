@@ -15,6 +15,7 @@
   import ToolButton from '../ToolButton.svelte';
   import ToolbarDivider from '../ToolbarDivider.svelte';
   import { isFocusMode, toggleFocusMode } from '@stores/focusMode.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
 
   import MousePointer2 from 'lucide-svelte/icons/mouse-pointer-2';
   import Lasso from 'lucide-svelte/icons/lasso';
@@ -282,15 +283,18 @@
 
   <span class="spacer"></span>
 
-  <!-- Lone accent action: Focus (distraction-free canvas). -->
-  <ToolButton
-    accent
-    title="Focus mode — hide chrome (Esc to exit)"
-    ariaLabel="Enter focus mode"
-    onclick={toggleFocusMode}
-  >
-    <FocusIcon size={ICON} strokeWidth={SW} /> Focus
-  </ToolButton>
+  <!-- In Notebook a board has both pages already. -->
+  {#if !isNotebookLayout()}
+    <!-- Lone accent action: Focus (distraction-free canvas). -->
+    <ToolButton
+      accent
+      title="Focus mode — hide chrome (Esc to exit)"
+      ariaLabel="Enter focus mode"
+      onclick={toggleFocusMode}
+    >
+      <FocusIcon size={ICON} strokeWidth={SW} /> Focus
+    </ToolButton>
+  {/if}
 
   <span class="status" aria-live="polite">
     {#if saving}Saving…

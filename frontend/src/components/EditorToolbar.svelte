@@ -10,6 +10,7 @@
    */
   import type { Editor } from '@tiptap/core';
   import { isFocusMode, toggleFocusMode } from '@stores/focusMode.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
   import { getIsOpen as isChatOpen, toggleChatPanel } from '@stores/aiChatPanel.svelte';
   import EditorLinkDialog from './EditorLinkDialog.svelte';
   import ToolButton from './ToolButton.svelte';
@@ -190,24 +191,27 @@
     <span class="spacer"></span>
 
     <!-- Right-aligned utility cluster: Chat (red) + Focus, optional Banner,
-         then the ⋯ overflow. Plan layout: ⟶ Chat(red) Focus • Saved -->
-    <ToolButton
-      accent
-      active={chatOpen}
-      ariaPressed={chatOpen}
-      title="Toggle AI chat panel"
-      ariaLabel="Toggle AI chat panel"
-      onclick={toggleChatPanel}
-    >
-      <Sparkles size={ICON} strokeWidth={SW} /> Chat
-    </ToolButton>
-    <ToolButton
-      title="Focus mode — hide chrome (Esc to exit)"
-      ariaLabel="Enter focus mode"
-      onclick={toggleFocusMode}
-    >
-      <Focus size={ICON} strokeWidth={SW} /> Focus
-    </ToolButton>
+         then the ⋯ overflow. Plan layout: ⟶ Chat(red) Focus • Saved.
+         The Notebook frame has its own Chat and "Use both pages". -->
+    {#if !isNotebookLayout()}
+      <ToolButton
+        accent
+        active={chatOpen}
+        ariaPressed={chatOpen}
+        title="Toggle AI chat panel"
+        ariaLabel="Toggle AI chat panel"
+        onclick={toggleChatPanel}
+      >
+        <Sparkles size={ICON} strokeWidth={SW} /> Chat
+      </ToolButton>
+      <ToolButton
+        title="Focus mode — hide chrome (Esc to exit)"
+        ariaLabel="Enter focus mode"
+        onclick={toggleFocusMode}
+      >
+        <Focus size={ICON} strokeWidth={SW} /> Focus
+      </ToolButton>
+    {/if}
     {#if onSetBanner && !banner}
       <ToolButton
         title="Add banner image"

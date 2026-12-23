@@ -25,7 +25,28 @@ export function closeChatPanel(): void {
   isOpen = false;
 }
 
+/** A question typed outside the panel, waiting for it to be sent. */
+let pendingQuestion = $state<string | null>(null);
+
+/** Open the panel and ask it something. */
+export function askChat(question: string): void {
+  pendingQuestion = question;
+  isOpen = true;
+}
+
+export function getPendingQuestion(): string | null {
+  return pendingQuestion;
+}
+
+/** Hand over the waiting question; it is asked once. */
+export function takePendingQuestion(): string | null {
+  const question = pendingQuestion;
+  pendingQuestion = null;
+  return question;
+}
+
 /** Reset store state (for test isolation) */
 export function resetStore(): void {
   isOpen = false;
+  pendingQuestion = null;
 }

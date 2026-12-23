@@ -647,3 +647,59 @@
 [data-theme="notebook-dark"] .ProseMirror ul[data-type='taskList'] input[type='checkbox']:checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2312191B' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") !important;
 }
+
+/* The book itself (components/notebook/). The tabs are deeper than the folder
+ * colors used on paper, because white text sits on them. */
+[data-layout="notebook"] {
+  --nb-cover: #27424A;
+  --nb-cover-hover: rgba(255, 255, 255, 0.12);
+  --nb-on-cover: #FFFFFF;
+  --nb-seam: rgba(20, 40, 45, 0.4);
+  --nb-focus: #F2B500;
+  --nb-today: #F2B500;
+  --nb-on-today: #1E2523;
+  --nb-tab-plain: #E3EAE7;
+  --nb-on-tab: #FFFFFF;
+  --nb-tab-violet: #63539B;
+  --nb-tab-blue: #2D6A86;
+  --nb-tab-green: #4A7338;
+  --nb-tab-amber: #8A4B12;
+  --nb-tab-pink: #9C3638;
+  --nb-tab-neutral: #5C5A50;
+}
+[data-layout="notebook"][data-theme="notebook-dark"] {
+  --nb-cover: #10181B;
+  --nb-on-cover: #E4E9E6;
+  --nb-seam: rgba(0, 0, 0, 0.5);
+  --nb-focus: #DCA91C;
+  --nb-today: #DCA91C;
+  --nb-tab-plain: #3B4A50;
+  --nb-tab-violet: #7060AC;
+  --nb-tab-blue: #357390;
+  --nb-tab-green: #4F7C3D;
+  --nb-tab-amber: #92541C;
+  --nb-tab-pink: #A84548;
+  --nb-tab-neutral: #69665B;
+}
+
+/* Views made for the wide Classic frame, inside a leaf. A leaf has its own
+ * heading and is about half as wide. */
+[data-layout="notebook"] .leaf .file-tree {
+  background: none;
+}
+[data-layout="notebook"] .leaf .today__measure {
+  padding: 4px 28px 32px;
+}
+[data-layout="notebook"] .leaf .today__grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The note sits under the book's own line of links, so it needs less air. */
+[data-layout="notebook"] .nb-page .note-editor__measure {
+  padding-top: 20px;
+}
+
+/* Let the shadow of the fold run past the toolbar. */
+[data-layout="notebook"] .nb-page .editor-toolbar {
+  background: none;
+}

@@ -101,6 +101,216 @@ const SCREENS = [
   { name: 'phone', url: '/notes/Learning/Copper.md', see: '.ProseMirror table', width: 390 },
 ];
 
+const COPPER = '/notes/Learning/Copper.md';
+const tapTab = (name) => (page) => page.locator(`.nb-tabs .tab:has-text("${name}")`).click();
+const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name}")`).click();
+
+/** What only the Notebook frame has. */
+const BOOK_SCREENS = [
+  { name: 'contents', url: COPPER, see: '.leaf .file-tree >> text=Garden log', open: tapTab('Contents') },
+  { name: 'today-leaf', url: COPPER, see: '.leaf :text("Recently changed")', open: tapTab('Today') },
+  { name: 'chat', url: COPPER, see: '.leaf .ai-chat-panel', open: (page) => page.click('.nb-chat') },
+  { name: 'find', url: COPPER, see: '.find__row:has-text("Garden log")', open: (page) => page.fill('#nb-find', 'garden') },
+  { name: 'both-pages', url: COPPER, see: 'button:has-text("Use one page")', open: (page) => page.click('button:has-text("Use both pages")') },
+  { name: 'laptop', url: COPPER, see: '.folder-page', width: 1024, height: 700 },
+  { name: 'wide', url: COPPER, see: '.folder-page', width: 1920, height: 1080 },
+  { name: 'tablet', url: COPPER, see: '.nb-bar', width: 820, height: 1180 },
+  { name: 'phone-folder', url: COPPER, see: '.folder-page', width: 390, open: (page) => page.click('.nb-back') },
+  { name: 'phone-contents', url: COPPER, see: '.leaf .file-tree >> text=Garden log', width: 390, open: tapBar('Contents') },
+  { name: 'phone-today', url: COPPER, see: '.leaf :text("Recently changed")', width: 390, open: tapBar('Today') },
+  { name: 'phone-find', url: COPPER, see: '.nb-findsheet input:focus', width: 390, open: tapBar('Find') },
+  { name: 'phone-chat', url: COPPER, see: '.leaf .ai-chat-panel', width: 390, open: tapBar('Chat') },
+];
+
+/** Uses the book: tabs, leaves, Find, turning pages, and a phone's swipes. */
+async function checkBook(browser, origin, cookie, storage) {
+  const problems = [];
+  const [name, value] = cookie.split('=');
+  const open = async (options) => {
+    const context = await browser.newContext({ reducedMotion: 'reduce', ...options });
+    await context.addCookies([{ name, value, url: origin }]);
+    await context.addInitScript((kept) => {
+      for (const [k, v] of Object.entries(kept)) localStorage.setItem(k, v);
+    }, storage);
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    page.on('pageerror', (e) => problems.push(`book: script error: ${e.message}`));
+    await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    return page;
+  };
+  /** Runs one step; a step that can't be done is a problem of its own. */
+  const step = async (what, run) => {
+    try {
+      if ((await run()) === false) problems.push(`book: ${what}`);
+    } catch (e) {
+      problems.push(`book: ${what}: ${e.message.split('\n')[0]}`);
+    }
+  };
+  const gone = (page, what) => page.locator(what).waitFor({ state: 'detached' });
+  const at = (page, end) => page.waitForURL((u) => decodeURIComponent(u.pathname).endsWith(end));
+
+  const page = await open({ viewport: { width: 1280, height: 860 } });
+  await step('Contents folds out and Escape folds it away', async () => {
+    await page.click('.tab:has-text("Contents")');
+    await page.waitForSelector('.leaf .file-tree');
+    await page.keyboard.press('Escape');
+    await gone(page, '.leaf');
+    return page.evaluate(() => document.activeElement?.textContent?.trim() === 'Contents');
+  });
+  await step('Chat takes the place of Today, and closing it shows the folder', async () => {
+    await page.click('.tab:has-text("Today")');
+    await page.click('.nb-chat');
+    await page.waitForSelector('.leaf .ai-chat-panel');
+    if ((await page.locator('.leaf').count()) !== 1) await page.waitForFunction(() => document.querySelectorAll('.leaf').length === 1);
+    await page.click('.leaf .close-chat-btn, .leaf .leaf__close');
+    await gone(page, '.leaf');
+  });
+  await step('Next page opens the next note', async () => {
+    await page.click('.nb-foot button:has-text("Next page")');
+    await at(page, 'Garden log.md');
+  });
+  await step('Find lists the page used before', async () => {
+    await page.click('#nb-find');
+    await page.waitForSelector('.find__row:has-text("Copper")');
+  });
+  await step('Enter opens the best match', async () => {
+    await page.fill('#nb-find', 'copp');
+    await page.keyboard.press('Enter');
+    await at(page, 'Copper.md');
+  });
+  await step('A menu in Contents opens at the pointer', async () => {
+    await page.click('.tab:has-text("Contents")');
+    await page.locator('.leaf').waitFor();
+    const row = page.locator('.leaf .file-tree').getByText('Garden log').first();
+    const box = await row.boundingBox();
+    await row.click({ button: 'right', position: { x: 5, y: 5 } });
+    const menu = await page.locator('.context-menu').first().boundingBox();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(700, 5);
+    return Math.abs(menu.x - box.x - 5) < 12;
+  });
+  await step('New note opens its window over the book', async () => {
+    if (await page.locator('.leaf').count()) await page.keyboard.press('Escape');
+    await gone(page, '.leaf');
+    await page.click('.folder-page__new');
+    const box = await page.locator('.modal-dialog').boundingBox();
+    await page.waitForFunction(() => document.activeElement?.closest('.modal-dialog'));
+    await page.keyboard.press('Escape');
+    await gone(page, '.modal-dialog');
+    return Math.abs(box.x + box.width / 2 - 640) < 5;
+  });
+  await step('A database takes both pages', async () => {
+    await page.fill('#nb-find', 'parts');
+    await page.keyboard.press('Enter');
+    await at(page, 'parts');
+    await gone(page, '.nb-left--shown');
+  });
+  await step('Today is never open twice', async () => {
+    await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
+    await page.click('.tab:has-text("Today")');
+    return (await page.locator('.today__title').count()) === 1;
+  });
+  await step('Text typed just before switching layouts is kept', async () => {
+    await page.goto(`${origin}/notes/Learning/Garden%20log.md`, { waitUntil: 'networkidle' });
+    await page.locator('.nb-page .ProseMirror').getByText('Beans are up.').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' So are the peas.');
+    await openAppearance(page);
+    await page.click('.settings-modal .scope-option:has-text("Classic")');
+    await page.waitForSelector('.app-sidebar');
+    await page.locator('.ProseMirror').getByText('So are the peas.').waitFor();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('.ProseMirror').getByText('Beans are up. So are the peas.').waitFor();
+  });
+  await page.context().close();
+
+  // With animations on, on both kinds of window.
+  for (const [what, options] of [
+    ['book', { viewport: { width: 1280, height: 860 } }],
+    ['phone', { viewport: { width: 390, height: 844 } }],
+  ]) {
+    const moving = await open({ ...options, reducedMotion: 'no-preference' });
+    await step(`A leaf moves in and out on a ${what}`, async () => {
+      const today = moving.locator('.nb-tabs .tab--today, .nb-bar button:has-text("Today")');
+      const animated = () => moving.evaluate(() => (document.querySelector('.leaf')?.getAnimations().length ?? 0) > 0);
+      await today.click();
+      await moving.waitForSelector('.leaf', { state: 'attached' });
+      const into = await animated();
+      await moving.waitForFunction(() => document.querySelector('.leaf').getAnimations().length === 0);
+      await today.click();
+      const out = await animated();
+      await gone(moving, '.leaf');
+      return into && out;
+    });
+    await moving.context().close();
+  }
+
+  // A question from Find, with a stand-in for the AI.
+  const asking = await open({ viewport: { width: 1280, height: 860 } });
+  await step('Enter asks the chat when no page has that name', async () => {
+    const asked = [];
+    const conversation = { id: 'c1', title: '', model: 'm', messages: [], created_at: '', updated_at: '' };
+    await asking.route('**/api/v1/ai/**', (route) => {
+      const url = route.request().url();
+      if (url.includes('/config')) return route.fulfill({ json: { provider: 'ollama', endpoint: 'x', model: 'm', options: null } });
+      if (url.includes('/models')) return route.fulfill({ json: { models: [] } });
+      if (url.includes('/chat')) {
+        asked.push(route.request().postDataJSON().content);
+        return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"content":"It softens.","done":true}\n\n' });
+      }
+      const list = route.request().method() === 'GET' && /conversations(\?|$)/.test(url);
+      return route.fulfill({ json: list ? [] : conversation });
+    });
+    await asking.reload({ waitUntil: 'networkidle' });
+    await asking.fill('#nb-find', 'why does heat help xyz');
+    await asking.keyboard.press('Enter');
+    await asking.locator('.leaf').getByText('It softens.').waitFor();
+    return asked.length === 1 && asked[0] === 'why does heat help xyz';
+  });
+  await asking.context().close();
+
+  const phone = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const swipe = (from, to) =>
+    phone.evaluate(([x0, x1]) => {
+      const el = document.elementFromPoint(x0, 300);
+      const fire = (type, x) => {
+        const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 });
+        const list = type === 'touchend' ? [] : [t];
+        el.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: list, changedTouches: [t] }));
+      };
+      fire('touchstart', x0);
+      fire('touchend', x1);
+    }, [from, to]);
+  await step('A swipe right turns to the folder, a swipe left back', async () => {
+    await swipe(80, 300);
+    await phone.waitForSelector('.folder-page');
+    await swipe(300, 80);
+    await gone(phone, '.nb-left--shown');
+  });
+  await step('A note chosen in Contents turns to it', async () => {
+    await phone.tap('.nb-bar button:has-text("Contents")');
+    await phone.locator('.leaf .file-tree').getByText('Garden log').first().tap();
+    await at(phone, 'Garden log.md');
+    await gone(phone, '.nb-left--shown');
+  });
+  await step('A strip shows its folder, and a page in it opens', async () => {
+    await phone.tap('.tab[title="Learning"]');
+    await phone.waitForSelector('.folder-page__name:has-text("Learning")');
+    await phone.tap('.entry:has-text("Copper")');
+    await at(phone, 'Copper.md');
+    await gone(phone, '.nb-left--shown');
+  });
+  await step('Find opens a page', async () => {
+    await phone.tap('.nb-bar button:has-text("Find")');
+    await phone.fill('#nb-find', 'garden');
+    await phone.tap('.find__row:has-text("Garden log")');
+    await at(phone, 'Garden log.md');
+    await gone(phone, '.nb-findsheet');
+  });
+  await phone.context().close();
+  return problems;
+}
+
 async function openAppearance(page) {
   await page.locator('button:has-text("Settings"), button[aria-label*="Settings" i]').first().click();
   await page.locator('.settings-modal button:has-text("Appearance")').first().click();
@@ -261,9 +471,10 @@ async function checkLook(browser, look) {
     web = await serveApp(api.port);
     const origin = `http://127.0.0.1:${web.address().port}`;
 
-    for (const screen of SCREENS) {
+    const screens = look.name.startsWith('notebook') ? [...SCREENS, ...BOOK_SCREENS] : SCREENS;
+    for (const screen of screens) {
       const context = await browser.newContext({
-        viewport: { width: screen.width ?? 1280, height: 860 },
+        viewport: { width: screen.width ?? 1280, height: screen.height ?? 860 },
         reducedMotion: 'reduce',
       });
       const [name, value] = cookie.split('=');
@@ -317,6 +528,7 @@ async function checkLook(browser, look) {
       }
       await context.close();
     }
+    if (look.name === 'notebook-light') problems.push(...(await checkBook(browser, origin, cookie, look.storage)));
     if (look.name === 'classic') problems.push(...(await checkSwitching(browser, origin, cookie)));
   } finally {
     web?.closeAllConnections();
@@ -341,7 +553,7 @@ try {
     r.status === 'fulfilled' ? r.value : [`${looks[i].name}: ${r.reason?.message ?? r.reason}`],
   );
   for (const p of problems) console.error(`✗ ${p}`);
-  console.log(`${looks.length} looks × ${SCREENS.length} screens, ${problems.length} problems`);
+  console.log(`${looks.length} looks, ${SCREENS.length} screens each and ${BOOK_SCREENS.length} more in Notebook, ${problems.length} problems`);
   process.exitCode = problems.length ? 1 : 0;
 } finally {
   await browser.close();
