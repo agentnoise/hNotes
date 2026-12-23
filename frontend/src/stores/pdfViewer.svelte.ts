@@ -13,6 +13,7 @@ import { getPdfAnnotations, savePdfAnnotations } from '@api/client';
 import type { PdfAnnotation } from '@app-types/index';
 import { showToast } from '@stores/toast.svelte';
 import { keepTab } from '@stores/tabs.svelte';
+import { safeGetItem, safeSetItem } from '@utils/storage';
 
 export type PdfTool = 'none' | 'note' | 'highlight';
 
@@ -22,6 +23,9 @@ export const DEFAULT_NOTE_COLOR = '#ffd400';
 /** Default highlight color (soft yellow; rendered with multiply blend). */
 export const DEFAULT_HIGHLIGHT_COLOR = '#ffe066';
 
+const FACING_KEY = 'hnotes-pdf-facing';
+
+let facing = $state(safeGetItem(FACING_KEY) === 'true');
 let pdfPath = $state<string | null>(null);
 let root = $state<string | undefined>(undefined);
 let annotations = $state<PdfAnnotation[]>([]);
@@ -67,6 +71,22 @@ export function getSelectedId(): string | null {
 
 export function getSelected(): PdfAnnotation | null {
   return annotations.find((a) => a.id === selectedId) ?? null;
+}
+
+/** All annotations in reading order. */
+export function getAnnotationsInOrder(): PdfAnnotation[] {
+  return [...annotations].sort((a, b) => a.page - b.page || a.created_at - b.created_at);
+}
+
+/** Whether two pages face each other where there is room (Notebook only;
+ *  this device's choice). */
+export function hasFacingPages(): boolean {
+  return facing;
+}
+
+export function setFacingPages(next: boolean): void {
+  facing = next;
+  safeSetItem(FACING_KEY, String(next));
 }
 
 export function isLoadingAnnotations(): boolean {
@@ -216,6 +236,7 @@ export async function reloadAnnotations(): Promise<void> {
 
 /** Reset (test isolation). */
 export function resetStore(): void {
+  facing = safeGetItem(FACING_KEY) === 'true';
   pdfPath = null;
   root = undefined;
   annotations = [];

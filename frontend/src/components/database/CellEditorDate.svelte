@@ -62,7 +62,7 @@
   />
 {:else}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <span class="db-cell-display" onclick={startEdit} role="button" tabindex="0">
+  <span class="db-cell-display db-cell-date" onclick={startEdit} role="button" tabindex="0">
     {#if displayValue}
       {displayValue}
     {:else}

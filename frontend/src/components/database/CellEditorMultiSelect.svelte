@@ -4,6 +4,7 @@
    * Click-to-edit enters edit mode showing checkboxes. Click outside saves; Escape cancels.
    */
   import type { ColumnDef } from '@app-types/index';
+  import { optionColor } from '@utils/databaseRow';
 
   interface Props {
     value: unknown;
@@ -98,7 +99,7 @@
   <span class="db-cell-display" onclick={startEdit} role="button" tabindex="0">
     {#if displayValues.length > 0}
       {#each displayValues as val}
-        <span class="db-multiselect-pill">{val}</span>
+        <span class="db-multiselect-pill" style:--option="var(--nb-tab-{optionColor(options, val)})">{val}</span>
       {/each}
     {:else}
       <span class="db-cell-placeholder">{column.name}</span>

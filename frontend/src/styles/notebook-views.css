@@ -1,0 +1,467 @@
+/*
+ * The Notebook layout's look for the views that take both pages: databases,
+ * PDFs, handwriting and whiteboards. They were made for Classic, so this
+ * turns its small capitals, square corners and strong rules into the book's
+ * own. Everything only applies while <html> has data-layout="notebook".
+ */
+
+/* --- Buttons, the same in all of them --- */
+
+[data-layout="notebook"] .nb-page .db-btn:not(.db-btn--icon),
+[data-layout="notebook"] .nb-page .db-view-tab,
+[data-layout="notebook"] .nb-page .tb-btn {
+  min-height: 34px;
+  padding: 0 13px;
+  border-color: var(--color-border-secondary);
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+}
+[data-layout="notebook"] .nb-page .db-btn:hover,
+[data-layout="notebook"] .nb-page .db-view-tab:hover:not(.db-view-tab--active),
+[data-layout="notebook"] .nb-page .tb-btn:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+[data-layout="notebook"] .nb-page .db-btn--danger {
+  color: var(--color-danger);
+}
+
+/* --- Databases --- */
+
+[data-layout="notebook"] .nb-page .db-toolbar {
+  gap: 10px 16px;
+  padding: 0 28px 14px;
+  border: none;
+  background: none;
+}
+[data-layout="notebook"] .nb-page .db-toolbar-actions {
+  gap: 10px;
+}
+[data-layout="notebook"] .nb-page .db-name,
+[data-layout="notebook"] .nb-page .db-name-input {
+  margin-left: -6px;
+  border-radius: 6px;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: normal;
+}
+[data-layout="notebook"] .nb-page .db-view-switcher {
+  border-color: var(--color-border-secondary);
+  border-radius: 6px;
+}
+[data-layout="notebook"] .nb-page .db-view-tab {
+  border-radius: 0;
+}
+[data-layout="notebook"] .nb-page .db-view-tab--active {
+  background: var(--color-text-primary);
+  color: var(--color-surface-primary);
+}
+[data-layout="notebook"] .nb-page .db-filters-bar {
+  padding: 0 28px 10px;
+  border: none;
+  background: none;
+}
+[data-layout="notebook"] .nb-page .db-filter-chip {
+  font-size: 14px;
+}
+[data-layout="notebook"] .nb-page .db-selection {
+  padding: 0 28px 10px;
+  border: none;
+  font-size: 15px;
+}
+
+/* The table is ruled like a printed one. */
+[data-layout="notebook"] .nb-page .db-table-container {
+  padding: 0 28px;
+}
+[data-layout="notebook"] .nb-page .db-th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 20px 8px 0;
+  border: none;
+  background: var(--color-surface-primary);
+  box-shadow: inset 0 -2px 0 var(--color-text-primary);
+  font-size: 15px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+[data-layout="notebook"] .nb-page .db-th-type {
+  display: none;
+}
+[data-layout="notebook"] .nb-page .db-td {
+  padding: 7px 20px 7px 0;
+  font-family: var(--font-ui);
+  font-size: 16px;
+}
+[data-layout="notebook"] .nb-page .db-th.db-tick,
+[data-layout="notebook"] .nb-page .db-td.db-tick {
+  width: 30px;
+  min-width: 30px;
+  padding: 7px 0 7px 4px;
+}
+[data-layout="notebook"] .nb-page .db-th--actions,
+[data-layout="notebook"] .nb-page .db-th--row-actions,
+[data-layout="notebook"] .nb-page .db-td--actions,
+[data-layout="notebook"] .nb-page .db-td--row-actions {
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+}
+[data-layout="notebook"] .nb-page .db-th .db-btn {
+  min-height: 28px;
+  padding: 0 9px;
+}
+[data-layout="notebook"] .nb-page .db-row--open .db-td {
+  background: var(--color-surface-active);
+}
+[data-layout="notebook"] .nb-page .db-row-name {
+  width: 100%;
+  min-width: 150px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--color-text-primary);
+  font-size: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+[data-layout="notebook"] .nb-page .db-row-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+[data-layout="notebook"] .nb-page .db-td .db-cell-display {
+  min-width: 70px;
+}
+[data-layout="notebook"] .nb-book .db-cell-date {
+  font-family: var(--font-ui);
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+/* An option is a small square of its color and its name. */
+[data-layout="notebook"] .nb-book .db-select-pill,
+[data-layout="notebook"] .nb-book .db-multiselect-pill,
+[data-layout="notebook"] .nb-page .kanban-badge {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-family: var(--font-ui);
+  font-size: inherit;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+[data-layout="notebook"] .nb-book .db-multiselect-pill,
+[data-layout="notebook"] .nb-page .kanban-badge {
+  margin-right: 10px;
+}
+[data-layout="notebook"] .nb-book .db-select-pill::before,
+[data-layout="notebook"] .nb-book .db-multiselect-pill::before,
+[data-layout="notebook"] .nb-page .kanban-badge::before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 7px;
+  border-radius: 3px;
+  background: var(--option);
+}
+[data-layout="notebook"] .nb-book .db-cell-input,
+[data-layout="notebook"] .nb-book .db-cell-select,
+[data-layout="notebook"] .nb-book .db-multiselect-option {
+  font-size: 15px;
+}
+[data-layout="notebook"] .nb-book .db-cell-placeholder {
+  font-size: 0;
+}
+[data-layout="notebook"] .nb-book .db-cell-placeholder::before {
+  content: '–';
+  font-size: 16px;
+  font-style: normal;
+}
+
+/* Board */
+[data-layout="notebook"] .nb-page .kanban-header {
+  padding: 0 28px 10px;
+  border: none;
+}
+[data-layout="notebook"] .nb-page .kanban-grouping-label,
+[data-layout="notebook"] .nb-page .kanban-picker-btn {
+  border-radius: 6px;
+  font-family: var(--font-ui);
+  font-size: 15px;
+}
+[data-layout="notebook"] .nb-page .kanban-picker-dropdown {
+  border-color: var(--color-border-secondary);
+  border-radius: 8px;
+}
+[data-layout="notebook"] .nb-page .kanban-columns {
+  gap: 14px;
+  padding: 0 28px 16px;
+  align-items: stretch;
+}
+[data-layout="notebook"] .nb-page .kanban-columns .kanban-column {
+  box-sizing: border-box;
+  flex: 1 0 230px;
+  width: auto;
+  max-width: 420px;
+  height: fit-content;
+  min-height: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--color-db-kanban-column-bg);
+}
+[data-layout="notebook"] .nb-page .kanban-column--drag-over {
+  background: var(--color-db-kanban-drop-target);
+}
+[data-layout="notebook"] .nb-page .kanban-column-header {
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 0;
+  border: none;
+}
+[data-layout="notebook"] .nb-page .kanban-column-title {
+  font-size: 17px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+[data-layout="notebook"] .nb-page .kanban-column-count {
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: 16px;
+}
+[data-layout="notebook"] .nb-page .kanban-card {
+  margin-bottom: 9px;
+  border-color: var(--color-db-kanban-card-border);
+  border-radius: 6px;
+  background: var(--color-db-kanban-card-bg);
+  cursor: pointer;
+}
+[data-layout="notebook"] .nb-page .kanban-card--open {
+  border-color: var(--color-text-primary);
+  box-shadow: 0 0 0 1px var(--color-text-primary);
+}
+[data-layout="notebook"] .nb-page .kanban-card-compact {
+  padding: 9px 12px;
+}
+[data-layout="notebook"] .nb-page .kanban-card-title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 700;
+}
+[data-layout="notebook"] .nb-page .kanban-card-subtitle {
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-layout="notebook"] .nb-page .kanban-card-badges {
+  margin: 3px 0 0;
+  font-size: 15px;
+}
+[data-layout="notebook"] .nb-page .kanban-card-badges:empty,
+[data-layout="notebook"] .nb-page .kanban-card-meta:empty {
+  display: none;
+}
+[data-layout="notebook"] .nb-page .kanban-card-meta,
+[data-layout="notebook"] .nb-page .kanban-card-date,
+[data-layout="notebook"] .nb-page .kanban-card-checkbox-label {
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: 14px;
+}
+[data-layout="notebook"] .nb-page .kanban-add-card {
+  margin: 0;
+  border: none;
+  border-radius: 6px;
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+}
+[data-layout="notebook"] .nb-page .kanban-add-card:hover {
+  background: var(--color-surface-hover);
+}
+
+/* --- PDFs --- */
+
+[data-layout="notebook"] .nb-page .pdf-toolbar {
+  padding: 0 28px 10px;
+  border: none;
+  background: var(--color-surface-primary);
+}
+[data-layout="notebook"] .nb-page .tb-btn {
+  height: 34px;
+  min-width: 34px;
+}
+[data-layout="notebook"] .nb-page .tb-btn:not(.text) {
+  padding: 0 8px;
+  border: none;
+}
+[data-layout="notebook"] .nb-page .tb-btn.active {
+  background: var(--color-surface-active);
+}
+[data-layout="notebook"] .nb-page .zoom-pct {
+  color: var(--color-text-secondary);
+  font-size: 15px;
+}
+[data-layout="notebook"] .nb-page .page-input {
+  height: 34px;
+  border-color: var(--color-border-secondary);
+  border-radius: 6px;
+  font-size: 15px;
+}
+/* Dark on the note's own color, in both looks. */
+[data-layout="notebook"] .nb-page .anno-marker {
+  color: var(--nb-on-today);
+}
+[data-layout="notebook"] .nb-page .anno-popover {
+  border-radius: 8px;
+}
+[data-layout="notebook"] .nb-page .anno-comment,
+[data-layout="notebook"] .nb-page .anno-preview {
+  font-size: 15px;
+}
+
+/* Narrow windows: rows of buttons wrap instead of running off the page. */
+[data-layout="notebook"] .nb-page .tb-btn {
+  white-space: nowrap;
+}
+[data-layout="notebook"] .nb--one .nb-page .pdf-toolbar {
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+[data-layout="notebook"] .nb--one .nb-page .pdf-toolbar .group {
+  display: contents;
+}
+[data-layout="notebook"] .nb--one .nb-page .db-btn:not(.db-btn--icon),
+[data-layout="notebook"] .nb--one .nb-page .db-view-tab {
+  padding: 0 9px;
+}
+[data-layout="notebook"] .nb--one .nb-page .db-toolbar-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: 0;
+}
+[data-layout="notebook"] .nb--one .nb-page .db-toolbar,
+[data-layout="notebook"] .nb--one .nb-page .db-table-container,
+[data-layout="notebook"] .nb--one .nb-page .kanban-header,
+[data-layout="notebook"] .nb--one .nb-page .kanban-columns {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+/* --- Handwriting and whiteboards --- */
+
+[data-layout="notebook"] .nb-page .wb-toolbar {
+  padding: 0 22px;
+  border-color: var(--color-border-primary);
+}
+[data-layout="notebook"] .nb-page .wb-toolbar .status,
+[data-layout="notebook"] .nb-page .wb-toolbar .zoom-readout {
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  letter-spacing: normal;
+}
+[data-layout="notebook"] .nb-page .wb-prop-bar {
+  gap: 6px 10px;
+  padding: 4px 22px;
+  background: var(--color-surface-primary);
+}
+[data-layout="notebook"] .nb-page .wb-section,
+[data-layout="notebook"] .nb-page .wb-sep {
+  display: none;
+}
+[data-layout="notebook"] .nb-page .wb-pen-btn {
+  gap: 4px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  font-size: 15px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+[data-layout="notebook"] .nb-page .wb-size-chip {
+  border: none;
+  border-radius: 6px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+}
+[data-layout="notebook"] .nb-page .wb-active.wb-pen-btn {
+  background: var(--color-surface-active);
+}
+[data-layout="notebook"] .nb-page .wb-active.wb-size-chip {
+  background: var(--color-text-primary);
+}
+[data-layout="notebook"] .nb-page .wb-prop-val {
+  font-family: var(--font-ui);
+  font-size: 14px;
+}
+[data-layout="notebook"] .nb-page .wb-prop-btn,
+[data-layout="notebook"] .nb-page .wb-popup,
+[data-layout="notebook"] .nb-page .wb-popup button {
+  border-color: var(--color-border-secondary);
+  border-radius: 6px;
+}
+[data-layout="notebook"] .nb-page .wb-popup button,
+[data-layout="notebook"] .nb-page .wb-advanced-row {
+  font-size: 14px;
+}
+[data-layout="notebook"] .nb-page .wb-swatch,
+[data-layout="notebook"] .nb-page .wb-popup-swatch {
+  border-radius: 50%;
+}
+
+/* A whiteboard has its tools at its foot, like the writing tools of a note. */
+[data-layout="notebook"] .nb-page .wb-body:not(.wb-body--ink) .wb-prop-bar {
+  order: 1;
+  border: none;
+  border-top: 1px solid var(--color-border-primary);
+}
+[data-layout="notebook"] .nb-page .wb-body:not(.wb-body--ink) .wb-toolbar {
+  order: 2;
+  border: none;
+  border-top: 1px solid var(--color-border-primary);
+}
+[data-layout="notebook"] .nb-page .wb-body:not(.wb-body--ink) .wb-prop-bar .wb-popup {
+  top: auto;
+  bottom: 100%;
+}
+
+/* Paper: a red margin, and the fold when it lies across both pages. */
+[data-layout="notebook"] .nb-page .wb-canvas-wrap {
+  --wb-margin: color-mix(in srgb, var(--nb-tab-pink) 55%, transparent);
+}
+[data-layout="notebook"] .nb:not(.nb--one) .nb-right:not(.nb-right--seam) .wb-body--ink .wb-canvas-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 24px;
+  border-left: 1px solid var(--color-border-primary);
+  background: linear-gradient(to right, var(--nb-seam), transparent);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Room for the scroll bar is kept, so that fitting the width is steady. */
+[data-layout="notebook"] .nb-page .pdf-scroll {
+  scrollbar-gutter: stable;
+}

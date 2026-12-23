@@ -12,6 +12,10 @@ import { closeChatPanel, getIsOpen as isChatOpen, openChatPanel } from '@stores/
 export type Leaf = 'contents' | 'today' | 'chat';
 export type Page = 'left' | 'right';
 
+/** What a view that takes both pages has given its left page to: the folder,
+ *  a database row, or the marks made in a PDF. */
+export type Beside = { show: 'folder' } | { show: 'row'; id: string } | { show: 'marks' };
+
 /** Windows that show one page at a time: narrow ones, and upright tablets. */
 export const ONE_PAGE_MEDIA_QUERY =
   '(max-width: 899px), (max-width: 1100px) and (orientation: portrait)';
@@ -25,6 +29,7 @@ let onePage = $state(false);
 let page = $state<Page>('right');
 let unfolded = $state<string[]>([]);
 let held = $state<string | null>(null);
+let beside = $state.raw<Beside | null>(null);
 let writing = $state(false);
 let used = $state<string[]>([]);
 let bannerAction = $state.raw<(() => void) | null>(null);
@@ -102,6 +107,27 @@ export function holdFolder(folder: string | null): void {
   held = folder;
 }
 
+/** What is on the left of a view that takes both pages, or null when it has
+ *  them both. */
+export function getBeside(): Beside | null {
+  return beside;
+}
+
+/** Fold something out beside the open view, over whatever leaf is there. */
+export function openBeside(next: Beside): void {
+  closeLeaf();
+  beside = next;
+}
+
+export function closeBeside(): void {
+  beside = null;
+}
+
+/** The database row on the left page, or null. */
+export function getOpenRow(): string | null {
+  return beside?.show === 'row' ? beside.id : null;
+}
+
 /** The pages shown so far, the last one first. Tabs can't tell: they keep the
  *  order they were opened in, and turning a page replaces its tab. */
 export function getUsedPages(): string[] {
@@ -153,6 +179,7 @@ export function resetStore(): void {
   page = 'right';
   unfolded = [];
   held = null;
+  beside = null;
   writing = false;
   used = [];
   bannerAction = null;

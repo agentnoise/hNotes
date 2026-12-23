@@ -11,6 +11,7 @@
     deleteRows as storeDeleteRows,
     updateCell as storeUpdateCell,
   } from '@stores/database.svelte';
+  import { optionColor } from '@utils/databaseRow';
   import CellEditor from './CellEditor.svelte';
   import DatabaseRowMenu from './DatabaseRowMenu.svelte';
   import X from 'lucide-svelte/icons/x';
@@ -23,9 +24,13 @@
     groupingColumnId: string;
     /** Database ID for API calls */
     dbId: string;
+    /** Show the row on a page of its own (Notebook), in place of in here. */
+    onOpen?: () => void;
+    /** It is shown there now. */
+    open?: boolean;
   }
 
-  let { row, columns, groupingColumnId, dbId }: Props = $props();
+  let { row, columns, groupingColumnId, dbId, onOpen, open = false }: Props = $props();
 
   let expanded = $state(false);
 
@@ -68,7 +73,18 @@
     return typeof val === 'string' ? val : String(val ?? '');
   }
 
+  /** The next thing to know about the row after its name. */
+  const subtitle = $derived.by(() => {
+    if (!onOpen) return '';
+    const column = displayColumns.find((c) => c.type === 'text' && c !== titleColumn);
+    return column ? String(getCellValue(column) ?? '').trim() : '';
+  });
+
   function toggleExpand(): void {
+    if (onOpen) {
+      onOpen();
+      return;
+    }
     expanded = !expanded;
   }
 
@@ -114,6 +130,7 @@
 <div
   class="kanban-card"
   class:kanban-card--expanded={expanded}
+  class:kanban-card--open={open}
   draggable="true"
   ondragstart={handleDragStart}
   ondragend={handleDragEnd}
@@ -124,15 +141,16 @@
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
     <div class="kanban-card-compact" onclick={toggleExpand} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpand(); } }} role="button" tabindex="0">
       <div class="kanban-card-title">{getTitle() || 'Untitled'}</div>
+      {#if subtitle}<div class="kanban-card-subtitle">{subtitle}</div>{/if}
       <div class="kanban-card-badges">
         {#each badgeColumns as col}
           {@const val = getCellValue(col)}
           {#if col.type === 'select' && typeof val === 'string' && val}
-            <span class="kanban-badge kanban-badge--select">{val}</span>
+            <span class="kanban-badge kanban-badge--select" style:--option="var(--nb-tab-{optionColor(col.options ?? [], val)})">{val}</span>
           {:else if col.type === 'multi_select' && Array.isArray(val)}
             {#each val as v}
               {#if typeof v === 'string' && v}
-                <span class="kanban-badge kanban-badge--multiselect">{v}</span>
+                <span class="kanban-badge kanban-badge--multiselect" style:--option="var(--nb-tab-{optionColor(col.options ?? [], v)})">{v}</span>
               {/if}
             {/each}
           {/if}
@@ -149,7 +167,7 @@
         {#each dateColumns as col}
           {@const val = getCellValue(col)}
           {#if typeof val === 'string' && val}
-            <span class="kanban-card-date">📅 {val}</span>
+            <span class="kanban-card-date">{onOpen ? val : `📅 ${val}`}</span>
           {/if}
         {/each}
       </div>
@@ -185,7 +203,7 @@
 </div>
 
 {#if menu}
-  <DatabaseRowMenu x={menu.x} y={menu.y} count={1} onDelete={handleDelete} onClose={() => { menu = null; }} />
+  <DatabaseRowMenu x={menu.x} y={menu.y} count={1} onOpen={onOpen && (() => { menu = null; onOpen(); })} onDelete={handleDelete} onClose={() => { menu = null; }} />
 {/if}
 
 <style>

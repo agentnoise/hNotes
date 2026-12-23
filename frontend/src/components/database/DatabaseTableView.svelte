@@ -3,31 +3,25 @@
    * DatabaseTableView — the spreadsheet rendering of a database.
    *
    * Owns: the <thead>/<tbody> markup, the eight cell-editor branches,
-   * ticking rows and the row menu, and the small pure helpers
-   * (`getCellValue`, `getSortIndicator`). The cell editors themselves
+   * ticking rows and the row menu, and the sort arrow. The cell editors themselves
    * are imported from sibling files unchanged.
    *
    * Owns NO database-store side effects — every action is a callback.
    * Which rows are ticked is known only here, so it's forgotten when the
    * view closes. A row that's no longer shown is unticked.
    */
-  import type { ColumnType, ColumnDef } from '@app-types/index';
-  import { defaultCellValue } from '@app-types/index';
+  import type { ColumnDef, DatabaseRow } from '@app-types/index';
   import { tickRows, tickedShown } from '@utils/rowSelection';
   import CellEditor from './CellEditor.svelte';
   import DatabaseRowMenu from './DatabaseRowMenu.svelte';
+  import { cellValue, rowTitle, titleColumn } from '@utils/databaseRow';
   import Trash2 from 'lucide-svelte/icons/trash-2';
-
-  interface Row {
-    id: string;
-    fields: Record<string, unknown>;
-  }
 
   interface Props {
     /** Column definitions, in render order. */
     columns: ColumnDef[];
     /** Already-sorted + filtered rows to render. */
-    rows: Row[];
+    rows: Pick<DatabaseRow, 'id' | 'fields'>[];
     /** True iff filters are active. Drives the empty-state message. */
     hasActiveFilters: boolean;
     /** Currently-sorted column id (drives the th highlight + indicator). */
@@ -45,6 +39,10 @@
     onCellSave: (rowId: string, columnId: string, value: unknown) => void;
     /** Delete these rows. */
     onDeleteRows: (rowIds: string[]) => void;
+    /** Show a row on a page of its own (Notebook). Its name opens it. */
+    onOpenRow?: (rowId: string) => void;
+    /** The row that is shown there. */
+    openRowId?: string | null;
   }
 
   let {
@@ -58,7 +56,11 @@
     onAddColumnClick,
     onCellSave,
     onDeleteRows,
+    onOpenRow,
+    openRowId = null,
   }: Props = $props();
+
+  const nameId = $derived(onOpenRow ? titleColumn(columns)?.id : undefined);
 
   let selected = $state.raw<ReadonlySet<string>>(new Set());
   /** Where a shift-click starts from. */
@@ -91,20 +93,6 @@
     menu = { x: event.clientX, y: event.clientY, rowIds: selected.has(rowId) ? ticked : [rowId] };
   }
 
-  /** Coerce a cell value through the type's default when the field is
-   *  null / undefined — the cell editors expect a concrete value, never
-   *  `undefined`. */
-  function getCellValue(
-    rowFields: Record<string, unknown>,
-    column: { id: string; type: ColumnType },
-  ): unknown {
-    const value = rowFields[column.id];
-    if (value === null || value === undefined) {
-      return defaultCellValue(column.type);
-    }
-    return value;
-  }
-
   /** Up / down triangle for the currently-sorted column. */
   function getSortIndicator(columnId: string): string {
     if (sortColumnId !== columnId || !sortDirection) return '';
@@ -125,6 +113,7 @@
     x={menu.x}
     y={menu.y}
     count={menu.rowIds.length}
+    onOpen={onOpenRow && menu.rowIds.length === 1 ? () => { onOpenRow(menu!.rowIds[0]); menu = null; } : undefined}
     onDelete={() => { onDeleteRows(menu!.rowIds); menu = null; }}
     onClose={() => { menu = null; }}
   />
@@ -180,6 +169,7 @@
           <tr
             class="db-row"
             class:db-row--ticked={selected.has(row.id)}
+            class:db-row--open={openRowId === row.id}
             oncontextmenu={(e) => handleRowMenu(e, row.id)}
           >
             <td class="db-td db-tick">
@@ -192,11 +182,17 @@
             </td>
             {#each columns as column}
               <td class="db-td">
-                <CellEditor
-                  value={getCellValue(row.fields, column)}
-                  {column}
-                  onSave={(val) => onCellSave(row.id, column.id, val)}
-                />
+                {#if column.id === nameId}
+                  <button type="button" class="db-row-name" onclick={() => onOpenRow?.(row.id)}>
+                    {rowTitle(row, columns) || 'Untitled'}
+                  </button>
+                {:else}
+                  <CellEditor
+                    value={cellValue(row, column)}
+                    {column}
+                    onSave={(val) => onCellSave(row.id, column.id, val)}
+                  />
+                {/if}
               </td>
             {/each}
             <td class="db-td db-td--actions"></td>

@@ -122,10 +122,38 @@ const PICTURE = Buffer.from(
   'base64',
 );
 
+/** A PDF with a line of text on each page. */
+function makePdf(pages) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>',
+  ];
+  pages.forEach((text, i) => {
+    const stream = `BT /F1 20 Tf 60 520 Td (${text}) Tj ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 440 600] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    );
+  });
+  let out = '%PDF-1.4\n';
+  const at = objects.map((body, i) => {
+    const start = out.length;
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return start;
+  });
+  const table = out.length;
+  out += `xref\n0 ${at.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  return `${out}trailer\n<< /Size ${at.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
+}
+
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const TODAY = new Date();
 /** The 15th of last month: a day that is always in the past. */
 const DAY = dayKey(new Date(TODAY.getFullYear(), TODAY.getMonth() - 1, 15));
+
+const BOOKS = '/databases/Learning/Reading/reading-list';
+const PDF = '/pdfs/Learning/Reading/Buck converters.pdf';
 
 /** What each screen must show before it counts as drawn. */
 const SCREENS = [
@@ -134,6 +162,8 @@ const SCREENS = [
   { name: 'note', url: '/notes/Learning/Copper.md', see: '.ProseMirror :text("Anneal the tube")' },
   { name: 'folder', url: '/notes/Learning/.Learning.md', see: 'text=Things worth keeping' },
   { name: 'database', url: '/databases/parts', see: 'text=Elbow joint' },
+  { name: 'kanban', url: BOOKS, see: '.kanban-card:has-text("Braiding Sweetgrass")', open: (page) => page.click('.db-view-tab:has-text("Kanban")') },
+  { name: 'pdf', url: PDF, see: '.pdf-textlayer :text("The circuit")' },
   { name: 'whiteboard', url: '/whiteboards/board.whiteboard', see: 'canvas' },
   { name: 'handwriting', url: '/written-notes/pages.wnote', see: 'canvas' },
   { name: 'trash', url: '/trash', see: '.trash-title' },
@@ -197,6 +227,25 @@ const BOOK_SCREENS = [
       await page.click('.writing__insert');
     },
   },
+  { name: 'books', url: BOOKS, see: '.db-row-name:has-text("Understanding Wood")' },
+  { name: 'row', url: BOOKS, see: '.row-page textarea', open: (page) => page.click('.db-row-name:has-text("Understanding Wood")') },
+  { name: 'marks', url: PDF, see: '.marks :text("the coil keeps pushing")', open: (page) => page.click('button:has-text("Marks")') },
+  { name: 'facing', url: PDF, see: '.page-wrap >> nth=1', open: (page) => page.click('button:has-text("Two pages")') },
+  {
+    name: 'kanban-row',
+    url: BOOKS,
+    see: '.row-page',
+    open: async (page) => {
+      await page.click('.db-view-tab:has-text("Kanban")');
+      await page.click('.kanban-card:has-text("Understanding Wood")');
+    },
+  },
+  { name: 'pen', url: '/written-notes/pages.wnote', see: '.wb-prop-bar', open: draw },
+  { name: 'board-pen', url: '/whiteboards/board.whiteboard', see: '.wb-prop-bar', open: draw },
+  { name: 'phone-database', url: BOOKS, see: '.db-row-name', width: 390 },
+  { name: 'phone-row', url: BOOKS, see: '.row-page', width: 390, open: (page) => page.click('.db-row-name:has-text("Understanding Wood")') },
+  { name: 'phone-pdf', url: PDF, see: '.pdf-textlayer :text("The circuit")', width: 390 },
+  { name: 'phone-board', url: '/whiteboards/board.whiteboard', see: 'canvas', width: 390 },
   { name: 'figure', url: LAMP_NOTE, see: '.spread svg', open: openDiagram },
   { name: 'phone-journal', url: `/notes/Journal/Daily/${DAY}.md`, see: '.calendar .day--on', width: 390, open: (page) => page.click('.nb-back') },
   { name: 'phone-writing', url: LAMP_NOTE, see: '.writing', width: 390, open: (page) => page.locator('.ProseMirror').getByText('Everything runs').click() },
@@ -210,6 +259,15 @@ const BOOK_SCREENS = [
   { name: 'phone-find', url: COPPER, see: '.nb-findsheet input:focus', width: 390, open: tapBar('Find') },
   { name: 'phone-chat', url: COPPER, see: '.leaf .ai-chat-panel', width: 390, open: tapBar('Chat') },
 ];
+
+async function draw(page) {
+  await page.click('.wb-toolbar [aria-label="Pen"]');
+  const box = await page.locator('canvas').last().boundingBox();
+  await page.mouse.move(box.x + 200, box.y + 100);
+  await page.mouse.down();
+  for (let i = 0; i < 40; i++) await page.mouse.move(box.x + 200 + i * 6, box.y + 140 + Math.sin(i / 4) * 40);
+  await page.mouse.up();
+}
 
 async function openDiagram(page) {
   await page.locator('.mermaid-embed svg').first().hover();
@@ -306,6 +364,76 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.waitForSelector('.ProseMirror-focused');
     await page.click('#nb-find');
     return (await page.locator('.find__row').first().innerText()).toLowerCase().startsWith('parts');
+  });
+  await step('A row opens on the left, and what is typed goes to that row', async () => {
+    await page.goto(origin + BOOKS, { waitUntil: 'networkidle' });
+    await page.click('.db-row-name:has-text("Sand County")');
+    const notes = page.locator('.row-page textarea').last();
+    await notes.fill('One line\nand another');
+    await page.click('.db-row-name:has-text("Braiding")'); // before the pause that saves
+    await page.waitForSelector('.row-page h2:has-text("Braiding")');
+    if ((await notes.inputValue()) !== '') return false;
+    await page.click('.db-row-name:has-text("Sand County")');
+    await page.waitForFunction(() => [...document.querySelectorAll('.row-page textarea')].at(-1)?.value === 'One line\nand another');
+    await page.waitForSelector('.db-row--open:has-text("and another")');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.db-row:has-text("Sand County"):has-text("and another")');
+  });
+  await step('A text of several lines keeps them when edited in the table', async () => {
+    await page.locator('.db-row:has-text("Sand County") .db-cell-display').last().click();
+    await page.locator('.db-row textarea').press('End');
+    await page.keyboard.type('!');
+    await page.keyboard.press('Enter');
+    await page.click('.db-row-name:has-text("Sand County")');
+    return (await page.locator('.row-page textarea').last().inputValue()).split('\n').length === 2;
+  });
+  await step('Escape folds a row away, a new row opens at its name, and deleting it closes it', async () => {
+    await page.click('.row-page h2');
+    await page.keyboard.press('Escape');
+    await gone(page, '.row-page');
+    await page.click('.db-btn--add-row');
+    await page.waitForFunction(() => document.activeElement?.matches('.row-page textarea'));
+    await page.keyboard.type('Walden');
+    await page.waitForSelector('.db-row-name:has-text("Walden")');
+    await page.click('.row-page__delete');
+    await gone(page, '.row-page');
+    await gone(page, '.db-row-name:has-text("Walden")');
+  });
+  await step('The folder can be shown beside a database and stays for the next page in it', async () => {
+    await page.click('button:has-text("Show the left page")');
+    await page.click('.folder-page .entry:has-text("Buck converters")');
+    await page.waitForSelector('.pdf-textlayer :text("The circuit")');
+    return page.locator('.folder-page').isVisible();
+  });
+  await step('A mark chosen on the left shows it in the PDF', async () => {
+    await page.click('.pdf-toolbar button:has-text("Marks")');
+    await page.click('.marks__go:has-text("the coil")');
+    await page.waitForSelector('.anno-popover');
+    await page.waitForSelector('.pdf-textlayer :text("When the switch opens")');
+    await page.waitForFunction(() => document.querySelector('.page-input').value === '2');
+  });
+  await step('Two pages of a PDF face each other and turn together', async () => {
+    await page.click('button:has-text("Two pages")');
+    await gone(page, '.marks');
+    await page.waitForFunction(() => document.querySelectorAll('.page-wrap').length === 2);
+    await page.click('button:has-text("Turn page")');
+    await page.waitForSelector('.pdf-textlayer :text("Short bursts")');
+    await page.waitForSelector('.pdf-textlayer :text("Things to check")');
+    if (!(await page.locator('button:has-text("Turn page")').isDisabled())) return false;
+    await page.click('button:has-text("One page")');
+  });
+  await step('Paper is kept, and the canvas fills the page beside the folder', async () => {
+    await page.goto(`${origin}/written-notes/pages.wnote`, { waitUntil: 'networkidle' });
+    await page.selectOption('.paper select', 'dots');
+    await page.locator('.wb-toolbar .status:has-text("Saved")').waitFor();
+    await page.waitForTimeout(1500); // saved after a pause
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelector('.paper select')?.value === 'dots');
+    await page.click('button:has-text("Show the left page")');
+    await page.waitForFunction(() => {
+      const wrap = document.querySelector('.wb-canvas-wrap');
+      return Math.abs(wrap.clientWidth - wrap.querySelector('canvas').clientWidth) < 2;
+    });
   });
   await step('Today is never open twice', async () => {
     await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
@@ -697,11 +825,41 @@ async function fillWorkspace(base, dir, cookie) {
   for (const [n, s, d] of [['Elbow joint', 'To buy', false], ['Flux', 'Bought', true]]) {
     await call('POST', `/databases/${db.path}/rows${at}`, { fields: { [name]: n, [status]: s, [done]: d } });
   }
+  const books = await call('POST', `/databases${at}`, {
+    name: 'Reading list',
+    path: 'Learning/Reading',
+    columns: [
+      { name: 'Title', type: 'text' },
+      { name: 'Author', type: 'text' },
+      { name: 'Status', type: 'select', options: ['Waiting', 'Reading', 'Finished'] },
+      { name: 'Subject', type: 'multi_select', options: ['Making', 'Electronics', 'Nature'] },
+      { name: 'Started', type: 'date' },
+      { name: 'Notes', type: 'text' },
+    ],
+  });
+  const ids = books.schema.columns.map((c) => c.id);
+  for (const values of [
+    ['The Art of Electronics', 'Paul Horowitz, Winfield Hill', 'Waiting', ['Electronics'], '', ''],
+    ['Understanding Wood', 'R. Bruce Hoadley', 'Reading', ['Making', 'Nature'], '2026-12-02', 'Wood moves.\nMostly across the grain.'],
+    ['Braiding Sweetgrass', 'Robin Wall Kimmerer', 'Finished', ['Nature'], '2026-03-02', ''],
+    ['A Sand County Almanac', 'Aldo Leopold', 'Finished', ['Nature'], '', ''],
+  ]) {
+    await call('POST', `/databases/${books.path}/rows${at}`, { fields: Object.fromEntries(ids.map((id, i) => [id, values[i]])) });
+  }
+  const pdf = 'Learning/Reading/Buck converters.pdf';
+  writeFileSync(path.join(root, pdf), makePdf(['The circuit', 'When the switch opens, the coil keeps pushing', 'Short bursts', 'Things to check']));
+  const marked = { color: '#ffe066', created_at: 1, updated_at: 1 };
+  await call('PUT', `/pdf-annotations${at}&pdf=${encodeURIComponent(pdf)}`, {
+    annotations: [
+      { ...marked, id: 'a', type: 'highlight', page: 2, comment: 'See [[Desk lamp]].', selected_text: 'the coil keeps pushing', text_range: { rects: [[0.5, 0.1, 0.88, 0.14]] } },
+      { ...marked, id: 'b', type: 'note', page: 1, comment: 'Start here.', position: { x: 0.6, y: 0.3 } },
+    ],
+  });
   await call('POST', `/whiteboards${at}`, { name: 'Board' });
   await call('POST', `/written-notes${at}`, { name: 'Pages' });
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.wasm': 'application/wasm' };
 
 /** Serves the built app like nginx does: files, else index.html, plus the API. */
 function serveApp(apiPort) {
