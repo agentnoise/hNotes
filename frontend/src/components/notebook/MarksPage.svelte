@@ -155,7 +155,7 @@
 
   /* The marker's own color, as pale as it is on the page. */
   .marks__quote mark {
-    background: color-mix(in srgb, var(--mark) 50%, transparent);
+    background: color-mix(in srgb, var(--mark) var(--nb-mark, 50%), transparent);
     color: inherit;
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;

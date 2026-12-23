@@ -1,7 +1,7 @@
 {
   "name": "hnotes-frontend",
   "private": true,
-  "version": "0.103.0",
+  "version": "0.104.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -26,6 +26,7 @@
     "@tsconfig/svelte": "^5.0.0",
     "@types/katex": "^0.16.8",
     "@types/node": "^25.9.1",
+    "axe-core": "^4.14.1",
     "eslint": "^9.0.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-svelte": "^3.0.0",

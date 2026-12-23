@@ -18,6 +18,7 @@ import {
   renameTabs,
   switchTab,
   tabName,
+  pageTitle,
   tabKind,
   tabForRoute,
   resetStore,
@@ -540,5 +541,13 @@ describe('preview tab', () => {
     expect(getPreviewTab()).toBeNull();
     openTab('z.md', { preview: true });
     expect(getOpenTabs()).toEqual(['x.md', 'y.md', 'z.md']);
+  });
+});
+
+describe('pageTitle', () => {
+  it('is the whole name, where a tab shows the start of it', () => {
+    const path = 'Learning/A name that is longer than any tab.md';
+    expect(pageTitle(path)).toBe('A name that is longer than any tab');
+    expect(tabName(path)).toBe('A name that is longer th…');
   });
 });

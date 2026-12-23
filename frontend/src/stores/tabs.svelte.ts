@@ -260,6 +260,12 @@ export function switchTab(path: string): void {
  *  takes the final path segment, and truncates to 24 characters with ellipsis
  *  if the name exceeds that limit. */
 export function tabName(path: string): string {
+  const name = pageTitle(path);
+  return name.length > 24 ? name.slice(0, 24) + '…' : name;
+}
+
+/** The whole name of a tab's page, for the browser's title. */
+export function pageTitle(path: string): string {
   if (path === TAB_TRASH) return 'Trash';
   if (path === TAB_TODAY) return 'Today';
   if (path === TAB_JOURNAL) return 'Journal';
@@ -269,12 +275,7 @@ export function tabName(path: string): string {
   const withoutExt = path.replace(/\.(md|hnotesdb|whiteboard|wnote|pdf)$/i, '');
   // Take the final segment
   const segments = withoutExt.split('/');
-  const name = overviewName ?? (segments[segments.length - 1] || '');
-  // Truncate to 24 chars with ellipsis
-  if (name.length > 24) {
-    return name.slice(0, 24) + '…';
-  }
-  return name;
+  return overviewName ?? (segments[segments.length - 1] || '');
 }
 
 /** Debounced save: writes tab state to the active workspace after PERSIST_DEBOUNCE_MS */

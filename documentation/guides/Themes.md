@@ -1,5 +1,7 @@
 # Themes
 
+Themes are for the Classic layout. [Notebook](Notebook%20layout.md) has its own light and dark colors.
+
 ## Pick a theme
 
 Go to **Settings → Appearance**. Choose one light theme and one dark theme.

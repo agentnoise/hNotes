@@ -212,10 +212,8 @@
   }
 
   /** Set workspace as active — only if click originated on the item itself, not a button */
-  function handleSetActive(id: string, event?: MouseEvent | KeyboardEvent): void {
+  function handleSetActive(id: string): void {
     if (id === activeWorkspaceId) return;
-    // Don't activate if clicking a button inside the actions area
-    if (event && (event.target as HTMLElement).closest('.workspace-actions')) return;
     setActiveWorkspace(id).catch((err: unknown) => {
       showToast(err instanceof Error ? err.message : 'Failed to switch workspace');
     });
@@ -231,12 +229,13 @@
       <div
         class="workspace-item"
         class:active={workspace.id === activeWorkspaceId}
-        role="button"
-        tabindex="0"
-        onclick={(e) => handleSetActive(workspace.id, e)}
-        onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSetActive(workspace.id, e); } }}
       >
-        <div class="workspace-info">
+        <button
+          type="button"
+          class="workspace-info"
+          aria-pressed={workspace.id === activeWorkspaceId}
+          onclick={() => handleSetActive(workspace.id)}
+        >
           <span class="workspace-name">
             {workspace.name}
             {#if workspace.id === activeWorkspaceId}
@@ -244,7 +243,7 @@
             {/if}
           </span>
           <span class="workspace-path">{workspace.root_path}</span>
-        </div>
+        </button>
         <div class="workspace-actions" role="group" aria-label="Workspace actions">
           <button
             class="action-btn edit-btn"
@@ -389,11 +388,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px;
+    padding: 0 12px 0 0;
     border-radius: var(--border-radius-md);
     border: 1px solid var(--color-border-primary);
     background: var(--color-surface-primary);
-    cursor: pointer;
     transition: background 0.1s ease;
   }
 
@@ -410,7 +408,14 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    flex: 1;
     min-width: 0;
+    padding: 10px 12px;
+    border: none;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
   }
 
   .workspace-name {

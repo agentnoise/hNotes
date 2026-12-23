@@ -42,7 +42,7 @@
     markSessionValid,
   } from '@stores/auth.svelte';
   import { syncPluginClients } from '@utils/pluginLoader';
-  import { getActiveTab, tabKind, tabForRoute, openTab, closeTab, TAB_TODAY } from '@stores/tabs.svelte';
+  import { getActiveTab, pageTitle, tabKind, tabForRoute, openTab, closeTab, TAB_TODAY } from '@stores/tabs.svelte';
   import type { RouteState } from '@stores/tabs.svelte';
   import { setSelectedPath, clearSelection } from '@stores/selectedNote.svelte';
   import { loadNote, clearViewer } from '@stores/noteViewer.svelte';
@@ -344,6 +344,10 @@
     };
   });
 </script>
+
+<svelte:head>
+  <title>{getActiveTab() ? `${pageTitle(getActiveTab()!)} · hnotes` : 'hnotes'}</title>
+</svelte:head>
 
 {#if appInitialized}
   {#if isNotebookFrame()}

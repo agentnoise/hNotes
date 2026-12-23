@@ -457,7 +457,7 @@
   --color-sticky-bg: #E3CF8A;
   --color-text-primary: #E4E9E6;
   --color-text-heading: #E4E9E6;
-  --color-text-secondary: #A5B1AB;
+  --color-text-secondary: #B2BDB7;
   --color-text-tertiary: #93A09A;
   --color-text-inverse: #12191B;
   --color-text-menu: #E4E9E6;
@@ -688,6 +688,7 @@
   --nb-tab-olive: #63651F;
   --nb-picture: none;
   --nb-chat: #1D4F91;
+  --nb-mark: 50%;
 }
 [data-layout="notebook"][data-theme="notebook-dark"] {
   --nb-cover: #10181B;
@@ -708,6 +709,7 @@
   --nb-tab-olive: #6C6E2A;
   --nb-picture: brightness(0.78);
   --nb-chat: #9DC0EA;
+  --nb-mark: 26%;
 }
 
 /* Views made for the wide Classic frame, inside a leaf. A leaf has its own
@@ -839,4 +841,10 @@
 }
 [data-layout="notebook"] .callout[data-callout="chat" i] .callout__body strong {
   color: inherit;
+}
+
+/* The palest text is too pale on the background of what is selected. */
+[data-layout="notebook"] .tree-node.selected > .node-row,
+[data-layout="notebook"] .workspace-item.active {
+  --color-text-tertiary: var(--color-text-secondary);
 }

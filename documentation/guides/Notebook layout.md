@@ -1,0 +1,65 @@
+# Notebook layout
+
+Notebook shows your notes as an open book: the folder on the left page, what you're reading on the right, and your folders as colored tabs down the edge. **Classic** is the usual look with the sidebar. Both use the same notes, so you can switch as often as you like.
+
+## Turn it on
+
+Go to **Settings → Appearance → Layout** and choose **Notebook**. Or press `Ctrl+/` and choose **Switch to Notebook Layout**.
+
+The choice is for this device only, so your phone and your computer can differ. Notebook has its own light and dark colors. Your [Themes](Themes.md) belong to Classic, and are back when you switch back.
+
+## Find your way
+
+- **Folder tabs** open a folder on the left page. The arrow beside a subfolder unfolds it in place.
+- **Today** opens the [Today](Today.md) page.
+- **Contents** folds out the whole file tree over the left page, with your tags, the trash and the workspace switcher. `Esc` folds it away.
+- **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` asks the chat.
+- **Previous page** and **Next page** go through the notes in one folder.
+- **Use both pages** gives a note the whole book, with its headings beside it.
+
+There is no tab bar: the pages you used last are in Find.
+
+## Arrange your folders
+
+Open **Contents → Arrange**, or **Settings → Folders and tabs**:
+
+- Move folders up and down. The order also applies to Classic.
+- Choose which folders get a tab. Subfolders can have one too.
+- Click a folder's name for its color and picture. There are 22 old artworks to choose from, or use your own image.
+
+The small shuffle button on a folder's picture picks another one.
+
+## Write
+
+The writing tools appear at the foot of the page when you click in the text. Select some text for a small bar with the most used ones and **Ask chat**. Type `/` or click **Insert** for everything else.
+
+Pictures and diagrams have a button that opens them across both pages.
+
+## Use the margin
+
+- **Chat answers:** select some text, click **Ask chat** and ask your question. Under the answer, click **Keep in the margin**. It goes beside the text you asked about. You can edit it, choose **Into the text** to make it part of the note, or remove it.
+- **Pictures:** click a picture, then **Margin**. It goes beside the paragraph above it. Click **Margin** again to put it back.
+
+On a narrow page there is no margin, so they sit under their paragraph. In the file, a kept answer is a [callout](Callouts.md) of the type `chat`, so other apps show it too:
+
+```markdown
+> [!chat] Which fern is this?
+> It may be Christmas fern. Check for scales on the stalk.
+```
+
+## Index and Settings
+
+**Index** lists every tag beside a map of how your notes link together. Choose a tag to light up its notes, and click a note on the map to open it. Zoom, filters and the rest are at the bottom of the map and under **More choices**.
+
+**Settings** has the same sections as in Classic. Use the browser's Back button, `Esc` or the tab again to leave either one.
+
+## On a phone
+
+You see one page at a time. Folders are the colored strips at the edge, and **Contents**, **Today**, **Find** and **Chat** are at the bottom. Swipe right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
+
+## With the keyboard
+
+- `Tab` goes through the page. The first stop, **Skip to the page**, takes you past everything on the left.
+- In the file tree, `↑` and `↓` go from name to name. `→` and `←` unfold and fold a folder.
+- `Esc` closes what is folded out, then the Index or Settings.
+- `Ctrl+K` searches, `Ctrl+O` jumps to a note, and `Ctrl+/` lists every command.
