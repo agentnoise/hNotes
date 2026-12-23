@@ -10744,3 +10744,58 @@ async fn test_batch_move_updates_every_index_in_a_workspace() {
     let icons = crate::icons::storage::load_icons(&ws).unwrap();
     assert!(icons.icons.contains_key("Archive/kiln.md"));
 }
+
+/// Renaming and moving keep `[[links]]` and database note links working.
+#[tokio::test]
+async fn test_moves_update_links_in_notes_and_databases() {
+    use serde_json::json;
+    let (app, tmp, _storage, _tags, search_index, _themes, _ws) = test_app_with_state();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("Shop")).unwrap();
+    std::fs::create_dir_all(root.join("Archive")).unwrap();
+    std::fs::write(root.join("Shop/Lamp.md"), "Me: [[Lamp]]\n").unwrap();
+    std::fs::write(root.join("Shop/.Shop.md"), "Page: [[Shop/Lamp|the lamp]]\n").unwrap();
+    std::fs::write(root.join("Plans.md"), "See [[Lamp]] and `[[Lamp]]`.\n").unwrap();
+    std::fs::write(root.join("Other.md"), "No links\n").unwrap();
+    let column = crate::databases::ColumnDef {
+        id: "col_note".into(),
+        name: "Note".into(),
+        column_type: crate::databases::ColumnType::NoteLink,
+        options: vec![],
+    };
+    crate::databases::storage::create_database_at(root, "Jobs", None, "Jobs", Some(vec![column])).unwrap();
+    let fields = json!({ "col_note": "Shop/Lamp.md" }).as_object().unwrap().clone();
+    crate::databases::storage::create_row(root, "Jobs.hnotesdb", Some(fields)).unwrap();
+
+    let send = |method: Method, uri: &str, body: serde_json::Value| {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let app = app.clone();
+        async move { body_json::<serde_json::Value>(app.oneshot(req).await.unwrap().into_body()).await }
+    };
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+    let cell = || crate::databases::storage::get_database(root, "Jobs.hnotesdb").unwrap().rows[0].fields["col_note"].clone();
+
+    let done = send(Method::PUT, "/api/v1/notes/move", json!({ "old_path": "Shop/Lamp.md", "new_path": "Shop/Desk lamp.md" })).await;
+    assert_eq!(done["path"], "Shop/Desk lamp.md");
+    let mut updated: Vec<&str> = done["links_updated"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    updated.sort_unstable();
+    assert_eq!(updated, ["Jobs.hnotesdb", "Plans.md", "Shop/.Shop.md", "Shop/Desk lamp.md"]);
+    assert_eq!(read("Plans.md"), "See [[Desk lamp]] and `[[Lamp]]`.\n");
+    assert_eq!(read("Shop/Desk lamp.md"), "Me: [[Desk lamp]]\n");
+    assert_eq!(read("Shop/.Shop.md"), "Page: [[Shop/Desk lamp|the lamp]]\n");
+    assert_eq!(cell(), "Shop/Desk lamp.md");
+    assert_eq!(search_index.search("Desk", None, 10).len(), 3, "rewritten notes are searchable");
+
+    let done = send(Method::POST, "/api/v1/batch/move", json!({ "paths": ["Shop"], "destination": "Archive" })).await;
+    assert_eq!(done["succeeded"], json!(["Shop"]));
+    // [[Shop/Desk lamp]] still finds the note: links match a folder's name too.
+    assert_eq!(done["links_updated"], json!(["Jobs.hnotesdb"]));
+    assert_eq!(read("Archive/Shop/.Shop.md"), "Page: [[Shop/Desk lamp|the lamp]]\n");
+    assert_eq!(read("Plans.md"), "See [[Desk lamp]] and `[[Lamp]]`.\n", "links by name still work");
+    assert_eq!(cell(), "Archive/Shop/Desk lamp.md");
+}

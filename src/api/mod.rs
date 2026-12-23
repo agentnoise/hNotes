@@ -7,6 +7,7 @@ use axum::{
 };
 pub mod assets;
 pub mod batch;
+mod link_updates;
 pub mod canvas_files;
 pub mod clip;
 pub mod databases;

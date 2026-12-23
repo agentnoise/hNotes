@@ -44,6 +44,8 @@ vi.mock('@stores/tabs.svelte', () => ({
   renameTabs: vi.fn(),
 }));
 
+vi.mock('@stores/linkUpdates.svelte', () => ({ applyLinkUpdates: vi.fn() }));
+
 vi.mock('@stores/noteEditor.svelte', () => ({ flushAutoSave: vi.fn(() => Promise.resolve()) }));
 
 import { getFileTree, createNote, deleteNote, moveNote, batchTrash, batchMove } from '@api/client';
@@ -77,6 +79,7 @@ import {
 import { getSelectedPath, isSelected, clearSelection } from '@stores/selectedNote.svelte';
 import { openTab, closeTabsUnder, renameTabs } from '@stores/tabs.svelte';
 import { flushAutoSave } from '@stores/noteEditor.svelte';
+import { applyLinkUpdates } from '@stores/linkUpdates.svelte';
 import { refreshTags } from '@stores/tags.svelte';
 
 const mockFileTree: FileNode[] = [
@@ -147,7 +150,7 @@ beforeEach(() => {
     is_dir: false,
     deleted_at: '2026-04-13T22:00:00+00:00',
   });
-  vi.mocked(moveNote).mockResolvedValue({ path: 'renamed.md' });
+  vi.mocked(moveNote).mockResolvedValue({ path: 'renamed.md', links_updated: ['Plans.md'] });
 });
 
 // ============================================================
@@ -462,6 +465,7 @@ describe('fileTree store', () => {
         new_path: 'notes/goodbye.md',
       }, TEST_ROOT);
       expect(result).toBe(true);
+      expect(applyLinkUpdates).toHaveBeenCalledWith(['Plans.md']);
     });
 
     it('refreshes the tree after move', async () => {
@@ -504,6 +508,7 @@ describe('fileTree store', () => {
     it('saves edits first, then moves tabs of the items that moved', async () => {
       vi.mocked(batchMove).mockResolvedValue({
         succeeded: ['notes/a.md', 'Box'],
+        links_updated: ['Plans.md'],
         failed: [{ path: 'b.md', error: 'Not found' }],
       });
       expect(await moveNodes(['notes/a.md', 'Box', 'b.md'], './Archive/2026/')).toBe(1);
@@ -514,6 +519,7 @@ describe('fileTree store', () => {
         ['notes/a.md', 'Archive/2026/a.md'],
         ['Box', 'Archive/2026/Box'],
       ]);
+      expect(applyLinkUpdates).toHaveBeenCalledWith(['Plans.md']);
       expect(getFileTree).toHaveBeenCalled();
       expect(refreshTags).toHaveBeenCalled();
     });

@@ -292,7 +292,7 @@ Hello world
 
 | Method | Path                             | Description                     |
 | ------ | -------------------------------- | ------------------------------- |
-| PUT    | `/api/v1/notes/move`             | Move or rename a note or folder. A file keeps its extension whatever `new_path` ends in; a PDF's annotations move with it |
+| PUT    | `/api/v1/notes/move`             | Move or rename a note or folder. A file keeps its extension whatever `new_path` ends in; a PDF's annotations move with it. `[[links]]` to it are updated in other notes and note-link database cells |
 | PUT    | `/api/v1/notes/move?root={path}` | Move scoped to a workspace root |
 
 **Query Parameters**:
@@ -313,17 +313,19 @@ Hello world
 
 Both paths are validated: they must be non-empty and must not contain null bytes.
 Path traversal attempts (e.g., `../`) are blocked by the storage layer's path sanitization.
-For files (non-directories), the `.md` extension is automatically enforced on the destination
-path if not already present, matching the behavior of create and update operations.
+A file keeps its own extension, whatever `new_path` ends in.
 Directories are moved as-is without extension modification.
 
 **Response**: `200 OK`
 
 ```json
 {
-  "path": "folder/new-name.md"
+  "path": "folder/new-name.md",
+  "links_updated": ["Plans.md", "Jobs.hnotesdb"]
 }
 ```
+
+`links_updated` lists the notes and databases whose links were pointed at the new path.
 
 **Errors**:
 
@@ -661,8 +663,9 @@ See `documentation/import_api.md` for full details.
 
 ```json
 {
-  "succeeded": [{ "original_path": "note1.md", "actual_path": "note1.md" }],
-  "failed": [{ "path": "nonexistent.md", "error": "Not found" }]
+  "succeeded": ["note1.md"],
+  "failed": [{ "path": "nonexistent.md", "error": "Not found" }],
+  "links_updated": ["Plans.md"]
 }
 ```
 

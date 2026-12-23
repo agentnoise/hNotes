@@ -1,4 +1,5 @@
 use super::blocking;
+use super::link_updates;
 use super::error::AppError;
 use super::helpers::{
     resolve_effective_root, tag_index_path, validate_path, validate_root_path, WorkspaceQuery,
@@ -51,6 +52,8 @@ pub struct MoveRequest {
 pub struct MoveResponse {
     /// The relative path of the moved/renamed item.
     pub path: String,
+    /// Notes and databases whose links were pointed at the new path.
+    pub links_updated: Vec<String>,
 }
 
 /// Response body for creating a note or folder.
@@ -499,13 +502,18 @@ pub async fn move_note(
     validate_path(&body.old_path)?;
     validate_path(&body.new_path)?;
     let root_dir = resolve_effective_root(&state.storage.root_dir, &query.root)?;
+    let before = link_updates::snapshot(&state, &root_dir).await;
+    let old_path = body.old_path.clone();
     let path = move_item(&state, &query.root, &root_dir, body.old_path, body.new_path).await?;
-    Ok((StatusCode::OK, Json(MoveResponse { path })))
+    let moves = vec![(old_path, path.clone())];
+    let links_updated = link_updates::update_links(&state, &query.root, &root_dir, before, moves).await;
+    Ok((StatusCode::OK, Json(MoveResponse { path, links_updated })))
 }
 
 /// Move or rename one file or folder and carry it over in every index (tags,
 /// search, tasks, embeddings, icons). Both paths must already be validated.
-/// Returns the new path, relative to the workspace root.
+/// Returns the new path, relative to the workspace root. Links to it are the
+/// caller's job ([`link_updates`]), once per request.
 pub(super) async fn move_item(
     state: &AppState,
     query_root: &Option<String>,

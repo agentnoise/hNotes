@@ -6,6 +6,7 @@
 
 import { getFileTree, createNote, deleteNote, moveNote, batchTrash, batchMove } from '@api/client';
 import { flushAutoSave } from './noteEditor.svelte';
+import { applyLinkUpdates } from './linkUpdates.svelte';
 import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
 import type { FileNode } from '@app-types/index';
 import { overviewFolderOf, overviewNotePath, pathAfterMove } from '@utils/overviewNote';
@@ -335,9 +336,10 @@ export async function deleteNode(path: string): Promise<string | null> {
 export async function moveNode(oldPath: string, newPath: string): Promise<boolean> {
   try {
     await flushAutoSave(); // Unsaved edits belong to the old path
-    await moveNote({ old_path: oldPath, new_path: newPath }, currentRootPath || undefined);
+    const result = await moveNote({ old_path: oldPath, new_path: newPath }, currentRootPath || undefined);
     renamePinned(oldPath, newPath);
     renameTabs(oldPath, newPath);
+    applyLinkUpdates(result.links_updated);
     // Refresh tree and tags
     await refreshTree();
     refreshTags(); // Update tag index after move/rename
@@ -377,6 +379,7 @@ export async function moveNodes(paths: string[], destination: string): Promise<n
     renamePinned(path, newPath);
     renameTabs(path, newPath);
   }
+  applyLinkUpdates(result.links_updated);
   await refreshTree();
   refreshTags();
   return result.failed.length;

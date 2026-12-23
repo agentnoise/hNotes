@@ -60,6 +60,8 @@ export interface MoveRequest {
 /** Response from moving/renaming a note or folder */
 export interface MoveResponse {
   path: string;
+  /** Notes and databases whose links were pointed at the new path. */
+  links_updated: string[];
 }
 
 /** Request body for restoring a trash item */
@@ -234,6 +236,8 @@ export interface BatchTrashResponse {
 export interface BatchMoveResponse {
   succeeded: string[];
   failed: BatchFailure[];
+  /** Notes and databases whose links were pointed at the new paths. */
+  links_updated: string[];
 }
 
 /** Response from POST /api/v1/assets/upload */

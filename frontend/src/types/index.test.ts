@@ -127,7 +127,7 @@ describe('TypeScript interfaces compile correctly', () => {
 
   it('MoveRequest and MoveResponse interfaces are valid', () => {
     const req: MoveRequest = { old_path: 'a.md', new_path: 'b.md' };
-    const res: MoveResponse = { path: 'b.md' };
+    const res: MoveResponse = { path: 'b.md', links_updated: [] };
     expect(req.old_path).toBe('a.md');
     expect(res.path).toBe('b.md');
   });

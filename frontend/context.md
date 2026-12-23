@@ -1,6 +1,6 @@
 # hnotes Frontend Context
 
-**Current Version**: v0.88.0
+**Current Version**: v0.89.0
 | Package | Version |
 |---------|---------|
 | Svelte | 5.x |
@@ -189,6 +189,7 @@ Import path style: `from '@stores/<name>.svelte'` (Vite resolves `.svelte.ts`). 
 | `@stores/fileTree.svelte` | `getCurrentRootPath`, `setCurrentRootPath`, `getDragSourcePath`, `setDragSourcePath`, `getTree`, `isLoading`, `getError`, `isExpanded`, `toggleExpanded`, `expandPath`, `refreshTree`, `loadTree`, `findNodeByPath`, `pathExists`, `createNewNote`, `createNewFolder`, `deleteNode`, `moveNode`, `trashNodes`, `moveNodes` (several at once; open tabs and pins follow) |
 | `@stores/floatingMenu.svelte` | `createFloatingMenuStore<T>()` factory + `FloatingMenuApi<T>` interface (`updateCommand` included). Used by `slashMenu`, `wikilinkMenu`, `modalStore`. |
 | `@stores/focusMode.svelte` | `isFocusMode`, `toggleFocusMode`, `exitFocusMode`, `resetStore` — drives the chrome-hiding focus mode wired into editor/whiteboard toolbars + AppShell. **Almanac Phase 9**: AppShell renders `.focusbar` (top-right "Focus" red + "Exit") + `.focusfoot` (bottom-center mono "⌘⏎ to exit · Esc to exit"). Exit via Esc or ⌘⏎. Note editor/viewer measure shrinks to 680px (was 720) with `padding:96px 24px 80px` while focused. |
+| `@stores/linkUpdates.svelte` | `applyLinkUpdates(paths)` — after a move, reloads the open note or database whose links the server rewrote, and shows a toast |
 | `@stores/gitHistoryModal.svelte` | `getIsOpen`, `getHistoryPath`, `openGitHistory`, `closeGitHistory`, `getRestoreSignal`, `notifyRestored` — §62 version-history modal state + post-restore reload signal |
 | `@stores/globalGraph.svelte` | `isOpen`, `openGraph`, `closeGraph`, `isLoading`, `rebuild`, `getGraphData`, `getFolders`, `getTags`, `getFolderFilter`/`setFolderFilter`, `getTagFilter`/`setTagFilter`, `getHideOrphans`/`setHideOrphans`, `getSearch`/`setSearch`, `getFocusId`/`setFocusId`, `getFocusDepth`/`setFocusDepth`, `resetStore` — §66 Global Graph overlay state |
 | `@stores/icons.svelte` | `setIconForPath`, `removeIconForPath`, `resetIconsStore` — actions only; `FileNode.icon` from the tree API is the canonical source |

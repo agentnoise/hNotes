@@ -21,6 +21,7 @@
   import { formatDailyNoteName } from '@utils/format';
   import { getTidyPlan, applyTidy, type TidyPlan } from '@api/dailyNotes';
   import { refreshTree } from '@stores/fileTree.svelte';
+  import { applyLinkUpdates } from '@stores/linkUpdates.svelte';
   import { showToast } from '@stores/toast.svelte';
   import type { TemplateEntry } from '@app-types/index';
 
@@ -121,6 +122,7 @@
     try {
       const chosen = plan.moves.filter((m) => ticked[m.from]).map((m) => m.from);
       const r = await applyTidy(folder, format, chosen, ws?.root_path);
+      applyLinkUpdates(r.links_updated); // Its toast is replaced below
       await refreshTree();
       const links = r.links_updated.length ? `, links updated in ${r.links_updated.length} ${r.links_updated.length === 1 ? 'note' : 'notes'}` : '';
       const failed = r.failed.length ? `; ${r.failed.length} couldn't be renamed` : '';

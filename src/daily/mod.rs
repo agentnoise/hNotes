@@ -17,7 +17,7 @@
 //!
 //! Pure apart from [`scan`], which walks the folder.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 
@@ -232,57 +232,6 @@ pub fn plan(root: &Path, folder: &str, format: &str) -> Result<TidyPlan, String>
     Ok(TidyPlan { moves, tidy, skipped })
 }
 
-/// Point `[[links]]` at renamed notes. `paths` maps old to new note paths
-/// (without `.md`); `names` maps old to new bare names, for names no other
-/// file shares. A link keeps its style: by path, or by name; `.md`, `|alias`
-/// and `#section` are kept. Returns the new text, or `None` when unchanged.
-pub fn rewrite_links(content: &str, paths: &HashMap<String, String>, names: &HashMap<String, String>) -> Option<String> {
-    let mut out = String::with_capacity(content.len());
-    let mut rest = content;
-    let mut changed = false;
-    while let Some(start) = rest.find("[[") {
-        out.push_str(&rest[..start + 2]);
-        rest = &rest[start + 2..];
-        let Some(end) = rest.find("]]") else { break };
-        let inner = &rest[..end];
-        let split = inner.find(['|', '#']).unwrap_or(inner.len());
-        let (target, tail) = inner.split_at(split);
-        let (bare, ext) = match target.strip_suffix(".md") {
-            Some(b) => (b, ".md"),
-            None => (target, ""),
-        };
-        let new = paths.get(bare).or_else(|| (!bare.contains('/')).then(|| names.get(bare)).flatten());
-        match new {
-            Some(n) if !inner.contains('\n') => {
-                out.push_str(n);
-                out.push_str(ext);
-                out.push_str(tail);
-                changed = true;
-            }
-            _ => out.push_str(inner),
-        }
-        out.push_str("]]");
-        rest = &rest[end + 2..];
-    }
-    out.push_str(rest);
-    changed.then_some(out)
-}
-
-/// The link maps for a set of renames (note paths with `.md`): paths always,
-/// bare names only when no other note in `all_names` shares the old name.
-pub fn link_maps(renames: &[(String, String)], all_names: &BTreeMap<String, usize>) -> (HashMap<String, String>, HashMap<String, String>) {
-    let stem = |p: &str| p.trim_end_matches(".md").rsplit('/').next().unwrap_or("").to_string();
-    let mut paths = HashMap::new();
-    let mut names = HashMap::new();
-    for (old, new) in renames {
-        paths.insert(old.trim_end_matches(".md").to_string(), new.trim_end_matches(".md").to_string());
-        if all_names.get(&stem(old)).copied().unwrap_or(0) <= 1 {
-            names.insert(stem(old), stem(new));
-        }
-    }
-    (paths, names)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,23 +347,5 @@ mod tests {
         // Two notes for 2025-06-02: the second is skipped.
         assert!(p.skipped.iter().any(|s| s.path.ends_with("/06-02-2025.md") && s.reason.contains("already taken")));
         assert!(p.skipped.iter().any(|s| s.path.ends_with("2-30-2026.md")));
-    }
-
-    #[test]
-    fn rewrites_links_in_their_own_style() {
-        let renames = vec![("J/2025/04/4-3-2025.md".to_string(), "J/2025/04/2025-04-03.md".to_string())];
-        let mut all = BTreeMap::new();
-        all.insert("4-3-2025".to_string(), 1);
-        let (paths, names) = link_maps(&renames, &all);
-        let text = "See [[4-3-2025]], [[J/2025/04/4-3-2025.md|that day]], [[4-3-2025#Plans]] and [[Other]].";
-        assert_eq!(
-            rewrite_links(text, &paths, &names).unwrap(),
-            "See [[2025-04-03]], [[J/2025/04/2025-04-03.md|that day]], [[2025-04-03#Plans]] and [[Other]]."
-        );
-        assert_eq!(rewrite_links("No links [[Other]] [[", &paths, &names), None);
-        // A name shared with another note is only rewritten by path.
-        all.insert("4-3-2025".to_string(), 2);
-        let (paths, names) = link_maps(&renames, &all);
-        assert_eq!(rewrite_links("[[4-3-2025]]", &paths, &names), None);
     }
 }
