@@ -6,14 +6,14 @@
    * in the code block above; this shows the rendered diagram below.
    */
   import { renderMermaid, type MermaidTheme } from '@utils/mermaidLoader';
-  import { getCurrentMode, isDarkMode } from '@stores/theme.svelte';
+  import { isDarkNow } from '@stores/theme.svelte';
 
   interface Props {
     source: string;
   }
   let { source }: Props = $props();
 
-  const theme = $derived<MermaidTheme>(isDarkMode(getCurrentMode()) ? 'dark' : 'default');
+  const theme = $derived<MermaidTheme>(isDarkNow() ? 'dark' : 'default');
 
   let svg = $state('');
   let error = $state<string | null>(null);

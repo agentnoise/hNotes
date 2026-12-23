@@ -26,7 +26,11 @@
     getPreferredLightMode,
     getPreferredDarkMode,
     selectThemeMode,
+    switchLayout,
+    setNotebookColor,
   } from '@stores/theme.svelte';
+  import { getLayout, getNotebookColor } from '@stores/layout.svelte';
+  import type { LayoutMode, NotebookColor } from '@stores/layout.svelte';
   import type { ThemeScope } from '@stores/theme.svelte';
   import type { CustomTheme } from '@app-types/index';
   import { THEME_PROPERTIES, getThemePropertyDefaults } from '@utils/themeProperties';
@@ -45,6 +49,20 @@
   const customThemes = $derived(getCustomThemes());
   const loadingThemes = $derived(isLoadingThemes());
   const currentScope = $derived(getScope());
+
+  const currentLayout = $derived(getLayout());
+  const notebookColor = $derived(getNotebookColor());
+
+  const LAYOUT_OPTIONS: { value: LayoutMode; label: string; hint: string }[] = [
+    { value: 'classic', label: 'Classic', hint: 'Sidebar, tabs and themes' },
+    { value: 'notebook', label: 'Notebook', hint: 'New look, still being built' },
+  ];
+
+  const NOTEBOOK_COLOR_OPTIONS: { value: NotebookColor; label: string }[] = [
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+    { value: 'system', label: 'Same as computer' },
+  ];
 
   const SCOPE_OPTIONS: { value: ThemeScope; label: string; hint: string }[] = [
     { value: 'global', label: 'Global', hint: 'Same theme everywhere' },
@@ -295,6 +313,49 @@
 <div class="appearance-section">
   <h2 class="section-heading">Appearance</h2>
 
+  <!-- Classic / Notebook, per device. Notebook has its own colors, so the
+       theme controls below are only for Classic. -->
+  <div class="theme-picker-row">
+    <span class="theme-label" id="layout-label">Layout</span>
+    <div class="scope-toggle" role="group" aria-labelledby="layout-label">
+      {#each LAYOUT_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="scope-option"
+          class:active={currentLayout === opt.value}
+          aria-pressed={currentLayout === opt.value}
+          onclick={() => switchLayout(opt.value)}
+        >
+          <span class="scope-option-label">{opt.label}</span>
+          <span class="scope-option-hint">{opt.hint}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+
+  {#if currentLayout === 'notebook'}
+  <div class="theme-picker-row">
+    <span class="theme-label" id="notebook-color-label">Light or dark</span>
+    <div class="scope-toggle" role="group" aria-labelledby="notebook-color-label">
+      {#each NOTEBOOK_COLOR_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="scope-option"
+          class:active={notebookColor === opt.value}
+          aria-pressed={notebookColor === opt.value}
+          onclick={() => setNotebookColor(opt.value)}
+        >
+          <span class="scope-option-label">{opt.label}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+  <p class="scope-helper">
+    Both choices are for this device only. Your themes belong to the Classic
+    layout and are back as you left them when you switch.
+  </p>
+  {:else}
+
   <!-- Built-in themes, split by brightness. Pick a preferred light + dark
        theme; the sidebar day/night toggle swaps between them. -->
   <div class="theme-groups">
@@ -521,6 +582,7 @@
         Delete Theme
       </button>
     </div>
+  {/if}
   {/if}
 </div>
 

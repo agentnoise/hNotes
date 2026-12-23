@@ -6,7 +6,8 @@
 import { registerCommand } from './commands.svelte';
 import { toggleFocusMode } from './focusMode.svelte';
 import { toggleNavigation } from './compactLayout.svelte';
-import { BUILT_IN_THEMES, selectThemeMode, toggleMode } from './theme.svelte';
+import { BUILT_IN_THEMES, selectThemeMode, switchLayout, toggleMode } from './theme.svelte';
+import { isNotebookLayout } from './layout.svelte';
 import { requestOpenSettings, getRegistry } from './settings.svelte';
 import { openSearch } from './search.svelte';
 import { openSwitcher } from './quickSwitcher.svelte';
@@ -33,11 +34,27 @@ export function registerBuiltinCommands(): void {
 
   // Appearance
   registerCommand({ id: 'appearance.daynight', title: 'Toggle Day / Night', group: 'Appearance', run: toggleMode });
+  registerCommand({
+    id: 'layout.notebook',
+    title: 'Switch to Notebook Layout',
+    group: 'Appearance',
+    when: () => !isNotebookLayout(),
+    run: () => switchLayout('notebook'),
+  });
+  registerCommand({
+    id: 'layout.classic',
+    title: 'Switch to Classic Layout',
+    group: 'Appearance',
+    when: isNotebookLayout,
+    run: () => switchLayout('classic'),
+  });
+  // The built-in themes belong to the Classic layout.
   for (const theme of BUILT_IN_THEMES) {
     registerCommand({
       id: `theme.${theme.value}`,
       title: `Theme: ${theme.label}`,
       group: 'Appearance',
+      when: () => !isNotebookLayout(),
       run: () => selectThemeMode(theme.value),
     });
   }

@@ -8,7 +8,7 @@
    */
   import { onMount, onDestroy } from 'svelte';
   import { openTab } from '@stores/tabs.svelte';
-  import { getCurrentMode } from '@stores/theme.svelte';
+  import { isDarkNow } from '@stores/theme.svelte';
   import {
     closeGraph,
     rebuild,
@@ -44,8 +44,7 @@
   import X from 'lucide-svelte/icons/x';
   import RotateCw from 'lucide-svelte/icons/rotate-cw';
 
-  const darkModes = ['dark', 'midnight-mint', 'ancient-bronze'];
-  const isDark = $derived(darkModes.includes(getCurrentMode()));
+  const isDark = $derived(isDarkNow());
 
   const loading = $derived(isLoading());
 

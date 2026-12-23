@@ -1,0 +1,649 @@
+/*
+ * The Notebook layout's look: its typefaces, its light and dark colors, and
+ * the few rules that turn off Classic styling written into components.
+ *
+ * Everything here only applies while <html> has data-layout="notebook"
+ * (`@stores/layout.svelte`), so Classic is untouched. The tokens are the same
+ * set as `:root` in theme.css; `theme.test.ts` checks none is missing.
+ *
+ * The interface itself is neutral (ink on white). Color comes from folders
+ * (--color-icon-*) and from meaning: links, warnings, errors.
+ */
+
+/* Alegreya (reading) and Alegreya Sans (interface). Self-hosted, SIL Open Font
+ * License; the licence is beside each set of files. Both draw small for their
+ * size, so size-adjust brings them level with the Classic faces: sizes written
+ * in components then suit both layouts. */
+@font-face {
+  font-family: 'Alegreya';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-500-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-700-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-800-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-400-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-500-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-700-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-ext-500-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-ext-700-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-ext-800-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-ext-400-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-ext-500-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya/alegreya-latin-ext-700-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-500-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-700-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-800-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-400-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-700-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-ext-500-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-ext-700-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-ext-800-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-ext-400-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 108%;
+  src: url('/fonts/alegreya-sans/alegreya-sans-latin-ext-700-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+[data-theme="notebook-light"] {
+  color-scheme: light;
+  --color-surface-primary: #FFFFFF;
+  --color-surface-secondary: #F3F6F5;
+  --color-surface-tertiary: #EEF2F0;
+  --color-surface-sidebar: #F3F6F5;
+  --color-surface-hover: rgba(30, 37, 34, 0.06);
+  --color-surface-hover-strong: rgba(30, 37, 34, 0.1);
+  --color-surface-active: #E3EAE7;
+  --color-surface-overview: #F3F6F5;
+  --color-surface-multi-selected: rgba(31, 79, 163, 0.14);
+  --color-surface-inverse: #1E2522;
+  --color-surface-code: #1E2A2E;
+  --color-surface-toast: #1E2A2E;
+  --color-sticky-bg: #FFE9A6;
+  --color-text-primary: #1E2522;
+  --color-text-heading: #1E2522;
+  --color-text-secondary: #56605B;
+  --color-text-tertiary: #66716C;
+  --color-text-inverse: #FFFFFF;
+  --color-text-menu: #1E2522;
+  --color-text-placeholder: #66716C;
+  --color-text-link: #1F4FA3;
+  --color-text-wikilink: #1F4FA3;
+  --color-text-backlink: #1F4FA3;
+  --color-text-danger-soft: #B23A2B;
+  --color-border-primary: #D3DAD5;
+  --color-border-secondary: #B9C4BE;
+  --color-border-menu: #B9C4BE;
+  --color-border-focus: #1F4FA3;
+  --color-border-active: rgba(31, 79, 163, 0.4);
+  --color-border-disabled: #B9C4BE;
+  --color-border-danger: #B23A2B;
+  --color-border-interactive: #7B8580;
+  --color-primary: #1E2522;
+  --color-primary-dark: #3A4641;
+  --color-primary-medium: #56605B;
+  --color-primary-light: #E3EAE7;
+  --color-primary-ghost: rgba(30, 37, 34, 0.06);
+  --color-primary-ghost-hover: rgba(30, 37, 34, 0.1);
+  --color-primary-accent: #1E2522;
+  --color-primary-accent-dark: #3A4641;
+  --color-primary-subtle: #F3F6F5;
+  --color-primary-subtle-hover: #EEF2F0;
+  --color-interactive: #1E2522;
+  --color-interactive-hover: #3A4641;
+  --color-interactive-active: #3A4641;
+  --color-interactive-light: #E3EAE7;
+  --color-interactive-subtle: #F3F6F5;
+  --color-interactive-muted: #E3EAE7;
+  --color-interactive-muted-hover: #D3DAD5;
+  --color-interactive-muted-fg: #1E2522;
+  --color-danger: #B23A2B;
+  --color-danger-bright: #B23A2B;
+  --color-danger-dark: #8E2C20;
+  --color-danger-light: rgba(178, 58, 43, 0.08);
+  --color-danger-ghost: rgba(178, 58, 43, 0.15);
+  --color-danger-ghost-subtle: rgba(178, 58, 43, 0.1);
+  --color-success: #2F5D34;
+  --color-success-text: #2F5D34;
+  --color-success-light: rgba(47, 93, 52, 0.1);
+  --color-success-light-alt: rgba(47, 93, 52, 0.06);
+  --color-warning: #8A4B12;
+  --color-warning-light: rgba(138, 75, 18, 0.1);
+  --color-info: #1F4FA3;
+  --color-info-light: rgba(31, 79, 163, 0.08);
+  --shadow-sm: none;
+  --shadow-md: 0 1px 3px rgba(10, 20, 25, 0.12);
+  --shadow-lg: 0 6px 24px rgba(10, 20, 25, 0.2);
+  --shadow-dropdown: 0 6px 24px rgba(10, 20, 25, 0.2);
+  --shadow-modal: 0 10px 40px rgba(10, 20, 25, 0.35);
+  --shadow-toast: 0 6px 24px rgba(10, 20, 25, 0.2);
+  --shadow-focus-ring: 0 0 0 3px rgba(31, 79, 163, 0.3);
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+  --border-radius-sm: 4px;
+  --border-radius-md: 6px;
+  --border-radius-lg: 8px;
+  --modal-radius: 10px;
+  --color-overlay: rgba(16, 24, 27, 0.45);
+  --color-drag-over: rgba(31, 79, 163, 0.15);
+  --color-drag-active: rgba(31, 79, 163, 0.25);
+  --color-drag-external: rgba(47, 93, 52, 0.2);
+  --color-drag-external-border: #2F5D34;
+  --color-drag-indicator: #1F4FA3;
+  --color-drag-invalid-bg: rgba(178, 58, 43, 0.15);
+  --color-drag-invalid-border: #B23A2B;
+  --color-drop-overlay-bg: rgba(47, 93, 52, 0.08);
+  --color-drop-overlay-border: #2F5D34;
+  --color-drop-overlay-text: #2F5D34;
+  --color-spinner-border: #D3DAD5;
+  --color-spinner-active: #1E2522;
+  --color-code-background: #1E2A2E;
+  --color-code-text: #DDE5E1;
+  --color-chat-user-bg: #E3EAE7;
+  --color-chat-assistant-bg: #F3F6F5;
+  --color-chat-tool-call-bg: rgba(138, 75, 18, 0.1);
+  --color-chat-tool-call-border: #8A4B12;
+  --color-chat-context-badge-bg: #EEF2F0;
+  --color-chat-input-bg: #FFFFFF;
+  --color-surface-success: rgba(47, 93, 52, 0.1);
+  --color-surface-danger: rgba(178, 58, 43, 0.1);
+  --color-border-warning: #8A4B12;
+  --color-border-success: #2F5D34;
+  --color-border-focus-light: rgba(31, 79, 163, 0.2);
+  --color-text-toast: #E4E9E6;
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+  --color-swatch-midnightmint-1: #161F1C;
+  --color-swatch-midnightmint-2: #34D399;
+  --color-swatch-ancientbronze-1: #1A140D;
+  --color-swatch-ancientbronze-2: #4FA694;
+  --color-table-border: #B9C4BE;
+  --color-table-header-bg: #EEF2F0;
+  --color-table-row-alt: #F3F6F5;
+  --color-table-row-bg: transparent;
+  --color-banner-overlay: rgba(0, 0, 0, 0.35);
+  --color-banner-cta-bg: rgba(0, 0, 0, 0.45);
+  --color-banner-cta-text: #FFFFFF;
+  --color-db-header-bg: #F3F6F5;
+  --color-db-header-text: #1E2522;
+  --color-db-border: #D3DAD5;
+  --color-db-cell-hover: rgba(30, 37, 34, 0.05);
+  --color-db-cell-active: rgba(31, 79, 163, 0.1);
+  --color-db-select-bg: #E3EAE7;
+  --color-db-select-text: #1E2522;
+  --color-db-select-border: #B9C4BE;
+  --color-db-multiselect-bg: rgba(31, 79, 163, 0.1);
+  --color-db-multiselect-text: #1F4FA3;
+  --color-db-checkbox-bg: #1E2522;
+  --color-db-checkbox-border: #1E2522;
+  --color-db-add-btn-bg: #EEF2F0;
+  --color-db-add-btn-text: #1E2522;
+  --color-db-add-btn-hover: #E3EAE7;
+  --color-db-empty-text: #66716C;
+  --color-db-kanban-column-bg: #F3F6F5;
+  --color-db-kanban-column-border: #D3DAD5;
+  --color-db-kanban-card-bg: #FFFFFF;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(10, 20, 25, 0.12);
+  --color-db-kanban-card-border: #D3DAD5;
+  --color-db-kanban-drop-target: rgba(31, 79, 163, 0.15);
+  --color-db-kanban-drag-lift: 0.5;
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #1F4FA3;
+  --color-search-panel-bg: #FFFFFF;
+  --color-search-overlay: rgba(16, 24, 27, 0.45);
+  --color-search-panel-border: #B9C4BE;
+  --color-search-result-hover: rgba(30, 37, 34, 0.06);
+  --color-search-result-active: #E3EAE7;
+  --color-search-snippet-highlight: #FFE27A;
+  --color-icon-violet: #63539B;
+  --color-icon-violet-bg: rgba(99, 83, 155, 0.18);
+  --color-icon-blue: #2D6A86;
+  --color-icon-blue-bg: rgba(45, 106, 134, 0.18);
+  --color-icon-green: #4A7338;
+  --color-icon-green-bg: rgba(74, 115, 56, 0.18);
+  --color-icon-amber: #8A4B12;
+  --color-icon-amber-bg: rgba(138, 75, 18, 0.18);
+  --color-icon-pink: #9C3638;
+  --color-icon-pink-bg: rgba(156, 54, 56, 0.18);
+  --color-icon-neutral: #5C5A50;
+  --color-icon-neutral-bg: rgba(92, 90, 80, 0.18);
+  --font-sans: 'Alegreya Sans', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-read: 'Alegreya', Georgia, serif;
+  --font-ui: 'Alegreya Sans', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Alegreya Sans', -apple-system, system-ui, sans-serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #B9C4BE;
+  --color-border-faint: #D3DAD5;
+}
+
+[data-theme="notebook-dark"] {
+  color-scheme: dark;
+  --color-surface-primary: #1F292D;
+  --color-surface-secondary: #263237;
+  --color-surface-tertiary: #2C393E;
+  --color-surface-sidebar: #263237;
+  --color-surface-hover: rgba(228, 233, 230, 0.06);
+  --color-surface-hover-strong: rgba(228, 233, 230, 0.1);
+  --color-surface-active: #3B4A50;
+  --color-surface-overview: #263237;
+  --color-surface-multi-selected: rgba(157, 189, 245, 0.14);
+  --color-surface-inverse: #E4E9E6;
+  --color-surface-code: #141C1F;
+  --color-surface-toast: #10181B;
+  --color-sticky-bg: #E3CF8A;
+  --color-text-primary: #E4E9E6;
+  --color-text-heading: #E4E9E6;
+  --color-text-secondary: #A5B1AB;
+  --color-text-tertiary: #93A09A;
+  --color-text-inverse: #12191B;
+  --color-text-menu: #E4E9E6;
+  --color-text-placeholder: #93A09A;
+  --color-text-link: #9DBDF5;
+  --color-text-wikilink: #9DBDF5;
+  --color-text-backlink: #9DBDF5;
+  --color-text-danger-soft: #EE8C7B;
+  --color-border-primary: #3A474C;
+  --color-border-secondary: #4C5B61;
+  --color-border-menu: #4C5B61;
+  --color-border-focus: #9DBDF5;
+  --color-border-active: rgba(157, 189, 245, 0.4);
+  --color-border-disabled: #4C5B61;
+  --color-border-danger: #EE8C7B;
+  --color-border-interactive: #7F8D89;
+  --color-primary: #E4E9E6;
+  --color-primary-dark: #FFFFFF;
+  --color-primary-medium: #A5B1AB;
+  --color-primary-light: #3B4A50;
+  --color-primary-ghost: rgba(228, 233, 230, 0.06);
+  --color-primary-ghost-hover: rgba(228, 233, 230, 0.1);
+  --color-primary-accent: #E4E9E6;
+  --color-primary-accent-dark: #FFFFFF;
+  --color-primary-subtle: #263237;
+  --color-primary-subtle-hover: #2C393E;
+  --color-interactive: #E4E9E6;
+  --color-interactive-hover: #FFFFFF;
+  --color-interactive-active: #FFFFFF;
+  --color-interactive-light: #3B4A50;
+  --color-interactive-subtle: #263237;
+  --color-interactive-muted: #3B4A50;
+  --color-interactive-muted-hover: #3A474C;
+  --color-interactive-muted-fg: #E4E9E6;
+  --color-danger: #EE8C7B;
+  --color-danger-bright: #EE8C7B;
+  --color-danger-dark: #F4AC9F;
+  --color-danger-light: rgba(238, 140, 123, 0.08);
+  --color-danger-ghost: rgba(238, 140, 123, 0.15);
+  --color-danger-ghost-subtle: rgba(238, 140, 123, 0.1);
+  --color-success: #8CC193;
+  --color-success-text: #8CC193;
+  --color-success-light: rgba(140, 193, 147, 0.1);
+  --color-success-light-alt: rgba(140, 193, 147, 0.06);
+  --color-warning: #D9A066;
+  --color-warning-light: rgba(217, 160, 102, 0.1);
+  --color-info: #9DBDF5;
+  --color-info-light: rgba(157, 189, 245, 0.08);
+  --shadow-sm: none;
+  --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 6px 24px rgba(0, 0, 0, 0.45);
+  --shadow-dropdown: 0 6px 24px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 10px 40px rgba(0, 0, 0, 0.6);
+  --shadow-toast: 0 6px 24px rgba(0, 0, 0, 0.45);
+  --shadow-focus-ring: 0 0 0 3px rgba(157, 189, 245, 0.3);
+  --z-index-base: 1;
+  --z-index-sticky: 10;
+  --z-index-dropdown: 50;
+  --z-index-sidebar: 100;
+  --z-index-overlay: 999;
+  --z-index-modal: 1000;
+  --z-index-modal-above: 1002;
+  --z-index-toast: 9999;
+  --border-radius-sm: 4px;
+  --border-radius-md: 6px;
+  --border-radius-lg: 8px;
+  --modal-radius: 10px;
+  --color-overlay: rgba(0, 0, 0, 0.55);
+  --color-drag-over: rgba(157, 189, 245, 0.15);
+  --color-drag-active: rgba(157, 189, 245, 0.25);
+  --color-drag-external: rgba(140, 193, 147, 0.2);
+  --color-drag-external-border: #8CC193;
+  --color-drag-indicator: #9DBDF5;
+  --color-drag-invalid-bg: rgba(238, 140, 123, 0.15);
+  --color-drag-invalid-border: #EE8C7B;
+  --color-drop-overlay-bg: rgba(140, 193, 147, 0.08);
+  --color-drop-overlay-border: #8CC193;
+  --color-drop-overlay-text: #8CC193;
+  --color-spinner-border: #3A474C;
+  --color-spinner-active: #E4E9E6;
+  --color-code-background: #141C1F;
+  --color-code-text: #DDE5E1;
+  --color-chat-user-bg: #3B4A50;
+  --color-chat-assistant-bg: #263237;
+  --color-chat-tool-call-bg: rgba(217, 160, 102, 0.1);
+  --color-chat-tool-call-border: #D9A066;
+  --color-chat-context-badge-bg: #2C393E;
+  --color-chat-input-bg: #1F292D;
+  --color-surface-success: rgba(140, 193, 147, 0.1);
+  --color-surface-danger: rgba(238, 140, 123, 0.1);
+  --color-border-warning: #D9A066;
+  --color-border-success: #8CC193;
+  --color-border-focus-light: rgba(157, 189, 245, 0.2);
+  --color-text-toast: #E4E9E6;
+  --color-swatch-light-1: #ffffff;
+  --color-swatch-light-2: #f9fafb;
+  --color-swatch-dark-1: #262626;
+  --color-swatch-dark-2: #1a1a2e;
+  --color-swatch-peaches-1: #FFF3ED;
+  --color-swatch-peaches-2: #FFBFA9;
+  --color-swatch-midnightmint-1: #161F1C;
+  --color-swatch-midnightmint-2: #34D399;
+  --color-swatch-ancientbronze-1: #1A140D;
+  --color-swatch-ancientbronze-2: #4FA694;
+  --color-table-border: #4C5B61;
+  --color-table-header-bg: #2C393E;
+  --color-table-row-alt: #263237;
+  --color-table-row-bg: transparent;
+  --color-banner-overlay: rgba(0, 0, 0, 0.35);
+  --color-banner-cta-bg: rgba(0, 0, 0, 0.45);
+  --color-banner-cta-text: #FFFFFF;
+  --color-db-header-bg: #263237;
+  --color-db-header-text: #E4E9E6;
+  --color-db-border: #3A474C;
+  --color-db-cell-hover: rgba(228, 233, 230, 0.05);
+  --color-db-cell-active: rgba(157, 189, 245, 0.1);
+  --color-db-select-bg: #3B4A50;
+  --color-db-select-text: #E4E9E6;
+  --color-db-select-border: #4C5B61;
+  --color-db-multiselect-bg: rgba(157, 189, 245, 0.1);
+  --color-db-multiselect-text: #9DBDF5;
+  --color-db-checkbox-bg: #E4E9E6;
+  --color-db-checkbox-border: #E4E9E6;
+  --color-db-add-btn-bg: #2C393E;
+  --color-db-add-btn-text: #E4E9E6;
+  --color-db-add-btn-hover: #3B4A50;
+  --color-db-empty-text: #93A09A;
+  --color-db-kanban-column-bg: #263237;
+  --color-db-kanban-column-border: #3A474C;
+  --color-db-kanban-card-bg: #1F292D;
+  --color-db-kanban-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --color-db-kanban-card-border: #3A474C;
+  --color-db-kanban-drop-target: rgba(157, 189, 245, 0.15);
+  --color-db-kanban-drag-lift: 0.5;
+  --color-db-name-input-bg: transparent;
+  --color-db-name-input-border: transparent;
+  --color-db-name-input-focus-border: #9DBDF5;
+  --color-search-panel-bg: #1F292D;
+  --color-search-overlay: rgba(0, 0, 0, 0.55);
+  --color-search-panel-border: #4C5B61;
+  --color-search-result-hover: rgba(228, 233, 230, 0.06);
+  --color-search-result-active: #3B4A50;
+  --color-search-snippet-highlight: #6B5716;
+  --color-icon-violet: #B0A1E6;
+  --color-icon-violet-bg: rgba(176, 161, 230, 0.18);
+  --color-icon-blue: #78B4D0;
+  --color-icon-blue-bg: rgba(120, 180, 208, 0.18);
+  --color-icon-green: #95BF80;
+  --color-icon-green-bg: rgba(149, 191, 128, 0.18);
+  --color-icon-amber: #D9A066;
+  --color-icon-amber-bg: rgba(217, 160, 102, 0.18);
+  --color-icon-pink: #E38F88;
+  --color-icon-pink-bg: rgba(227, 143, 136, 0.18);
+  --color-icon-neutral: #BBB6A4;
+  --color-icon-neutral-bg: rgba(187, 182, 164, 0.18);
+  --font-sans: 'Alegreya Sans', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-read: 'Alegreya', Georgia, serif;
+  --font-ui: 'Alegreya Sans', -apple-system, system-ui, sans-serif;
+  --font-disp: 'Alegreya Sans', -apple-system, system-ui, sans-serif;
+  --font-hand: 'Caveat', cursive;
+  --color-border-strong: #4C5B61;
+  --color-border-faint: #3A474C;
+}
+
+/* No spaced capitals in Notebook. Components set them one by one for Classic. */
+[data-layout="notebook"] *,
+[data-layout="notebook"] *::before,
+[data-layout="notebook"] *::after {
+  letter-spacing: normal !important;
+  text-transform: none !important;
+}
+
+/* Alegreya Sans has a very narrow space, which runs words together at the
+ * small sizes the interface uses. Code keeps its own spacing. */
+[data-layout="notebook"] * {
+  word-spacing: 0.07em;
+}
+[data-layout="notebook"] pre,
+[data-layout="notebook"] pre *,
+[data-layout="notebook"] code {
+  word-spacing: normal;
+}
+
+/* Buttons and fields that name no typeface fall back to the browser's own. */
+[data-layout="notebook"] button,
+[data-layout="notebook"] input,
+[data-layout="notebook"] select,
+[data-layout="notebook"] textarea {
+  font-family: inherit;
+}
+
+/* Checked boxes in notes are filled with ink, which is pale in the dark, so
+ * the tick has to be dark. NoteEditor.svelte draws it in white. */
+[data-theme="notebook-dark"] .ProseMirror ul[data-type='taskList'] input[type='checkbox']:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2312191B' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") !important;
+}

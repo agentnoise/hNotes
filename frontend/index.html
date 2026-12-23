@@ -18,14 +18,22 @@
       // This runs synchronously before CSS renders, eliminating the light-mode flash
       (function() {
         var validThemes = ['light', 'dark', 'peaches', 'midnight-mint', 'ancient-bronze', 'concrete-mahogany', 'almanac-day', 'almanac-night'];
+        var root = document.documentElement;
         try {
+          if (localStorage.getItem('hnotes-layout') === 'notebook') {
+            var color = localStorage.getItem('hnotes-notebook-color');
+            var dark = color === 'dark' || (color !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            root.setAttribute('data-layout', 'notebook');
+            root.setAttribute('data-theme', dark ? 'notebook-dark' : 'notebook-light');
+            return;
+          }
           var mode = localStorage.getItem('hnotes-theme-mode');
           if (!mode || validThemes.indexOf(mode) === -1) {
             mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'almanac-night' : 'concrete-mahogany';
           }
-          document.documentElement.setAttribute('data-theme', mode);
+          root.setAttribute('data-theme', mode);
         } catch (e) {
-          document.documentElement.setAttribute('data-theme', 'concrete-mahogany');
+          root.setAttribute('data-theme', 'concrete-mahogany');
         }
       })();
     </script>

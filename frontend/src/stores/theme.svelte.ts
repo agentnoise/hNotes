@@ -6,6 +6,11 @@
  * Falls back to `prefers-color-scheme` media query on first visit.
  * Updates the `data-theme` attribute on <html> to switch themes.
  * Custom themes fetched from backend and applied via CSS custom properties.
+ *
+ * All of the above is the Classic layout's theme. In the Notebook layout
+ * (`@stores/layout.svelte`) `data-theme` is one of Notebook's own two color
+ * sets instead; the Classic choice is kept, and still follows workspace
+ * switches, so it is right when the user switches back.
  */
 
 import type { CustomTheme, Workspace } from '@app-types/index';
@@ -22,6 +27,16 @@ import {
 } from '@api/themes';
 import { updateWorkspace as apiUpdateWorkspace } from '@api/workspace';
 import { getActiveWorkspace, syncActiveWorkspaceSettings } from '@stores/workspaceStore.svelte';
+import {
+  isNotebookLayout,
+  getNotebookTheme,
+  storeLayout,
+  storeNotebookColor,
+  watchSystemColor,
+  resetLayoutStore,
+  type LayoutMode,
+  type NotebookColor,
+} from '@stores/layout.svelte';
 import { safeSetItem, safeGetItem } from '@utils/storage';
 
 const STORAGE_KEY = 'hnotes-theme-mode';
@@ -219,11 +234,51 @@ let loadingThemes = $state<boolean>(false);
 /** Whether initTheme() has been called (prevents double-init) */
 let initialized = false;
 
+/** Stops following the computer's light/dark setting for Notebook. */
+let stopWatchingSystemColor: (() => void) | null = null;
+
 /** References for system preference listener cleanup */
 let systemPrefHandler: ((e: MediaQueryListEvent) => void) | null = null;
 let systemPrefMediaQuery: MediaQueryList | null = null;
 
-/** Get the current theme mode */
+/** Whether what's on screen is dark, in either layout. Use this rather than
+ *  `isDarkMode(getCurrentMode())`, which only knows the Classic theme. */
+export function isDarkNow(): boolean {
+  return isNotebookLayout() ? getNotebookTheme() === 'notebook-dark' : isDarkMode(currentMode);
+}
+
+/** The `data-theme` value on screen. Read it to redraw when colors change. */
+export function getShownTheme(): string {
+  return isNotebookLayout() ? getNotebookTheme() : currentMode;
+}
+
+/** Put the current choice on <html>: layout, color theme, custom overrides. */
+function applyToDocument(): void {
+  const root = document.documentElement;
+  root.setAttribute('data-layout', isNotebookLayout() ? 'notebook' : 'classic');
+  root.setAttribute('data-theme', getShownTheme());
+
+  if (isNotebookLayout() || isBuiltinOnlyMode(currentMode)) {
+    revertToDefault();
+  } else if (currentThemeId) {
+    const theme = customThemes.find((t) => t.id === currentThemeId);
+    if (theme) applyCustomTheme(theme);
+  }
+}
+
+/** Switch between the Classic and Notebook layouts on this device. */
+export function switchLayout(next: LayoutMode): void {
+  storeLayout(next);
+  applyToDocument();
+}
+
+/** Choose light, dark or "same as computer" for the Notebook layout. */
+export function setNotebookColor(next: NotebookColor): void {
+  storeNotebookColor(next);
+  applyToDocument();
+}
+
+/** Get the Classic layout's theme mode (see `isDarkNow` for what's shown) */
 export function getCurrentMode(): ThemeMode {
   return currentMode;
 }
@@ -423,6 +478,8 @@ export async function selectTheme(id: string | null): Promise<void> {
  * Apply a custom theme's CSS properties to the document root.
  */
 function applyCustomTheme(theme: CustomTheme): void {
+  // Custom themes belong to the Classic layout.
+  if (isNotebookLayout()) return;
   // Custom themes carry only light/dark variants; map every built-in edition
   // onto one of them by canvas brightness so overlays follow any base theme.
   const modeKey = isDarkMode(currentMode) ? 'dark' : 'light';
@@ -506,6 +563,7 @@ export async function deleteCustomTheme(id: string): Promise<void> {
 export async function initTheme(): Promise<void> {
   if (initialized) return;
   initialized = true;
+  stopWatchingSystemColor = watchSystemColor(applyToDocument);
 
   // Theme mode priority: localStorage > prefers-color-scheme > default light
   // theme (Concrete & Mahogany) / default dark theme (Almanac Night).
@@ -595,8 +653,13 @@ function setupSystemPreferenceListener(): void {
  * theme; from any light theme it lands on the preferred dark theme. Both picks
  * are chosen in Settings → Appearance (defaulting to Concrete & Mahogany /
  * Almanac Night). Delegates to setMode which handles custom theme re-application.
+ * In the Notebook layout it flips Notebook's own light/dark instead.
  */
 export function toggleMode(): void {
+  if (isNotebookLayout()) {
+    setNotebookColor(isDarkNow() ? 'light' : 'dark');
+    return;
+  }
   setMode(isDarkMode(currentMode) ? preferredLightMode : preferredDarkMode);
 }
 
@@ -612,16 +675,7 @@ export function toggleMode(): void {
 export function setMode(mode: ThemeMode): void {
   currentMode = mode;
   safeSetItem(STORAGE_KEY, mode);
-  document.documentElement.setAttribute('data-theme', mode);
-
-  if (isBuiltinOnlyMode(mode)) {
-    revertToDefault();
-  } else if (currentThemeId) {
-    const theme = customThemes.find((t) => t.id === currentThemeId);
-    if (theme) {
-      applyCustomTheme(theme);
-    }
-  }
+  applyToDocument();
 
   if (shouldPersistToWorkspace()) {
     persistThemeToWorkspace();
@@ -635,6 +689,9 @@ export function resetStore(): void {
   }
   systemPrefHandler = null;
   systemPrefMediaQuery = null;
+  stopWatchingSystemColor?.();
+  stopWatchingSystemColor = null;
+  resetLayoutStore();
   currentMode = 'light';
   preferredLightMode = DEFAULT_LIGHT_MODE;
   preferredDarkMode = DEFAULT_DARK_MODE;

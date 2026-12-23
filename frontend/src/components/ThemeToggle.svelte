@@ -1,11 +1,8 @@
 <script lang="ts">
-  import { getCurrentMode, isDarkMode, toggleMode } from '@stores/theme.svelte';
+  import { isDarkNow, toggleMode } from '@stores/theme.svelte';
 
-  let currentMode = $derived(getCurrentMode());
-
-  /** Dark-theme modes show the sun icon (toggle to Almanac Day); light-theme
-   *  modes show the moon icon (toggle to Almanac Night). */
-  const isDark = $derived(isDarkMode(currentMode));
+  /** Sun icon while dark is on screen, moon icon while light is. */
+  const isDark = $derived(isDarkNow());
 
   /** Sun icon SVG for switching to light mode (shown in dark mode) */
   const sunIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;

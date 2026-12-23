@@ -8,6 +8,7 @@
  * `data-theme` on `<html>` before the user sees any pixels.
  */
 import './styles/theme.css';
+import './styles/notebook.css';
 import { mount } from 'svelte';
 import { initTheme } from '@stores/theme.svelte';
 import App from './App.svelte';

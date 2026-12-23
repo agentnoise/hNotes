@@ -22,6 +22,7 @@
   import { callPluginEndpoint, getPluginDetail, updatePluginSettings } from '@api/client';
   import { getCurrentRootPath } from '@stores/fileTree.svelte';
   import { showToast } from '@stores/toast.svelte';
+  import { isDarkNow } from '@stores/theme.svelte';
   import { openTab } from '@stores/tabs.svelte';
   import { initialFormValues, isSecretKey } from '@utils/pluginSettings';
 
@@ -99,7 +100,7 @@
         openNote: (path) => openTab(path, { preview: true }),
         notify: (message) => showToast(message),
         resize: (h) => { height = h; },
-        theme: readThemeTokens,
+        theme: () => readThemeTokens(isDarkNow()),
       },
       post,
     );
