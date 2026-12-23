@@ -25,11 +25,14 @@ export const SLASH_COMMAND_PLUGIN_KEY = new PluginKey('slashCommand');
  */
 export interface SlashCommandRenderer {
   onStart: (props: {
+    /** What was typed after the `/`. */
+    query?: string;
     items: SlashCommandItem[];
     command: (props: SlashCommandItem) => void;
     decorationNode: Element | null;
   }) => void;
   onUpdate: (props: {
+    query?: string;
     items: SlashCommandItem[];
     command: (props: SlashCommandItem) => void;
     decorationNode: Element | null;

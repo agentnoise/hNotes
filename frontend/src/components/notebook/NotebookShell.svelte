@@ -15,6 +15,11 @@
   import BookLeaf from '@components/notebook/BookLeaf.svelte';
   import ArrangeFolders from '@components/notebook/ArrangeFolders.svelte';
   import FolderPage from '@components/notebook/FolderPage.svelte';
+  import FigureSpread from '@components/notebook/FigureSpread.svelte';
+  import FolderTrail from '@components/notebook/FolderTrail.svelte';
+  import JournalPage from '@components/notebook/JournalPage.svelte';
+  import NoteOutline from '@components/notebook/NoteOutline.svelte';
+  import PageMenu, { type PageMenuItem } from '@components/notebook/PageMenu.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
   import {
     getLeaf,
@@ -27,11 +32,25 @@
     isOnePage,
     getPage,
     turnTo,
+    getUnfolded,
+    rememberPage,
+    getHeldFolder,
+    holdFolder,
+    isWriting,
+    getBannerAction,
     watchWindowSize,
   } from '@stores/notebook.svelte';
   import { getActiveTab, openTab, tabKind, TAB_JOURNAL, TAB_TODAY, TAB_TRASH } from '@stores/tabs.svelte';
   import { getTree, refreshTree, ensureOverviewNote, expandPath } from '@stores/fileTree.svelte';
   import { getFolderTabs } from '@stores/folderSettings.svelte';
+  import { closeFigure, getFigure } from '@stores/figure.svelte';
+  import { getHeadings } from '@stores/noteOutline.svelte';
+  import { getJournalDays, getJournalFolder, getJournalHome, loadJournalDays } from '@stores/journalDays.svelte';
+  import { isPinned, togglePin } from '@stores/pins.svelte';
+  import { openGitHistory } from '@stores/gitHistoryModal.svelte';
+  import { openLogToProject } from '@stores/logToProject.svelte';
+  import { getCurrentBanner } from '@stores/noteEditor.svelte';
+  import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
   import { getDailyNotePath } from '@stores/dailyNote.svelte';
   import { getActiveWorkspaceId, getWorkspaces } from '@stores/workspaceStore.svelte';
   import { getIsConfigured, loadConfig } from '@stores/aiConfig.svelte';
@@ -43,8 +62,23 @@
   import { getIsOpen as isSearchOpen, openSearch, closeSearch } from '@stores/search.svelte';
   import { installKeyboardShortcuts } from '@hooks/useKeyboardShortcuts';
   import { isOverviewNotePath } from '@utils/overviewNote';
-  import { folderColor, folderOfTab, opensAcross, pageName, pagePlace, tabFolders, tabOf } from '@utils/notebookPages';
+  import {
+    findFolder,
+    folderColor,
+    folderOfTab,
+    holdsAny,
+    isWithin,
+    leftFolder,
+    opensAcross,
+    pageName,
+    pagePlace,
+    tabFolders,
+    tabOf,
+  } from '@utils/notebookPages';
   import type { FileNode } from '@app-types/index';
+  import Bookmark from 'lucide-svelte/icons/bookmark';
+  import Ellipsis from 'lucide-svelte/icons/ellipsis';
+  import History from 'lucide-svelte/icons/history';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import List from 'lucide-svelte/icons/list';
   import Sun from 'lucide-svelte/icons/sun';
@@ -58,7 +92,23 @@
 
   const active = $derived(getActiveTab());
   const kind = $derived(active ? tabKind(active) : null);
-  const folder = $derived(folderOfTab(active));
+  /** The folder the open page is in. */
+  const folder = $derived(active === TAB_JOURNAL ? getJournalHome() : folderOfTab(active));
+  /** The folder on the left page: the same, or one it is unfolded under. */
+  const shownFolder = $derived(leftFolder(folder, getHeldFolder(), getUnfolded()));
+  const inJournal = $derived(
+    active === TAB_JOURNAL ||
+      (getJournalFolder() !== '' && (shownFolder === getJournalHome() || isWithin(shownFolder, getJournalFolder()))),
+  );
+  /** Whether the left page is the journal's: for its folder, and the folders
+   *  that days are kept in. */
+  const journalShown = $derived.by(() => {
+    if (!inJournal) return false;
+    const days = getJournalDays();
+    if (days === null || shownFolder === getJournalHome() || shownFolder === getJournalFolder()) return true;
+    const node = findFolder(getTree(), shownFolder);
+    return node !== null && holdsAny(node, new Set(days.map((d) => d.path)));
+  });
   const leaf = $derived(getLeaf());
   const onePage = $derived(isOnePage());
   const across = $derived(opensAcross(active));
@@ -67,6 +117,21 @@
   const tab = $derived(tabOf(folders, folder));
   const place = $derived(pagePlace(getTree(), active));
   const color = $derived(folderColor(getTree(), folder));
+  const figure = $derived(getFigure());
+
+  /** What can be done with the open note, besides writing in it. */
+  const noteMenu = $derived.by((): PageMenuItem[] => {
+    const setBanner = getBannerAction();
+    return [
+      {
+        label: getCurrentBanner() ? 'Change the picture at the top…' : 'Picture at the top…',
+        run: () => setBanner?.(),
+        disabled: !setBanner,
+      },
+      { label: 'Keep the title in view', on: isMastheadFrozen(), run: toggleMastheadFrozen },
+      { label: 'Log to project…', run: openLogToProject },
+    ];
+  });
 
   /** Whether the folder is on the left page: not while a page uses both, and
    *  on a one-page window only when turned to. */
@@ -81,6 +146,36 @@
     void refreshTree();
     void loadConfig();
     return watchWindowSize();
+  });
+
+  // The days of the journal, again whenever its files change.
+  $effect(() => {
+    if (!inJournal) return;
+    getTree();
+    void getActiveWorkspaceId();
+    void getJournalFolder();
+    untrack(() => void loadJournalDays());
+  });
+
+  // A figure belongs to the page it was opened from.
+  $effect(() => {
+    void active;
+    untrack(closeFigure);
+  });
+
+  // A phone's keyboard covers the page. Shrink the book to what is left, so
+  // the writing tools sit on the keyboard.
+  let keyboard = $state(0);
+  onMount(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const measure = (): void => {
+      const covered = view.scale > 1.05 ? 0 : window.innerHeight - view.height;
+      keyboard = isOnePage() && covered > 120 ? covered : 0;
+      if (keyboard) window.scrollTo(0, 0);
+    };
+    view.addEventListener('resize', measure);
+    return () => view.removeEventListener('resize', measure);
   });
 
   onMount(() =>
@@ -126,6 +221,7 @@
   $effect(() => {
     const tab = active;
     untrack(() => {
+      if (tab) rememberPage(tab);
       if (tab === TAB_TODAY && getLeaf() === 'today') closeLeaf();
       if (!isOnePage() || !tab || isOverviewNotePath(tab)) return;
       closeLeaf();
@@ -144,6 +240,7 @@
 
   function openFolder(node: FileNode): void {
     closeLeaf();
+    holdFolder(null);
     turnTo('left');
     void ensureOverviewNote(node, { preview: true });
   }
@@ -155,6 +252,13 @@
       closeLeaf();
       turnTo('right');
     }
+  }
+
+  /** A page picked on the left: what is on the left stays where it is. */
+  function openFromLeft(path: string): void {
+    holdFolder(shownFolder);
+    openTab(path, { preview: true });
+    turnTo('right');
   }
 
   function turnPage(path: string | null): void {
@@ -225,14 +329,24 @@
   </button>
 {/snippet}
 
-<div class="nb" class:nb--one={onePage}>
+<div class="nb" class:nb--one={onePage} style:--keyboard="{keyboard}px">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="nb-book" ontouchstart={onTouchStart} ontouchend={onTouchEnd} ontouchcancel={() => (touch = null)}>
     <!-- Always there, so a leaf can fold in and out of it. -->
     <div class="nb-left" class:nb-left--shown={leftShown}>
       {#if folderShown}
         <div class="nb-under" inert={leaf !== null}>
-          <FolderPage {folder} {active} onOpenPage={() => turnTo('right')} />
+          {#if journalShown}
+            <JournalPage {active} onOpenFolder={openFolder} onOpenPage={openFromLeft} onGo={() => turnTo('right')} />
+          {:else}
+            <FolderPage
+              folder={shownFolder}
+              {active}
+              onOpenFolder={openFolder}
+              onOpenPage={openFromLeft}
+              onGo={() => turnTo('right')}
+            />
+          {/if}
         </div>
       {/if}
       {#if leaf === 'contents'}
@@ -279,20 +393,50 @@
             {folder ? pageName(`${folder}.md`) : 'Folders'}
           </button>
         {:else}
-          <button type="button" class="nb-link" onclick={() => openLeaf('contents')} title="Show where this is in Contents">
-            {folder ? folder.split('/').join(', ') : 'Contents'}
-          </button>
-          {#if !across}
+          {#if folder}
+            <FolderTrail {folder} onOpen={openFolder} />
+          {:else}
+            <button type="button" class="nb-link" onclick={() => openLeaf('contents')}>Contents</button>
+          {/if}
+        {/if}
+        <div class="nb-actions">
+          {#if kind === 'note' && active}
+            {@const pinned = isPinned(active)}
+            <button
+              type="button"
+              class="nb-icon"
+              class:nb-icon--on={pinned}
+              aria-pressed={pinned}
+              aria-label="Pin to Today"
+              title={pinned ? 'Unpin from Today' : 'Pin to Today'}
+              onclick={() => togglePin(active)}
+            >
+              <Bookmark size={18} strokeWidth={2} fill={pinned ? 'currentColor' : 'none'} />
+            </button>
+            <button type="button" class="nb-icon" aria-label="Earlier versions" title="Earlier versions" onclick={() => openGitHistory(active)}>
+              <History size={18} strokeWidth={2} />
+            </button>
+            <PageMenu label="More for this note" items={noteMenu}><Ellipsis size={18} strokeWidth={2} /></PageMenu>
+          {/if}
+          {#if !across && !onePage}
             <button type="button" class="nb-link" aria-pressed={usesBothPages()} onclick={() => setBothPages(!usesBothPages())}>
               {usesBothPages() ? 'Use one page' : 'Use both pages'}
             </button>
           {/if}
-        {/if}
+        </div>
       </div>
-      <main class="app-content nb-page">
-        <AppRouter />
-      </main>
-      {#if kind === 'note' && place && !onePage}
+      <div class="nb-sheet">
+        {#if kind === 'note' && active && !onePage && usesBothPages() && getHeadings(active).length > 1}
+          <aside class="nb-outline">
+            <h2>On this page</h2>
+            <NoteOutline note={active} />
+          </aside>
+        {/if}
+        <main class="app-content nb-page">
+          <AppRouter />
+        </main>
+      </div>
+      {#if kind === 'note' && place && place.total > 0 && !onePage && !isWriting()}
         <nav class="nb-foot" aria-label="Pages in this folder">
           <button type="button" class="nb-link" disabled={!place.previous} onclick={() => turnPage(place.previous)}>Previous page</button>
           <span>{place.number ? `${place.number} of ${place.total}` : place.total === 1 ? '1 page' : `${place.total} pages`}</span>
@@ -300,6 +444,7 @@
         </nav>
       {/if}
     </div>
+    {#if figure}<FigureSpread {figure} />{/if}
   </div>
 
   <nav class="nb-tabs" aria-label="Notebook tabs">
@@ -322,7 +467,7 @@
     {#if findOpen}
       <div class="nb-findsheet"><FindBar autofocus onDone={() => (findOpen = false)} /></div>
     {/if}
-    <nav class="nb-bar" aria-label="Notebook">
+    <nav class="nb-bar" class:nb-bar--away={keyboard > 0} aria-label="Notebook">
       <button type="button" aria-pressed={leaf === 'contents'} onclick={() => toggleLeaf('contents')}>
         <List size={20} strokeWidth={2} aria-hidden="true" /> Contents
       </button>
@@ -352,7 +497,7 @@
     display: grid;
     grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 132px;
     height: 100vh;
-    height: 100dvh;
+    height: calc(100dvh - var(--keyboard));
     padding: 20px 0 0 24px;
     overflow: hidden;
     background: var(--nb-cover);
@@ -416,8 +561,73 @@
       inset 24px 0 24px -24px var(--nb-seam);
   }
 
+  .nb-sheet {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
   .nb-page {
     background: none;
+  }
+
+  /* The headings beside a note that uses both pages. */
+  .nb-outline {
+    flex: 0 0 230px;
+    min-width: 0;
+    overflow: auto;
+    padding: 24px 0 24px 28px;
+  }
+
+  .nb-outline h2 {
+    margin: 0 0 6px 12px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .nb-head :global(.trail) {
+    margin: 0;
+  }
+
+  .nb-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  .nb-actions .nb-link {
+    margin-left: 12px;
+  }
+
+  /* Small buttons on the page and in its tools (PageMenu, WritingTools). */
+  .nb :global(.nb-icon) {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+
+  .nb :global(.nb-icon:hover) {
+    background: var(--color-surface-hover);
+  }
+
+  .nb :global(.nb-icon--on) {
+    background: var(--color-surface-active);
+  }
+
+  .nb--one :global(.nb-icon) {
+    width: 40px;
+    height: 40px;
   }
 
   .nb-head,
@@ -427,14 +637,17 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 12px 28px;
+    min-height: 34px;
+    padding: 8px 28px;
     color: var(--color-text-secondary);
     font-size: 15px;
   }
 
   .nb-foot {
+    box-sizing: border-box;
+    height: 48px;
     margin: 0 28px;
-    padding: 10px 0 12px;
+    padding: 0;
     border-top: 1px solid var(--color-border-primary);
   }
 
@@ -668,6 +881,10 @@
     grid-column: 1 / -1;
     display: flex;
     padding: 4px 8px max(6px, env(safe-area-inset-bottom));
+  }
+
+  .nb-bar--away {
+    display: none;
   }
 
   .nb-bar button {

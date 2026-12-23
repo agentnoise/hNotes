@@ -13,11 +13,11 @@
  * Needs Chromium: `npx playwright-core install chromium`, or set
  * HNOTES_TEST_BROWSER to a Chrome or Chromium program.
  */
-/* global process */
+/* global process, Buffer */
 import { spawn } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
@@ -87,6 +87,46 @@ const bend = 90;
 \`\`\`
 `;
 
+/** Long enough to jump around in, with a diagram and a picture. */
+const LAMP = `Everything runs from one supply, so a short in the base can't reach the arm.
+
+## Parts
+
+${'A walnut blank, a brass tube and a driver from the drawer. '.repeat(12)}
+
+## Circuit
+
+\`\`\`mermaid
+flowchart LR
+  Supply --> Fuse --> Switch --> Driver --> LED
+\`\`\`
+
+### The dimmer
+
+${'The knob turns the driver down without a flicker. '.repeat(14)}
+
+![A windmill](.assets/windmill.png)
+
+## Bending the arm
+
+${'Filling the tube with sand fixed the kink. '.repeat(20)}
+
+## Finish
+
+Oil, twice.
+`;
+
+/** A 40 by 20 picture, one color. */
+const PICTURE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAKUlEQVR42u3NMQEAAAgDoGn/zprBwwMK0EzeqVqtVqvVarVarVar1Wr1XwudoAEnXcxFIwAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const TODAY = new Date();
+/** The 15th of last month: a day that is always in the past. */
+const DAY = dayKey(new Date(TODAY.getFullYear(), TODAY.getMonth() - 1, 15));
+
 /** What each screen must show before it counts as drawn. */
 const SCREENS = [
   { name: 'today', url: '/today', see: ':text("Recently changed")' },
@@ -102,6 +142,8 @@ const SCREENS = [
 ];
 
 const COPPER = '/notes/Learning/Copper.md';
+const LAMP_NOTE = '/notes/Projects/Active/Lamp/Desk lamp.md';
+const selectWord = (page) => page.locator('.ProseMirror').getByText('Everything runs').dblclick({ position: { x: 20, y: 10 } });
 const tapTab = (name) => (page) => page.locator(`.nb-tabs .tab:has-text("${name}")`).click();
 const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name}")`).click();
 
@@ -132,6 +174,33 @@ const BOOK_SCREENS = [
   { name: 'chat', url: COPPER, see: '.leaf .ai-chat-panel', open: (page) => page.click('.nb-chat') },
   { name: 'find', url: COPPER, see: '.find__row:has-text("Garden log")', open: (page) => page.fill('#nb-find', 'garden') },
   { name: 'both-pages', url: COPPER, see: 'button:has-text("Use one page")', open: (page) => page.click('button:has-text("Use both pages")') },
+  { name: 'journal-page', url: `/notes/Journal/Daily/${DAY}.md`, see: '.calendar .day--on' },
+  { name: 'headings', url: LAMP_NOTE, see: '.folder-page .outline__item:has-text("Circuit")' },
+  { name: 'spread-headings', url: LAMP_NOTE, see: '.nb-outline .outline__item', open: (page) => page.click('button:has-text("Use both pages")') },
+  {
+    name: 'unfolded',
+    url: '/notes/Projects/.Projects.md',
+    see: '.entry:has-text("Desk lamp")',
+    open: async (page) => {
+      await page.click('[aria-label="What\'s in Active"]');
+      await page.click('[aria-label="What\'s in Lamp"]');
+    },
+  },
+  { name: 'writing', url: COPPER, see: '.writing', open: (page) => page.locator('.ProseMirror').getByText('Quench').click() },
+  { name: 'selected', url: LAMP_NOTE, see: '.selection-bar', open: selectWord },
+  {
+    name: 'insert',
+    url: COPPER,
+    see: '.insert-menu',
+    open: async (page) => {
+      await page.locator('.ProseMirror').getByText('Quench').click();
+      await page.click('.writing__insert');
+    },
+  },
+  { name: 'figure', url: LAMP_NOTE, see: '.spread svg', open: openDiagram },
+  { name: 'phone-journal', url: `/notes/Journal/Daily/${DAY}.md`, see: '.calendar .day--on', width: 390, open: (page) => page.click('.nb-back') },
+  { name: 'phone-writing', url: LAMP_NOTE, see: '.writing', width: 390, open: (page) => page.locator('.ProseMirror').getByText('Everything runs').click() },
+  { name: 'phone-headings', url: LAMP_NOTE, see: '.outline__item', width: 390, open: (page) => page.click('.nb-back') },
   { name: 'laptop', url: COPPER, see: '.folder-page', width: 1024, height: 700 },
   { name: 'wide', url: COPPER, see: '.folder-page', width: 1920, height: 1080 },
   { name: 'tablet', url: COPPER, see: '.nb-bar', width: 820, height: 1180 },
@@ -141,6 +210,11 @@ const BOOK_SCREENS = [
   { name: 'phone-find', url: COPPER, see: '.nb-findsheet input:focus', width: 390, open: tapBar('Find') },
   { name: 'phone-chat', url: COPPER, see: '.leaf .ai-chat-panel', width: 390, open: tapBar('Chat') },
 ];
+
+async function openDiagram(page) {
+  await page.locator('.mermaid-embed svg').first().hover();
+  await page.click('.mermaid-embed .open-figure');
+}
 
 /** Uses the book: tabs, leaves, Find, turning pages, and a phone's swipes. */
 async function checkBook(browser, origin, cookie, storage) {
@@ -188,6 +262,8 @@ async function checkBook(browser, origin, cookie, storage) {
   await step('Next page opens the next note', async () => {
     await page.click('.nb-foot button:has-text("Next page")');
     await at(page, 'Garden log.md');
+    await page.locator('.ProseMirror').getByText('Beans are up.').waitFor();
+    await page.waitForSelector('.ProseMirror-focused'); // or it takes the focus back from Find
   });
   await step('Find lists the page used before', async () => {
     await page.click('#nb-find');
@@ -224,6 +300,12 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.keyboard.press('Enter');
     await at(page, 'parts');
     await gone(page, '.nb-left--shown');
+    await page.fill('#nb-find', 'copper');
+    await page.keyboard.press('Enter');
+    await at(page, 'Copper.md');
+    await page.waitForSelector('.ProseMirror-focused');
+    await page.click('#nb-find');
+    return (await page.locator('.find__row').first().innerText()).toLowerCase().startsWith('parts');
   });
   await step('Today is never open twice', async () => {
     await page.goto(`${origin}/today`, { waitUntil: 'networkidle' });
@@ -256,6 +338,101 @@ async function checkBook(browser, origin, cookie, storage) {
     }));
     if (now.join() !== wanted.join()) throw new Error(`tabs are ${now.join()}, not ${wanted.join()}`);
     return look.img === '/art/windmill.webp' && look.drawn === 1200 && look.tab.includes('plum');
+  });
+  await step('A page picked in an unfolded folder leaves the left page as it is', async () => {
+    await page.goto(`${origin}/notes/Projects/.Projects.md`, { waitUntil: 'networkidle' });
+    await page.click('[aria-label="What\'s in Active"]');
+    await page.click('[aria-label="What\'s in Lamp"]');
+    await page.click('.entry:has-text("Desk lamp")');
+    await at(page, 'Desk lamp.md');
+    await page.waitForSelector('.entry--on:has-text("Desk lamp")');
+    if ((await page.innerText('.folder-page__name')) !== 'Projects') return false;
+    await page.click('.nb-head .trail__link:has-text("Lamp")');
+    await page.waitForSelector('.folder-page__name:has-text("Lamp")');
+  });
+  await step('A heading chosen on the left is scrolled to and marked', async () => {
+    await page.click('.entry:has-text("Desk lamp")');
+    await page.locator('.mermaid-embed .me-svg').waitFor();
+    await page.click('.outline__item:has-text("The dimmer")');
+    await page.waitForSelector('.outline__item--on:has-text("The dimmer")');
+    const top = await page.evaluate(() => {
+      const h = document.querySelector('.ProseMirror h3');
+      return h.getBoundingClientRect().top - document.querySelector('.note-editor__content').getBoundingClientRect().top;
+    });
+    if (Math.abs(top - 16) > 4) throw new Error(`it is ${top}px from the top`);
+    // Too close to the end to reach the top, but still the one chosen.
+    await page.click('.outline__item:has-text("Bending the arm")');
+    await page.waitForTimeout(200);
+    if (!(await page.locator('.outline__item--on:has-text("Bending the arm")').count())) return false;
+    await page.locator('.note-editor__content').evaluate((e) => (e.scrollTop = 0));
+    await gone(page, '.outline__item--on');
+  });
+  await step('The tools come with writing and go with Escape', async () => {
+    if (await page.locator('.writing').count()) return false;
+    await page.locator('.ProseMirror').getByText('Oil, twice.').click();
+    await page.waitForSelector('.writing');
+    await gone(page, '.nb-foot');
+    await page.keyboard.press('Escape');
+    await gone(page, '.writing');
+    await page.waitForSelector('.nb-foot');
+  });
+  await step('Insert and "/" put things in the note, by mouse and by keys', async () => {
+    await page.locator('.ProseMirror').getByText('Oil, twice.').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.click('.writing__insert');
+    await page.keyboard.press('ArrowDown'); // from Heading 1 to List
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Second coat');
+    await page.locator('.ProseMirror ul[data-type="taskList"]').getByText('Second coat').waitFor();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('/tab');
+    await page.waitForSelector('.insert-menu__item--selected:text-is("Table")');
+    await page.keyboard.press('Enter');
+    await page.locator('.ProseMirror table').waitFor();
+    if (await page.locator('.insert-menu').count()) return false;
+    if (await page.locator('.ProseMirror').getByText('/tab').count()) return false;
+  });
+  await step('The bar over selected text makes it bold, and quotes it in the chat', async () => {
+    await page.locator('.note-editor__content').evaluate((e) => (e.scrollTop = 0));
+    await selectWord(page);
+    await page.click('.selection-bar [aria-label="Bold"]');
+    await page.locator('.ProseMirror strong:text-is("Everything")').waitFor();
+    await page.click('.selection-bar__ask');
+    await page.waitForSelector('.leaf .ai-chat-panel');
+    await page.keyboard.press('Escape');
+    await gone(page, '.leaf');
+  });
+  await step('A diagram opens across the book and Escape goes back', async () => {
+    await openDiagram(page);
+    const [figure, book] = [await page.locator('.spread').boundingBox(), await page.locator('.nb-book').boundingBox()];
+    await page.keyboard.press('Escape');
+    await gone(page, '.spread');
+    return Math.abs(figure.width - book.width) < 2;
+  });
+  await step('Tags are edited from the line under the title', async () => {
+    await page.click('.masthead .details');
+    await page.click('.masthead .add-tag');
+    await page.keyboard.type('walnut');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.details__tag:text-is("walnut")');
+  });
+  await step('The Journal tab shows the calendar, and a day opens from it', async () => {
+    await page.click('.tab:has-text("Journal")');
+    await page.click('[aria-label="Month before"]');
+    await page.click('.calendar .day--written');
+    await at(page, `${DAY}.md`);
+    await page.waitForSelector('.calendar .day--on');
+    await page.locator('.ProseMirror').getByText('Frost on the boards.').waitFor();
+  });
+  await step('Today is started from the calendar', async () => {
+    await page.click('.journal-page button:has-text("Start today")');
+    await at(page, `${dayKey(TODAY)}.md`);
+    await page.waitForSelector('.day--today.day--written.day--on');
+    await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
   });
   await step('Shuffle shows another picture', async () => {
     const src = () => page.locator('.band__img').getAttribute('src');
@@ -344,6 +521,15 @@ async function checkBook(browser, origin, cookie, storage) {
     await asking.keyboard.press('Enter');
     await asking.locator('.leaf').getByText('It softens.').waitFor();
     return asked.length === 1 && asked[0] === 'why does heat help xyz';
+  });
+  await step('Ask chat quotes the selected text in the message field', async () => {
+    await asking.goto(origin + LAMP_NOTE, { waitUntil: 'networkidle' });
+    await selectWord(asking);
+    await asking.click('.selection-bar__ask');
+    await asking.waitForFunction(() => {
+      const field = document.querySelector('.chat-input');
+      return field && field === document.activeElement && field.value.startsWith('> Everything\n\n');
+    });
   });
   await asking.context().close();
 
@@ -492,6 +678,13 @@ async function fillWorkspace(base, dir, cookie) {
   await call('POST', `/notes${at}`, { path: 'Learning/Copper.md', content: NOTE });
   await call('PUT', `/notes/Learning/.Learning.md${at}`, { content: 'Things worth keeping.\n' });
   await call('POST', `/notes${at}`, { path: 'Learning/Garden log.md', content: 'Beans are up.\n' });
+  for (const folder of ['Projects/Active', 'Projects/Active/Lamp']) {
+    await call('POST', `/notes${at}`, { path: folder, is_folder: true }).catch(() => {}); // may come with the starter folders
+  }
+  mkdirSync(path.join(root, '.assets'), { recursive: true });
+  writeFileSync(path.join(root, '.assets/windmill.png'), PICTURE);
+  await call('POST', `/notes${at}`, { path: 'Projects/Active/Lamp/Desk lamp.md', content: LAMP });
+  await call('POST', `/notes${at}`, { path: `Journal/Daily/${DAY}.md`, content: 'Frost on the boards.\n' });
   const db = await call('POST', `/databases${at}`, {
     name: 'Parts',
     columns: [

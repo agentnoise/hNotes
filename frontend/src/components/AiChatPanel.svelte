@@ -35,10 +35,10 @@
   import { getEditorSelectionText } from '@stores/editorSelection.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
-  import { closeChatPanel, getPendingQuestion, takePendingQuestion } from '@stores/aiChatPanel.svelte';
+  import { closeChatPanel, getPendingQuestion, getPendingQuote, takePendingQuestion, takePendingQuote } from '@stores/aiChatPanel.svelte';
   import AiMessage from './AiMessage.svelte';
   import AiConversationList from './AiConversationList.svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Menu from 'lucide-svelte/icons/menu';
   import X from 'lucide-svelte/icons/x';
   import Plus from 'lucide-svelte/icons/plus';
@@ -110,6 +110,31 @@
       if (question) void ask(question);
     });
   });
+
+  // A passage picked in the note, to ask something about.
+  let inputEl = $state<HTMLTextAreaElement | null>(null);
+  $effect(() => {
+    if (getPendingQuote() === null) return;
+    untrack(() => {
+      const passage = takePendingQuote();
+      if (passage) void quote(passage);
+    });
+  });
+
+  async function quote(passage: string): Promise<void> {
+    await ready;
+    if (getIsConfigured() && !getActiveConversationId()) await handleNewConversation();
+    const quoted = passage
+      .trim()
+      .split('\n')
+      .map((line) => `> ${line}`.trimEnd())
+      .join('\n');
+    messageInput = `${quoted}\n\n${messageInput}`;
+    await tick();
+    inputEl?.focus();
+    inputEl?.setSelectionRange(messageInput.length, messageInput.length);
+    if (inputEl) inputEl.scrollTop = inputEl.scrollHeight;
+  }
 
   async function ask(question: string): Promise<void> {
     await ready;
@@ -358,6 +383,7 @@
             {/if}
             <div class="input-row">
               <textarea
+                bind:this={inputEl}
                 class="chat-input"
                 bind:value={messageInput}
                 oninput={handleInputChange}

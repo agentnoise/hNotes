@@ -7,6 +7,8 @@
    */
   import { renderMermaid, type MermaidTheme } from '@utils/mermaidLoader';
   import { isDarkNow } from '@stores/theme.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
+  import OpenFigureButton from '@components/notebook/OpenFigureButton.svelte';
 
   interface Props {
     source: string;
@@ -53,6 +55,7 @@
   {:else if svg}
     <!-- eslint-disable-next-line svelte/no-at-html-tags — mermaid sanitizes (securityLevel: strict) -->
     <div class="me-svg">{@html svg}</div>
+    {#if isNotebookLayout()}<OpenFigureButton figure={{ kind: 'svg', svg, caption: 'Diagram' }} />{/if}
   {:else if loading}
     <div class="me-muted">Rendering…</div>
   {/if}
@@ -60,6 +63,7 @@
 
 <style>
   .mermaid-embed {
+    position: relative;
     margin: 0.5em 0 0;
     display: flex;
     justify-content: center;

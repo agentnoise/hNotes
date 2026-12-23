@@ -11,6 +11,12 @@
   import FolderOverviewPanel from '@components/FolderOverviewPanel.svelte';
   import { openGitHistory, getRestoreSignal } from '@stores/gitHistoryModal.svelte';
   import SlashMenu from '@components/SlashMenu.svelte';
+  import SlashInsertMenu from '@components/notebook/SlashInsertMenu.svelte';
+  import WritingTools from '@components/notebook/WritingTools.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
+  import { getBannerAction, setBannerAction } from '@stores/notebook.svelte';
+  import { trackOutline } from '@stores/noteOutline.svelte';
+  import { bestMatch, INSERT_KEYS, insertColumns, insertItems, stepInGrid, type InsertItem } from '@utils/insertMenu';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
   import PromptModal from '@components/PromptModal.svelte';
@@ -55,6 +61,9 @@
     selectUp,
     selectDown,
     executeSelected,
+    getItems as getSlashItems,
+    getSelectedIndex as getSlashIndex,
+    setSelectedIndex as setSlashIndex,
   } from '@stores/slashMenu.svelte';
   import {
     openMenu as openWikilinkMenu,
@@ -441,7 +450,11 @@
               scrollListener();
             }
             scrollEl.addEventListener('scroll', handleScroll, { passive: true });
-            scrollListener = () => scrollEl.removeEventListener('scroll', handleScroll);
+            const stopOutline = isNotebookLayout() ? trackOutline(path, newEditor, scrollEl) : null;
+            scrollListener = () => {
+              scrollEl.removeEventListener('scroll', handleScroll);
+              stopOutline?.();
+            };
           }
         });
       });
@@ -474,13 +487,24 @@
   onMount(() => {
     setSlashCommandRenderer({
       onStart: (props) => {
-        openMenu(props.items, props.command, props.decorationNode);
+        openMenu(isNotebookLayout() ? insertItems(props.query ?? '') : props.items, props.command, props.decorationNode);
       },
       onUpdate: (props) => {
-        updateItems(props.items);
+        if (isNotebookLayout()) {
+          const query = props.query ?? '';
+          const items = insertItems(query);
+          updateItems(items);
+          setSlashIndex(bestMatch(items, query));
+        } else {
+          updateItems(props.items);
+        }
         updateCommand(props.command, props.decorationNode);
       },
       onKeyDown: ({ event }) => {
+        if (isNotebookLayout() && INSERT_KEYS.includes(event.key)) {
+          setSlashIndex(stepInGrid(getSlashItems() as InsertItem[], insertColumns(), getSlashIndex(), event.key));
+          return true;
+        }
         if (event.key === 'ArrowUp') {
           selectUp();
           return true;
@@ -543,7 +567,9 @@
     });
 
     document.addEventListener('keydown', handleKeydown);
+    setBannerAction(handleSetBanner);
     return () => {
+      if (getBannerAction() === handleSetBanner) setBannerAction(null);
       // AppRouter remounts this component per tab ({#key activeTab}), so a
       // note switch usually ends here rather than in the selectedPath effect
       // above. Do what that effect does: remember where the caret and scroll
@@ -592,15 +618,23 @@
       {/if}
     </div>
   {:else if editor}
-    <EditorToolbar
-      {editor}
-      banner={currentBanner}
-      onSetBanner={handleSetBanner}
-      {saveStatus}
-      {saveError}
-      onOverwrite={handleOverwrite}
-      onReload={handleReload}
-    />
+    {#if !isNotebookLayout()}
+      <EditorToolbar
+        {editor}
+        banner={currentBanner}
+        onSetBanner={handleSetBanner}
+        {saveStatus}
+        {saveError}
+        onOverwrite={handleOverwrite}
+        onReload={handleReload}
+      />
+    {:else if saveStatus === 'conflict'}
+      <div class="note-editor__conflict" role="alert">
+        <p>This note was changed somewhere else since you opened it.</p>
+        <button type="button" onclick={handleOverwrite}>Keep what's here</button>
+        <button type="button" onclick={handleReload}>Load the other one</button>
+      </div>
+    {/if}
     <NoteBanner banner={currentBanner} workspaceRoot={workspaceRootForBanner} onSetBanner={handleSetBanner} />
     <div class="note-editor__content">
       <!-- §11 capped reading measure (max-width 720px, generous top padding,
@@ -633,6 +667,9 @@
         {/if}
       </div>
     </div>
+    {#if isNotebookLayout()}
+      {#key editor}<WritingTools {editor} {saveStatus} />{/key}
+    {/if}
   {:else if selectedPath}
     <div class="note-editor__loading">
       <div class="note-editor__spinner"></div>
@@ -643,7 +680,7 @@
       <p>Select a note to start editing</p>
     </div>
   {/if}
-  <SlashMenu />
+  {#if isNotebookLayout()}<SlashInsertMenu />{:else}<SlashMenu />{/if}
   <WikilinkMenu />
   <ConfirmModal
     isOpen={getWikilinkCreateOpen()}
@@ -694,6 +731,35 @@
     flex-direction: column;
     height: 100%;
     overflow: hidden;
+  }
+
+  .note-editor__conflict {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0 28px 8px;
+    padding: 10px 14px;
+    border-radius: 6px;
+    background: var(--color-danger-light);
+  }
+
+  .note-editor__conflict p {
+    flex: 1 1 240px;
+    margin: 0;
+  }
+
+  .note-editor__conflict button {
+    min-height: 36px;
+    padding: 5px 13px;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
   }
 
   /* Scrollable editor content — the canvas owns the scroll; the measure

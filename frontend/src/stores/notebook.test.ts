@@ -1,5 +1,9 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import {
+  getUnfolded,
+  getUsedPages,
+  rememberPage,
+  toggleUnfolded,
   getLeaf,
   openLeaf,
   closeLeaf,
@@ -85,5 +89,19 @@ describe('pages', () => {
     expect(isOnePage()).toBe(false);
     expect(getPage()).toBe('right');
     stop();
+  });
+});
+
+describe('the left page', () => {
+  beforeEach(() => resetStore());
+  it('unfolds and folds up subfolders', () => {
+    toggleUnfolded('A');
+    toggleUnfolded('B');
+    toggleUnfolded('A');
+    expect(getUnfolded()).toEqual(['B']);
+  });
+  it('remembers pages by when they were last shown', () => {
+    for (const page of ['a', 'b', 'c', 'a']) rememberPage(page);
+    expect(getUsedPages()).toEqual(['a', 'c', 'b']);
   });
 });

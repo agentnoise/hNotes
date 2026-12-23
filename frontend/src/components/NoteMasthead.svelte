@@ -29,6 +29,7 @@
   import { extractTags, stripFrontmatter, parseFrontmatter } from '@utils/frontmatter';
   import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
   import { isFocusMode } from '@stores/focusMode.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
 
   interface Props {
     /** Display name for the note (file name minus extension). */
@@ -123,6 +124,11 @@
     io.observe(sentinelEl);
     return () => io.disconnect();
   });
+
+  // In the Notebook layout the folder, history and pins are at the top of the
+  // page, and tags and attributes share one line that opens to edit them.
+  const book = $derived(isNotebookLayout());
+  let editingDetails = $state(false);
 
   // Words-per-minute floor for "min read". 200 wpm is the commonly cited
   // average for prose reading; we round and clamp to ≥ 1 so very short
@@ -269,7 +275,7 @@
 </script>
 
 <header class="masthead" class:frozen class:condensed>
-  {#if kicker}
+  {#if kicker && !book}
     <div class="kicker">{kicker}</div>
   {/if}
   <div class="headline">
@@ -287,7 +293,7 @@
       <span class="dot" aria-hidden="true"></span>
       <span>{readingMin} min read</span>
     {/if}
-    {#if onTogglePin && !focused}
+    {#if onTogglePin && !focused && !book}
       <button
         type="button"
         class="freeze"
@@ -300,7 +306,7 @@
         <Bookmark size={13} strokeWidth={2} />
       </button>
     {/if}
-    {#if onShowHistory && !focused}
+    {#if onShowHistory && !focused && !book}
       <button
         type="button"
         class="freeze"
@@ -311,7 +317,7 @@
         <History size={13} strokeWidth={2} />
       </button>
     {/if}
-    {#if freezable && !focused}
+    {#if freezable && !focused && !book}
       <button
         type="button"
         class="freeze"
@@ -440,7 +446,25 @@
     </button>
   {/snippet}
 
-  {#if condensed}
+  {#if book}
+    {#if tags.length > 0 || canEditTags || canEditAttributes}
+      <button
+        type="button"
+        class="details"
+        aria-expanded={editingDetails}
+        title="Edit tags and attributes"
+        onclick={() => (editingDetails = !editingDetails)}
+      >
+        {#each tags as tag (tag)}<span class="details__tag">{tag}</span>{/each}
+        {#each attributes as attr (attr.key)}<span>{attr.key}: {attr.value}</span>{/each}
+        {#if tags.length === 0 && attributes.length === 0}<span>Add tags or attributes</span>{/if}
+      </button>
+      {#if editingDetails}
+        <div class="tags">{@render tagsBody()}</div>
+        {#if canEditAttributes}<div class="attrs-panel">{@render attrsBody()}</div>{/if}
+      {/if}
+    {/if}
+  {:else if condensed}
     <!-- Condensed: tags + attributes collapse to inline chip buttons that
          expand their editor on click. -->
     {#if tags.length > 0 || canEditTags || canEditAttributes}
@@ -495,6 +519,33 @@
 <style>
   .masthead {
     margin: 0 0 22px;
+  }
+
+  .details {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    width: calc(100% + 12px);
+    margin: 2px -6px 0;
+    padding: 4px 6px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--color-text-secondary);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .details:hover {
+    background: var(--color-surface-hover);
+  }
+
+  .details__tag {
+    font-weight: 700;
+    color: var(--color-text-primary);
   }
 
   /* Kicker — red ui small-caps above the title (spec §6). */
