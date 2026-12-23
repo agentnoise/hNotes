@@ -7,7 +7,7 @@ use axum::{
 };
 pub mod assets;
 pub mod batch;
-mod link_updates;
+mod links;
 pub mod canvas_files;
 pub mod clip;
 pub mod databases;
@@ -93,6 +93,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/export", get(export::export_notes))
         .route("/search", get(search::search_notes))
         .route("/index/rebuild", post(search::rebuild_indexes))
+        .route("/links/incoming", get(links::incoming_links))
         .route("/embeddings/status", get(embeddings::embeddings_status))
         .route("/embeddings/reindex", post(embeddings::embeddings_reindex))
         .route("/embeddings/related", get(embeddings::embeddings_related))

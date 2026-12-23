@@ -6,7 +6,7 @@
 //! server works the plan out again and applies only ticked items that are
 //! still in it. Every rename goes through `notes::move_item`, so the tag,
 //! search, task and embedding indexes, icons and plugin events follow; then
-//! `link_updates` points links at the new names.
+//! `links` points links at the new names.
 
 use std::collections::HashSet;
 
@@ -105,8 +105,8 @@ pub struct Moved {
 pub struct TidyResponse {
     pub moved: Vec<Moved>,
     pub failed: Vec<Unreadable>,
-    /// Notes whose `[[links]]` were pointed at new names.
-    pub links_updated: Vec<String>,
+    #[serde(flatten)]
+    pub links: super::links::LinkReport,
 }
 
 /// POST /api/v1/daily-notes/tidy — rename the ticked daily notes.
@@ -119,7 +119,7 @@ pub async fn tidy_apply(
     let (root, _, plan) = work_out_plan(&state, &q).await?;
     let ticked: HashSet<String> = body.moves.into_iter().collect();
 
-    let before = super::link_updates::snapshot(&state, &root).await;
+    let before = super::links::snapshot(&state, &root).await;
 
     let mut moved = Vec::new();
     let mut failed = Vec::new();
@@ -155,6 +155,6 @@ pub async fn tidy_apply(
         }
     }
 
-    let links_updated = super::link_updates::update_links(&state, &wq.root, &root, before, renames).await;
-    Ok(Json(TidyResponse { moved, failed, links_updated }))
+    let links = super::links::update_links(&state, &wq.root, &root, before, renames).await;
+    Ok(Json(TidyResponse { moved, failed, links }))
 }

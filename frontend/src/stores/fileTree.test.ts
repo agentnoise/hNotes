@@ -150,7 +150,7 @@ beforeEach(() => {
     is_dir: false,
     deleted_at: '2026-04-13T22:00:00+00:00',
   });
-  vi.mocked(moveNote).mockResolvedValue({ path: 'renamed.md', links_updated: ['Plans.md'] });
+  vi.mocked(moveNote).mockResolvedValue({ path: 'renamed.md', links_updated: ['Plans.md'], links_broken: [] });
 });
 
 // ============================================================
@@ -465,7 +465,7 @@ describe('fileTree store', () => {
         new_path: 'notes/goodbye.md',
       }, TEST_ROOT);
       expect(result).toBe(true);
-      expect(applyLinkUpdates).toHaveBeenCalledWith(['Plans.md']);
+      expect(applyLinkUpdates).toHaveBeenCalledWith(expect.objectContaining({ links_updated: ['Plans.md'] }), 'notes/goodbye.md');
     });
 
     it('refreshes the tree after move', async () => {
@@ -509,6 +509,7 @@ describe('fileTree store', () => {
       vi.mocked(batchMove).mockResolvedValue({
         succeeded: ['notes/a.md', 'Box'],
         links_updated: ['Plans.md'],
+        links_broken: [],
         failed: [{ path: 'b.md', error: 'Not found' }],
       });
       expect(await moveNodes(['notes/a.md', 'Box', 'b.md'], './Archive/2026/')).toBe(1);
@@ -519,7 +520,7 @@ describe('fileTree store', () => {
         ['notes/a.md', 'Archive/2026/a.md'],
         ['Box', 'Archive/2026/Box'],
       ]);
-      expect(applyLinkUpdates).toHaveBeenCalledWith(['Plans.md']);
+      expect(applyLinkUpdates).toHaveBeenCalledWith(expect.objectContaining({ links_updated: ['Plans.md'] }));
       expect(getFileTree).toHaveBeenCalled();
       expect(refreshTags).toHaveBeenCalled();
     });

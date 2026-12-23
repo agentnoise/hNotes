@@ -82,6 +82,7 @@ describe('batchMove', () => {
       succeeded: ['a.md', 'b.md'],
       failed: [],
       links_updated: [],
+      links_broken: [],
     };
     mockFetchResponse(200, response);
 
@@ -101,6 +102,7 @@ describe('batchMove', () => {
       succeeded: ['projects/a.md'],
       failed: [],
       links_updated: [],
+      links_broken: [],
     };
     mockFetchResponse(200, response);
 
@@ -116,6 +118,7 @@ describe('batchMove', () => {
       succeeded: ['b.md'],
       failed: [{ path: 'a.md', error: 'circular move' }],
       links_updated: [],
+      links_broken: [],
     };
     mockFetchResponse(200, response);
 

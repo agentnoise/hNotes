@@ -5,6 +5,7 @@
 //! two in step). [`Rewriter`] holds the index from before and after a move: a
 //! link that no longer reaches the file it reached before gets a new target,
 //! in its own style where that still works (by name), else the full path.
+//! [`LinkIndex::mention`] finds links to one file.
 
 use std::collections::HashMap;
 
@@ -114,6 +115,33 @@ impl LinkIndex {
             .map(|i| self.files[i].as_str())
     }
 
+    /// The file at exactly `path`, with or without its extension.
+    fn file_at(&self, path: &str) -> Option<&str> {
+        self.by_path.get(path).map(|&i| self.files[i].as_str())
+    }
+
+    /// The first line in `markdown` that links to `file`, as plain text.
+    pub fn mention(&self, markdown: &str, file: &str) -> Option<String> {
+        let mut found = None;
+        map_links(markdown, &mut |link| {
+            if found.is_none() && self.resolve(split_target(link.inner).0) == Some(file) {
+                found = Some(plain_line(link.line));
+            }
+            None
+        });
+        found
+    }
+
+    /// Whether a database's note-link cell points at `file`.
+    pub fn cell_links_to(&self, cell: &str, file: &str) -> bool {
+        let value = cell.trim();
+        let to = match cell_link(value) {
+            Some(inner) => self.resolve(split_target(inner).0),
+            None => self.file_at(value),
+        };
+        to == Some(file)
+    }
+
     /// `Lamp/Notes`: the note below any folder of that name.
     fn resolve_in_folder(&self, target: &str) -> Option<usize> {
         let (folder, name) = target.rsplit_once('/')?;
@@ -171,11 +199,12 @@ impl Rewriter {
         path
     }
 
-    /// A new target for a link that would no longer reach its file.
-    fn new_target(&self, target: &str, place: Place) -> Option<String> {
-        let goal = self.moved(self.before.resolve(target)?);
+    /// What a link's target must become to keep reaching its file.
+    fn retarget(&self, target: &str, place: Place) -> Retarget {
+        let Some(old) = self.before.resolve(target) else { return Retarget::Keep };
+        let goal = self.moved(old);
         if self.after.resolve(target) == Some(goal.as_str()) {
-            return None;
+            return Retarget::Keep;
         }
         let bare = strip_ext(&goal);
         let ext = if strip_ext(target) == target { "" } else { &goal[bare.len()..] };
@@ -186,105 +215,165 @@ impl Rewriter {
         options
             .into_iter()
             .find(|o| writable(o, place) && self.after.resolve(o) == Some(goal.as_str()))
+            .map_or(Retarget::Broken, Retarget::New)
     }
 
     /// The text between `[[` and `]]`, with a new target if it needs one.
-    fn new_inner(&self, inner: &str, place: Place) -> Option<String> {
-        let mut split = inner.find(['|', '#']).unwrap_or(inner.len());
-        // In a table the alias is written `[[note\|alias]]`.
-        if inner[split..].starts_with('|') && inner[..split].ends_with('\\') {
-            split -= 1;
+    fn new_inner(&self, inner: &str, place: Place, broken: &mut bool) -> Option<String> {
+        let (target, tail) = split_target(inner);
+        match self.retarget(target, place) {
+            Retarget::Keep => None,
+            Retarget::New(new) => Some(new + tail),
+            Retarget::Broken => {
+                *broken = true;
+                None
+            }
         }
-        let (target, tail) = inner.split_at(split);
-        Some(self.new_target(target, place)? + tail)
     }
 
     /// `markdown` with its links brought up to date; `None` when none changed.
-    /// Links in code are left alone: the app doesn't treat them as links.
-    pub fn rewrite_markdown(&self, markdown: &str) -> Option<String> {
-        if !markdown.contains("[[") {
-            return None;
-        }
-        let mut out = String::with_capacity(markdown.len());
-        let mut changed = false;
-        let mut in_yaml = false;
-        let mut fence: Option<(char, usize)> = None;
-        let has_yaml = {
-            let mut lines = markdown.lines().map(str::trim_end);
-            lines.next() == Some("---") && lines.any(|l| l == "---")
-        };
-        for (i, line) in markdown.split_inclusive('\n').enumerate() {
-            if has_yaml && (i == 0 || in_yaml) {
-                in_yaml = i == 0 || line.trim_end() != "---";
-                changed |= self.rewrite_line(line, true, &mut out);
-                continue;
-            }
-            // A fence can sit in a quote or a list item.
-            let text = line.trim_start_matches([' ', '\t', '>']);
-            let text = text.strip_prefix("- ").or_else(|| text.strip_prefix("* ")).unwrap_or(text).trim();
-            let mark = text.chars().next().unwrap_or(' ');
-            let run = text.chars().take_while(|c| *c == mark).count();
-            let is_fence = (mark == '`' || mark == '~') && run >= 3;
-            match fence {
-                Some((open, len)) => {
-                    if is_fence && mark == open && run >= len && text.len() == run {
-                        fence = None;
-                    }
-                    out.push_str(line);
-                }
-                None if is_fence && !(mark == '`' && text[run..].contains('`')) => {
-                    fence = Some((mark, run));
-                    out.push_str(line);
-                }
-                None => changed |= self.rewrite_line(line, false, &mut out),
-            }
-        }
-        changed.then_some(out)
-    }
-
-    fn rewrite_line(&self, line: &str, yaml: bool, out: &mut String) -> bool {
-        let mut changed = false;
-        let mut at = 0;
-        while at < line.len() {
-            let rest = &line[at..];
-            let next = if yaml { rest.find("[[") } else { [rest.find("[["), rest.find('`')].into_iter().flatten().min() };
-            let Some(skip) = next else { break };
-            out.push_str(&rest[..skip]);
-            at += skip;
-            let rest = &line[at..];
-            if rest.starts_with('`') {
-                // Inline code runs to the next run of as many backticks.
-                let run = rest.len() - rest.trim_start_matches('`').len();
-                let len = code_end(&rest[run..], run).map_or(run, |end| run + end);
-                out.push_str(&rest[..len]);
-                at += len;
-                continue;
-            }
-            let Some(end) = rest[2..].find("]]") else { break };
-            let inner = &rest[2..2 + end];
-            let place = if yaml { Place::Yaml { quoted: line[..at].contains(['"', '\'']) } } else { Place::Text };
-            let new = self.new_inner(inner, place);
-            changed |= new.is_some();
-            out.push_str("[[");
-            out.push_str(new.as_deref().unwrap_or(inner));
-            out.push_str("]]");
-            at += end + 4;
-        }
-        out.push_str(&line[at..]);
-        changed
+    /// `broken` is set when a link can't be made to work.
+    pub fn rewrite_markdown(&self, markdown: &str, broken: &mut bool) -> Option<String> {
+        map_links(markdown, &mut |link| self.new_inner(link.inner, link.place, broken))
     }
 
     /// A database's note-link cell: `[[a link]]`, or a plain path.
-    pub fn rewrite_cell(&self, cell: &str) -> Option<String> {
+    pub fn rewrite_cell(&self, cell: &str, broken: &mut bool) -> Option<String> {
         let value = cell.trim();
-        if let Some(inner) = value.strip_prefix("[[").and_then(|v| v.strip_suffix("]]")) {
-            return Some(format!("[[{}]]", self.new_inner(inner, Place::Text)?));
+        if let Some(inner) = cell_link(value) {
+            return Some(format!("[[{}]]", self.new_inner(inner, Place::Text, broken)?));
         }
-        let old = self.before.by_path.get(value).map(|&i| self.before.files[i].as_str())?;
+        let old = self.before.file_at(value)?;
         let new = self.moved(old);
         let new = if old == value { new } else { strip_ext(&new).to_string() };
         (new != value).then_some(new)
     }
+}
+
+enum Retarget {
+    Keep,
+    New(String),
+    /// No link to the file's new path can be written there.
+    Broken,
+}
+
+/// A `[[link]]` found in a note.
+struct Link<'a> {
+    inner: &'a str,
+    line: &'a str,
+    place: Place,
+}
+
+/// The target of a link, and the rest (`|alias`, `#fragment`).
+fn split_target(inner: &str) -> (&str, &str) {
+    let mut split = inner.find(['|', '#']).unwrap_or(inner.len());
+    // In a table the alias is written `[[note\|alias]]`.
+    if inner[split..].starts_with('|') && inner[..split].ends_with('\\') {
+        split -= 1;
+    }
+    inner.split_at(split)
+}
+
+fn cell_link(value: &str) -> Option<&str> {
+    value.strip_prefix("[[")?.strip_suffix("]]")
+}
+
+/// Call `f` for every link in `markdown`; what it returns replaces the text
+/// inside the brackets. `None` when nothing was replaced. Links in code are
+/// skipped: the app doesn't treat them as links.
+fn map_links(markdown: &str, f: &mut dyn FnMut(Link) -> Option<String>) -> Option<String> {
+    if !markdown.contains("[[") {
+        return None;
+    }
+    let mut out = String::with_capacity(markdown.len());
+    let mut changed = false;
+    let mut in_yaml = false;
+    let mut fence: Option<(char, usize)> = None;
+    let has_yaml = {
+        let mut lines = markdown.lines().map(str::trim_end);
+        lines.next() == Some("---") && lines.any(|l| l == "---")
+    };
+    for (i, line) in markdown.split_inclusive('\n').enumerate() {
+        if has_yaml && (i == 0 || in_yaml) {
+            in_yaml = i == 0 || line.trim_end() != "---";
+            changed |= map_line(line, true, &mut out, f);
+            continue;
+        }
+        // A fence can sit in a quote or a list item.
+        let text = line.trim_start_matches([' ', '\t', '>']);
+        let text = text.strip_prefix("- ").or_else(|| text.strip_prefix("* ")).unwrap_or(text).trim();
+        let mark = text.chars().next().unwrap_or(' ');
+        let run = text.chars().take_while(|c| *c == mark).count();
+        let is_fence = (mark == '`' || mark == '~') && run >= 3;
+        match fence {
+            Some((open, len)) => {
+                if is_fence && mark == open && run >= len && text.len() == run {
+                    fence = None;
+                }
+                out.push_str(line);
+            }
+            None if is_fence && !(mark == '`' && text[run..].contains('`')) => {
+                fence = Some((mark, run));
+                out.push_str(line);
+            }
+            None => changed |= map_line(line, false, &mut out, f),
+        }
+    }
+    changed.then_some(out)
+}
+
+fn map_line(line: &str, yaml: bool, out: &mut String, f: &mut dyn FnMut(Link) -> Option<String>) -> bool {
+    let mut changed = false;
+    let mut at = 0;
+    while at < line.len() {
+        let rest = &line[at..];
+        let next = if yaml { rest.find("[[") } else { [rest.find("[["), rest.find('`')].into_iter().flatten().min() };
+        let Some(skip) = next else { break };
+        out.push_str(&rest[..skip]);
+        at += skip;
+        let rest = &line[at..];
+        if rest.starts_with('`') {
+            // Inline code runs to the next run of as many backticks.
+            let run = rest.len() - rest.trim_start_matches('`').len();
+            let len = code_end(&rest[run..], run).map_or(run, |end| run + end);
+            out.push_str(&rest[..len]);
+            at += len;
+            continue;
+        }
+        let Some(end) = rest[2..].find("]]") else { break };
+        let inner = &rest[2..2 + end];
+        let place = if yaml { Place::Yaml { quoted: line[..at].contains(['"', '\'']) } } else { Place::Text };
+        let new = f(Link { inner, line, place });
+        changed |= new.is_some();
+        out.push_str("[[");
+        out.push_str(new.as_deref().unwrap_or(inner));
+        out.push_str("]]");
+        at += end + 4;
+    }
+    out.push_str(&line[at..]);
+    changed
+}
+
+/// A line as shown in a list: no list, quote or heading marks, and links as
+/// their label.
+fn plain_line(line: &str) -> String {
+    const MAX: usize = 200;
+    let mut text = line.trim().trim_start_matches(['#', '>', '-', '*', '+', ' ']);
+    for task in ["[ ] ", "[x] ", "[X] "] {
+        text = text.strip_prefix(task).unwrap_or(text);
+    }
+    let mut out = String::new();
+    while let Some((before, rest)) = text.split_once("[[") {
+        let Some((inner, after)) = rest.split_once("]]") else { break };
+        out.push_str(before);
+        out.push_str(inner.split_once('|').map_or(inner, |(_, label)| label));
+        text = after;
+    }
+    out.push_str(text);
+    if out.chars().count() > MAX {
+        out = out.chars().take(MAX).collect::<String>() + "…";
+    }
+    out
 }
 
 /// Just past the closing run of exactly `run` backticks.
@@ -340,6 +429,10 @@ mod tests {
         Rewriter::new(tree(paths), tree(&after), vec![(old.into(), new.into())])
     }
 
+    fn rewrite(r: &Rewriter, markdown: &str) -> Option<String> {
+        r.rewrite_markdown(markdown, &mut false)
+    }
+
     #[test]
     fn resolves_like_the_app() {
         let t = tree(&["Lamp/Notes.md", "Box/Notes.md", "Box/Parts.hnotesdb", "Notes.md", "manual.pdf"]);
@@ -354,23 +447,22 @@ mod tests {
     #[test]
     fn a_rename_updates_links_in_their_own_style() {
         let r = renamed(&["P/Lamp.md", "Other.md", "a.pdf"], "P/Lamp.md", "P/Desk lamp.md");
-        let new = r
-            .rewrite_markdown("[[Lamp]] [[lamp|it]] [[P/Lamp#Plan]] [[P/Lamp.md]] ![[Lamp]] [[Other]] [[Gone]]\r\n| [[Lamp\\|x]] |")
+        let new = rewrite(&r, "[[Lamp]] [[lamp|it]] [[P/Lamp#Plan]] [[P/Lamp.md]] ![[Lamp]] [[Other]] [[Gone]]\r\n| [[Lamp\\|x]] |")
             .unwrap();
         assert_eq!(
             new,
             "[[Desk lamp]] [[Desk lamp|it]] [[P/Desk lamp#Plan]] [[P/Desk lamp.md]] ![[Desk lamp]] [[Other]] [[Gone]]\r\n| [[Desk lamp\\|x]] |"
         );
-        assert_eq!(r.rewrite_markdown("[[Other]] and [[a.pdf#page=2]]"), None);
+        assert_eq!(rewrite(&r, "[[Other]] and [[a.pdf#page=2]]"), None);
         let pdf = renamed(&["a.pdf"], "a.pdf", "Docs/b.pdf");
-        assert_eq!(pdf.rewrite_markdown("[[a.pdf#page=2]]").unwrap(), "[[b.pdf#page=2]]");
+        assert_eq!(rewrite(&pdf, "[[a.pdf#page=2]]").unwrap(), "[[b.pdf#page=2]]");
     }
 
     #[test]
     fn a_move_only_touches_links_by_path() {
         let r = renamed(&["P/Lamp/Notes.md", "P/Lamp/Parts.hnotesdb"], "P/Lamp", "Archive/Lamp");
         assert_eq!(
-            r.rewrite_markdown("[[Notes]] [[P/Lamp/Notes]] [[P/Lamp/Parts]] [[Lamp/Notes]]").unwrap(),
+            rewrite(&r, "[[Notes]] [[P/Lamp/Notes]] [[P/Lamp/Parts]] [[Lamp/Notes]]").unwrap(),
             "[[Notes]] [[Archive/Lamp/Notes]] [[Archive/Lamp/Parts]] [[Lamp/Notes]]"
         );
     }
@@ -380,45 +472,62 @@ mod tests {
         // [[Notes]] means A/Notes, the first in the tree. Renamed, the other
         // one must not take its links over.
         let r = renamed(&["A/Notes.md", "B/Notes.md"], "A/Notes.md", "A/Plan.md");
-        assert_eq!(r.rewrite_markdown("[[Notes]] [[B/Notes]]").unwrap(), "[[Plan]] [[B/Notes]]");
+        assert_eq!(rewrite(&r, "[[Notes]] [[B/Notes]]").unwrap(), "[[Plan]] [[B/Notes]]");
         // The new name is taken by a note earlier in the tree: use the path.
         let r = renamed(&["A/Plan.md", "B/Notes.md"], "B/Notes.md", "B/Plan.md");
-        assert_eq!(r.rewrite_markdown("[[Notes]] [[Plan]]").unwrap(), "[[B/Plan]] [[Plan]]");
+        assert_eq!(rewrite(&r, "[[Notes]] [[Plan]]").unwrap(), "[[B/Plan]] [[Plan]]");
         // The renamed note would take over [[Plan]]: pin the old meaning.
         let r = renamed(&["A/Notes.md", "B/Plan.md"], "A/Notes.md", "A/Plan.md");
-        assert_eq!(r.rewrite_markdown("[[Notes]] [[Plan]]").unwrap(), "[[Plan]] [[B/Plan]]");
+        assert_eq!(rewrite(&r, "[[Notes]] [[Plan]]").unwrap(), "[[Plan]] [[B/Plan]]");
     }
 
     #[test]
     fn code_is_left_alone() {
         let r = renamed(&["bin.md"], "bin.md", "tools.md");
         let code = "```toml\n[[bin]]\n```\n> ~~~\n> [[bin]]\n> ~~~\nuse `[[bin]]` or ``a ` [[bin]]``\n";
-        assert_eq!(r.rewrite_markdown(code), None);
-        assert_eq!(r.rewrite_markdown(&format!("{code}[[bin]] ` [[bin]]")).unwrap(), format!("{code}[[tools]] ` [[tools]]"));
+        assert_eq!(rewrite(&r, code), None);
+        assert_eq!(rewrite(&r, &format!("{code}[[bin]] ` [[bin]]")).unwrap(), format!("{code}[[tools]] ` [[tools]]"));
     }
 
     #[test]
     fn frontmatter_stays_valid() {
         let text = "---\nsource: \"[[Lamp]]\"\n---\n[[Lamp]]\n";
         let r = renamed(&["Lamp.md"], "Lamp.md", "Desk.md");
-        assert_eq!(r.rewrite_markdown(text).unwrap(), "---\nsource: \"[[Desk]]\"\n---\n[[Desk]]\n");
+        assert_eq!(rewrite(&r, text).unwrap(), "---\nsource: \"[[Desk]]\"\n---\n[[Desk]]\n");
         let r = renamed(&["Lamp.md"], "Lamp.md", "Max's.md");
-        assert_eq!(r.rewrite_markdown(text).unwrap(), "---\nsource: \"[[Lamp]]\"\n---\n[[Max's]]\n");
+        assert_eq!(rewrite(&r, text).unwrap(), "---\nsource: \"[[Lamp]]\"\n---\n[[Max's]]\n");
     }
 
     #[test]
     fn a_name_that_cannot_be_linked_is_left() {
         let r = renamed(&["Lamp.md"], "Lamp.md", "C# lamp.md");
-        assert_eq!(r.rewrite_markdown("[[Lamp]]"), None);
+        let mut broken = false;
+        assert_eq!(r.rewrite_markdown("[[Lamp]]", &mut broken), None);
+        assert!(broken);
+        let mut broken = false;
+        r.rewrite_markdown("[[Gone]] `[[Lamp]]`", &mut broken);
+        assert!(!broken, "only links that worked before can break");
     }
 
     #[test]
     fn database_cells() {
         let r = renamed(&["L/Lamp.md"], "L/Lamp.md", "L/Desk.md");
-        assert_eq!(r.rewrite_cell("L/Lamp.md").unwrap(), "L/Desk.md");
-        assert_eq!(r.rewrite_cell("L/Lamp").unwrap(), "L/Desk");
-        assert_eq!(r.rewrite_cell("[[Lamp]]").unwrap(), "[[Desk]]");
-        assert_eq!(r.rewrite_cell("L/Other.md"), None);
-        assert_eq!(r.rewrite_cell("Lamp"), None);
+        assert_eq!(r.rewrite_cell("L/Lamp.md", &mut false).unwrap(), "L/Desk.md");
+        assert_eq!(r.rewrite_cell("L/Lamp", &mut false).unwrap(), "L/Desk");
+        assert_eq!(r.rewrite_cell("[[Lamp]]", &mut false).unwrap(), "[[Desk]]");
+        assert_eq!(r.rewrite_cell("L/Other.md", &mut false), None);
+        assert_eq!(r.rewrite_cell("Lamp", &mut false), None);
+    }
+
+    #[test]
+    fn finds_links_to_a_file() {
+        let t = tree(&["A/Lamp.md", "B/Lamp.md"]);
+        let text = "`[[Lamp]]`\n- [ ] ask about [[lamp|the lamp]] and [[Other]]\n";
+        assert_eq!(t.mention(text, "A/Lamp.md").unwrap(), "ask about the lamp and Other");
+        assert_eq!(t.mention(text, "B/Lamp.md"), None, "[[Lamp]] opens the first one");
+        assert_eq!(t.mention("see ![[B/Lamp#Plan]]", "B/Lamp.md").unwrap(), "see !B/Lamp#Plan");
+        assert!(t.cell_links_to("B/Lamp.md", "B/Lamp.md"));
+        assert!(t.cell_links_to("[[Lamp]]", "A/Lamp.md"));
+        assert!(!t.cell_links_to("Lamp", "A/Lamp.md"));
     }
 }

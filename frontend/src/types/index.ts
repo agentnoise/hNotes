@@ -58,10 +58,23 @@ export interface MoveRequest {
 }
 
 /** Response from moving/renaming a note or folder */
-export interface MoveResponse {
+export interface MoveResponse extends LinkReport {
   path: string;
-  /** Notes and databases whose links were pointed at the new path. */
+}
+
+/** What a move did to `[[links]]` elsewhere: paths of notes and databases. */
+export interface LinkReport {
+  /** Links in these were pointed at the new path. */
   links_updated: string[];
+  /** These still have a link that worked before the move and no longer does. */
+  links_broken: string[];
+}
+
+/** A note or database that links to a file. */
+export interface IncomingLink {
+  path: string;
+  /** The line with the link, or the first text of the database row. */
+  text: string;
 }
 
 /** Request body for restoring a trash item */
@@ -233,11 +246,9 @@ export interface BatchTrashResponse {
 }
 
 /** Response from POST /api/v1/batch/move */
-export interface BatchMoveResponse {
+export interface BatchMoveResponse extends LinkReport {
   succeeded: string[];
   failed: BatchFailure[];
-  /** Notes and databases whose links were pointed at the new paths. */
-  links_updated: string[];
 }
 
 /** Response from POST /api/v1/assets/upload */

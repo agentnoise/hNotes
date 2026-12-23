@@ -47,8 +47,8 @@ pub struct BatchMoveResponse {
     pub succeeded: Vec<String>,
     /// Paths that could not be moved, with error descriptions.
     pub failed: Vec<BatchFailure>,
-    /// Notes and databases whose links were pointed at the new paths.
-    pub links_updated: Vec<String>,
+    #[serde(flatten)]
+    pub links: super::links::LinkReport,
 }
 
 /// A single failure entry in a batch response.
@@ -197,7 +197,7 @@ pub async fn batch_move(
     let mut succeeded: Vec<String> = Vec::new();
     let mut failed: Vec<BatchFailure> = Vec::new();
 
-    let before = super::link_updates::snapshot(&state, &root_dir).await;
+    let before = super::links::snapshot(&state, &root_dir).await;
     let mut moves = Vec::new();
 
     for path in paths {
@@ -240,9 +240,9 @@ pub async fn batch_move(
         }
     }
 
-    let links_updated =
-        super::link_updates::update_links(&state, &query.root, &root_dir, before, moves).await;
-    Ok(Json(BatchMoveResponse { succeeded, failed, links_updated }))
+    let links =
+        super::links::update_links(&state, &query.root, &root_dir, before, moves).await;
+    Ok(Json(BatchMoveResponse { succeeded, failed, links }))
 }
 
 /// Checks whether moving `src` into `dst` would create a circular reference.
@@ -318,7 +318,7 @@ mod unit_tests {
         let response = BatchMoveResponse {
             succeeded: vec!["a.md".to_string()],
             failed: vec![],
-            links_updated: vec![],
+            links: Default::default(),
         };
         let json = serde_json::to_string(&response).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();

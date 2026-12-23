@@ -47,6 +47,8 @@ export interface TidyResult {
   moved: { from: string; to: string }[];
   failed: UnreadableDailyNote[];
   links_updated: string[];
+  /** Notes and databases left with a link that no longer works. */
+  links_broken: string[];
 }
 
 function params(root: string | undefined, extra: Record<string, string>): string {

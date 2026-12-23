@@ -321,11 +321,12 @@ Directories are moved as-is without extension modification.
 ```json
 {
   "path": "folder/new-name.md",
-  "links_updated": ["Plans.md", "Jobs.hnotesdb"]
+  "links_updated": ["Plans.md", "Jobs.hnotesdb"],
+  "links_broken": []
 }
 ```
 
-`links_updated` lists the notes and databases whose links were pointed at the new path.
+`links_updated` lists the notes and databases whose links were pointed at the new path. `links_broken` lists those left with a link that worked before and no longer does, for example because the new name contains `#`, `|` or `]`.
 
 **Errors**:
 
@@ -648,6 +649,16 @@ See `documentation/search_api.md` for full details.
 
 See `documentation/import_api.md` for full details.
 
+### Incoming links
+
+`GET /api/v1/links/incoming?path=<file>&root=<optional>` lists the notes and databases with a link that opens the file, sorted by path. Links in code, and the file's links to itself, are left out.
+
+```json
+[{ "path": "Plans.md", "text": "Wire up the desk lamp" }]
+```
+
+`text` is the line with the link, or the first text of the database row.
+
 ### Batch Operations
 
 | Method | Path                  | Description                     |
@@ -665,7 +676,8 @@ See `documentation/import_api.md` for full details.
 {
   "succeeded": ["note1.md"],
   "failed": [{ "path": "nonexistent.md", "error": "Not found" }],
-  "links_updated": ["Plans.md"]
+  "links_updated": ["Plans.md"],
+  "links_broken": []
 }
 ```
 

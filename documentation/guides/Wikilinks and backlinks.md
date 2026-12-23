@@ -30,9 +30,11 @@ If another note already has the new name, the link gets the full path, so it sti
 These aren't updated:
 
 - Links inside code, comments on PDFs, and folder or note paths in [Query blocks](Query%20blocks.md).
-- Links to a new name that contains `#`, `|`, `[` or `]`: links can't use those characters.
+- Links to a new name that contains `#`, `|` or `]`: links can't use those characters. hnotes warns you, and renaming it back fixes them.
 - Files renamed outside hnotes.
 
 ## See what links here
 
-Open the [Graph view](Graph%20view.md) and double-click a note to see only the notes connected to it. The arrows show which way each link goes.
+**Linked from**, at the end of a note, lists the notes and databases that link to it, each with the line the link is in. Click one to open it. The list isn't there when nothing links to the note, and links inside code don't count.
+
+For the whole picture, open the [Graph view](Graph%20view.md) and double-click a note to see only the notes connected to it. The arrows show which way each link goes.

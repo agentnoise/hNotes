@@ -122,11 +122,12 @@
     try {
       const chosen = plan.moves.filter((m) => ticked[m.from]).map((m) => m.from);
       const r = await applyTidy(folder, format, chosen, ws?.root_path);
-      applyLinkUpdates(r.links_updated); // Its toast is replaced below
+      applyLinkUpdates(r); // Its toast is replaced below
       await refreshTree();
-      const links = r.links_updated.length ? `, links updated in ${r.links_updated.length} ${r.links_updated.length === 1 ? 'note' : 'notes'}` : '';
+      const links = r.links_updated.length ? `, links updated in ${r.links_updated.length} ${r.links_updated.length === 1 ? 'file' : 'files'}` : '';
+      const broken = r.links_broken.length ? `; links in ${r.links_broken.length} couldn't be updated` : '';
       const failed = r.failed.length ? `; ${r.failed.length} couldn't be renamed` : '';
-      showToast(`Renamed ${r.moved.length} daily ${r.moved.length === 1 ? 'note' : 'notes'}${links}${failed}`);
+      showToast(`Renamed ${r.moved.length} daily ${r.moved.length === 1 ? 'note' : 'notes'}${links}${broken}${failed}`);
       await checkNames();
     } catch (e) {
       tidyError = e instanceof Error ? e.message : 'Could not rename';
