@@ -15,7 +15,8 @@ The choice is for this device only, so your phone and your computer can differ. 
 - **Dashed lines** are places to add something. **New folder** under the folder tabs makes a main folder. The line at the end of a folder's list adds to that folder: **New note**, **Folder**, **Upload** or **More**. A new folder doesn't take you away from your page; click **Open** in the message to go to it.
 - **Add files:** **Upload** brings Markdown files and PDFs into that folder, or drop them on the page. **More** has a new database or whiteboard, a whole folder or a ZIP to upload, and the folder as a ZIP to download.
 - **Today** opens the [Today](Today.md) page.
-- **Contents** folds out the whole file tree over the left page, with your tags, the trash and the workspace switcher. Choose a folder or a note and it opens as it does from its tab. `Esc` folds Contents away.
+- **Contents** lists your main folders on the left page, with the number of pages in each, while your page stays open on the right. Click a folder to unfold it, then a note to open it. The arrow beside an unfolded folder turns to the folder's own page. Under the journal are its months. At the back are your conversations, the trash and **All files**. `Esc` closes Contents.
+- To **rename or delete** a page or folder, point at it in a list and click the three dots, or right-click it. On a touch screen the dots are always there. The trash button above a page deletes that page, and so does the `Delete` key when you aren't writing. For a folder, use **More** at the end of its page. Everything goes to the trash, and **Undo** brings it back.
 - **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` asks the AI, and the answer opens as a page on the left.
 - **Previous page** and **Next page** go through the notes in one folder.
 - **Use both pages** gives a note the whole book, with its headings beside it.
@@ -24,13 +25,15 @@ In a folder's list, the icon shows what each page is: a note, a table, a PDF, ha
 
 ## Arrange your folders
 
-Open **Contents → Arrange**, or **Settings → Folders and tabs**:
+Point at a folder's tab, or at its line in Contents, and click the three dots, or right-click it:
 
-- Move folders up and down. The order also applies to Classic.
-- Choose which folders get a tab. Subfolders can have one too.
-- Click a folder's name for its color, icon and picture. There are 46 pictures to choose from, or use your own image.
+- **Color, icon and picture** changes how it looks. There are 46 pictures to choose from, or use your own image. The icon beside the name on a folder's page opens the same choices. The color and icon also show in Classic's sidebar once you choose them.
+- **Move up** and **Move down** change the order, or drag the tab or line to its new place. The order also applies to Classic.
+- **Tab on the edge** gives the folder a tab or takes it away. Subfolders can have one too.
 
-To change one folder, click the icon beside its name on the left page. The icon and color also show on its tab, and in Classic's sidebar once you choose them.
+On a phone, do this in Contents. **Settings → Folders and tabs** has all folders in one list. Once you have an order of your own, **Sort folders A to Z** at the back of Contents undoes it.
+
+**All files**, at the back of Contents, shows every file in a tree. Drag files and folders to move them, right-click for renaming and the rest, and hold `Ctrl` to pick several.
 
 The small shuffle button on a folder's picture picks another one. To make the pictures smaller, go to **Settings → Appearance → Folder pictures** and choose **Small**, **Medium** or **Large**.
 
@@ -70,6 +73,6 @@ You see one page at a time. Folders are the colored strips at the edge, and **Co
 ## With the keyboard
 
 - `Tab` goes through the page. The first stop, **Skip to the page**, takes you past everything on the left.
-- In the file tree, `↑` and `↓` go from name to name. `→` and `←` unfold and fold a folder.
+- In the tree under **All files**, `↑` and `↓` go from name to name. `→` and `←` unfold and fold a folder.
 - `Esc` closes what is folded out, then the Index or Settings.
 - `Ctrl+K` searches, `Ctrl+O` jumps to a note, and `Ctrl+/` lists every command.

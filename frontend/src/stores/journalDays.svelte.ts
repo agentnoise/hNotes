@@ -11,6 +11,8 @@ let days = $state.raw<DailyNoteEntry[] | null>(null);
 let failed = $state(false);
 let loadedFor: string | null = null;
 let request = 0;
+/** The month the Journal page should show first. */
+let month: string | null = null;
 
 /** Newest first; null until they are loaded. */
 export function getJournalDays(): DailyNoteEntry[] | null {
@@ -31,6 +33,17 @@ export function getJournalFolder(): string {
 export function getJournalHome(): string {
   const folder = getJournalFolder();
   return folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : folder;
+}
+
+/** Have the Journal page open at a month (YYYY-MM). */
+export function turnToMonth(next: string): void {
+  month = next;
+}
+
+export function takeMonth(): string | null {
+  const asked = month;
+  month = null;
+  return asked;
 }
 
 export async function loadJournalDays(): Promise<void> {
@@ -55,5 +68,6 @@ export function resetStore(): void {
   days = null;
   failed = false;
   loadedFor = null;
+  month = null;
   request++;
 }

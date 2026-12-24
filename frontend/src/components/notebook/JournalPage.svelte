@@ -7,7 +7,7 @@
   import { untrack } from 'svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
-  import { getJournalDays, getJournalFolder, getJournalHome, journalDaysFailed } from '@stores/journalDays.svelte';
+  import { getJournalDays, getJournalFolder, getJournalHome, journalDaysFailed, takeMonth } from '@stores/journalDays.svelte';
   import { openOrCreateDailyNote } from '@stores/dailyNote.svelte';
   import { TAB_JOURNAL } from '@stores/tabs.svelte';
   import type { FileNode } from '@app-types/index';
@@ -15,7 +15,8 @@
   import FolderTitle from '@components/notebook/FolderTitle.svelte';
   import FolderTools from '@components/notebook/FolderTools.svelte';
   import FolderEntries from '@components/notebook/FolderEntries.svelte';
-  import { folderColor, folderContents, holdsAny, pageName } from '@utils/notebookPages';
+  import { folderColor, folderContents, pageName } from '@utils/notebookPages';
+  import { besideDays } from '@utils/contents';
   import { dateKey, dayHeading, dayInMonth, firstWeekday, monthHeading, monthWeeks, stepMonth, weekdayNames } from '@utils/journal';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
@@ -40,25 +41,24 @@
   const byDate = $derived(new Map([...days].reverse().map((d) => [d.date, d])));
   const activeDate = $derived(days.find((d) => d.path === active)?.date ?? null);
 
-  let month = $state(today.slice(0, 7));
-  // Show the month of the day that is open.
+  const asked = takeMonth();
+  let month = $state(asked ?? today.slice(0, 7));
+  // Show the month of the day that is open, unless Contents asked for another
+  // while that day was open already.
+  let passOver = asked ? untrack(() => active) : null;
   $effect(() => {
     const date = activeDate;
+    const path = active;
+    if (path === passOver) return;
+    passOver = null;
     if (date) untrack(() => (month = date.slice(0, 7)));
   });
 
   const oldest = $derived(days.at(-1)?.date.slice(0, 7) ?? month);
   const newest = $derived([days[0]?.date.slice(0, 7) ?? '', today.slice(0, 7)].sort()[1]);
   const inMonth = $derived(days.filter((d) => d.date.startsWith(month)));
-  const dayPaths = $derived(new Set(days.map((d) => d.path)));
   /** The rest of the folder: not the days, nor the folders they are kept in. */
-  const others = $derived.by(() => {
-    if (!folder) return [];
-    const inside = getJournalFolder();
-    return folderContents(getTree(), folder)
-      .flatMap((n) => (n.path === inside ? (n.children ?? []) : [n]))
-      .filter((n) => !holdsAny(n, dayPaths));
-  });
+  const others = $derived(folder ? besideDays(folderContents(getTree(), folder), getJournalFolder(), days) : []);
 
   async function openToday(): Promise<void> {
     if (await openOrCreateDailyNote()) onGo();

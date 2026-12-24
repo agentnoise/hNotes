@@ -718,9 +718,8 @@
   --nb-mark: 26%;
 }
 
-/* Views made for the wide Classic frame, inside a leaf. A leaf has its own
- * heading and is about half as wide. */
-[data-layout="notebook"] .leaf .file-tree {
+/* The file tree, made for Classic's sidebar, on a page of its own. */
+[data-layout="notebook"] .all-files .file-tree {
   background: none;
 }
 
@@ -912,4 +911,26 @@
 [data-layout="notebook"] .tree-node.selected > .node-row,
 [data-layout="notebook"] .workspace-item.active {
   --color-text-tertiary: var(--color-text-secondary);
+}
+
+/* Where a dragged folder goes (utils/folderDrag.ts). */
+[data-layout="notebook"] [data-drop]::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--nb-drop, var(--color-text-heading));
+  pointer-events: none;
+}
+[data-layout="notebook"] [data-drop="before"]::after {
+  top: -3px;
+}
+[data-layout="notebook"] [data-drop="after"]::after {
+  bottom: -3px;
+}
+[data-layout="notebook"] .tab-slot {
+  --nb-drop: var(--nb-on-cover);
 }

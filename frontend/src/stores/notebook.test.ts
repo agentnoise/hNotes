@@ -10,9 +10,13 @@ import {
   toggleUnfolded,
   getLeaf,
   openLeaf,
-  closeLeaf,
-  toggleLeaf,
-  dropLeafUnderChat,
+  getContents,
+  openContents,
+  toggleContents,
+  getOpenChapter,
+  isWholeChapter,
+  toggleChapter,
+  showWholeChapter,
   usesBothPages,
   setBothPages,
   isOnePage,
@@ -24,8 +28,6 @@ import {
 import {
   askChat,
   getIsOpen,
-  openChatPanel,
-  closeChatPanel,
   resetStore as resetChat,
   takePendingQuestion,
 } from './aiChatPanel.svelte';
@@ -37,30 +39,31 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('leaves', () => {
-  it('has one open at a time, chat included', () => {
-    openLeaf('contents');
+describe('Contents and conversations', () => {
+  it('has one open at a time', () => {
+    openContents();
     openLeaf('chat');
     expect(getLeaf()).toBe('chat');
-    expect(getIsOpen()).toBe(true);
-    openLeaf('contents');
-    expect(getLeaf()).toBe('contents');
+    expect(getContents()).toBeNull();
+    openContents('files');
+    expect(getContents()).toBe('files');
     expect(getIsOpen()).toBe(false);
   });
-  it('folds away when toggled twice', () => {
-    toggleLeaf('contents');
-    toggleLeaf('contents');
-    expect(getLeaf()).toBeNull();
-    toggleLeaf('chat');
-    closeLeaf();
-    expect(getIsOpen()).toBe(false);
+  it('unfolds one folder at a time, and folds it when Contents closes', () => {
+    toggleContents();
+    toggleChapter('Recipes');
+    showWholeChapter();
+    expect([getOpenChapter(), isWholeChapter()]).toEqual(['Recipes', true]);
+    toggleChapter('Garden');
+    expect([getOpenChapter(), isWholeChapter()]).toEqual(['Garden', false]);
+    toggleContents();
+    expect(getContents()).toBeNull();
+    expect(getOpenChapter()).toBeNull();
   });
-  it('shows the page, not an older leaf, after chat opened from elsewhere is closed', () => {
-    openLeaf('contents');
-    openChatPanel();
-    dropLeafUnderChat();
-    closeChatPanel();
-    expect(getLeaf()).toBeNull();
+  it('makes way for a row beside a table', () => {
+    openContents();
+    openBeside({ show: 'row', id: 'r1' });
+    expect(getContents()).toBeNull();
   });
 });
 
@@ -105,7 +108,7 @@ describe('the left page', () => {
     expect(getUnfolded()).toEqual(['B']);
   });
   it('goes to a row or the folder beside a wide view, in place of a leaf', () => {
-    openLeaf('contents');
+    openLeaf('chat');
     openBeside({ show: 'row', id: 'r1' });
     expect(getLeaf()).toBeNull();
     expect(getOpenRow()).toBe('r1');

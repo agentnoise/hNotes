@@ -1,12 +1,14 @@
 <script lang="ts">
   /**
    * FolderTools — the dashed line at the end of the left page that adds to its
-   * folder: a note, a folder, files from this device, and under More the rest.
+   * folder: a note, a folder, files from this device, and under More the rest,
+   * with renaming and deleting the folder itself.
    */
   import PageMenu, { type PageMenuItem } from '@components/notebook/PageMenu.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
   import { openCreateItemModal } from '@stores/createItemModal.svelte';
   import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
+  import { askRename, askTrash } from '@stores/fileActions.svelte';
   import { refreshTree } from '@stores/fileTree.svelte';
   import { openTab } from '@stores/tabs.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
@@ -36,6 +38,12 @@
     { label: 'Upload a folder', run: () => void importFolder(folder), apart: true },
     { label: 'Upload a ZIP', run: () => void importZip(folder) },
     { label: 'Download as ZIP', run: () => void exportZip(folder), apart: true },
+    ...(folder
+      ? [
+          { label: 'Rename folder', run: () => askRename(folder, true), apart: true },
+          { label: 'Move folder to trash', run: () => askTrash(folder, true) },
+        ]
+      : []),
   ]);
 </script>
 
@@ -46,7 +54,7 @@
     </button>
     <button type="button" aria-label="New folder" title="New folder in {name}" onclick={() => openCreateItemModal('folder', folder || null)} disabled={!ready}>Folder</button>
     <button type="button" title="Upload notes and PDFs from this device" onclick={() => void importFiles(folder)} disabled={!ready}>Upload</button>
-    <PageMenu label="More to add to {name}" buttonClass="" disabled={!ready} items={more}>More</PageMenu>
+    <PageMenu label="More for {name}" buttonClass="" disabled={!ready} items={more}>More</PageMenu>
   </div>
 </div>
 

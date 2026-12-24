@@ -33,7 +33,7 @@
     getPdfDeepLink,
   } from '@stores/pdfViewer.svelte';
   import { isNotebookLayout } from '@stores/layout.svelte';
-  import { closeBeside, closeLeaf, getBeside, getLeaf, isOnePage, openBeside } from '@stores/notebook.svelte';
+  import { closeBeside, closeContents, closeLeaf, getBeside, getContents, getLeaf, isOnePage, openBeside } from '@stores/notebook.svelte';
   import { pagesShown } from '@utils/pdfSpread';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
@@ -78,7 +78,7 @@
    *  pages can face each other when the viewer has the whole book. */
   const book = $derived(isNotebookLayout());
   const marksShown = $derived(getBeside()?.show === 'marks');
-  const facing = $derived(book && hasFacingPages() && !isOnePage() && getBeside() === null && getLeaf() === null);
+  const facing = $derived(book && hasFacingPages() && !isOnePage() && getBeside() === null && getLeaf() === null && getContents() === null);
   const pages = $derived(pagesShown(page, numPages, facing));
 
   function toggleMarks(): void {
@@ -91,6 +91,7 @@
     if (facing || !hasFacingPages()) return;
     // No room for two while something is on the left.
     closeLeaf();
+    closeContents();
     closeBeside();
   }
 

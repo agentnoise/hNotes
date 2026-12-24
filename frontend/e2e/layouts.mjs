@@ -247,48 +247,47 @@ async function fakeAi(page, answer = 'It softens.') {
   await page.reload({ waitUntil: 'networkidle' });
   return asked;
 }
+/** The menu of a folder in Contents, and something in it. */
+const folderMenu = async (page, name, what) => {
+  await page.hover(`.chapter__row:has-text("${name}")`);
+  await page.click(`.chapter__row [aria-label="More for ${name}"]`);
+  if (what) await page.click(`.page-menu__item:has-text("${what}")`);
+};
+/** Contents with the tree of all files. */
+const openFiles = async (page) => {
+  await tapTab('Contents')(page);
+  await page.click('.contents__links button:has-text("All files")');
+  await page.waitForSelector('.all-files .name-btn');
+};
 const openTalk = (then) => async (page) => {
   await fakeAi(page);
   if (await page.locator('.nb-bar').count()) await tapBar('Contents')(page);
   else await tapTab('Contents')(page);
-  await page.click('.nb-more button:has-text("Conversations")');
+  await page.click('.contents__links button:has-text("Conversations")');
   if (then) await page.click('.talk__line');
 };
 const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name}")`).click();
 
-const phoneMore = (name) => async (page) => {
-  await tapBar('Contents')(page);
-  await page.click(`.nb-more button:has-text("${name}")`);
-};
 
 const openSection = (name) => async (page) => {
   await tapTab('Settings')(page);
   await page.locator('.section').filter({ has: page.getByText(name, { exact: true }) }).click();
 };
 
+const phoneMore = (name) => async (page) => {
+  await tapBar('Contents')(page);
+  await page.click(`.contents__links button:has-text("${name}")`);
+};
+
 /** What only the Notebook frame has. */
 const BOOK_SCREENS = [
-  { name: 'contents', url: COPPER, see: '.leaf .file-tree >> text=Garden log', open: tapTab('Contents') },
-  {
-    name: 'arrange',
-    url: COPPER,
-    see: '.arrange .picture',
-    open: async (page) => {
-      await tapTab('Contents')(page);
-      await page.click('.nb-more button:has-text("Arrange")');
-      await page.click('.row__look:has-text("Learning")');
-    },
-  },
-  {
-    name: 'phone-arrange',
-    url: COPPER,
-    see: '.arrange .row',
-    width: 390,
-    open: async (page) => {
-      await tapBar('Contents')(page);
-      await page.click('.nb-more button:has-text("Arrange")');
-    },
-  },
+  { name: 'contents', url: COPPER, see: '.chapter__line', open: tapTab('Contents') },
+  { name: 'contents-open', url: COPPER, see: '.chapters >> text=Garden log', open: async (page) => { await tapTab('Contents')(page); await page.click('.chapter__line:has-text("Learning")'); } },
+  { name: 'folder-menu', url: COPPER, see: '.page-menu', open: async (page) => { await tapTab('Contents')(page); await folderMenu(page, 'Learning'); } },
+  { name: 'contents-look', url: COPPER, see: '.folder-look .picture', open: async (page) => { await tapTab('Contents')(page); await folderMenu(page, 'Learning', 'Color'); } },
+  { name: 'tab-menu', url: COPPER, see: '.page-menu', open: (page) => page.locator('.tab-slot:has-text("Learning")').click({ button: 'right' }) },
+  { name: 'files', url: COPPER, see: '.all-files >> text=Garden log', open: (page) => openFiles(page) },
+  { name: 'phone-contents-look', url: COPPER, see: '.folder-look .picture', width: 390, open: async (page) => { await tapBar('Contents')(page); await folderMenu(page, 'Learning', 'Color'); } },
   {
     name: 'today-both',
     url: COPPER,
@@ -472,7 +471,8 @@ const BOOK_SCREENS = [
   { name: 'wide', url: COPPER, see: '.folder-page', width: 1920, height: 1080 },
   { name: 'tablet', url: COPPER, see: '.nb-bar', width: 820, height: 1180 },
   { name: 'phone-folder', url: COPPER, see: '.folder-page', width: 390, open: (page) => page.click('.nb-back') },
-  { name: 'phone-contents', url: COPPER, see: '.leaf .file-tree >> text=Garden log', width: 390, open: tapBar('Contents') },
+  { name: 'phone-contents', url: COPPER, see: '.chapters >> text=Garden log', width: 390, open: async (page) => { await tapBar('Contents')(page); await page.click('.chapter__line:has-text("Learning")'); } },
+  { name: 'phone-files', url: COPPER, see: '.all-files >> text=Garden log', width: 390, open: phoneMore('All files') },
   { name: 'today-lists', url: '/today', see: '.nb-page .today__recent', open: (page) => page.locator('.today__recent').evaluate((e) => e.scrollIntoView({ block: 'end' })) },
   { name: 'phone-today-lists', url: '/today', see: '.nb-page .today__recent', width: 390, open: (page) => page.locator('.today__recent').evaluate((e) => e.scrollIntoView({ block: 'end' })) },
   { name: 'phone-today', url: COPPER, see: '.nb-page .today__recent', width: 390, open: tapBar('Today') },
@@ -555,7 +555,8 @@ async function checkBook(browser, origin, cookie, storage) {
     try {
       if ((await run()) === false) problems.push(`book: ${what}`);
     } catch (e) {
-      problems.push(`book: ${what}: ${e.message.split('\n')[0]}`);
+      const line = /layouts\.mjs:(\d+)/.exec(e.stack ?? '')?.[1];
+      problems.push(`book: ${what}: ${e.message.split('\n')[0]}${line ? ` (line ${line})` : ''}`);
     }
   };
   const gone = (page, what) => page.locator(what).waitFor({ state: 'detached' });
@@ -565,7 +566,9 @@ async function checkBook(browser, origin, cookie, storage) {
   for (const [name, url, prepare] of [
     ['a note', TRAIL_NOTE],
     ['Contents', COPPER, tapTab('Contents')],
-    ['Arrange', COPPER, async (p) => { await tapTab('Contents')(p); await p.click('.nb-more button:has-text("Arrange")'); await p.click('.row__look:has-text("Learning")'); }],
+    ['the look of a folder', COPPER, async (p) => { await tapTab('Contents')(p); await folderMenu(p, 'Learning', 'Color'); }],
+    ['All files', COPPER, (p) => openFiles(p)],
+    ['the menu of a tab', COPPER, (p) => p.locator('.tab-slot:has-text("Learning")').click({ button: 'right' })],
     ['Today', '/today'],
     ['a table', BOOKS],
     ['a board', BOOKS, (p) => p.click('.db-view-tab:has-text("Kanban")')],
@@ -585,35 +588,36 @@ async function checkBook(browser, origin, cookie, storage) {
     });
   }
   await step('Arrow keys go through the files, and the first Tab stop skips to the page', async () => {
-    await page.click('.tab:has-text("Contents")');
+    await openFiles(page);
     const on = () => page.evaluate(() => document.activeElement?.textContent?.trim());
-    await page.locator('.leaf .name-btn:has-text("Inbox")').focus();
+    await page.locator('.all-files .name-btn:has-text("Inbox")').focus();
     await page.keyboard.press('ArrowRight');
-    await page.locator('.leaf .name-btn:has-text("Creek trail")').waitFor();
+    await page.locator('.all-files .name-btn:has-text("Creek trail")').waitFor();
     await page.keyboard.press('ArrowDown');
     if ((await on()) !== 'Creek trail') return false;
     await page.keyboard.press('ArrowLeft');
     if ((await on()) !== 'Inbox') return false;
     await page.keyboard.press('ArrowLeft');
-    await gone(page, '.leaf .name-btn:has-text("Creek trail")');
+    await gone(page, '.all-files .name-btn:has-text("Creek trail")');
     await page.keyboard.press('Escape');
-    await gone(page, 'section.leaf');
+    await gone(page, '.contents');
     await page.locator('.nb-skip').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.activeElement?.classList.contains('nb-right'));
     return (await page.title()) === 'Copper · hnotes';
   });
-  await step('Contents folds out and Escape folds it away', async () => {
+  await step('Contents opens beside the note, which can still be read, and Escape closes it', async () => {
     await page.click('.tab:has-text("Contents")');
-    await page.waitForSelector('.leaf .file-tree');
+    await page.waitForSelector('.nb-left .chapters');
+    await page.locator('.ProseMirror').click({ trial: true });
     await page.keyboard.press('Escape');
-    await gone(page, 'section.leaf');
+    await gone(page, '.contents');
     return page.evaluate(() => document.activeElement?.textContent?.trim() === 'Contents');
   });
   await step('A conversation takes the place of Contents, and closing it shows the folder', async () => {
     await fakeAi(page);
     await page.click('.tab:has-text("Contents")');
-    await page.click('.nb-more button:has-text("Conversations")');
+    await page.click('.contents__links button:has-text("Conversations")');
     await page.waitForSelector('.leaf .talk');
     if ((await page.locator('section.leaf').count()) !== 1) await page.waitForFunction(() => document.querySelectorAll('section.leaf').length === 1);
     await page.click('.talk button:has-text("Back to the folder")');
@@ -639,12 +643,15 @@ async function checkBook(browser, origin, cookie, storage) {
   await step('A folder or a note chosen in Contents opens as from its tab', async () => {
     const shows = async (folder, end) => {
       await at(page, end);
-      await gone(page, 'section.leaf');
+      await gone(page, '.contents');
       await page.waitForSelector(`.folder-page__name:text-is("${folder}")`);
     };
     const pick = async (name) => {
       await page.click('.tab:has-text("Contents")');
-      await page.locator(`.leaf .name-btn:text-is("${name}")`).click();
+      const folder = name === 'Projects' ? name : 'Learning';
+      await page.click(`.chapter__line:has-text("${folder}")`);
+      if (folder === name) await page.click(`[aria-label="Turn to ${name}"]`);
+      else await page.locator(`.chapters .entry__name:text-is("${name}")`).click();
     };
     await pick('Projects');
     await shows('Projects', '.Projects.md');
@@ -656,6 +663,32 @@ async function checkBook(browser, origin, cookie, storage) {
     // Chosen again while it is open already.
     await pick('Garden log');
     await shows('Learning', 'Garden log.md');
+  });
+  await step('Folders in Contents unfold one at a time, a month opens the journal there, and Back returns to Contents', async () => {
+    await page.click('.tab:has-text("Contents")');
+    await page.click('.chapter__line:has-text("Learning")');
+    await page.click('.chapters .entry--folder:has-text("Reading")');
+    await page.waitForSelector('.chapters .inside .entry');
+    await page.click('.chapter__line:has-text("Journal")');
+    await gone(page, '.chapters .entry--folder:has-text("Reading")');
+    await page.click('.chapters .line');
+    await page.waitForSelector('.journal-page .days__item');
+    await gone(page, '.contents');
+    await page.goBack();
+    await page.waitForSelector('.chapters');
+    await page.goBack();
+    await gone(page, '.contents');
+    await at(page, 'Garden log.md');
+  });
+  await step('A row beside a table takes the place of Contents', async () => {
+    const table = await open({ viewport: { width: 1280, height: 860 } });
+    await table.goto(origin + BOOKS, { waitUntil: 'networkidle' });
+    await tapTab('Contents')(table);
+    await table.waitForSelector('.nb-left .chapters');
+    await table.click('.db-row-name:has-text("Understanding Wood")');
+    await table.waitForSelector('.row-page textarea');
+    await gone(table, '.contents');
+    await table.context().close();
   });
   await step('Folders are made from the edge and from a folder, and the open page stays', async () => {
     const make = async (name, button) => {
@@ -679,10 +712,76 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.click('.entry:has-text("Copper")');
     await at(page, 'Copper.md');
   });
+  await step('Pages and folders are renamed and deleted from the lists, and a delete can be undone', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    const make = async (button, name) => {
+      await desk.click(button);
+      await desk.locator('.modal-dialog input[type="text"]').first().fill(name);
+      await desk.keyboard.press('Enter');
+      await gone(desk, '.modal-dialog');
+    };
+    const confirm = async () => {
+      await desk.click('.modal-dialog button:has-text("Move to trash")');
+      await gone(desk, '.modal-dialog');
+    };
+    await make('.folder-tools__note', 'Scrap');
+    const entry = (name) => `.entry-row:has(.entry__name:text-is("${name}"))`;
+    // Right click, then the button.
+    await desk.locator(entry('Scrap')).click({ button: 'right' });
+    await desk.click('.page-menu__item:has-text("Rename")');
+    await desk.waitForFunction(() => document.querySelector('.modal-dialog input')?.value === 'Scrap');
+    await desk.fill('.modal-dialog input', 'Offcut');
+    await desk.keyboard.press('Enter');
+    await desk.waitForSelector(entry('Offcut'));
+    await desk.hover(entry('Offcut'));
+    await desk.click(`${entry('Offcut')} .file-menu__button`);
+    await desk.click('.page-menu__item:has-text("Move to trash")');
+    await confirm();
+    await gone(desk, entry('Offcut'));
+    await desk.waitForSelector('.toast-container:has-text("Offcut")');
+    await desk.click('.toast-container button:has-text("Undo")');
+    await desk.waitForSelector(entry('Offcut'));
+    // Opened from the list, then the Delete key.
+    await desk.click(`${entry('Offcut')} .entry`);
+    await at(desk, 'Offcut.md');
+    await desk.keyboard.press('Delete');
+    await desk.waitForSelector('.modal-dialog:has-text("Offcut")');
+    await desk.waitForFunction(() => document.querySelector('.modal-dialog').contains(document.activeElement));
+    await desk.keyboard.press('Escape');
+    await gone(desk, '.modal-dialog');
+    // While writing, the key only deletes text.
+    await desk.click('.ProseMirror');
+    await desk.keyboard.type('ab');
+    await desk.keyboard.press('Backspace');
+    if (await desk.locator('.modal-dialog').count()) throw new Error('asked while writing');
+    // The button above the page, with the last words still unsaved.
+    await desk.click('.nb-actions [aria-label="Move to trash"]');
+    await confirm();
+    await gone(desk, entry('Offcut'));
+    await desk.waitForSelector('.folder-page__name:text-is("Learning")');
+    await desk.waitForTimeout(2500);
+    await desk.reload({ waitUntil: 'networkidle' });
+    if (await desk.locator(entry('Offcut')).count()) throw new Error('the deleted page came back');
+    // A folder, from its own page and from Contents.
+    await make('.tab-new', 'Shed');
+    await desk.click('.tab--folder:has-text("Shed")');
+    await desk.click('.folder-tools [aria-label="More for Shed"]');
+    await desk.click('.page-menu__item:has-text("Rename folder")');
+    await desk.fill('.modal-dialog input', 'Barn');
+    await desk.keyboard.press('Enter');
+    await desk.waitForSelector('.folder-page__name:text-is("Barn")');
+    await tapTab('Contents')(desk);
+    await desk.focus('.chapter__line:has-text("Barn")');
+    await desk.keyboard.press('Delete');
+    await confirm();
+    await gone(desk, '.chapter__line:has-text("Barn")');
+    await gone(desk, '.tab--folder:has-text("Barn")');
+    await desk.context().close();
+  });
   await step('A menu in Contents opens at the pointer', async () => {
-    await page.click('.tab:has-text("Contents")');
-    await page.locator('.leaf .file-tree').waitFor();
-    const row = page.locator('.leaf .file-tree').getByText('Garden log').first();
+    await openFiles(page);
+    const row = page.locator('.all-files .file-tree').getByText('Garden log').first();
     const box = await row.boundingBox();
     await row.click({ button: 'right', position: { x: 5, y: 5 } });
     const menu = await page.locator('.context-menu').first().boundingBox();
@@ -691,8 +790,8 @@ async function checkBook(browser, origin, cookie, storage) {
     return Math.abs(menu.x - box.x - 5) < 12;
   });
   await step('New note opens its window over the book', async () => {
-    if (await page.locator('.leaf').count()) await page.keyboard.press('Escape');
-    await gone(page, 'section.leaf');
+    if (await page.locator('.contents').count()) await page.keyboard.press('Escape');
+    await gone(page, '.contents');
     await page.click('.folder-tools button:has-text("New note")');
     const box = await page.locator('.modal-dialog').boundingBox();
     await page.waitForFunction(() => document.activeElement?.closest('.modal-dialog'));
@@ -808,12 +907,12 @@ async function checkBook(browser, origin, cookie, storage) {
     const before = await tabs();
     const last = before.at(-1);
     await page.click('.tab:has-text("Contents")');
-    await page.click('.nb-more button:has-text("Arrange")');
-    await page.click(`[aria-label="Move ${last} up"]`);
-    await page.click(`[aria-label="Tab for ${before[0]}"]`);
-    await page.click('[aria-label="Folders in Learning"]');
-    await page.click('[aria-label="Tab for Reading"]');
-    await page.click('.row__look:has-text("Learning")');
+    await folderMenu(page, last, 'Move up');
+    await folderMenu(page, before[0], 'Tab on the edge');
+    await page.click('.chapter__line:has-text("Learning")');
+    await page.locator('.entry-row:has-text("Reading")').first().click({ button: 'right' });
+    await page.click('.page-menu__item:has-text("Tab on the edge")');
+    await folderMenu(page, 'Learning', 'Color');
     await page.click('.look [aria-label="Plum"]');
     await page.click('.look [aria-label^="The Storm"]');
     await page.waitForSelector('.look [aria-label="Plum"][aria-pressed="true"]');
@@ -829,6 +928,44 @@ async function checkBook(browser, origin, cookie, storage) {
     }));
     if (now.join() !== wanted.join()) throw new Error(`tabs are ${now.join()}, not ${wanted.join()}`);
     return look.img === '/art/windmill.webp' && look.drawn === 1200 && look.tab.includes('plum');
+  });
+  await step('The side tabs change a folder too: its menu, its color, and its place by dragging', async () => {
+    const tabs = () => page.locator('.tab--folder').allInnerTexts();
+    const here = page.url();
+    const slot = (name) => page.locator(`.tab-slot[data-file="${name}"]`);
+    const before = await tabs();
+    const at = before.indexOf('Learning');
+    const above = before[at - 1];
+    // By the dots, and by a right click on the tab.
+    await slot('Learning').hover();
+    await slot('Learning').locator('.tab-more').click();
+    await page.click('.page-menu__item:has-text("Move up")');
+    await page.waitForFunction((n) => [...document.querySelectorAll('.tab--folder')].findIndex((t) => t.innerText === 'Learning') === n, at - 1);
+    const box = await slot(above).boundingBox();
+    await slot('Learning').dragTo(slot(above), { targetPosition: { x: 40, y: box.height - 4 } });
+    await page.waitForFunction((n) => [...document.querySelectorAll('.tab--folder')].findIndex((t) => t.innerText === 'Learning') === n, at);
+    if ((await tabs()).join() !== before.join()) throw new Error(`tabs are ${await tabs()}`);
+    await slot(above).click({ button: 'right' });
+    await page.click('.page-menu__item:has-text("Color")');
+    await page.click('.folder-look [aria-label="Teal"]');
+    await page.waitForFunction((n) => document.querySelector(`.tab-slot[data-file="${n}"]`).style.getPropertyValue('--tab-bg').includes('teal'), above);
+    await page.keyboard.press('Escape');
+    await gone(page, '.folder-look');
+    return page.url() === here;
+  });
+  await step('A folder in Contents is dragged to another place', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    await tapTab('Contents')(desk);
+    const names = () => desk.locator('.chapter__row[data-file] .chapter__name').allInnerTexts();
+    const [first, second] = await names();
+    const row = (name) => desk.locator(`.chapter__row[data-file="${name}"]`);
+    await row(second).dragTo(row(first), { targetPosition: { x: 60, y: 4 } });
+    await desk.waitForFunction((n) => document.querySelector('.chapter__name').innerText === n, second);
+    await row(second).dragTo(row(first), { targetPosition: { x: 60, y: 34 } });
+    await desk.waitForFunction((n) => document.querySelector('.chapter__name').innerText === n, first);
+    await desk.waitForTimeout(800);
+    await desk.context().close();
   });
   await step('A folder gets another icon from its own page, and its tab shows it', async () => {
     const drawn = () => page.locator('.tab--folder.tab--on svg').innerHTML();
@@ -1010,8 +1147,8 @@ async function checkBook(browser, origin, cookie, storage) {
     return (await src()) !== first;
   });
   await step('A folder dragged above another in Contents takes its place', async () => {
-    await page.click('.tab:has-text("Contents")');
-    const row = (name) => page.locator('.leaf .tree-content .node-row', { hasText: name }).first();
+    await openFiles(page);
+    const row = (name) => page.locator('.all-files .tree-content .node-row', { hasText: name }).first();
     const target = await row('Journal').boundingBox();
     await row('Learning').dragTo(row('Journal'), { targetPosition: { x: 60, y: Math.round(target.height * 0.1) } });
     await page.waitForFunction(() => {
@@ -1020,13 +1157,16 @@ async function checkBook(browser, origin, cookie, storage) {
     });
   });
   await step("One of the user's own images can be a folder's picture", async () => {
-    await page.click('.nb-more button:has-text("Arrange")');
-    await page.click('.row__look:has-text("Learning")');
+    await page.click('.tab-slot[data-file="Learning"]', { button: 'right' });
+    await page.click('.page-menu__item:has-text("Color")');
     await page.click('.look button:has-text("Your own picture")');
     const chooser = page.waitForEvent('filechooser');
     await page.locator('.modal-dialog [role="tabpanel"] button').first().click();
     await (await chooser).setFiles(path.join(here, '../public/art/florence.webp'));
     await gone(page, '.modal-dialog');
+    await page.locator('.folder-look').focus();
+    await page.keyboard.press('Escape');
+    await gone(page, '.folder-look');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => {
       const img = document.querySelector('.band__img');
@@ -1078,18 +1218,16 @@ async function checkBook(browser, origin, cookie, storage) {
     await at(page, 'Garden log.md');
     await gone(page, '.insert');
   });
-  await step('Settings takes the place of the Index, Contents folds over it, Escape closes one after the other', async () => {
+  await step('Settings takes the place of the Index, Contents that of Settings, and Escape goes back to the page', async () => {
     await page.click('.tab:has-text("Index")');
     await page.click('.tab:has-text("Settings")');
     await page.waitForSelector('.settings-page');
     if (await page.locator('.insert--map').count()) return false;
     await page.click('.tab:has-text("Contents")');
-    await page.waitForSelector('.leaf');
-    await page.keyboard.press('Escape');
-    await gone(page, 'section.leaf');
-    if (!(await page.locator('.settings-page').isVisible())) return false;
-    await page.keyboard.press('Escape');
+    await page.waitForSelector('.contents');
     await gone(page, '.settings-page');
+    await page.keyboard.press('Escape');
+    await gone(page, '.insert');
     await at(page, 'Garden log.md');
   });
   await step('Find leaves Settings, also for the page that was open under it', async () => {
@@ -1139,13 +1277,14 @@ async function checkBook(browser, origin, cookie, storage) {
   ]) {
     const moving = await open({ ...options, reducedMotion: 'no-preference' });
     await step(`A leaf moves in and out on a ${what}`, async () => {
-      const contents = moving.locator('.tab:has-text("Contents"), .nb-bar button:has-text("Contents")');
+      await fakeAi(moving);
+      await moving.locator('.tab:has-text("Contents"), .nb-bar button:has-text("Contents")').click();
       const animated = () => moving.evaluate(() => (document.querySelector('section.leaf')?.getAnimations().length ?? 0) > 0);
-      await contents.click();
+      await moving.click('.contents__links button:has-text("Conversations")');
       await moving.waitForSelector('section.leaf', { state: 'attached' });
       const into = await animated();
       await moving.waitForFunction(() => document.querySelector('section.leaf').getAnimations().length === 0);
-      await contents.click();
+      await moving.click('.talk__head > button');
       const out = await animated();
       await gone(moving, 'section.leaf');
       return into && out;
@@ -1291,7 +1430,8 @@ async function checkBook(browser, origin, cookie, storage) {
   });
   await step('A note chosen in Contents turns to it', async () => {
     await phone.tap('.nb-bar button:has-text("Contents")');
-    await phone.locator('.leaf .file-tree').getByText('Garden log').first().tap();
+    await phone.tap('.chapter__line:has-text("Learning")');
+    await phone.locator('.chapters .entry:has-text("Garden log")').first().tap();
     await at(phone, 'Garden log.md');
     await gone(phone, '.nb-left--shown');
   });
@@ -1317,7 +1457,7 @@ async function checkBook(browser, origin, cookie, storage) {
         under.inert = true;
         return found;
       }, cover);
-    for (const [name, cover] of [['Contents', '.leaf'], ['', '.nb-left']]) {
+    for (const [name, cover] of [['Contents', '.contents'], ['', '.nb-left']]) {
       const text = phone.locator('.ProseMirror p').first();
       const width = (await text.boundingBox()).width;
       if (name) await phone.tap(`.nb-bar button:has-text("${name}")`);
@@ -1331,7 +1471,7 @@ async function checkBook(browser, origin, cookie, storage) {
       if (name) await phone.tap(`.nb-bar button:has-text("${name}")`);
       else await swipe(300, 80);
       await gone(phone, '.nb-left--shown');
-      await gone(phone, 'section.leaf');
+      await gone(phone, '.contents');
     }
     await keepTitle();
     await gone(phone, '.masthead.frozen');
@@ -1354,7 +1494,7 @@ async function checkBook(browser, origin, cookie, storage) {
   });
   await step('On a phone, Settings turns from the list to a section and back, and closes', async () => {
     await phone.tap('.nb-bar button:has-text("Contents")');
-    await phone.tap('.nb-more button:has-text("Settings")');
+    await phone.tap('.contents__links button:has-text("Settings")');
     await phone.tap('.section:has-text("Editor")');
     await phone.waitForSelector('.settings-page .seg');
     await swipe(80, 300);
