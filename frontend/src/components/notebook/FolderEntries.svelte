@@ -7,9 +7,12 @@
   import type { FileNode } from '@app-types/index';
   import FolderEntries from './FolderEntries.svelte';
   import PageIcon from '@components/notebook/PageIcon.svelte';
+  import FileMenu from '@components/notebook/FileMenu.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
   import { getUnfolded, toggleUnfolded } from '@stores/notebook.svelte';
   import { getHeadings } from '@stores/noteOutline.svelte';
+  import { openFileMenu } from '@utils/fileMenu';
+  import { folderDrag } from '@utils/folderDrag';
   import { kindLabel, pageName } from '@utils/notebookPages';
   import { formatShortDate } from '@utils/format';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
@@ -23,9 +26,11 @@
     onOpenFolder: (folder: FileNode) => void;
     onOpenPage: (path: string) => void;
     /** Called when a heading of the open note was chosen. */
-    onGo: () => void;
+    onGo?: () => void;
+    /** As in a table of contents: dots up to the number or date, no icons. */
+    dotted?: boolean;
   }
-  let { nodes, active, onOpenFolder, onOpenPage, onGo }: Props = $props();
+  let { nodes, active, onOpenFolder, onOpenPage, onGo = () => {}, dotted = false }: Props = $props();
 
   /** A folder with something in it unfolds; an empty one is turned to. */
   function choose(node: FileNode): void {
@@ -39,11 +44,12 @@
   }
 </script>
 
-<ul class="entries">
+<ul class="entries" class:entries--dotted={dotted}>
   {#each nodes as node (node.path)}
     {@const unfolded = node.is_dir && getUnfolded().includes(node.path)}
     <li>
-      <div class="entry-row">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="entry-row" data-file={node.path} data-kind={node.is_dir ? 'folder' : 'page'} use:folderDrag={node.is_dir ? node.path : null} oncontextmenu={openFileMenu}>
         <button
           type="button"
           class="entry"
@@ -56,16 +62,18 @@
         >
           {#if node.is_dir}
             {@const count = (node.children ?? []).length}
-            <PageIcon path={node.path} folder />
+            {#if !dotted}<PageIcon path={node.path} folder />{/if}
             <span class="entry__name">{node.name}</span>
+            {#if dotted}<i class="entry__dots" aria-hidden="true"></i>{/if}
             <span class="entry__about" title={inside(count)}>{count || 'empty'}</span>
             {#if count}
               {#if unfolded}<ChevronDown size={16} strokeWidth={2} aria-hidden="true" />{:else}<ChevronRight size={16} strokeWidth={2} aria-hidden="true" />{/if}
             {/if}
           {:else}
             {@const kind = kindLabel(node.path)}
-            <PageIcon path={node.path} />
+            {#if !dotted}<PageIcon path={node.path} />{/if}
             <span class="entry__name">{pageName(node.path)}</span>
+            {#if dotted}<i class="entry__dots" aria-hidden="true"></i>{/if}
             {#if kind}<span class="entry__kind">{kind}</span>{/if}
             <span class="entry__about">{formatShortDate(node.modified)}</span>
           {/if}
@@ -81,12 +89,13 @@
             <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
           </button>
         {/if}
+        <FileMenu path={node.path} folder={node.is_dir} name={node.is_dir ? node.name : pageName(node.path)} />
       </div>
       {#if unfolded}
         <div class="inside">
-          <FolderEntries nodes={node.children ?? []} {active} {onOpenFolder} {onOpenPage} {onGo} />
+          <FolderEntries nodes={node.children ?? []} {dotted} {active} {onOpenFolder} {onOpenPage} {onGo} />
         </div>
-      {:else if node.path === active && getHeadings(active).length > 1}
+      {:else if !dotted && node.path === active && getHeadings(active).length > 1}
         <div class="inside inside--headings">
           <NoteOutline note={node.path} {onGo} />
         </div>
@@ -191,10 +200,34 @@
     border-left: 2px solid var(--folder-color);
   }
 
+  .entries--dotted .entry {
+    min-height: 34px;
+    gap: 8px;
+    margin-left: -8px;
+    padding: 4px 8px;
+  }
+  .entries--dotted .entry__name {
+    flex: 0 1 auto;
+  }
+  .entries--dotted .entry--folder .entry__name {
+    font-weight: 700;
+  }
+  .entry__dots {
+    flex: 1;
+    align-self: flex-end;
+    min-width: 16px;
+    margin-bottom: 7px;
+    border-bottom: 2px dotted var(--color-border-secondary);
+  }
+
   /* Big enough for a finger. */
   @media (pointer: coarse) {
-    .entry {
+    .entry,
+    .entries--dotted .entry {
       min-height: 44px;
+    }
+    .entry__dots {
+      margin-bottom: 12px;
     }
 
     .entry-open {

@@ -1,15 +1,17 @@
 /**
- * Notebook store — how the open book is laid out right now: which leaf is
- * folded over the left page, whether the note uses both pages, and which page
+ * Notebook store — how the open book is laid out right now: whether
+ * Contents is open, what is folded over the left page, whether the note uses both pages, and which page
  * a narrow window shows.
  *
- * Chat is a leaf too, but its open state stays in `@stores/aiChatPanel.svelte`
+ * A conversation is a leaf over the left page. Its open state stays in `@stores/aiChatPanel.svelte`
  * because the editor and commands open it from there.
  */
 import { safeGetItem, safeSetItem } from '@utils/storage';
 import { closeChatPanel, getIsOpen as isChatOpen, openChatPanel } from '@stores/aiChatPanel.svelte';
 
-export type Leaf = 'contents' | 'chat';
+export type Leaf = 'chat';
+/** Contents on the left page: its list of folders, or every file in a tree. */
+export type ContentsView = 'list' | 'files';
 export type Page = 'left' | 'right';
 
 /** What a view that takes both pages has given its left page to: the folder,
@@ -23,7 +25,9 @@ export const ONE_PAGE_MEDIA_QUERY =
 const MAX_USED = 20;
 const BOTH_PAGES_KEY = 'hnotes-notebook-both-pages';
 
-let folded = $state<Exclude<Leaf, 'chat'> | null>(null);
+let contents = $state<ContentsView | null>(null);
+let chapter = $state<string | null>(null);
+let whole = $state(false);
 let bothPages = $state(safeGetItem(BOTH_PAGES_KEY) === 'true');
 let onePage = $state(false);
 let page = $state<Page>('right');
@@ -38,32 +42,56 @@ let bannerAction = $state.raw<(() => void) | null>(null);
 
 /** The leaf folded over the left page, or null. */
 export function getLeaf(): Leaf | null {
-  return isChatOpen() ? 'chat' : folded;
+  return isChatOpen() ? 'chat' : null;
 }
 
 export function openLeaf(leaf: Leaf): void {
-  if (leaf === 'chat') {
-    folded = null;
-    openChatPanel();
-    return;
-  }
-  closeChatPanel();
-  folded = leaf;
+  contents = null;
+  if (leaf === 'chat') openChatPanel();
 }
 
 export function closeLeaf(): void {
-  folded = null;
   closeChatPanel();
 }
 
-export function toggleLeaf(leaf: Leaf): void {
-  if (getLeaf() === leaf) closeLeaf();
-  else openLeaf(leaf);
+/** What Contents shows, or null while it is closed. */
+export function getContents(): ContentsView | null {
+  return contents;
 }
 
-/** Forget the leaf under chat, so closing chat shows the page again. */
-export function dropLeafUnderChat(): void {
-  if (isChatOpen()) folded = null;
+export function openContents(view: ContentsView = 'list'): void {
+  closeChatPanel();
+  contents = view;
+}
+
+export function closeContents(): void {
+  contents = null;
+  chapter = null;
+  whole = false;
+}
+
+export function toggleContents(): void {
+  if (contents) closeContents();
+  else openContents();
+}
+
+/** The folder unfolded in Contents, one at a time; '' for the loose pages. */
+export function getOpenChapter(): string | null {
+  return chapter;
+}
+
+/** Whether that folder shows all it has, however long. */
+export function isWholeChapter(): boolean {
+  return whole;
+}
+
+export function toggleChapter(folder: string): void {
+  chapter = chapter === folder ? null : folder;
+  whole = false;
+}
+
+export function showWholeChapter(): void {
+  whole = true;
 }
 
 /** Whether notes take both pages (this device's choice). */
@@ -118,6 +146,7 @@ export function getBeside(): Beside | null {
 /** Fold something out beside the open view, over whatever leaf is there. */
 export function openBeside(next: Beside): void {
   closeLeaf();
+  closeContents();
   beside = next;
 }
 
@@ -195,7 +224,9 @@ export function watchWindowSize(): () => void {
 
 /** Reset store state (for test isolation) */
 export function resetStore(): void {
-  folded = null;
+  contents = null;
+  chapter = null;
+  whole = false;
   bothPages = safeGetItem(BOTH_PAGES_KEY) === 'true';
   onePage = false;
   page = 'right';

@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * ArrangeFolders — the "Arrange" side of Contents: the order of folders,
+   * ArrangeFolders — Settings → Folders and tabs: the order of folders,
    * which ones get a tab, and each one's look (FolderLook). Works with
    * buttons, so it can be used by touch and keyboard; the file tree also
    * takes dragging.

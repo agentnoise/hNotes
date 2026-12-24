@@ -4,8 +4,7 @@
    * icon. The icon opens the choice of its color, icon and picture.
    */
   import FolderGlyph from '@components/notebook/FolderGlyph.svelte';
-  import FolderLook from '@components/notebook/FolderLook.svelte';
-  import { beside } from '@utils/popover';
+  import FolderLookPanel from '@components/notebook/FolderLookPanel.svelte';
 
   interface Props {
     /** Folder path; '' for the workspace, which has no icon. */
@@ -18,27 +17,7 @@
   let choosing = $state<string | null>(null);
   const open = $derived(folder !== '' && choosing === folder);
   let button: HTMLButtonElement | null = $state(null);
-  let panel: HTMLElement | null = $state(null);
-
-  $effect(() => {
-    if (open) panel?.focus();
-  });
-
-  function onPointerDown(e: PointerEvent): void {
-    const target = e.target as Element;
-    // Choosing an own picture opens a window over this one.
-    if (open && !panel?.contains(target) && !button?.contains(target) && !target.closest('.modal-overlay')) choosing = null;
-  }
-
-  function onKeydown(e: KeyboardEvent): void {
-    if (e.key !== 'Escape' || (e.target as Element).closest('.modal-overlay')) return;
-    e.stopPropagation();
-    choosing = null;
-    button?.focus();
-  }
 </script>
-
-<svelte:window onpointerdowncapture={onPointerDown} />
 
 <div class="folder-title">
   {#if folder}
@@ -57,20 +36,7 @@
   <h2 class="folder-page__name">{name}</h2>
 </div>
 
-{#if open}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    bind:this={panel}
-    use:beside={button}
-    class="folder-title__look"
-    role="dialog"
-    aria-label="Color, icon and picture of {name}"
-    tabindex="-1"
-    onkeydown={onKeydown}
-  >
-    <FolderLook {folder} />
-  </div>
-{/if}
+{#if open}<FolderLookPanel {folder} {name} anchor={button} onClose={() => (choosing = null)} />{/if}
 
 <style>
   .folder-title {
@@ -112,20 +78,5 @@
     line-height: 1.1;
     color: var(--color-text-heading);
     overflow-wrap: anywhere;
-  }
-
-  .folder-title__look {
-    position: fixed;
-    z-index: var(--z-index-dropdown);
-    box-sizing: border-box;
-    width: min(372px, calc(100vw - 12px));
-    max-height: min(600px, calc(100dvh - 24px));
-    overflow: auto;
-    padding: 16px;
-    border: 1px solid var(--color-border-secondary);
-    border-radius: 8px;
-    background: var(--color-surface-primary);
-    box-shadow: var(--shadow-dropdown);
-    outline: none;
   }
 </style>

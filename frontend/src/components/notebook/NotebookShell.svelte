@@ -2,17 +2,16 @@
   /**
    * NotebookShell — the frame of the Notebook layout: an open book with tabs
    * down its edge. The left page is the folder, the right page is whatever
-   * AppRouter shows. Contents and conversations fold over the left page. The
+   * AppRouter shows. Contents and conversations take the left page; the
+   * Index and Settings take both. The
    * Index and Settings take both pages, over the open page. A
    * narrow window shows one page at a time, with strips for tabs and a bar at
    * the bottom. The counterpart of AppShell (Classic).
    */
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import AppRouter from '@components/AppRouter.svelte';
-  import FileTree from '@components/FileTree.svelte';
-  import TagsPanel from '@components/TagsPanel.svelte';
   import BookLeaf from '@components/notebook/BookLeaf.svelte';
-  import ArrangeFolders from '@components/notebook/ArrangeFolders.svelte';
+  import ContentsPage from '@components/notebook/ContentsPage.svelte';
   import DropToUpload from '@components/notebook/DropToUpload.svelte';
   import FolderGlyph from '@components/notebook/FolderGlyph.svelte';
   import FolderPage from '@components/notebook/FolderPage.svelte';
@@ -22,6 +21,9 @@
   import MapPage from '@components/notebook/MapPage.svelte';
   import MarksPage from '@components/notebook/MarksPage.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
+  import Ellipsis from 'lucide-svelte/icons/ellipsis';
+  import { folderDrag } from '@utils/folderDrag';
+  import FileActions from '@components/notebook/FileActions.svelte';
   import RowPage from '@components/notebook/RowPage.svelte';
   import TalkPage from '@components/notebook/TalkPage.svelte';
   import SettingsPages from '@components/notebook/SettingsPages.svelte';
@@ -30,10 +32,10 @@
   import PageSlips from '@components/notebook/PageSlips.svelte';
   import {
     getLeaf,
-    openLeaf,
     closeLeaf,
-    toggleLeaf,
-    dropLeafUnderChat,
+    getContents,
+    openContents,
+    closeContents,
     usesBothPages,
     setBothPages,
     isOnePage,
@@ -51,8 +53,9 @@
     setBookOpen,
     watchWindowSize,
   } from '@stores/notebook.svelte';
-  import { getActiveTab, getLastOpened, isVirtualTab, openTab, tabKind, TAB_JOURNAL, TAB_TODAY, TAB_TRASH } from '@stores/tabs.svelte';
-  import { getTree, refreshTree, ensureOverviewNote, expandPath, pathExists } from '@stores/fileTree.svelte';
+  import { getActiveTab, getLastOpened, isVirtualTab, openTab, tabKind, TAB_JOURNAL, TAB_TODAY } from '@stores/tabs.svelte';
+  import { askTrash, closeFolderPopup, getFolderPopup, openFolderPopup } from '@stores/fileActions.svelte';
+  import { getTree, refreshTree, ensureOverviewNote, pathExists } from '@stores/fileTree.svelte';
   import { visitSlip } from '@stores/slips.svelte';
   import { getFolderTabs } from '@stores/folderSettings.svelte';
   import { closeFigure, getFigure } from '@stores/figure.svelte';
@@ -65,7 +68,7 @@
   import { getCurrentBanner } from '@stores/noteEditor.svelte';
   import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
   import { getActiveWorkspaceId, getWorkspaces } from '@stores/workspaceStore.svelte';
-  import { getIsConfigured, loadConfig } from '@stores/aiConfig.svelte';
+  import { loadConfig } from '@stores/aiConfig.svelte';
   import { closeGraph, isOpen as isIndexOpen, openGraph } from '@stores/globalGraph.svelte';
   import { closeSettings, getOpenSettingsRequest, requestOpenSettings } from '@stores/settings.svelte';
   import { isFocusMode, exitFocusMode } from '@stores/focusMode.svelte';
@@ -92,6 +95,7 @@
   import { openConversations } from '@stores/talk.svelte';
   import { colorLinks } from '@utils/linkColors';
   import { resolveWikilink } from '@utils/wikilinkResolver';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
   import Bookmark from 'lucide-svelte/icons/bookmark';
   import ImageIcon from 'lucide-svelte/icons/image';
   import NotebookPen from 'lucide-svelte/icons/notebook-pen';
@@ -135,8 +139,12 @@
   const onePage = $derived(isOnePage());
   const across = $derived(opensAcross(active));
   const beside = $derived(across ? getBeside() : null);
-  /** The Index or Settings, over the open page. */
-  const insert = $derived(isIndexOpen() ? 'index' : getOpenSettingsRequest() ? 'settings' : null);
+  /** The Index, Settings or Contents, over the open page. */
+  const insert = $derived(
+    isIndexOpen() ? 'index' : getOpenSettingsRequest() ? 'settings' : getContents() ? 'contents' : null,
+  );
+  /** Whether it covers the open page. Contents is beside it. */
+  const covered = $derived(insert === 'index' || insert === 'settings');
   const ready = $derived(getWorkspaces().length > 0);
   const folders = $derived(tabFolders(getTree(), getFolderTabs()).slice(0, MAX_FOLDER_TABS));
   const tab = $derived(tabOf(folders, folder));
@@ -170,8 +178,6 @@
   const spread = $derived(across ? beside === null : usesBothPages());
 
   let findOpen = $state(false);
-  /** Contents shows the arranging tools in place of the file tree. */
-  let arranging = $state(false);
 
   onMount(() => {
     setBookOpen(true);
@@ -186,7 +192,7 @@
 
   // The days of the journal, again whenever its files change.
   $effect(() => {
-    if (!inJournal) return;
+    if (!inJournal && insert !== 'contents') return;
     getTree();
     void getActiveWorkspaceId();
     void getJournalFolder();
@@ -219,13 +225,11 @@
       isSearchOpen,
       openSearch,
       closeSearch,
-      toggleSidebar: () => toggleLeaf('contents'),
+      toggleSidebar: showOrLeaveContents,
       toggleCommandPalette,
       toggleQuickSwitcher: toggleSwitcher,
     }),
   );
-
-  $effect(() => dropLeafUnderChat());
 
   // Focus mode is Classic's; here the same command gives the note both pages.
   $effect(() => {
@@ -238,6 +242,7 @@
 
   /** Give the open page both pages, or show what is on the left again. */
   function useSpread(both: boolean): void {
+    if (insert) closeInsert();
     if (!across) setBothPages(both);
     else if (both) closeBeside();
     else openBeside({ show: 'folder' });
@@ -252,21 +257,6 @@
       const own = shownFolder;
       if (getBeside()?.show !== 'folder' || own !== besideFolder) closeBeside();
       besideFolder = own;
-    });
-  });
-
-  // Contents opens where you are.
-  $effect(() => {
-    if (leaf !== 'contents') {
-      arranging = false;
-      return;
-    }
-    untrack(() => {
-      const parts = folder.split('/');
-      if (folder) parts.forEach((_, i) => expandPath(parts.slice(0, i + 1).join('/')));
-      void tick().then(() =>
-        document.querySelector('.leaf .tree-content .selected')?.scrollIntoView({ block: 'nearest' }),
-      );
     });
   });
 
@@ -286,7 +276,7 @@
     });
   });
 
-  // --- The Index and Settings ---
+  // --- The Index, Settings and Contents ---
 
   /** The page a one-page window was at before. */
   let pageBefore: 'left' | 'right' = 'right';
@@ -294,10 +284,18 @@
 
   // Only one of them at a time.
   $effect(() => {
-    if (isIndexOpen()) untrack(closeSettings);
+    if (isIndexOpen()) untrack(() => (closeSettings(), closeContents()));
   });
   $effect(() => {
-    if (getOpenSettingsRequest()) untrack(closeGraph);
+    if (getOpenSettingsRequest()) untrack(() => (closeGraph(), closeContents()));
+  });
+  $effect(() => {
+    if (getContents()) untrack(() => (closeGraph(), closeSettings()));
+  });
+  // Its views are pages of their own; each starts with its title.
+  $effect(() => {
+    if (!getContents()) return;
+    void tick().then(() => document.querySelector<HTMLElement>('.nb-insert .insert__title')?.focus({ preventScroll: true }));
   });
 
   // They are pages, so the browser's Back leaves them, and comes back to them
@@ -325,6 +323,7 @@
   function hideInsert(): void {
     closeGraph();
     closeSettings();
+    closeContents();
   }
 
   /** Back to the page under it. */
@@ -356,8 +355,6 @@
     untrack(() => {
       if (last === opened) return;
       opened = last;
-      // Contents was for finding it. The folder it is in shows on the left.
-      if (getLeaf() === 'contents') closeLeaf();
       if (onePage && last && isOverviewNotePath(last.path)) turnTo('left');
       if (!insert) return;
       hideInsert();
@@ -384,6 +381,7 @@
       void tick().then(() => {
         if (wanted === 'index' && insert !== 'index') openGraph();
         else if (wanted === 'settings' && insert !== 'settings') requestOpenSettings();
+        else if (wanted === 'contents' && insert !== 'contents') openContents();
         else if (!wanted && insert) {
           hideInsert();
           turnTo(pageBefore);
@@ -418,6 +416,16 @@
     void ensureOverviewNote(node, { preview: true });
   }
 
+  /** Before the open page (or a folder around it) goes to the trash: to the
+   *  folder on the left page, or the one around what goes. */
+  async function leavePage(gone: string): Promise<void> {
+    const stays = !isWithin(shownFolder, gone);
+    const node = findFolder(getTree(), stays ? shownFolder : gone.split('/').slice(0, -1).join('/'));
+    if (!node) return;
+    turnTo('left');
+    await ensureOverviewNote(node, { preview: true });
+  }
+
   function openPage(tab: string): void {
     openTab(tab, { preview: true });
     // Chosen again while it was already open: the effect above won't run.
@@ -435,8 +443,19 @@
       return;
     }
     holdFolder(null);
-    closeLeaf();
     openPage(node.path);
+  }
+
+  function showOrLeaveContents(): void {
+    if (insert === 'contents') closeInsert();
+    else openContents();
+  }
+
+  /** The conversations, beside the page that was open. */
+  function talkFromContents(): void {
+    returnTo = null;
+    closeInsert();
+    openConversations();
   }
 
   /** A page picked on the left: what is on the left stays where it is. */
@@ -493,6 +512,7 @@
       if (dx < 0) closeBeside();
     } else if (dx > 0 && leaf === null) turnTo('left');
     else if (dx < 0 && leaf !== null) closeLeaf();
+    else if (dx < 0 && insert === 'contents') closeInsert();
     else if (dx < 0) turnTo('right');
   }
 </script>
@@ -501,6 +521,7 @@
 {#snippet listIcon()}<List size={19} strokeWidth={2} aria-hidden="true" />{/snippet}
 {#snippet tagsIcon()}<Hash size={19} strokeWidth={2} aria-hidden="true" />{/snippet}
 {#snippet settingsIcon()}<Settings size={19} strokeWidth={2} aria-hidden="true" />{/snippet}
+
 
 {#snippet edgeTab(label: string, background: string, on: boolean, onclick: () => void, extra: string, icon: Snippet)}
   <button
@@ -518,10 +539,10 @@
   </button>
 {/snippet}
 
-<div class="nb" class:nb--one={onePage} class:nb--whole={onePage && leaf !== null} style:--keyboard="{keyboard}px">
+<div class="nb" class:nb--one={onePage} class:nb--whole={onePage && (leaf !== null || insert === 'contents')} style:--keyboard="{keyboard}px">
   <button type="button" class="nb-skip" onclick={skipToPage}>Skip to the page</button>
   {#if !keyboard}
-    <div class="nb-slips"><PageSlips active={insert || figure || (onePage && leftShown) ? null : active} onOpen={openPage} /></div>
+    <div class="nb-slips"><PageSlips active={covered || figure || (onePage && leftShown) ? null : active} onOpen={openPage} /></div>
   {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="nb-book" ontouchstart={onTouchStart} ontouchend={onTouchEnd} ontouchcancel={() => (touch = null)}>
@@ -548,6 +569,8 @@
         <div class="nb-under nb-insert" inert={leaf !== null}>
           {#if insert === 'index'}
             <TagsPage onClose={closeInsert} />
+          {:else if insert === 'contents'}
+            <ContentsPage {active} onOpen={openFromContents} onOpenPage={(path) => (holdFolder(null), openPage(path))} onConversations={talkFromContents} />
           {:else}
             <SettingsPages side="left" onClose={closeInsert} />
           {/if}
@@ -562,30 +585,7 @@
           {/if}
         </div>
       {/if}
-      {#if leaf === 'contents'}
-        <BookLeaf label={arranging ? 'Arrange folders' : 'Contents'}>
-          {#if arranging}
-            <ArrangeFolders />
-          {:else}
-            <div class="nb-contents">
-              <FileTree showSearch={false} onOpen={openFromContents} />
-              <TagsPanel />
-            </div>
-          {/if}
-          <div class="nb-more">
-            <button type="button" aria-pressed={arranging} onclick={() => (arranging = !arranging)} disabled={!ready}>
-              {arranging ? 'Done' : 'Arrange'}
-            </button>
-            <button type="button" onclick={() => openPage(TAB_JOURNAL)} disabled={!ready}>Days of the journal</button>
-            {#if getIsConfigured()}<button type="button" onclick={openConversations} disabled={!ready}>Conversations</button>{/if}
-            <button type="button" onclick={() => openPage(TAB_TRASH)} disabled={!ready}>Trash</button>
-            {#if onePage}
-              <button type="button" onclick={openGraph} disabled={!ready}>Index</button>
-              <button type="button" onclick={() => requestOpenSettings()}>Settings</button>
-            {/if}
-          </div>
-        </BookLeaf>
-      {:else if leaf === 'chat'}
+      {#if leaf === 'chat'}
         <BookLeaf label="Conversation" bare>
           <TalkPage />
         </BookLeaf>
@@ -593,7 +593,7 @@
     </div>
 
     <div class="nb-right" bind:this={rightPage} tabindex="-1" class:nb-right--seam={leftShown && !onePage} inert={onePage && leftShown}>
-      {#if insert}
+      {#if covered}
         <div class="nb-under nb-insert">
           {#if insert === 'index'}
             <MapPage onClose={closeInsert} />
@@ -603,19 +603,19 @@
         </div>
       {/if}
       <!-- What is open stays as it is under the Index and Settings. -->
-      <div class="nb-open" class:nb-open--covered={insert !== null} inert={insert !== null}>
+      <div class="nb-open" class:nb-open--covered={covered} inert={covered}>
         <div class="nb-head">
           {#if onePage}
             <button type="button" class="nb-back" onclick={() => turnTo('left')}>
               <ChevronLeft size={18} strokeWidth={2.4} aria-hidden="true" />
               <span class="nb-chip" style:background="var(--nb-tab-{color})"></span>
-              {folder ? pageName(`${folder}.md`) : 'Folders'}
+              <span class="nb-back__name">{folder ? pageName(`${folder}.md`) : 'Folders'}</span>
             </button>
           {:else}
             {#if folder}
               <FolderTrail {folder} onOpen={openFolder} />
             {:else}
-              <button type="button" class="nb-link" onclick={() => openLeaf('contents')}>Contents</button>
+              <button type="button" class="nb-link" onclick={() => openContents()}>Contents</button>
             {/if}
           {/if}
           {#if across && active && kind !== 'database'}
@@ -664,6 +664,11 @@
                 <History size={18} strokeWidth={2} />
               </button>
             {/if}
+            {#if active && pathExists(active)}
+              <button type="button" class="nb-icon" aria-label="Move to trash" title="Move to trash" onclick={() => askTrash(active, false)}>
+                <Trash2 size={18} strokeWidth={2} />
+              </button>
+            {/if}
             {#if !onePage}
               <button type="button" class="nb-link" aria-pressed={spread} onclick={() => useSpread(!spread)}>
                 {across && spread ? 'Show the left page' : spread ? 'Use one page' : 'Use both pages'}
@@ -696,13 +701,39 @@
 
   <nav class="nb-tabs" aria-label="Notebook tabs">
     {#if !onePage}
-      {@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !insert, showToday, 'tab--today', sunIcon)}
-      {@render edgeTab('Contents', 'var(--nb-tab-plain)', leaf === 'contents', () => toggleLeaf('contents'), 'tab--plain', listIcon)}
+      {@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !covered, showToday, 'tab--today', sunIcon)}
+      {@render edgeTab('Contents', 'var(--nb-tab-plain)', insert === 'contents', showOrLeaveContents, 'tab--plain', listIcon)}
       <span class="nb-gap"></span>
     {/if}
     {#each folders as f (f.path)}
       {#snippet glyph()}<FolderGlyph folder={f.path} size={19} />{/snippet}
-      {@render edgeTab(f.name, `var(--nb-tab-${folderColor(getTree(), f.path)})`, tab === f.path && !insert, () => openFolder(f), 'tab--folder', glyph)}
+      {@const color = `var(--nb-tab-${folderColor(getTree(), f.path)})`}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="tab-slot"
+        data-file={f.path}
+        data-kind="folder"
+        style:--tab-bg={color}
+        use:folderDrag={f.path}
+        oncontextmenu={(e) => {
+          e.preventDefault();
+          openFolderPopup('menu', f.path, e.currentTarget.querySelector('.tab'));
+        }}
+      >
+        {@render edgeTab(f.name, color, tab === f.path && !insert, () => openFolder(f), 'tab--folder', glyph)}
+        {#if !onePage}
+          <button
+            type="button"
+            class="tab-more"
+            aria-label="More for {f.name}"
+            aria-haspopup="menu"
+            title="Color, icon, order and more"
+            onclick={(e) => (getFolderPopup()?.anchor === e.currentTarget ? closeFolderPopup() : openFolderPopup('menu', f.path, e.currentTarget))}
+          >
+            <Ellipsis size={17} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        {/if}
+      </div>
     {/each}
     <button
       type="button"
@@ -726,7 +757,7 @@
       <div class="nb-findsheet"><FindBar autofocus onDone={() => (findOpen = false)} /></div>
     {/if}
     <nav class="nb-bar" class:nb-bar--away={keyboard > 0} aria-label="Notebook">
-      <button type="button" aria-pressed={leaf === 'contents'} onclick={() => toggleLeaf('contents')}>
+      <button type="button" aria-pressed={insert === 'contents'} onclick={showOrLeaveContents}>
         <List size={20} strokeWidth={2} aria-hidden="true" /> Contents
       </button>
       <button type="button" aria-pressed={active === TAB_TODAY && !insert && !leftShown} onclick={showToday} disabled={!ready}>
@@ -742,6 +773,7 @@
     </div>
   {/if}
 </div>
+<FileActions note={kind === 'note' && !covered ? active : null} onLeave={leavePage} tabs={folders.map((f) => f.path)} />
 
 <style>
   .nb {
@@ -940,6 +972,9 @@
   }
 
   /* Five of them, beside the folder's name. */
+  .nb--one .nb-actions {
+    gap: 0;
+  }
   .nb--one .nb-actions :global(.nb-icon) {
     width: 36px;
   }
@@ -990,38 +1025,6 @@
 
   /* --- Contents --- */
 
-  .nb-contents {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 0 12px;
-  }
-
-  .nb-more {
-    flex: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px 28px 20px;
-    border-top: 1px solid var(--color-border-primary);
-  }
-
-  .nb-more button {
-    padding: 7px 13px;
-    border: 1px solid var(--color-border-secondary);
-    border-radius: 6px;
-    background: none;
-    color: var(--color-text-primary);
-    font-size: 15px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .nb-more button:hover {
-    background: var(--color-surface-hover);
-  }
-
   /* --- Tabs down the edge --- */
 
   .nb-tabs {
@@ -1052,6 +1055,44 @@
     cursor: pointer;
     overflow: hidden;
     transition: width 0.15s ease;
+  }
+
+  /* A folder's tab, with its menu over the end of it. */
+  .tab-slot {
+    position: relative;
+    flex: 0 1 56px;
+    min-height: 26px;
+    display: flex;
+  }
+  .tab-slot .tab {
+    flex: none;
+    height: auto;
+  }
+
+  .tab-more {
+    position: absolute;
+    inset: 0 auto 0 98px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 0 8px 8px 0;
+    background: var(--tab-bg);
+    color: var(--nb-on-tab);
+    cursor: pointer;
+  }
+  @media (hover: hover) {
+    .tab-slot:not(:hover, :focus-within) .tab-more {
+      opacity: 0;
+    }
+  }
+  /* Without a pointer to show it, only the open folder's tab has it. */
+  @media (hover: none) {
+    .tab-slot:not(:has(.tab--on)) .tab-more {
+      display: none;
+    }
   }
 
   .tab :global(svg) {
@@ -1196,7 +1237,18 @@
   }
 
   .nb--one .nb-head {
-    padding: 8px 12px 0;
+    gap: 4px;
+    padding: 8px 8px 0;
+  }
+
+  .nb-back > :global(svg) {
+    flex: none;
+  }
+  .nb-back__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .nb-back {
@@ -1227,6 +1279,9 @@
   }
 
   /* Strips: the color says which folder, the name is for screen readers. */
+  .nb--one .tab-slot {
+    flex: 0 1 64px;
+  }
   .nb--one .tab {
     flex: 0 1 64px;
     width: 15px;

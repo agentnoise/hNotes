@@ -1,0 +1,128 @@
+<script lang="ts">
+  /**
+   * FileActions — renaming a page or folder, and moving one to the trash: the
+   * questions for both, and the Delete key. Also what a folder's tab or line
+   * opens: its menu, and the choice of its color, icon and picture.
+   */
+  import { onMount, tick } from 'svelte';
+  import ConfirmModal from '@components/ConfirmModal.svelte';
+  import Modal from '@components/Modal.svelte';
+  import FolderLookPanel from '@components/notebook/FolderLookPanel.svelte';
+  import type { PageMenuItem } from '@components/notebook/PageMenu.svelte';
+  import MenuList from '@components/notebook/MenuList.svelte';
+  import { askTrash, closeFileQuestion, closeFolderPopup, fileMenu, getFileQuestion, getFolderPopup, type FolderPopup } from '@stores/fileActions.svelte';
+  import { deleteNode, getError, renameItem } from '@stores/fileTree.svelte';
+  import { getActiveTab, openTab } from '@stores/tabs.svelte';
+  import { showToast } from '@stores/toast.svelte';
+  import { restoreItem } from '@stores/trash.svelte';
+  import { pageName } from '@utils/notebookPages';
+
+  interface Props {
+    /** The open note, for the Delete key; null when it is another kind of page. */
+    note: string | null;
+    /** Called before the open page goes, to turn to its folder instead of to
+     *  whichever other page happens to be open. */
+    onLeave: (gone: string) => Promise<void>;
+    /** The folders with a tab: a tab's menu moves it among these. */
+    tabs: string[];
+  }
+  let { note, onLeave, tabs }: Props = $props();
+
+  const popup = $derived(getFolderPopup());
+  const tabMenu = ({ folder, anchor }: FolderPopup): PageMenuItem[] => fileMenu(folder, true, () => anchor, tabs);
+  const question = $derived(getFileQuestion());
+  const nameOf = (path: string, folder: boolean): string => (folder ? (path.split('/').pop() ?? path) : pageName(path));
+  const name = $derived(question ? nameOf(question.path, question.folder) : '');
+
+  let value = $state('');
+  let input: HTMLInputElement | null = $state(null);
+  $effect(() => {
+    if (question?.ask !== 'rename') return;
+    value = name;
+    void tick().then(() => input?.select());
+  });
+
+  async function rename(e: SubmitEvent): Promise<void> {
+    e.preventDefault();
+    if (!question) return;
+    const { path, folder } = question;
+    const next = value.trim();
+    closeFileQuestion();
+    if (!next || next === nameOf(path, folder)) return;
+    const open = getActiveTab() === path;
+    const moved = await renameItem(path, folder, next);
+    if (!moved) showToast(getError() ?? 'Could not rename it.');
+    else if (open) openTab(moved);
+  }
+
+  async function trash(): Promise<void> {
+    if (!question) return;
+    const { path } = question;
+    const gone = name;
+    closeFileQuestion();
+    const open = getActiveTab();
+    if (open === path || open?.startsWith(`${path}/`)) await onLeave(path);
+    const id = await deleteNode(path);
+    if (id) showToast(`${gone} moved to the trash.`, async () => { await restoreItem(id); });
+    else showToast(getError() ?? 'Could not move it to the trash.');
+  }
+
+  onMount(() => {
+    function onKeydown(e: KeyboardEvent): void {
+      if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.defaultPrevented || e.repeat) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const at = document.activeElement;
+      if (at?.closest('input, textarea, select, [contenteditable="true"], [role="menu"]')) return;
+      // The tree under "All files" has its own.
+      if (document.querySelector('.modal-overlay, .click-overlay, [role="dialog"], .all-files')) return;
+      const row = at?.closest<HTMLElement>('[data-file]');
+      // On the edge the key is for folders, not for the page beside it.
+      const path = row?.dataset.file ?? (at?.closest('.nb-tabs') ? null : note);
+      if (!path) return;
+      e.preventDefault();
+      askTrash(path, row?.dataset.kind === 'folder');
+    }
+    window.addEventListener('keydown', onKeydown);
+    return () => {
+      window.removeEventListener('keydown', onKeydown);
+      closeFileQuestion();
+      closeFolderPopup();
+    };
+  });
+</script>
+
+{#if popup?.show === 'menu'}
+  {#key popup}
+    <MenuList
+      label="More for {nameOf(popup.folder, true)}"
+      items={tabMenu(popup)}
+      anchor={popup.anchor}
+      onClose={closeFolderPopup}
+    />
+  {/key}
+{:else if popup}
+  {#key popup}<FolderLookPanel folder={popup.folder} name={nameOf(popup.folder, true)} anchor={popup.anchor} onClose={closeFolderPopup} />{/key}
+{/if}
+
+<ConfirmModal
+  isOpen={question?.ask === 'trash'}
+  title={question?.folder ? 'Move this folder to the trash?' : 'Move this page to the trash?'}
+  message={question?.folder ? `“${name}” goes to the trash with everything in it. You can restore it from there.` : `“${name}” goes to the trash. You can restore it from there.`}
+  confirmLabel="Move to trash"
+  destructive
+  onConfirm={() => void trash()}
+  onCancel={closeFileQuestion}
+/>
+
+<Modal isOpen={question?.ask === 'rename'} onClose={closeFileQuestion} titleId="rename-title">
+  <form onsubmit={rename}>
+    <h3 id="rename-title" class="modal-title">Rename {question?.folder ? 'folder' : 'page'}</h3>
+    <div class="modal-input-wrapper">
+      <input bind:this={input} bind:value class="modal-input" type="text" aria-labelledby="rename-title" />
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn-cancel" onclick={closeFileQuestion}>Cancel</button>
+      <button type="submit" class="btn-confirm" disabled={!value.trim()}>Rename</button>
+    </div>
+  </form>
+</Modal>

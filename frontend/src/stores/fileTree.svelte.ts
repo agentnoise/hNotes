@@ -11,6 +11,7 @@ import { flushAnnotations } from './pdfViewer.svelte';
 import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
 import { newNoteContent } from './newNotePicture';
 import type { FileNode } from '@app-types/index';
+import { fileExtension, stripExtension } from '@utils/fileNames';
 import { overviewFolderOf, overviewNotePath, pathAfterMove } from '@utils/overviewNote';
 import { renamePinned } from './pins.svelte';
 import { getFolderOrder, orderFolders, renameFolderSettings } from './folderSettings.svelte';
@@ -310,6 +311,7 @@ export async function createNewFolder(
 /** Delete a note or folder (moves to trash) */
 export async function deleteNode(path: string): Promise<string | null> {
   try {
+    await flushEdits(); // So the trashed copy has the latest edits
     const result = await deleteNote(path, currentRootPath || undefined);
     // Bug 5 fix: Clear selection if the deleted note was selected,
     // otherwise the viewer keeps trying to load the deleted note (404)
@@ -355,6 +357,23 @@ export async function moveNode(oldPath: string, newPath: string): Promise<boolea
     console.error('Failed to move node:', err);
     return false;
   }
+}
+
+/** Give a file or folder another name in its own folder, with a number after it
+ *  when the name is taken. A file keeps its extension. Returns the new path,
+ *  the old one when nothing had to change, or null when it failed. */
+export async function renameItem(path: string, isFolder: boolean, name: string): Promise<string | null> {
+  const at = path.lastIndexOf('/') + 1;
+  const ext = isFolder ? '' : fileExtension(path.slice(at));
+  const base = stripExtension(name.trim(), ext);
+  const numbered = (n: number): string => `${path.slice(0, at)}${n === 1 ? base : `${base} - ${n}`}${ext}`;
+  let n = 1;
+  if (numbered(n) === path) return path;
+  while (pathExists(numbered(n)) && n < 100) n++;
+  if (await moveNode(path, numbered(n))) return numbered(n);
+  // Taken since the tree was loaded: one more try.
+  if (lastErrorStatus === 409 && n < 100 && (await moveNode(path, numbered(n + 1)))) return numbered(n + 1);
+  return null;
 }
 
 /** Move several notes or folders to the trash in one request. Returns how many

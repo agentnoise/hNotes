@@ -7,8 +7,7 @@
     deleteNode,
     trashNodes,
     moveNode,
-    pathExists,
-    getLastErrorStatus,
+    renameItem,
     ensureOverviewNote,
     findNodeByPath,
     getTree,
@@ -37,7 +36,6 @@
   import { exportZip, importFiles, importFolder, importInto, importZip } from '@utils/transferFiles';
   import { exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
-  import { fileExtension, stripExtension } from '@utils/fileNames';
   import { isPluginFilePath } from '@utils/pluginFileViewers';
   import FileTreeNode from './FileTreeNode.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -261,71 +259,9 @@
     const trimmed = renameValue.trim();
     if (!trimmed || trimmed === displayName) return;
 
-    // Build base new path from the trimmed rename value
-    const parentPath = node.path.includes('/')
-      ? node.path.substring(0, node.path.lastIndexOf('/'))
-      : '';
-    // A file keeps its own extension, whatever its type.
-    const fileExt = isFolder ? '' : fileExtension(node.name);
-    const baseName = stripExtension(trimmed, fileExt);
-
-    // Helper to build a full path from a name
-    function buildPath(name: string): string {
-      return parentPath ? `${parentPath}/${name}${fileExt}` : `${name}${fileExt}`;
-    }
-
-    // Resolve duplicate names by checking the tree first (same pattern as createNewNote/createNewFolder).
-    // Use continue to skip the current node's own path instead of exiting the loop.
-    let counter = 1;
-    let newName = baseName;
-    let newPath = buildPath(newName);
-
-    while (pathExists(newPath) && counter < 100) {
-      if (newPath === node.path) {
-        // Current node's own path — skip it, keep searching
-        counter++;
-        newName = `${baseName} - ${counter}`;
-        newPath = buildPath(newName);
-        continue;
-      }
-      counter++;
-      newName = `${baseName} - ${counter}`;
-      newPath = buildPath(newName);
-    }
-
-    // If after auto-numbering the path is the same as current, nothing to do
-    if (newPath === node.path) return;
-
-    // Update selection AFTER the async move completes to avoid loading
-    // the note at its new path before the backend has moved it (404).
-    // Only update if the move succeeded. On 409 (race condition), retry
-    // with incremented name (same pattern as createNewNote/createNewFolder).
-    if (!isFolder) {
-      let success = await moveNode(node.path, newPath);
-      if (!success && getLastErrorStatus() === 409 && counter < 100) {
-        counter++;
-        newName = `${baseName} - ${counter}`;
-        newPath = buildPath(newName);
-        success = await moveNode(node.path, newPath);
-      }
-      if (success) {
-        // Re-open the moved file at its new path.
-        openTabStore(newPath);
-      }
-    } else {
-      let success = await moveNode(node.path, newPath);
-      if (!success && getLastErrorStatus() === 409 && counter < 100) {
-        counter++;
-        newName = `${baseName} - ${counter}`;
-        newPath = buildPath(newName);
-        success = await moveNode(node.path, newPath);
-      }
-      // Folder rename doesn't need selection update, but we still capture
-      // the result for potential error feedback
-      if (!success) {
-        console.warn('Rename failed after retry:', newPath);
-      }
-    }
+    // The tab opens once the file has moved, so nothing loads the new path early (404).
+    const newPath = await renameItem(node.path, isFolder, trimmed);
+    if (newPath && newPath !== node.path && !isFolder) openTabStore(newPath);
   }
 
   function handleRenameKeydown(e: KeyboardEvent): void {

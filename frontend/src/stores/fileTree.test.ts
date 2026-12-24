@@ -70,6 +70,7 @@ import {
   createNewFolder,
   deleteNode,
   moveNode,
+  renameItem,
   trashNodes,
   moveNodes,
   findNodeByPath,
@@ -403,6 +404,29 @@ describe('fileTree store', () => {
   });
 
   // ============================================================
+  // Renaming in place
+  // ============================================================
+
+  describe('renameItem', () => {
+    it('keeps the folder and the extension', async () => {
+      expect(await renameItem('notes/hello.md', false, 'Bye')).toBe('notes/Bye.md');
+      expect(await renameItem('notes', true, 'v1.2')).toBe('v1.2');
+    });
+
+    it('does nothing when the name stays the same', async () => {
+      expect(await renameItem('notes/hello.md', false, 'hello.md')).toBe('notes/hello.md');
+      expect(moveNote).not.toHaveBeenCalled();
+    });
+
+    it('adds a number when the name was taken meanwhile, and gives up otherwise', async () => {
+      vi.mocked(moveNote).mockRejectedValueOnce(Object.assign(new Error('taken'), { status: 409 }));
+      expect(await renameItem('notes/hello.md', false, 'Bye')).toBe('notes/Bye - 2.md');
+      vi.mocked(moveNote).mockRejectedValueOnce(Object.assign(new Error('no'), { status: 500 }));
+      expect(await renameItem('notes/hello.md', false, 'Bye')).toBeNull();
+    });
+  });
+
+  // ============================================================
   // Delete operation
   // ============================================================
 
@@ -411,6 +435,11 @@ describe('fileTree store', () => {
       const result = await deleteNode('notes/hello.md');
       expect(deleteNote).toHaveBeenCalledWith('notes/hello.md', TEST_ROOT);
       expect(result).toBe('trash-id-1');
+    });
+
+    it('saves waiting edits before the note goes', async () => {
+      await deleteNode('notes/hello.md');
+      expect(vi.mocked(flushAutoSave).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(deleteNote).mock.invocationCallOrder[0]);
     });
 
     it('refreshes the tree after deletion', async () => {
