@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * FolderTools — the buttons on the left page that add to its folder: a note,
-   * a folder, files from this device, and under More the rest.
+   * FolderTools — the dashed line at the end of the left page that adds to its
+   * folder: a note, a folder, files from this device, and under More the rest.
    */
   import PageMenu, { type PageMenuItem } from '@components/notebook/PageMenu.svelte';
   import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
@@ -11,9 +11,7 @@
   import { openTab } from '@stores/tabs.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { exportZip, importFiles, importFolder, importZip } from '@utils/transferFiles';
-  import ChevronDown from 'lucide-svelte/icons/chevron-down';
   import Plus from 'lucide-svelte/icons/plus';
-  import Upload from 'lucide-svelte/icons/upload';
 
   interface Props {
     /** Folder path; '' for the workspace. */
@@ -41,55 +39,80 @@
   ]);
 </script>
 
-<div class="folder-tools" role="group" aria-label="Add to {name}">
-  {#each ['note', 'folder'] as const as type (type)}
-    <button type="button" onclick={() => openCreateItemModal(type, folder || null)} disabled={!ready}>
-      <Plus size={16} strokeWidth={2.2} aria-hidden="true" /> New {type}
+<div class="folder-add">
+  <div class="folder-tools" role="group" aria-label="Add to {name}">
+    <button type="button" class="folder-tools__note" onclick={() => openCreateItemModal('note', folder || null)} disabled={!ready}>
+      <Plus size={18} strokeWidth={2.2} aria-hidden="true" /> New note
     </button>
-  {/each}
-  <button type="button" title="Upload notes and PDFs from this device" onclick={() => void importFiles(folder)} disabled={!ready}>
-    <Upload size={16} strokeWidth={2.2} aria-hidden="true" /> Upload
-  </button>
-  <PageMenu label="More to add to {name}" buttonClass="" disabled={!ready} items={more}>
-    More <ChevronDown size={16} strokeWidth={2.2} aria-hidden="true" />
-  </PageMenu>
+    <button type="button" aria-label="New folder" title="New folder in {name}" onclick={() => openCreateItemModal('folder', folder || null)} disabled={!ready}>Folder</button>
+    <button type="button" title="Upload notes and PDFs from this device" onclick={() => void importFiles(folder)} disabled={!ready}>Upload</button>
+    <PageMenu label="More to add to {name}" buttonClass="" disabled={!ready} items={more}>More</PageMenu>
+  </div>
 </div>
 
 <style>
+  /* Stays at the foot of the page while a long list scrolls under it. */
+  .folder-add {
+    position: sticky;
+    bottom: 0;
+    margin: 0 -10px;
+    padding: 8px 0 18px;
+    background: var(--color-surface-primary);
+  }
+
+  /* Sticking makes a layer, which would keep its menu under the other page. */
+  .folder-add:has(:global([aria-expanded='true'])) {
+    z-index: var(--z-index-dropdown);
+  }
+
+  /* Dashed: something that isn't there yet. */
   .folder-tools {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    align-items: stretch;
+    gap: 4px;
+    min-height: 42px;
+    padding-right: 6px;
+    border: 1.5px dashed var(--nb-dash);
+    border-radius: 6px;
+  }
+
+  .folder-tools:hover {
+    background: var(--color-surface-secondary);
   }
 
   .folder-tools > :global(button) {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 6px 10px 6px 8px;
-    border: 1px solid var(--color-border-secondary);
-    border-radius: 6px;
+    padding: 0 6px;
+    border: none;
+    border-radius: 5px;
     background: none;
     color: var(--color-text-primary);
     font-size: 15px;
-    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
     white-space: nowrap;
     cursor: pointer;
   }
 
-  .folder-tools > :global(button[aria-haspopup]) {
-    padding: 6px 7px 6px 10px;
+  .folder-tools > :global(button.folder-tools__note) {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 10px 0 9px;
+    font-size: 16px;
+    font-weight: 700;
+    text-decoration: none;
   }
 
-  .folder-tools > :global(button:hover:enabled),
-  .folder-tools > :global(button[aria-expanded='true']) {
-    background: var(--color-surface-hover);
+  .folder-tools > :global(button:hover:enabled) {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
   }
 
-  /* Big enough for a finger. */
   @media (pointer: coarse) {
-    .folder-tools > :global(button) {
-      min-height: 44px;
+    .folder-tools {
+      min-height: 46px;
     }
   }
 </style>

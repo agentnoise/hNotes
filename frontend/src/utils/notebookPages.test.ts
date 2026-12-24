@@ -17,6 +17,7 @@ import {
   tabFolders,
   tabOf,
   folderColor,
+  folderGlyph,
   folderContents,
   folderOfTab,
   kindLabel,
@@ -78,6 +79,18 @@ describe('folderColor', () => {
   it('stays the same when folders are put in another order', () => {
     const turned = [...tree].reverse();
     for (const f of ['Journal', 'Projects']) expect(folderColor(turned, f)).toBe(folderColor(tree, f));
+  });
+});
+
+describe('folderGlyph', () => {
+  it("is the folder's own, or one that goes with its name", () => {
+    const icons = [dir('Journal', [], { icon: { color: null, glyph: 'feather' } as FileNode['icon'] }), dir('Projects', [dir('Projects/Lamp', [])])];
+    expect(folderGlyph(icons, 'Journal')).toBe('feather');
+    expect(folderGlyph(icons, 'Projects')).toBe('wrench');
+    expect(folderGlyph(icons, 'Projects/Lamp')).toBe('folder');
+  });
+  it('ignores an icon this version does not know', () => {
+    expect(folderGlyph([dir('A', [], { icon: { color: null, glyph: 'sparkle' } as unknown as FileNode['icon'] })], 'A')).toBe('folder');
   });
 });
 

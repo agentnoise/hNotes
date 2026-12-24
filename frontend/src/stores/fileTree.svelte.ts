@@ -16,6 +16,7 @@ import { renamePinned } from './pins.svelte';
 import { getFolderOrder, orderFolders, renameFolderSettings } from './folderSettings.svelte';
 import { getSelectedPath, isSelected, clearSelection } from './selectedNote.svelte';
 import { renameSlips } from './slips.svelte';
+import { showToast } from './toast.svelte';
 import { closeTabsUnder, renameTabs, openTab, type OpenTabOptions } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
 import { SvelteSet } from 'svelte/reactivity';
@@ -239,10 +240,19 @@ export async function createNewNote(
   }
 }
 
+/** Say that a folder was made, with a button to open it. Making one doesn't
+ *  leave the page that is open. */
+export function announceNewFolder(path: string): void {
+  const open = async (): Promise<void> => {
+    const node = findNodeByPath(path);
+    if (node) await ensureOverviewNote(node);
+  };
+  showToast(`Folder "${path.split('/').pop()}" created`, open, 5000, 'Open');
+}
+
 /** Create a new folder in the given parent (or root).
  *  If a folder with the default name already exists, appends ' - 1', ' - 2', etc.
- *  After creation, the file tree is refreshed and the new folder's overview
- *  note is automatically opened in the editor. */
+ *  The page that is open stays open; a message offers to open the folder. */
 export async function createNewFolder(
   parentPath: string | null,
   name?: string,
@@ -270,18 +280,7 @@ export async function createNewFolder(
     // Refresh tree so the new folder's overview_path is available
     await refreshTree();
     refreshTags(); // Update tag index after folder create
-
-    // Auto-open the new folder's overview note in a tab (openTab drives
-    // the editor; setSelectedPath alone only highlights the tree).
-    const newNode = findNodeByPath(fullPath);
-    if (newNode?.is_dir && newNode.overview_path) {
-      openTab(newNode.overview_path);
-    } else if (newNode?.is_dir) {
-      // Fallback: construct the expected overview path and open it
-      const expectedOverviewPath = `${fullPath}/.${newNode.name}.md`;
-      openTab(expectedOverviewPath);
-    }
-
+    announceNewFolder(fullPath);
     return fullPath;
   } catch (err: unknown) {
     // Backend may still reject (race condition) — try once more
@@ -296,16 +295,7 @@ export async function createNewFolder(
         if (parentPath) expandPath(parentPath);
         await refreshTree();
         refreshTags(); // Update tag index after folder create
-
-        // Auto-open the new folder's overview note in a tab
-        const newNode = findNodeByPath(fullPath);
-        if (newNode?.is_dir && newNode.overview_path) {
-          openTab(newNode.overview_path);
-        } else if (newNode?.is_dir) {
-          const expectedOverviewPath = `${fullPath}/.${newNode.name}.md`;
-          openTab(expectedOverviewPath);
-        }
-
+        announceNewFolder(fullPath);
         return fullPath;
       } catch {
         // fall through to error handler

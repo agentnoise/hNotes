@@ -4,7 +4,7 @@
  * Pure functions over the file tree.
  */
 import type { FileNode } from '@app-types/index';
-import { ICON_COLORS, isIconColor, type IconColor } from '@constants/iconGlyphs';
+import { ICON_COLORS, isIconColor, isIconGlyph, type IconColor, type IconGlyph } from '@constants/iconGlyphs';
 import { FOLDER_PICTURES, STEADY_PICTURES } from '@constants/folderPictures';
 import { artworkUrl } from '@utils/artwork';
 import { getAssetUrl } from '@utils/assetUrls';
@@ -59,6 +59,42 @@ export function folderColor(tree: FileNode[], folder: string): IconColor {
   if (own) return own;
   const slot = assignSlots(topFolderNames(tree), ICON_COLORS.length).get(topFolder(folder));
   return slot === undefined ? 'neutral' : ICON_COLORS[slot];
+}
+
+/** A folder's color for letters and lines on paper; the tabs' are deeper. */
+export const folderInk = (tree: FileNode[], folder: string): string => `var(--color-icon-${folderColor(tree, folder)})`;
+
+/** Icons for folders with a well-known name, until the user picks one. */
+const USUAL_GLYPHS: [RegExp, IconGlyph][] = [
+  [/^inbox$/i, 'inbox'],
+  [/^(journal|diary|daily|daily notes|calendar)$/i, 'calendar-days'],
+  [/^(reading|books|library)$/i, 'book'],
+  [/^(learning|study|courses|school)$/i, 'graduation-cap'],
+  [/^(projects?|workshop|making)$/i, 'wrench'],
+  [/^(work|job)$/i, 'briefcase'],
+  [/^(areas?)$/i, 'layers'],
+  [/^(resources|references?)$/i, 'link'],
+  [/^(recipes|cooking|food)$/i, 'utensils'],
+  [/^(garden|gardening|plants|outdoors|nature)$/i, 'leaf'],
+  [/^(exercise|fitness|health|training)$/i, 'dumbbell'],
+  [/^(travel|trips)$/i, 'plane'],
+  [/^(people|contacts|family)$/i, 'users'],
+  [/^(finance|finances|money|budget)$/i, 'wallet'],
+  [/^(music|songs)$/i, 'music'],
+  [/^(photos|pictures|images)$/i, 'camera'],
+  [/^(home|house)$/i, 'home'],
+  [/^(ideas)$/i, 'zap'],
+  [/^(templates)$/i, 'copy'],
+  [/^archived?$/i, 'archive'],
+];
+
+/** The icon of a folder: the one the user gave it, or else one that goes with
+ *  its name. Unlike a color, subfolders don't take it over. */
+export function folderGlyph(tree: FileNode[], folder: string): IconGlyph {
+  const own = folder ? findFolder(tree, folder)?.icon?.glyph : undefined;
+  if (isIconGlyph(own)) return own;
+  const name = folder.split('/').pop() ?? '';
+  return USUAL_GLYPHS.find(([names]) => names.test(name))?.[1] ?? 'folder';
 }
 
 /** The picture of a folder, with the same rules: an id from FOLDER_PICTURES,

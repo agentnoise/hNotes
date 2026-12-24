@@ -50,6 +50,7 @@ vi.mock('@stores/linkUpdates.svelte', () => ({ applyLinkUpdates: vi.fn() }));
 
 vi.mock('@stores/noteEditor.svelte', () => ({ flushAutoSave: vi.fn(() => Promise.resolve()) }));
 
+import { getToast, handleUndo } from '@stores/toast.svelte';
 import { getFileTree, createNote, deleteNote, moveNote, batchTrash, batchMove } from '@api/client';
 import {
   getTree,
@@ -383,38 +384,21 @@ describe('fileTree store', () => {
       expect(getError()).toBe('Conflict');
     });
 
-    it('auto-opens overview note after folder creation', async () => {
+    it('leaves the open page alone, and offers to open the new folder', async () => {
       await refreshTree();
       vi.mocked(createNote).mockResolvedValue({ path: 'my-folder' });
-
-      // After tree refresh, the new folder comes back with overview_path
-      const refreshedTree: FileNode[] = [
+      vi.mocked(getFileTree).mockResolvedValue([
         ...mockFileTree,
-        {
-          name: 'my-folder',
-          path: 'my-folder',
-          is_dir: true,
-          children: [],
-          overview_path: 'my-folder/.my-folder.md',
-        },
-      ];
-      vi.mocked(getFileTree).mockResolvedValue(refreshedTree);
+        { name: 'my-folder', path: 'my-folder', is_dir: true, children: [], overview_path: 'my-folder/.my-folder.md' },
+      ]);
 
+      vi.mocked(openTab).mockClear();
       await createNewFolder(null, 'my-folder');
-      expect(openTab).toHaveBeenCalledWith('my-folder/.my-folder.md');
-    });
+      expect(openTab).not.toHaveBeenCalled();
+      expect(getToast()?.message).toBe('Folder "my-folder" created');
 
-    it('does not select overview path when folder node not found in refreshed tree', async () => {
-      await refreshTree();
-      vi.mocked(createNote).mockResolvedValue({ path: 'my-folder' });
-
-      // Tree refresh returns tree without the new folder (edge case)
-      vi.mocked(getFileTree).mockResolvedValue([...mockFileTree]);
-
-      await createNewFolder(null, 'my-folder');
-      // The folder node is not found in the refreshed tree, so no overview
-      // note is auto-selected. The folder is still created successfully.
-      expect(openTab).not.toHaveBeenCalledWith(expect.stringContaining('.my-folder.md'));
+      await handleUndo();
+      expect(openTab).toHaveBeenCalledWith('my-folder/.my-folder.md', {});
     });
   });
 

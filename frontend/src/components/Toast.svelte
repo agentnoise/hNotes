@@ -29,7 +29,7 @@
         onclick={onUndo}
         disabled={toast.undoInProgress}
       >
-        {toast.undoError ? 'Retry' : toast.undoInProgress ? 'Restoring…' : 'Undo'}
+        {toast.undoError ? 'Retry' : (toast.actionLabel ?? (toast.undoInProgress ? 'Restoring…' : 'Undo'))}
       </button>
     {/if}
     <button class="toast-dismiss-btn" onclick={onDismiss} aria-label="Dismiss">

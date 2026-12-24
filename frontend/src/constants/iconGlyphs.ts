@@ -184,6 +184,19 @@ export function glyphPageOf(glyph: IconGlyph | null): number {
   return Math.floor(idx / ICON_GLYPH_PAGE_SIZE);
 }
 
+/** The glyphs that say something about a folder: what the Notebook layout
+ *  offers for its tabs. The rest are buttons and arrows. */
+export const FOLDER_GLYPHS = [
+  'folder', 'inbox', 'home', 'calendar-days', 'book', 'bookmark', 'graduation-cap', 'pen-line',
+  'feather', 'brain', 'star', 'heart', 'target', 'flag', 'award', 'trophy',
+  'wrench', 'ruler', 'package', 'layers', 'lamp-desk', 'flask-conical', 'rocket', 'zap',
+  'code', 'terminal', 'database', 'cloud', 'bug', 'briefcase', 'users', 'wallet',
+  'shopping-cart', 'gift', 'coffee', 'utensils', 'dumbbell', 'activity', 'bike', 'footprints',
+  'car', 'plane', 'map', 'compass', 'leaf', 'trees', 'flower', 'sun',
+  'moon', 'snowflake', 'umbrella', 'music', 'camera', 'video', 'image', 'palette',
+  'message-square', 'mail', 'clock', 'list-checks', 'copy', 'link', 'lock', 'archive',
+] as const satisfies readonly IconGlyph[];
+
 /** Type guard for runtime validation (API responses, picker input). */
 export function isIconGlyph(value: unknown): value is IconGlyph {
   return typeof value === 'string' && (ICON_GLYPH_NAMES as readonly string[]).includes(value);

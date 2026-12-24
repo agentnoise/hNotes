@@ -316,6 +316,19 @@ const BOOK_SCREENS = [
         document.querySelector('.folder-page').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
       }),
   },
+  { name: 'folder-overview', url: '/notes/Projects/.Projects.md', see: '.nb-page .planner .line' },
+  { name: 'phone-folder-overview', url: '/notes/Projects/.Projects.md', see: '.nb-page .planner .line', width: 390 },
+  { name: 'folder-look', url: COPPER, see: '.look', open: (page) => page.click('.folder-title__icon') },
+  {
+    name: 'phone-folder-look',
+    url: COPPER,
+    see: '.look',
+    width: 390,
+    open: async (page) => {
+      await page.click('.nb-back');
+      await page.click('.folder-title__icon');
+    },
+  },
   { name: 'journal-tools', url: `/notes/Journal/Daily/${DAY}.md`, see: '.journal-page .folder-tools' },
   { name: 'selected', url: LAMP_NOTE, see: '.selection-bar', open: selectWord },
   {
@@ -575,19 +588,24 @@ async function checkBook(browser, origin, cookie, storage) {
     await pick('Garden log');
     await shows('Learning', 'Garden log.md');
   });
-  await step('Folders are made from the edge and from a folder, and the book turns to them', async () => {
+  await step('Folders are made from the edge and from a folder, and the open page stays', async () => {
     const make = async (name, button) => {
       await page.click(button);
       await page.waitForSelector('.modal-dialog:has-text("older")');
       await page.locator('.modal-dialog input[type="text"]').first().fill(name);
       await page.keyboard.press('Enter');
-      await page.waitForSelector(`.folder-page__name:text-is("${name}")`);
       await gone(page, '.modal-dialog');
+      await page.waitForSelector(`.toast-container:has-text("${name}")`);
+      if (page.url() !== here) throw new Error(`went to ${page.url()}`);
     };
+    let here = page.url();
     await make('Recipes', '.tab-new');
+    await page.click('.toast-container button:has-text("Open")');
     await page.waitForSelector('.tab--folder.tab--on:has-text("Recipes")');
-    await make('Bread', '.folder-tools button:has-text("New folder")');
-    await page.waitForSelector('.folder-page .trail:has-text("Recipes")');
+    await page.waitForSelector('.folder-page__name:text-is("Recipes")');
+    here = page.url();
+    await make('Bread', '.folder-tools [aria-label="New folder"]');
+    await page.waitForSelector('.folder-page .entry--folder:has-text("Bread")');
     await page.click('.tab--folder:has-text("Learning")');
     await page.click('.entry:has-text("Copper")');
     await at(page, 'Copper.md');
@@ -741,6 +759,24 @@ async function checkBook(browser, origin, cookie, storage) {
     }));
     if (now.join() !== wanted.join()) throw new Error(`tabs are ${now.join()}, not ${wanted.join()}`);
     return look.img === '/art/windmill.webp' && look.drawn === 1200 && look.tab.includes('plum');
+  });
+  await step('A folder gets another icon from its own page, and its tab shows it', async () => {
+    const drawn = () => page.locator('.tab--folder.tab--on svg').innerHTML();
+    const before = await drawn();
+    await page.click('.folder-title__icon');
+    await page.click('.look [aria-label="leaf"]');
+    await page.waitForSelector('.look [aria-label="leaf"][aria-pressed="true"]');
+    await page.keyboard.press('Escape');
+    await gone(page, '.look');
+    if ((await drawn()) === before) throw new Error('the tab kept its icon');
+    await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    return (await drawn()) !== before;
+  });
+  await step('A link has the color of the folder it goes to, or is dashed when there is no such note', async () => {
+    const line = (name) => page.locator(`.nb-page a.wikilink:has-text("${name}")`).first().evaluate((e) => getComputedStyle(e).borderBottom);
+    await page.waitForSelector('.nb-page a.wikilink');
+    const there = await line('Garden log');
+    if (!there.includes('solid')) throw new Error(there);
   });
   await step('A page picked in an unfolded folder leaves the left page as it is', async () => {
     await page.goto(`${origin}/notes/Projects/.Projects.md`, { waitUntil: 'networkidle' });

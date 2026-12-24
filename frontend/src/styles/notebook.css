@@ -670,6 +670,8 @@
   --nb-cover: #27424A;
   --nb-cover-hover: rgba(255, 255, 255, 0.12);
   --nb-stitch: rgba(255, 255, 255, 0.4);
+  --nb-dash: #7F8B85;
+  --nb-dash-cover: #B4C5C9;
   --nb-on-cover: #FFFFFF;
   --nb-seam: rgba(20, 40, 45, 0.4);
   --nb-focus: #F2B500;
@@ -694,6 +696,8 @@
 [data-layout="notebook"][data-theme="notebook-dark"] {
   --nb-cover: #10181B;
   --nb-stitch: rgba(255, 255, 255, 0.3);
+  --nb-dash: #7E8C91;
+  --nb-dash-cover: #7E8C91;
   --nb-on-cover: #E4E9E6;
   --nb-seam: rgba(0, 0, 0, 0.5);
   --nb-focus: #DCA91C;
@@ -829,6 +833,16 @@
 /* Room for the drop cap when the first paragraph is a single line. */
 [data-layout="notebook"] .nb-page .note-editor__measure.drop-cap .ProseMirror > p:first-of-type:not(:has(> br:only-child)) {
   min-height: 3.4em;
+}
+
+/* A note's first letter has the color of its folder, and a link that of the
+ * note it goes to (@utils/linkColors). Dashed: that note isn't there yet. */
+[data-layout="notebook"] .nb-page .note-editor__measure.drop-cap .ProseMirror > p.lead:first-of-type:first-letter,
+[data-layout="notebook"] .nb-page .note-editor__measure.drop-cap .ProseMirror > p:first-of-type:first-letter {
+  color: var(--page-color, var(--color-interactive));
+}
+[data-layout="notebook"] .nb-page.app-content a[data-wikilink].wikilink {
+  border-bottom: 2px dashed var(--color-text-tertiary);
 }
 
 /* The margin: kept chat answers and small pictures beside the paragraph

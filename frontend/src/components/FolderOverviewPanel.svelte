@@ -4,9 +4,12 @@
    * note's own text: counts, subfolders, recently changed notes, open tasks
    * and databases. Computed by the backend on each load
    * (`GET /folder-overview`); nothing is written into the note, so opening a
-   * folder never changes a file.
+   * folder never changes a file. In the Notebook layout `FolderPlanner` shows
+   * the lists.
    */
   import { getFolderOverview, type FolderOverview, type FolderSubfolder } from '@api/folderOverview';
+  import FolderPlanner from '@components/notebook/FolderPlanner.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { openTab } from '@stores/tabs.svelte';
   import { findNodeByPath, ensureOverviewNote, getTree } from '@stores/fileTree.svelte';
@@ -97,19 +100,21 @@
 </script>
 
 {#if overview}
-  <section class="folder-overview" aria-label="Folder overview">
+  <section class="folder-overview" class:folder-overview--planner={isNotebookLayout()} aria-label="Folder overview">
     <p class="fo-stats">
       {#each stats as s, i (s)}
         {#if i > 0}<span class="dot" aria-hidden="true"></span>{/if}
         <span>{s}</span>
       {/each}
-      {#if overview.last_modified !== null}
+      {#if overview.last_modified !== null && !isNotebookLayout()}
         <span class="dot" aria-hidden="true"></span>
         <span>updated {ago(overview.last_modified)}</span>
       {/if}
     </p>
 
-    {#if isEmpty}
+    {#if isNotebookLayout()}
+      <FolderPlanner {overview} {today} nameOf={noteLabel} onOpenFolder={openSubfolder} onChanged={() => reloadTick++} />
+    {:else if isEmpty}
       <p class="fo-empty">This folder is empty.</p>
     {:else}
       <div class="fo-grid">
@@ -185,6 +190,18 @@
     margin: 4px 0 28px;
     padding-bottom: 22px;
     border-bottom: 1px solid var(--color-border-strong);
+  }
+
+  .folder-overview--planner {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+  .folder-overview--planner .fo-stats {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 15px;
+    letter-spacing: 0;
   }
 
   .fo-stats {
