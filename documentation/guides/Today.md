@@ -30,6 +30,11 @@ folder, name format and template from **Settings → Daily Notes**.
 | Currently reading | With a Sources database (see [Sources](Sources.md)) in the reading folder: the sources marked Reading, the number to read and a link to all sources; **+ New source**. Without one: the most recently changed notes in your reading folder. |
 | Recently changed | The notes changed most recently in the workspace. |
 
+In the Notebook layout, each section's name is in the margin beside its list.
+The icons and small squares have the color of the folder a page or task is in,
+overdue tasks are red, and a task without a due date shows where it lives. Click
+**Active projects** or **Currently reading** to go to that folder.
+
 ## Task databases
 
 A database counts as a task database when it has a select column (the one

@@ -6,31 +6,15 @@
    */
   import type { FileNode } from '@app-types/index';
   import FolderEntries from './FolderEntries.svelte';
+  import PageIcon from '@components/notebook/PageIcon.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
   import { getUnfolded, toggleUnfolded } from '@stores/notebook.svelte';
   import { getHeadings } from '@stores/noteOutline.svelte';
-  import { folderColor, kindLabel, pageName } from '@utils/notebookPages';
+  import { kindLabel, pageName } from '@utils/notebookPages';
   import { formatShortDate } from '@utils/format';
-  import { getTree } from '@stores/fileTree.svelte';
-  import { tabKind } from '@stores/tabs.svelte';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
-  import BookOpen from 'lucide-svelte/icons/book-open';
-  import File from 'lucide-svelte/icons/file';
-  import FileText from 'lucide-svelte/icons/file-text';
-  import Folder from 'lucide-svelte/icons/folder';
-  import PenLine from 'lucide-svelte/icons/pen-line';
-  import Presentation from 'lucide-svelte/icons/presentation';
   import ArrowRight from 'lucide-svelte/icons/arrow-right';
-  import Table2 from 'lucide-svelte/icons/table-2';
-
-  const KIND_ICONS: Partial<Record<ReturnType<typeof tabKind>, typeof File>> = {
-    note: FileText,
-    database: Table2,
-    pdf: BookOpen,
-    writtenNote: PenLine,
-    whiteboard: Presentation,
-  };
 
   interface Props {
     nodes: FileNode[];
@@ -72,18 +56,15 @@
         >
           {#if node.is_dir}
             {@const count = (node.children ?? []).length}
-            <span class="entry__icon" style:color="var(--nb-tab-{folderColor(getTree(), node.path)})">
-              <Folder size={18} strokeWidth={1.8} fill="currentColor" aria-hidden="true" />
-            </span>
+            <PageIcon path={node.path} folder />
             <span class="entry__name">{node.name}</span>
             <span class="entry__about" title={inside(count)}>{count || 'empty'}</span>
             {#if count}
               {#if unfolded}<ChevronDown size={16} strokeWidth={2} aria-hidden="true" />{:else}<ChevronRight size={16} strokeWidth={2} aria-hidden="true" />{/if}
             {/if}
           {:else}
-            {@const Icon = KIND_ICONS[tabKind(node.path)] ?? File}
             {@const kind = kindLabel(node.path)}
-            <span class="entry__icon"><Icon size={18} strokeWidth={1.8} aria-hidden="true" /></span>
+            <PageIcon path={node.path} />
             <span class="entry__name">{pageName(node.path)}</span>
             {#if kind}<span class="entry__kind">{kind}</span>{/if}
             <span class="entry__about">{formatShortDate(node.modified)}</span>
@@ -171,12 +152,6 @@
 
   .entry--folder .entry__name {
     font-weight: 800;
-  }
-
-  .entry__icon {
-    flex: none;
-    display: flex;
-    color: var(--color-text-secondary);
   }
 
   /* The icon says it; this is for screen readers. */

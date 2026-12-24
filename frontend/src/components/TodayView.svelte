@@ -4,13 +4,16 @@
    * note as a live editor, then pinned items, active projects, open tasks,
    * currently reading and recently changed notes. Lists come from the
    * read-only folder-overview endpoint; nothing here writes a file except
-   * real edits in the daily note.
+   * real edits in the daily note. In the Notebook layout `TodayPlanner` shows
+   * the lists.
    */
   import OpenTaskRow from '@components/OpenTaskRow.svelte';
   import { openNewProject } from '@stores/newProject.svelte';
   import { openNewSource, openAddExistingSources, getSourcesVersion } from '@stores/sources.svelte';
   import { listSources, type SourcesList } from '@api/sources';
   import { readingNow, toReadCount, sourceMeta } from '@utils/sources';
+  import TodayPlanner from '@components/notebook/TodayPlanner.svelte';
+  import { isNotebookLayout } from '@stores/layout.svelte';
   import DailyNoteEmbed from '@components/DailyNoteEmbed.svelte';
   import { getFolderOverview, type FolderOverview, type FolderSubfolder } from '@api/folderOverview';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
@@ -137,6 +140,21 @@
 
     <DailyNoteEmbed onSaved={() => reloadTick++} />
 
+    {#if isNotebookLayout()}
+      <TodayPlanner
+        {today}
+        {workspace}
+        pins={pinRows}
+        {projectsFolder}
+        projects={projects && projectRows}
+        {readingFolder}
+        {reading}
+        {sources}
+        onOpenFolder={(path, overview) =>
+          openFolder(path, overview ?? (pathExists(overviewNotePath(path)) ? overviewNotePath(path) : null))}
+        onChanged={() => reloadTick++}
+      />
+    {:else}
     <div class="today__grid">
       <section class="today__block" aria-label="Pinned">
         <h2 class="stat-heading">Pinned</h2>
@@ -268,6 +286,7 @@
         {/if}
       </section>
     </div>
+    {/if}
   </div>
 </div>
 
