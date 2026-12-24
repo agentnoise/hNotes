@@ -14,6 +14,7 @@ import { overviewFolderOf, overviewNotePath, pathAfterMove } from '@utils/overvi
 import { renamePinned } from './pins.svelte';
 import { getFolderOrder, orderFolders, renameFolderSettings } from './folderSettings.svelte';
 import { getSelectedPath, isSelected, clearSelection } from './selectedNote.svelte';
+import { renameSlips } from './slips.svelte';
 import { closeTabsUnder, renameTabs, openTab, type OpenTabOptions } from './tabs.svelte';
 import { refreshTags } from './tags.svelte';
 import { SvelteSet } from 'svelte/reactivity';
@@ -350,6 +351,7 @@ export async function moveNode(oldPath: string, newPath: string): Promise<boolea
     renamePinned(oldPath, newPath);
     renameFolderSettings(oldPath, newPath);
     renameTabs(oldPath, newPath);
+    renameSlips(oldPath, newPath);
     const renamed = oldPath.split('/').pop() !== newPath.split('/').pop();
     applyLinkUpdates(result, renamed ? newPath : undefined);
     // Refresh tree and tags
@@ -391,6 +393,7 @@ export async function moveNodes(paths: string[], destination: string): Promise<n
     renamePinned(path, newPath);
     renameFolderSettings(path, newPath);
     renameTabs(path, newPath);
+    renameSlips(path, newPath);
   }
   applyLinkUpdates(result);
   await refreshTree();

@@ -36,13 +36,15 @@
   <FolderPictureBand {folder} {color} />
   <div class="folder-page__scroll">
     {#if parent}<FolderTrail folder={parent} onOpen={onOpenFolder} />{/if}
-    <h2 class="folder-page__name">{name}</h2>
-    <div class="folder-page__new" role="group" aria-label="Add to {name}">
-      {#each ['note', 'folder'] as const as type (type)}
-        <button type="button" onclick={() => openCreateItemModal(type, folder || null)} disabled={!getActiveWorkspace()}>
-          <Plus size={16} strokeWidth={2.2} aria-hidden="true" /> New {type}
-        </button>
-      {/each}
+    <div class="folder-page__top">
+      <h2 class="folder-page__name">{name}</h2>
+      <div class="folder-page__new" role="group" aria-label="Add to {name}">
+        {#each ['note', 'folder'] as const as type (type)}
+          <button type="button" onclick={() => openCreateItemModal(type, folder || null)} disabled={!getActiveWorkspace()}>
+            <Plus size={16} strokeWidth={2.2} aria-hidden="true" /> New {type}
+          </button>
+        {/each}
+      </div>
     </div>
 
     {#if entries.length}
@@ -66,13 +68,22 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 20px 28px 28px;
+    padding: 16px 28px 28px;
+  }
+
+  .folder-page__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 12px;
   }
 
   .folder-page__name {
-    margin: 0 0 12px;
+    flex: 1 1 auto;
+    margin: 0;
     font-family: var(--font-disp);
-    font-size: 36px;
+    font-size: 34px;
     font-weight: 800;
     line-height: 1.1;
     color: var(--color-text-heading);
@@ -92,7 +103,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 14px;
   }
 
   .folder-page__new button {
@@ -111,5 +121,12 @@
 
   .folder-page__new button:hover {
     background: var(--color-surface-hover);
+  }
+
+  /* Big enough for a finger. */
+  @media (pointer: coarse) {
+    .folder-page__new button {
+      min-height: 44px;
+    }
   }
 </style>

@@ -26,6 +26,7 @@
   import SettingsPages from '@components/notebook/SettingsPages.svelte';
   import TagsPage from '@components/notebook/TagsPage.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
+  import PageSlips from '@components/notebook/PageSlips.svelte';
   import {
     getLeaf,
     openLeaf,
@@ -49,8 +50,9 @@
     setBookOpen,
     watchWindowSize,
   } from '@stores/notebook.svelte';
-  import { getActiveTab, getLastOpened, openTab, tabKind, TAB_JOURNAL, TAB_TODAY, TAB_TRASH } from '@stores/tabs.svelte';
-  import { getTree, refreshTree, ensureOverviewNote, expandPath } from '@stores/fileTree.svelte';
+  import { getActiveTab, getLastOpened, isVirtualTab, openTab, tabKind, TAB_JOURNAL, TAB_TODAY, TAB_TRASH } from '@stores/tabs.svelte';
+  import { getTree, refreshTree, ensureOverviewNote, expandPath, pathExists } from '@stores/fileTree.svelte';
+  import { visitSlip } from '@stores/slips.svelte';
   import { getFolderTabs } from '@stores/folderSettings.svelte';
   import { closeFigure, getFigure } from '@stores/figure.svelte';
   import { getHeadings } from '@stores/noteOutline.svelte';
@@ -265,6 +267,10 @@
     const tab = active;
     untrack(() => {
       if (tab) rememberPage(tab);
+      // Today, the Trash and folders have places of their own to click.
+      if (tab && !isVirtualTab(tab) && !isOverviewNotePath(tab)) {
+        visitSlip(tab, (path) => getTree().length === 0 || pathExists(path));
+      }
       if (!isOnePage() || !tab || isOverviewNotePath(tab)) return;
       closeLeaf();
       turnTo('right');
@@ -499,6 +505,9 @@
 
 <div class="nb" class:nb--one={onePage} class:nb--whole={onePage && leaf !== null} style:--keyboard="{keyboard}px">
   <button type="button" class="nb-skip" onclick={skipToPage}>Skip to the page</button>
+  {#if !keyboard}
+    <div class="nb-slips"><PageSlips active={insert || figure || (onePage && leftShown) ? null : active} onOpen={openPage} /></div>
+  {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="nb-book" ontouchstart={onTouchStart} ontouchend={onTouchEnd} ontouchcancel={() => (touch = null)}>
     <!-- Always there, so a leaf can fold in and out of it. -->
@@ -701,10 +710,10 @@
   .nb {
     box-sizing: border-box;
     display: grid;
-    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 132px;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 132px;
     height: 100vh;
     height: calc(100dvh - var(--keyboard));
-    padding: 20px 0 0 24px;
+    padding: 8px 0 0 24px;
     overflow: hidden;
     background: var(--nb-cover);
     color: var(--color-text-primary);
@@ -747,7 +756,15 @@
 
   /* --- The book --- */
 
+  /* Over the right page, which is where they open. */
+  .nb-slips {
+    grid-area: 1 / 1;
+    min-width: 0;
+    padding: 0 8px 0 calc(min(42%, 560px) + 8px);
+  }
+
   .nb-book {
+    grid-area: 2 / 1;
     position: relative;
     display: flex;
     min-width: 0;
@@ -893,7 +910,7 @@
     justify-content: space-between;
     gap: 16px;
     min-height: 34px;
-    padding: 8px 28px;
+    padding: 14px 28px 6px;
     color: var(--color-text-secondary);
     font-size: 15px;
   }
@@ -966,10 +983,11 @@
   /* --- Tabs down the edge --- */
 
   .nb-tabs {
+    grid-area: 2 / 2;
     display: flex;
     flex-direction: column;
     gap: 5px;
-    padding: 20px 0;
+    padding: 14px 0;
     min-height: 0;
   }
 
@@ -1053,7 +1071,7 @@
   /* --- Under the book --- */
 
   .nb-bottom {
-    grid-column: 1;
+    grid-area: 3 / 1;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1081,8 +1099,13 @@
   /* --- One page at a time --- */
 
   .nb--one {
-    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 20px;
-    padding: 8px 0 0;
+    grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) 20px;
+    padding: 4px 0 0;
+  }
+
+  .nb--one .nb-slips {
+    grid-column: 1 / -1;
+    padding: 0;
   }
 
   .nb--one .nb-book {
@@ -1126,7 +1149,7 @@
   }
 
   .nb--one .nb-head {
-    padding: 0 12px;
+    padding: 8px 12px 0;
   }
 
   .nb-back {
@@ -1181,7 +1204,7 @@
   }
 
   .nb-bar {
-    grid-column: 1 / -1;
+    grid-area: 4 / 1 / auto / -1;
     display: flex;
     padding: 4px 8px max(6px, env(safe-area-inset-bottom));
   }
@@ -1212,7 +1235,7 @@
   }
 
   .nb-findsheet {
-    grid-column: 1 / -1;
+    grid-area: 3 / 1 / auto / -1;
     padding: 12px 16px 6px;
   }
 

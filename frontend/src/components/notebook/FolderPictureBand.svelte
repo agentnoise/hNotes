@@ -7,6 +7,7 @@
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { getFolderPictures, setFolderPicture } from '@stores/folderSettings.svelte';
+  import { getPictureSize } from '@stores/layout.svelte';
   import { folderPicture, otherPicture, pictureUrl } from '@utils/notebookPages';
   import { FOLDER_PICTURES } from '@constants/folderPictures';
   import Shuffle from 'lucide-svelte/icons/shuffle';
@@ -23,7 +24,7 @@
   let failed = $state<string | null>(null);
 </script>
 
-<div class="band" class:band--plain={!url || failed === url} style:background="var(--nb-tab-{color})">
+<div class="band band--{getPictureSize()}" class:band--plain={!url || failed === url} style:background="var(--nb-tab-{color})">
   {#if url && failed !== url}
     <img class="band__img" src={url} alt="" title={work ? `${work.title}. ${work.by}` : undefined} onerror={() => (failed = url)} />
   {/if}
@@ -46,8 +47,16 @@
     height: clamp(96px, 21vh, 200px);
   }
 
+  .band--medium {
+    height: clamp(76px, 13vh, 124px);
+  }
+
   .band--plain {
     height: 72px;
+  }
+
+  .band--small {
+    height: 56px;
   }
 
   .band__img {
@@ -61,7 +70,7 @@
   .band__shuffle {
     position: absolute;
     right: 12px;
-    bottom: 12px;
+    bottom: 9px;
     display: flex;
     align-items: center;
     justify-content: center;
