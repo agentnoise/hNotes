@@ -13,6 +13,7 @@ The choice is for this device only, so your phone and your computer can differ. 
 - **Folder tabs** open the folder's page on the left. Click a subfolder to unfold it in place. The arrow that appears beside it turns to the subfolder's own page.
 - **The bookmarks along the top** are the last five pages you used, each in its folder's color. A bookmark keeps its place, and a new page replaces the one you haven't used for longest.
 - **New folder:** the **+** under the folder tabs makes a main folder. **New note** and **New folder** on a folder's page add to that folder.
+- **Add files:** **Upload** on a folder's page brings Markdown files and PDFs into that folder, or drop them on the page. **More** has a new database or whiteboard, a whole folder or a ZIP to upload, and the folder as a ZIP to download.
 - **Today** opens the [Today](Today.md) page.
 - **Contents** folds out the whole file tree over the left page, with your tags, the trash and the workspace switcher. Choose a folder or a note and it opens as it does from its tab. `Esc` folds Contents away.
 - **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` asks the chat.

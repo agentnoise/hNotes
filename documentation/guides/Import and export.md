@@ -2,7 +2,7 @@
 
 ## Import
 
-Click **+** at the top of the file tree to import to the top level. To import into a folder, right-click it.
+Click **+** at the top of the file tree to import to the top level. To import into a folder, right-click it. In the Notebook layout, use **Upload** and **More** on the folder's page.
 
 | Choose | Brings in |
 |---|---|
@@ -12,8 +12,6 @@ Click **+** at the top of the file tree to import to the top level. To import in
 
 You can also drag files and folders in from your computer. See [Drag and drop in the file tree](Drag%20and%20drop%20in%20the%20file%20tree.md).
 
-To import PDFs into a folder, drag them onto it: **Import Files Here** in a folder's menu only offers Markdown files.
-
 Importing never replaces a note. If the name is taken, the new one gets a number, like `Notes-2`. When it's done, hnotes shows how many files came in and lists any that failed.
 
 ### From Obsidian
@@ -22,7 +20,7 @@ Import the vault's folder, or a ZIP of it. Obsidian's own settings are left out,
 
 ### From SiYuan
 
-Export from SiYuan as a ZIP, then use **+** and **Import from ZIP** at the top of the file tree. Notes, databases and images are converted.
+Export from SiYuan as a ZIP, then use **+** and **Import from ZIP** at the top of the file tree. Notes, databases and images are converted. It can only go to the top level, not into a folder.
 
 ## Export
 

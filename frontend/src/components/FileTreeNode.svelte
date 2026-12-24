@@ -32,11 +32,10 @@
   import { placeFolder } from '@stores/folderSettings.svelte';
   import { folderContents } from '@utils/notebookPages';
   import { restoreItem } from '@stores/trash.svelte';
-  import { startImport } from '@stores/import.svelte';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
-  import { openFilePicker, isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
-  import { extractMarkdownFiles } from '@utils/zipExtractor';
-  import { exportWorkspace, exportNote } from '@api/client';
+  import { isExternalFileDrag, readFilesFromDataTransfer, triggerBlobDownload } from '@utils/filePicker';
+  import { exportZip, importFiles, importFolder, importInto, importZip } from '@utils/transferFiles';
+  import { exportNote } from '@api/client';
   import { formatFileSize, formatRelativeTime } from '@utils/format';
   import { fileExtension, stripExtension } from '@utils/fileNames';
   import { isPluginFilePath } from '@utils/pluginFileViewers';
@@ -341,15 +340,7 @@
   async function handleExportFolderZip(): Promise<void> {
     contextMenu = null;
     showAddMenu = false;
-    const root = getActiveWorkspace()?.root_path;
-    try {
-      const blob = await exportWorkspace(root, node.path);
-      const name = node.name || 'folder';
-      triggerBlobDownload(blob, `${name}-export.zip`);
-      showToast('Export complete');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Export failed');
-    }
+    await exportZip(node.path);
   }
 
   /** Export this single note as a raw markdown file */
@@ -408,39 +399,19 @@
     contextMenu = null;
   }
 
-  async function handleImportFilesHere(): Promise<void> {
+  function handleImportFilesHere(): void {
     contextMenu = null;
-    const files = await openFilePicker({ accept: '.md,.markdown', multiple: true });
-    if (files.length === 0) return;
-    const root = getActiveWorkspace()?.root_path;
-    await startImport(files, node.path, root);
+    void importFiles(node.path);
   }
 
-  async function handleImportFolderHere(): Promise<void> {
+  function handleImportFolderHere(): void {
     contextMenu = null;
-    const files = await openFilePicker({ directory: true });
-    if (files.length === 0) return;
-    const root = getActiveWorkspace()?.root_path;
-    await startImport(files, node.path, root);
+    void importFolder(node.path);
   }
 
-  async function handleImportZipHere(): Promise<void> {
+  function handleImportZipHere(): void {
     contextMenu = null;
-    const zipFiles = await openFilePicker({ accept: '.zip', multiple: false });
-    if (zipFiles.length === 0) return;
-    const zipFile = zipFiles[0];
-    try {
-      const buffer = await zipFile.arrayBuffer();
-      const mdFiles = extractMarkdownFiles(buffer);
-      if (mdFiles.length === 0) {
-        showToast('No markdown files found in ZIP archive');
-        return;
-      }
-      const root = getActiveWorkspace()?.root_path;
-      await startImport(mdFiles, node.path, root);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not read ZIP file');
-    }
+    void importZip(node.path);
   }
 
   /** Handle confirm delete from modal */
@@ -636,11 +607,7 @@
     // External file drop — import files into this folder (or parent for files)
     if (currentIsExternal) {
       if (!isFolder) return;
-      const files = await readFilesFromDataTransfer(e.dataTransfer);
-      if (files.length > 0) {
-        const root = getActiveWorkspace()?.root_path;
-        await startImport(files, node.path, root);
-      }
+      await importInto(await readFilesFromDataTransfer(e.dataTransfer), node.path);
       return;
     }
 

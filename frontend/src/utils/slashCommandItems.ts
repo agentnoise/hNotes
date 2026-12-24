@@ -11,9 +11,9 @@ import { openAttributesModal } from '@stores/attributesModal.svelte';
 import { openCreateDatabaseModal } from '@stores/createDatabaseModal.svelte';
 import { openCreateItemModal } from '@stores/createItemModal.svelte';
 import { openCreateWhiteboardModal } from '@stores/createWhiteboardModal.svelte';
-import { navigateToDatabase } from '@stores/router.svelte';
+import { openTab } from '@stores/tabs.svelte';
 import { getSelectedPath } from '@stores/selectedNote.svelte';
-import { getTree } from '@stores/fileTree.svelte';
+import { getTree, refreshTree } from '@stores/fileTree.svelte';
 import { showToast } from '@stores/toast.svelte';
 import { openImagePicker } from '@stores/imagePicker.svelte';
 import { openPdfPicker } from '@stores/pdfPickerModal.svelte';
@@ -216,7 +216,8 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
         : undefined;
       openCreateDatabaseModal((response) => {
         editor.chain().focus().insertContent(`[[${response.path}]]`).run();
-        navigateToDatabase(response.path);
+        // The path comes without the file's ending.
+        void refreshTree().then(() => openTab(`${response.path}.hnotesdb`));
       }, folderPath);
     },
   },

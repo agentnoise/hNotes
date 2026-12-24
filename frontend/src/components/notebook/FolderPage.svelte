@@ -7,11 +7,10 @@
   import type { FileNode } from '@app-types/index';
   import { getActiveWorkspace } from '@stores/workspaceStore.svelte';
   import { getTree, isLoading } from '@stores/fileTree.svelte';
-  import { openCreateItemModal } from '@stores/createItemModal.svelte';
   import FolderPictureBand from '@components/notebook/FolderPictureBand.svelte';
   import FolderEntries from '@components/notebook/FolderEntries.svelte';
+  import FolderTools from '@components/notebook/FolderTools.svelte';
   import FolderTrail from '@components/notebook/FolderTrail.svelte';
-  import Plus from 'lucide-svelte/icons/plus';
   import { folderColor, folderContents, pageName } from '@utils/notebookPages';
 
   interface Props {
@@ -38,13 +37,7 @@
     {#if parent}<FolderTrail folder={parent} onOpen={onOpenFolder} />{/if}
     <div class="folder-page__top">
       <h2 class="folder-page__name">{name}</h2>
-      <div class="folder-page__new" role="group" aria-label="Add to {name}">
-        {#each ['note', 'folder'] as const as type (type)}
-          <button type="button" onclick={() => openCreateItemModal(type, folder || null)} disabled={!getActiveWorkspace()}>
-            <Plus size={16} strokeWidth={2.2} aria-hidden="true" /> New {type}
-          </button>
-        {/each}
-      </div>
+      <FolderTools {folder} {name} />
     </div>
 
     {#if entries.length}
@@ -97,36 +90,5 @@
   .folder-page__empty {
     margin: 0;
     color: var(--color-text-secondary);
-  }
-
-  .folder-page__new {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .folder-page__new button {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px 6px 9px;
-    border: 1px solid var(--color-border-secondary);
-    border-radius: 6px;
-    background: none;
-    color: var(--color-text-primary);
-    font-size: 15px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .folder-page__new button:hover {
-    background: var(--color-surface-hover);
-  }
-
-  /* Big enough for a finger. */
-  @media (pointer: coarse) {
-    .folder-page__new button {
-      min-height: 44px;
-    }
   }
 </style>

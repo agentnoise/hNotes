@@ -14,6 +14,7 @@
   import AiChatPanel from '@components/AiChatPanel.svelte';
   import BookLeaf from '@components/notebook/BookLeaf.svelte';
   import ArrangeFolders from '@components/notebook/ArrangeFolders.svelte';
+  import DropToUpload from '@components/notebook/DropToUpload.svelte';
   import FolderPage from '@components/notebook/FolderPage.svelte';
   import FigureSpread from '@components/notebook/FigureSpread.svelte';
   import FolderTrail from '@components/notebook/FolderTrail.svelte';
@@ -122,6 +123,8 @@
     const node = findFolder(getTree(), shownFolder);
     return node !== null && holdsAny(node, new Set(days.map((d) => d.path)));
   });
+  /** Where files dropped on the left page go. */
+  const addingTo = $derived(journalShown ? getJournalHome() : shownFolder);
   const leaf = $derived(getLeaf());
   const onePage = $derived(isOnePage());
   const across = $derived(opensAcross(active));
@@ -501,17 +504,19 @@
     <div class="nb-left" class:nb-left--shown={leftShown}>
       {#if folderShown}
         <div class="nb-under" inert={leaf !== null}>
-          {#if journalShown}
-            <JournalPage {active} onOpenFolder={openFolder} onOpenPage={openFromLeft} onGo={() => turnTo('right')} />
-          {:else}
-            <FolderPage
-              folder={shownFolder}
-              {active}
-              onOpenFolder={openFolder}
-              onOpenPage={openFromLeft}
-              onGo={() => turnTo('right')}
-            />
-          {/if}
+          <DropToUpload folder={addingTo} name={addingTo ? pageName(`${addingTo}.md`) : 'the top level'}>
+            {#if journalShown}
+              <JournalPage {active} onOpenFolder={openFolder} onOpenPage={openFromLeft} onGo={() => turnTo('right')} />
+            {:else}
+              <FolderPage
+                folder={shownFolder}
+                {active}
+                onOpenFolder={openFolder}
+                onOpenPage={openFromLeft}
+                onGo={() => turnTo('right')}
+              />
+            {/if}
+          </DropToUpload>
         </div>
       {/if}
       {#if insertLeft}
