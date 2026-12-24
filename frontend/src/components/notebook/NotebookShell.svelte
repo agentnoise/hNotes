@@ -21,7 +21,6 @@
   import MapPage from '@components/notebook/MapPage.svelte';
   import MarksPage from '@components/notebook/MarksPage.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
-  import PageMenu, { type PageMenuItem } from '@components/notebook/PageMenu.svelte';
   import RowPage from '@components/notebook/RowPage.svelte';
   import SettingsPages from '@components/notebook/SettingsPages.svelte';
   import TagsPage from '@components/notebook/TagsPage.svelte';
@@ -88,7 +87,9 @@
   } from '@utils/notebookPages';
   import type { FileNode } from '@app-types/index';
   import Bookmark from 'lucide-svelte/icons/bookmark';
-  import Ellipsis from 'lucide-svelte/icons/ellipsis';
+  import ImageIcon from 'lucide-svelte/icons/image';
+  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
+  import PanelTop from 'lucide-svelte/icons/panel-top';
   import History from 'lucide-svelte/icons/history';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import List from 'lucide-svelte/icons/list';
@@ -133,20 +134,6 @@
   const place = $derived(pagePlace(getTree(), active));
   const color = $derived(folderColor(getTree(), folder));
   const figure = $derived(getFigure());
-
-  /** What can be done with the open note, besides writing in it. */
-  const noteMenu = $derived.by((): PageMenuItem[] => {
-    const setBanner = getBannerAction();
-    return [
-      {
-        label: getCurrentBanner() ? 'Change the picture at the top…' : 'Picture at the top…',
-        run: () => setBanner?.(),
-        disabled: !setBanner,
-      },
-      { label: 'Keep the title in view', on: isMastheadFrozen(), run: toggleMastheadFrozen },
-      { label: 'Log to project…', run: openLogToProject },
-    ];
-  });
 
   /** Whether the folder is on the left page: not while a page uses both, and
    *  on a one-page window only when turned to. */
@@ -606,6 +593,31 @@
           <div class="nb-actions">
             {#if kind === 'note' && active}
               {@const pinned = isPinned(active)}
+              {@const pictureLabel = getCurrentBanner() ? 'Change the picture at the top' : 'Picture at the top'}
+              <button
+                type="button"
+                class="nb-icon"
+                aria-label={pictureLabel}
+                title={pictureLabel}
+                disabled={!getBannerAction()}
+                onclick={() => getBannerAction()?.()}
+              >
+                <ImageIcon size={18} strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                class="nb-icon"
+                class:nb-icon--on={isMastheadFrozen()}
+                aria-pressed={isMastheadFrozen()}
+                aria-label="Keep the title in view"
+                title="Keep the title in view"
+                onclick={toggleMastheadFrozen}
+              >
+                <PanelTop size={18} strokeWidth={2} />
+              </button>
+              <button type="button" class="nb-icon" aria-label="Log to project" title="Log to project" onclick={openLogToProject}>
+                <NotebookPen size={18} strokeWidth={2} />
+              </button>
               <button
                 type="button"
                 class="nb-icon"
@@ -620,7 +632,6 @@
               <button type="button" class="nb-icon" aria-label="Earlier versions" title="Earlier versions" onclick={() => openGitHistory(active)}>
                 <History size={18} strokeWidth={2} />
               </button>
-              <PageMenu label="More for this note" items={noteMenu}><Ellipsis size={18} strokeWidth={2} /></PageMenu>
             {/if}
             {#if !onePage}
               <button type="button" class="nb-link" aria-pressed={spread} onclick={() => useSpread(!spread)}>
@@ -873,7 +884,7 @@
     margin-left: 12px;
   }
 
-  /* Small buttons on the page and in its tools (PageMenu, WritingTools). */
+  /* Small buttons on the page and in its tools (WritingTools). */
   .nb :global(.nb-icon) {
     flex: none;
     display: flex;
@@ -900,6 +911,11 @@
   .nb--one :global(.nb-icon) {
     width: 40px;
     height: 40px;
+  }
+
+  /* Five of them, beside the folder's name. */
+  .nb--one .nb-actions :global(.nb-icon) {
+    width: 36px;
   }
 
   .nb-head,

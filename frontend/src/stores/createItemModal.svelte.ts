@@ -15,11 +15,12 @@
  * the caller can insert a [[wikilink]] into the current editor content.
  */
 
-import { createNewNote, createNewFolder } from './fileTree.svelte';
+import { createNewNote, createNewFolder, getCurrentRootPath } from './fileTree.svelte';
 import { refreshTree, findNodeByPath } from './fileTree.svelte';
 import { setSelectedPath } from './selectedNote.svelte';
 import { instantiateTemplate as storeInstantiateTemplate } from './templates.svelte';
-import { seedAutoAttributesIntoNote, seedFolderOverview } from './autoAttributesSeed';
+import { seedFolderOverview } from './autoAttributesSeed';
+import { finishTemplateNote } from './newNotePicture';
 import { createWrittenNote } from './writtenNote.svelte';
 import { navigateToWrittenNote } from './router.svelte';
 import { openTab } from './tabs.svelte';
@@ -105,12 +106,13 @@ export async function confirmCreateItem(name: string): Promise<void> {
       parentPath ?? undefined,
     );
     if (result) {
+      const root = getCurrentRootPath() || undefined;
       // §58 — seed auto-attributes into template-created notes / folder
-      // overviews (template frontmatter wins on key collisions).
+      // overviews, and a picture into notes (template frontmatter wins on key collisions).
       if (type === 'note') {
-        await seedAutoAttributesIntoNote(result.path);
+        await finishTemplateNote(result.path, root);
       } else if (type === 'folder') {
-        await seedFolderOverview(result.path);
+        await seedFolderOverview(result.path, root);
       }
       if (cb && type === 'note') {
         cb(stripMd(name));

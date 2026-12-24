@@ -22,6 +22,8 @@ import {
   toggleMastheadFrozen,
   isDropCapEnabled,
   setDropCapEnabled,
+  getNewNotePicture,
+  setNewNotePicture,
   isAutoAttributesEnabled,
   setAutoAttributesEnabled,
   getAutoAttributeRules,
@@ -63,7 +65,23 @@ describe('editorPrefs store — mastheadFrozen', () => {
     await openWorkspace();
     setMastheadFrozen(true);
     await flushWorkspaceConfig();
-    expect(putMock).toHaveBeenCalledWith('editor', { mastheadFrozen: true, dropCap: true }, '/ws/a');
+    expect(putMock).toHaveBeenCalledWith('editor', { mastheadFrozen: true, dropCap: true, newNotePicture: 'off' }, '/ws/a');
+  });
+});
+
+describe('editorPrefs store — newNotePicture', () => {
+  it('is off until chosen, also for a value it does not know', async () => {
+    expect(getNewNotePicture()).toBe('off');
+    await openWorkspace({ editor: { newNotePicture: 'moon' } });
+    expect(getNewNotePicture()).toBe('off');
+  });
+
+  it('is saved in the workspace and read back', async () => {
+    await openWorkspace({ editor: { newNotePicture: 'uploads' } });
+    expect(getNewNotePicture()).toBe('uploads');
+    setNewNotePicture('both');
+    await flushWorkspaceConfig();
+    expect(putMock).toHaveBeenCalledWith('editor', { mastheadFrozen: false, dropCap: true, newNotePicture: 'both' }, '/ws/a');
   });
 });
 
@@ -77,7 +95,7 @@ describe('editorPrefs store — dropCap', () => {
     setDropCapEnabled(false);
     expect(isDropCapEnabled()).toBe(false);
     await flushWorkspaceConfig();
-    expect(putMock).toHaveBeenCalledWith('editor', { mastheadFrozen: false, dropCap: false }, '/ws/a');
+    expect(putMock).toHaveBeenCalledWith('editor', { mastheadFrozen: false, dropCap: false, newNotePicture: 'off' }, '/ws/a');
   });
 });
 

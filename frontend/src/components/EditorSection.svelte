@@ -6,6 +6,7 @@
    *  - "Freeze masthead" — pins the masthead while the body scrolls (also
    *    mirrored by the pin button in the masthead byline).
    *  - "Drop cap" — large accent leader letter on a note's first paragraph.
+   *  - "Picture on new notes" — a random picture at the top of each new note.
    *  - "Auto attributes" (§58) — seed new markdown notes with folder/name-scoped
    *    frontmatter attributes and tags (rule editor extracted to
    *    AutoAttributeRulesEditor).
@@ -15,6 +16,9 @@
     setMastheadFrozen,
     isDropCapEnabled,
     setDropCapEnabled,
+    getNewNotePicture,
+    setNewNotePicture,
+    type NewNotePicture,
     isAutoAttributesEnabled,
     setAutoAttributesEnabled,
   } from '@stores/editorPrefs.svelte';
@@ -32,6 +36,13 @@
   const DROP_CAP_OPTIONS: { value: boolean; label: string; hint: string }[] = [
     { value: false, label: 'Off', hint: 'Plain first paragraph' },
     { value: true, label: 'On', hint: 'Accent leader letter on the first paragraph' },
+  ];
+
+  const PICTURE_OPTIONS: { value: NewNotePicture; label: string; hint: string }[] = [
+    { value: 'off', label: 'Off', hint: 'New notes have no picture' },
+    { value: 'artwork', label: 'Artwork', hint: 'One of the artworks in hnotes' },
+    { value: 'uploads', label: 'My images', hint: 'An image added to this workspace' },
+    { value: 'both', label: 'Both', hint: 'Any of them' },
   ];
 
   const AUTO_ATTRS_OPTIONS: { value: boolean; label: string; hint: string }[] = [
@@ -80,6 +91,24 @@
   </div>
 
   <div class="pref-row">
+    <span class="pref-label" id="new-picture-label">Picture on new notes</span>
+    <div class="seg seg--four" role="group" aria-labelledby="new-picture-label">
+      {#each PICTURE_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="seg-option"
+          class:active={getNewNotePicture() === opt.value}
+          aria-pressed={getNewNotePicture() === opt.value}
+          onclick={() => setNewNotePicture(opt.value)}
+        >
+          <span class="seg-option-label">{opt.label}</span>
+          <span class="seg-option-hint">{opt.hint}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+
+  <div class="pref-row">
     <span class="pref-label" id="auto-attrs-label">Auto attributes</span>
     <div class="seg" role="group" aria-labelledby="auto-attrs-label">
       {#each AUTO_ATTRS_OPTIONS as opt (opt.value)}
@@ -102,8 +131,8 @@
   {/if}
 
   <p class="pref-helper">
-    Applies to the note editor. You can also toggle Freeze from the pin button
-    in a note's masthead.
+    Applies to the note editor. You can also freeze the masthead with the
+    button at the top of a note.
   </p>
 </div>
 
@@ -136,6 +165,11 @@
     display: flex;
     gap: 8px;
     flex: 1;
+  }
+
+  .seg--four {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
   }
 
   .seg-option {

@@ -5,7 +5,7 @@ A line written in the journal can also go into a project's build log, without mo
 ## Using it
 
 1. In a note (often the daily note, in its tab or in Today's daily-note box), select text, or just put the cursor in a paragraph.
-2. Choose **Log to project…** from the editor toolbar's **⋯** menu, or **Log to Project…** in the command palette (Ctrl+/).
+2. Choose **Log to project…** from the editor toolbar's **⋯** menu (in the Notebook layout, the notebook button at the top of the page), or **Log to Project…** in the command palette (Ctrl+/).
 3. The dialog shows the entry (editable markdown), the day it goes under, and the projects: the folders in Today's projects folder (Settings → Today; default `Projects/Active`, then `Projects`), most recently changed first. Type to filter, then Enter or click a project.
 
 The day is the note's own date when its name is one (`2026-12-18.md`, a daily note), else today; it can be changed in the dialog.

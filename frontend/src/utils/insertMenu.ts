@@ -12,6 +12,12 @@ export interface InsertItem extends SlashCommandItem {
 /** In the tools already, so only listed when typed for. */
 const BY_NAME_ONLY = ['bold', 'italic'];
 
+/** These have a button of their own next to Insert. "/" lists them too. */
+const ON_THE_BAR = [
+  'heading1', 'heading2', 'heading3', 'bulletList', 'numberedList', 'taskList',
+  'blockquote', 'callout', 'codeBlock', 'horizontalRule', 'image', 'table',
+];
+
 const COMMANDS = 'Commands';
 const PLUGINS = 'From plugins';
 
@@ -100,6 +106,11 @@ export function insertItems(query: string): InsertItem[] {
         : item.group !== COMMANDS && !BY_NAME_ONLY.includes(item.id),
     )
     .sort((a, b) => rank(a) - rank(b));
+}
+
+/** What the Insert button lists: everything that isn't on the bar beside it. */
+export function insertButtonItems(): InsertItem[] {
+  return insertItems('').filter((item) => !ON_THE_BAR.includes(item.id));
 }
 
 /** The item Enter should pick: the first one whose name starts with what was
