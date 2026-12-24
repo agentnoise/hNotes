@@ -2,19 +2,19 @@
   /**
    * NotebookShell — the frame of the Notebook layout: an open book with tabs
    * down its edge. The left page is the folder, the right page is whatever
-   * AppRouter shows. Today, Contents and Chat fold over the left page. The
+   * AppRouter shows. Contents and conversations fold over the left page. The
    * Index and Settings take both pages, over the open page. A
    * narrow window shows one page at a time, with strips for tabs and a bar at
    * the bottom. The counterpart of AppShell (Classic).
    */
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
   import AppRouter from '@components/AppRouter.svelte';
   import FileTree from '@components/FileTree.svelte';
   import TagsPanel from '@components/TagsPanel.svelte';
-  import AiChatPanel from '@components/AiChatPanel.svelte';
   import BookLeaf from '@components/notebook/BookLeaf.svelte';
   import ArrangeFolders from '@components/notebook/ArrangeFolders.svelte';
   import DropToUpload from '@components/notebook/DropToUpload.svelte';
+  import FolderGlyph from '@components/notebook/FolderGlyph.svelte';
   import FolderPage from '@components/notebook/FolderPage.svelte';
   import FigureSpread from '@components/notebook/FigureSpread.svelte';
   import FolderTrail from '@components/notebook/FolderTrail.svelte';
@@ -23,6 +23,7 @@
   import MarksPage from '@components/notebook/MarksPage.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
   import RowPage from '@components/notebook/RowPage.svelte';
+  import TalkPage from '@components/notebook/TalkPage.svelte';
   import SettingsPages from '@components/notebook/SettingsPages.svelte';
   import TagsPage from '@components/notebook/TagsPage.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
@@ -76,6 +77,7 @@
   import {
     findFolder,
     folderColor,
+    folderInk,
     folderOfTab,
     holdsAny,
     isWithin,
@@ -87,17 +89,21 @@
     tabOf,
   } from '@utils/notebookPages';
   import type { FileNode } from '@app-types/index';
+  import { openConversations } from '@stores/talk.svelte';
+  import { colorLinks } from '@utils/linkColors';
+  import { resolveWikilink } from '@utils/wikilinkResolver';
   import Bookmark from 'lucide-svelte/icons/bookmark';
   import ImageIcon from 'lucide-svelte/icons/image';
   import NotebookPen from 'lucide-svelte/icons/notebook-pen';
   import PanelTop from 'lucide-svelte/icons/panel-top';
   import History from 'lucide-svelte/icons/history';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
+  import Hash from 'lucide-svelte/icons/hash';
   import List from 'lucide-svelte/icons/list';
   import Plus from 'lucide-svelte/icons/plus';
+  import Settings from 'lucide-svelte/icons/settings';
   import Sun from 'lucide-svelte/icons/sun';
   import Search from 'lucide-svelte/icons/search';
-  import MessageCircle from 'lucide-svelte/icons/message-circle';
 
   /** More tabs than this don't fit the edge; the rest are in Contents. */
   const MAX_FOLDER_TABS = 14;
@@ -137,6 +143,19 @@
   const place = $derived(pagePlace(getTree(), active));
   const color = $derived(folderColor(getTree(), folder));
   const figure = $derived(getFigure());
+
+  /** Links to other notes are underlined in the color of the note's folder. */
+  let sheet: HTMLElement | null = $state(null);
+  $effect(() => {
+    const tree = getTree();
+    if (!sheet) return;
+    return colorLinks(sheet, (target) => {
+      const note = resolveWikilink(target, tree);
+      if (!note?.exists) return null;
+      const from = folderOfTab(note.path);
+      return from ? folderInk(tree, from) : 'var(--color-text-primary)';
+    });
+  });
 
   /** Whether the folder is on the left page: not while a page uses both, and
    *  on a one-page window only when turned to. */
@@ -478,7 +497,12 @@
   }
 </script>
 
-{#snippet edgeTab(label: string, background: string, on: boolean, onclick: () => void, extra: string)}
+{#snippet sunIcon()}<Sun size={19} strokeWidth={2} aria-hidden="true" />{/snippet}
+{#snippet listIcon()}<List size={19} strokeWidth={2} aria-hidden="true" />{/snippet}
+{#snippet tagsIcon()}<Hash size={19} strokeWidth={2} aria-hidden="true" />{/snippet}
+{#snippet settingsIcon()}<Settings size={19} strokeWidth={2} aria-hidden="true" />{/snippet}
+
+{#snippet edgeTab(label: string, background: string, on: boolean, onclick: () => void, extra: string, icon: Snippet)}
   <button
     type="button"
     class="tab {extra}"
@@ -489,6 +513,7 @@
     disabled={!ready && extra !== 'tab--settings'}
     {onclick}
   >
+    {#if !onePage}{@render icon()}{/if}
     <span class="tab__label">{label}</span>
   </button>
 {/snippet}
@@ -552,6 +577,7 @@
               {arranging ? 'Done' : 'Arrange'}
             </button>
             <button type="button" onclick={() => openPage(TAB_JOURNAL)} disabled={!ready}>Days of the journal</button>
+            {#if getIsConfigured()}<button type="button" onclick={openConversations} disabled={!ready}>Conversations</button>{/if}
             <button type="button" onclick={() => openPage(TAB_TRASH)} disabled={!ready}>Trash</button>
             {#if onePage}
               <button type="button" onclick={openGraph} disabled={!ready}>Index</button>
@@ -560,8 +586,8 @@
           </div>
         </BookLeaf>
       {:else if leaf === 'chat'}
-        <BookLeaf label="Chat" bare={getIsConfigured()}>
-          <AiChatPanel />
+        <BookLeaf label="Conversation" bare>
+          <TalkPage />
         </BookLeaf>
       {/if}
     </div>
@@ -652,7 +678,7 @@
               <NoteOutline note={active} />
             </aside>
           {/if}
-          <main class="app-content nb-page">
+          <main bind:this={sheet} class="app-content nb-page" style:--page-color={folder ? folderInk(getTree(), folder) : undefined}>
             <AppRouter />
           </main>
         </div>
@@ -670,27 +696,28 @@
 
   <nav class="nb-tabs" aria-label="Notebook tabs">
     {#if !onePage}
-      {@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !insert, showToday, 'tab--today')}
-      {@render edgeTab('Contents', 'var(--nb-tab-plain)', leaf === 'contents', () => toggleLeaf('contents'), 'tab--plain')}
+      {@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !insert, showToday, 'tab--today', sunIcon)}
+      {@render edgeTab('Contents', 'var(--nb-tab-plain)', leaf === 'contents', () => toggleLeaf('contents'), 'tab--plain', listIcon)}
       <span class="nb-gap"></span>
     {/if}
     {#each folders as f (f.path)}
-      {@render edgeTab(f.name, `var(--nb-tab-${folderColor(getTree(), f.path)})`, tab === f.path && !insert, () => openFolder(f), 'tab--folder')}
+      {#snippet glyph()}<FolderGlyph folder={f.path} size={19} />{/snippet}
+      {@render edgeTab(f.name, `var(--nb-tab-${folderColor(getTree(), f.path)})`, tab === f.path && !insert, () => openFolder(f), 'tab--folder', glyph)}
     {/each}
     <button
       type="button"
       class="tab-new"
       aria-label="New folder"
-      title="New folder"
+      title={onePage ? 'New folder' : undefined}
       disabled={!ready}
       onclick={() => openCreateItemModal('folder', null)}
     >
-      <Plus size={onePage ? 14 : 18} strokeWidth={2.4} aria-hidden="true" />
+      {#if onePage}<Plus size={14} strokeWidth={2.4} aria-hidden="true" />{:else}New folder{/if}
     </button>
     {#if !onePage}
       <span class="nb-fill"></span>
-      {@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain')}
-      {@render edgeTab('Settings', 'var(--nb-tab-plain)', insert === 'settings', toggleSettings, 'tab--plain tab--settings')}
+      {@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain', tagsIcon)}
+      {@render edgeTab('Settings', 'var(--nb-tab-plain)', insert === 'settings', toggleSettings, 'tab--plain tab--settings', settingsIcon)}
     {/if}
   </nav>
 
@@ -706,18 +733,12 @@
         <Sun size={20} strokeWidth={2} aria-hidden="true" /> Today
       </button>
       <button type="button" aria-pressed={findOpen} onclick={() => (findOpen = !findOpen)} disabled={!ready}>
-        <Search size={20} strokeWidth={2} aria-hidden="true" /> Find
-      </button>
-      <button type="button" aria-pressed={leaf === 'chat'} onclick={() => toggleLeaf('chat')}>
-        <MessageCircle size={20} strokeWidth={2} aria-hidden="true" /> Chat
+        <Search size={20} strokeWidth={2} aria-hidden="true" /> Find or ask
       </button>
     </nav>
   {:else}
     <div class="nb-bottom">
       <FindBar />
-      <button type="button" class="nb-chat" aria-pressed={leaf === 'chat'} onclick={() => toggleLeaf('chat')}>
-        {leaf === 'chat' ? 'Fold chat away' : 'Open chat'}
-      </button>
     </div>
   {/if}
 </div>
@@ -885,7 +906,7 @@
     margin-left: auto;
   }
 
-  .nb-actions .nb-link {
+  .nb-actions :global(.nb-link.nb-link) {
     margin-left: 12px;
   }
 
@@ -944,7 +965,7 @@
     border-top: 1px solid var(--color-border-primary);
   }
 
-  .nb-link {
+  .nb :global(.nb-link) {
     min-width: 0;
     padding: 0;
     border: none;
@@ -959,11 +980,11 @@
     white-space: nowrap;
   }
 
-  .nb-link:hover:not(:disabled) {
+  .nb :global(.nb-link:hover:not(:disabled)) {
     color: var(--color-text-primary);
   }
 
-  .nb-link:disabled {
+  .nb :global(.nb-link:disabled) {
     visibility: hidden;
   }
 
@@ -1013,10 +1034,14 @@
   }
 
   .tab {
+    container-type: size;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     flex: 0 1 56px;
     min-height: 26px;
-    width: 116px;
-    padding: 0 14px;
+    width: 122px;
+    padding: 0 8px 0 11px;
     border: none;
     border-radius: 0 8px 8px 0;
     background: var(--tab-bg);
@@ -1029,8 +1054,12 @@
     transition: width 0.15s ease;
   }
 
+  .tab :global(svg) {
+    flex: none;
+  }
+
   .tab:hover:not(:disabled) {
-    width: 122px;
+    width: 127px;
   }
 
   .tab--on,
@@ -1059,26 +1088,40 @@
     flex: 0 0 auto;
     display: flex;
     align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 34px;
-    padding: 0;
-    border: none;
+    width: 122px;
+    height: 42px;
+    padding: 0 11px;
+    border: 1.5px dashed var(--nb-dash-cover);
+    border-left: none;
     border-radius: 0 8px 8px 0;
-    background: var(--nb-cover-hover);
+    background: none;
     color: var(--nb-on-cover);
+    font-size: 16px;
     cursor: pointer;
   }
 
   .tab-new:hover:not(:disabled) {
-    width: 50px;
+    background: var(--nb-cover-hover);
   }
 
   .tab__label {
-    display: block;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
+  }
+
+  /* Many folders: the tabs get lower, with room for one line. */
+  @container (max-height: 38px) {
+    .tab__label {
+      display: block;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 
   .nb-gap {
@@ -1098,23 +1141,6 @@
     justify-content: center;
     gap: 12px;
     padding: 14px 0 16px;
-  }
-
-  .nb-chat {
-    height: 42px;
-    padding: 0 16px;
-    border: 1px solid var(--nb-on-cover);
-    border-radius: 6px;
-    background: none;
-    color: var(--nb-on-cover);
-    font-size: 16px;
-    font-weight: 700;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .nb-chat:hover {
-    background: var(--nb-cover-hover);
   }
 
   /* --- One page at a time --- */
@@ -1209,8 +1235,10 @@
 
   .nb--one .tab-new,
   .nb--one .tab-new:hover {
+    justify-content: center;
     width: 20px;
     height: 44px;
+    padding: 0;
   }
 
   .nb--one .tab--on {

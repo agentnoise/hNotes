@@ -9,6 +9,7 @@
   import { getTree, isLoading } from '@stores/fileTree.svelte';
   import FolderPictureBand from '@components/notebook/FolderPictureBand.svelte';
   import FolderEntries from '@components/notebook/FolderEntries.svelte';
+  import FolderTitle from '@components/notebook/FolderTitle.svelte';
   import FolderTools from '@components/notebook/FolderTools.svelte';
   import FolderTrail from '@components/notebook/FolderTrail.svelte';
   import { folderColor, folderContents, pageName } from '@utils/notebookPages';
@@ -35,10 +36,7 @@
   <FolderPictureBand {folder} {color} />
   <div class="folder-page__scroll">
     {#if parent}<FolderTrail folder={parent} onOpen={onOpenFolder} />{/if}
-    <div class="folder-page__top">
-      <h2 class="folder-page__name">{name}</h2>
-      <FolderTools {folder} {name} />
-    </div>
+    <FolderTitle {folder} {name} />
 
     {#if entries.length}
       <div class="folder-page__list">
@@ -47,6 +45,7 @@
     {:else if !isLoading()}
       <p class="folder-page__empty">Nothing in here yet.</p>
     {/if}
+    <FolderTools {folder} {name} />
   </div>
 </div>
 
@@ -61,26 +60,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 16px 28px 28px;
-  }
-
-  .folder-page__top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    margin-bottom: 12px;
-  }
-
-  .folder-page__name {
-    flex: 1 1 auto;
-    margin: 0;
-    font-family: var(--font-disp);
-    font-size: 34px;
-    font-weight: 800;
-    line-height: 1.1;
-    color: var(--color-text-heading);
-    overflow-wrap: anywhere;
+    padding: 16px 28px 0;
   }
 
   .folder-page__list {

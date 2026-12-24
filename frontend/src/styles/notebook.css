@@ -670,6 +670,8 @@
   --nb-cover: #27424A;
   --nb-cover-hover: rgba(255, 255, 255, 0.12);
   --nb-stitch: rgba(255, 255, 255, 0.4);
+  --nb-dash: #7F8B85;
+  --nb-dash-cover: #B4C5C9;
   --nb-on-cover: #FFFFFF;
   --nb-seam: rgba(20, 40, 45, 0.4);
   --nb-focus: #F2B500;
@@ -694,6 +696,8 @@
 [data-layout="notebook"][data-theme="notebook-dark"] {
   --nb-cover: #10181B;
   --nb-stitch: rgba(255, 255, 255, 0.3);
+  --nb-dash: #7E8C91;
+  --nb-dash-cover: #7E8C91;
   --nb-on-cover: #E4E9E6;
   --nb-seam: rgba(0, 0, 0, 0.5);
   --nb-focus: #DCA91C;
@@ -831,6 +835,16 @@
   min-height: 3.4em;
 }
 
+/* A note's first letter has the color of its folder, and a link that of the
+ * note it goes to (@utils/linkColors). Dashed: that note isn't there yet. */
+[data-layout="notebook"] .nb-page .note-editor__measure.drop-cap .ProseMirror > p.lead:first-of-type:first-letter,
+[data-layout="notebook"] .nb-page .note-editor__measure.drop-cap .ProseMirror > p:first-of-type:first-letter {
+  color: var(--page-color, var(--color-interactive));
+}
+[data-layout="notebook"] .nb-page.app-content a[data-wikilink].wikilink {
+  border-bottom: 2px dashed var(--color-text-tertiary);
+}
+
 /* The margin: kept chat answers and small pictures beside the paragraph
  * before them. @utils/marginLayout puts them there and sets data-margin. */
 [data-layout="notebook"] .note-editor__measure[data-margin] {
@@ -860,13 +874,16 @@
 
 [data-layout="notebook"] .callout[data-callout="chat" i] {
   margin: 4px 0 18px;
-  padding: 10px 12px;
-  border: 1px solid var(--nb-chat);
-  border-radius: 6px;
+  padding: 0 0 0 14px;
+  border: none;
+  border-left: 2px solid var(--nb-chat);
+  border-radius: 0;
   background: none;
 }
 [data-layout="notebook"] .note-editor__measure[data-margin] .ProseMirror > .node-callout > .callout[data-callout="chat" i] {
   margin: 4px 0 0;
+  padding: 0;
+  border: none;
 }
 [data-layout="notebook"] .callout[data-callout="chat" i] .callout__head {
   flex-wrap: wrap;

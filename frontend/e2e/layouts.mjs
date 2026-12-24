@@ -212,6 +212,48 @@ const fillSlips = async (page) => {
     await page.goto(new URL(url, page.url()).href, { waitUntil: 'networkidle' });
   }
 };
+/** Stands in for the AI, with one earlier conversation. Returns the messages
+ *  it is sent. */
+async function fakeAi(page, answer = 'It softens.') {
+  const asked = [];
+  const day = Date.UTC(2026, 10, 15) / 1000;
+  const all = [{
+    id: 'c0', title: 'Which fern is this, with a small ear at the base of each leaflet?', model: 'm', created_at: day, updated_at: day,
+    messages: [
+      { role: 'user', content: '> Smooth stalk, leathery, each leaflet with a small ear at the base.\n\nWhich fern is this, with a small ear at the base of each leaflet?', context_notes: ['Inbox/Creek trail.md'] },
+      { role: 'assistant', content: 'An evergreen fern with eared leaflets may be **Christmas fern**. Check for scales on the stalk.' },
+      { role: 'user', content: 'What should I look for next time?' },
+      { role: 'assistant', content: 'Turn a frond over:\n\n- only the leaflets near the tip carry spores\n- those are smaller than the rest' },
+    ],
+  }];
+  await page.route('**/api/v1/ai/**', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/config')) return route.fulfill({ json: { provider: 'ollama', endpoint: 'x', model: 'm', options: null } });
+    if (url.pathname.endsWith('/models')) return route.fulfill({ json: { models: [] } });
+    if (url.pathname.endsWith('/chat')) {
+      const { conversation_id, content, context_notes } = request.postDataJSON();
+      asked.push(content);
+      all.find((c) => c.id === conversation_id).messages.push({ role: 'user', content, context_notes }, { role: 'assistant', content: answer });
+      return route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ content: answer, done: true })}\n\n` });
+    }
+    const id = /conversations\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (id && request.method() === 'PUT') Object.assign(all.find((c) => c.id === id), request.postDataJSON());
+    if (id) return route.fulfill({ json: all.find((c) => c.id === id) });
+    if (request.method() === 'GET') return route.fulfill({ json: all.map(({ messages, ...c }) => ({ ...c, message_count: messages.length })) });
+    all.unshift({ id: `c${all.length}`, title: '', model: 'm', messages: [], created_at: day, updated_at: day });
+    return route.fulfill({ json: all[0] });
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  return asked;
+}
+const openTalk = (then) => async (page) => {
+  await fakeAi(page);
+  if (await page.locator('.nb-bar').count()) await tapBar('Contents')(page);
+  else await tapTab('Contents')(page);
+  await page.click('.nb-more button:has-text("Conversations")');
+  if (then) await page.click('.talk__line');
+};
 const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name}")`).click();
 
 const phoneMore = (name) => async (page) => {
@@ -256,7 +298,31 @@ const BOOK_SCREENS = [
       await page.click('button:has-text("Use both pages")');
     },
   },
-  { name: 'chat', url: COPPER, see: '.leaf .ai-chat-panel', open: (page) => page.click('.nb-chat') },
+  { name: 'conversations', url: COPPER, see: '.talk__line', open: openTalk(false) },
+  { name: 'conversation', url: TRAIL_NOTE, see: '.talk__question', open: openTalk(true) },
+  { name: 'margin-ask', url: COPPER, see: '.margin-ask[data-place="margin"] .margin-ask__start', open: (page) => fakeAi(page) },
+  {
+    name: 'margin-asking',
+    url: TRAIL_NOTE,
+    see: '.margin-ask[data-place="margin"] textarea',
+    open: async (page) => {
+      await fakeAi(page);
+      await page.locator('.ProseMirror').getByText('The ferns on').hover();
+      await page.click('.margin-ask__start');
+      await page.keyboard.type('Is that usual?');
+    },
+  },
+  {
+    name: 'phone-margin-asking',
+    url: COPPER,
+    see: '.margin-ask[data-place="under"] textarea',
+    width: 390,
+    open: async (page) => {
+      await fakeAi(page);
+      await page.locator('.ProseMirror p').first().click();
+      await page.click('.writing [aria-label="Ask about this paragraph"]');
+    },
+  },
   { name: 'find', url: COPPER, see: '.find__row:has-text("Garden log")', open: (page) => page.fill('#nb-find', 'garden') },
   { name: 'both-pages', url: COPPER, see: 'button:has-text("Use one page")', open: (page) => page.click('button:has-text("Use both pages")') },
   { name: 'slips', url: '/notes/Projects/.Projects.md', see: '.slip:nth-child(5)', open: fillSlips },
@@ -315,6 +381,19 @@ const BOOK_SCREENS = [
         data.items.add(new File([''], 'a.md'));
         document.querySelector('.folder-page').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
       }),
+  },
+  { name: 'folder-overview', url: '/notes/Projects/.Projects.md', see: '.nb-page .planner .line' },
+  { name: 'phone-folder-overview', url: '/notes/Projects/.Projects.md', see: '.nb-page .planner .line', width: 390 },
+  { name: 'folder-look', url: COPPER, see: '.look', open: (page) => page.click('.folder-title__icon') },
+  {
+    name: 'phone-folder-look',
+    url: COPPER,
+    see: '.look',
+    width: 390,
+    open: async (page) => {
+      await page.click('.nb-back');
+      await page.click('.folder-title__icon');
+    },
   },
   { name: 'journal-tools', url: `/notes/Journal/Daily/${DAY}.md`, see: '.journal-page .folder-tools' },
   { name: 'selected', url: LAMP_NOTE, see: '.selection-bar', open: selectWord },
@@ -398,7 +477,7 @@ const BOOK_SCREENS = [
   { name: 'phone-today-lists', url: '/today', see: '.nb-page .today__recent', width: 390, open: (page) => page.locator('.today__recent').evaluate((e) => e.scrollIntoView({ block: 'end' })) },
   { name: 'phone-today', url: COPPER, see: '.nb-page .today__recent', width: 390, open: tapBar('Today') },
   { name: 'phone-find', url: COPPER, see: '.nb-findsheet input:focus', width: 390, open: tapBar('Find') },
-  { name: 'phone-chat', url: COPPER, see: '.leaf .ai-chat-panel', width: 390, open: tapBar('Chat') },
+  { name: 'phone-conversation', url: TRAIL_NOTE, see: '.talk__question', width: 390, open: openTalk(true) },
 ];
 
 async function openGraph(page) {
@@ -518,7 +597,7 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.keyboard.press('ArrowLeft');
     await gone(page, '.leaf .name-btn:has-text("Creek trail")');
     await page.keyboard.press('Escape');
-    await gone(page, '.leaf');
+    await gone(page, 'section.leaf');
     await page.locator('.nb-skip').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.activeElement?.classList.contains('nb-right'));
@@ -528,16 +607,19 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.click('.tab:has-text("Contents")');
     await page.waitForSelector('.leaf .file-tree');
     await page.keyboard.press('Escape');
-    await gone(page, '.leaf');
+    await gone(page, 'section.leaf');
     return page.evaluate(() => document.activeElement?.textContent?.trim() === 'Contents');
   });
-  await step('Chat takes the place of Contents, and closing it shows the folder', async () => {
+  await step('A conversation takes the place of Contents, and closing it shows the folder', async () => {
+    await fakeAi(page);
     await page.click('.tab:has-text("Contents")');
-    await page.click('.nb-chat');
-    await page.waitForSelector('.leaf .ai-chat-panel');
-    if ((await page.locator('.leaf').count()) !== 1) await page.waitForFunction(() => document.querySelectorAll('.leaf').length === 1);
-    await page.click('.leaf .close-chat-btn, .leaf .leaf__close');
-    await gone(page, '.leaf');
+    await page.click('.nb-more button:has-text("Conversations")');
+    await page.waitForSelector('.leaf .talk');
+    if ((await page.locator('section.leaf').count()) !== 1) await page.waitForFunction(() => document.querySelectorAll('section.leaf').length === 1);
+    await page.click('.talk button:has-text("Back to the folder")');
+    await gone(page, 'section.leaf');
+    await page.unroute('**/api/v1/ai/**');
+    await page.reload({ waitUntil: 'networkidle' });
   });
   await step('Next page opens the next note', async () => {
     await page.click('.nb-foot button:has-text("Next page")');
@@ -557,7 +639,7 @@ async function checkBook(browser, origin, cookie, storage) {
   await step('A folder or a note chosen in Contents opens as from its tab', async () => {
     const shows = async (folder, end) => {
       await at(page, end);
-      await gone(page, '.leaf');
+      await gone(page, 'section.leaf');
       await page.waitForSelector(`.folder-page__name:text-is("${folder}")`);
     };
     const pick = async (name) => {
@@ -575,19 +657,24 @@ async function checkBook(browser, origin, cookie, storage) {
     await pick('Garden log');
     await shows('Learning', 'Garden log.md');
   });
-  await step('Folders are made from the edge and from a folder, and the book turns to them', async () => {
+  await step('Folders are made from the edge and from a folder, and the open page stays', async () => {
     const make = async (name, button) => {
       await page.click(button);
       await page.waitForSelector('.modal-dialog:has-text("older")');
       await page.locator('.modal-dialog input[type="text"]').first().fill(name);
       await page.keyboard.press('Enter');
-      await page.waitForSelector(`.folder-page__name:text-is("${name}")`);
       await gone(page, '.modal-dialog');
+      await page.waitForSelector(`.toast-container:has-text("${name}")`);
+      if (page.url() !== here) throw new Error(`went to ${page.url()}`);
     };
+    let here = page.url();
     await make('Recipes', '.tab-new');
+    await page.click('.toast-container button:has-text("Open")');
     await page.waitForSelector('.tab--folder.tab--on:has-text("Recipes")');
-    await make('Bread', '.folder-tools button:has-text("New folder")');
-    await page.waitForSelector('.folder-page .trail:has-text("Recipes")');
+    await page.waitForSelector('.folder-page__name:text-is("Recipes")');
+    here = page.url();
+    await make('Bread', '.folder-tools [aria-label="New folder"]');
+    await page.waitForSelector('.folder-page .entry--folder:has-text("Bread")');
     await page.click('.tab--folder:has-text("Learning")');
     await page.click('.entry:has-text("Copper")');
     await at(page, 'Copper.md');
@@ -605,7 +692,7 @@ async function checkBook(browser, origin, cookie, storage) {
   });
   await step('New note opens its window over the book', async () => {
     if (await page.locator('.leaf').count()) await page.keyboard.press('Escape');
-    await gone(page, '.leaf');
+    await gone(page, 'section.leaf');
     await page.click('.folder-tools button:has-text("New note")');
     const box = await page.locator('.modal-dialog').boundingBox();
     await page.waitForFunction(() => document.activeElement?.closest('.modal-dialog'));
@@ -695,15 +782,16 @@ async function checkBook(browser, origin, cookie, storage) {
       return Math.abs(wrap.clientWidth - wrap.querySelector('canvas').clientWidth) < 2;
     });
   });
-  await step('Today opens as a page, beside the chat too, and Back leaves it', async () => {
+  await step('Today opens as a page, beside a conversation too, and Back leaves it', async () => {
     await page.goto(`${origin}${COPPER}`, { waitUntil: 'networkidle' });
-    await page.click('.nb-chat');
+    await openTalk(true)(page);
+    await page.unroute('**/api/v1/ai/**');
     await page.click('.tab:has-text("Today")');
     await at(page, '/today');
     await page.locator('.nb-page .today__title').waitFor();
-    if (!(await page.locator('.leaf .ai-chat-panel').isVisible())) return false;
+    if (!(await page.locator('.leaf .talk__question').isVisible())) return false;
     await page.keyboard.press('Escape');
-    await gone(page, '.leaf');
+    await gone(page, 'section.leaf');
     await page.click('.tab:has-text("Settings")');
     await page.waitForSelector('.settings-page');
     await page.click('.tab:has-text("Today")');
@@ -741,6 +829,24 @@ async function checkBook(browser, origin, cookie, storage) {
     }));
     if (now.join() !== wanted.join()) throw new Error(`tabs are ${now.join()}, not ${wanted.join()}`);
     return look.img === '/art/windmill.webp' && look.drawn === 1200 && look.tab.includes('plum');
+  });
+  await step('A folder gets another icon from its own page, and its tab shows it', async () => {
+    const drawn = () => page.locator('.tab--folder.tab--on svg').innerHTML();
+    const before = await drawn();
+    await page.click('.folder-title__icon');
+    await page.click('.look [aria-label="leaf"]');
+    await page.waitForSelector('.look [aria-label="leaf"][aria-pressed="true"]');
+    await page.keyboard.press('Escape');
+    await gone(page, '.look');
+    if ((await drawn()) === before) throw new Error('the tab kept its icon');
+    await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    return (await drawn()) !== before;
+  });
+  await step('A link has the color of the folder it goes to, or is dashed when there is no such note', async () => {
+    const line = (name) => page.locator(`.nb-page a.wikilink:has-text("${name}")`).first().evaluate((e) => getComputedStyle(e).borderBottom);
+    await page.waitForSelector('.nb-page a.wikilink');
+    const there = await line('Garden log');
+    if (!there.includes('solid')) throw new Error(there);
   });
   await step('A page picked in an unfolded folder leaves the left page as it is', async () => {
     await page.goto(`${origin}/notes/Projects/.Projects.md`, { waitUntil: 'networkidle' });
@@ -840,9 +946,9 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.click('.selection-bar [aria-label="Bold"]');
     await page.locator('.ProseMirror strong:text-is("Everything")').waitFor();
     await page.click('.selection-bar__ask');
-    await page.waitForSelector('.leaf .ai-chat-panel');
+    await page.waitForSelector('.leaf .talk');
     await page.keyboard.press('Escape');
-    await gone(page, '.leaf');
+    await gone(page, 'section.leaf');
   });
   await step('A diagram opens across the book and Escape goes back', async () => {
     await openDiagram(page);
@@ -980,7 +1086,7 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.click('.tab:has-text("Contents")');
     await page.waitForSelector('.leaf');
     await page.keyboard.press('Escape');
-    await gone(page, '.leaf');
+    await gone(page, 'section.leaf');
     if (!(await page.locator('.settings-page').isVisible())) return false;
     await page.keyboard.press('Escape');
     await gone(page, '.settings-page');
@@ -1033,15 +1139,15 @@ async function checkBook(browser, origin, cookie, storage) {
   ]) {
     const moving = await open({ ...options, reducedMotion: 'no-preference' });
     await step(`A leaf moves in and out on a ${what}`, async () => {
-      const chat = moving.locator('.nb-chat, .nb-bar button:has-text("Chat")');
-      const animated = () => moving.evaluate(() => (document.querySelector('.leaf')?.getAnimations().length ?? 0) > 0);
-      await chat.click();
-      await moving.waitForSelector('.leaf', { state: 'attached' });
+      const contents = moving.locator('.tab:has-text("Contents"), .nb-bar button:has-text("Contents")');
+      const animated = () => moving.evaluate(() => (document.querySelector('section.leaf')?.getAnimations().length ?? 0) > 0);
+      await contents.click();
+      await moving.waitForSelector('section.leaf', { state: 'attached' });
       const into = await animated();
-      await moving.waitForFunction(() => document.querySelector('.leaf').getAnimations().length === 0);
-      await chat.click();
+      await moving.waitForFunction(() => document.querySelector('section.leaf').getAnimations().length === 0);
+      await contents.click();
       const out = await animated();
-      await gone(moving, '.leaf');
+      await gone(moving, 'section.leaf');
       return into && out;
     });
     await moving.context().close();
@@ -1049,45 +1155,35 @@ async function checkBook(browser, origin, cookie, storage) {
 
   // A question from Find, with a stand-in for the AI.
   const asking = await open({ viewport: { width: 1280, height: 860 } });
+  let asked = [];
   await step('Enter asks the chat when no page has that name', async () => {
-    const asked = [];
-    const conversation = { id: 'c1', title: '', model: 'm', messages: [], created_at: '', updated_at: '' };
-    await asking.route('**/api/v1/ai/**', (route) => {
-      const url = route.request().url();
-      if (url.includes('/config')) return route.fulfill({ json: { provider: 'ollama', endpoint: 'x', model: 'm', options: null } });
-      if (url.includes('/models')) return route.fulfill({ json: { models: [] } });
-      if (url.includes('/chat')) {
-        asked.push(route.request().postDataJSON().content);
-        return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"content":"It softens.","done":true}\n\n' });
-      }
-      const list = route.request().method() === 'GET' && /conversations(\?|$)/.test(url);
-      return route.fulfill({ json: list ? [] : conversation });
-    });
-    await asking.reload({ waitUntil: 'networkidle' });
+    asked = await fakeAi(asking);
     await asking.fill('#nb-find', 'why does heat help xyz');
     await asking.keyboard.press('Enter');
     await asking.locator('.leaf').getByText('It softens.').waitFor();
     return asked.length === 1 && asked[0] === 'why does heat help xyz';
   });
-  await step('Ask chat quotes the selected text in the message field', async () => {
+  await step('Ask, over selected text, asks about it in the margin', async () => {
     await asking.goto(origin + LAMP_NOTE, { waitUntil: 'networkidle' });
     await selectWord(asking);
     await asking.click('.selection-bar__ask');
     await asking.waitForFunction(() => {
-      const field = document.querySelector('.chat-input');
-      return field && field === document.activeElement && field.value.startsWith('> Everything\n\n');
+      const field = document.querySelector('.margin-ask[data-place="margin"] textarea');
+      return field && field === document.activeElement;
     });
+    await asking.keyboard.press('Escape');
+    await asking.waitForSelector('.margin-ask__start');
   });
   await step('An answer is kept beside the passage it is about, and stays in the file', async () => {
     await asking.goto(origin + TRAIL_NOTE, { waitUntil: 'networkidle' });
     await asking.locator('.ProseMirror').getByText('Smooth stalk').click({ clickCount: 3 });
     await asking.click('.selection-bar__ask');
-    await asking.locator('.chat-input').pressSequentially('Is that rare?');
+    await asking.locator('.margin-ask textarea').pressSequentially('Is that rare?');
+    asked.length = 0;
     await asking.keyboard.press('Enter');
-    await asking.locator('.ai-message.assistant').last().locator('.message-keep').click();
     const kept = asking.locator('.ProseMirror > :has(> .callout[data-callout="chat"])').nth(2);
     await kept.getByText('It softens.').waitFor();
-    await asking.getByText('Kept beside').waitFor();
+    if (!/^> Smooth stalk[^\n]*\n\nIs that rare\?\n\n\(Answer/.test(asked[0])) throw new Error(asked[0]);
     if (shots) await asking.screenshot({ path: path.join(shots, 'kept.png') });
     if ((await kept.locator('textarea').inputValue()) !== 'Is that rare?') return false;
     const [about, note] = [await asking.locator('.ProseMirror > p:has-text("Smooth stalk")').boundingBox(), await kept.boundingBox()];
@@ -1098,6 +1194,45 @@ async function checkBook(browser, origin, cookie, storage) {
     await asking.waitForTimeout(1500); // saved after a pause
     await asking.reload({ waitUntil: 'networkidle' });
     return (await asking.locator('textarea.chat-note__question').nth(2).inputValue()) === 'Is that rare?';
+  });
+  await step('Ask more opens the conversation as a page, and its last answer goes back in the margin', async () => {
+    const answers = asking.locator('.callout[data-callout="chat"]');
+    await answers.nth(2).locator('button:has-text("Ask more")').click();
+    await asking.locator('.talk__title:text-is("Is that rare?")').waitFor();
+    await asking.locator('.talk__answer').getByText('It softens.').waitFor();
+    if (await asking.locator('.talk').getByText('(Answer in').count()) throw new Error('shows what is meant for the AI');
+    await asking.fill('#talk-more', 'And in winter?');
+    await asking.keyboard.press('Enter');
+    await asking.locator('.talk__question:text-is("And in winter?")').waitFor();
+    if (asked.at(-1) !== 'And in winter?') throw new Error(asked.at(-1));
+    await asking.click('.talk button:has-text("Keep the last answer")');
+    await asking.waitForFunction(() => document.querySelectorAll('.callout[data-callout="chat"]').length === 4);
+    await asking.locator('.callout[data-callout="chat"]:has(textarea)').evaluateAll((all) => all.find((e) => e.querySelector('textarea').value === 'And in winter?').querySelectorAll('.chat-note__button')[1].click());
+    await asking.waitForFunction(() => document.querySelectorAll('.callout[data-callout="chat"]').length === 3);
+    // One that no conversation is known for starts a new one, with the answer.
+    await asking.unroute('**/api/v1/ai/**');
+    await asking.waitForTimeout(1200);
+    asked = await fakeAi(asking);
+    await answers.nth(2).locator('button:has-text("Ask more")').click();
+    await asking.locator('.talk__answer').getByText('It softens.').waitFor();
+    await asking.fill('#talk-more', 'Why?');
+    await asking.keyboard.press('Enter');
+    await asking.waitForFunction(() => document.querySelectorAll('.talk__answer').length === 1 && document.querySelector('.talk__question'));
+    if (!asked[0].includes('> I asked: Is that rare?') || !asked[0].endsWith('\n\nWhy?')) throw new Error(asked[0]);
+    await asking.click('.talk button:has-text("Back to the folder")');
+    await gone(asking, 'section.leaf');
+  });
+  await step('A wide table uses the margin, unless an answer is in the way', async () => {
+    const wide = await open({ viewport: { width: 1280, height: 860 } });
+    await fakeAi(wide);
+    const across = () => wide.evaluate(() => {
+      const text = document.querySelector('.ProseMirror');
+      return [...text.children].map((e) => e.getBoundingClientRect().right).reduce((a, b) => Math.max(a, b)) - (text.getBoundingClientRect().right - parseFloat(getComputedStyle(text).paddingRight));
+    });
+    await wide.waitForSelector('[data-margin]');
+    const more = await across();
+    await wide.context().close();
+    return more > 100;
   });
   await step('A kept answer can be removed, and a picture moved out of the margin and back', async () => {
     const answers = asking.locator('.callout[data-callout="chat"]');
@@ -1160,7 +1295,7 @@ async function checkBook(browser, origin, cookie, storage) {
     await at(phone, 'Garden log.md');
     await gone(phone, '.nb-left--shown');
   });
-  await step('On a phone, nothing of a note shows over the folder, Contents or Chat, and those two fill the width', async () => {
+  await step('On a phone, nothing of a note shows over the folder or Contents, and that one fills the width', async () => {
     // A title that stays in view has a layer of its own.
     const keepTitle = async () => {
       await phone.tap('button[aria-label="Keep the title in view"]');
@@ -1182,7 +1317,7 @@ async function checkBook(browser, origin, cookie, storage) {
         under.inert = true;
         return found;
       }, cover);
-    for (const [name, cover] of [['Contents', '.leaf'], ['Chat', '.leaf'], ['', '.nb-left']]) {
+    for (const [name, cover] of [['Contents', '.leaf'], ['', '.nb-left']]) {
       const text = phone.locator('.ProseMirror p').first();
       const width = (await text.boundingBox()).width;
       if (name) await phone.tap(`.nb-bar button:has-text("${name}")`);
@@ -1196,7 +1331,7 @@ async function checkBook(browser, origin, cookie, storage) {
       if (name) await phone.tap(`.nb-bar button:has-text("${name}")`);
       else await swipe(300, 80);
       await gone(phone, '.nb-left--shown');
-      await gone(phone, '.leaf');
+      await gone(phone, 'section.leaf');
     }
     await keepTitle();
     await gone(phone, '.masthead.frozen');

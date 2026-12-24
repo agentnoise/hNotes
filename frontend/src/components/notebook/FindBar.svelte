@@ -62,7 +62,7 @@
       return recentPages(getUsedPages(), getOpenTabs(), getActiveTab(), pathExists).slice(0, MAX_ROWS).map(pageRow);
     }
     const pages = filterNotes(text).slice(0, MAX_ROWS).map((n) => pageRow(n.path));
-    const ask: Row = { key: ':ask', label: `Ask chat: ${text}`, about: '', run: () => askChat(text) };
+    const ask: Row = { key: ':ask', label: `Ask: ${text}`, about: '', run: () => askChat(text) };
     const search: Row = {
       key: ':search',
       label: `Search inside notes: ${text}`,

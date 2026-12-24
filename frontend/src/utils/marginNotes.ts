@@ -22,9 +22,39 @@ export function isChatNote(node: DocNode | null | undefined): boolean {
   return node?.type.name === 'callout' && String(node.attrs.type).toLowerCase() === CHAT_NOTE;
 }
 
+/** Asks for an answer that fits in the margin. Not shown in the conversation. */
+const BRIEF = '(Answer in a few short sentences: they go in the margin of my notes.)';
+
+const quoted = (text: string): string =>
+  text
+    .trim()
+    .split('\n')
+    .map((line) => `> ${line}`.trimEnd())
+    .join('\n');
+
+/** A question about a passage, as it goes to the chat. */
+export function askAbout(passage: string, question: string, brief = false): string {
+  return [passage.trim() && quoted(passage), question.trim(), brief && BRIEF].filter(Boolean).join('\n\n');
+}
+
+/** A conversation goes on from an answer kept in a note, when the one it came
+ *  from is gone. */
+export interface KeptAnswer {
+  /** The note it is in. */
+  note: string | null;
+  passage: string;
+  question: string;
+  answer: string;
+}
+
+export function askFurther({ passage, question, answer }: KeptAnswer, next: string): string {
+  return askAbout([passage, question && `I asked: ${question}`, `You answered: ${answer}`].filter(Boolean).join('\n\n'), next);
+}
+
 /** Take a message to the chat apart: the passage it quotes, as "Ask chat"
  *  (`> …`) and the prompt buttons (`"""…"""`) put it there, and the question. */
 export function readQuestion(message: string): { passage: string; question: string } {
+  message = message.replace(BRIEF, '').trimEnd();
   const fenced = /"""\n([\s\S]*?)\n"""/.exec(message);
   if (fenced) return { passage: fenced[1], question: shorten(message.replace(fenced[0], ' ')) };
   const lines = message.split('\n');
@@ -36,7 +66,7 @@ export function readQuestion(message: string): { passage: string; question: stri
   };
 }
 
-function shorten(question: string): string {
+export function shorten(question: string): string {
   const text = oneLine(question);
   return text.length > MAX_QUESTION ? `${text.slice(0, MAX_QUESTION - 1).trimEnd()}…` : text;
 }
@@ -55,10 +85,16 @@ export function findPassage(doc: DocNode, passage: string): number {
 /** Keep an answer beside the passage it is about, or beside the paragraph the
  *  cursor is in. Returns that paragraph's text and where the answer went. */
 export function keepAnswer(editor: Editor, message: string, answer: string): { beside: string; pos: number } {
-  const { doc, schema, selection } = editor.state;
+  const { doc, selection } = editor.state;
   const { passage, question } = readQuestion(message);
-  let index = findPassage(doc, passage);
-  if (index === -1) index = Math.min(selection.$from.index(0), doc.childCount - 1);
+  const index = findPassage(doc, passage);
+  return insertAnswer(editor, index === -1 ? selection.$from.index(0) : index, question, answer);
+}
+
+/** Keep an answer beside the top-level block at `index`. */
+export function insertAnswer(editor: Editor, index: number, question: string, answer: string): { beside: string; pos: number } {
+  const { doc, schema } = editor.state;
+  index = Math.min(index, doc.childCount - 1);
   while (index > 0 && isChatNote(doc.child(index))) index--;
   const beside = oneLine(doc.child(index).textContent);
   // After the answers kept there before.
@@ -73,7 +109,7 @@ export function keepAnswer(editor: Editor, message: string, answer: string): { b
   const content = DOMParser.fromSchema(schema).parse(body).content;
   const paragraph = schema.nodes.paragraph.create(null, answer.trim() ? schema.text(answer.trim()) : null);
   const note = schema.nodes.callout.create(
-    { type: CHAT_NOTE, title: question },
+    { type: CHAT_NOTE, title: shorten(question) },
     content.size > 0 ? content : Fragment.from(paragraph),
   );
   editor.view.dispatch(editor.state.tr.insert(pos, note));

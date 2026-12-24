@@ -1,15 +1,15 @@
 <script lang="ts">
   /**
    * PageIcon — what a page is, at a glance: a note, table, PDF, handwriting
-   * or whiteboard. A folder is filled, in its own color.
+   * or whiteboard. A folder has its own icon and color.
    */
+  import FolderGlyph from '@components/notebook/FolderGlyph.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { tabKind } from '@stores/tabs.svelte';
   import { folderColor, folderOfTab } from '@utils/notebookPages';
   import BookOpen from 'lucide-svelte/icons/book-open';
   import File from 'lucide-svelte/icons/file';
   import FileText from 'lucide-svelte/icons/file-text';
-  import Folder from 'lucide-svelte/icons/folder';
   import PenLine from 'lucide-svelte/icons/pen-line';
   import Presentation from 'lucide-svelte/icons/presentation';
   import Table2 from 'lucide-svelte/icons/table-2';
@@ -31,14 +31,18 @@
   }
   let { path, folder = false, colored = false }: Props = $props();
 
-  const Icon = $derived(folder ? Folder : (KIND_ICONS[tabKind(path)] ?? File));
+  const Icon = $derived(KIND_ICONS[tabKind(path)] ?? File);
   const color = $derived(
     folder || colored ? `var(--nb-tab-${folderColor(getTree(), folder ? path : folderOfTab(path))})` : undefined,
   );
 </script>
 
 <span class="page-icon" style:color>
-  <Icon size={18} strokeWidth={1.8} fill={folder ? 'currentColor' : 'none'} aria-hidden="true" />
+  {#if folder}
+    <FolderGlyph folder={path} filled />
+  {:else}
+    <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+  {/if}
 </span>
 
 <style>

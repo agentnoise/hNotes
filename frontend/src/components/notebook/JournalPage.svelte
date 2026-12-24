@@ -12,6 +12,7 @@
   import { TAB_JOURNAL } from '@stores/tabs.svelte';
   import type { FileNode } from '@app-types/index';
   import FolderPictureBand from '@components/notebook/FolderPictureBand.svelte';
+  import FolderTitle from '@components/notebook/FolderTitle.svelte';
   import FolderTools from '@components/notebook/FolderTools.svelte';
   import FolderEntries from '@components/notebook/FolderEntries.svelte';
   import { folderColor, folderContents, holdsAny, pageName } from '@utils/notebookPages';
@@ -67,8 +68,7 @@
 <div class="journal-page" style:--folder-color="var(--nb-tab-{color})">
   <FolderPictureBand {folder} {color} />
   <div class="journal-page__scroll">
-    <h2 class="journal-page__name">{name}</h2>
-    <FolderTools {folder} {name} />
+    <FolderTitle {folder} {name} />
 
     <div class="month">
       <button type="button" class="month__turn" disabled={month <= oldest} onclick={() => (month = stepMonth(month, -1))} aria-label="Month before">
@@ -149,6 +149,7 @@
       <h3 class="journal-page__others">Also in here</h3>
       <FolderEntries nodes={others} {active} {onOpenFolder} {onOpenPage} {onGo} />
     {/if}
+    <FolderTools {folder} {name} />
   </div>
 </div>
 
@@ -163,17 +164,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 20px 28px 28px;
-  }
-
-  .journal-page__name {
-    margin: 0 0 10px;
-    font-family: var(--font-disp);
-    font-size: 36px;
-    font-weight: 800;
-    line-height: 1.1;
-    color: var(--color-text-heading);
-    overflow-wrap: anywhere;
+    padding: 16px 28px 0;
   }
 
   .month {

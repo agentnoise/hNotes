@@ -8,7 +8,9 @@
   import type { NodeViewProps } from '@tiptap/core';
   import { isNotebookLayout } from '@stores/layout.svelte';
   import { CALLOUT_TYPES, calloutStyle, calloutDefaultTitle } from '@utils/calloutNode';
-  import { CHAT_NOTE } from '@utils/marginNotes';
+  import { getActiveTab } from '@stores/tabs.svelte';
+  import { askMore } from '@stores/talk.svelte';
+  import { CHAT_NOTE, isChatNote } from '@utils/marginNotes';
 
   const { node, updateAttributes, deleteNode, editor, getPos }: NodeViewProps = $props();
 
@@ -40,6 +42,19 @@
     }
   }
 
+  /** Go on from this answer on a page of its own. */
+  function more(): void {
+    const pos = typeof getPos === 'function' ? getPos() : undefined;
+    let passage = '';
+    if (typeof pos === 'number') {
+      const { doc } = editor.state;
+      let i = doc.resolve(pos).index(0) - 1;
+      while (i > 0 && isChatNote(doc.child(i))) i--;
+      if (i >= 0) passage = doc.child(i).textContent;
+    }
+    void askMore({ note: getActiveTab(), passage, question: title, answer: node.textContent });
+  }
+
   function unwrap(): void {
     const pos = typeof getPos === 'function' ? getPos() : undefined;
     if (typeof pos !== 'number') return;
@@ -52,8 +67,6 @@
     {#if chat}
       <span class="chat-note__label">{title ? 'You asked' : 'Chat'}</span>
       {#if editable}
-        <button class="chat-note__button" type="button" onclick={unwrap} title="Make it part of the text">Into the text</button>
-        <button class="chat-note__button" type="button" onclick={() => deleteNode()}>Remove</button>
         <textarea
           class="chat-note__question"
           rows={Math.max(1, Math.ceil(title.length / 20))}
@@ -86,6 +99,13 @@
     {/if}
   </div>
   <NodeViewContent as="div" class="callout__body" />
+  {#if chat && editable}
+    <div class="chat-note__do" contenteditable="false">
+      <button class="chat-note__button" type="button" onclick={more}>Ask more</button>
+      <button class="chat-note__button" type="button" onclick={() => deleteNode()}>Remove</button>
+      <button class="chat-note__button" type="button" onclick={unwrap} title="Make it part of the text">Into the text</button>
+    </div>
+  {/if}
 </NodeViewWrapper>
 
 <style>
@@ -210,9 +230,16 @@
   :global(.callout:not(:focus-within)) .chat-note__question:placeholder-shown {
     display: none;
   }
-  /* Shown when pointed at or written in, and always on a touch screen. */
+  .chat-note__do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    margin-top: 4px;
+    font-family: var(--font-ui);
+    line-height: 1.35;
+  }
   .chat-note__button {
-    order: 1;
+    min-height: 26px;
     padding: 2px 0;
     border: none;
     background: none;
@@ -225,12 +252,5 @@
   }
   .chat-note__button:hover {
     color: var(--color-text-primary);
-  }
-  @media (hover: hover) {
-    :global(.callout:not(:hover, :focus-within)) .chat-note__button {
-      position: absolute;
-      opacity: 0;
-      pointer-events: none;
-    }
   }
 </style>

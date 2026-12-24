@@ -16,7 +16,7 @@
  */
 
 import { createNewNote, createNewFolder, getCurrentRootPath } from './fileTree.svelte';
-import { refreshTree, findNodeByPath } from './fileTree.svelte';
+import { refreshTree, announceNewFolder } from './fileTree.svelte';
 import { setSelectedPath } from './selectedNote.svelte';
 import { instantiateTemplate as storeInstantiateTemplate } from './templates.svelte';
 import { seedFolderOverview } from './autoAttributesSeed';
@@ -119,12 +119,7 @@ export async function confirmCreateItem(name: string): Promise<void> {
       }
       await refreshTree();
       if (type === 'folder') {
-        const node = findNodeByPath(result.path);
-        if (node?.overview_path) {
-          setSelectedPath(node.overview_path);
-        } else {
-          setSelectedPath(result.path);
-        }
+        announceNewFolder(result.path);
       } else {
         setSelectedPath(result.path);
       }

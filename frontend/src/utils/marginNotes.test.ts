@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { tick } from 'svelte';
 import { createHnotesEditor, getMarkdownFromEditor } from '@utils/editorConfig';
-import { findPassage, keepAnswer, readQuestion } from '@utils/marginNotes';
+import { askAbout, askFurther, findPassage, keepAnswer, readQuestion } from '@utils/marginNotes';
 import { stack } from '@utils/marginLayout';
 import { headingsOf } from '@utils/outline';
 
@@ -30,6 +30,20 @@ describe('readQuestion', () => {
     expect(readQuestion('Why?')).toEqual({ passage: '', question: 'Why?' });
     expect(readQuestion('> Only this')).toEqual({ passage: 'Only this', question: '' });
     expect(readQuestion('a '.repeat(200)).question.length).toBeLessThanOrEqual(160);
+  });
+});
+
+describe('askAbout', () => {
+  it('is taken apart again, without what only the AI needs', () => {
+    const message = askAbout('The ferns\nare green', 'Which fern?', true);
+    expect(message).toContain('(Answer');
+    expect(readQuestion(message)).toEqual({ passage: 'The ferns\nare green', question: 'Which fern?' });
+    expect(askAbout('', 'Why?')).toBe('Why?');
+  });
+  it('goes on from a kept answer', () => {
+    const message = askFurther({ note: null, passage: 'The ferns', question: 'Which?', answer: 'Christmas fern.' }, 'And in winter?');
+    expect(message).toBe('> The ferns\n>\n> I asked: Which?\n>\n> You answered: Christmas fern.\n\nAnd in winter?');
+    expect(readQuestion(message).question).toBe('And in winter?');
   });
 });
 

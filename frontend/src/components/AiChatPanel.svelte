@@ -35,16 +35,9 @@
   import { getEditorSelectionText } from '@stores/editorSelection.svelte';
   import { getTree } from '@stores/fileTree.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
-  import { closeChatPanel, getPendingQuestion, getPendingQuote, takePendingQuestion, takePendingQuote } from '@stores/aiChatPanel.svelte';
-  import { getActiveTab, tabKind } from '@stores/tabs.svelte';
-  import { isNotebookLayout } from '@stores/layout.svelte';
-  import { closeLeaf, isOnePage, turnTo } from '@stores/notebook.svelte';
-  import { getLastFocusedEditor } from '@stores/logToProject.svelte';
-  import { showToast } from '@stores/toast.svelte';
-  import { keepAnswer } from '@utils/marginNotes';
+  import { closeChatPanel } from '@stores/aiChatPanel.svelte';
   import AiMessage from './AiMessage.svelte';
   import AiConversationList from './AiConversationList.svelte';
-  import { tick, untrack } from 'svelte';
   import Menu from 'lucide-svelte/icons/menu';
   import X from 'lucide-svelte/icons/x';
   import Plus from 'lucide-svelte/icons/plus';
@@ -106,55 +99,8 @@
       : noteFiles.slice(0, 8),
   );
 
-  const ready = Promise.all([loadConfig(), loadConversations(getRoot())]);
-
-  // A question asked from outside the panel ("Find, open or ask").
-  $effect(() => {
-    if (getPendingQuestion() === null) return;
-    untrack(() => {
-      const question = takePendingQuestion();
-      if (question) void ask(question);
-    });
-  });
-
-  // A passage picked in the note, to ask something about.
-  let inputEl = $state<HTMLTextAreaElement | null>(null);
-  $effect(() => {
-    if (getPendingQuote() === null) return;
-    untrack(() => {
-      const passage = takePendingQuote();
-      if (passage) void quote(passage);
-    });
-  });
-
-  async function quote(passage: string): Promise<void> {
-    await ready;
-    if (getIsConfigured() && !getActiveConversationId()) await handleNewConversation();
-    const quoted = passage
-      .trim()
-      .split('\n')
-      .map((line) => `> ${line}`.trimEnd())
-      .join('\n');
-    messageInput = `${quoted}\n\n${messageInput}`;
-    await tick();
-    inputEl?.focus();
-    inputEl?.setSelectionRange(messageInput.length, messageInput.length);
-    if (inputEl) inputEl.scrollTop = inputEl.scrollHeight;
-  }
-
-  async function ask(question: string): Promise<void> {
-    await ready;
-    if (getIsConfigured() && !getIsStreaming()) {
-      if (!getActiveConversationId()) await handleNewConversation();
-      if (getActiveConversationId()) {
-        await sendMessage(question, getRoot(), selectedModel || undefined);
-        await loadConversations(getRoot());
-        return;
-      }
-    }
-    // Can't be sent now: leave it in the field.
-    messageInput = question;
-  }
+  void loadConfig();
+  void loadConversations(getRoot());
 
   $effect(() => {
     if (activeConversationId) {
@@ -221,32 +167,6 @@
     }
     await sendMessage(content, getRoot(), selectedModel || undefined);
     await loadConversations(getRoot());
-  }
-
-  // Answers can be kept beside a paragraph of the note that is open.
-  const canKeep = $derived.by((): boolean => {
-    const active = getActiveTab();
-    return isNotebookLayout() && active !== null && tabKind(active) === 'note';
-  });
-
-  function keep(index: number): void {
-    const open = getLastFocusedEditor();
-    if (!open || open.path !== getActiveTab()) {
-      showToast('Open the note to keep this in, then try again.');
-      return;
-    }
-    const asked = messages.slice(0, index).findLast((m) => m.role === 'user')?.content ?? '';
-    const { beside, pos } = keepAnswer(open.editor, asked, messages[index].content);
-    if (isOnePage()) {
-      closeLeaf();
-      turnTo('right');
-    }
-    void tick().then(() => {
-      const dom = open.editor.isDestroyed ? null : open.editor.view.nodeDOM(pos);
-      if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'nearest' });
-    });
-    const words = beside.length > 40 ? `${beside.slice(0, 40).trimEnd()}…` : beside;
-    showToast(words ? `Kept beside “${words}”` : 'Kept in the note');
   }
 
   function handleCancelStreaming(): void {
@@ -366,8 +286,8 @@
               <button class="btn-primary" onclick={handleNewConversation}>New Chat</button>
             </div>
           {:else}
-            {#each messages as msg, i}
-              <AiMessage message={msg} onKeep={canKeep && msg.role === 'assistant' && msg.content.trim() ? () => keep(i) : undefined} />
+            {#each messages as msg}
+              <AiMessage message={msg} />
             {/each}
             {#if isStreaming && (streamingContent || streamingThinking)}
               <AiMessage
@@ -415,7 +335,6 @@
             {/if}
             <div class="input-row">
               <textarea
-                bind:this={inputEl}
                 class="chat-input"
                 bind:value={messageInput}
                 oninput={handleInputChange}
