@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileNode } from '@app-types/index';
-import { FOLDER_PICTURES } from '@constants/folderPictures';
+import { FOLDER_PICTURES, STEADY_PICTURES } from '@constants/folderPictures';
 import { ICON_COLORS } from '@constants/iconGlyphs';
 import {
   assignSlots,
@@ -98,6 +98,13 @@ describe('folderPicture', () => {
     expect(folderPicture(tree, { Projects: 'windmill' }, 'Projects/Active')).toBe('windmill');
     expect(folderPicture(tree, { Projects: 'windmill', 'Projects/Active': 'none' }, 'Projects/Active')).toBe('none');
     expect(FOLDER_PICTURES.map((p) => p.id)).toContain(folderPicture(tree, {}, ''));
+  });
+  it('stays the same for a folder without its own when pictures are added', () => {
+    const steady = FOLDER_PICTURES.slice(0, STEADY_PICTURES).map((p) => p.id);
+    expect([steady.length, steady[0], steady.at(-1)]).toEqual([22, 'awa-whirlpools', 'world-map']);
+    for (const name of ['Inbox', 'Journal', 'Learning', 'Projects', 'Recipes', 'Reisen', 'x']) {
+      expect(steady).toContain(folderPicture([{ name, path: name, is_dir: true } as FileNode], {}, name));
+    }
   });
   it('is served from the app, from the workspace, or not at all', () => {
     expect(pictureUrl('windmill')).toBe('/art/windmill.webp');

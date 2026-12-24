@@ -1,8 +1,9 @@
 # Folder pictures
 
-Cropped and resized for hNotes. Every work is out of copyright: marked CC0 by
-the Cleveland Museum of Art, or public domain on Wikimedia Commons (checked
-2026-12-23).
+Cropped and resized for hNotes. Every picture is free to use: marked CC0 by the
+Cleveland Museum of Art, The Metropolitan Museum of Art or the Art Institute of
+Chicago, public domain on Wikimedia Commons, or a photo by NASA, which doesn't
+claim copyright on its pictures and doesn't endorse hNotes (checked 2026-12-23).
 
 | File | Work | By | Source |
 |---|---|---|---|
@@ -28,3 +29,27 @@ the Cleveland Museum of Art, or public domain on Wikimedia Commons (checked
 | `white-mountains.webp` | An October Day in the White Mountains | John Frederick Kensett, 1854 | <https://clevelandart.org/art/1967.5> (CC0) |
 | `windmill.webp` | The Storm | August Delâtre, 1871 | <https://clevelandart.org/art/2026.34> (CC0) |
 | `world-map.webp` | World map from an atlas | Gerardus Mercator, about 1595 | <https://commons.wikimedia.org/wiki/File:Atlas_Cosmographicae_(Mercator)_033.jpg> (public domain) |
+| `album-quilt.webp` | Album Quilt | Sarah Ann Wilson, 1854 | <https://www.artic.edu/artworks/153633> (CC0) |
+| `aurora.webp` | Aurora from the International Space Station | NASA, Expedition 30, 2012 | <https://images.nasa.gov/details/iss030e119777> (NASA) |
+| `autumn-evening.webp` | Autumn Evening with Full Moon on Musashino Plain | Japan, early 1600s | <https://clevelandart.org/art/2000.4.1> (CC0) |
+| `celestial-map.webp` | The Celestial Map, Northern Hemisphere | Albrecht Dürer, 1515 | <https://www.metmuseum.org/art/collection/search/358366> (CC0) |
+| `earth-at-night.webp` | Earth at night from the International Space Station | NASA, Expedition 58, 2019 | <https://images.nasa.gov/details/iss058e005282> (NASA) |
+| `flowers-and-curtain.webp` | Still Life with a Flower Garland and a Curtain | Adriaen van der Spelt, 1658 | <https://www.artic.edu/artworks/66042> (CC0) |
+| `four-seasons.webp` | Flowers and Trees of the Four Seasons | Watanabe Shikō, early to mid-1700s | <https://clevelandart.org/art/2021.132.2> (CC0) |
+| `grande-jatte.webp` | A Sunday on La Grande Jatte | Georges Seurat, 1884–86 | <https://www.artic.edu/artworks/27992> (CC0) |
+| `great-wave.webp` | The Great Wave off Kanagawa | Katsushika Hokusai, 1830–33 | <https://www.artic.edu/artworks/24645> (CC0) |
+| `icebound.webp` | Icebound | John Henry Twachtman, about 1889 | <https://www.artic.edu/artworks/72801> (CC0) |
+| `map-of-rome.webp` | Map of Rome | Giovanni Battista Nolli, 1748 | <https://clevelandart.org/art/2020.276.11> (CC0) |
+| `maples-and-poems.webp` | Flowering Cherry and Autumn Maples with Poem Slips | Tosa Mitsuoki, 1654–81 | <https://www.artic.edu/artworks/127643> (CC0) |
+| `normandy-train.webp` | Arrival of the Normandy Train, Gare Saint-Lazare | Claude Monet, 1877 | <https://www.artic.edu/artworks/16571> (CC0) |
+| `paris-rain.webp` | Paris Street; Rainy Day | Gustave Caillebotte, 1877 | <https://www.artic.edu/artworks/20684> (CC0) |
+| `poets-garden.webp` | The Poet’s Garden | Vincent van Gogh, 1888 | <https://www.artic.edu/artworks/14586> (CC0) |
+| `point-paper.webp` | Pattern for a woven silk | Pierre Huilliot, 1759 | <https://www.artic.edu/artworks/71204> (CC0) |
+| `rocky-mountains.webp` | The Rocky Mountains, Lander’s Peak | Albert Bierstadt, 1863 | <https://www.metmuseum.org/art/collection/search/10154> (CC0) |
+| `saturn.webp` | Saturn, from the Cassini spacecraft | NASA/JPL/Space Science Institute, 2005 | <https://images.nasa.gov/details/PIA06193> (NASA) |
+| `sea-mosaic.webp` | Mosaic floor with sea life | Roman, 200–230 | <https://www.artic.edu/artworks/23276> (CC0) |
+| `shower-below-summit.webp` | Shower Below the Summit | Katsushika Hokusai, about 1830–33 | <https://www.artic.edu/artworks/87008> (CC0) |
+| `strawberry-thief.webp` | Strawberry Thief | William Morris, printed about 1936 | <https://clevelandart.org/art/1937.696> (CC0) |
+| `the-bedroom.webp` | The Bedroom | Vincent van Gogh, 1889 | <https://www.artic.edu/artworks/28560> (CC0) |
+| `vesuvius.webp` | The Eruption of Vesuvius | Pierre-Jacques Volaire, 1771 | <https://www.artic.edu/artworks/57996> (CC0) |
+| `water-lily-pond.webp` | Water Lily Pond | Claude Monet, 1917–19 | <https://www.artic.edu/artworks/97933> (CC0) |

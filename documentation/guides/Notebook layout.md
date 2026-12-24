@@ -25,7 +25,7 @@ Open **Contents → Arrange**, or **Settings → Folders and tabs**:
 
 - Move folders up and down. The order also applies to Classic.
 - Choose which folders get a tab. Subfolders can have one too.
-- Click a folder's name for its color and picture. There are 22 old artworks to choose from, or use your own image.
+- Click a folder's name for its color and picture. There are 46 pictures to choose from, or use your own image.
 
 The small shuffle button on a folder's picture picks another one.
 

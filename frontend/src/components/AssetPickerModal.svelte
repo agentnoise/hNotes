@@ -6,6 +6,8 @@
    * Features:
    *   • Upload tab — OS file picker → uploadAsset() → set selectedPath
    *   • Browse tab — <AssetBrowser> grid of existing images
+   *   • Artwork tab — optional, the artwork shipped with the app; submitting
+   *     copies it into the workspace
    *   • Path input — optional manual text input with live preview
    *   • Caption input — optional, for in-note image alt text
    *   • Paste/drop — auto-upload image files dropped/pasted on the modal
@@ -22,13 +24,17 @@
    */
   import Modal from './Modal.svelte';
   import AssetBrowser from './AssetBrowser.svelte';
+  import ArtworkBrowser from './ArtworkBrowser.svelte';
   import { openFilePicker } from '@utils/filePicker';
   import { uploadAsset } from '@api/client';
   import Folder from 'lucide-svelte/icons/folder';
   import Check from 'lucide-svelte/icons/check';
   import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
   import { getAssetUrl } from '@utils/assetUrls';
+  import { artworkUrl, copyArtwork } from '@utils/artwork';
   import { extractImageFiles } from '@utils/imageFiles';
+
+  type Tab = 'upload' | 'browse' | 'artwork';
 
   interface Props {
     isOpen: boolean;
@@ -36,7 +42,9 @@
     title: string;
     description: string;
     workspaceRoot: string;
-    defaultTab?: 'upload' | 'browse';
+    defaultTab?: Tab;
+    /** Offer the artwork shipped with the app too. */
+    showArtwork?: boolean;
     showPathInput?: boolean;
     pathPlaceholder?: string;
     initialPath?: string;
@@ -58,6 +66,7 @@
     description,
     workspaceRoot,
     defaultTab = 'upload',
+    showArtwork = false,
     showPathInput = false,
     pathPlaceholder = '.assets/images/',
     initialPath = '',
@@ -81,9 +90,14 @@
   const panelUploadId = 'asset-picker-panel-upload';
   const panelBrowseId = 'asset-picker-panel-browse';
 
-  const TABS: ('upload' | 'browse')[] = ['upload', 'browse'];
+  const tabArtworkId = 'asset-picker-tab-artwork';
+  const panelArtworkId = 'asset-picker-panel-artwork';
 
-  let tab = $state<'upload' | 'browse'>('upload');
+  const tabs = $derived<Tab[]>(showArtwork ? ['upload', 'browse', 'artwork'] : ['upload', 'browse']);
+
+  let tab = $state<Tab>('upload');
+  /** The chosen artwork, in place of a path. */
+  let artwork = $state<string | null>(null);
   let selectedPath = $state('');
   let pathInput = $state('');
   let caption = $state('');
@@ -98,6 +112,7 @@
       tab = defaultTab;
       selectedPath = initialPath;
       pathInput = initialPath;
+      artwork = null;
       caption = '';
       uploading = false;
       uploadError = null;
@@ -109,37 +124,44 @@
   const effectivePath = $derived(showPathInput ? pathInput.trim() : selectedPath.trim());
 
   const previewUrl = $derived(
-    effectivePath ? getAssetUrl(effectivePath, workspaceRoot || undefined) : '',
+    artwork ? artworkUrl(artwork) : effectivePath ? getAssetUrl(effectivePath, workspaceRoot || undefined) : '',
   );
 
-  const hasValue = $derived(effectivePath.length > 0);
+  const hasValue = $derived(artwork !== null || effectivePath.length > 0);
 
-  const canSubmit = $derived(effectivePath.length > 0 && !uploading);
+  const canSubmit = $derived(hasValue && !uploading);
 
-  const tabIndex = $derived(TABS.indexOf(tab));
+  const tabIndex = $derived(tabs.indexOf(tab));
 
-  function selectTab(next: 'upload' | 'browse'): void {
+  function selectTab(next: Tab): void {
     tab = next;
   }
 
   function handleTabKeydown(event: KeyboardEvent): void {
     let nextIndex = tabIndex;
     if (event.key === 'ArrowRight') {
-      nextIndex = (tabIndex + 1) % TABS.length;
+      nextIndex = (tabIndex + 1) % tabs.length;
     } else if (event.key === 'ArrowLeft') {
-      nextIndex = (tabIndex - 1 + TABS.length) % TABS.length;
+      nextIndex = (tabIndex - 1 + tabs.length) % tabs.length;
     } else if (event.key === 'Home') {
       nextIndex = 0;
     } else if (event.key === 'End') {
-      nextIndex = TABS.length - 1;
+      nextIndex = tabs.length - 1;
     } else {
       return;
     }
     event.preventDefault();
-    tab = TABS[nextIndex];
+    tab = tabs[nextIndex];
+  }
+
+  function handleArtworkSelect(id: string): void {
+    artwork = id;
+    selectedPath = '';
+    pathInput = '';
   }
 
   function handleBrowseSelect(path: string): void {
+    artwork = null;
     selectedPath = path;
     if (showPathInput) {
       pathInput = path;
@@ -158,6 +180,7 @@
     uploadError = null;
     try {
       const result = await uploadAsset(file, workspaceRoot || undefined);
+      artwork = null;
       selectedPath = result.path;
       if (showPathInput) {
         pathInput = result.path;
@@ -180,11 +203,12 @@
   function handlePathInputKeydown(event: KeyboardEvent): void {
     if (event.key === 'Enter') {
       event.preventDefault();
-      handleSubmit();
+      void handleSubmit();
     }
   }
 
   function handlePathInputChange(): void {
+    artwork = null;
     selectedPath = pathInput.trim();
   }
 
@@ -198,9 +222,22 @@
     previewFailed = true;
   }
 
-  function handleSubmit(): void {
-    const path = effectivePath;
-    if (!path) return;
+  async function handleSubmit(): Promise<void> {
+    if (!canSubmit) return;
+    let path = effectivePath;
+    if (artwork) {
+      uploading = true;
+      uploadError = null;
+      try {
+        path = await copyArtwork(artwork, workspaceRoot || undefined);
+      } catch (err) {
+        uploadError = err instanceof Error ? err.message : 'This picture could not be used';
+        return;
+      } finally {
+        uploading = false;
+      }
+      if (!isOpen) return;
+    }
     if (showCaption) {
       onSubmit(path, caption.trim());
     } else {
@@ -258,6 +295,17 @@
         class:active={tab === 'browse'}
         onclick={() => selectTab('browse')}
       >Browse</button>
+      {#if showArtwork}
+        <button
+          id={tabArtworkId}
+          role="tab"
+          aria-selected={tab === 'artwork'}
+          aria-controls={panelArtworkId}
+          class="asset-picker-tab"
+          class:active={tab === 'artwork'}
+          onclick={() => selectTab('artwork')}
+        >Artwork</button>
+      {/if}
     </div>
 
     {#if tab === 'upload'}
@@ -279,9 +327,10 @@
             <span class="asset-picker-or">or enter path:</span>
           {/if}
         </div>
-        {#if uploadError}
-          <div class="asset-picker-error" role="alert">{uploadError}</div>
-        {/if}
+      </div>
+    {:else if tab === 'artwork'}
+      <div id={panelArtworkId} role="tabpanel" aria-labelledby={tabArtworkId} tabindex="0">
+        <ArtworkBrowser selected={artwork} onSelect={handleArtworkSelect} />
       </div>
     {:else}
       <div id={panelBrowseId} role="tabpanel" aria-labelledby={tabBrowseId} tabindex="0">
@@ -291,6 +340,10 @@
           onSelect={handleBrowseSelect}
         />
       </div>
+    {/if}
+
+    {#if uploadError}
+      <div class="asset-picker-error" role="alert">{uploadError}</div>
     {/if}
 
     {#if showPathInput}

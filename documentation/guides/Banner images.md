@@ -4,10 +4,11 @@ A banner is a wide picture across the top of a note.
 
 ## Add one
 
-Click **Banner** in the toolbar above the note. (It's only there while the note has no banner.) Then do one of these:
+Click **Banner** in the toolbar above the note. (It's only there while the note has no banner.) In the [Notebook layout](Notebook%20layout.md), choose **Picture at the top…** in the note's **⋯** menu. Then do one of these:
 
 - **Upload** a picture from your computer.
 - **Browse** the pictures already in this workspace.
+- Choose an **Artwork**: 46 pictures come with hnotes, from paintings, prints and patterns to maps and photos from space. The one you set is copied into your workspace.
 - Paste a picture, or drop one onto the window.
 - Type the path of a picture in the workspace.
 
