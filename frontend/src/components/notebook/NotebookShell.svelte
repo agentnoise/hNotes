@@ -57,6 +57,7 @@
   import { getJournalDays, getJournalFolder, getJournalHome, loadJournalDays } from '@stores/journalDays.svelte';
   import { isPinned, togglePin } from '@stores/pins.svelte';
   import { openGitHistory } from '@stores/gitHistoryModal.svelte';
+  import { openCreateItemModal } from '@stores/createItemModal.svelte';
   import { openLogToProject } from '@stores/logToProject.svelte';
   import { getCurrentBanner } from '@stores/noteEditor.svelte';
   import { isMastheadFrozen, toggleMastheadFrozen } from '@stores/editorPrefs.svelte';
@@ -89,6 +90,7 @@
   import History from 'lucide-svelte/icons/history';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import List from 'lucide-svelte/icons/list';
+  import Plus from 'lucide-svelte/icons/plus';
   import Sun from 'lucide-svelte/icons/sun';
   import Search from 'lucide-svelte/icons/search';
   import MessageCircle from 'lucide-svelte/icons/message-circle';
@@ -339,6 +341,9 @@
     untrack(() => {
       if (last === opened) return;
       opened = last;
+      // Contents was for finding it. The folder it is in shows on the left.
+      if (getLeaf() === 'contents') closeLeaf();
+      if (onePage && last && isOverviewNotePath(last.path)) turnTo('left');
       if (!insert) return;
       hideInsert();
       if (last && !isOverviewNotePath(last.path)) turnTo('right');
@@ -405,6 +410,18 @@
       closeLeaf();
       turnTo('right');
     }
+  }
+
+  /** Something picked in Contents opens as it does from its folder's tab:
+   *  the folder on the left page, the note on the right. */
+  function openFromContents(node: FileNode): void {
+    if (node.is_dir) {
+      openFolder(node);
+      return;
+    }
+    holdFolder(null);
+    closeLeaf();
+    openPage(node.path);
   }
 
   /** A page picked on the left: what is on the left stays where it is. */
@@ -525,7 +542,7 @@
             <ArrangeFolders />
           {:else}
             <div class="nb-contents">
-              <FileTree showSearch={false} />
+              <FileTree showSearch={false} onOpen={openFromContents} />
               <TagsPanel />
             </div>
           {/if}
@@ -635,6 +652,16 @@
     {#each folders as f (f.path)}
       {@render edgeTab(f.name, `var(--nb-tab-${folderColor(getTree(), f.path)})`, tab === f.path && !insert, () => openFolder(f), 'tab--folder')}
     {/each}
+    <button
+      type="button"
+      class="tab-new"
+      aria-label="New folder"
+      title="New folder"
+      disabled={!ready}
+      onclick={() => openCreateItemModal('folder', null)}
+    >
+      <Plus size={onePage ? 14 : 18} strokeWidth={2.4} aria-hidden="true" />
+    </button>
     {#if !onePage}
       <span class="nb-fill"></span>
       {@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain')}
@@ -988,6 +1015,26 @@
     cursor: default;
   }
 
+  /* After the folder tabs: one more. */
+  .tab-new {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 34px;
+    padding: 0;
+    border: none;
+    border-radius: 0 8px 8px 0;
+    background: var(--nb-cover-hover);
+    color: var(--nb-on-cover);
+    cursor: pointer;
+  }
+
+  .tab-new:hover:not(:disabled) {
+    width: 50px;
+  }
+
   .tab__label {
     display: block;
     overflow: hidden;
@@ -1114,6 +1161,12 @@
     flex: 0 1 64px;
     width: 15px;
     padding: 0;
+  }
+
+  .nb--one .tab-new,
+  .nb--one .tab-new:hover {
+    width: 20px;
+    height: 44px;
   }
 
   .nb--one .tab--on {

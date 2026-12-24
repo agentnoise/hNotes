@@ -11,6 +11,7 @@
   import FolderPictureBand from '@components/notebook/FolderPictureBand.svelte';
   import FolderEntries from '@components/notebook/FolderEntries.svelte';
   import FolderTrail from '@components/notebook/FolderTrail.svelte';
+  import Plus from 'lucide-svelte/icons/plus';
   import { folderColor, folderContents, pageName } from '@utils/notebookPages';
 
   interface Props {
@@ -36,6 +37,13 @@
   <div class="folder-page__scroll">
     {#if parent}<FolderTrail folder={parent} onOpen={onOpenFolder} />{/if}
     <h2 class="folder-page__name">{name}</h2>
+    <div class="folder-page__new" role="group" aria-label="Add to {name}">
+      {#each ['note', 'folder'] as const as type (type)}
+        <button type="button" onclick={() => openCreateItemModal(type, folder || null)} disabled={!getActiveWorkspace()}>
+          <Plus size={16} strokeWidth={2.2} aria-hidden="true" /> New {type}
+        </button>
+      {/each}
+    </div>
 
     {#if entries.length}
       <div class="folder-page__list">
@@ -44,13 +52,6 @@
     {:else if !isLoading()}
       <p class="folder-page__empty">Nothing in here yet.</p>
     {/if}
-
-    <button
-      type="button"
-      class="folder-page__new"
-      onclick={() => openCreateItemModal('note', folder || null)}
-      disabled={!getActiveWorkspace()}>New note{folder ? ` in ${name}` : ''}</button
-    >
   </div>
 </div>
 
@@ -88,8 +89,17 @@
   }
 
   .folder-page__new {
-    margin-top: 16px;
-    padding: 7px 13px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .folder-page__new button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px 6px 9px;
     border: 1px solid var(--color-border-secondary);
     border-radius: 6px;
     background: none;
@@ -99,7 +109,7 @@
     cursor: pointer;
   }
 
-  .folder-page__new:hover {
+  .folder-page__new button:hover {
     background: var(--color-surface-hover);
   }
 </style>
