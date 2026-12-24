@@ -24,6 +24,7 @@
   import Ellipsis from 'lucide-svelte/icons/ellipsis';
   import { folderDrag } from '@utils/folderDrag';
   import FileActions from '@components/notebook/FileActions.svelte';
+  import { hasSideTabs } from '@stores/layout.svelte';
   import RowPage from '@components/notebook/RowPage.svelte';
   import TalkPage from '@components/notebook/TalkPage.svelte';
   import SettingsPages from '@components/notebook/SettingsPages.svelte';
@@ -145,6 +146,8 @@
   );
   /** Whether it covers the open page. Contents is beside it. */
   const covered = $derived(insert === 'index' || insert === 'settings');
+  /** Without them, what is on the edge moves under the book. */
+  const sideTabs = $derived(hasSideTabs());
   const ready = $derived(getWorkspaces().length > 0);
   const folders = $derived(tabFolders(getTree(), getFolderTabs()).slice(0, MAX_FOLDER_TABS));
   const tab = $derived(tabOf(folders, folder));
@@ -523,6 +526,12 @@
 {#snippet settingsIcon()}<Settings size={19} strokeWidth={2} aria-hidden="true" />{/snippet}
 
 
+{#snippet placeButton(label: string, on: boolean, onclick: () => void, icon: Snippet)}
+  <button type="button" class="place" aria-pressed={on} disabled={!ready && label !== 'Settings'} {onclick}>
+    {@render icon()} {label}
+  </button>
+{/snippet}
+
 {#snippet edgeTab(label: string, background: string, on: boolean, onclick: () => void, extra: string, icon: Snippet)}
   <button
     type="button"
@@ -539,7 +548,7 @@
   </button>
 {/snippet}
 
-<div class="nb" class:nb--one={onePage} class:nb--whole={onePage && (leaf !== null || insert === 'contents')} style:--keyboard="{keyboard}px">
+<div class="nb" class:nb--one={onePage} class:nb--bare={!sideTabs} class:nb--whole={onePage && (leaf !== null || insert === 'contents')} style:--keyboard="{keyboard}px">
   <button type="button" class="nb-skip" onclick={skipToPage}>Skip to the page</button>
   {#if !keyboard}
     <div class="nb-slips"><PageSlips active={covered || figure || (onePage && leftShown) ? null : active} onOpen={openPage} /></div>
@@ -699,13 +708,15 @@
     {#if figure}<FigureSpread {figure} />{/if}
   </div>
 
+  <div class="nb-edges" aria-hidden="true"></div>
+  {#if sideTabs}
   <nav class="nb-tabs" aria-label="Notebook tabs">
     {#if !onePage}
-      {@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !covered, showToday, 'tab--today', sunIcon)}
-      {@render edgeTab('Contents', 'var(--nb-tab-plain)', insert === 'contents', showOrLeaveContents, 'tab--plain', listIcon)}
+      <div class="tab-slot tab-slot--low" style:--under="2">{@render edgeTab('Today', 'var(--nb-today)', active === TAB_TODAY && !covered, showToday, 'tab--today', sunIcon)}</div>
+      <div class="tab-slot tab-slot--low" style:--under="1">{@render edgeTab('Contents', 'var(--nb-tab-plain)', insert === 'contents', showOrLeaveContents, 'tab--plain', listIcon)}</div>
       <span class="nb-gap"></span>
     {/if}
-    {#each folders as f (f.path)}
+    {#each folders as f, i (f.path)}
       {#snippet glyph()}<FolderGlyph folder={f.path} size={19} />{/snippet}
       {@const color = `var(--nb-tab-${folderColor(getTree(), f.path)})`}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -714,6 +725,7 @@
         data-file={f.path}
         data-kind="folder"
         style:--tab-bg={color}
+        style:--under={folders.length - i}
         use:folderDrag={f.path}
         oncontextmenu={(e) => {
           e.preventDefault();
@@ -747,10 +759,11 @@
     </button>
     {#if !onePage}
       <span class="nb-fill"></span>
-      {@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain', tagsIcon)}
-      {@render edgeTab('Settings', 'var(--nb-tab-plain)', insert === 'settings', toggleSettings, 'tab--plain tab--settings', settingsIcon)}
+      <div class="tab-slot tab-slot--low" style:--under="2">{@render edgeTab('Index', 'var(--nb-tab-plain)', insert === 'index', toggleIndex, 'tab--plain', tagsIcon)}</div>
+      <div class="tab-slot tab-slot--low" style:--under="1">{@render edgeTab('Settings', 'var(--nb-tab-plain)', insert === 'settings', toggleSettings, 'tab--plain tab--settings', settingsIcon)}</div>
     {/if}
   </nav>
+  {/if}
 
   {#if onePage}
     {#if findOpen}
@@ -769,7 +782,19 @@
     </nav>
   {:else}
     <div class="nb-bottom">
+      {#if !sideTabs}
+        <nav class="nb-places" aria-label="Notebook">
+          {@render placeButton('Contents', insert === 'contents', showOrLeaveContents, listIcon)}
+          {@render placeButton('Today', active === TAB_TODAY && !covered, showToday, sunIcon)}
+        </nav>
+      {/if}
       <FindBar />
+      {#if !sideTabs}
+        <nav class="nb-places" aria-label="Index and Settings">
+          {@render placeButton('Index', insert === 'index', toggleIndex, tagsIcon)}
+          {@render placeButton('Settings', insert === 'settings', toggleSettings, settingsIcon)}
+        </nav>
+      {/if}
     </div>
   {/if}
 </div>
@@ -779,7 +804,8 @@
   .nb {
     box-sizing: border-box;
     display: grid;
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 132px;
+    --edges: 6px;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 144px;
     height: 100vh;
     height: calc(100dvh - var(--keyboard));
     padding: 8px 0 0 24px;
@@ -837,7 +863,7 @@
     position: relative;
     display: flex;
     min-width: 0;
-    border-radius: 6px;
+    border-radius: 6px 2px 2px 6px;
     background: var(--color-surface-primary);
     overflow: hidden;
   }
@@ -1031,57 +1057,145 @@
     grid-area: 2 / 2;
     display: flex;
     flex-direction: column;
-    gap: 5px;
     padding: 14px 0;
     min-height: 0;
+    /* No tab throws its shadow on the open page. */
+    clip-path: inset(-20px -20px -20px 0);
+  }
+
+  /* The pages under the open one, and the shadow of the book. */
+  .nb-edges {
+    grid-area: 2 / 2;
+    justify-self: start;
+    z-index: 41;
+    width: var(--edges);
+    margin: 3px 0;
+    border-radius: 0 2px 2px 0;
+    background: repeating-linear-gradient(90deg, var(--nb-page-edge) 0 2px, var(--nb-page-line) 2px 3px);
+    box-shadow: 7px 1px 9px -1px var(--nb-tab-shadow);
+    clip-path: inset(-4px -20px -10px 0);
+    pointer-events: none;
+  }
+
+  /* A tab is a ribbon like the bookmarks along the top, fastened further on in
+   * the book. Each lies over the start of the next. The open one is on top. */
+  .tab-slot {
+    --lap: 9px;
+    position: relative;
+    z-index: min(40, var(--under));
+    flex: 0 1 55px;
+    min-height: 37px;
+    display: flex;
+    filter: drop-shadow(0 2px 1.5px var(--nb-tab-shadow));
+  }
+  .tab-slot + .tab-slot {
+    margin-top: calc(-1 * var(--lap));
+  }
+  .tab-slot--low {
+    flex-basis: 50px;
+  }
+  .tab-slot:has(.tab--on),
+  .tab-slot:global([data-drop]) {
+    z-index: 42;
   }
 
   .tab {
     container-type: size;
+    position: relative;
+    flex: none;
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex: 0 1 56px;
-    min-height: 26px;
-    width: 122px;
-    padding: 0 8px 0 11px;
+    gap: 7px;
+    width: 134px;
+    padding: 0 13px 0 calc(var(--edges) + 9px);
     border: none;
-    border-radius: 0 8px 8px 0;
     background: var(--tab-bg);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%);
     color: var(--nb-on-tab);
     font-size: 16px;
     font-weight: 700;
     text-align: left;
     cursor: pointer;
-    overflow: hidden;
     transition: width 0.15s ease;
   }
-
-  /* A folder's tab, with its menu over the end of it. */
-  .tab-slot {
-    position: relative;
-    flex: 0 1 56px;
-    min-height: 26px;
-    display: flex;
+  /* The middle of what can be seen, under the tab above. */
+  .tab-slot + .tab-slot .tab {
+    padding-top: var(--lap);
   }
-  .tab-slot .tab {
+  /* The stitched lines. */
+  .tab::after {
+    content: '';
+    position: absolute;
+    inset: 4px 0;
+    border: solid var(--tab-stitch, var(--nb-stitch));
+    border-width: 1px 0;
+    pointer-events: none;
+  }
+
+  .tab:hover:not(:disabled) {
+    width: 139px;
+  }
+
+  /* Its top edge stays where it was, so it doesn't cover the tab above. */
+  .tab--on,
+  .tab--on:hover:not(:disabled) {
+    width: 144px;
+  }
+  .tab-slot + .tab-slot .tab--on {
+    --top: calc(var(--lap) - 3px);
+    padding-top: var(--top);
+    clip-path: polygon(0 var(--top), 100% var(--top), calc(100% - 8px) calc(50% + var(--top) / 2), 100% 100%, 0 100%);
+  }
+  .tab-slot + .tab-slot .tab--on::after {
+    top: calc(var(--lap) + 1px);
+  }
+
+  .tab:focus-visible {
+    outline-offset: -5px;
+  }
+
+  .tab :global(svg) {
     flex: none;
-    height: auto;
   }
 
+  .tab--today {
+    --tab-stitch: var(--nb-stitch-dark);
+    color: var(--nb-on-today);
+    font-weight: 800;
+  }
+
+  .tab--plain {
+    --tab-stitch: var(--nb-stitch-plain);
+    color: var(--color-text-primary);
+  }
+
+  .tab:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  /* A folder's menu, over the end of its tab. */
   .tab-more {
     position: absolute;
-    inset: 0 auto 0 98px;
+    top: calc(var(--lap) + 2px);
+    bottom: 6px;
+    left: 102px;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
+    width: 25px;
     padding: 0;
     border: none;
-    border-radius: 0 8px 8px 0;
+    border-radius: 0;
     background: var(--tab-bg);
     color: var(--nb-on-tab);
     cursor: pointer;
+  }
+  .tab--on + .tab-more {
+    left: 111px;
+  }
+  .tab-more:focus-visible {
+    outline-offset: -3px;
   }
   @media (hover: hover) {
     .tab-slot:not(:hover, :focus-within) .tab-more {
@@ -1095,46 +1209,17 @@
     }
   }
 
-  .tab :global(svg) {
-    flex: none;
-  }
-
-  .tab:hover:not(:disabled) {
-    width: 127px;
-  }
-
-  .tab--on,
-  .tab--on:hover:not(:disabled) {
-    width: 132px;
-  }
-
-  .tab--today {
-    flex: 0 1 50px;
-    color: var(--nb-on-today);
-    font-weight: 800;
-  }
-
-  .tab--plain {
-    flex: 0 1 42px;
-    color: var(--color-text-primary);
-  }
-
-  .tab:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
   /* After the folder tabs: one more. */
   .tab-new {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
-    width: 122px;
+    width: 126px;
+    margin-top: 7px;
     height: 42px;
-    padding: 0 11px;
+    padding: 0 13px 0 calc(var(--edges) + 9px);
     border: 1.5px dashed var(--nb-dash-cover);
     border-left: none;
-    border-radius: 0 8px 8px 0;
     background: none;
     color: var(--nb-on-cover);
     font-size: 16px;
@@ -1157,7 +1242,7 @@
   }
 
   /* Many folders: the tabs get lower, with room for one line. */
-  @container (max-height: 38px) {
+  @container (max-height: 48px) {
     .tab__label {
       display: block;
       text-overflow: ellipsis;
@@ -1171,6 +1256,46 @@
 
   .nb-fill {
     flex: 1 1 0;
+  }
+
+  /* --- Without side tabs --- */
+
+  .nb--bare {
+    grid-template-columns: minmax(0, 1fr) 24px;
+  }
+  .nb--bare.nb--one {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+  .nb--bare.nb--one .nb-edges {
+    display: none;
+  }
+  .nb--bare.nb--one .nb-book {
+    border-radius: 0;
+  }
+
+  .nb-places {
+    flex: none;
+    display: flex;
+    gap: 4px;
+  }
+
+  .place {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--nb-on-cover);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .place:hover:enabled,
+  .place[aria-pressed='true'] {
+    background: var(--nb-cover-hover);
   }
 
   /* --- Under the book --- */
@@ -1197,7 +1322,7 @@
   }
 
   .nb--one .nb-book {
-    border-radius: 0 8px 8px 0;
+    border-radius: 0 2px 2px 0;
   }
 
   .nb--one .nb-left {
@@ -1275,17 +1400,22 @@
 
   .nb--one .nb-tabs {
     padding: 48px 0 0;
-    gap: 6px;
   }
 
   /* Strips: the color says which folder, the name is for screen readers. */
+  .nb--one {
+    --edges: 3px;
+  }
+  .nb--one .nb-edges {
+    box-shadow: 3px 1px 5px -1px var(--nb-tab-shadow);
+  }
   .nb--one .tab-slot {
-    flex: 0 1 64px;
+    flex: 0 1 66px;
   }
   .nb--one .tab {
-    flex: 0 1 64px;
-    width: 15px;
+    width: 16px;
     padding: 0;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 50%, 100% 100%, 0 100%);
   }
 
   .nb--one .tab-new,

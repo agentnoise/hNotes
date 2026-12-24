@@ -5,6 +5,7 @@
  */
 
 import type { PageMenuItem } from '@components/notebook/PageMenu.svelte';
+import { hasSideTabs } from './layout.svelte';
 import { getTree } from './fileTree.svelte';
 import { getFolderTabs, placeFolder, setFolderTab } from './folderSettings.svelte';
 import { folderContents } from '@utils/notebookPages';
@@ -84,7 +85,7 @@ export function fileMenu(path: string, folder: boolean, anchor: () => HTMLElemen
     rename,
     { label: 'Move up', run: () => above && moveFolder(path, above, 'before'), disabled: !above, apart: true },
     { label: 'Move down', run: () => below && moveFolder(path, below, 'after'), disabled: !below },
-    { label: 'Tab on the edge', run: () => setFolderTab(path, !tab), on: tab },
+    ...(hasSideTabs() ? [{ label: 'Tab on the edge', run: () => setFolderTab(path, !tab), on: tab }] : []),
     { ...trash, apart: true },
   ];
 }
