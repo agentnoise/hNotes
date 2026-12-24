@@ -16,7 +16,9 @@
   import { isNotebookLayout } from '@stores/layout.svelte';
   import { getBannerAction, setBannerAction } from '@stores/notebook.svelte';
   import { trackOutline } from '@stores/noteOutline.svelte';
-  import { layOutMargin } from '@utils/marginLayout';
+  import MarginAsk from '@components/notebook/MarginAsk.svelte';
+  import { getIsConfigured as isAiConfigured } from '@stores/aiConfig.svelte';
+  import { layOutMargin, type Margin } from '@utils/marginLayout';
   import { bestMatch, INSERT_KEYS, insertColumns, insertItems, stepInGrid, type InsertItem } from '@utils/insertMenu';
   import WikilinkMenu from '@components/WikilinkMenu.svelte';
   import ConfirmModal from '@components/ConfirmModal.svelte';
@@ -201,6 +203,9 @@
   /** Red kicker above the title — the parent folder path for context
    *  (spec §6). Empty string when the note is at the workspace root. */
   const mastheadKicker = $derived(deriveMastheadKicker(editingPath));
+
+  /** The margin beside the text (Notebook layout). */
+  let margin = $state.raw<Margin | null>(null);
 
   /** The folder this note is the overview of (live stats drawn above it), else null. */
   const overviewFolder = $derived(editingPath ? overviewFolderOf(editingPath) : null);
@@ -453,11 +458,13 @@
             scrollEl.addEventListener('scroll', handleScroll, { passive: true });
             const stopOutline = isNotebookLayout() ? trackOutline(path, newEditor, scrollEl) : null;
             const measure = scrollEl.querySelector<HTMLElement>('.note-editor__measure');
-            const stopMargin = isNotebookLayout() && measure ? layOutMargin(newEditor, scrollEl, measure) : null;
+            const laidOut = isNotebookLayout() && measure ? layOutMargin(newEditor, scrollEl, measure) : null;
+            margin = laidOut;
             scrollListener = () => {
               scrollEl.removeEventListener('scroll', handleScroll);
               stopOutline?.();
-              stopMargin?.();
+              laidOut?.stop();
+              if (margin === laidOut) margin = null;
             };
           }
         });
@@ -665,6 +672,9 @@
           <FolderOverviewPanel folder={overviewFolder} />
         {/if}
         <EditorContent {editor} />
+        {#if margin && editingPath && overviewFolder === null && isAiConfigured()}
+          {#key margin}<MarginAsk {editor} note={editingPath} {margin} />{/key}
+        {/if}
         {#if editingPath}
           <IncomingLinksPanel path={editingPath} />
           <RelatedNotesPanel path={editingPath} />

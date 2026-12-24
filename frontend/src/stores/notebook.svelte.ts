@@ -33,6 +33,7 @@ let beside = $state.raw<Beside | null>(null);
 let writing = $state(false);
 let used = $state<string[]>([]);
 let bookOpen = $state(false);
+let askAction = $state.raw<((passage?: string) => void) | null>(null);
 let bannerAction = $state.raw<(() => void) | null>(null);
 
 /** The leaf folded over the left page, or null. */
@@ -159,6 +160,16 @@ export function setBannerAction(action: (() => void) | null): void {
   bannerAction = action;
 }
 
+/** Ask something in the margin of the open note, about a passage or else the
+ *  paragraph the cursor is in. Null when it can't be asked there. */
+export function getAskAction(): ((passage?: string) => void) | null {
+  return askAction;
+}
+
+export function setAskAction(action: ((passage?: string) => void) | null): void {
+  askAction = action;
+}
+
 /** Whether the book is on screen. It then shows the Index and Settings on its
  *  pages, and their Classic windows stay away. */
 export function isBookOpen(): boolean {
@@ -195,4 +206,5 @@ export function resetStore(): void {
   used = [];
   bookOpen = false;
   bannerAction = null;
+  askAction = null;
 }

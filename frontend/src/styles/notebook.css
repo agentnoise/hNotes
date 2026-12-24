@@ -874,13 +874,16 @@
 
 [data-layout="notebook"] .callout[data-callout="chat" i] {
   margin: 4px 0 18px;
-  padding: 10px 12px;
-  border: 1px solid var(--nb-chat);
-  border-radius: 6px;
+  padding: 0 0 0 14px;
+  border: none;
+  border-left: 2px solid var(--nb-chat);
+  border-radius: 0;
   background: none;
 }
 [data-layout="notebook"] .note-editor__measure[data-margin] .ProseMirror > .node-callout > .callout[data-callout="chat" i] {
   margin: 4px 0 0;
+  padding: 0;
+  border: none;
 }
 [data-layout="notebook"] .callout[data-callout="chat" i] .callout__head {
   flex-wrap: wrap;

@@ -2,7 +2,7 @@
   /**
    * NotebookShell — the frame of the Notebook layout: an open book with tabs
    * down its edge. The left page is the folder, the right page is whatever
-   * AppRouter shows. Today, Contents and Chat fold over the left page. The
+   * AppRouter shows. Contents and conversations fold over the left page. The
    * Index and Settings take both pages, over the open page. A
    * narrow window shows one page at a time, with strips for tabs and a bar at
    * the bottom. The counterpart of AppShell (Classic).
@@ -11,7 +11,6 @@
   import AppRouter from '@components/AppRouter.svelte';
   import FileTree from '@components/FileTree.svelte';
   import TagsPanel from '@components/TagsPanel.svelte';
-  import AiChatPanel from '@components/AiChatPanel.svelte';
   import BookLeaf from '@components/notebook/BookLeaf.svelte';
   import ArrangeFolders from '@components/notebook/ArrangeFolders.svelte';
   import DropToUpload from '@components/notebook/DropToUpload.svelte';
@@ -24,6 +23,7 @@
   import MarksPage from '@components/notebook/MarksPage.svelte';
   import NoteOutline from '@components/notebook/NoteOutline.svelte';
   import RowPage from '@components/notebook/RowPage.svelte';
+  import TalkPage from '@components/notebook/TalkPage.svelte';
   import SettingsPages from '@components/notebook/SettingsPages.svelte';
   import TagsPage from '@components/notebook/TagsPage.svelte';
   import FindBar from '@components/notebook/FindBar.svelte';
@@ -89,6 +89,7 @@
     tabOf,
   } from '@utils/notebookPages';
   import type { FileNode } from '@app-types/index';
+  import { openConversations } from '@stores/talk.svelte';
   import { colorLinks } from '@utils/linkColors';
   import { resolveWikilink } from '@utils/wikilinkResolver';
   import Bookmark from 'lucide-svelte/icons/bookmark';
@@ -103,7 +104,6 @@
   import Settings from 'lucide-svelte/icons/settings';
   import Sun from 'lucide-svelte/icons/sun';
   import Search from 'lucide-svelte/icons/search';
-  import MessageCircle from 'lucide-svelte/icons/message-circle';
 
   /** More tabs than this don't fit the edge; the rest are in Contents. */
   const MAX_FOLDER_TABS = 14;
@@ -577,6 +577,7 @@
               {arranging ? 'Done' : 'Arrange'}
             </button>
             <button type="button" onclick={() => openPage(TAB_JOURNAL)} disabled={!ready}>Days of the journal</button>
+            {#if getIsConfigured()}<button type="button" onclick={openConversations} disabled={!ready}>Conversations</button>{/if}
             <button type="button" onclick={() => openPage(TAB_TRASH)} disabled={!ready}>Trash</button>
             {#if onePage}
               <button type="button" onclick={openGraph} disabled={!ready}>Index</button>
@@ -585,8 +586,8 @@
           </div>
         </BookLeaf>
       {:else if leaf === 'chat'}
-        <BookLeaf label="Chat" bare={getIsConfigured()}>
-          <AiChatPanel />
+        <BookLeaf label="Conversation" bare>
+          <TalkPage />
         </BookLeaf>
       {/if}
     </div>
@@ -732,18 +733,12 @@
         <Sun size={20} strokeWidth={2} aria-hidden="true" /> Today
       </button>
       <button type="button" aria-pressed={findOpen} onclick={() => (findOpen = !findOpen)} disabled={!ready}>
-        <Search size={20} strokeWidth={2} aria-hidden="true" /> Find
-      </button>
-      <button type="button" aria-pressed={leaf === 'chat'} onclick={() => toggleLeaf('chat')}>
-        <MessageCircle size={20} strokeWidth={2} aria-hidden="true" /> Chat
+        <Search size={20} strokeWidth={2} aria-hidden="true" /> Find or ask
       </button>
     </nav>
   {:else}
     <div class="nb-bottom">
       <FindBar />
-      <button type="button" class="nb-chat" aria-pressed={leaf === 'chat'} onclick={() => toggleLeaf('chat')}>
-        {leaf === 'chat' ? 'Fold chat away' : 'Open chat'}
-      </button>
     </div>
   {/if}
 </div>
@@ -911,7 +906,7 @@
     margin-left: auto;
   }
 
-  .nb-actions .nb-link {
+  .nb-actions :global(.nb-link.nb-link) {
     margin-left: 12px;
   }
 
@@ -970,7 +965,7 @@
     border-top: 1px solid var(--color-border-primary);
   }
 
-  .nb-link {
+  .nb :global(.nb-link) {
     min-width: 0;
     padding: 0;
     border: none;
@@ -985,11 +980,11 @@
     white-space: nowrap;
   }
 
-  .nb-link:hover:not(:disabled) {
+  .nb :global(.nb-link:hover:not(:disabled)) {
     color: var(--color-text-primary);
   }
 
-  .nb-link:disabled {
+  .nb :global(.nb-link:disabled) {
     visibility: hidden;
   }
 
@@ -1146,23 +1141,6 @@
     justify-content: center;
     gap: 12px;
     padding: 14px 0 16px;
-  }
-
-  .nb-chat {
-    height: 42px;
-    padding: 0 16px;
-    border: 1px solid var(--nb-on-cover);
-    border-radius: 6px;
-    background: none;
-    color: var(--nb-on-cover);
-    font-size: 16px;
-    font-weight: 700;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .nb-chat:hover {
-    background: var(--nb-cover-hover);
   }
 
   /* --- One page at a time --- */

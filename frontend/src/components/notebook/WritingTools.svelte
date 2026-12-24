@@ -9,7 +9,7 @@
   import type { Editor } from '@tiptap/core';
   import EditorLinkDialog from '@components/EditorLinkDialog.svelte';
   import InsertMenu from '@components/notebook/InsertMenu.svelte';
-  import { isWriting, setWriting } from '@stores/notebook.svelte';
+  import { getAskAction, isWriting, setWriting } from '@stores/notebook.svelte';
   import { quoteInChat } from '@stores/aiChatPanel.svelte';
   import { getIsOpen as isSlashMenuOpen } from '@stores/slashMenu.svelte';
   import { getIsOpen as isWikilinkMenuOpen } from '@stores/wikilinkMenu.svelte';
@@ -28,6 +28,7 @@
   import SquareCode from 'lucide-svelte/icons/square-code';
   import Info from 'lucide-svelte/icons/info';
   import Minus from 'lucide-svelte/icons/minus';
+  import MessageCircle from 'lucide-svelte/icons/message-circle';
   import ImageIcon from 'lucide-svelte/icons/image';
   import Table2 from 'lucide-svelte/icons/table-2';
   import ListOrdered from 'lucide-svelte/icons/list-ordered';
@@ -54,7 +55,7 @@
   // --- While you write ---
 
   /** Parts that belong to writing, though they are not the text itself. */
-  const TOOLS = '.writing, .selection-bar, .insert-menu, .wikilink-menu, .nb-head, .modal-overlay, [role="dialog"]';
+  const TOOLS = '.writing, .selection-bar, .margin-ask, .insert-menu, .wikilink-menu, .nb-head, .modal-overlay, [role="dialog"]';
 
   onMount(() => {
     // The prop can already be empty when this is taken down.
@@ -131,7 +132,7 @@
 
   // --- Over selected text ---
 
-  const BAR = { width: 236, height: 44 };
+  const BAR = { width: 204, height: 44 };
   /** Fingers select with the system's own menu, which would cover this one. */
   const canHover = typeof window.matchMedia !== 'function' || !window.matchMedia('(hover: none)').matches;
 
@@ -155,7 +156,10 @@
 
   function askChat(): void {
     const { from, to } = editor.state.selection;
-    quoteInChat(editor.state.doc.textBetween(from, to, '\n'));
+    const passage = editor.state.doc.textBetween(from, to, '\n');
+    const askHere = getAskAction();
+    if (askHere) askHere(passage);
+    else quoteInChat(passage);
   }
 
   function openLink(): void {
@@ -251,6 +255,13 @@
         {@render tool('Picture', ImageIcon, null, () => insertById('image'))}
         {@render tool('Table', Table2, null, () => insertById('table'))}
       </div>
+      {#if getAskAction()}
+        <div class="writing__group">
+          <button type="button" class="nb-icon" aria-label="Ask about this paragraph" title="Ask about this paragraph" onclick={() => getAskAction()?.()}>
+            <MessageCircle size={18} strokeWidth={2} />
+          </button>
+        </div>
+      {/if}
     </div>
     <span class="writing__status" aria-live="polite">{STATUS[saveStatus] ?? ''}</span>
     <button
@@ -284,7 +295,7 @@
     onmousedown={(e) => e.preventDefault()}
   >
     {@render marks()}
-    <button type="button" class="selection-bar__ask" onclick={askChat}>Ask chat</button>
+    <button type="button" class="selection-bar__ask" onclick={askChat}>Ask</button>
   </div>
 {/if}
 

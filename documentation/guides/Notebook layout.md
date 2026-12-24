@@ -16,7 +16,7 @@ The choice is for this device only, so your phone and your computer can differ. 
 - **Add files:** **Upload** brings Markdown files and PDFs into that folder, or drop them on the page. **More** has a new database or whiteboard, a whole folder or a ZIP to upload, and the folder as a ZIP to download.
 - **Today** opens the [Today](Today.md) page.
 - **Contents** folds out the whole file tree over the left page, with your tags, the trash and the workspace switcher. Choose a folder or a note and it opens as it does from its tab. `Esc` folds Contents away.
-- **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` asks the chat.
+- **Find, open or ask**, at the bottom, lists the pages you used last. Type to find a note. If no page has that name, `Enter` asks the AI, and the answer opens as a page on the left.
 - **Previous page** and **Next page** go through the notes in one folder.
 - **Use both pages** gives a note the whole book, with its headings beside it.
 
@@ -36,7 +36,7 @@ The small shuffle button on a folder's picture picks another one. To make the pi
 
 ## Write
 
-The writing tools appear at the foot of the page when you click in the text. They have headings, text styles, lists, quotes, callouts, code, lines, pictures and tables. On a phone, swipe them sideways to see them all. Click **Insert** for everything else, or type `/` for the whole list. Select some text for a small bar with the most used ones and **Ask chat**.
+The writing tools appear at the foot of the page when you click in the text. They have headings, text styles, lists, quotes, callouts, code, lines, pictures and tables. On a phone, swipe them sideways to see them all. Click **Insert** for everything else, or type `/` for the whole list. Select some text for a small bar with the most used ones and **Ask**.
 
 The buttons at the top of a note set its picture, keep its title in view while you scroll, copy text to a project's log, pin the note to Today and show earlier versions.
 
@@ -46,10 +46,11 @@ Pictures and diagrams have a button that opens them across both pages.
 
 ## Use the margin
 
-- **Chat answers:** select some text, click **Ask chat** and ask your question. Under the answer, click **Keep in the margin**. It goes beside the text you asked about. You can edit it, choose **Into the text** to make it part of the note, or remove it.
+- **Ask in the margin:** with an AI set up, this dashed button is beside the paragraph you point at or write in. Click it, type your question and press `Enter`. The answer stays beside that paragraph, in blue. You can edit it, choose **Into the text** to make it part of the note, or remove it. To ask about a few words, select them and click **Ask**.
+- **Ask more**, under an answer, opens the conversation as a page on the left. Ask further there, keep the last answer in the margin or save it all as a note. Under **More** you choose the model and what the AI may read; type `@` to add a note. Earlier conversations are under **Contents → Conversations**.
 - **Pictures:** click a picture, then **Margin**. It goes beside the paragraph above it. Click **Margin** again to put it back.
 
-On a narrow page there is no margin, so they sit under their paragraph. In the file, a kept answer is a [callout](Callouts.md) of the type `chat`, so other apps show it too:
+On a narrow page there is no margin, so they sit under their paragraph. To ask something there, click in the paragraph and then the speech bubble in the writing tools. In the file, a kept answer is a [callout](Callouts.md) of the type `chat`, so other apps show it too:
 
 ```markdown
 > [!chat] Which fern is this?
@@ -64,7 +65,7 @@ On a narrow page there is no margin, so they sit under their paragraph. In the f
 
 ## On a phone
 
-You see one page at a time. Folders are the colored strips at the edge, and **Contents**, **Today**, **Find** and **Chat** are at the bottom. The bookmarks of the pages you used last are along the top; swipe them sideways to see more. Swipe the page right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
+You see one page at a time. Folders are the colored strips at the edge, and **Contents**, **Today** and **Find or ask** are at the bottom. The bookmarks of the pages you used last are along the top; swipe them sideways to see more. Swipe the page right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
 
 ## With the keyboard
 

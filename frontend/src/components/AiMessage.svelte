@@ -3,11 +3,11 @@
 
   interface Props {
     message: Message;
-    /** Keep this answer in the open note (Notebook layout). */
-    onKeep?: () => void;
+    /** Only what went on behind the answer: thinking and tools (Notebook). */
+    behind?: boolean;
   }
 
-  let { message, onKeep }: Props = $props();
+  let { message, behind = false }: Props = $props();
 
   let expandedRounds = $state<Set<number>>(new Set());
   let thinkingExpanded = $state(false);
@@ -108,7 +108,7 @@
 </script>
 
 <div class="ai-message" class:user={message.role === 'user'} class:assistant={message.role === 'assistant'} class:system={message.role === 'system'} class:tool={message.role === 'tool'}>
-  <div class="message-role">{roleLabels[message.role] ?? message.role}</div>
+  {#if !behind}<div class="message-role">{roleLabels[message.role] ?? message.role}</div>{/if}
   {#if message.thinking}
     <div class="message-thinking">
       <button class="thinking-toggle" onclick={toggleThinking} aria-expanded={thinkingExpanded}>
@@ -120,11 +120,8 @@
       {/if}
     </div>
   {/if}
-  {#if message.content}
+  {#if message.content && !behind}
     <div class="message-content">{message.content}</div>
-    {#if onKeep}
-      <button type="button" class="message-keep" onclick={onKeep}>Keep in the margin</button>
-    {/if}
   {/if}
   {#if message.context_notes && message.context_notes.length > 0}
     <div class="message-context-notes">
@@ -279,19 +276,6 @@
 
   .message-content {
     white-space: pre-wrap;
-  }
-
-  .message-keep {
-    margin-top: 6px;
-    padding: 4px 0;
-    border: none;
-    background: none;
-    color: var(--color-text-primary);
-    font: inherit;
-    font-size: 15px;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    cursor: pointer;
   }
 
   .message-thinking {

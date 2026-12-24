@@ -121,6 +121,15 @@ export async function selectConversation(
   }
 }
 
+/** Close the open conversation, so that the next question starts another. */
+export function leaveConversation(): void {
+  if (isStreaming) return;
+  activeConversationId = null;
+  messages = [];
+  contextNotes = [];
+  error = null;
+}
+
 /** Delete a conversation */
 export async function deleteConversationById(
   id: string,
