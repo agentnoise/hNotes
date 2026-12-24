@@ -197,6 +197,8 @@ const SCREENS = [
   { name: 'graph', url: '/today', see: '.gg-count, .insert--map .foot', open: openGraph },
   { name: 'settings', url: '/today', see: `${SETTINGS} .appearance-section`, open: openAppearance },
   { name: 'phone', url: '/notes/Learning/Copper.md', see: '.ProseMirror table', width: 390 },
+  { name: 'banner', url: '/notes/Learning/Garden log.md', see: '.asset-picker-preview img', open: chooseFlorence },
+  { name: 'phone-banner', url: '/notes/Learning/Garden log.md', see: '.asset-picker-preview img', open: chooseFlorence, width: 390 },
 ];
 
 const COPPER = '/notes/Learning/Copper.md';
@@ -1015,6 +1017,48 @@ async function checkBook(browser, origin, cookie, storage) {
     await at(phone, 'Garden log.md');
     await gone(phone, '.nb-left--shown');
   });
+  await step('On a phone, nothing of a note shows over the folder, Contents or Chat, and those two fill the width', async () => {
+    // A title that stays in view has a layer of its own.
+    const keepTitle = async () => {
+      await phone.tap('button[aria-label="More for this note"]');
+      await phone.locator('text="Keep the title in view"').tap();
+    };
+    await keepTitle();
+    await phone.waitForSelector('.masthead.frozen');
+    const over = (cover) =>
+      phone.evaluate((sel) => {
+        // elementFromPoint passes over what is inert, though it is drawn.
+        const under = document.querySelector('.nb-right');
+        under.inert = false;
+        const box = document.querySelector('.nb-book').getBoundingClientRect();
+        let found = null;
+        for (let y = box.top + 4; y < box.bottom; y += 12)
+          for (let x = 4; x < box.right - 2; x += 24) {
+            const el = document.elementFromPoint(x, y);
+            if (!el?.closest(sel)) found ??= `${el?.className} at ${x}, ${y}`;
+          }
+        under.inert = true;
+        return found;
+      }, cover);
+    for (const [name, cover] of [['Contents', '.leaf'], ['Chat', '.leaf'], ['', '.nb-left']]) {
+      const text = phone.locator('.ProseMirror p').first();
+      const width = (await text.boundingBox()).width;
+      if (name) await phone.tap(`.nb-bar button:has-text("${name}")`);
+      else await phone.tap('.nb-back');
+      await phone.waitForTimeout(400);
+      const wrong = await over(cover);
+      if (wrong) throw new Error(`over ${name || 'the folder'}: ${wrong}`);
+      if ((await text.boundingBox()).width !== width) throw new Error(`the note changes width under ${name || 'the folder'}`);
+      const right = await phone.evaluate((sel) => document.querySelector(sel).getBoundingClientRect().right, cover);
+      if (name && right !== 390) throw new Error(`${name} ends at ${right} of 390`);
+      if (name) await phone.tap(`.nb-bar button:has-text("${name}")`);
+      else await swipe(300, 80);
+      await gone(phone, '.nb-left--shown');
+      await gone(phone, '.leaf');
+    }
+    await keepTitle();
+    await gone(phone, '.masthead.frozen');
+  });
   await step('A strip shows its folder, and a page in it opens', async () => {
     await phone.tap('.tab[title="Learning"]');
     await phone.waitForSelector('.folder-page__name:has-text("Learning")');
@@ -1042,7 +1086,36 @@ async function checkBook(browser, origin, cookie, storage) {
     await gone(phone, '.nb-findsheet');
   });
   await phone.context().close();
+  await step('A note gets one of the artworks as its banner, and a second note uses the same copy', async () => {
+    const banners = await open({ viewport: { width: 1280, height: 860 } });
+    for (const url of ['/notes/Learning/Garden log.md', TRAIL_NOTE]) {
+      await banners.goto(origin + url, { waitUntil: 'networkidle' });
+      await chooseFlorence(banners);
+      await banners.click('.modal-actions .btn-confirm');
+      await banners.waitForFunction(() => {
+        const img = document.querySelector('.note-banner__image');
+        return img?.naturalWidth === 1200 && decodeURIComponent(img.src).includes('/.assets/images/florence.webp');
+      });
+      await gone(banners, '.asset-picker-tabs');
+    }
+    await banners.waitForTimeout(1500);
+    await banners.reload({ waitUntil: 'networkidle' });
+    await banners.waitForSelector('.note-banner__image');
+    await banners.context().close();
+  });
   return problems;
+}
+
+/** Opens the banner picker of the open note and chooses an artwork in it. */
+async function chooseFlorence(page) {
+  const more = page.locator('button[aria-label="More for this note"]');
+  await page.locator('.ProseMirror').waitFor();
+  if (await more.count()) {
+    await more.click();
+    await page.locator('text=/icture at the top…/').click();
+  } else await page.locator('button:has-text("Banner"), button[title*="banner" i], button[aria-label*="banner" i]').first().click();
+  await page.click('.asset-picker-tab:has-text("Artwork")');
+  await page.click('.artwork[aria-label^="View of Florence"]');
 }
 
 async function openAppearance(page) {

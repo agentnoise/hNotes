@@ -22,9 +22,10 @@
   {isOpen}
   onClose={onCancel}
   title={currentBanner ? 'Change banner image' : 'Set banner image'}
-  description="Upload an image or browse existing workspace images. You can also paste or drop an image. Supported: JPEG, PNG, GIF, WebP, SVG."
+  description="Upload an image, browse the images in this workspace, or choose an artwork. You can also paste or drop an image. Supported: JPEG, PNG, GIF, WebP, SVG."
   {workspaceRoot}
   defaultTab="upload"
+  showArtwork={true}
   showPathInput={true}
   pathPlaceholder=".assets/images/banner.jpg"
   initialPath={currentBanner ?? ''}

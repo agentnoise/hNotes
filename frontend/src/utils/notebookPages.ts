@@ -5,7 +5,8 @@
  */
 import type { FileNode } from '@app-types/index';
 import { ICON_COLORS, isIconColor, type IconColor } from '@constants/iconGlyphs';
-import { FOLDER_PICTURES } from '@constants/folderPictures';
+import { FOLDER_PICTURES, STEADY_PICTURES } from '@constants/folderPictures';
+import { artworkUrl } from '@utils/artwork';
 import { getAssetUrl } from '@utils/assetUrls';
 import { overviewFolderOf } from '@utils/overviewNote';
 import { isVirtualTab, tabKind, tabName } from '@stores/tabs.svelte';
@@ -65,7 +66,7 @@ export function folderColor(tree: FileNode[], folder: string): IconColor {
 export function folderPicture(tree: FileNode[], pictures: Record<string, string>, folder: string): string {
   const own = nearest(folder, (path) => pictures[path]);
   if (own) return own;
-  const slot = assignSlots(['', ...topFolderNames(tree)], FOLDER_PICTURES.length).get(topFolder(folder));
+  const slot = assignSlots(['', ...topFolderNames(tree)], STEADY_PICTURES).get(topFolder(folder));
   return slot === undefined ? 'none' : FOLDER_PICTURES[slot].id;
 }
 
@@ -79,7 +80,7 @@ export function ownPicture(path: string): string {
 /** Where a folder picture is served, or null for none (or one that is gone). */
 export function pictureUrl(picture: string, root?: string): string | null {
   if (picture.startsWith(OWN)) return getAssetUrl(picture.slice(OWN.length), root);
-  return FOLDER_PICTURES.some((p) => p.id === picture) ? `/art/${picture}.webp` : null;
+  return FOLDER_PICTURES.some((p) => p.id === picture) ? artworkUrl(picture) : null;
 }
 
 /** Any shipped picture but this one. */

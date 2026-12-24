@@ -480,7 +480,7 @@
   </button>
 {/snippet}
 
-<div class="nb" class:nb--one={onePage} style:--keyboard="{keyboard}px">
+<div class="nb" class:nb--one={onePage} class:nb--whole={onePage && leaf !== null} style:--keyboard="{keyboard}px">
   <button type="button" class="nb-skip" onclick={skipToPage}>Skip to the page</button>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="nb-book" ontouchstart={onTouchStart} ontouchend={onTouchEnd} ontouchcancel={() => (touch = null)}>
@@ -1048,6 +1048,28 @@
     z-index: 2;
     max-width: none;
     background: none;
+  }
+
+  /* What stays in view on the page (its title, the head of a table) has
+     layers of its own. Keep them under whatever covers the page. */
+  .nb--one .nb-right {
+    isolation: isolate;
+  }
+
+  /* Contents and the chat have the whole width. The page under them keeps
+     its own, so its lines and its place don't move. */
+  .nb--whole .nb-book {
+    grid-column: 1 / -1;
+    border-radius: 0;
+  }
+
+  .nb--whole .nb-right {
+    flex: none;
+    width: calc(100% - 20px);
+  }
+
+  .nb--whole .nb-tabs {
+    display: none;
   }
 
   /* Kept while a leaf slides out of the way, letting touches through. */
