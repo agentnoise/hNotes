@@ -269,6 +269,11 @@ const openTalk = (then) => async (page) => {
 const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name}")`).click();
 
 
+/** As with Side tabs → Hide in Settings. */
+const hideTabs = async (page) => {
+  await page.evaluate(() => localStorage.setItem('hnotes-notebook-side-tabs', 'off'));
+  await page.reload({ waitUntil: 'networkidle' });
+};
 const openSection = (name) => async (page) => {
   await tapTab('Settings')(page);
   await page.locator('.section').filter({ has: page.getByText(name, { exact: true }) }).click();
@@ -359,6 +364,8 @@ const BOOK_SCREENS = [
     },
   },
   { name: 'settings-editor', url: COPPER, see: '#new-picture-label', open: openSection('Editor') },
+  { name: 'no-tabs', url: COPPER, see: '.chapters >> text=Garden log', open: async (page) => { await hideTabs(page); await page.click('.place:has-text("Contents")'); await page.click('.chapter__line:has-text("Learning")'); } },
+  { name: 'phone-no-tabs', url: COPPER, see: '.ProseMirror table', width: 390, open: hideTabs },
   { name: 'folder-more', url: COPPER, see: '.page-menu', open: (page) => page.click('.folder-tools button:has-text("More")') },
   {
     name: 'phone-folder-more',
@@ -1138,6 +1145,32 @@ async function checkBook(browser, origin, cookie, storage) {
     };
     const [small, medium, large] = [await tall('Small'), await tall('Medium'), await tall('Large')];
     if (!(small < medium && medium < large)) throw new Error(`${small}, ${medium}, ${large}`);
+  });
+  await step('Without side tabs, the folders are in Contents and the rest is under the book', async () => {
+    const desk = await open({ viewport: { width: 1280, height: 860 } });
+    await desk.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    const book = async () => (await desk.locator('.nb-book').boundingBox()).width;
+    const before = await book();
+    await openSection('Appearance')(desk);
+    const choose = (what) => desk.locator('[aria-labelledby="side-tabs-label"] button', { hasText: what }).click();
+    await choose('Hide');
+    await gone(desk, '.nb-tabs');
+    if ((await book()) < before + 90) throw new Error('the book did not get wider');
+    await desk.click('.place:has-text("Today")');
+    await at(desk, '/today');
+    await desk.click('.place:has-text("Index")');
+    await desk.waitForSelector('.insert--map');
+    await desk.click('.place:has-text("Contents")');
+    await desk.click('.chapter__line:has-text("Learning")');
+    await desk.click('[aria-label="Turn to Learning"]');
+    await desk.waitForSelector('.folder-page__name:text-is("Learning")');
+    await desk.reload({ waitUntil: 'networkidle' });
+    if (await desk.locator('.nb-tabs').count()) throw new Error('the tabs came back');
+    await desk.click('.place:has-text("Settings")');
+    await desk.locator('.section').filter({ has: desk.getByText('Appearance', { exact: true }) }).click();
+    await choose('Show');
+    await desk.waitForSelector('.nb-tabs .tab--folder');
+    await desk.context().close();
   });
   await step('Shuffle shows another picture', async () => {
     const src = () => page.locator('.band__img').getAttribute('src');

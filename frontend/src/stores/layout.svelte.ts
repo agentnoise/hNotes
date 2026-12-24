@@ -22,6 +22,7 @@ export type NotebookTheme = 'notebook-light' | 'notebook-dark';
 export const LAYOUT_KEY = 'hnotes-layout';
 export const NOTEBOOK_COLOR_KEY = 'hnotes-notebook-color';
 export const PICTURE_SIZE_KEY = 'hnotes-notebook-picture-size';
+export const SIDE_TABS_KEY = 'hnotes-notebook-side-tabs';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
 function readLayout(): LayoutMode {
@@ -42,6 +43,7 @@ let layout = $state<LayoutMode>(readLayout());
 let notebookColor = $state<NotebookColor>(readNotebookColor());
 let systemDark = $state(false);
 let pictureSize = $state<PictureSize>(readPictureSize());
+let sideTabs = $state<boolean>(safeGetItem(SIDE_TABS_KEY) !== 'off');
 
 export function getLayout(): LayoutMode {
   return layout;
@@ -81,6 +83,16 @@ export function setPictureSize(next: PictureSize): void {
   safeSetItem(PICTURE_SIZE_KEY, next);
 }
 
+/** Whether the Notebook has tabs down the side of the book. */
+export function hasSideTabs(): boolean {
+  return sideTabs;
+}
+
+export function setSideTabs(next: boolean): void {
+  sideTabs = next;
+  safeSetItem(SIDE_TABS_KEY, next ? 'on' : 'off');
+}
+
 /** Follow the computer's light/dark setting. Calls `onChange` when it flips.
  *  Returns a cleanup function. */
 export function watchSystemColor(onChange: () => void): () => void {
@@ -101,4 +113,5 @@ export function resetLayoutStore(): void {
   notebookColor = readNotebookColor();
   systemDark = false;
   pictureSize = readPictureSize();
+  sideTabs = safeGetItem(SIDE_TABS_KEY) !== 'off';
 }

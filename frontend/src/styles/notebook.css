@@ -670,12 +670,17 @@
   --nb-cover: #27424A;
   --nb-cover-hover: rgba(255, 255, 255, 0.12);
   --nb-stitch: rgba(255, 255, 255, 0.4);
+  --nb-stitch-dark: rgba(30, 37, 34, 0.4);
+  --nb-stitch-plain: rgba(30, 37, 34, 0.35);
+  --nb-page-edge: #F6F6F2;
+  --nb-page-line: #BFC7C3;
   --nb-dash: #7F8B85;
   --nb-dash-cover: #B4C5C9;
   --nb-on-cover: #FFFFFF;
   --nb-seam: rgba(20, 40, 45, 0.4);
   --nb-focus: #F2B500;
   --nb-today: #F2B500;
+  --nb-tab-shadow: rgba(4, 14, 18, 0.45);
   --nb-on-today: #1E2523;
   --nb-tab-plain: #E3EAE7;
   --nb-on-tab: #FFFFFF;
@@ -696,12 +701,16 @@
 [data-layout="notebook"][data-theme="notebook-dark"] {
   --nb-cover: #10181B;
   --nb-stitch: rgba(255, 255, 255, 0.3);
+  --nb-stitch-plain: rgba(255, 255, 255, 0.25);
+  --nb-page-edge: #333E43;
+  --nb-page-line: #141B1E;
   --nb-dash: #7E8C91;
   --nb-dash-cover: #7E8C91;
   --nb-on-cover: #E4E9E6;
   --nb-seam: rgba(0, 0, 0, 0.5);
   --nb-focus: #DCA91C;
   --nb-today: #DCA91C;
+  --nb-tab-shadow: rgba(0, 0, 0, 0.65);
   --nb-tab-plain: #3B4A50;
   --nb-tab-violet: #7060AC;
   --nb-tab-blue: #357390;

@@ -22,6 +22,7 @@
   import { openGraph } from '@stores/globalGraph.svelte';
   import { getJournalDays, getJournalFolder, getJournalHome, journalDaysFailed, turnToMonth } from '@stores/journalDays.svelte';
   import { getContents, getOpenChapter, isOnePage, isWholeChapter, openContents, showWholeChapter, toggleChapter } from '@stores/notebook.svelte';
+  import { hasSideTabs } from '@stores/layout.svelte';
   import { requestOpenSettings } from '@stores/settings.svelte';
   import { TAB_TRASH } from '@stores/tabs.svelte';
   import { getActiveWorkspace, getActiveWorkspaceId, getWorkspaces, setActiveWorkspace } from '@stores/workspaceStore.svelte';
@@ -152,8 +153,8 @@
         <p class="insert__lead">Nothing in here yet.</p>
       {/if}
 
-      <!-- A wide window has these three on its edge. -->
-      {#if onePage}
+      <!-- Otherwise these are on the edge of the book, or under it. -->
+      {#if onePage || !hasSideTabs()}
         <button type="button" class="contents__add" disabled={!ready} onclick={() => openCreateItemModal('folder', null)}>
           <Plus size={18} strokeWidth={2.2} aria-hidden="true" /> New folder
         </button>

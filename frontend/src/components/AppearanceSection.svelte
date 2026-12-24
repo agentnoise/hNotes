@@ -29,7 +29,7 @@
     switchLayout,
     setNotebookColor,
   } from '@stores/theme.svelte';
-  import { getLayout, getNotebookColor, getPictureSize, setPictureSize } from '@stores/layout.svelte';
+  import { getLayout, getNotebookColor, getPictureSize, hasSideTabs, setPictureSize, setSideTabs } from '@stores/layout.svelte';
   import type { LayoutMode, NotebookColor, PictureSize } from '@stores/layout.svelte';
   import type { ThemeScope } from '@stores/theme.svelte';
   import type { CustomTheme } from '@app-types/index';
@@ -373,7 +373,24 @@
       {/each}
     </div>
   </div>
+  <div class="theme-picker-row">
+    <span class="theme-label" id="side-tabs-label">Side tabs</span>
+    <div class="scope-toggle" role="group" aria-labelledby="side-tabs-label">
+      {#each [{ on: true, label: 'Show' }, { on: false, label: 'Hide' }] as opt (opt.label)}
+        <button
+          type="button"
+          class="scope-option"
+          class:active={hasSideTabs() === opt.on}
+          aria-pressed={hasSideTabs() === opt.on}
+          onclick={() => setSideTabs(opt.on)}
+        >
+          <span class="scope-option-label">{opt.label}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
   <p class="scope-helper">
+    Without side tabs, your folders are in Contents.
     These choices are for this device only. Your themes belong to the Classic
     layout and are back as you left them when you switch.
   </p>

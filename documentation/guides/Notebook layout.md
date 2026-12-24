@@ -37,6 +37,8 @@ On a phone, do this in Contents. **Settings → Folders and tabs** has all folde
 
 The small shuffle button on a folder's picture picks another one. To make the pictures smaller, go to **Settings → Appearance → Folder pictures** and choose **Small**, **Medium** or **Large**.
 
+To do without the tabs at the side, go to **Settings → Appearance → Side tabs** and choose **Hide**. The book gets wider, your folders are in Contents, and Contents, Today, Index and Settings move under the book.
+
 ## Write
 
 The writing tools appear at the foot of the page when you click in the text. They have headings, text styles, lists, quotes, callouts, code, lines, pictures and tables. On a phone, swipe them sideways to see them all. Click **Insert** for everything else, or type `/` for the whole list. Select some text for a small bar with the most used ones and **Ask**.
