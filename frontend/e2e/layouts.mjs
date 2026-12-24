@@ -361,6 +361,8 @@ const BOOK_SCREENS = [
   { name: 'tablet', url: COPPER, see: '.nb-bar', width: 820, height: 1180 },
   { name: 'phone-folder', url: COPPER, see: '.folder-page', width: 390, open: (page) => page.click('.nb-back') },
   { name: 'phone-contents', url: COPPER, see: '.leaf .file-tree >> text=Garden log', width: 390, open: tapBar('Contents') },
+  { name: 'today-lists', url: '/today', see: '.nb-page .today__recent', open: (page) => page.locator('.today__recent').evaluate((e) => e.scrollIntoView({ block: 'end' })) },
+  { name: 'phone-today-lists', url: '/today', see: '.nb-page .today__recent', width: 390, open: (page) => page.locator('.today__recent').evaluate((e) => e.scrollIntoView({ block: 'end' })) },
   { name: 'phone-today', url: COPPER, see: '.nb-page .today__recent', width: 390, open: tapBar('Today') },
   { name: 'phone-find', url: COPPER, see: '.nb-findsheet input:focus', width: 390, open: tapBar('Find') },
   { name: 'phone-chat', url: COPPER, see: '.leaf .ai-chat-panel', width: 390, open: tapBar('Chat') },
@@ -835,6 +837,19 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.click('.journal-page button:has-text("Start today")');
     await at(page, `${dayKey(TODAY)}.md`);
     await page.waitForSelector('.day--today.day--written.day--on');
+    await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
+  });
+  await step('Today has its sections in order, names beside them, and most room for the note', async () => {
+    await page.click('.tab--today');
+    await page.waitForSelector('.today__recent .line');
+    const names = await page.locator('.part__name').evaluateAll((all) => all.map((e) => e.firstChild.textContent.trim() || e.children[0].textContent));
+    if (names.join() !== 'Pinned,Open tasks,Active projects,Currently reading,Recently changed') throw new Error(names.join());
+    const box = (sel) => page.locator(sel).first().boundingBox();
+    const [name, list, note, planner] = [await box('.part__side'), await box('.part__body'), await box('.daily-embed__editor'), await box('.planner')];
+    if (list.x < name.x + name.width || list.y > name.y + 5) throw new Error('the name is not beside its list');
+    if (note.height < 220 || note.width < planner.width - 1) throw new Error(`the note is ${note.width} by ${note.height}`);
+    await page.click('.part__folder:has-text("Active projects")');
+    await page.waitForSelector('.folder-page__name:text-is("Active")');
     await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
   });
   await step('The size of the folder pictures is chosen in Settings', async () => {

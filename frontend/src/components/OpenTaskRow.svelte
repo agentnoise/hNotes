@@ -2,6 +2,7 @@
   /** One open task in a task list (Today, folder pages). Database tasks get
    *  a checkbox that ticks them done; clicking the text opens the task's
    *  note or database. */
+  import type { Snippet } from 'svelte';
   import type { FolderOpenTask } from '@api/folderOverview';
   import { openTab } from '@stores/tabs.svelte';
   import { openTaskMeta, dueState } from '@utils/openTask';
@@ -11,10 +12,12 @@
     task: FolderOpenTask;
     today: string;
     withLocation?: boolean;
+    /** What to show at the end, in place of status, due date and location. */
+    meta?: Snippet;
     /** Reload the list after a tick or an undo. */
     onChanged: () => void;
   }
-  let { task, today, withLocation = true, onChanged }: Props = $props();
+  let { task, today, withLocation = true, meta, onChanged }: Props = $props();
 
   let ticking = $state(false);
   let ticked = $state(false);
@@ -46,7 +49,11 @@
     {/if}
     <button class="stat-item open-task__item" onclick={() => openTab(task.path, { preview: true })} title={task.path}>
       <span class="stat-name">{task.text}</span>
-      <span class="stat-meta" class:overdue={dueState(task, today) === 'overdue'}>{openTaskMeta(task, today, withLocation)}</span>
+      {#if meta}
+        {@render meta()}
+      {:else}
+        <span class="stat-meta" class:overdue={dueState(task, today) === 'overdue'}>{openTaskMeta(task, today, withLocation)}</span>
+      {/if}
     </button>
   </li>
 {/if}
