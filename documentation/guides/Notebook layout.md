@@ -10,7 +10,8 @@ The choice is for this device only, so your phone and your computer can differ. 
 
 ## Find your way
 
-- **Folder tabs** open the folder's page on the left. The arrow beside a subfolder unfolds it in place.
+- **Folder tabs** open the folder's page on the left. Click a subfolder to unfold it in place. The arrow that appears beside it turns to the subfolder's own page.
+- **The bookmarks along the top** are the last five pages you used, each in its folder's color. A bookmark keeps its place, and a new page replaces the one you haven't used for longest.
 - **New folder:** the **+** under the folder tabs makes a main folder. **New note** and **New folder** on a folder's page add to that folder.
 - **Today** opens the [Today](Today.md) page.
 - **Contents** folds out the whole file tree over the left page, with your tags, the trash and the workspace switcher. Choose a folder or a note and it opens as it does from its tab. `Esc` folds Contents away.
@@ -18,7 +19,7 @@ The choice is for this device only, so your phone and your computer can differ. 
 - **Previous page** and **Next page** go through the notes in one folder.
 - **Use both pages** gives a note the whole book, with its headings beside it.
 
-There is no tab bar: the pages you used last are in Find.
+In a folder's list, the icon shows what each page is: a note, a table, a PDF, handwriting or a whiteboard. The date at the right is when it last changed.
 
 ## Arrange your folders
 
@@ -28,7 +29,7 @@ Open **Contents → Arrange**, or **Settings → Folders and tabs**:
 - Choose which folders get a tab. Subfolders can have one too.
 - Click a folder's name for its color and picture. There are 46 pictures to choose from, or use your own image.
 
-The small shuffle button on a folder's picture picks another one.
+The small shuffle button on a folder's picture picks another one. To make the pictures smaller, go to **Settings → Appearance → Folder pictures** and choose **Small**, **Medium** or **Large**.
 
 ## Write
 
@@ -56,7 +57,7 @@ On a narrow page there is no margin, so they sit under their paragraph. In the f
 
 ## On a phone
 
-You see one page at a time. Folders are the colored strips at the edge, and **Contents**, **Today**, **Find** and **Chat** are at the bottom. Swipe right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
+You see one page at a time. Folders are the colored strips at the edge, and **Contents**, **Today**, **Find** and **Chat** are at the bottom. The bookmarks of the pages you used last are along the top; swipe them sideways to see more. Swipe the page right for the folder, and left to go back to the note. Index and Settings are at the end of Contents.
 
 ## With the keyboard
 

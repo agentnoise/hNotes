@@ -56,6 +56,20 @@ export function formatRelativeTime(epoch: number | null | undefined): string {
   return `${years} years ago`;
 }
 
+/** When something changed, in as few letters as a list has room for: "today",
+ *  "yesterday", a weekday in the last week, then the date. */
+export function formatShortDate(epoch: number | null | undefined, now: Date = new Date()): string {
+  if (epoch == null) return '';
+  const date = new Date(epoch * 1000);
+  const day = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+  const ago = day(now) - day(date);
+  if (ago <= 0) return 'today';
+  if (ago === 1) return 'yesterday';
+  if (ago < 7) return date.toLocaleDateString(undefined, { weekday: 'short' });
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString(undefined, sameYear ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' });
+}
+
 /**
  * Format an ISO 8601 timestamp into a relative time string.
  * Returns the original string on parse failure; returns "—" for null/undefined.

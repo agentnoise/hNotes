@@ -669,6 +669,7 @@
 [data-layout="notebook"] {
   --nb-cover: #27424A;
   --nb-cover-hover: rgba(255, 255, 255, 0.12);
+  --nb-stitch: rgba(255, 255, 255, 0.4);
   --nb-on-cover: #FFFFFF;
   --nb-seam: rgba(20, 40, 45, 0.4);
   --nb-focus: #F2B500;
@@ -692,6 +693,7 @@
 }
 [data-layout="notebook"][data-theme="notebook-dark"] {
   --nb-cover: #10181B;
+  --nb-stitch: rgba(255, 255, 255, 0.3);
   --nb-on-cover: #E4E9E6;
   --nb-seam: rgba(0, 0, 0, 0.5);
   --nb-focus: #DCA91C;

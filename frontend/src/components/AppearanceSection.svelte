@@ -29,8 +29,8 @@
     switchLayout,
     setNotebookColor,
   } from '@stores/theme.svelte';
-  import { getLayout, getNotebookColor } from '@stores/layout.svelte';
-  import type { LayoutMode, NotebookColor } from '@stores/layout.svelte';
+  import { getLayout, getNotebookColor, getPictureSize, setPictureSize } from '@stores/layout.svelte';
+  import type { LayoutMode, NotebookColor, PictureSize } from '@stores/layout.svelte';
   import type { ThemeScope } from '@stores/theme.svelte';
   import type { CustomTheme } from '@app-types/index';
   import { THEME_PROPERTIES, getThemePropertyDefaults } from '@utils/themeProperties';
@@ -52,10 +52,17 @@
 
   const currentLayout = $derived(getLayout());
   const notebookColor = $derived(getNotebookColor());
+  const pictureSize = $derived(getPictureSize());
+
+  const PICTURE_SIZE_OPTIONS: { value: PictureSize; label: string }[] = [
+    { value: 'small', label: 'Small' },
+    { value: 'medium', label: 'Medium' },
+    { value: 'large', label: 'Large' },
+  ];
 
   const LAYOUT_OPTIONS: { value: LayoutMode; label: string; hint: string }[] = [
     { value: 'classic', label: 'Classic', hint: 'Sidebar, tabs and themes' },
-    { value: 'notebook', label: 'Notebook', hint: 'New look, still being built' },
+    { value: 'notebook', label: 'Notebook', hint: 'An open book with folder tabs' },
   ];
 
   const NOTEBOOK_COLOR_OPTIONS: { value: NotebookColor; label: string }[] = [
@@ -350,8 +357,24 @@
       {/each}
     </div>
   </div>
+  <div class="theme-picker-row">
+    <span class="theme-label" id="picture-size-label">Folder pictures</span>
+    <div class="scope-toggle" role="group" aria-labelledby="picture-size-label">
+      {#each PICTURE_SIZE_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="scope-option"
+          class:active={pictureSize === opt.value}
+          aria-pressed={pictureSize === opt.value}
+          onclick={() => setPictureSize(opt.value)}
+        >
+          <span class="scope-option-label">{opt.label}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
   <p class="scope-helper">
-    Both choices are for this device only. Your themes belong to the Classic
+    These choices are for this device only. Your themes belong to the Classic
     layout and are back as you left them when you switch.
   </p>
   {:else}

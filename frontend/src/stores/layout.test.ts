@@ -27,7 +27,7 @@ vi.mock('@stores/workspaceStore.svelte', () => ({
 }));
 
 import { updateWorkspace } from '@api/workspace';
-import { getLayout, getNotebookColor, LAYOUT_KEY, NOTEBOOK_COLOR_KEY } from './layout.svelte';
+import { getLayout, getNotebookColor, getPictureSize, LAYOUT_KEY, NOTEBOOK_COLOR_KEY, resetLayoutStore, setPictureSize } from './layout.svelte';
 import {
   getCurrentMode,
   initTheme,
@@ -135,6 +135,16 @@ describe('Classic / Notebook layout', () => {
     expect(shown()).toBe('notebook-light');
     setNotebookColor('system');
     expect(shown()).toBe('notebook-dark');
+  });
+
+  it('folder pictures are large until another size is chosen, and that is remembered', () => {
+    expect(getPictureSize()).toBe('large');
+    setPictureSize('small');
+    resetLayoutStore();
+    expect(getPictureSize()).toBe('small');
+    localStorage.setItem('hnotes-notebook-picture-size', 'huge');
+    resetLayoutStore();
+    expect(getPictureSize()).toBe('large');
   });
 
   it("a workspace's saved theme waits for Classic", () => {

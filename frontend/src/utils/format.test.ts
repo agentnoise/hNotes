@@ -4,6 +4,7 @@ import {
   formatFileSize,
   formatRelativeTime,
   formatRelativeTimeISO,
+  formatShortDate,
 } from './format';
 
 // ============================================================
@@ -243,4 +244,21 @@ describe('formatDailyNoteName', () => {
   it('handles YYYYMMDD compact format', () => {
     expect(formatDailyNoteName('YYYYMMDD', date)).toBe('20260618');
   });
+});
+
+describe('formatShortDate', () => {
+  const now = new Date(2026, 11, 23, 9, 0);
+  const at = (...d: [number, number, number, number?]): number => new Date(...d).getTime() / 1000;
+  it('goes by the calendar day, not by hours', () => {
+    expect(formatShortDate(at(2026, 11, 23, 0), now)).toBe('today');
+    expect(formatShortDate(at(2026, 11, 22, 23), now)).toBe('yesterday');
+    expect(formatShortDate(at(2026, 11, 24), now)).toBe('today');
+  });
+  it('is a weekday for a week, then a date, with its year when it is another', () => {
+    const day = (d: Date, o: Intl.DateTimeFormatOptions): string => d.toLocaleDateString(undefined, o);
+    expect(formatShortDate(at(2026, 11, 17), now)).toBe(day(new Date(2026, 11, 17), { weekday: 'short' }));
+    expect(formatShortDate(at(2026, 11, 16), now)).toBe(day(new Date(2026, 11, 16), { day: 'numeric', month: 'short' }));
+    expect(formatShortDate(at(2025, 11, 30), now)).toBe(day(new Date(2025, 11, 30), { month: 'short', year: 'numeric' }));
+  });
+  it('is empty without a date', () => expect(formatShortDate(null, now)).toBe(''));
 });

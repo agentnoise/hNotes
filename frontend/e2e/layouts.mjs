@@ -206,6 +206,12 @@ const TRAIL_NOTE = '/notes/Inbox/Creek trail.md';
 const LAMP_NOTE = '/notes/Projects/Active/Lamp/Desk lamp.md';
 const selectWord = (page) => page.locator('.ProseMirror').getByText('Everything runs').dblclick({ position: { x: 20, y: 10 } });
 const tapTab = (name) => (page) => page.locator(`.nb-tabs .tab:has-text("${name}")`).click();
+/** Opens enough pages to fill the top of the book, a long name among them. */
+const fillSlips = async (page) => {
+  for (const url of [LAMP_NOTE, BOOKS, PDF, `/notes/Journal/Daily/${DAY}.md`, TRAIL_NOTE, COPPER]) {
+    await page.goto(new URL(url, page.url()).href, { waitUntil: 'networkidle' });
+  }
+};
 const tapBar = (name) => (page) => page.locator(`.nb-bar button:has-text("${name}")`).click();
 
 const phoneMore = (name) => async (page) => {
@@ -253,6 +259,11 @@ const BOOK_SCREENS = [
   { name: 'chat', url: COPPER, see: '.leaf .ai-chat-panel', open: (page) => page.click('.nb-chat') },
   { name: 'find', url: COPPER, see: '.find__row:has-text("Garden log")', open: (page) => page.fill('#nb-find', 'garden') },
   { name: 'both-pages', url: COPPER, see: 'button:has-text("Use one page")', open: (page) => page.click('button:has-text("Use both pages")') },
+  { name: 'slips', url: '/notes/Projects/.Projects.md', see: '.slip:nth-child(5)', open: fillSlips },
+  { name: 'phone-slips', url: '/notes/Projects/.Projects.md', see: '.slip:nth-child(5)', width: 390, open: async (page) => {
+    await fillSlips(page);
+    await page.locator('.slip--on').waitFor();
+  } },
   { name: 'journal-page', url: `/notes/Journal/Daily/${DAY}.md`, see: '.calendar .day--on' },
   { name: 'margin', url: TRAIL_NOTE, see: '[data-margin] .chat-note__label' },
   { name: 'margin-both', url: TRAIL_NOTE, see: '[data-margin] .chat-note__label', open: (page) => page.click('button:has-text("Use both pages")') },
@@ -268,8 +279,8 @@ const BOOK_SCREENS = [
     url: '/notes/Projects/.Projects.md',
     see: '.entry:has-text("Desk lamp")',
     open: async (page) => {
-      await page.click('[aria-label="What\'s in Active"]');
-      await page.click('[aria-label="What\'s in Lamp"]');
+      await page.click('.entry--folder:has-text("Active")');
+      await page.click('.entry--folder:has-text("Lamp")');
     },
   },
   { name: 'writing', url: COPPER, see: '.writing', open: (page) => page.locator('.ProseMirror').getByText('Quench').click() },
@@ -698,14 +709,49 @@ async function checkBook(browser, origin, cookie, storage) {
   });
   await step('A page picked in an unfolded folder leaves the left page as it is', async () => {
     await page.goto(`${origin}/notes/Projects/.Projects.md`, { waitUntil: 'networkidle' });
-    await page.click('[aria-label="What\'s in Active"]');
-    await page.click('[aria-label="What\'s in Lamp"]');
+    await page.click('.entry--folder:has-text("Active")');
+    await page.click('.entry--folder:has-text("Lamp")');
     await page.click('.entry:has-text("Desk lamp")');
     await at(page, 'Desk lamp.md');
     await page.waitForSelector('.entry--on:has-text("Desk lamp")');
     if ((await page.innerText('.folder-page__name')) !== 'Projects') return false;
     await page.click('.nb-head .trail__link:has-text("Lamp")');
     await page.waitForSelector('.folder-page__name:has-text("Lamp")');
+  });
+  await step('A subfolder unfolds in place, and the button beside it turns to it', async () => {
+    await page.click('.tab--folder:has-text("Projects")');
+    await page.waitForSelector('.folder-page__name:text-is("Projects")');
+    if (await page.locator('.entry-open').count()) await page.click('.entry--folder:has-text("Active")');
+    await gone(page, '.entry-open');
+    await page.click('.entry--folder:has-text("Active")');
+    await page.waitForSelector('.inside .entry');
+    if ((await page.innerText('.folder-page__name')) !== 'Projects') return false;
+    await page.click('[aria-label="Turn to Active"]');
+    await page.waitForSelector('.folder-page__name:text-is("Active")');
+    await page.click('.folder-page .trail__link:has-text("Projects")');
+    await page.waitForSelector('.folder-page__name:text-is("Projects")');
+    if (!(await page.locator('.entry--folder:has-text("Lamp")').count())) await page.click('.entry--folder:has-text("Active")');
+    if (!(await page.locator('.entry:has-text("Desk lamp")').count())) await page.click('.entry--folder:has-text("Lamp")');
+    await page.click('.entry:has-text("Desk lamp")');
+    await at(page, 'Desk lamp.md');
+  });
+  await step('The pages used last stay along the top, in their places, also after a reload', async () => {
+    const slips = () => page.locator('.slip').allInnerTexts();
+    await page.click('.slip:has-text("Copper")');
+    await at(page, 'Copper.md');
+    await page.waitForSelector('.slip--on:has-text("Copper")');
+    await page.waitForSelector('.folder-page__name:text-is("Learning")');
+    const before = await slips();
+    await page.click('.slip:has-text("Desk lamp")');
+    await page.waitForSelector('.slip--on:has-text("Desk lamp")');
+    if ((await slips()).join() !== before.join()) throw new Error(`${before.join()} became ${(await slips()).join()}`);
+    await page.click('.tab--today');
+    await page.waitForSelector('.today__recent');
+    await gone(page, '.slip--on');
+    await page.reload({ waitUntil: 'networkidle' });
+    if ((await slips()).join() !== before.join()) throw new Error('they are not the same after a reload');
+    await page.click('.slip:has-text("Desk lamp")');
+    await at(page, 'Desk lamp.md');
   });
   await step('A heading chosen on the left is scrolled to and marked', async () => {
     await page.click('.entry:has-text("Desk lamp")');
@@ -790,6 +836,17 @@ async function checkBook(browser, origin, cookie, storage) {
     await at(page, `${dayKey(TODAY)}.md`);
     await page.waitForSelector('.day--today.day--written.day--on');
     await page.goto(origin + COPPER, { waitUntil: 'networkidle' });
+  });
+  await step('The size of the folder pictures is chosen in Settings', async () => {
+    const tall = async (size) => {
+      await page.click('.tab--settings');
+      await page.click('.section:has-text("Appearance")');
+      await page.locator('[aria-labelledby="picture-size-label"] button', { hasText: size }).click();
+      await page.click('.tab--settings');
+      return (await page.locator('.band').boundingBox()).height;
+    };
+    const [small, medium, large] = [await tall('Small'), await tall('Medium'), await tall('Large')];
+    if (!(small < medium && medium < large)) throw new Error(`${small}, ${medium}, ${large}`);
   });
   await step('Shuffle shows another picture', async () => {
     const src = () => page.locator('.band__img').getAttribute('src');
@@ -1096,6 +1153,15 @@ async function checkBook(browser, origin, cookie, storage) {
     }
     await keepTitle();
     await gone(phone, '.masthead.frozen');
+  });
+  await step('On a phone, a slip turns to its page, and the slips scroll sideways', async () => {
+    await phone.goto(`${origin}/notes/Learning/Garden log.md`, { waitUntil: 'networkidle' });
+    await phone.tap('.nb-back');
+    await gone(phone, '.slip--on');
+    await phone.tap('.slip:has-text("Garden log")');
+    await gone(phone, '.nb-left--shown');
+    const slip = await phone.locator('.slip--on').boundingBox();
+    if (slip.x < 0 || slip.x + slip.width > 390 || slip.height < 44) throw new Error(JSON.stringify(slip));
   });
   await step('A strip shows its folder, and a page in it opens', async () => {
     await phone.tap('.tab[title="Learning"]');
