@@ -4,7 +4,7 @@ const palette = vi.hoisted(() => ({ commands: [] as { id: string; title: string;
 vi.mock('@stores/commands.svelte', () => ({ getCommands: () => palette.commands }));
 
 import { SLASH_COMMANDS } from './slashCommandItems';
-import { bestMatch, inGroups, insertItems, stepInGrid, type InsertItem } from './insertMenu';
+import { bestMatch, inGroups, insertButtonItems, insertItems, stepInGrid, type InsertItem } from './insertMenu';
 
 const labels = (query: string): string[] => insertItems(query).map((i) => i.label);
 
@@ -30,6 +30,17 @@ describe('insertItems', () => {
   it('lists palette commands only when typed for', () => {
     expect(labels('')).not.toContain('Open graph');
     expect(labels('graph')).toContain('Open graph');
+  });
+});
+
+describe('insertButtonItems', () => {
+  it('leaves out what is on the bar, and nothing else', () => {
+    const listed = insertButtonItems().map((i) => i.label);
+    const left = labels('').filter((label) => !listed.includes(label));
+    expect(left).toEqual([
+      'Heading 1', 'Heading 2', 'Heading 3', 'List', 'Numbered list', 'Checklist',
+      'Quote', 'Callout', 'Line', 'Picture', 'Table', 'Code',
+    ]);
   });
 });
 

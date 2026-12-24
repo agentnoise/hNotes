@@ -4,7 +4,7 @@ A banner is a wide picture across the top of a note.
 
 ## Add one
 
-Click **Banner** in the toolbar above the note. (It's only there while the note has no banner.) In the [Notebook layout](Notebook%20layout.md), choose **Picture at the top…** in the note's **⋯** menu. Then do one of these:
+Click **Banner** in the toolbar above the note. (It's only there while the note has no banner.) In the [Notebook layout](Notebook%20layout.md), click the picture button at the top of the page. Then do one of these:
 
 - **Upload** a picture from your computer.
 - **Browse** the pictures already in this workspace.
@@ -15,6 +15,16 @@ Click **Banner** in the toolbar above the note. (It's only there while the note 
 An uploaded, pasted or dropped picture is used right away. For the others, check the preview and click **Set**.
 
 You can use JPEG, PNG, GIF, WebP and SVG pictures, up to 10 MB each.
+
+## A random picture on every new note
+
+Go to **Settings → Editor → Picture on new notes** and choose where the pictures come from:
+
+- **Artwork**: one of the pictures that come with hnotes.
+- **My images**: an image you added to this workspace. That includes images you put inside notes, such as screenshots.
+- **Both**: any of them.
+
+Daily notes and notes made from a template get one too, unless the template has its own banner. Notes you already have stay as they are.
 
 ## Change or remove it
 

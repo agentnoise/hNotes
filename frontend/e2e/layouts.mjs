@@ -284,6 +284,16 @@ const BOOK_SCREENS = [
     },
   },
   { name: 'writing', url: COPPER, see: '.writing', open: (page) => page.locator('.ProseMirror').getByText('Quench').click() },
+  {
+    name: 'writing-both',
+    url: COPPER,
+    see: '.writing',
+    open: async (page) => {
+      await page.click('button:has-text("Use both pages")');
+      await page.locator('.ProseMirror').getByText('Quench').click();
+    },
+  },
+  { name: 'settings-editor', url: COPPER, see: '#new-picture-label', open: openSection('Editor') },
   { name: 'selected', url: LAMP_NOTE, see: '.selection-bar', open: selectWord },
   {
     name: 'insert',
@@ -785,12 +795,12 @@ async function checkBook(browser, origin, cookie, storage) {
     await page.locator('.ProseMirror').getByText('Oil, twice.').click();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
+    await page.click('.writing [aria-label="Checklist"]');
+    await page.keyboard.type('Second coat ');
     await page.click('.writing__insert');
-    await page.keyboard.press('ArrowDown'); // from Heading 1 to List
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight'); // from Summary box to Date
     await page.keyboard.press('Enter');
-    await page.keyboard.type('Second coat');
+    await page.locator('.ProseMirror ul[data-type="taskList"]').getByText(String(new Date().getFullYear())).waitFor();
     await page.locator('.ProseMirror ul[data-type="taskList"]').getByText('Second coat').waitFor();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
@@ -1130,8 +1140,7 @@ async function checkBook(browser, origin, cookie, storage) {
   await step('On a phone, nothing of a note shows over the folder, Contents or Chat, and those two fill the width', async () => {
     // A title that stays in view has a layer of its own.
     const keepTitle = async () => {
-      await phone.tap('button[aria-label="More for this note"]');
-      await phone.locator('text="Keep the title in view"').tap();
+      await phone.tap('button[aria-label="Keep the title in view"]');
     };
     await keepTitle();
     await phone.waitForSelector('.masthead.frozen');
@@ -1222,17 +1231,31 @@ async function checkBook(browser, origin, cookie, storage) {
     await banners.waitForSelector('.note-banner__image');
     await banners.context().close();
   });
+  await step('A new note gets a random picture when Settings say so', async () => {
+    const top = await open({ viewport: { width: 1280, height: 860 } });
+    await openSection('Editor')(top);
+    await top.click('[aria-labelledby="new-picture-label"] button:has-text("Artwork")');
+    await top.waitForTimeout(1000);
+    await top.goto(origin + COPPER, { waitUntil: 'networkidle' });
+    await top.click('.folder-page button:has-text("New note")');
+    await top.locator('[role="dialog"] input, .modal input').first().fill('Pictured');
+    await top.keyboard.press('Enter');
+    await at(top, 'Pictured.md');
+    await top.waitForFunction(() => document.querySelector('.note-banner__image')?.naturalWidth === 1200);
+    await openSection('Editor')(top);
+    await top.click('[aria-labelledby="new-picture-label"] button:has-text("Off")');
+    await top.waitForTimeout(1000);
+    await top.context().close();
+  });
   return problems;
 }
 
 /** Opens the banner picker of the open note and chooses an artwork in it. */
 async function chooseFlorence(page) {
-  const more = page.locator('button[aria-label="More for this note"]');
+  const top = page.locator('.nb-head button[aria-label*="icture at the top"]');
   await page.locator('.ProseMirror').waitFor();
-  if (await more.count()) {
-    await more.click();
-    await page.locator('text=/icture at the top…/').click();
-  } else await page.locator('button:has-text("Banner"), button[title*="banner" i], button[aria-label*="banner" i]').first().click();
+  if (await top.count()) await top.click();
+  else await page.locator('button:has-text("Banner"), button[title*="banner" i], button[aria-label*="banner" i]').first().click();
   await page.click('.asset-picker-tab:has-text("Artwork")');
   await page.click('.artwork[aria-label^="View of Florence"]');
 }

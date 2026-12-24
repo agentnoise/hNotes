@@ -4,11 +4,13 @@
  * Surfaced in the Settings → Editor section.
  *
  * Documents:
- *  - `editor`: `{ mastheadFrozen, dropCap }`
+ *  - `editor`: `{ mastheadFrozen, dropCap, newNotePicture }`
  *    - `mastheadFrozen`: the note masthead is pinned (sticky) at the top of
  *      the editor scroll area. Default off.
  *    - `dropCap`: the first paragraph gets a large accent drop-cap letter.
  *      Default on.
+ *    - `newNotePicture`: where the picture of a new note comes from (see
+ *      `newNotePicture.ts`). Default off.
  *  - `auto-attributes` (§58): `{ enabled, rules }` — when enabled, new
  *    markdown notes are seeded from the folder/name-glob rules. Default off.
  *
@@ -135,6 +137,10 @@ function readLegacyAutoAttributes(): unknown {
 // on, auto-attributes off with no rules.
 let mastheadFrozen = $state<boolean>(false);
 let dropCap = $state<boolean>(true);
+/** Where new notes get a random picture from. */
+export const NEW_NOTE_PICTURES = ['off', 'artwork', 'uploads', 'both'] as const;
+export type NewNotePicture = (typeof NEW_NOTE_PICTURES)[number];
+let newNotePicture = $state<NewNotePicture>('off');
 let autoAttributesEnabled = $state<boolean>(false);
 let autoAttributeRules = $state<AutoAttrRule[]>([]);
 
@@ -150,6 +156,7 @@ registerConfigBinding({
     const v = asRecord(value);
     mastheadFrozen = v.mastheadFrozen === true;
     dropCap = v.dropCap !== false;
+    newNotePicture = NEW_NOTE_PICTURES.find((from) => from === v.newNotePicture) ?? 'off';
   },
   readLegacy: readLegacyEditor,
 });
@@ -165,7 +172,7 @@ registerConfigBinding({
 });
 
 function persistEditor(): void {
-  setConfigDoc(EDITOR_CONFIG_NAME, { mastheadFrozen, dropCap });
+  setConfigDoc(EDITOR_CONFIG_NAME, { mastheadFrozen, dropCap, newNotePicture });
 }
 
 function persistAutoAttributes(): void {
@@ -199,6 +206,17 @@ export function setDropCapEnabled(value: boolean): void {
   persistEditor();
 }
 
+/** Where a new note's picture comes from. */
+export function getNewNotePicture(): NewNotePicture {
+  return newNotePicture;
+}
+
+/** Set where new notes get their picture from and persist it. */
+export function setNewNotePicture(value: NewNotePicture): void {
+  newNotePicture = value;
+  persistEditor();
+}
+
 /** Whether newly-created markdown notes are seeded with auto-attributes. */
 export function isAutoAttributesEnabled(): boolean {
   return autoAttributesEnabled;
@@ -226,6 +244,7 @@ export function setAutoAttributeRules(rules: AutoAttrRule[]): void {
 export function resetStore(): void {
   mastheadFrozen = false;
   dropCap = true;
+  newNotePicture = 'off';
   autoAttributesEnabled = false;
   autoAttributeRules = [];
 }

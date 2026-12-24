@@ -2,7 +2,7 @@
 
 ## What Is hnotes
 
-Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. **Current Version**: backend **0.71.3** / frontend **0.108.0** (plugin SDK `hnotes-plugin` 1.5.0). Phases 1, 2, 3, and 5 complete; Phase 6 in progress. The live development plan and log are notes in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`.
+Self-hostable, container-oriented WYSIWYG markdown notes application. Notes stored as pure `.md` files in a hierarchical directory structure. **Current Version**: backend **0.71.3** / frontend **0.109.0** (plugin SDK `hnotes-plugin` 1.5.0). Phases 1, 2, 3, and 5 complete; Phase 6 in progress. The live development plan and log are notes in the hnotes workspace: `Projects/Active/hnotes/Plan.md` and `Log.md`.
 
 **Shipped (Phase 1 & 2):** In-app modals, theme system (5 built-in themes: light/dark/peaches/midnight-mint/ancient-bronze + custom themes), URL-based routing, trash management with undo toast, wikilink/backlink navigation, slash commands, tagging system with TagsPanel (frontmatter-only tags), workspace management (CRUD, switcher, settings section, absolute-path support with `?root=` scoping, multi-root tag index), folder overviews, multi-select file tree with batch operations, banner images, batch trash/move API, dot file/folder hiding, attributes modal.
 

@@ -22,7 +22,7 @@ import { getCurrentRootPath, pathExists, expandPath, refreshTree } from '@stores
 import { openTab } from '@stores/tabs.svelte';
 import { refreshTags } from '@stores/tags.svelte';
 import { instantiateTemplate } from '@stores/templates.svelte';
-import { seedNewNoteContent, seedAutoAttributesIntoNote } from '@stores/autoAttributesSeed';
+import { newNoteContent, finishTemplateNote } from '@stores/newNotePicture';
 import { showToast } from '@stores/toast.svelte';
 import { formatDailyNoteName } from '@utils/format';
 
@@ -197,14 +197,14 @@ export async function ensureDailyNote(body = ''): Promise<string | null> {
       if (!result) {
         throw new Error('Template instantiation failed');
       }
-      // §58 — seed auto-attributes non-destructively (template values win).
-      await seedAutoAttributesIntoNote(result.path, root);
+      // Auto-attributes (§58) and a picture; template values win.
+      await finishTemplateNote(result.path, root);
       await refreshTree();
       return result.path;
     }
 
     // 3b. No template — create a note at the full computed path.
-    await createIfMissing({ path: fullPath, content: seedNewNoteContent(body, fullPath) }, root);
+    await createIfMissing({ path: fullPath, content: await newNoteContent(body, fullPath, root) }, root);
     if (fullDir) expandPath(fullDir);
     await refreshTree();
     refreshTags();

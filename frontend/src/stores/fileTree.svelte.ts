@@ -9,6 +9,7 @@ import { flushAutoSave } from './noteEditor.svelte';
 import { applyLinkUpdates } from './linkUpdates.svelte';
 import { flushAnnotations } from './pdfViewer.svelte';
 import { seedNewNoteContent, seedFolderOverview } from './autoAttributesSeed';
+import { newNoteContent } from './newNotePicture';
 import type { FileNode } from '@app-types/index';
 import { overviewFolderOf, overviewNotePath, pathAfterMove } from '@utils/overviewNote';
 import { renamePinned } from './pins.svelte';
@@ -201,7 +202,7 @@ export async function createNewNote(
   }
 
   try {
-    await createNote({ path: fullPath, content: seedNewNoteContent('', fullPath) }, currentRootPath || undefined);
+    await createNote({ path: fullPath, content: await newNoteContent('', fullPath, currentRootPath || undefined) }, currentRootPath || undefined);
     // Auto-expand parent folder
     if (parentPath) {
       expandPath(parentPath);
@@ -222,7 +223,7 @@ export async function createNewNote(
       noteName = `${baseName} - ${counter}`;
       fullPath = parentPath ? `${parentPath}/${noteName}.md` : `${noteName}.md`;
       try {
-        await createNote({ path: fullPath, content: seedNewNoteContent('', fullPath) }, currentRootPath || undefined);
+        await createNote({ path: fullPath, content: await newNoteContent('', fullPath, currentRootPath || undefined) }, currentRootPath || undefined);
         if (parentPath) expandPath(parentPath);
         await refreshTree();
         openTab(fullPath);

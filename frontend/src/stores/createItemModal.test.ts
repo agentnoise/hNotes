@@ -18,6 +18,7 @@ vi.mock('@stores/fileTree.svelte', () => ({
   createNewFolder: vi.fn().mockResolvedValue('test/Folder'),
   refreshTree: vi.fn().mockResolvedValue(undefined),
   findNodeByPath: vi.fn().mockReturnValue(null),
+  getCurrentRootPath: () => '/ws',
 }));
 
 vi.mock('@stores/selectedNote.svelte', () => ({
